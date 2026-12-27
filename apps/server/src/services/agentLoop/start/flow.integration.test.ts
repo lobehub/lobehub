@@ -6,32 +6,14 @@
  *
  * Runs like parity.integration.test.ts.
  */
-import { writeFileSync } from 'node:fs';
-import path from 'node:path';
-
-import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
-import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import {
-  agentOperations,
-  agents,
-  agentSkills,
-  aiProviders,
-  messagePlugins,
-  messages,
-  threads,
-  topics,
-  users,
-} from '@/database/schemas';
+import { agents, agentSkills, messages, threads } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
-import { AiAgentService } from '@/server/services/aiAgent';
-import { listFollowUps, queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
+import { listFollowUps } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { MessageService } from '@/server/services/message';
-import { redisService } from '@/server/services/redis';
 import type * as SkillAuthoring from '@/server/services/skillRegistry/skillAuthoring';
 
 import {
@@ -43,12 +25,10 @@ import {
   rowsOf,
   type Scenario,
   type Stage,
-  storedIn,
   topicId,
   userId,
 } from './flow.testHelper';
-import { openVendor } from './vendor.testHelper';
-import { openWorker } from './worker.testHelper';
+import { openPlayers, type Players, scope } from './players.testHelper';
 
 const { atWork, database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
@@ -97,231 +77,25 @@ const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   let db: LobeChatDatabase;
-  let played = 0;
-  let redis: Redis;
-  let vendor: Awaited<ReturnType<typeof openVendor>>;
-  let worker: Awaited<ReturnType<typeof openWorker>>;
+  let players: Players;
 
   beforeAll(async () => {
-    db = await getTestDB();
-    database.current = db;
-    redis = new Redis(redisUrl!);
-    vendor = await openVendor();
-    worker = await openWorker({
-      databaseUrl: await getTestDatabaseUrl(),
-      db,
-      redisUrl: redisUrl!,
-    });
+    players = await openPlayers(database, redisUrl!);
+    db = players.db;
   }, 300_000);
 
-  afterAll(() => {
-    worker?.close();
-    vendor?.close();
-    redis?.disconnect();
-  });
+  afterAll(() => players?.close());
 
   const operations = () => operationsOf(db);
-  const stored = () => storedIn(db);
-
-  const play = async (scenario: Scenario, engine: Engine) => {
-    await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
-    await db.delete(users).where(eq(users.id, userId));
-    for (const { id } of (await redisService.steerQueue.snapshot(scope)).waiting)
-      await redisService.steerQueue.remove(scope, id);
-    await db.insert(users).values({ id: userId });
-    const vault = await KeyVaultsGateKeeper.initWithEnvKey();
-    await db.insert(aiProviders).values({
-      enabled: true,
-      id: 'openai',
-      keyVaults: await vault.encrypt(
-        JSON.stringify({ apiKey: 'sk-test-flow', baseURL: `${vendor.url}/v1` }),
-      ),
-      settings: {},
-      source: 'builtin',
-      userId,
-    });
-    await db.insert(agents).values({
-      chatConfig: { enableAgentMode: true },
-      id: agentId,
-      model: 'gpt-4o',
-      plugins: [],
-      provider: 'openai',
-      systemRole: 'You answer in one sentence.',
-      title: 'Flow',
-      ...scenario.agent,
-      userId,
-    });
-    await db.insert(topics).values({
-      agentId,
-      createdAt: now,
-      id: topicId,
-      metadata: engine === 'go-v1' && !scenario.before ? { harness: 'go-v1' } : {},
-      title: 'A conversation',
-      updatedAt: now,
-      userId,
-    });
-    await scenario.prepare?.(db);
-    vendor.plan(scenario.replies);
-
-    const service = new AiAgentService(db, userId);
-    const send = async (params: Partial<InternalExecAgentParams>) => {
-      const result = await service.execAgent({
-        agentId,
-        appContext: { topicId },
-        clientCapabilities: ['go-v1'],
-        interactiveStart: true,
-        prompt: '',
-        sentAt: now,
-        trigger: 'chat',
-        ...params,
-      } as InternalExecAgentParams);
-      return result.operationId;
-    };
-    const until = (...statuses: string[]) =>
-      vi.waitFor(
-        async () => {
-          const run = (await operations()).findLast(({ threadId }) => !threadId)!;
-          if (!statuses.includes(run.status) && ['error', 'interrupted'].includes(run.status))
-            throw new Error(`${run.status}: ${JSON.stringify(run.error)}`);
-          expect(statuses, JSON.stringify(await stored())).toContain(run.status);
-        },
-        { interval: 100, timeout: 45_000 },
-      );
-    const operationId = await send({
-      clientIds: {
-        assistantMessageId: `msg_answer_${++played}`,
-        userMessageId: `msg_question_${played}`,
-      },
-      prompt: 'What can you do?',
-      userInterventionConfig: { approvalMode: 'headless' },
-      ...scenario.send,
-    });
-    expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1' && !scenario.before);
-    const noted: unknown[] = [];
-    await scenario.act?.({
-      db,
-      engine,
-      hourLater: async () => {
-        const rows = await db
-          .select({ id: messages.id })
-          .from(messages)
-          .where(eq(messages.topicId, topicId));
-        for (const { id } of rows) await redisService.contextReplay.discard(userId, id);
-        const kept = await redis.keys(`loop:context:*:${userId}:*`);
-        const [run] = (await operations()).slice(-1);
-        if (run.id.startsWith('op_go_')) expect(kept).not.toHaveLength(0);
-        if (kept.length > 0) await redis.del(...kept);
-      },
-      moveTopic: async () => {
-        if (engine === 'go-v1')
-          await db
-            .update(topics)
-            .set({ metadata: { harness: 'go-v1' } })
-            .where(eq(topics.id, topicId));
-      },
-      note: async () => {
-        noted.push(await stored());
-      },
-      operationId,
-      send,
-      service,
-      until,
-      vendorAsked: (times) =>
-        vi.waitFor(() => expect(vendor.requests.length).toBeGreaterThanOrEqual(times), {
-          interval: 20,
-          timeout: 45_000,
-        }),
-      waitingCalls: async () => {
-        const rows = await db
-          .select({
-            intervention: messagePlugins.intervention,
-            messageId: messagePlugins.id,
-            toolCallId: messagePlugins.toolCallId,
-          })
-          .from(messagePlugins)
-          .where(eq(messagePlugins.userId, userId));
-        return rows
-          .filter(({ intervention }) => intervention?.status === 'pending')
-          .map(({ intervention, messageId, toolCallId }) => ({
-            batchId: intervention!.batchId!,
-            messageId,
-            toolCallId: toolCallId!,
-          }));
-      },
-    });
-    await until(scenario.end ?? 'done');
-    // Some rows follow the end of the run.
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const names = [
-      ...(await operations()).map(({ id }) => [id, 'op']),
-      ...(await db.select().from(threads).where(eq(threads.userId, userId))).map(({ id }) => [
-        id,
-        'thread',
-      ]),
-    ];
-    return {
-      requests: vendor.requests.map(({ body, path }) => ({
-        body: names
-          .reduce((text, [id, name]) => text.replaceAll(id, name), body)
-          // A message that waits is dated by when it was queued.
-          .replaceAll(/sent_at time=\\"(?!2026-03-04)[^"]+"/g, 'sent_at time=\\"later\\"'),
-        path,
-      })),
-      stored: [...noted, await stored()],
-    };
-  };
-
-  const compare = async (scenario: () => Scenario) => {
-    const expected = await play(scenario(), 'legacy');
-    worker.log.length = 0;
-    const actual = await play(scenario(), 'go-v1').catch((error) => {
-      throw new Error(`${error}\n${worker.log.join('')}`);
-    });
-    if (process.env.LOOP_INTEROP_DUMP)
-      writeFileSync(
-        path.join(
-          process.env.LOOP_INTEROP_DUMP,
-          `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
-        ),
-        JSON.stringify({ actual, expected, log: worker.log.join('') }, null, 1),
-      );
-    expect(actual.requests).toEqual(expected.requests);
-    expect(actual.stored).toEqual(expected.stored);
-  };
+  const compare = (scenario: () => Scenario) => players.compare(scenario);
+  const play = (scenario: Scenario, engine: Engine) => players.play(scenario, engine);
+  const queue: Players['queue'] = (...args) => players.queue(...args);
 
   const look = (id: string) => ({ args: {}, id, name: 'builtin-skills____listSkills' });
   const asking = {
     userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const },
   };
   type Config = InternalExecAgentParams['userInterventionConfig'];
-  const scope = { threadId: null, topicId, userId };
-  /** Sends a message while a run is at work or waits. */
-  const queue = async (
-    prompt: string,
-    followUpMode: 'queue' | 'steer' = 'steer',
-    userInterventionConfig: Config = { approvalMode: 'headless' },
-  ) => {
-    const id = `follow_${++played}`;
-    const outcome = await queueFollowUp(
-      { db, userId },
-      {
-        followUpMode,
-        id,
-        request: {
-          agentId,
-          appContext: { topicId },
-          clientIds: {
-            assistantMessageId: `msg_answer_${id}`,
-            userMessageId: `msg_question_${id}`,
-          },
-          prompt,
-          userInterventionConfig,
-        } as never,
-        scope,
-      },
-    );
-    expect(outcome).toMatchObject({ queued: true });
-  };
   const waiting = ['waiting_for_human'];
   const ask = (id: string) => ({
     args: {
@@ -555,10 +329,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
         act: async ({ send, until }) => {
           await until('done');
           await send({
-            clientIds: {
-              assistantMessageId: `msg_answer_${++played}`,
-              userMessageId: `msg_question_${played}`,
-            },
+            clientIds: players.newIds(),
             prompt: 'And now?',
             userInterventionConfig: { approvalMode: 'headless' },
           });
@@ -586,10 +357,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
           });
           await between(stage);
           await stage.send({
-            clientIds: {
-              assistantMessageId: `msg_answer_${++played}`,
-              userMessageId: `msg_question_${played}`,
-            },
+            clientIds: players.newIds(),
             prompt,
             userInterventionConfig: { approvalMode: 'headless' },
           });
@@ -659,10 +427,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
             topicId,
           });
           await send({
-            clientIds: {
-              assistantMessageId: `msg_answer_${++played}`,
-              userMessageId: `msg_question_${played}`,
-            },
+            clientIds: players.newIds(),
             prompt: 'And now?',
             userInterventionConfig: { approvalMode: 'headless' },
           });
@@ -685,8 +450,8 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
             await db.insert(messages).values({
               ...at(index),
               content: `Part ${index}. ${'Some words that fill the window. '.repeat(1500)}`,
-              id: `msg_old_${played}_${index}`,
-              parentId: index ? `msg_old_${played}_${index - 1}` : null,
+              id: `msg_old_${index}`,
+              parentId: index ? `msg_old_${index - 1}` : null,
               role: index % 2 ? 'assistant' : 'user',
             });
         },
@@ -930,10 +695,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
               expect(await left()).toEqual(['Be brief.']);
               await note();
               await send({
-                clientIds: {
-                  assistantMessageId: `msg_answer_${++played}`,
-                  userMessageId: `msg_question_${played}`,
-                },
+                clientIds: players.newIds(),
                 prompt: 'Are you there?',
                 userInterventionConfig: { approvalMode: 'headless' },
               });
@@ -1160,7 +922,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
         {
           act: async ({ vendorAsked }) => {
             await vendorAsked(2);
-            await worker.replaceEngine();
+            await players.worker.replaceEngine();
             await vendorAsked(3);
             resolve();
           },

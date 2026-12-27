@@ -49,8 +49,14 @@ export interface Scenario {
   end?: string;
   /** Adds rows to the conversation before the message is sent. */
   prepare?: (db: LobeChatDatabase) => Promise<unknown>;
+  /** What of the stored conversation is compared, by default all of it. */
+  read?: (db: LobeChatDatabase) => Promise<unknown>;
   replies: Reply[];
+  /** Answers by what is asked, where several runs ask at the same time. */
+  replyTo?: (body: string) => Reply | undefined;
   send?: Partial<InternalExecAgentParams>;
+  /** Whose request it is. Those of each one are compared by themselves. */
+  speakerOf?: (body: string) => string;
 }
 
 /** Makes the agent of the conversation lead a group of others. */
@@ -77,6 +83,13 @@ export const leadGroup = async (db: LobeChatDatabase, chatGroupId: string, membe
     })),
   );
 };
+
+/** What both engines read of the metadata to tell the parts of a conversation apart. */
+const pick = (metadata: Record<string, unknown> | null) => ({
+  orchestrationRole: metadata?.orchestrationRole,
+  steer: metadata?.steer,
+  steerOperationId: metadata?.steerOperationId,
+});
 
 /** Every run of the user, oldest first. */
 export const operationsOf = (db: LobeChatDatabase) =>
@@ -144,7 +157,7 @@ export const storedIn = async (db: LobeChatDatabase) => {
         provider,
         reasoning,
         role,
-        steer: (row.metadata as { steer?: boolean } | null)?.steer,
+        ...pick(row.metadata as Record<string, unknown> | null),
         threadId: row.threadId,
         tools,
         usage: usage && { ...usage, duration: 0, latency: 0, tps: 0, ttft: 0 },

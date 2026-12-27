@@ -301,6 +301,7 @@ export async function openVendor(port?: number) {
   const engineCalls: string[] = [];
   const files = new Map<string, { bytes: Buffer; type: string }>();
   let script: Reply[] = [];
+  let replyTo: ((body: string) => Reply | undefined) | undefined;
   const server = await listen(async (request, response) => {
     const path = request.url!;
     const file = files.get(path);
@@ -313,7 +314,7 @@ export async function openVendor(port?: number) {
     const format = formatOf(path);
     if (!format) return response.writeHead(404).end();
     requests.push({ body, path });
-    const reply = script.shift() ?? { text: 'Nothing was planned.' };
+    const reply = replyTo?.(body) ?? script.shift() ?? { text: 'Nothing was planned.' };
     if (reply.status)
       return response
         .writeHead(reply.status, { 'content-type': 'application/json' })
@@ -345,8 +346,9 @@ export async function openVendor(port?: number) {
     /** What the engine itself asked the gateway of the devices. */
     engineCalls,
     files,
-    /** Forgets earlier requests and answers the next ones in this order. */
-    plan: (replies: Reply[]) => {
+    /** Forgets earlier requests and answers the next ones in this order, or by what they ask. */
+    plan: (replies: Reply[], byRequest?: typeof replyTo) => {
+      replyTo = byRequest;
       requests.length = 0;
       engineCalls.length = 0;
       script = [...replies];
