@@ -26,7 +26,7 @@ const PreserveThinkingField = memo<PreserveThinkingFieldProps>(
     );
 
     return (
-      <Flexbox>
+      <Flexbox align={'flex-end'}>
         <Checkbox checked={checked} disabled={disabled} onChange={onChange} />
         {!!loadError && (
           <AsyncError
