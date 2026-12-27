@@ -224,6 +224,7 @@ const AgentCharacterCard = memo(() => {
         defaultStyle={card.style}
         description={meta.description}
         inset={'var(--card-text-inset, 0px)'}
+        key={card.agentId}
         locale={locale}
         name={meta.name}
         storedAvatar={card.storedAvatar}

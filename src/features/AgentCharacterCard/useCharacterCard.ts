@@ -1,14 +1,9 @@
-import {
-  AGENT_ARTWORK_STYLES,
-  type AgentArtworkStyle,
-  isAgentAvatarStyle,
-} from '@lobechat/prompts';
 import type { AgentProfile } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { resolveAgentBackground } from '@/features/AgentProfileArtwork';
+import { resolveAgentBackground, resolveArtworkStyle } from '@/features/AgentProfileArtwork';
 import { useStore } from '@/features/AgentSetting/store';
 import { styleReferencesForArtworkStyle } from '@/features/ArtworkStudio';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
@@ -27,12 +22,6 @@ import { globalHelpers } from '@/store/global/helpers';
 
 /** A sheet is a large picture; the avatar limit of 1 MB would refuse most of them. */
 const MAX_SHEET_SIZE = 10 * 1024 * 1024;
-
-/** The stored id is free text, and a preset may be gone by now. */
-const resolveStyle = (value?: string): AgentArtworkStyle =>
-  isAgentAvatarStyle(value)
-    ? value
-    : (AGENT_ARTWORK_STYLES.find((style) => style === value) ?? 'anime');
 
 export const useCharacterCard = () => {
   const { t } = useTranslation('setting');
@@ -58,7 +47,7 @@ export const useCharacterCard = () => {
 
   const failed = generation?.kind === 'sheet' && generation.status === 'error';
 
-  const style = resolveStyle(profile?.artworkStyle);
+  const style = resolveArtworkStyle(profile?.artworkStyle) ?? 'anime';
 
   const save = (patch: Partial<AgentProfile>) => updateProfile(agentId, patch);
 

@@ -8,10 +8,7 @@ import { useCharacterCard } from './useCharacterCard';
 vi.mock('@/features/AgentSetting/store', () => ({
   useStore: (selector: (s: unknown) => unknown) => selector({ disabled: false, id: 'agent-a' }),
 }));
-vi.mock('@/features/AgentProfileArtwork', async () => ({
-  resolveAgentBackground: (await import('@/features/AgentProfileArtwork/utils'))
-    .resolveAgentBackground,
-}));
+vi.mock('@/features/AgentProfileArtwork', () => import('@/features/AgentProfileArtwork/utils'));
 vi.mock('@/features/ArtworkStudio', () => ({ styleReferencesForArtworkStyle: () => [] }));
 vi.mock('@/hooks/useAppOrigin', () => ({ useAppOrigin: () => 'https://app.example.com' }));
 

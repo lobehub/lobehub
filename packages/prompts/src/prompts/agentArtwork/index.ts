@@ -392,7 +392,7 @@ Translate the agent's identity, purpose, and personality into one coherent visua
   }
 
   const referenceDirection = counterpartReferenceUrl?.trim()
-    ? `\n\nUse the attached existing avatar as the visual source of truth. Take only its color palette, light, and mood, and paint the place in them. The character in it does not appear in the cover, neither whole nor in part, and neither do its clothes or belongings laid out as a still life. The cover and avatar must feel designed as one identity system.`
+    ? `\n\nUse the attached existing avatar as the visual source of truth. Take only its color palette and mood, and paint the place in them; how it is drawn follows the style named above, even where the avatar is drawn differently. The character in it does not appear in the cover, neither whole nor in part, and neither do its clothes or belongings laid out as a still life. The cover and avatar must feel designed as one identity system.`
     : '';
 
   return `Create a wide cinematic profile cover for the AI agent described below.
