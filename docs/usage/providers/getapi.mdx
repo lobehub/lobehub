@@ -1,0 +1,54 @@
+---
+title: Using GetAPI in LobeHub
+description: >-
+  Use Claude, GPT, Gemini, DeepSeek, Kimi, MiniMax, Qwen, and Grok models in LobeHub through native
+  upstream protocols with one GetAPI USD key.
+tags:
+  - GetAPI
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using GetAPI in LobeHub
+
+[GetAPI](https://getapi.pro) is a unified pay-as-you-go USD AI API gateway operated by Kaelis Technologies, S.L. (Spain, EU). One API key reaches Anthropic, OpenAI, Google Gemini, DeepSeek, MoonshotAI, MiniMax, Qwen, and xAI models through native upstream protocols, preserving prompt caching (`5m`/`1h` for Anthropic and `30m`/`12h` for OpenAI) and extended thinking without wrapper translation.
+
+<Steps>
+  ### Create a GetAPI API key
+
+  - Sign in at [getapi.pro](https://getapi.pro) and add a pay-as-you-go USD balance (0% platform top-up fee).
+  - Create a key on the [API keys page](https://getapi.pro/keys).
+
+  ### Configure GetAPI in LobeHub
+
+  - Open **Settings > Provider** and select **GetAPI**.
+  - Paste your API key and click **Check** to verify connectivity (uses `openai/gpt-6-luna` by default).
+  - Leave **API Proxy URL** blank to use `https://api.getapi.pro`. Trailing `/v1` suffixes are normalized automatically so routes are never doubled.
+
+  ### Choose a model
+
+  - Bundled flagship models are available immediately with canonical `vendor/model` IDs.
+  - Click **Fetch models** to sync the full live catalog from `GET /v1/models`, or inspect live pricing without authentication at [getapi.pro/pricing](https://getapi.pro/pricing) and [getapi.pro/api/public/pricing.json](https://getapi.pro/api/public/pricing.json).
+</Steps>
+
+## Native Protocol Routing
+
+LobeHub routes each GetAPI model to its corresponding native vendor runtime:
+
+- **Anthropic** (`anthropic/*`): `POST https://api.getapi.pro/v1/messages` with `x-api-key`
+- **Google Gemini** (`google/*`): `POST https://api.getapi.pro/v1beta/models/...` with `x-goog-api-key`
+- **OpenAI / Grok** (`openai/*`, `x-ai/*`): `POST https://api.getapi.pro/v1/responses` with Bearer auth
+- **OpenAI-compatible models** (DeepSeek, MoonshotAI, MiniMax, Qwen, Zhipu): `POST https://api.getapi.pro/v1/chat/completions` with Bearer auth
+
+Every request returns an `X-GetAPI-Generation-Id` header that can be queried against `GET https://api.getapi.pro/v1/generation?id=<id>` to audit settled USD charges and cache hit tokens.
+
+## Server-side configuration
+
+Self-hosted deployments can enable GetAPI globally with `GETAPI_API_KEY`, override the endpoint with `GETAPI_PROXY_URL`, or customize the exposed list with `GETAPI_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#getapi).
+
+## Troubleshooting
+
+- **401 Unauthorized**: verify that your API key is active in [getapi.pro/keys](https://getapi.pro/keys).
+- **402 Insufficient balance**: check your USD balance or per-key spend limit.
+- **400 Protocol mismatch**: confirm that Anthropic-only Claude models use the native Messages route (handled automatically by the GetAPI router runtime).
+- **Service status**: check [getapi.pro/status](https://getapi.pro/status).

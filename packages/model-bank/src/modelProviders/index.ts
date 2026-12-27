@@ -26,6 +26,7 @@ import ElevenLabsProvider from './elevenlabs';
 import FalProvider from './fal';
 import FireworksAIProvider from './fireworksai';
 import FishAudioProvider from './fishaudio';
+import GetAPIProvider from './getapi';
 import GiteeAIProvider from './giteeai';
 import GithubProvider from './github';
 import GithubCopilotProvider from './githubCopilot';
@@ -234,6 +235,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   VercelAIGatewayProvider,
   CerebrasProvider,
   ZenMuxProvider,
+  GetAPIProvider,
   OpenCodeZenProvider,
   OpenCodeCodingPlanProvider,
   StraicoProvider,
@@ -352,6 +354,7 @@ export { default as ElevenLabsProviderCard } from './elevenlabs';
 export { default as FalProviderCard } from './fal';
 export { default as FireworksAIProviderCard } from './fireworksai';
 export { default as FishAudioProviderCard } from './fishaudio';
+export { default as GetAPIProviderCard } from './getapi';
 export { default as GiteeAIProviderCard } from './giteeai';
 export { default as GithubProviderCard } from './github';
 export { default as GithubCopilotProviderCard } from './githubCopilot';

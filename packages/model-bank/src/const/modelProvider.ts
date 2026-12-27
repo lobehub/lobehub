@@ -24,6 +24,7 @@ export enum ModelProvider {
   Fal = 'fal',
   FireworksAI = 'fireworksai',
   FishAudio = 'fishaudio',
+  GetAPI = 'getapi',
   GiteeAI = 'giteeai',
   Github = 'github',
   GithubCopilot = 'githubcopilot',

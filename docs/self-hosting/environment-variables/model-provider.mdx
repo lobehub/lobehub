@@ -973,6 +973,29 @@ NewAPI is a multi-provider model aggregation service that supports automatic mod
 - Default: `-`
 - Example: `-all,+cerebras-model-1,+cerebras-model-2=cerebras-special`
 
+## GetAPI
+
+### `GETAPI_API_KEY`
+
+- Type: Required for server-side use
+- Description: The GetAPI API key used to enable the provider in server configuration (`ENABLED_GETAPI` is derived automatically from this value). Users can also enter their own key in Settings.
+- Default: `-`
+- Example: `sk-xxxxxx...xxxxxx`
+
+### `GETAPI_PROXY_URL`
+
+- Type: Optional
+- Description: Gateway base URL override. Trailing `/v1` suffixes are normalized automatically so native vendor routes are never doubled.
+- Default: `https://api.getapi.pro`
+- Example: `https://api.getapi.pro`
+
+### `GETAPI_MODEL_LIST`
+
+- Type: Optional
+- Description: Control the exposed GetAPI model list using `+` to add, `-` to hide, and `model_id=display_name` to rename models (comma-separated).
+- Default: `-`
+- Example: `-all,+anthropic/claude-sonnet-5.6,+openai/gpt-6.3-astra`
+
 ## AIHubMix
 
 ### `AIHUBMIX_API_KEY`

@@ -974,6 +974,29 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：`-`
 - 示例：`-all,+cerebras-model-1,+cerebras-model-2=cerebras-special`
 
+## GetAPI
+
+### `GETAPI_API_KEY`
+
+- 类型：服务端使用时必选
+- 描述：GetAPI 的 API 密钥。填写后自动在服务端启用该服务商（`ENABLED_GETAPI` 由该密钥推导）。用户也可以在设置中填写自己的密钥。
+- 默认值：`-`
+- 示例：`sk-xxxxxx...xxxxxx`
+
+### `GETAPI_PROXY_URL`
+
+- 类型：可选
+- 描述：自定义网关根地址。末尾的 `/v1` 会自动归一化去除，避免与原生协议路径重复拼接。
+- 默认值：`https://api.getapi.pro`
+- 示例：`https://api.getapi.pro`
+
+### `GETAPI_MODEL_LIST`
+
+- 类型：可选
+- 描述：控制开放的 GetAPI 模型列表，使用 `+` 新增、`-` 隐藏、`模型ID=展示名` 自定义名称，以英文逗号分隔。
+- 默认值：`-`
+- 示例：`-all,+anthropic/claude-sonnet-5.6,+openai/gpt-6.3-astra`
+
 ## AIHubMix
 
 ### `AIHUBMIX_API_KEY`
