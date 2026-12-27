@@ -9,6 +9,9 @@ const mockGetFileContentByHash = vi.fn().mockResolvedValue('file content');
 const mockGetFileByteArrayByHash = vi
   .fn()
   .mockResolvedValue(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+const mockFindContentsRecorded = vi.fn(
+  async (hashes: string[], _prefix: string) => new Set(hashes),
+);
 const mockIsContentStored = vi.fn().mockResolvedValue(false);
 const mockUploadBuffer = vi.fn().mockResolvedValue({ key: 'mock-key' });
 
@@ -17,6 +20,7 @@ vi.mock('@/server/services/file', () => ({
   FileService: vi.fn(function () {
     return {
       createGlobalFile: mockCreateGlobalFile,
+      findContentsRecorded: mockFindContentsRecorded,
       getFileByteArrayByHash: mockGetFileByteArrayByHash,
       getFileContentByHash: mockGetFileContentByHash,
       isContentStored: mockIsContentStored,
@@ -232,6 +236,48 @@ describe('SkillResourceService', () => {
       ]);
       expect(mockCreateGlobalFile).toHaveBeenCalledTimes(1);
       expect(result['references/rules.md']).toEqual({ fileHash: sha256(kept), size: kept.length });
+    });
+
+    it('looks up the files of the replaced version together and checks only the rest', async () => {
+      const kept = Buffer.from('unchanged rules');
+      const foreign = Buffer.from('recorded at a user upload');
+      const added = Buffer.from('tick 2');
+      const meta = (data: Buffer) => ({ fileHash: sha256(data), size: data.length });
+      mockIsContentStored.mockClear();
+      mockFindContentsRecorded.mockClear();
+      mockFindContentsRecorded.mockResolvedValueOnce(new Set([sha256(kept)]));
+      const service = new SkillResourceService({} as any, 'user-1');
+
+      const result = await service.storeResources(
+        'zip-next',
+        new Map([
+          ['learnings/LOG.md', added],
+          ['references/copy.md', kept],
+          ['references/foreign.md', foreign],
+          ['references/rules.md', kept],
+        ]),
+        {
+          'learnings/LOG.md': meta(Buffer.from('tick 1')),
+          'references/foreign.md': meta(foreign),
+          'references/rules.md': meta(kept),
+        },
+      );
+
+      expect(mockFindContentsRecorded).toHaveBeenCalledExactlyOnceWith(
+        [sha256(foreign), sha256(kept)],
+        'skills/source_files/',
+      );
+      expect(mockIsContentStored.mock.calls.map(([hash]) => hash)).toEqual([
+        sha256(added),
+        sha256(foreign),
+      ]);
+      expect(mockUploadBuffer).toHaveBeenCalledTimes(2);
+      expect(result).toEqual({
+        'learnings/LOG.md': meta(added),
+        'references/copy.md': meta(kept),
+        'references/foreign.md': meta(foreign),
+        'references/rules.md': meta(kept),
+      });
     });
 
     it('should pass correct metadata to createGlobalFile', async () => {

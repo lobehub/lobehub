@@ -47,11 +47,15 @@ export class SkillResourceService {
    *
    * @param zipHash - ZIP package hash, the key prefix of newly stored files
    * @param resources - Resource file mapping Map<VirtualPath, Buffer>
+   * @param current - Files of the version being replaced. Those the new package
+   *   keeps are looked up together, so an update costs what it changes and not
+   *   a query and a storage request for every file of the skill
    * @returns Record<VirtualPath, SkillResourceMeta> mapping
    */
   async storeResources(
     zipHash: string,
     resources: Map<string, Buffer>,
+    current?: Record<string, SkillResourceMeta> | null,
   ): Promise<Record<string, SkillResourceMeta>> {
     log('storeResources: starting with zipHash=%s, resourceCount=%d', zipHash, resources.size);
     const result: Record<string, SkillResourceMeta> = {};
@@ -66,6 +70,14 @@ export class SkillResourceService {
       if (entry) entry.paths.push(virtualPath);
       else pathsByHash.set(fileHash, { buffer, paths: [virtualPath] });
     }
+
+    const kept = await this.findKept(new Set(pathsByHash.keys()), current);
+    for (const fileHash of kept) {
+      const { buffer, paths } = pathsByHash.get(fileHash)!;
+      for (const virtualPath of paths) result[virtualPath] = { fileHash, size: buffer.length };
+      pathsByHash.delete(fileHash);
+    }
+    log('storeResources: keeping %d stored contents', kept.size);
 
     // Each file is an object-storage upload plus a row insert; a Market skill can
     // carry hundreds of them, so storing them one at a time dominated install time.
@@ -195,6 +207,24 @@ export class SkillResourceService {
   }
 
   // ===== Private Methods =====
+
+  /**
+   * The contents a new package shares with the version it replaces. A record that
+   * points outside the skill files (a user's own upload) is left out: its object
+   * goes when the user deletes the file, so the skill needs a copy of its own.
+   */
+  private async findKept(
+    hashes: Set<string>,
+    current?: Record<string, SkillResourceMeta> | null,
+  ): Promise<Set<string>> {
+    const shared = new Set(
+      Object.values(current ?? {})
+        .map((meta) => meta.fileHash)
+        .filter((hash) => hashes.has(hash)),
+    );
+    if (shared.size === 0) return shared;
+    return this.fileService.findContentsRecorded([...shared], SKILL_FILE_PREFIX);
+  }
 
   private async storeResource(
     zipHash: string,
