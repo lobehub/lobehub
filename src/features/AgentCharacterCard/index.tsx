@@ -68,6 +68,8 @@ const styles = stylex.create({
     textAlign: { default: 'end', [NARROW]: 'start' },
   },
   empty: {
+    aspectRatio: 'auto',
+    minHeight: '240px',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadiusLG,
     borderStyle: 'dashed',
@@ -266,7 +268,9 @@ const AgentCharacterCard = memo(() => {
         )}
       >
         {sheet || !readOnly ? (
-          <div {...stylex.props(styles.sheet, !sheet && styles.empty, sheetMarker)}>
+          <div
+            {...stylex.props(styles.sheet, !sheet && !card.generating && styles.empty, sheetMarker)}
+          >
             {renderSheet()}
           </div>
         ) : null}
