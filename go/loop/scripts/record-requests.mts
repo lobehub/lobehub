@@ -22,7 +22,8 @@ interface Head {
   bytes?: number;
   mimeType: string;
 }
-let assets: Record<string, { head?: Head | null; sent?: Media; source?: Media; status?: number }> = {};
+/** `error` is what a download says that got no answer, `large` a file over the limit. */
+let assets: Record<string, { error?: string; head?: Head | null; large?: boolean; sent?: Media; source?: Media; status?: number }> = {};
 const read = (media: Media) => readFileSync(path.join(blobs, media.blob));
 
 const state = globalThis as any;
@@ -35,7 +36,9 @@ state.recordDownload = async (url: string, init?: { method?: string }) => {
     if (head.bytes !== undefined) headers.set('content-length', String(head.bytes));
     return new Response(null, { headers });
   }
-  const { source, status = 200 } = assets[url] ?? {};
+  const { error, large, source, status = 200 } = assets[url] ?? {};
+  if (error) throw new Error(error);
+  if (large) return new Response('x', { headers: { 'content-length': String(2 ** 40) } });
   if (!source) throw new Error(`no asset for ${url}`);
   return new Response(read(source), { headers: { 'content-type': source.mimeType }, status });
 };

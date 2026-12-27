@@ -205,6 +205,9 @@ func toolCalls(message *js.Object) []any {
 // anthropicHistory is buildAnthropicMessages: every tool_use is followed at once
 // by its result, whatever order the messages came in.
 func (c *conversion) anthropicHistory(input []any, caching bool, budget imageBudget) ([]any, error) {
+	// One dead link must not end the call: the image stays in the history, so
+	// every later turn would end as well.
+	budget.omitUnavailable = true
 	messages, err := c.inlineImages(input, budget)
 	if err != nil {
 		return nil, err

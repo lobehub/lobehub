@@ -36,8 +36,8 @@ func mediaCall(apiType, model, kind string, assets Assets) *Call {
 
 // A file that did not arrive is the error the TypeScript runtime names it.
 func TestFileErrors(t *testing.T) {
-	failed := heldAssets{Content: {Err: errors.New("Fetch failed: gone")}, Picture: {Err: errors.New("Fetch failed: gone")}, Headers: {Head: &Head{}}}
-	large := heldAssets{Content: {Err: ErrTooLarge}, Picture: {Err: ErrTooLarge}, Headers: {Head: &Head{}}}
+	failed := heldAssets{Content: {Err: errors.New("Fetch failed: gone")}}
+	large := heldAssets{Content: {Err: ErrTooLarge}, Headers: {Head: &Head{}}}
 	long := heldAssets{Content: {Source: &Media{Data: make([]byte, 20*megabyte+1)}}}
 	limit := "Remote binary exceeds the 104857600-byte download limit"
 	for _, test := range []struct {
@@ -45,10 +45,7 @@ func TestFileErrors(t *testing.T) {
 		assets           Assets
 		kindOf, message  string
 	}{
-		{"anthropic", "claude-sonnet-4-5", "image_url", failed, "ProviderBizError", "Fetch failed: gone"},
-		{"anthropic", "claude-sonnet-4-5", "image_url", large, "InputFileTooLarge", limit},
-		{"bedrock", "claude-sonnet-4-5", "image_url", large, "Error", limit},
-		{"google", "gemini-3-pro", "image_url", failed, "ProviderBizError", "Fetch failed: gone"},
+		{"google", "gemini-3-pro", "image_url", large, "ProviderBizError", limit},
 		{"openai", "gpt-4o", "audio_url", failed, "AgentRuntimeError", "Fetch failed: gone"},
 		{"openai", "gpt-4o", "audio_url", long, "InputFileTooLarge", "Remote binary exceeds the 20971520-byte download limit"},
 	} {

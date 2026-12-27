@@ -277,28 +277,41 @@ func TestLinksForGemini(t *testing.T) {
 	}
 }
 
+// A file that is gone stays in the history. The request goes out without it.
 func TestFilesThatDoNotCome(t *testing.T) {
+	unreachable := func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(599) }
+	forbidden := func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(403) }
+	large := func(out http.ResponseWriter, _ *http.Request) { out.Header().Set("Content-Length", "104857601") }
 	for _, test := range []struct {
-		name            string
-		answer          http.HandlerFunc
-		kind, wantKind  string
-		message, absent string
+		name             string
+		answer           http.HandlerFunc
+		api, model, kind string
+		want             string
 	}{
-		{"unreachable", func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(599) }, "image_url", "", "Fetch failed: request to https://files failed", "signature"},
-		{"declared too large", func(out http.ResponseWriter, _ *http.Request) { out.Header().Set("Content-Length", "104857601") }, "image_url", "InputFileTooLarge", "exceeds", "signature"},
+		{"unreachable", unreachable, "anthropic", "claude-sonnet-4-5", "image_url", "[Image omitted: the image could not be downloaded]"},
+		{"forbidden", forbidden, "anthropic", "claude-sonnet-4-5", "image_url", "[Image omitted: the image could not be downloaded]"},
+		{"too large", large, "anthropic", "claude-sonnet-4-5", "image_url", "[Image omitted: the image is too large to send to the model]"},
+		{"unreachable", unreachable, "google", "gemini-2.5-pro", "image_url", "[image omitted: the image could not be downloaded]"},
+		{"forbidden", forbidden, "google", "gemini-3-pro", "video_url", "[video omitted: the video could not be downloaded]"},
+		{"unreachable", unreachable, "google", "gemini-3-pro", "audio_url", "[audio omitted: the audio could not be downloaded]"},
 	} {
 		u, w, _ := library(t, test.answer)
-		_, err := u.Call(t.Context(), u.shown("anthropic", "claude-sonnet-4-5", test.kind, "https://files/a?signature=1"), none)
-		refused := refusalOf(t, err)
-		if !strings.Contains(refused.Message, test.message) || strings.Contains(refused.Message, test.absent) || test.wantKind != "" && refused.Type != test.wantKind || len(w.said) != 0 {
-			t.Errorf("%s: %+v after %d requests", test.name, refused, len(w.said))
+		_, err := u.Call(t.Context(), u.shown(test.api, test.model, test.kind, "https://files/a?signature=1"), none)
+		failureOf(t, err)
+		if len(w.said) != 1 || !strings.Contains(w.said[0].body, test.want) || strings.Contains(w.said[0].body, "signature=1") {
+			t.Errorf("%s %s %s: %d requests, %.500s", test.name, test.api, test.kind, len(w.said), w.said[0].body)
 		}
+	}
+	u, w, _ := library(t, large)
+	_, err := u.Call(t.Context(), u.shown("google", "gemini-2.5-pro", "image_url", "https://files/a?signature=1"), none)
+	if refused := refusalOf(t, err); !strings.Contains(refused.Message, "exceeds") || strings.Contains(refused.Message, "signature") || len(w.said) != 0 {
+		t.Errorf("%+v after %d requests", refused, len(w.said))
 	}
 	// Private addresses are refused for links, even where a user may name one as an endpoint.
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the file was asked for") }))
 	defer server.Close()
-	u := newUpstream(t, Config{}, nil)
-	if _, err := u.Call(t.Context(), u.shown("anthropic", "claude-sonnet-4-5", "image_url", server.URL+"/a?signature=1"), none); !strings.HasPrefix(refusalOf(t, err).Message, "SSRF blocked: 127.0.0.1 is not allowed") {
+	u = newUpstream(t, Config{}, nil)
+	if err := u.media.file(t.Context(), server.URL+"/a?signature=1", provider.Need{Limit: 100}).Err; err == nil || !strings.HasPrefix(err.Error(), "SSRF blocked: 127.0.0.1 is not allowed") {
 		t.Error(err)
 	}
 	if head := u.media.head(t.Context(), server.URL); head.OK {
@@ -358,11 +371,27 @@ func TestMemoryIsBounded(t *testing.T) {
 	}
 }
 
+// Whoever stops the turn ends the download as well. That is no file that is
+// gone: nothing is sent without it.
 func TestStopWhileLoading(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	u, w, _ := library(t, func(http.ResponseWriter, *http.Request) { cancel() })
-	if _, err := u.Call(ctx, u.shown("anthropic", "claude-sonnet-4-5", "image_url", "https://files/a"), none); err != context.Canceled || len(w.said) != 0 {
-		t.Errorf("%v after %d requests", err, len(w.said))
+	for _, test := range []struct{ api, model, kind string }{
+		{"anthropic", "claude-sonnet-4-5", "image_url"},
+		{"bedrock", "claude-sonnet-4-5", "image_url"},
+		{"google", "gemini-2.5-pro", "image_url"},
+		{"google", "gemini-3-pro", "video_url"},
+		{"google", "gemini-3-pro", "audio_url"},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		u, w, _ := library(t, func(out http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				cancel()
+				out.WriteHeader(404)
+			}
+		})
+		request := u.shown(test.api, test.model, test.kind, "https://files/a", "https://files/b")
+		if _, err := u.Call(ctx, request, none); err != context.Canceled || len(w.said) != 0 {
+			t.Errorf("%s %s: %v after %d requests", test.api, test.kind, err, len(w.said))
+		}
 	}
 }
 

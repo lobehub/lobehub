@@ -105,7 +105,8 @@ type imageBudget struct {
 	lowWatermark    float64
 	maxImage, total int
 	// omitUnavailable puts a note in the place of an image that cannot be
-	// downloaded. Without it such an image ends the call.
+	// downloaded or is over the download limit. Without it such an image ends
+	// the call.
 	omitUnavailable bool
 	// within is how long the download of one image may take, 0 for as long as
 	// it needs.
@@ -259,7 +260,7 @@ func (c *conversion) inlineImages(messages []any, budget imageBudget) ([]any, er
 
 	images := make([]*inlineImage, len(refs))
 	slots := make([]imageSlot, len(refs))
-	unavailable := map[int]bool{}
+	unavailable, oversized := map[int]bool{}, map[int]bool{}
 	for i, ref := range refs {
 		parts, _ := js.AsArray(js.AsObject(messages[ref.message]).Get("content"))
 		uri := js.AsString(js.AsObject(js.AsObject(parts[ref.part]).Get("image_url")).Get("url"))
@@ -268,10 +269,17 @@ func (c *conversion) inlineImages(messages []any, budget imageBudget) ([]any, er
 			if !budget.omitUnavailable {
 				return nil, err
 			}
-			unavailable[i] = true
+			var refused *RefusedError
+			if errors.As(err, &refused) && refused.Type == inputTooLarge {
+				oversized[i] = true
+			} else {
+				unavailable[i] = true
+			}
+		} else if images[i] != nil && len(images[i].data) > budget.maxImage {
+			oversized[i] = true
 		}
 		slots[i] = imageSlot{message: ref.message, anchor: ref.anchor}
-		if images[i] != nil && len(images[i].data) <= budget.maxImage {
+		if images[i] != nil && !oversized[i] {
 			slots[i].bytes = len(images[i].data)
 		}
 	}
@@ -280,13 +288,13 @@ func (c *conversion) inlineImages(messages []any, budget imageBudget) ([]any, er
 	out := slices.Clone(messages)
 	for i, ref := range refs {
 		img := images[i]
-		if img == nil && !omitted[i] && !unavailable[i] {
+		if img == nil && !omitted[i] && !unavailable[i] && !oversized[i] {
 			continue
 		}
 		part := textBlock(omittedImage)
 		if unavailable[i] {
 			part = textBlock(unavailableImage)
-		} else if img != nil && len(img.data) > budget.maxImage {
+		} else if oversized[i] {
 			part = textBlock(oversizedImage)
 		} else if !omitted[i] {
 			part = js.Obj("image_url", js.Obj("url", "data:"+img.mime+";base64,"+img.data), "type", "image_url")

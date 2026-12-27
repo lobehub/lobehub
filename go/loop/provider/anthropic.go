@@ -66,7 +66,7 @@ func (c *conversion) anthropicMessages(runtime messagesRuntime, payload, plan *j
 	if err != nil {
 		// The runtime's error mapping knows no kind for a file it could not load.
 		var refused *RefusedError
-		if errors.As(err, &refused) && refused.Type == "AgentRuntimeError" {
+		if errors.As(err, &refused) && refused.Type != inputTooLarge {
 			err = &RefusedError{Type: "ProviderBizError", Message: refused.Message}
 		}
 		return nil, err

@@ -217,6 +217,12 @@ func (a *assets) load(key string) (provider.Asset, bool) {
 	if status, ok := record.Get("status").(float64); ok {
 		asset = provider.Asset{Err: fmt.Errorf("Failed to download file: HTTP %v", status)}
 	}
+	if said := js.AsString(record.Get("error")); said != "" {
+		asset = provider.Asset{Err: errors.New(said)}
+	}
+	if js.Truthy(record.Get("large")) {
+		asset = provider.Asset{Err: provider.ErrTooLarge}
+	}
 	if record.Has("head") {
 		head := js.AsObject(record.Get("head"))
 		length, stated := head.Get("bytes").(float64)

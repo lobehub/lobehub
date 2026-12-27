@@ -712,6 +712,7 @@ if (api === 'strict') {
   process.exit(0);
 }
 
+const SLOW = 'Fetch failed: The operation was aborted.';
 /** The request after the upstream could not load the images of the first one. */
 if (api === 'resends') {
   const [png, webp, large, none] = ['fcf53cae', 'f596f1b0', '657661af', 'e3b0c442'].map((start) => manifest.find(({ blob }) => blob.startsWith(start))!);
@@ -721,7 +722,7 @@ if (api === 'resends') {
     [at('b')]: { source: { blob: webp.blob, mimeType: '' } },
     [at('large.png')]: { sent: large.sent, source: { blob: large.blob, mimeType: 'image/png' } },
     [at('empty.png')]: { source: { blob: none.blob, mimeType: 'image/png' } },
-    [at('gone.png')]: { gone: true }, 'https://': { gone: true },
+    [at('gone.png')]: { gone: true }, [at('huge.png')]: { large: true }, [at('slow.png')]: { error: SLOW }, 'https://': { gone: true },
   };
   const picture = (url: string, more = {}) => ({ image_url: { url, ...more }, type: 'image_url' });
   const embedded = `data:image/png;base64,${readFileSync(path.join(blobs, png.blob)).toString('base64')}`;
@@ -730,7 +731,7 @@ if (api === 'resends') {
     { content: '', role: 'assistant', tool_calls: [{ function: { arguments: '{}', name: 'draw' }, id: 'call_1', type: 'function' }] },
     { content: [{ text: 'Drawn', type: 'text' }, picture(at('b'))], name: 'draw', role: 'tool', tool_call_id: 'call_1' },
     { content: [picture(at('a.png'))], name: 'draw', role: 'tool', tool_call_id: 'orphan' },
-    { content: [picture(at('large.png')), picture(at('empty.png')), picture('https://'), picture('blob:https://files.test/1')], role: 'user' },
+    { content: [picture(at('large.png')), picture(at('huge.png')), picture(at('slow.png')), picture(at('empty.png')), picture('https://'), picture('blob:https://files.test/1')], role: 'user' },
   ];
   const stories = [history, history.slice(1, 3), [{ content: [picture(embedded)], role: 'user' }], [{ content: at('a.png'), role: 'user' }], [{ content: [picture('HTTPS://files.test/none.png')], role: 'user' }]];
   const refusals = [
@@ -754,23 +755,25 @@ if (api === 'resends') {
             });
   process.exit(0);
 }
-/** Files whose host answers with the page of an error. */
+/** Files that do not arrive: the page of an error, no answer, none in time, or too much of one. */
 if (api === 'pages') {
   const [png, wav, mp4] = ['image/png', 'audio/wav', 'video/mp4'].map((type) => [...manifest, ...others].find(({ mimeType }) => mimeType === type)!);
   const files: Record<string, any> = { audio_url: wav, image_url: png, video_url: mp4 };
   for (const [apiType, provider, model, options, env] of [
     ['anthropic', 'lobehub', 'claude-sonnet-4-5', {}, {}], ['anthropic', 'anthropic', 'claude-sonnet-5-6', {}, {}], ['bedrock', 'lobehub', 'claude-sonnet-4-5', { region: 'us-east-1' }, {}],
     ['google', 'lobehub', 'gemini-2.5-pro', {}, {}], ['google', 'google', 'gemini-3-pro-preview', {}, {}], ['openai', 'lobehub', 'gpt-4o', {}, {}], ['openai', 'lobehub', 'gpt-4o', {}, { LLM_VISION_IMAGE_USE_BASE64: '1' }], ['openai', 'openai', 'gpt-4o-audio-preview', {}, {}],
-    ['moonshot', 'moonshot', 'kimi-k2.5', {}, {}], ['minimax', 'minimax', 'MiniMax-M2', {}, {}], ['zhipu', 'zhipu', 'glm-5v-turbo', {}, {}], ['qwen', 'qwen', 'qwen3-omni-flash', {}, {}], ['ollama', 'ollama', 'llava', { baseURL: 'http://127.0.0.1:11434' }, {}], ['openrouter', 'openrouter', 'google/gemini-2.5-pro', {}, {}],
+    ['moonshot', 'moonshot', 'kimi-k2.5', {}, {}], ['minimax', 'minimax', 'MiniMax-M2', {}, {}], ['minimax', 'minimax', 'MiniMax-M3', { baseURL: 'https://api.minimax.io/anthropic', sdkType: 'anthropic' }, {}],
+    ['deepseek', 'deepseek', 'deepseek-v4-pro', { baseURL: 'https://api.deepseek.com/anthropic', sdkType: 'anthropic' }, {}], ['moonshot', 'moonshot', 'kimi-k2.5', { baseURL: 'https://api.moonshot.ai/anthropic', sdkType: 'anthropic' }, {}], ['kimicodingplan', 'kimicodingplan', 'kimi-k2.5', {}, {}],
+    ['zhipu', 'zhipu', 'glm-5v-turbo', {}, {}], ['qwen', 'qwen', 'qwen3-omni-flash', {}, {}], ['ollama', 'ollama', 'llava', { baseURL: 'http://127.0.0.1:11434' }, {}], ['openrouter', 'openrouter', 'google/gemini-2.5-pro', {}, {}],
     ['githubcopilot', 'githubcopilot', 'gpt-4o', {}, {}], ['githubcopilot', 'githubcopilot', 'claude-sonnet-4.5', {}, {}], ['vertexai', 'lobehub', 'gemini-2.5-pro', { project: 'p', region: 'global' }, {}], ['azureopenai', 'lobehub', 'gpt-4o', { baseURL: 'https://r.openai.azure.com' }, { LLM_VISION_IMAGE_USE_BASE64: '1' }],
     ['openai', 'openai', 'gpt-5.5', {}, { LLM_VISION_IMAGE_USE_BASE64: '1', LLM_VISION_VIDEO_USE_BASE64: '1' }], ['cloudflare', 'cloudflare', '@cf/meta/llama-3.2-11b-vision-instruct', { baseURLOrAccountID: 'account' }, {}], ['groq', 'groq', 'llava', {}, { LLM_VISION_VIDEO_USE_BASE64: '1' }],
   ] as [string, string, string, any, any][])
     for (const type of Object.keys(files))
-      for (const status of [undefined, 403, 404, 503]) {
+      for (const state of [{}, { status: 403 }, { status: 404 }, { status: 503 }, { error: 'Fetch failed: request to https://files.test failed' }, { error: SLOW }, { large: true }]) {
         // The runtime remembers the files it got.
         const { blob, mimeType } = files[type], url = `https://files.test/${listed}`;
         list({
-          assets: { [url]: { head: null, source: { blob, mimeType }, status } },
+          assets: { [url]: { head: null, source: { blob, mimeType }, ...state } },
           payload: { messages: [{ content: [{ text: 'Look', type: 'text' }, { type, [type]: { url } }], role: 'user' }], model }, route: { apiType, options, provider },
           env: { ...Object.fromEntries(VENDOR_ENV.map((name) => [name, null])), LLM_VISION_IMAGE_USE_BASE64: null, LLM_VISION_VIDEO_USE_BASE64: null, ...MODULE_ENV, ...env },
         });

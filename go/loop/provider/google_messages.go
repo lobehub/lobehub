@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/base64"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -176,8 +177,19 @@ func (c *conversion) googlePart(sent googleModel, part *js.Object) (*js.Object, 
 		}
 	}
 	source, err := c.download(uri, wholeFile)
+	if err != nil {
+		// The user can do something about a file that is too large.
+		var refused *RefusedError
+		if errors.As(err, &refused) && refused.Type == inputTooLarge {
+			return nil, err
+		}
+		// The file stays in the history, so a dead link would end every later
+		// turn as well.
+		kind = strings.TrimSuffix(kind, "_url")
+		return signed("text", "["+kind+" omitted: the "+kind+" could not be downloaded]"), nil
+	}
 	if source == nil {
-		return nil, err
+		return nil, nil
 	}
 	mime := FileType(source.MIME, source.Data)
 	switch kind {
