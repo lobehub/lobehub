@@ -1,0 +1,256 @@
+'use client';
+
+import { CHARACTER_SHEET_PAPER_COLOR } from '@lobechat/prompts';
+import { agentDisplayName } from '@lobechat/types';
+import { ActionIcon, Button, DropdownMenu, Flexbox, Image, Spin } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { MoreHorizontal, Share2Icon, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { memo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { AgentEmojiPacks } from '@/business/client/features/AgentEmojiPacks';
+import { openFilePicker } from '@/features/AgentProfileArtwork/utils';
+import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
+import NavHeader from '@/features/NavHeader';
+import WideScreenContainer from '@/features/WideScreenContainer';
+import { isCharacterTextIncomplete } from '@/services/artworkGeneration/characterCardText';
+import { useHeaderActionSize } from '@/styles/density';
+
+import { sheetSize } from './layout.stylex';
+import { sheetMarker } from './markers.stylex';
+import { paper } from './paper.stylex';
+import { Poster } from './Poster';
+import { openCharacterCardShare } from './Share';
+import { SHEET_IMAGE_STYLE, useSheetPaperColor } from './sheetPaper';
+import { useCharacterCard } from './useCharacterCard';
+
+/** Buttons over the picture take the ink of the card: the app's own vanish on it in dark mode. */
+const ON_PAPER = { background: 'rgb(34 38 42 / 78%)', color: '#fff' };
+/** Same for the icons of the header, which read their colours from the theme. */
+const TOOLBAR_ON_PAPER = {
+  '--lobe-color-fill-secondary': 'rgb(34 38 42 / 8%)',
+  '--lobe-color-text': '#22262a',
+  '--lobe-color-text-secondary': '#4d5a5c',
+  '--lobe-color-text-tertiary': '#4d5a5c',
+} as CSSProperties;
+/** The bar lies over the name and lets clicks through to it, except on its own buttons. */
+const TOOLBAR_SLOTS = {
+  left: { pointerEvents: 'auto' },
+  right: { pointerEvents: 'auto' },
+} satisfies Record<string, CSSProperties>;
+
+const styles = stylex.create({
+  actions: {
+    position: 'absolute',
+    insetBlockStart: '16px',
+    insetInlineEnd: '16px',
+    opacity: {
+      'default': 0,
+      ':focus-within': 1,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', sheetMarker)]: 1,
+    },
+    transitionDuration: cssVar.motionDurationMid,
+    transitionProperty: 'opacity',
+  },
+  empty: {
+    aspectRatio: 'auto',
+    minHeight: '240px',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    borderStyle: 'dashed',
+    borderWidth: '1px',
+  },
+  sheet: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    aspectRatio: '3 / 2',
+  },
+  sheetHint: {
+    maxWidth: '420px',
+    color: paper.secondary,
+    textAlign: 'center',
+    textWrap: 'balance',
+  },
+  // Edge to edge, but never taller than the page: beyond that the paper carries on beside it.
+  // Bound by its width: a bound on the height would let the picture overflow onto the name.
+  sheetPrinted: { width: '100%', maxWidth: sheetSize.maxWidth, marginInline: 'auto' },
+});
+
+const AgentCharacterCard = memo(() => {
+  const { t } = useTranslation(['setting', 'common']);
+  const card = useCharacterCard();
+  const { meta, profile, readOnly } = card;
+  const actionSize = useHeaderActionSize(true);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const sheet = card.generating ? undefined : profile?.characterSheet;
+  const paperColor = useSheetPaperColor(sheet) ?? CHARACTER_SHEET_PAPER_COLOR;
+
+  const renderGenerate = (label: string, style?: typeof ON_PAPER) =>
+    card.canGenerate ? (
+      <Button
+        disabled={card.busy || card.uploading}
+        icon={WandSparkles}
+        style={style}
+        type={style ? undefined : 'primary'}
+        variant={style ? 'secondary' : undefined}
+        onClick={() => void card.generate()}
+      >
+        {label}
+      </Button>
+    ) : null;
+  const renderUpload = (style?: typeof ON_PAPER) => (
+    <Button
+      disabled={card.busy}
+      icon={UploadIcon}
+      loading={card.uploading}
+      style={style}
+      variant={'secondary'}
+      onClick={() => inputRef.current && openFilePicker(inputRef.current)}
+    >
+      {t('characterCard.upload')}
+    </Button>
+  );
+
+  const renderSheet = () => {
+    if (card.generating)
+      return (
+        <Flexbox align={'center'} gap={12}>
+          <Spin size="large" variant="network" />
+          <div {...stylex.props(styles.sheetHint)}>
+            {t(
+              isCharacterTextIncomplete(profile)
+                ? 'characterCard.writing'
+                : 'characterCard.drawing',
+            )}
+          </div>
+          <Button variant={'secondary'} onClick={card.cancel}>
+            {t('settingAgent.artwork.cancel')}
+          </Button>
+        </Flexbox>
+      );
+
+    if (sheet)
+      return (
+        <>
+          <Image
+            alt={t('characterCard.sheetAlt', { name: agentDisplayName(meta) })}
+            src={sheet}
+            variant={'borderless'}
+            styles={{
+              image: SHEET_IMAGE_STYLE,
+              wrapper: { background: 'transparent', height: '100%', width: '100%' },
+            }}
+          />
+          {readOnly ? null : (
+            <Flexbox horizontal gap={8} {...stylex.props(styles.actions)}>
+              {renderGenerate(t('characterCard.redraw'), ON_PAPER)}
+              {renderUpload(ON_PAPER)}
+              <DropdownMenu
+                items={[
+                  {
+                    danger: true,
+                    icon: Trash2,
+                    key: 'remove',
+                    label: t('characterCard.remove'),
+                    onClick: () => void card.save({ characterSheet: undefined }).catch(() => {}),
+                  },
+                ]}
+              >
+                <Button
+                  aria-label={t('characterCard.more')}
+                  disabled={card.busy}
+                  icon={MoreHorizontal}
+                  style={ON_PAPER}
+                  variant={'secondary'}
+                />
+              </DropdownMenu>
+            </Flexbox>
+          )}
+        </>
+      );
+
+    const emptyHint = card.canGenerate
+      ? 'characterCard.emptyHint'
+      : 'characterCard.emptyUploadHint';
+
+    return (
+      <Flexbox align={'center'} gap={16}>
+        <div {...stylex.props(styles.sheetHint)}>
+          {t(card.failed ? 'settingAgent.artwork.generateFailed' : emptyHint)}
+        </div>
+        <Flexbox horizontal gap={8}>
+          {renderGenerate(t(card.failed ? 'settingAgent.artwork.retry' : 'characterCard.generate'))}
+          {renderUpload()}
+        </Flexbox>
+      </Flexbox>
+    );
+  };
+
+  const picture =
+    sheet || !readOnly ? (
+      <div
+        {...stylex.props(
+          styles.sheet,
+          sheet ? styles.sheetPrinted : !card.generating && styles.empty,
+          sheetMarker,
+        )}
+      >
+        {renderSheet()}
+      </div>
+    ) : null;
+
+  return (
+    <Flexbox gap={32}>
+      <Poster
+        meta={meta}
+        paperColor={sheet && paperColor}
+        picture={picture}
+        profile={profile}
+        readOnly={readOnly}
+        toolbar={
+          <NavHeader
+            style={sheet ? TOOLBAR_ON_PAPER : undefined}
+            styles={TOOLBAR_SLOTS}
+            right={
+              sheet ? (
+                <ActionIcon
+                  aria-label={t('characterCard.share.title')}
+                  icon={Share2Icon}
+                  size={actionSize}
+                  title={t('characterCard.share.title')}
+                  onClick={() => openCharacterCardShare({ meta, paperColor, profile, sheet })}
+                />
+              ) : undefined
+            }
+          />
+        }
+        onSave={card.save}
+      />
+      <WideScreenContainer gap={32}>
+        <AgentEmojiPacks agentId={card.agentId} readOnly={readOnly} />
+        <AgentSpeaking />
+      </WideScreenContainer>
+      <input
+        hidden
+        accept={'image/*'}
+        ref={inputRef}
+        type={'file'}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void card.upload(file);
+        }}
+      />
+    </Flexbox>
+  );
+});
+
+AgentCharacterCard.displayName = 'AgentCharacterCard';
+
+export default AgentCharacterCard;
