@@ -350,6 +350,7 @@ export const agentPageChildren: RouteObject[] = [
   // The speaking style used to be a page of its own; it now sits below the character card.
   {
     element: redirectElement('../character'),
+    handle: LEGACY_REDIRECT_HANDLE,
     path: 'speaking',
   },
   {
