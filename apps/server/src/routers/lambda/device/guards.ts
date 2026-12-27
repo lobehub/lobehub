@@ -2,6 +2,7 @@ import { isHiddenBrainDevice, isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import {
   type DeviceModel,
@@ -106,6 +107,21 @@ export const assertDeviceOperable = async (
           ? `Workspace viewers cannot ${action} on this device.`
           : `Only the enrolling member or a workspace owner can ${action} on this private device.`,
     });
+  }
+  if (isManagedCloudDevice(row) && managedDeviceProvider.assertMemberAccess) {
+    try {
+      await managedDeviceProvider.assertMemberAccess(
+        { userId: ctx.userId, workspaceId: ctx.workspaceId },
+        deviceId,
+      );
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      throw new TRPCError({
+        cause: error,
+        code: 'FORBIDDEN',
+        message: error instanceof Error ? error.message : 'Cloud device access denied.',
+      });
+    }
   }
 };
 

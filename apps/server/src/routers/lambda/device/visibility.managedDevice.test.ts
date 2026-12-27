@@ -117,33 +117,23 @@ describe('changing visibility of a workspace managed cloud device', () => {
     });
   });
 
-  it('updates a managed device and notifies the deployment in the same transaction when demoting to private', async () => {
+  it('refuses demoting a workspace managed cloud device to private', async () => {
     const current = deviceRow(MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE, 'public');
-    const updated = { ...current, visibility: 'private' as const };
     mocks.findWorkspaceDeviceById.mockResolvedValue(current);
-    mocks.setWorkspaceDeviceVisibility.mockResolvedValue(updated);
 
     await expect(
       workspaceCaller().setWorkspaceDeviceVisibility({
         deviceId: 'device-1',
         visibility: 'private',
       }),
-    ).resolves.toEqual({ success: true });
-
-    expect(mocks.hasFixedAgentBinding).toHaveBeenCalledWith('device-1');
-    expect(mocks.transaction).toHaveBeenCalledOnce();
-    expect(mocks.setWorkspaceDeviceVisibility).toHaveBeenCalledExactlyOnceWith(
-      txHandle,
-      'device-1',
-      'private',
-    );
-    expect(mocks.onVisibilityChanged).toHaveBeenCalledExactlyOnceWith({
-      db: txHandle,
-      deviceId: 'device-1',
-      userId: 'user-1',
-      visibility: 'private',
-      workspaceId: 'workspace-1',
+    ).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: expect.stringContaining('cannot be made private'),
     });
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.setWorkspaceDeviceVisibility).not.toHaveBeenCalled();
+    expect(mocks.onVisibilityChanged).not.toHaveBeenCalled();
   });
 
   it('propagates a hook failure so the transaction rolls back instead of drifting', async () => {

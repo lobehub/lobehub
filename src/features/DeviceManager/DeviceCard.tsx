@@ -316,14 +316,16 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
               onClick: handlePublish,
             },
           ]
-        : [
-            {
-              icon: <Icon icon={EyeOffIcon} />,
-              key: 'makePrivate',
-              label: tCommon('makePrivate'),
-              onClick: handleMakePrivate,
-            },
-          ]
+        : isManaged
+          ? []
+          : [
+              {
+                icon: <Icon icon={EyeOffIcon} />,
+                key: 'makePrivate',
+                label: tCommon('makePrivate'),
+                onClick: handleMakePrivate,
+              },
+            ]
       : [];
 
   // Share-to-workspace entry for personal enrollments. The share
