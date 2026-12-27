@@ -57,6 +57,7 @@ describe('S3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        config: {},
         middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
@@ -101,6 +102,10 @@ describe('S3', () => {
         forcePathStyle: false,
         region: 'us-east-1',
         requestChecksumCalculation: 'WHEN_REQUIRED',
+        requestHandler: {
+          httpAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+          httpsAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+        },
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
     });
@@ -150,6 +155,7 @@ describe('S3', () => {
       }) {
         return {
           endpoint: config.endpoint,
+          config: {},
           middlewareStack: { add: vi.fn() },
           send: vi.fn().mockResolvedValue({}),
         };
@@ -201,6 +207,7 @@ describe('FileS3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        config: {},
         middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
@@ -224,6 +231,10 @@ describe('FileS3', () => {
         forcePathStyle: false,
         region: 'us-east-1',
         requestChecksumCalculation: 'WHEN_REQUIRED',
+        requestHandler: {
+          httpAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+          httpsAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+        },
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
     });
