@@ -5,6 +5,7 @@ import type {
   AgentTopicSharePolicy,
   LobeAgentAgencyConfig,
 } from '@lobechat/types';
+import { isWorkingDirectorySelectionFixed } from '@lobechat/types';
 import { useCallback, useMemo } from 'react';
 
 import {
@@ -38,7 +39,15 @@ export interface AgentSelectionPoliciesState {
   setExecutionTargetPolicy: (policy: AgentModelSelectionPolicy) => void;
   setModelPolicy: (policy: AgentModelSelectionPolicy) => void;
   setTopicSharePolicy: (policy: AgentTopicSharePolicy) => void;
+  setWorkingDirectoryPolicy: (policy: AgentModelSelectionPolicy) => void;
   topicSharePolicy: AgentTopicSharePolicy;
+  /**
+   * Why the directory cannot be fixed yet, or `undefined` when it can: a
+   * directory only exists on one machine, so the device must be fixed first,
+   * and the agent needs a directory picked on that device.
+   */
+  workingDirectoryFixBlocker?: 'deviceNotFixed' | 'directoryUnset';
+  workingDirectoryPolicy: AgentModelSelectionPolicy;
 }
 
 /**
@@ -81,6 +90,7 @@ export const useAgentSelectionPolicies = (agentId: string): AgentSelectionPolici
     configuredTarget: agencyConfig?.executionTarget,
     devices: publicWorkspaceDevices,
     isHeterogeneous: !!heterogeneousType,
+    selectionPolicy: agencyConfig?.executionTargetSelectionPolicy,
   });
 
   // The selection resolves against the device list; a stored copy may still
@@ -101,7 +111,15 @@ export const useAgentSelectionPolicies = (agentId: string): AgentSelectionPolici
   const setExecutionTargetPolicy = useCallback(
     (policy: AgentModelSelectionPolicy) => {
       if (policy === 'member') {
-        void saveAgencyConfig({ executionTargetSelectionPolicy: 'member' });
+        // A fixed directory only holds on a fixed device; releasing the device
+        // releases the directory too, so re-fixing the device later does not
+        // silently bring back a directory lock nobody re-confirmed.
+        void saveAgencyConfig({
+          executionTargetSelectionPolicy: 'member',
+          ...(agencyConfig?.workingDirectorySelectionPolicy === 'fixed'
+            ? { workingDirectorySelectionPolicy: 'member' }
+            : {}),
+        });
         return;
       }
       // Fixing pins whatever is selected right now, so a run can't fall back to
@@ -114,7 +132,31 @@ export const useAgentSelectionPolicies = (agentId: string): AgentSelectionPolici
         executionTargetSelectionPolicy: 'fixed',
       });
     },
-    [canFixSelection, executionSelection, saveAgencyConfig],
+    [
+      agencyConfig?.workingDirectorySelectionPolicy,
+      canFixSelection,
+      executionSelection,
+      saveAgencyConfig,
+    ],
+  );
+
+  const fixedDeviceId =
+    agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
+    agencyConfig.executionTarget === 'device'
+      ? agencyConfig.boundDeviceId
+      : undefined;
+  const workingDirectoryFixBlocker = !fixedDeviceId
+    ? ('deviceNotFixed' as const)
+    : !agencyConfig?.workingDirByDevice?.[fixedDeviceId]
+      ? ('directoryUnset' as const)
+      : undefined;
+
+  const setWorkingDirectoryPolicy = useCallback(
+    (policy: AgentModelSelectionPolicy) => {
+      if (policy === 'fixed' && workingDirectoryFixBlocker) return;
+      void saveAgencyConfig({ workingDirectorySelectionPolicy: policy });
+    },
+    [saveAgencyConfig, workingDirectoryFixBlocker],
   );
 
   const setModelPolicy = useCallback(
@@ -138,6 +180,11 @@ export const useAgentSelectionPolicies = (agentId: string): AgentSelectionPolici
     setExecutionTargetPolicy,
     setModelPolicy,
     setTopicSharePolicy,
+    setWorkingDirectoryPolicy,
     topicSharePolicy: agencyConfig?.topicSharePolicy ?? 'member',
+    workingDirectoryFixBlocker,
+    // What members actually get: a stored `fixed` without a fixed device
+    // locks nothing, so it must not read as locked here.
+    workingDirectoryPolicy: isWorkingDirectorySelectionFixed(agencyConfig) ? 'fixed' : 'member',
   };
 };

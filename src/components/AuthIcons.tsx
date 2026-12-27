@@ -12,6 +12,8 @@ import {
 } from '@lobehub/ui/icons';
 import { User } from 'lucide-react';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
 const iconComponents: { [key: string]: any } = {
   'apple': Apple,
   'auth0': Auth0,
@@ -31,7 +33,7 @@ const iconComponents: { [key: string]: any } = {
 /**
  * Get the auth icons component for the given provider id
  */
-const AuthIcons = (id: string, size = 36) => {
+const AuthIcons = (id: string, size: number | string = ICON_DISPLAY_SIZE.sm) => {
   const IconComponent = iconComponents[id];
   if (IconComponent) {
     return <IconComponent size={size} />;

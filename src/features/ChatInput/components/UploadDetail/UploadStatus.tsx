@@ -53,8 +53,8 @@ const UploadStatus = memo<UploadStateProps>(({ error, status, size, uploadState 
 
     case 'success': {
       return (
-        <Flexbox horizontal align={'center'} gap={4}>
-          <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} size={12} />
+        <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
           <Text style={{ fontSize: 12 }} type={'secondary'}>
             {formatSize(size)}
           </Text>
@@ -64,8 +64,8 @@ const UploadStatus = memo<UploadStateProps>(({ error, status, size, uploadState 
 
     case 'error': {
       return (
-        <Flexbox horizontal align={'center'} gap={4} style={{ minWidth: 0 }}>
-          <Icon icon={CircleAlertIcon} size={12} style={{ color: cssVar.colorError }} />
+        <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12, minWidth: 0 }}>
+          <Icon icon={CircleAlertIcon} style={{ color: cssVar.colorError }} />
           <Text
             ellipsis={{ tooltip: error }}
             style={{ color: cssVar.colorError, fontSize: 12, maxWidth: 110 }}

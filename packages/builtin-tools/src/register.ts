@@ -1,3 +1,4 @@
+import { A2uiInspectors, A2uiManifest, A2uiRenders } from '@lobechat/builtin-tool-a2ui/client';
 import {
   LobeActivatorInspectors,
   LobeActivatorManifest,
@@ -23,6 +24,11 @@ import {
   AgentManagementRenders,
   AgentManagementStreamings,
 } from '@lobechat/builtin-tool-agent-management/client';
+import {
+  ArtboardInspectors,
+  ArtboardManifest,
+  ArtboardRenders,
+} from '@lobechat/builtin-tool-artboard/client';
 import { AuvIdentifier, AuvInspectors } from '@lobechat/builtin-tool-auv/client';
 import {
   BrowserInspectors,
@@ -30,11 +36,6 @@ import {
   BrowserRenders,
 } from '@lobechat/builtin-tool-browser/client';
 import { CanvasInspectors, CanvasManifest } from '@lobechat/builtin-tool-canvas/client';
-import {
-  ChannelInspectors,
-  ChannelManifest,
-  ChannelRenders,
-} from '@lobechat/builtin-tool-channel/client';
 import {
   ClaudeCodeApiName,
   ClaudeCodeIdentifier,
@@ -88,6 +89,7 @@ import {
 } from '@lobechat/builtin-tool-image-generation/client';
 import {
   KnowledgeBaseInspectors,
+  KnowledgeBaseInterventions,
   KnowledgeBaseManifest,
   KnowledgeBaseRenders,
 } from '@lobechat/builtin-tool-knowledge-base/client';
@@ -100,15 +102,20 @@ import {
 } from '@lobechat/builtin-tool-lobe-agent/client';
 import {
   LocalSystemApiName,
+  LocalSystemFilesPlaceholder,
   LocalSystemIdentifier,
   LocalSystemInspectors,
   LocalSystemInterventions,
-  LocalSystemListFilesPlaceholder,
   LocalSystemManifest,
   LocalSystemRenders,
-  LocalSystemSearchFilesPlaceholder,
   LocalSystemStreamings,
 } from '@lobechat/builtin-tool-local-system/client';
+import {
+  McpEventsIdentifier,
+  McpEventsInspectors,
+  McpEventsInterventions,
+  McpEventsRenders,
+} from '@lobechat/builtin-tool-mcp-events/client';
 import {
   MemoryInspectors,
   MemoryInterventions,
@@ -129,6 +136,7 @@ import {
   PageAgentRenders,
   PageAgentStreamings,
 } from '@lobechat/builtin-tool-page-agent/client';
+import { ProjectInspectors, ProjectManifest } from '@lobechat/builtin-tool-project/client';
 import {
   RemoteDeviceInspectors,
   RemoteDeviceManifest,
@@ -175,11 +183,16 @@ import {
   WebBrowsingRenders,
 } from '@lobechat/builtin-tool-web-browsing/client';
 import {
-  WebOnboardingInspectors,
-  WebOnboardingInterventions,
-  WebOnboardingManifest,
-  WebOnboardingRenders,
-} from '@lobechat/builtin-tool-web-onboarding/client';
+  WebhookIdentifier,
+  WebhookInspectors,
+  WebhookInterventions,
+  WebhookRenders,
+} from '@lobechat/builtin-tool-webhook/client';
+import { WorkIdentifier, WorkInspectors } from '@lobechat/builtin-tool-work/client';
+import {
+  businessBuiltinInspectors,
+  businessBuiltinRenders,
+} from '@lobechat/business-builtin-tools/client';
 import {
   createEditLocalFileInspector,
   createReadLocalFileInspector,
@@ -211,6 +224,7 @@ import { registerBuiltinStreamings } from './streamings';
 import { TwitterIdentifier, TwitterInspectors } from './twitter';
 
 const COPILOT_IDENTIFIER = 'copilot';
+const ANTIGRAVITY_IDENTIFIER = 'antigravity';
 const DROID_IDENTIFIER = 'droid';
 const DEVIN_IDENTIFIER = 'devin';
 const QODER_IDENTIFIER = 'qoder';
@@ -270,11 +284,19 @@ export const registerBuiltinToolSurfaces = (): void => {
   if (builtinToolSurfacesRegistered) return;
 
   registerBuiltinRenders({
-    [ChannelManifest.identifier]: ChannelRenders as Record<string, BuiltinRender>,
+    [A2uiManifest.identifier]: A2uiRenders as Record<string, BuiltinRender>,
+    ...businessBuiltinRenders,
     [AgentBuilderManifest.identifier]: AgentBuilderRenders as Record<string, BuiltinRender>,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsRenders as Record<string, BuiltinRender>,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsRenders,
+      // The documents tool also searches when it serves every library.
+      searchKnowledgeBase: KnowledgeBaseRenders.searchKnowledgeBase,
+    } as Record<string, BuiltinRender>,
     [AgentManagementManifest.identifier]: AgentManagementRenders as Record<string, BuiltinRender>,
     [ClaudeCodeIdentifier]: ClaudeCodeRenders as Record<string, BuiltinRender>,
+    [ANTIGRAVITY_IDENTIFIER]: {
+      [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeRenders[ClaudeCodeApiName.AskUserQuestion],
+    },
     [COPILOT_IDENTIFIER]: {
       execute: RunCommandRender as BuiltinRender,
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeRenders[ClaudeCodeApiName.AskUserQuestion],
@@ -300,8 +322,11 @@ export const registerBuiltinToolSurfaces = (): void => {
     [VideoGenerationManifest.identifier]: VideoGenerationRenders as Record<string, BuiltinRender>,
     [KnowledgeBaseManifest.identifier]: KnowledgeBaseRenders as Record<string, BuiltinRender>,
     [LobeAgentManifest.identifier]: LobeAgentRenders as Record<string, BuiltinRender>,
+    [ArtboardManifest.identifier]: ArtboardRenders,
     [BrowserManifest.identifier]: BrowserRenders as Record<string, BuiltinRender>,
     [LocalSystemManifest.identifier]: LocalSystemRenders as Record<string, BuiltinRender>,
+    [McpEventsIdentifier]: McpEventsRenders,
+    [WebhookIdentifier]: WebhookRenders,
     [MemoryManifest.identifier]: MemoryRenders as Record<string, BuiltinRender>,
     [MessageManifest.identifier]: MessageRenders as Record<string, BuiltinRender>,
     [NotebookIdentifier]: NotebookRenders,
@@ -316,7 +341,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [UserInteractionIdentifier]: UserInteractionRenders as Record<string, BuiltinRender>,
     [LobeActivatorManifest.identifier]: LobeActivatorRenders as Record<string, BuiltinRender>,
     [WebBrowsingManifest.identifier]: WebBrowsingRenders as Record<string, BuiltinRender>,
-    [WebOnboardingManifest.identifier]: WebOnboardingRenders as Record<string, BuiltinRender>,
     [OPENCODE_IDENTIFIER]: {
       ...heterogeneousCliRenders,
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeRenders[ClaudeCodeApiName.AskUserQuestion],
@@ -333,21 +357,25 @@ export const registerBuiltinToolSurfaces = (): void => {
   });
 
   registerBuiltinInspectors({
-    [ChannelManifest.identifier]: ChannelInspectors as Record<string, BuiltinInspector>,
+    [A2uiManifest.identifier]: A2uiInspectors as Record<string, BuiltinInspector>,
+    ...businessBuiltinInspectors,
     [AuvIdentifier]: AuvInspectors as Record<string, BuiltinInspector>,
     // Read-only alias for messages recorded by the original private desktop PR.
     // New manifests and execution routes only advertise lobe-computer-use.
     'lobe-auv': AuvInspectors as Record<string, BuiltinInspector>,
     [AgentBuilderManifest.identifier]: AgentBuilderInspectors as Record<string, BuiltinInspector>,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsInspectors as Record<
-      string,
-      BuiltinInspector
-    >,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsInspectors,
+      searchKnowledgeBase: KnowledgeBaseInspectors.searchKnowledgeBase,
+    } as Record<string, BuiltinInspector>,
     [AgentManagementManifest.identifier]: AgentManagementInspectors as Record<
       string,
       BuiltinInspector
     >,
     [ClaudeCodeIdentifier]: ClaudeCodeInspectors as Record<string, BuiltinInspector>,
+    [ANTIGRAVITY_IDENTIFIER]: {
+      [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeInspectors[ClaudeCodeApiName.AskUserQuestion],
+    },
     [COPILOT_IDENTIFIER]: {
       execute: createRunCommandInspector(
         'builtins.lobe-local-system.apiName.runCommand',
@@ -387,6 +415,9 @@ export const registerBuiltinToolSurfaces = (): void => {
     [LobeAgentManifest.identifier]: LobeAgentInspectors as Record<string, BuiltinInspector>,
     [BrowserManifest.identifier]: BrowserInspectors as Record<string, BuiltinInspector>,
     [LocalSystemManifest.identifier]: LocalSystemInspectors as Record<string, BuiltinInspector>,
+    [McpEventsIdentifier]: McpEventsInspectors,
+    [WebhookIdentifier]: WebhookInspectors,
+    [WorkIdentifier]: WorkInspectors,
     [MemoryManifest.identifier]: MemoryInspectors as Record<string, BuiltinInspector>,
     [MessageManifest.identifier]: MessageInspectors as Record<string, BuiltinInspector>,
     [PageAgentManifest.identifier]: PageAgentInspectors as Record<string, BuiltinInspector>,
@@ -398,6 +429,8 @@ export const registerBuiltinToolSurfaces = (): void => {
     >,
     [SkillStoreManifest.identifier]: SkillStoreInspectors as Record<string, BuiltinInspector>,
     [SkillsManifest.identifier]: SkillsInspectors as Record<string, BuiltinInspector>,
+    [ArtboardManifest.identifier]: ArtboardInspectors,
+    [ProjectManifest.identifier]: ProjectInspectors,
     [CanvasManifest.identifier]: CanvasInspectors,
     [DashboardManifest.identifier]: DashboardInspectors as Record<string, BuiltinInspector>,
     // Dashboard tool calls persisted before the rename to `builtin-dashboard`.
@@ -405,7 +438,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [TaskManifest.identifier]: TaskInspectors as Record<string, BuiltinInspector>,
     [UserInteractionIdentifier]: UserInteractionInspectors as Record<string, BuiltinInspector>,
     [WebBrowsingManifest.identifier]: WebBrowsingInspectors as Record<string, BuiltinInspector>,
-    [WebOnboardingManifest.identifier]: WebOnboardingInspectors as Record<string, BuiltinInspector>,
     [OPENCODE_IDENTIFIER]: {
       ...heterogeneousCliInspectors,
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeInspectors[ClaudeCodeApiName.AskUserQuestion],
@@ -457,11 +489,15 @@ export const registerBuiltinToolSurfaces = (): void => {
       string,
       BuiltinIntervention
     >,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsInterventions as Record<
-      string,
-      BuiltinIntervention
-    >,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsInterventions,
+      deleteKnowledgeBase: KnowledgeBaseInterventions.deleteKnowledgeBase,
+    } as Record<string, BuiltinIntervention>,
     [ClaudeCodeIdentifier]: ClaudeCodeInterventions as Record<string, BuiltinIntervention>,
+    [ANTIGRAVITY_IDENTIFIER]: {
+      [ClaudeCodeApiName.AskUserQuestion]:
+        ClaudeCodeInterventions[ClaudeCodeApiName.AskUserQuestion],
+    },
     codex: {
       [ClaudeCodeApiName.AskUserQuestion]:
         ClaudeCodeInterventions[ClaudeCodeApiName.AskUserQuestion],
@@ -495,8 +531,14 @@ export const registerBuiltinToolSurfaces = (): void => {
     [GoalManifest.identifier]: GoalInterventions as Record<string, BuiltinIntervention>,
     // Goal tool calls persisted before the rename to `builtin-goal`.
     [LegacyGoalIdentifier]: GoalInterventions as Record<string, BuiltinIntervention>,
+    [KnowledgeBaseManifest.identifier]: KnowledgeBaseInterventions as Record<
+      string,
+      BuiltinIntervention
+    >,
     [LobeAgentManifest.identifier]: LobeAgentInterventions as Record<string, BuiltinIntervention>,
     [LocalSystemIdentifier]: LocalSystemInterventions as Record<string, BuiltinIntervention>,
+    [McpEventsIdentifier]: McpEventsInterventions,
+    [WebhookIdentifier]: WebhookInterventions,
     [MemoryManifest.identifier]: MemoryInterventions as Record<string, BuiltinIntervention>,
     [MessageManifest.identifier]: MessageInterventions as Record<string, BuiltinIntervention>,
     [DashboardManifest.identifier]: DashboardInterventions as Record<string, BuiltinIntervention>,
@@ -507,19 +549,15 @@ export const registerBuiltinToolSurfaces = (): void => {
       string,
       BuiltinIntervention
     >,
-    [WebOnboardingManifest.identifier]: WebOnboardingInterventions as Record<
-      string,
-      BuiltinIntervention
-    >,
   });
 
   registerBuiltinPlaceholders({
     [LocalSystemIdentifier]: {
-      [LocalSystemApiName.searchFiles]: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
-      [LocalSystemApiName.listFiles]: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.searchFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.listFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
       // Legacy aliases — keep these so historical messages keep rendering.
-      listLocalFiles: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
-      searchLocalFiles: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
+      listLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      searchLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
     },
     [VideoGenerationManifest.identifier]: VideoGenerationPlaceholders as Record<
       string,

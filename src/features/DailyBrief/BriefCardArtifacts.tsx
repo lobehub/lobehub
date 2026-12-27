@@ -4,6 +4,7 @@ import { SkillsIcon } from '@lobehub/ui/icons';
 import { ChevronRightIcon, FileTextIcon, type LucideIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { openAgentSkillModal, preloadAgentSkillModal } from '@/features/AgentSkillModal/loader';
 import { useAgentSkill } from '@/features/AgentSkillModal/useAgentSkill';
 import { openDocumentModal, preloadDocumentModal } from '@/features/DocumentModal/loader';
@@ -54,7 +55,11 @@ const BriefArtifactCard = ({
     onPointerEnter={onPreload}
   >
     <div className={styles.iconWrap}>
-      <Icon color={cssVar.colorTextSecondary} icon={icon} size={{ size: 20, strokeWidth: 1.5 }} />
+      <Icon
+        color={cssVar.colorTextSecondary}
+        icon={icon}
+        size={{ size: ICON_SIZE.xl, strokeWidth: 1.5 }}
+      />
     </div>
     <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
       <Text ellipsis weight={500}>
@@ -65,7 +70,7 @@ const BriefArtifactCard = ({
     <Icon
       color={cssVar.colorTextQuaternary}
       icon={ChevronRightIcon}
-      size={16}
+      size={ICON_SIZE.md}
       style={{ flexShrink: 0 }}
     />
   </Block>

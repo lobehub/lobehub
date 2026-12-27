@@ -1,5 +1,6 @@
 import type { MessagePlatformType } from '@lobechat/builtin-tool-message';
 import type { MessageRuntimeService } from '@lobechat/builtin-tool-message/executionRuntime';
+import { DingTalkApiClient } from '@lobechat/chat-adapter-dingtalk';
 import { LarkApiClient } from '@lobechat/chat-adapter-feishu';
 import { QQApiClient } from '@lobechat/chat-adapter-qq';
 import { WechatApiClient } from '@lobechat/chat-adapter-wechat';
@@ -15,6 +16,7 @@ import { MessengerAccountLinkModel } from '@/database/models/messengerAccountLin
 import { MessengerInstallationModel } from '@/database/models/messengerInstallation';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { mergeWithDefaults, platformRegistry } from '@/server/services/bot/platforms';
+import { DingTalkMessageService } from '@/server/services/bot/platforms/dingtalk/service';
 import { DiscordApi } from '@/server/services/bot/platforms/discord/api';
 import { DiscordMessageService } from '@/server/services/bot/platforms/discord/service';
 import { FeishuMessageService } from '@/server/services/bot/platforms/feishu/service';
@@ -25,6 +27,8 @@ import { SlackApi } from '@/server/services/bot/platforms/slack/api';
 import { SlackMessageService } from '@/server/services/bot/platforms/slack/service';
 import { TelegramApi } from '@/server/services/bot/platforms/telegram/api';
 import { TelegramMessageService } from '@/server/services/bot/platforms/telegram/service';
+import { toCallbackTarget } from '@/server/services/bot/platforms/webhook/client';
+import { WebhookMessageService } from '@/server/services/bot/platforms/webhook/service';
 import { WechatMessageService } from '@/server/services/bot/platforms/wechat/service';
 import { getInstallationStore } from '@/server/services/messenger/installations';
 import { TELEGRAM_INSTALLATION_KEY } from '@/server/services/messenger/installations/telegram';
@@ -80,6 +84,16 @@ export const createMessageServiceForCredentials = (
         'lark',
       );
     }
+    case 'dingtalk': {
+      return new DingTalkMessageService(
+        new DingTalkApiClient(
+          applicationId,
+          credentials.clientSecret,
+          credentials.robotCode || applicationId,
+        ),
+        applicationId,
+      );
+    }
     case 'qq': {
       return new QQMessageService(new QQApiClient(applicationId, credentials.appSecret));
     }
@@ -90,6 +104,9 @@ export const createMessageServiceForCredentials = (
         new WechatApiClient(credentials.botToken, credentials.botId, credentials.baseUrl),
         applicationId,
       );
+    }
+    case 'webhook': {
+      return new WebhookMessageService(toCallbackTarget(applicationId, credentials));
     }
     case 'imessage': {
       if (options.userId) {

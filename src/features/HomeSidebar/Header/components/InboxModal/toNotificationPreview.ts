@@ -28,7 +28,7 @@ export const toNotificationPreview = (content?: string | null): string => {
   const preview = text
     .split('\n')
     .filter((line) => !TABLE_DIVIDER_LINE.test(line))
-    // `remove-markdown` keeps table pipes — flatten cells into spaced text
+    // Table rows come out as `a | b` — flatten cells into spaced text
     .map((line) =>
       line
         .replaceAll('|', ' ')

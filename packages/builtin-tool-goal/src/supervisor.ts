@@ -1,6 +1,6 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
 
-export const GoalSupervisorIdentifier = 'lobe-goal-supervisor';
+export const GoalSupervisorIdentifier = 'builtin-goal-supervisor';
 export const GoalSupervisorApiName = {
   inspectGoal: 'inspectGoal',
   inspectTask: 'inspectTask',

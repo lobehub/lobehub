@@ -11,10 +11,11 @@ import dayjs from 'dayjs';
 import { cloneDeep, merge, uniq, uniqBy } from 'es-toolkit/compat';
 import matter from 'gray-matter';
 import { isAiModelVisible } from 'model-bank';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import urlJoin from 'url-join';
 
 import { normalizeLocale } from '@/locales/resources';
+import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
 import type { DiscoverService } from './index';
 import { loadBuiltinModels, log } from './utils';
@@ -24,7 +25,7 @@ import { loadBuiltinModels, log } from './utils';
 export const listProviderItems = async (): Promise<DiscoverProviderItem[]> => {
   log('_getProviderList: fetching provider list');
   const builtinModels = await loadBuiltinModels();
-  const result = DEFAULT_MODEL_PROVIDER_LIST.map((item) => {
+  const result = getDefaultModelProviderList().map((item) => {
     const models = uniq(
       builtinModels.filter((m) => m.providerId === item.id && isAiModelVisible(m)).map((m) => m.id),
     );
@@ -81,7 +82,7 @@ export const getProviderDetail = async (
       });
 
       const data = await res.text();
-      const { content } = matter(data);
+      const { content } = matter(data, safeMatterOptions);
       readme = content.trimEnd();
       log('getProviderDetail: readme loaded successfully, length=%d', readme.length);
     } catch (error) {

@@ -29,6 +29,7 @@ import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { GenerationService } from '@/server/services/generation';
 import { VideoGenerationService } from '@/server/services/generation/video';
 import { measureVideoOutputUsage } from '@/server/services/generation/videoOutputUsage';
+import { generationProviderConfig } from '@/server/services/generation/visitor';
 import { sanitizeFileName } from '@/utils/sanitizeFileName';
 
 const log = debug('lobe-video:webhook');
@@ -63,6 +64,7 @@ export const videoWebhook = async (c: Context<BlankEnv, '/video/:provider'>) => 
   let asyncTaskUserId: string | undefined;
   let asyncTaskWorkspaceId: string | undefined;
   let asyncTaskMetadata: VideoGenerationTaskMetadata | undefined;
+  let claimed = false;
 
   try {
     const runtime = ModelRuntime.initializeWithProvider(provider, {
@@ -138,28 +140,49 @@ export const videoWebhook = async (c: Context<BlankEnv, '/video/:provider'>) => 
       asyncTask.userId,
       asyncTask.workspaceId ?? undefined,
     );
+    const config = generationProviderConfig(
+      metadata?.spendOrigin,
+      provider,
+      asyncTask.userId,
+      asyncTaskWorkspaceId,
+    );
+    asyncTaskModel = new AsyncTaskModel(db, asyncTask.userId, asyncTaskWorkspaceId);
 
     // Find generation by asyncTaskId
     const generation = await generationModel.findByAsyncTaskId(asyncTask.id);
     if (!generation) {
       log('Generation not found for asyncTaskId: %s', asyncTask.id);
+      // Deletion while the provider was running: reconcile the original hold only once.
+      if (metadata?.spendOrigin?.visitorShare) {
+        claimed = await AsyncTaskModel.claimVideoCompletion(db, asyncTask.id);
+        if (!claimed) return c.json({ success: true });
+        throw new Error('Video generation no longer exists');
+      }
       return c.json({ error: `Generation not found for asyncTaskId: ${asyncTask.id}` }, 404);
     }
 
     log('Found generation: %s', generation.id);
 
-    asyncTaskModel = new AsyncTaskModel(db, asyncTask.userId, asyncTask.workspaceId ?? undefined);
-
     // Query batch to get model info for both error and success paths
     const batch = await db.query.generationBatches.findFirst({
       where: eq(generationBatches.id, generation.generationBatchId!),
     });
+    if (
+      metadata?.spendOrigin?.visitorShare &&
+      (batch?.provider !== provider ||
+        batch.userId !== asyncTask.userId ||
+        batch.workspaceId !== asyncTask.workspaceId ||
+        generation.userId !== asyncTask.userId ||
+        generation.workspaceId !== asyncTask.workspaceId)
+    )
+      return c.json({ error: 'Invalid task scope' }, 403);
     const requestedModel = batch?.model ?? '';
     // Resolve mapping so spend log metadata and pricing lookup use the billed model id,
     // not the user-facing alias nor the provider-reported internal name.
-    const { resolvedModelId } = requestedModel
-      ? await resolveBusinessModelMapping(provider, requestedModel)
-      : { resolvedModelId: '' };
+    const { resolvedModelId } =
+      requestedModel && !(metadata?.spendOrigin?.visitorShare && webhookResult.status === 'error')
+        ? await resolveBusinessModelMapping(provider, requestedModel)
+        : { resolvedModelId: requestedModel };
 
     const mappedModelFields = buildMappedBusinessModelFields({
       provider,
@@ -187,6 +210,7 @@ export const videoWebhook = async (c: Context<BlankEnv, '/video/:provider'>) => 
         asyncTask.userId,
         provider,
         asyncTask.workspaceId ?? undefined,
+        ...config,
       );
       const pollResult = await userRuntime.handlePollVideoStatus(
         webhookResult.inferenceId,
@@ -227,7 +251,7 @@ export const videoWebhook = async (c: Context<BlankEnv, '/video/:provider'>) => 
       result = webhookResult;
     }
 
-    const claimed = await AsyncTaskModel.claimVideoCompletion(
+    claimed = await AsyncTaskModel.claimVideoCompletion(
       db,
       asyncTask.id,
       c.req.header('webhook-id') ?? undefined,
@@ -366,6 +390,9 @@ export const videoWebhook = async (c: Context<BlankEnv, '/video/:provider'>) => 
     return c.json({ success: true });
   } catch (error) {
     console.error('[video-webhook] Processing failed:', error);
+    // A failed pre-claim poll must not refund or overwrite a concurrent worker's result.
+    if (asyncTaskMetadata?.spendOrigin?.visitorShare && !claimed)
+      return c.json({ error: 'Unable to confirm video completion' }, 500);
 
     // Mark asyncTask as Error so the user sees failure instead of stuck "processing"
     if (asyncTaskModel && asyncTaskId) {

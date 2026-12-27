@@ -16,7 +16,11 @@ const confirmModalMock = vi.hoisted(() => vi.fn());
 const openWorkspaceDeleteAllModalMock = vi.hoisted(() => vi.fn());
 const removeSessionTopicsMock = vi.hoisted(() => vi.fn());
 const removeUnstarredTopicMock = vi.hoisted(() => vi.fn());
-const userMock = vi.hoisted(() => ({ currentUserId: 'user-1' as string | undefined }));
+const userMock = vi.hoisted(() => ({
+  currentUserId: 'user-1' as string | undefined,
+  topicShowRunningTime: true,
+  updatePreference: vi.fn(),
+}));
 
 const chatStoreMock = vi.hoisted(() => ({
   refreshTopic: vi.fn(),
@@ -24,7 +28,7 @@ const chatStoreMock = vi.hoisted(() => ({
   updateTopicStatus: vi.fn(),
 }));
 
-const messageMock = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
+const messageMock = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), success: vi.fn() }));
 const addFolderMock = vi.hoisted(() => ({
   item: null as { key: string; label: string; onClick: () => void } | null,
 }));
@@ -45,8 +49,24 @@ vi.mock('@/features/WorkspaceDeleteAllModal', () => ({
   openWorkspaceDeleteAllModal: openWorkspaceDeleteAllModalMock,
 }));
 
+const desktopMock = vi.hoisted(() => ({ isDesktop: true }));
+
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return desktopMock.isDesktop;
+  },
+}));
+
 vi.mock('@/store/user', () => ({
-  useUserStore: () => userMock.currentUserId,
+  useUserStore: (selector: (state: typeof userMock) => unknown) => selector(userMock),
+}));
+
+vi.mock('@/store/user/selectors', () => ({
+  preferenceSelectors: {
+    topicShowRunningTime: (s: typeof userMock) => s.topicShowRunningTime,
+  },
+  userProfileSelectors: { userId: (s: typeof userMock) => s.currentUserId },
 }));
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
@@ -76,15 +96,57 @@ vi.mock('@/hooks/usePermission', () => ({
 }));
 
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({
-      importTopic: vi.fn(),
-      removeSessionTopics: removeSessionTopicsMock,
-      removeUnstarredTopic: removeUnstarredTopicMock,
-      refreshTopic: chatStoreMock.refreshTopic,
-      topics: chatStoreMock.topics,
-      updateTopicStatus: chatStoreMock.updateTopicStatus,
-    }),
+  useChatStore: Object.assign(
+    (selector: (state: Record<string, unknown>) => unknown) =>
+      selector({
+        importTopic: vi.fn(),
+        removeSessionTopics: removeSessionTopicsMock,
+        removeUnstarredTopic: removeUnstarredTopicMock,
+        refreshTopic: chatStoreMock.refreshTopic,
+        topics: chatStoreMock.topics,
+        updateTopicStatus: chatStoreMock.updateTopicStatus,
+      }),
+    { getState: () => chatStoreMock },
+  ),
+}));
+
+// Each topic's linked PRs come from its Work rows; a fixture's `prStatus`
+// stands for one linked PR in that state.
+vi.mock('@/services/work', () => ({
+  workService: {
+    listTopicsPullRequests: vi.fn(async (ids: string[]) =>
+      Object.fromEntries(
+        chatStoreMock.topics.flatMap((topic) =>
+          ids.includes(topic.id as string) && topic.prStatus
+            ? [
+                [
+                  topic.id,
+                  [
+                    {
+                      identifier: 'lobehub/lobehub#1',
+                      linkedAt: new Date('2026-11-20T00:00:00Z'),
+                      number: 1,
+                      repoFullName: 'lobehub/lobehub',
+                      scm: null,
+                      source: 'created',
+                      status: topic.prStatus,
+                      title: null,
+                      url: null,
+                      vouched: true,
+                      workId: 'work-1',
+                    },
+                  ],
+                ],
+              ]
+            : [],
+        ),
+      ),
+    ),
+  },
+}));
+
+vi.mock('@/store/device/gitReview/store', () => ({
+  useGitReviewStore: { getState: () => ({ gitPullRequestDetailMap: {} }) },
 }));
 
 vi.mock('@/store/chat/selectors', () => ({
@@ -121,6 +183,8 @@ describe('useTopicActionsDropdownMenu', () => {
     removeSessionTopicsMock.mockReset();
     removeUnstarredTopicMock.mockReset();
     userMock.currentUserId = 'user-1';
+    userMock.topicShowRunningTime = true;
+    userMock.updatePreference.mockReset();
     chatStoreMock.topics = [];
     chatStoreMock.refreshTopic.mockReset();
     chatStoreMock.updateTopicStatus.mockReset();
@@ -153,6 +217,53 @@ describe('useTopicActionsDropdownMenu', () => {
     expect(items[0]).toMatchObject({ key: 'displayItems' });
   });
 
+  /** @example A user who finds the timer crowding titles switches it off under "Display Items". */
+  it('offers a running-time switch right after the display items entry', () => {
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const items = result.current()!;
+
+    expect(items[1]).toMatchObject({
+      checked: true,
+      key: 'showRunningTime',
+      label: 'showRunningTime',
+      type: 'switch',
+    });
+
+    const item = items[1] as { onCheckedChange: (checked: boolean) => void };
+    item.onCheckedChange(false);
+    expect(userMock.updatePreference).toHaveBeenCalledWith({ topicShowRunningTime: false });
+  });
+
+  it('shows the running-time switch off when the user hid the timer', () => {
+    userMock.topicShowRunningTime = false;
+
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const item = getMenuItem(result.current()!, 'showRunningTime') as {
+      checked: boolean;
+      onCheckedChange: (checked: boolean) => void;
+    };
+
+    expect(item.checked).toBe(false);
+    item.onCheckedChange(true);
+    expect(userMock.updatePreference).toHaveBeenCalledWith({ topicShowRunningTime: true });
+  });
+
+  it('offers the local session import on desktop without any Labs toggle', () => {
+    desktopMock.isDesktop = true;
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+
+    expect(getMenuItem(result.current()!, 'importHeteroSessions')).toBeDefined();
+  });
+
+  it('hides the local session import outside desktop', () => {
+    desktopMock.isDesktop = false;
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const item = getMenuItem(result.current()!, 'importHeteroSessions');
+    desktopMock.isDesktop = true;
+
+    expect(item).toBeUndefined();
+  });
+
   it('disables topic write management actions for workspace viewers', () => {
     permissionMock.create_content = false;
     permissionMock.edit_own_content = false;
@@ -180,17 +291,13 @@ describe('useTopicActionsDropdownMenu', () => {
     chatStoreMock.topics = [
       {
         id: 'own-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-1',
       },
       {
         id: 'other-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-2',
       },
@@ -261,17 +368,13 @@ describe('useTopicActionsDropdownMenu', () => {
     chatStoreMock.topics = [
       {
         id: 'own-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-1',
       },
       {
         id: 'other-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-2',
       },
@@ -298,32 +401,22 @@ describe('useTopicActionsDropdownMenu', () => {
     chatStoreMock.topics = [
       {
         id: 'merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
       },
       {
         id: 'open',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'OPEN' } } } },
-        },
+        prStatus: 'open',
         status: 'active',
       },
       {
         id: 'completed',
-        metadata: {
-          workingDirectoryConfig: {
-            git: { github: { pullRequest: { mergedAt: '2026-07-10T00:00:00Z' } } },
-          },
-        },
+        prStatus: 'merged',
         status: 'completed',
       },
       {
         id: 'unread',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'unread',
       },
     ];

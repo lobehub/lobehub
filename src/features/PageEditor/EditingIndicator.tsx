@@ -59,13 +59,18 @@ const EditingIndicator = memo(() => {
 
   if (collabStatus === 'error') {
     return (
-      <Flexbox horizontal align={'center'} gap={4} style={{ color: cssVar.colorWarning }}>
-        <Icon icon={CloudAlertIcon} size={14} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        style={{ color: cssVar.colorWarning, fontSize: 12 }}
+      >
+        <Icon icon={CloudAlertIcon} />
         <Text ellipsis style={labelStyle}>
           {t('pageEditor.collab.status.error')}
         </Text>
         {retryCollab && (
-          <Button size={'small'} type={'text'} onClick={retryCollab}>
+          <Button size={'small'} variant={'ghost'} onClick={retryCollab}>
             {t('pageEditor.collab.retry')}
           </Button>
         )}
@@ -76,15 +81,20 @@ const EditingIndicator = memo(() => {
   if (collabStatus === 'connecting' || collabStatus === 'offline') {
     const offline = collabStatus === 'offline';
     return (
-      <Flexbox horizontal align={'center'} gap={4} style={{ color: cssVar.colorTextTertiary }}>
-        {offline ? <Icon icon={CloudOffIcon} size={14} /> : <Spin size="small" />}
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
+      >
+        {offline ? <Icon icon={CloudOffIcon} /> : <Spin size="small" />}
         <Text ellipsis style={labelStyle}>
           {t(offline ? 'pageEditor.collab.status.offline' : 'pageEditor.collab.status.connecting')}
         </Text>
       </Flexbox>
     );
   }
-  if (collabStatus || !isWorkspacePage) return null;
+  if (!isWorkspacePage || (collabStatus && !isLockedByOther)) return null;
 
   const locked = isLockedByOther || isLockedBySelf || saveBlockedByLock;
 
@@ -111,8 +121,13 @@ const EditingIndicator = memo(() => {
 
   return (
     <Tooltip title={label}>
-      <Flexbox horizontal align={'center'} gap={4} style={{ color: cssVar.colorTextTertiary }}>
-        <Icon icon={PencilIcon} size={14} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
+      >
+        <Icon icon={PencilIcon} />
         <Text ellipsis style={labelStyle}>
           {label}
         </Text>

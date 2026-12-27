@@ -18,7 +18,7 @@ const styles = stylex.create({
     backgroundImage: 'none',
   },
   dangerText: { fontSize: '13px', color: cssVar.colorError },
-  header: { color: cssVar.colorWarning },
+  header: { fontSize: '14px', color: cssVar.colorWarning },
   label: { fontSize: '13px', color: cssVar.colorTextSecondary },
   normalText: { fontSize: '13px' },
 });
@@ -49,8 +49,8 @@ const ClearTodosIntervention = memo<BuiltinInterventionProps<ClearTodosParams>>(
           className={stylex.props(styles.header).className}
           gap={8}
         >
-          <Trash2 size={16} />
-          <span style={{ fontSize: 14, fontWeight: 500 }}>{t('lobe-agent.clearTodos.header')}</span>
+          <Trash2 size="1em" />
+          <span style={{ fontWeight: 500 }}>{t('lobe-agent.clearTodos.header')}</span>
         </Flexbox>
 
         <Flexbox className={stylex.props(styles.container).className} gap={8}>

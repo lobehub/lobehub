@@ -127,11 +127,13 @@ const decodeGmailBody = (payload: unknown) => {
 
 const normalizeDate = (value: string | number | null | undefined) => {
   if (value === undefined || value === null) return undefined;
-  if (typeof value === 'string' && Number.isNaN(Number(value))) {
-    const date = new Date(value);
+  const normalizedValue = typeof value === 'string' ? value.trim() : value;
+  if (normalizedValue === '') return undefined;
+  if (typeof normalizedValue === 'string' && Number.isNaN(Number(normalizedValue))) {
+    const date = new Date(normalizedValue);
     return Number.isNaN(date.valueOf()) ? undefined : date.toISOString();
   }
-  const milliseconds = Number(value);
+  const milliseconds = Number(normalizedValue);
   if (!Number.isFinite(milliseconds) || milliseconds < 0) return undefined;
   const date = new Date(milliseconds);
   return Number.isNaN(date.valueOf()) ? undefined : date.toISOString();
@@ -140,16 +142,20 @@ const normalizeDate = (value: string | number | null | undefined) => {
 const normalizeMessage = (input: unknown): GmailMessage | undefined => {
   const parsed = messageSchema.safeParse(input);
   if (!parsed.success) return undefined;
-  const rawId = parsed.data.id ?? parsed.data.messageId;
-  if (!rawId) return undefined;
-  const id = clipGmailText(rawId, GMAIL_MESSAGE_ID_MAX_LENGTH)!;
-  const rawSender =
-    parsed.data.sender ?? parsed.data.from ?? getHeader(parsed.data.payload, 'From');
-  const rawRecipient = parsed.data.to ?? getHeader(parsed.data.payload, 'To');
-  const subject = clipGmailText(
-    parsed.data.subject ?? getHeader(parsed.data.payload, 'Subject') ?? '(No subject)',
-    GMAIL_SUBJECT_MAX_LENGTH,
-  )!;
+  const id =
+    clipGmailText(parsed.data.id ?? undefined, GMAIL_MESSAGE_ID_MAX_LENGTH) ??
+    clipGmailText(parsed.data.messageId ?? undefined, GMAIL_MESSAGE_ID_MAX_LENGTH);
+  if (!id) return undefined;
+  const sender =
+    extractGmailEmail(parsed.data.sender) ??
+    extractGmailEmail(parsed.data.from) ??
+    extractGmailEmail(getHeader(parsed.data.payload, 'From'));
+  const recipient =
+    extractGmailEmail(parsed.data.to) ?? extractGmailEmail(getHeader(parsed.data.payload, 'To'));
+  const subject =
+    clipGmailText(parsed.data.subject ?? undefined, GMAIL_SUBJECT_MAX_LENGTH) ??
+    clipGmailText(getHeader(parsed.data.payload, 'Subject'), GMAIL_SUBJECT_MAX_LENGTH) ??
+    '(No subject)';
   const htmlBody = parsed.data.bodyHtml ?? parsed.data.html;
   const preview =
     typeof parsed.data.preview === 'string' ? parsed.data.preview : parsed.data.preview?.body;
@@ -159,31 +165,35 @@ const normalizeMessage = (input: unknown): GmailMessage | undefined => {
     (htmlBody
       ? htmlToText(htmlBody.slice(0, MAX_RAW_BODY_LENGTH), { wordwrap: false })
       : (decodeGmailBody(parsed.data.payload) ?? preview));
+  const bodyPreview = clipGmailText(body ?? undefined, GMAIL_BODY_PREVIEW_MAX_LENGTH);
+  const snippet = clipGmailText(parsed.data.snippet ?? undefined, GMAIL_SNIPPET_MAX_LENGTH);
 
-  if (!rawSender && subject === '(No subject)' && !body && !parsed.data.snippet) return undefined;
+  if (!sender && subject === '(No subject)' && !bodyPreview && !snippet) return undefined;
+
+  const threadId = clipGmailText(parsed.data.threadId ?? undefined, GMAIL_MESSAGE_ID_MAX_LENGTH);
 
   return {
-    bodyPreview: clipGmailText(body ?? undefined, GMAIL_BODY_PREVIEW_MAX_LENGTH),
-    date: normalizeDate(
-      parsed.data.messageTimestamp ??
-        parsed.data.internalDate ??
-        parsed.data.date ??
-        getHeader(parsed.data.payload, 'Date'),
-    ),
+    bodyPreview,
+    date:
+      normalizeDate(parsed.data.messageTimestamp) ??
+      normalizeDate(parsed.data.internalDate) ??
+      normalizeDate(parsed.data.date) ??
+      normalizeDate(getHeader(parsed.data.payload, 'Date')),
     id,
     labels: (parsed.data.labelIds ?? parsed.data.labels ?? []).reduce<string[]>((labels, label) => {
       const normalized = clipGmailText(label, GMAIL_LABEL_MAX_LENGTH);
       if (normalized) labels.push(normalized);
       return labels;
     }, []),
-    recipient: extractGmailEmail(rawRecipient),
-    sender: extractGmailEmail(rawSender),
-    snippet: clipGmailText(parsed.data.snippet ?? undefined, GMAIL_SNIPPET_MAX_LENGTH),
-    sourceUrl: clipGmailText(
-      parsed.data.messageUrl ??
-        (parsed.data.threadId ? `gmail:thread:${parsed.data.threadId}` : `gmail:message:${id}`),
-      GMAIL_SOURCE_URL_MAX_LENGTH,
-    ),
+    recipient,
+    sender,
+    snippet,
+    sourceUrl:
+      clipGmailText(parsed.data.messageUrl ?? undefined, GMAIL_SOURCE_URL_MAX_LENGTH) ??
+      clipGmailText(
+        threadId ? `gmail:thread:${threadId}` : `gmail:message:${id}`,
+        GMAIL_SOURCE_URL_MAX_LENGTH,
+      ),
     subject,
   };
 };
@@ -225,11 +235,13 @@ export const parseGmailMessages = (
   for (let index = 0; index < Math.min(messages.length, limit); index += 1) {
     const candidate = messages[index];
     const candidateRecord = toRecord(candidate);
-    const rawCandidateId = candidateRecord?.id ?? candidateRecord?.messageId;
     const id =
-      typeof rawCandidateId === 'string'
-        ? rawCandidateId.slice(0, GMAIL_MESSAGE_ID_MAX_LENGTH)
-        : undefined;
+      (typeof candidateRecord?.id === 'string'
+        ? clipGmailText(candidateRecord.id, GMAIL_MESSAGE_ID_MAX_LENGTH)
+        : undefined) ??
+      (typeof candidateRecord?.messageId === 'string'
+        ? clipGmailText(candidateRecord.messageId, GMAIL_MESSAGE_ID_MAX_LENGTH)
+        : undefined);
     if (id && deduplicated.has(id)) continue;
     const message = normalizeMessage(candidate);
     if (message && !deduplicated.has(message.id)) deduplicated.set(message.id, message);

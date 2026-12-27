@@ -57,7 +57,7 @@ const EntryDetails = ({ entry, onPin, row }: EntryDetailsProps) => {
               disabled={editor.isEditing}
               icon={Pencil}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => {
                 onPin(row.key);
                 editor.start();
@@ -69,7 +69,7 @@ const EntryDetails = ({ entry, onPin, row }: EntryDetailsProps) => {
               icon={RefreshCw}
               size={'small'}
               title={'Re-run the mounted useSync query of this entry'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => void entry.revalidate(row.key)}
             >
               Revalidate
@@ -79,7 +79,7 @@ const EntryDetails = ({ entry, onPin, row }: EntryDetailsProps) => {
               icon={Trash2}
               size={'small'}
               title={'slice.remove: drops the entry and every persisted query variant of the key'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => entry.remove(row.key)}
             >
               Remove
@@ -106,10 +106,10 @@ const EntryDetails = ({ entry, onPin, row }: EntryDetailsProps) => {
                   Persist
                 </label>
                 <span>
-                  <Button size={'small'} type={'text'} onClick={editor.cancel}>
+                  <Button size={'small'} variant={'ghost'} onClick={editor.cancel}>
                     Cancel
                   </Button>
-                  <Button size={'small'} type={'primary'} onClick={editor.apply}>
+                  <Button size={'small'} variant={'primary'} onClick={editor.apply}>
                     Apply
                   </Button>
                 </span>

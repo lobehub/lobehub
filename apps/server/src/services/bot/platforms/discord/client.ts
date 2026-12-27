@@ -348,7 +348,7 @@ class DiscordGatewayClient implements PlatformClient {
    * (`https://cdn.discordapp.com/...`) that requires no auth, and the URL
    * field IS preserved by `Message.toJSON`. So this method just walks the
    * surviving attachment metadata and forwards URLs to `ingestAttachment`,
-   * which `fetch()`es them with no special handling.
+   * which downloads them under the server attachment SSRF policy.
    *
    * Discord ALSO has the `referenced_message.attachments` quirk: if a user
    * @-mentions the bot while replying to an earlier message that had

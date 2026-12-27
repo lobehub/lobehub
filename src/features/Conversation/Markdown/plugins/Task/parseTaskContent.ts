@@ -43,11 +43,21 @@ const isFieldLine = (line: string): boolean => {
   return /^[A-Z][A-Za-z]*:\s/.test(line);
 };
 
+// `<mention id="…" name="…" />`; the name may be double- or single-quoted
+const MENTION_TAG_NAME = /<mention\s(?:[^>]*\s)?name\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*\/>/gi;
+
 export const parseTaskContent = (raw: string): ParsedTaskContent => {
   if (!raw) return {};
 
-  // Strip the <hint>...</hint> block if present.
-  const cleaned = raw.replaceAll(/<hint>[\S\s]*?<\/hint>/g, '').trim();
+  // Strip the <hint>...</hint> block if present, and show @ mentions by name:
+  // the card renders these fields as plain text, not markdown.
+  const cleaned = raw
+    .replaceAll(/<hint>[\S\s]*?<\/hint>/g, '')
+    .replaceAll(
+      MENTION_TAG_NAME,
+      (_, doubleQuoted, singleQuoted) => `@${doubleQuoted ?? singleQuoted}`,
+    )
+    .trim();
   const lines = cleaned.split('\n');
 
   const result: ParsedTaskContent = {};

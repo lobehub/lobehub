@@ -1,9 +1,8 @@
 import { ActionIcon, Flexbox, Popover, Text } from '@lobehub/ui';
 import { Clock3Icon, PanelRightCloseIcon, PlusIcon } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import { conversationSelectors, useConversationStore } from '@/features/Conversation';
 import NavHeader from '@/features/NavHeader';
 import TopicItem from '@/features/PageEditor/Copilot/TopicSelector/TopicItem';
@@ -11,19 +10,23 @@ import { useFetchAgentChatTopics } from '@/hooks/useFetchChatTopics';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/slices/topic/selectors';
 import { useGlobalStore } from '@/store/global';
+import { useHeaderActionSize } from '@/styles/density';
 
 const Toolbar = memo(() => {
   const { t } = useTranslation('topic');
+  const headerActionSmallSize = useHeaderActionSize(true);
   const [topicPopoverOpen, setTopicPopoverOpen] = useState(false);
   const agentId = useConversationStore(conversationSelectors.agentId);
 
   useFetchAgentChatTopics(agentId);
 
-  const [activeTopicId, switchTopic, topics] = useChatStore((s) => [
+  const [activeTopicId, switchTopic, listedTopics] = useChatStore((s) => [
     s.activeTopicId,
     s.switchTopic,
     topicSelectors.currentTopics(s),
   ]);
+  // Channel runs share this list but belong to their Channel, not to this panel.
+  const topics = useMemo(() => listedTopics?.filter((topic) => !topic.channelRun), [listedTopics]);
   const currentTopic = useChatStore(topicSelectors.currentActiveTopic);
 
   const toggleTaskAgentPanel = useGlobalStore((s) => s.toggleTaskAgentPanel);
@@ -54,7 +57,7 @@ const Toolbar = memo(() => {
         <>
           <ActionIcon
             icon={PlusIcon}
-            size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+            size={headerActionSmallSize}
             title={t('actions.addNewTopic')}
             onClick={handleCreate}
           />
@@ -102,12 +105,12 @@ const Toolbar = memo(() => {
               disabled={isLoadingTopics}
               icon={Clock3Icon}
               loading={isLoadingTopics}
-              size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+              size={headerActionSmallSize}
             />
           </Popover>
           <ActionIcon
             icon={PanelRightCloseIcon}
-            size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+            size={headerActionSmallSize}
             onClick={() => toggleTaskAgentPanel()}
           />
         </>

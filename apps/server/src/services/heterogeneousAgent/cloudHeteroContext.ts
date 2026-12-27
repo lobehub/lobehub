@@ -45,6 +45,12 @@ export function buildCloudHeteroContext(params: {
    * what happened in prior turns even without a native session file.
    */
   conversationHistory?: ConversationHistoryEntry[];
+  /**
+   * The agent's learned expertise (`buildHeteroExpertiseContext`). Only for a
+   * session that starts fresh: a resumed CLI session already carries it from
+   * its first turn, and repeating it would add a copy every turn.
+   */
+  expertiseContext?: string;
   /** GitHub OAuth token injected as GITHUB_TOKEN env var in the sandbox. */
   githubToken?: string;
   sandbox?: CloudHeteroSandboxPlacement;
@@ -55,6 +61,7 @@ export function buildCloudHeteroContext(params: {
     repos,
     agentSystemContext,
     conversationHistory,
+    expertiseContext,
     githubToken,
     sandbox,
     unansweredUserTurns,
@@ -67,6 +74,9 @@ export function buildCloudHeteroContext(params: {
   if (agentSystemContext?.trim()) {
     parts.push(agentSystemContext.trim());
   }
+
+  // --- Learned expertise (fresh sessions only) ---
+  if (expertiseContext?.trim()) parts.push(expertiseContext.trim());
 
   // --- Cloud workspace context ---
   // A persistent run is told what survives and what its neighbours are; the
@@ -81,7 +91,10 @@ export function buildCloudHeteroContext(params: {
             : "You are running inside a LobeHub cloud sandbox. Your working directory is the root of the user's **network drive**: files written there survive session expiry and are still there in your next session. The machine itself starts fresh every session, so installed packages do not carry over."
           : `You are running inside a LobeHub cloud sandbox. Your working directory is ${sandbox?.cwd ? `\`${sandbox.cwd}\`, ` : ''}an **environment directory** on the user's drive: its files and the packages its setup installed survive session expiry and are restored in your next session.`,
         'Other folders on the drive belong to other work — reachable with relative paths, but do not write into them unless the user asks.',
-        'The workspace is network storage: fine for source files, results and notes, but slow for the thousands of small files a package install or a build writes. Install packages and build where the toolchain puts things by default.',
+        'The workspace is network storage: fine for source files, results and notes, but slow for the thousands of small files a package install or a build writes.',
+        // The persistent sandbox is for everyday work whose results should
+        // stay; coding is what the temporary Cloud Sandbox is for.
+        "This persistent sandbox is meant for everyday tasks, not coding: a repository's dependencies, virtual environments, caches and build output would take up a lot of the user's drive space. Keep those outside the working directory, and when the task is mainly programming on a codebase, suggest the user switch this conversation to the Cloud Sandbox, which is discarded after use.",
         '',
         '## Sandbox Persistence',
         'Files in your working directory persist across sessions; anything written outside it may not.',

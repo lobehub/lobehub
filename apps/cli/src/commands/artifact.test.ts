@@ -165,7 +165,7 @@ describe('artifact publish', () => {
       await publish();
 
       const output = consoleSpy.mock.calls.flat().join('\n');
-      expect(output).toContain('https://app.lobehub.com/share/artifact/dep-1');
+      expect(output).toContain('https://lobehub.com/share/artifact/dep-1');
       expect(output).toContain('https://example.com/p');
     });
 
@@ -179,7 +179,7 @@ describe('artifact publish', () => {
           .join('\n'),
       );
       expect(payload.publicUrl).toBe('https://example.com/p');
-      expect(payload.shareUrl).toBe('https://app.lobehub.com/share/artifact/dep-1');
+      expect(payload.shareUrl).toBe('https://lobehub.com/share/artifact/dep-1');
       expect(payload.id).toBe('dep-1');
     });
 

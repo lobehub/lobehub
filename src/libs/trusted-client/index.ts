@@ -10,6 +10,8 @@ import { appEnv } from '@/envs/app';
 
 export interface TrustedClientUserInfo {
   email?: string;
+  managedDeviceCredential?: { credentialId: number; key: string; workspaceId: string | null };
+  managedDeviceCredentialLookup?: { key: string; workspaceId: string | null };
   name?: string;
   /**
    * Persistent-sandbox entitlement for this principal, resolved by
@@ -100,6 +102,12 @@ export const generateTrustedClientToken = (userInfo: TrustedClientUserInfo): str
     // TODO: pass through buildTrustedClientPayload once the SDK carries it.
     const signedPayload: TrustedClientPayload = {
       ...payload,
+      ...(userInfo.managedDeviceCredential && {
+        managedDeviceCredential: userInfo.managedDeviceCredential,
+      }),
+      ...(userInfo.managedDeviceCredentialLookup && {
+        managedDeviceCredentialLookup: userInfo.managedDeviceCredentialLookup,
+      }),
       ...(userInfo.sandboxStorage && { sandboxStorage: userInfo.sandboxStorage }),
       ...(userInfo.sandboxOperation && { sandboxOperation: userInfo.sandboxOperation }),
       ...(userInfo.sandboxRun && { sandboxRun: userInfo.sandboxRun }),

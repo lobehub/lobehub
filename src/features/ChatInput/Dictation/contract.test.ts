@@ -5,6 +5,7 @@ import {
   parseRealtimeAsrSessionResponse,
   REALTIME_ASR_AUDIO,
   REALTIME_ASR_DEFERRED_LIMITS,
+  REALTIME_ASR_EXTENDED_LIMITS,
   REALTIME_ASR_LIMITS,
 } from './contract';
 
@@ -198,7 +199,7 @@ describe('parseRealtimeAsrServerEvent', () => {
     ).toMatchObject({ forwardedAudioMs: REALTIME_ASR_LIMITS.maxSessionMs });
   });
 
-  it.each([-1, 0.5, REALTIME_ASR_LIMITS.maxSessionMs + 1, Number.MAX_SAFE_INTEGER + 1])(
+  it.each([-1, 0.5, REALTIME_ASR_EXTENDED_LIMITS.maxSessionMs + 1, Number.MAX_SAFE_INTEGER + 1])(
     'rejects invalid forwarded audio duration %s',
     (forwardedAudioMs) => {
       expect(() =>

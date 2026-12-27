@@ -52,7 +52,7 @@ const app = new Hono().get('/install', linearInstall).get('/callback', linearCal
 const request = (path: string, query: Record<string, string>) =>
   app.request(`http://localhost${path}?${new URLSearchParams(query)}`);
 
-const location = (res: Response) => new URL(res.headers.get('location')!);
+const location = (res: Response) => new URL(res.headers.get('location')!, 'http://localhost');
 
 beforeEach(async () => {
   await serverDB.insert(users).values({ id: userId });
@@ -97,7 +97,8 @@ describe('linearInstall', () => {
 
     const res = await request('/install', {});
 
-    expect(location(res).pathname).toBe('/signin');
+    // Relative, so a self-hosted server behind a proxy never sends its bind address.
+    expect(res.headers.get('location')).toMatch(/^\/signin\?callbackUrl=/);
     expect(mocks.issueOAuthState).not.toHaveBeenCalled();
   });
 
@@ -134,7 +135,7 @@ describe('linearCallback', () => {
 
     const res = await request('/callback', { code: 'code-1', state: 'state-1' });
 
-    expect(location(res).pathname).toBe('/settings/integrations/linear');
+    expect(res.headers.get('location')).toMatch(/^\/settings\/integrations\/linear\?/);
     expect(location(res).searchParams.get('installed')).toBe('ok');
     expect(mocks.exchangeLinearCode).toHaveBeenCalledWith('code-1');
 

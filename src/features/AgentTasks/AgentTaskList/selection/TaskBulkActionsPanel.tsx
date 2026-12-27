@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { type SidebarAgentItem } from '@/database/repositories/home';
 import { styles } from '@/features/CommandMenu/styles';
 import { usePermission } from '@/hooks/usePermission';
@@ -261,7 +262,7 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
             {page && (
               <Tag
                 className={styles.backTag}
-                icon={<ArrowLeft size={12} />}
+                icon={<ArrowLeft size={ICON_SIZE.xs} />}
                 onClick={() => goTo()}
               />
             )}
@@ -388,7 +389,7 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
                       icon={
                         <PriorityIcon
                           color={level === 1 ? cssVar.orange : cssVar.colorTextSecondary}
-                          size={16}
+                          size="1em"
                         />
                       }
                       onSelect={() => act({ kind: 'update', patch: { priority: level } })}

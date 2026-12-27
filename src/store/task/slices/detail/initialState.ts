@@ -1,4 +1,4 @@
-import type { TaskDetailData } from '@lobechat/types';
+import type { TaskDetailActivity, TaskDetailData } from '@lobechat/types';
 
 import { createReplicaState, type ReplicaState } from '@/libs/replica';
 import { type SaveStatus } from '@/types/saveState';
@@ -16,6 +16,8 @@ export interface TaskDetailSliceState {
       focuses its reply composer each time it changes, so a repeated request
       on an already-open drawer is still observable. */
   activeTopicDrawerFocusRequest?: number;
+  /** A live run opened outside a task detail, where no activity carries its stream marker. */
+  activeTopicDrawerRunningOperation?: TaskDetailActivity['runningOperation'];
   activeTopicDrawerTitle?: string;
   activeTopicDrawerTopicId?: string;
   isCreatingTask: boolean;
@@ -29,6 +31,14 @@ export interface TaskDetailSliceState {
    * explicit reload signal instead of comparing against live, unsaved content.
    */
   taskInstructionRevisionMap: Record<string, number>;
+  /** Persisted `identifier → id` rows (the view of `taskRefIdReplica`). */
+  taskRefIdMap: Record<string, string>;
+  /** Replica bookkeeping of `taskRefIdMap`. */
+  taskRefIdReplica: ReplicaState<string>;
+  /**
+   * In-memory `ref → id` index (identifiers, aliases and ids). Persisted
+   * identifiers are read back through `taskRefIdMap`.
+   */
   taskRefIndex: Record<string, string>;
   // Save status is scoped per task id (mirrors `taskDetailMap`). A store-wide
   // field would leak one task's `failed` state across navigation, since
@@ -40,6 +50,8 @@ export const initialTaskDetailSliceState: TaskDetailSliceState = {
   isCreatingTask: false,
   isDeletingTask: false,
   taskDetailMap: {},
+  taskRefIdMap: {},
+  taskRefIdReplica: createReplicaState(),
   taskRefIndex: {},
   taskDetailReplica: createReplicaState(),
   taskInstructionRevisionMap: {},

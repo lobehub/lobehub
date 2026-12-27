@@ -15,20 +15,6 @@ export interface MemoryEntity {
   type?: string;
 }
 
-/** Icons for the `UserMemoryContext*Type` and activity association enums. */
-export const ENTITY_ICONS: Record<string, string> = {
-  application: '💻',
-  group: '👥',
-  item: '📦',
-  knowledge: '📚',
-  other: '✨',
-  person: '👤',
-  pet: '🐾',
-  place: '📍',
-};
-
-export const FALLBACK_ENTITY_ICON = '✨';
-
 export const asText = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
 export const asArray = (value: unknown) => (Array.isArray(value) ? value : []);

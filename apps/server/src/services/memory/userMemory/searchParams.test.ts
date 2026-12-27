@@ -145,7 +145,6 @@ describe('resolveMemorySearchTopK', () => {
     expect(resolveMemorySearchTopK('low', {})).toEqual({
       activities: 2,
       contexts: 0,
-      experiences: 0,
       identities: 1,
       preferences: 2,
     });
@@ -157,12 +156,12 @@ describe('resolveMemorySearchTopK', () => {
     expect(resolveMemorySearchTopK('high', { topK: { contexts: 10 } }).contexts).toBe(4);
   });
 
-  it('respects an explicit zero and never re-enables experience memories', () => {
+  it('respects an explicit zero for an explicitly requested layer', () => {
     const topK = resolveMemorySearchTopK('medium', {
       layers: ['context'] as any,
-      topK: { contexts: 0, experiences: 5 },
+      topK: { contexts: 0 },
     });
 
-    expect(topK).toMatchObject({ contexts: 0, experiences: 0 });
+    expect(topK).toMatchObject({ contexts: 0 });
   });
 });

@@ -1,10 +1,8 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { LobeChatDatabase } from '@lobechat/database';
-import {
-  isLocalHeterogeneousType,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents';
-import { ThreadStatus } from '@lobechat/types';
+import { isExternalAgentType, isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import type { FollowUpBehavior } from '@lobechat/types';
+import { isAgentOperationInFlight, ThreadStatus } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 
@@ -12,6 +10,7 @@ import {
   deriveAgentInterventionQueueDeduplicationId,
   matchesAgentInterventionContinuationProvenance,
 } from '@/business/server/agent-run/agentInterventionIdentity';
+import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { MessageModel } from '@/database/models/message';
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
@@ -19,10 +18,34 @@ import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
+import { endHeteroRun } from '@/server/services/heterogeneousAgent/runReport';
 
+import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
+import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
+import { releaseHeteroSteers } from '../steerQueue/hetero';
+import {
+  InterventionContinuationTopicConflictError,
+  StopPendingApprovalRejectedError,
+} from './errors';
 
 const log = debug('lobe-server:ai-agent-service');
+
+/**
+ * What a device CLI released before the process-table lookup answers when it
+ * tracks no process for the operation (and what a Windows device still
+ * answers). Matched on the device's own `state`, so a gateway failure or an
+ * offline device — which carries no such state — never reads as one.
+ */
+const LEGACY_NOT_FOUND_MESSAGE_PREFIX = 'No task found with taskId:';
+
+const isLegacyNotFoundAnswer = (state: unknown): boolean =>
+  isRecord(state) &&
+  state.success === false &&
+  state.exited === undefined &&
+  typeof state.message === 'string' &&
+  state.message.startsWith(LEGACY_NOT_FOUND_MESSAGE_PREFIX);
 
 interface InterventionControllerDeps {
   agentOperationModel: AgentOperationModel;
@@ -49,6 +72,27 @@ export class InterventionController {
   }
 
   /**
+   * Charges or gives back the fee of a device run the user stopped, by the same
+   * rule as any interrupted run: charged once it ran long enough, else returned.
+   * A billing failure must not fail the stop the user asked for.
+   */
+  private async settleInterruptedRunFee(operationId: string): Promise<void> {
+    try {
+      const operation = await this.deps.agentOperationModel.findById(operationId);
+      const startedAt = operation?.startedAt ?? operation?.createdAt;
+      const endedAt = operation?.completedAt ?? new Date();
+      await settleAgentRunFee({
+        durationMs: startedAt ? endedAt.getTime() - startedAt.getTime() : undefined,
+        operationId,
+        reason: 'interrupted',
+        userId: this.deps.userId,
+      });
+    } catch (error) {
+      console.error('[InterventionController] settleAgentRunFee failed', { error, operationId });
+    }
+  }
+
+  /**
    * Mirrors whether the composer still holds user messages queued behind a
    * run, so the run hands its turn back at the next step boundary.
    *
@@ -56,11 +100,16 @@ export class InterventionController {
    * - `success: false` when the operation is unknown or not owned by this user.
    */
   async setQueuedMessages(params: {
+    followUpMode?: FollowUpBehavior;
     operationId: string;
     pending: boolean;
   }): Promise<{ success: boolean }> {
-    const { operationId, pending } = params;
-    const success = await this.deps.agentRuntimeService.setQueuedMessages(operationId, pending);
+    const { followUpMode, operationId, pending } = params;
+    const success = await this.deps.agentRuntimeService.setQueuedMessages(
+      operationId,
+      pending,
+      followUpMode,
+    );
     log('setQueuedMessages: operationId=%s, pending=%s, success=%s', operationId, pending, success);
 
     return { success };
@@ -121,9 +170,19 @@ export class InterventionController {
     // bot/messenger stop). Recover it from the owner-scoped operation row so
     // device cancellation is symmetric across every caller.
     let resolvedTopicId = topicId;
+    let operationRow: Awaited<ReturnType<AgentOperationModel['findById']>> | undefined;
+    // Best-effort: without the row there is just no topic or device route to use.
+    const readOperationRow = async () => {
+      operationRow ??= await this.deps.agentOperationModel
+        .findById(resolvedOperationId!)
+        .catch((error: unknown) => {
+          log('interruptTask: reading operation %s failed: %O', resolvedOperationId, error);
+          return undefined;
+        });
+      return operationRow;
+    };
     if (!resolvedTopicId) {
-      const operation = await this.deps.agentOperationModel.findById(resolvedOperationId);
-      resolvedTopicId = operation?.topicId ?? undefined;
+      resolvedTopicId = (await readOperationRow())?.topicId ?? undefined;
     }
 
     // 2. Cancel a device-hosted hetero process if applicable.
@@ -148,15 +207,19 @@ export class InterventionController {
             }>;
           }
         | undefined;
+      // A background sub-agent outlives its parent's marker entry; its own
+      // operation row keeps the device route.
       const targetOperation =
-        runningOp?.operationId === resolvedOperationId
+        (runningOp?.operationId === resolvedOperationId
           ? runningOp
-          : runningOp?.childOperations?.find((child) => child.operationId === resolvedOperationId);
+          : runningOp?.childOperations?.find(
+              (child) => child.operationId === resolvedOperationId,
+            )) ?? readHeteroDeviceRoute((await readOperationRow())?.metadata);
 
       if (
         targetOperation?.deviceId &&
         targetOperation.heteroType &&
-        (isRemoteHeterogeneousType(targetOperation.heteroType) ||
+        (isExternalAgentType(targetOperation.heteroType) ||
           isLocalHeterogeneousType(targetOperation.heteroType))
       ) {
         const taskId = targetOperation.operationId ?? resolvedOperationId;
@@ -177,7 +240,12 @@ export class InterventionController {
           },
           {
             apiName: 'cancelHeteroTask',
-            arguments: JSON.stringify({ signal: 'SIGINT', taskId }),
+            // The type lets the device prove a run it no longer tracks gone.
+            arguments: JSON.stringify({
+              heteroType: targetOperation.heteroType,
+              signal: 'SIGINT',
+              taskId,
+            }),
             identifier: 'cancelHeteroTask',
           },
           // The device first gives the wrapper/native CLI 2s to stop
@@ -185,14 +253,28 @@ export class InterventionController {
           10_000,
         );
 
-        if (isLocalHeterogeneousType(targetOperation.heteroType)) {
-          deviceCancellationConfirmed =
-            cancelResult.success &&
+        // A device on an older CLI answers "not found" for an operation it no
+        // longer tracks, without checking for a detached survivor. That is an
+        // exit only once the run has already ended on this side — a previous
+        // stop or its terminal callback settled the row; while the row is
+        // still in flight the process may be orphaned and stays unconfirmed.
+        const settledRunNotFound =
+          isLegacyNotFoundAnswer(cancelResult.state) &&
+          (await readOperationRow().then((row) => !!row && !isAgentOperationInFlight(row.status)));
+        const deviceConfirmed =
+          (cancelResult.success &&
             isRecord(cancelResult.state) &&
-            cancelResult.state.exited === true;
+            cancelResult.state.exited === true) ||
+          settledRunNotFound;
+
+        if (isLocalHeterogeneousType(targetOperation.heteroType)) {
+          deviceCancellationConfirmed = deviceConfirmed;
         }
 
-        if (!cancelResult.success || deviceCancellationConfirmed === false) {
+        if (
+          (!cancelResult.success && !settledRunNotFound) ||
+          deviceCancellationConfirmed === false
+        ) {
           log(
             'interruptTask: device cancellation unconfirmed taskId=%s success=%s state=%O error=%s',
             taskId,
@@ -225,7 +307,32 @@ export class InterventionController {
     // acknowledged process exit is authoritative; settle only the owned old
     // operation and its matching marker, preserving any newer run/outcome.
     if (deviceCancellationConfirmed === true) {
-      await this.deps.agentOperationModel.settleRunning(resolvedOperationId, 'interrupted');
+      const settled = await this.deps.agentOperationModel.settleRunning(
+        resolvedOperationId,
+        'interrupted',
+      );
+      // The device run never reaches CompletionLifecycle (heteroFinish skips a
+      // cancelled run), so the stop that ends it also settles its run fee.
+      // Only the stop that actually retired the row settles, so a retry or a
+      // racing terminal callback cannot settle the fee twice.
+      if (settled) {
+        await this.settleInterruptedRunFee(resolvedOperationId);
+        const row = await readOperationRow();
+        await endHeteroRun({
+          operationId: resolvedOperationId,
+          reason: 'interrupted',
+          userId: row?.userId ?? this.deps.userId,
+          workspaceId: row?.workspaceId,
+        });
+        await settleHeteroTrace({
+          db: this.deps.db,
+          keepSources: true,
+          operationId: resolvedOperationId,
+          params: { completionReason: 'interrupted', topicId: resolvedTopicId },
+          userId: row?.userId ?? this.deps.userId,
+          workspaceId: row?.workspaceId ?? undefined,
+        });
+      }
       if (resolvedTopicId) {
         await this.deps.topicModel.settleRunningOperation(
           resolvedTopicId,
@@ -233,6 +340,19 @@ export class InterventionController {
           'active',
         );
       }
+      // For the same reason, nothing else returns the follow-ups this run had
+      // typed into its session but the agent never picked up. Left alone, they
+      // stay "being delivered" until their lease lapses: a "Send now" of one
+      // is refused as already sent, and every new message queues behind it
+      // with no run left to take it. The process has exited, and the device
+      // confirms an exit only after draining its terminal callback, so none of
+      // them can still be picked up; put them back in the queue now.
+      await releaseHeteroSteers(resolvedOperationId).catch((error) => {
+        console.error('[InterventionController] releaseHeteroSteers failed', {
+          error,
+          operationId: resolvedOperationId,
+        });
+      });
     }
 
     if (!interrupted && deviceCancellationConfirmed !== true) {
@@ -306,7 +426,10 @@ export class InterventionController {
       operation.topicId !== topicId ||
       (operation.status !== 'waiting_for_human' && operation.status !== 'interrupted')
     ) {
-      throw new Error('stopPendingApproval: operation is not the parked owner of this topic');
+      throw new StopPendingApprovalRejectedError(
+        'not_parked_owner',
+        'stopPendingApproval: operation is not the parked owner of this topic',
+      );
     }
 
     // Validate identity and complete sealed-batch membership before the atomic
@@ -315,15 +438,23 @@ export class InterventionController {
     const targets: { alreadyClaimed: boolean; id: string }[] = [];
     for (const toolMessageId of toolMessageIds) {
       const message = await this.deps.messageModel.findById(toolMessageId);
-      if (!message)
-        throw new Error(`stopPendingApproval: tool message not found: ${toolMessageId}`);
+      if (!message) {
+        throw new StopPendingApprovalRejectedError(
+          'tool_message_not_found',
+          `stopPendingApproval: tool message not found: ${toolMessageId}`,
+        );
+      }
       if (message.role !== 'tool') {
-        throw new Error(
+        throw new StopPendingApprovalRejectedError(
+          'not_tool_message',
           `stopPendingApproval.toolMessageIds must point at role='tool' messages, got role='${message.role}'`,
         );
       }
       if (message.topicId !== topicId) {
-        throw new Error('stopPendingApproval: topicId does not match the target tool message');
+        throw new StopPendingApprovalRejectedError(
+          'topic_mismatch',
+          'stopPendingApproval: topicId does not match the target tool message',
+        );
       }
       const plugin = await this.deps.messageModel.findMessagePlugin(toolMessageId);
       const intervention = plugin?.intervention;
@@ -332,7 +463,10 @@ export class InterventionController {
         intervention.operationId !== operationId ||
         intervention.batchId !== batchId
       ) {
-        throw new Error('stopPendingApproval: target is not in the requested batch');
+        throw new StopPendingApprovalRejectedError(
+          'not_in_batch',
+          'stopPendingApproval: target is not in the requested batch',
+        );
       }
       const alreadyClaimed =
         intervention.status === 'aborted' &&
@@ -357,15 +491,23 @@ export class InterventionController {
       fullBatchIds.length !== requestedIds.length ||
       fullBatchIds.some((id, index) => id !== requestedIds[index])
     ) {
-      throw new Error('stopPendingApproval: targets must cover the complete sealed batch');
+      throw new StopPendingApprovalRejectedError(
+        'incomplete_batch',
+        'stopPendingApproval: targets must cover the complete sealed batch',
+      );
     }
 
     const alreadyClaimedCount = targets.filter(({ alreadyClaimed }) => alreadyClaimed).length;
+    // The batch is claimed in one transaction, so a partial claim is corrupted
+    // state rather than a race the caller lost: it stays a server fault.
     if (alreadyClaimedCount !== 0 && alreadyClaimedCount !== targets.length) {
       throw new Error('stopPendingApproval: batch has a partial resolution claim');
     }
     if (operation.status === 'interrupted' && alreadyClaimedCount !== targets.length) {
-      throw new Error('stopPendingApproval: interrupted operation has unsettled batch members');
+      throw new StopPendingApprovalRejectedError(
+        'unsettled_batch_members',
+        'stopPendingApproval: interrupted operation has unsettled batch members',
+      );
     }
 
     await this.deps.messageModel.resolveHumanApproval(
@@ -393,6 +535,7 @@ export class InterventionController {
         status: 'interrupted',
       });
     }
+    await endRunMeter({ operationId, reason: 'interrupted', userId: operation.userId });
 
     // A group member stopped on its approval never reaches its own completion,
     // so its bridge never fires and the supervisor stays parked on the member
@@ -482,7 +625,8 @@ export class InterventionController {
 
   /**
    * Repair the topic reconnect marker and release the exact start reservation
-   * after a durable queue ACK. A foreign newer running operation fails closed.
+   * after a durable queue ACK. A foreign newer running operation (or foreign
+   * reservation) fails closed with {@link InterventionContinuationTopicConflictError}.
    */
   async repairInterventionContinuationTopicAnchor(params: {
     assistantMessageId: string;
@@ -539,7 +683,9 @@ export class InterventionController {
         params.continuationOperationId,
       );
       if (released === 'foreign') {
-        throw new Error('Intervention continuation topic repair found a foreign reservation');
+        throw new InterventionContinuationTopicConflictError(
+          'Intervention continuation topic repair found a foreign reservation',
+        );
       }
       return;
     }
@@ -566,7 +712,9 @@ export class InterventionController {
       topicId: params.topicId,
     });
     if (result === 'conflict') {
-      throw new Error('Intervention continuation topic repair found a foreign running operation');
+      throw new InterventionContinuationTopicConflictError(
+        'Intervention continuation topic repair found a foreign running operation',
+      );
     }
   }
 }

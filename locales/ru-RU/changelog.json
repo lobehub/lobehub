@@ -10,5 +10,15 @@
   "readDetails": "Подробнее",
   "title": "История изменений",
   "versionDetails": "Информация о версии",
-  "welcomeBack": "С возвращением!"
+  "welcomeBack": "С возвращением!",
+  "whatsNew.compactDensity.desc": "Списки, меню и панели теперь используют более плотные отступы, поэтому на экране помещается больше. Вернуть прежний вид можно в любое время в разделе «Настройки» › «Внешний вид».",
+  "whatsNew.compactDensity.setting": "Компактный интерфейс",
+  "whatsNew.compactDensity.settingHint": "Отключите, чтобы вернуть более свободные отступы",
+  "whatsNew.compactDensity.title": "Более компактный интерфейс по умолчанию",
+  "whatsNew.done": "Понятно",
+  "whatsNew.eyebrow": "Что нового",
+  "whatsNew.eyebrowStep": "Что нового · {{current}} / {{total}}",
+  "whatsNew.next": "Далее",
+  "whatsNew.prev": "Назад",
+  "whatsNew.skip": "Пропустить"
 }

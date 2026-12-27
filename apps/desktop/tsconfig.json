@@ -22,7 +22,6 @@
     }
   },
   "include": [
-    "../../src/libs/mcp/__tests__/fixtures/negotiationServers.ts",
     "src/main/**/*",
     "src/main/global.d.ts",
     "src/preload/**/*",

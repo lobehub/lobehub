@@ -53,7 +53,7 @@ const ImageSettings = memo(() => {
               {t('settingImage.defaultCount.label')}
               {reason && (
                 <Tooltip title={reason}>
-                  <Icon icon={CircleHelpIcon} size={14} style={{ cursor: 'help' }} />
+                  <Icon icon={CircleHelpIcon} style={{ cursor: 'help' }} />
                 </Tooltip>
               )}
             </Flexbox>

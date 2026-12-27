@@ -9,6 +9,7 @@ import debug from 'debug';
 import { sha256 } from 'js-sha256';
 import pMap from 'p-map';
 
+import { SKILL_FILE_PREFIX } from '@/database/repositories/skillZip';
 import { FileService } from '@/server/services/file';
 
 import { SkillResourceError } from './errors';
@@ -40,10 +41,11 @@ export class SkillResourceService {
 
   /**
    * Store resource files to S3/globalFiles
-   * Uses zipHash as path prefix for deduplication
+   * Content already stored by any skill version is reused, not uploaded again;
+   * new content goes under the zipHash prefix of the package that brought it
    * Only creates globalFiles records (no user files)
    *
-   * @param zipHash - ZIP package hash for deduplication
+   * @param zipHash - ZIP package hash, the key prefix of newly stored files
    * @param resources - Resource file mapping Map<VirtualPath, Buffer>
    * @returns Record<VirtualPath, SkillResourceMeta> mapping
    */
@@ -199,8 +201,15 @@ export class SkillResourceService {
     virtualPath: string,
     buffer: Buffer,
   ): Promise<string> {
-    // Use zipHash as path prefix, same ZIP resources share same path
-    const key = `skills/source_files/${zipHash}/${virtualPath}`;
+    // Files are read by content hash, so a version that keeps a file as it was
+    // needs no copy of its own.
+    const fileHash = sha256(buffer);
+    if (await this.fileService.isContentStored(fileHash, SKILL_FILE_PREFIX)) {
+      log('storeResource: reusing stored content hash=%s', fileHash);
+      return fileHash;
+    }
+
+    const key = `${SKILL_FILE_PREFIX}${zipHash}/${virtualPath}`;
     log('storeResource: uploading to key=%s', key);
 
     // Determine content type from file extension
@@ -211,7 +220,6 @@ export class SkillResourceService {
     log('storeResource: uploaded to S3 with contentType=%s', fileType);
 
     // Create globalFiles record only (no user files)
-    const fileHash = sha256(buffer);
     log('storeResource: creating global file record hash=%s, type=%s', fileHash, fileType);
 
     // Extract filename and dirname from key (actual storage path)

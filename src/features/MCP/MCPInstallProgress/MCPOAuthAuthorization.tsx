@@ -33,7 +33,7 @@ export const MCPOAuthAuthorization = ({ error, identifier }: MCPOAuthAuthorizati
       {errorPresentation && <ErrorLine key={error} {...errorPresentation} />}
       <Button
         disabled={!canCreate || !canEdit}
-        type={'primary'}
+        variant={'primary'}
         onClick={async () => {
           if (!canCreate || !canEdit) return;
           if (await authorizeMCPPlugin(identifier)) await togglePlugin(identifier, true);

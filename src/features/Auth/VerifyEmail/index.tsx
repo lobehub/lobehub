@@ -17,7 +17,6 @@ const VerifyEmailPage = () => {
 
   return (
     <AuthCard
-      subtitle={t('betterAuth.verifyEmail.description', { email: email || '@' })}
       title={t('betterAuth.verifyEmail.title')}
       footer={
         <Link to={'/signin'}>
@@ -25,6 +24,12 @@ const VerifyEmailPage = () => {
             {t('betterAuth.verifyEmail.backToSignIn')}
           </Button>
         </Link>
+      }
+      subtitle={
+        // Sign-in by username lands here with the username, not the account's email
+        email && !email.includes('@')
+          ? t('betterAuth.verifyEmail.descriptionForUsername', { username: email })
+          : t('betterAuth.verifyEmail.description', { email: email || '@' })
       }
     >
       <VerifyEmailContent callbackUrl={callbackUrl} email={email} />

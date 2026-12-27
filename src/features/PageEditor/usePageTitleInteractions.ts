@@ -162,6 +162,7 @@ export const usePageTitleInteractions = (containerRef: RefObject<HTMLElement | n
   const handleTitleSubmit = usePageEditorStore((s) => s.handleTitleSubmit);
   const flushMetaSave = usePageEditorStore((s) => s.flushMetaSave);
   const isDocumentLoading = useDocumentStore(editorSelectors.isDocumentLoading(documentId));
+  const isDocumentMissing = useDocumentStore(editorSelectors.isDocumentMissing(documentId));
   const content = useDocumentStore((s) =>
     documentId ? editorSelectors.content(documentId)(s) : '',
   );
@@ -304,7 +305,8 @@ export const usePageTitleInteractions = (containerRef: RefObject<HTMLElement | n
     emojiPicker,
     handleTitleChange,
     handleTitleKeyDown,
-    showTitleSkeleton: isDocumentLoading && !title,
+    // A missing page shows the body's 404; a title skeleton above it would never resolve.
+    showTitleSkeleton: isDocumentLoading && !isDocumentMissing && !title,
     title,
   };
 };

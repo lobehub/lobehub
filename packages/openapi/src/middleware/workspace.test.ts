@@ -2,10 +2,12 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { errorInitFromException, renderApiError } from '../common/errors';
 import {
   OPENAPI_WORKSPACE_HEADER,
   requireWorkspaceRoleWhenScoped,
   workspaceAuthMiddleware,
+  workspaceFromPath,
 } from './workspace';
 
 interface TestHonoEnv {
@@ -296,5 +298,116 @@ describe('OpenAPI workspace middleware', () => {
     it('passes through personal (non-workspace) requests', async () => {
       expect((await roleApp(undefined, undefined).request('/guarded')).status).toBe(200);
     });
+  });
+});
+
+describe('OpenAPI workspace middleware error codes', () => {
+  beforeEach(() => {
+    mockCanUseWorkspaceApiKeys.mockResolvedValue(true);
+    mockGetServerDB.mockResolvedValue({
+      query: {
+        workspaceMembers: { findFirst: mockWorkspaceMembersFindFirst },
+        workspaces: { findFirst: mockWorkspacesFindFirst },
+      },
+    });
+    mockWorkspacesFindFirst.mockResolvedValue({ id: 'workspace-1' });
+    mockWorkspaceMembersFindFirst.mockResolvedValue(null);
+  });
+
+  const codeOf = async (context: TestAuthContext, workspaceId: string) => {
+    const app = createApp(context);
+    app.onError((error, c) =>
+      error instanceof HTTPException
+        ? renderApiError(c, errorInitFromException(error))
+        : c.text(error.message, 500),
+    );
+    const response = await app.request('/workspace', {
+      headers: { [OPENAPI_WORKSPACE_HEADER]: workspaceId },
+    });
+    expect(response.status).toBe(403);
+    return ((await response.json()) as { code: string }).code;
+  };
+
+  it.each([
+    [
+      'a personal API Key sends a workspace header',
+      { apiKeyWorkspaceId: null, authType: 'apikey' },
+    ],
+    [
+      'a workspace API Key targets another workspace',
+      { apiKeyWorkspaceId: 'workspace-2', authType: 'apikey' },
+    ],
+    ['the caller is not a member', { authType: 'oidc' }],
+  ])('answers workspace_mismatch when %s', async (_, context) => {
+    expect(await codeOf(context as TestAuthContext, 'workspace-1')).toBe('workspace_mismatch');
+  });
+});
+
+describe('workspaceFromPath', () => {
+  beforeEach(() => {
+    mockCanUseWorkspaceApiKeys.mockResolvedValue(true);
+    mockGetServerDB.mockResolvedValue({
+      query: {
+        workspaceMembers: { findFirst: mockWorkspaceMembersFindFirst },
+        workspaces: { findFirst: mockWorkspacesFindFirst },
+      },
+    });
+    mockWorkspacesFindFirst.mockResolvedValue({ id: 'workspace-1' });
+    mockWorkspaceMembersFindFirst.mockResolvedValue({ role: 'admin' });
+  });
+
+  const pathApp = (context: TestAuthContext) => {
+    const app = new Hono<TestHonoEnv>();
+    app.onError((error, c) =>
+      error instanceof HTTPException
+        ? renderApiError(c, errorInitFromException(error))
+        : c.text(error.message, 500),
+    );
+    app.use('*', async (c, next) => {
+      c.set('apiKeyWorkspaceId', context.apiKeyWorkspaceId);
+      c.set('authType', context.authType ?? 'oidc');
+      c.set('userId', context.userId ?? 'user-1');
+      await next();
+    });
+    app.use('*', workspaceAuthMiddleware);
+    app.get('/workspaces/:id', workspaceFromPath(), (c) =>
+      c.json({ workspaceId: c.get('workspaceId'), workspaceRole: c.get('workspaceRole') }),
+    );
+    return app;
+  };
+
+  it.each([
+    ['a personal API Key', { apiKeyWorkspaceId: null, authType: 'apikey' }],
+    ['a personal OAuth machine token', { apiKeyWorkspaceId: null, authType: 'oauth_client' }],
+  ])('keeps %s out of a workspace named only in the path', async (_, context) => {
+    const response = await pathApp(context).request('/workspaces/workspace-1');
+
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { code: string }).code).toBe('workspace_mismatch');
+    expect(mockWorkspaceMembersFindFirst).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a workspace API Key', { apiKeyWorkspaceId: 'workspace-1', authType: 'apikey' }],
+    [
+      'a workspace OAuth machine token',
+      { apiKeyWorkspaceId: 'workspace-1', authType: 'oauth_client' },
+    ],
+    ['a user sign-in', { authType: 'oidc' }],
+  ])('lets %s reach its own workspace by path', async (_, context) => {
+    const response = await pathApp(context).request('/workspaces/workspace-1');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ workspaceId: 'workspace-1', workspaceRole: 'admin' });
+  });
+
+  it('refuses a workspace OAuth machine token naming another workspace in the path', async () => {
+    const response = await pathApp({
+      apiKeyWorkspaceId: 'workspace-2',
+      authType: 'oauth_client',
+    }).request('/workspaces/workspace-1');
+
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { code: string }).code).toBe('workspace_mismatch');
   });
 });

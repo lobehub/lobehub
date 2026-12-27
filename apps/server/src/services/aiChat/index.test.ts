@@ -16,7 +16,7 @@ describe('AiChatService', () => {
     const serverDB = {} as unknown as LobeChatDatabase;
 
     const mockQueryMessages = vi.fn().mockResolvedValue([{ id: 'm1' }]);
-    const mockQueryTopics = vi.fn().mockResolvedValue([{ id: 't1' }]);
+    const mockQueryTopics = vi.fn().mockResolvedValue({ items: [{ id: 't1' }], total: 1 });
 
     vi.mocked(MessageModel).mockImplementation(function () {
       return { query: mockQueryMessages } as any;
@@ -48,14 +48,14 @@ describe('AiChatService', () => {
       pageSize: 20,
     });
     expect(res.messages).toEqual([{ id: 'm1' }]);
-    expect(res.topics).toEqual([{ id: 't1' }]);
+    expect(res.topics).toEqual({ items: [{ id: 't1' }], total: 1 });
   });
 
   it('getMessagesAndTopics should forward topicFilter to topicModel.query', async () => {
     const serverDB = {} as unknown as LobeChatDatabase;
 
     const mockQueryMessages = vi.fn().mockResolvedValue([]);
-    const mockQueryTopics = vi.fn().mockResolvedValue([]);
+    const mockQueryTopics = vi.fn().mockResolvedValue({ items: [], total: 0 });
 
     vi.mocked(MessageModel).mockImplementation(function () {
       return { query: mockQueryMessages } as any;
@@ -117,5 +117,28 @@ describe('AiChatService', () => {
 
     expect(mockQueryMessages).toHaveBeenCalled();
     expect(res.topics).toBeUndefined();
+  });
+
+  it('getMessagesAndTopics returns the work types the client asked for', async () => {
+    const mockQueryMessages = vi.fn().mockResolvedValue([]);
+    vi.mocked(MessageModel).mockImplementation(function () {
+      return { query: mockQueryMessages } as any;
+    });
+    vi.mocked(TopicModel).mockImplementation(function () {
+      return { query: vi.fn() } as any;
+    });
+    vi.mocked(FileService).mockImplementation(function () {
+      return {} as any;
+    });
+
+    const service = new AiChatService({} as LobeChatDatabase, 'u1', undefined, {
+      workTypeOptIn: { includeArtboardWorks: true },
+    });
+    await service.getMessagesAndTopics({ topicId: 't1' });
+
+    expect(mockQueryMessages).toHaveBeenCalledWith(
+      { includeArtboardWorks: true, topicId: 't1' },
+      expect.anything(),
+    );
   });
 });

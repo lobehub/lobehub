@@ -181,9 +181,22 @@ describe('agentQuota.refreshCodexQuota', () => {
     });
   });
 
-  it('does not append the same cached readings twice', async () => {
+  it('does not append the same cached readings twice, but still records the login', async () => {
     mockFindAccount.mockResolvedValue({ id: 'account' });
     mockLatestReadings.mockResolvedValue(READINGS);
+    await createCaller().refreshCodexQuota({ deviceId: 'remote' });
+    expect(mockIngestSnapshot).toHaveBeenCalledWith({
+      deviceId: 'device-row',
+      identity: snapshot.identity,
+      provider: 'codex',
+      readings: [],
+    });
+  });
+
+  it('writes nothing for a cached sample from a device it cannot resolve', async () => {
+    mockFindAccount.mockResolvedValue({ id: 'account' });
+    mockLatestReadings.mockResolvedValue(READINGS);
+    mockFindByDeviceId.mockResolvedValue(undefined);
     await createCaller().refreshCodexQuota({ deviceId: 'remote' });
     expect(mockIngestSnapshot).not.toHaveBeenCalled();
   });

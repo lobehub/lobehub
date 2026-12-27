@@ -111,7 +111,7 @@ describe('page edit hooks', () => {
 
   it('tracks the page agent full rewrite through its hook-only executor', async () => {
     await pageAgentHookExecutor.onBeforeCall!(
-      call({ apiName: 'initPage', identifier: 'lobe-page-agent' }),
+      call({ apiName: 'initPage', identifier: 'builtin-page-agent' }),
     );
 
     expect(documentState.beginAgentEdit).toHaveBeenCalledWith('doc_1');

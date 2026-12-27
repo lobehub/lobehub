@@ -77,7 +77,7 @@ export const createGmailTaskRecommendationProvider = (
         ...new Map(
           signals.flatMap(({ message }) => {
             if (!message.sourceUrl) return [];
-            const subject = message.subject.trim();
+            const subject = (message.subject ?? '').trim();
             const source = {
               ...(subject ? { subject: subject.slice(0, 500) } : {}),
               type: 'gmail',

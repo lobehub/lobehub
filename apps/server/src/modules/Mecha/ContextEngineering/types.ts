@@ -2,6 +2,7 @@
 import type {
   AgentBuilderContext,
   AgentContextDocument,
+  AgentDocumentChangesByMessage,
   AgentGroupConfig,
   AgentManagementContext,
   BotPlatformContext,
@@ -12,9 +13,11 @@ import type {
   GroupAgentBuilderContext,
   KnowledgeBaseInfo,
   LobeToolManifest,
-  OnboardingContext,
   PlanTodoConfig,
   ProjectInstructionFile,
+  RevokedDocumentReads,
+  SandboxChangesByMessage,
+  SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
   TopicReferenceItem,
@@ -23,6 +26,8 @@ import type {
 } from '@lobechat/context-engine';
 import type { AgentIdentityContext } from '@lobechat/prompts';
 import type {
+  AgentAccountContext,
+  ContextReplayInput,
   ExpertiseContextSnapshot,
   RuntimeAdditionalContextFragment,
   RuntimeInitialContext,
@@ -82,6 +87,7 @@ export interface ServerUserMemoryConfig {
  * instead of fetching from stores
  */
 export interface ServerMessagesEngineParams {
+  contextReplay?: ContextReplayInput;
   /** Agent-materialized presentation contexts for this LLM call */
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   /** Additional variable values to merge with defaults (e.g. device paths) */
@@ -93,10 +99,15 @@ export interface ServerMessagesEngineParams {
   attachmentPreviewFileIds?: string[];
   /** Agent documents to inject into context based on load rules and positions */
   agentDocuments?: AgentContextDocument[];
+  /** Agent-document change notes keyed by the user message each belongs to */
+  agentDocumentChanges?: AgentDocumentChangesByMessage;
+  /** Documents deleted or disabled since earlier turns read them, per reading agent */
+  revokedDocumentReads?: RevokedDocumentReads[];
   /** Immutable expertise captured when the operation started. */
   expertise?: ExpertiseContextSnapshot;
   /** Whether to inject the operation expertise snapshot. */
   enableExpertise?: boolean;
+  enableMcpAppContext?: boolean;
   /** User's timezone for time-related variables (e.g. 'Asia/Shanghai') */
   userTimezone?: string;
   // ========== Extended contexts ==========
@@ -113,6 +124,7 @@ export interface ServerMessagesEngineParams {
   capabilities?: ServerModelCapabilities;
   /** Bot platform context for injecting platform capabilities (e.g. markdown support) */
   botPlatformContext?: BotPlatformContext;
+  inlineVisuals?: boolean;
   /** App origin + workspace slug so the model writes links that resolve to the right scope */
   workspaceContext?: WorkspaceContext;
   /** Discord context for injecting channel/guild info */
@@ -124,9 +136,7 @@ export interface ServerMessagesEngineParams {
   evalContext?: EvalContext;
   /** A project's root instruction files, injected into the system message. */
   projectInstructions?: ProjectInstructionFile[];
-  // ========== Onboarding context ==========
-  /** Onboarding context for injecting phase guidance and documents */
-  onboardingContext?: OnboardingContext;
+  runtimePrompt?: 'none';
 
   // ========== Agent configuration ==========
   /**
@@ -183,8 +193,18 @@ export interface ServerMessagesEngineParams {
 
   /** The agent's identity (personal name + role title) for self-introduction */
   agentIdentity?: AgentIdentityContext;
+  /**
+   * The agent's own accounts and inbox, gathered fresh this step. Injected as
+   * first-class identity state so the model knows its addresses and what
+   * arrived without a resident mailbox tool.
+   */
+  agentAccountContext?: AgentAccountContext;
 
   // ========== Skills ==========
+  /** Skill-index change notes keyed by the user message each belongs to */
+  skillChanges?: SkillChangesByMessage;
+  /** Cloud-sandbox change notes keyed by the user message each belongs to */
+  sandboxChanges?: SandboxChangesByMessage;
   /** Skills configuration for <available_skills> injection */
   skillsConfig?: { enabledSkills?: SkillMeta[] };
   /** Tool discovery configuration for <available_tools> injection */

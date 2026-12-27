@@ -38,7 +38,7 @@ const SuccessResult = memo<SuccessResultProps>(({ duration, dataSource, onClickF
       style={{ paddingBlock: 24, paddingInline: 0 }}
       title={t('importModal.finish.title')}
       extra={
-        <Button size={'large'} type={'primary'} onClick={onClickFinish}>
+        <Button size={'large'} variant={'primary'} onClick={onClickFinish}>
           {t('importModal.finish.start')}
         </Button>
       }

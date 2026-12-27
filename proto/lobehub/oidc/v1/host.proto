@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package lobehub.oidc.v1;
+
+// HostService is implemented by the main service. The OIDC service asks it for
+// what only the product knows.
+service HostService {
+  // An account that is unknown or banned is an answer, not an error. An error
+  // means the answer is not known, and the client is told to try again.
+  rpc ResolveAccount(ResolveAccountRequest) returns (ResolveAccountResponse);
+  // Decides whether a client may ask for a target that only the product knows.
+  rpc AuthorizeResource(AuthorizeResourceRequest) returns (AuthorizeResourceResponse);
+  // Asked before a client that was authorized earlier skips the consent page.
+  rpc CheckClientAccess(CheckClientAccessRequest) returns (CheckClientAccessResponse);
+}
+
+message ResolveAccountRequest {
+  string account_id = 1;
+}
+
+message ResolveAccountResponse {
+  // False for an account that does not exist or is banned.
+  bool active = 1;
+  optional string name = 2;
+  optional string picture = 3;
+  optional string email = 4;
+  bool email_verified = 5;
+}
+
+message AuthorizeResourceRequest {
+  string client_id = 1;
+  string resource = 2;
+}
+
+message AuthorizeResourceResponse {
+  bool allowed = 1;
+  // Why not. The client receives it.
+  string reason = 2;
+}
+
+message CheckClientAccessRequest {
+  string client_id = 1;
+  string account_id = 2;
+}
+
+message CheckClientAccessResponse {
+  bool allowed = 1;
+}

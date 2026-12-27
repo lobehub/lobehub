@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
-import { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import { SkillManagementService } from '@/server/services/skillManagement';
 
 import { agentSignalSkillManagementRuntime } from '../agentSignalSkillManagement';
 
@@ -27,6 +27,6 @@ describe('agentSignalSkillManagementRuntime', () => {
       workspaceId: 'ws-1',
     });
 
-    expect(SkillManagementDocumentService).toHaveBeenCalledWith({}, 'user-1', 'ws-1');
+    expect(SkillManagementService).toHaveBeenCalledWith({}, 'user-1', 'ws-1');
   });
 });

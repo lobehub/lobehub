@@ -7,13 +7,15 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { withSuspense } from '@/components/withSuspense';
-import { DESKTOP_HEADER_ICON_SMALL_SIZE, MOBILE_HEADER_ICON_SIZE } from '@/const/layoutTokens';
+import { MOBILE_HEADER_ICON_SIZE } from '@/const/layoutTokens';
+import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { useShareModal } from '@/features/ShareModal';
 import { LazySharePopover as SharePopover } from '@/features/SharePopover/lazy';
 import { usePermission } from '@/hooks/usePermission';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { serverConfigSelectors } from '@/store/serverConfig/selectors';
+import { useHeaderActionSize } from '@/styles/density';
 
 interface ShareButtonProps {
   mobile?: boolean;
@@ -28,9 +30,13 @@ const ShareButton = memo<ShareButtonProps>(({ mobile, setOpen, open }) => {
   const enableTopicLinkShare = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const { allowed: canShare, reason } = usePermission('edit_own_content');
   const workspaceId = useActiveWorkspaceId();
+  const guestRun = useGuestRun(topicId);
+  const headerActionSmallSize = useHeaderActionSize(true);
 
   // Hide share button when no topic exists (no messages sent yet)
   if (!topicId) return null;
+  // A guest's Channel run is not the viewer's to share.
+  if (guestRun) return null;
   // Inside a workspace teammates already reach the topic and collaborate through
   // comments, which take this desktop header slot (TopicCommentButton) while
   // Share moves into the header "..." menu. The mobile header has no such menu,
@@ -41,7 +47,7 @@ const ShareButton = memo<ShareButtonProps>(({ mobile, setOpen, open }) => {
     <ActionIcon
       disabled={!canShare}
       icon={Share2}
-      size={mobile ? MOBILE_HEADER_ICON_SIZE : DESKTOP_HEADER_ICON_SMALL_SIZE}
+      size={mobile ? MOBILE_HEADER_ICON_SIZE : headerActionSmallSize}
       title={canShare ? t('share') : reason}
       tooltipProps={{
         placement: 'bottom',

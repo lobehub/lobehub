@@ -12,7 +12,9 @@ import { CheckCircle2, CircleDot, CircleSlash, Loader2, Play, XCircle } from 'lu
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
+import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -48,6 +50,7 @@ interface RunListProps {
 }
 
 const RunList = memo<RunListProps>(({ activeKey, benchmarkId, itemKey }) => {
+  const sectionTriggerStyle = useSectionTriggerStyle();
   const { t } = useTranslation('eval');
   const navigate = useWorkspaceAwareNavigate();
   const runList = useEvalStore(runSelectors.runList(benchmarkId));
@@ -63,12 +66,10 @@ const RunList = memo<RunListProps>(({ activeKey, benchmarkId, itemKey }) => {
 
   return (
     <AccordionItem value={itemKey}>
-      <AccordionHeader style={{ paddingBlock: 4, paddingInline: '8px 4px' }}>
-        <AccordionTrigger>
+      <AccordionHeader>
+        <AccordionTrigger style={sectionTriggerStyle}>
           <Flexbox horizontal align="center" gap={4}>
-            <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-              {t('sidebar.runs')}
-            </Text>
+            <SectionTitle>{t('sidebar.runs')}</SectionTitle>
             {runList.length > 0 && (
               <Text fontSize={12} type="secondary">
                 {runList.length}
@@ -94,7 +95,7 @@ const RunList = memo<RunListProps>(({ activeKey, benchmarkId, itemKey }) => {
                 <NavItem
                   active={activeKey === `run-${run.id}`}
                   icon={getRunIcon(run.status)}
-                  iconSize={16}
+                  iconSize={ICON_SIZE.sm}
                   loading={run.status === 'running'}
                   title={run.name || `Run ${run.id.slice(0, 8)}`}
                 />

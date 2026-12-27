@@ -43,7 +43,7 @@ export const createEvalCaptureModal = ({
   const formFooter = (loading: boolean) => (
     <ModalFooter>
       <Button onClick={() => ref.instance?.close()}>{t('common:cancel')}</Button>
-      <Button form={formId} htmlType="submit" loading={loading} type="primary">
+      <Button form={formId} htmlType="submit" loading={loading} variant="primary">
         {t('capture.save', { ns: 'eval' })}
       </Button>
     </ModalFooter>
@@ -59,7 +59,7 @@ export const createEvalCaptureModal = ({
         <ModalFooter>
           <Button onClick={() => ref.instance?.close()}>{t('capture.done', { ns: 'eval' })}</Button>
           <Button
-            type="primary"
+            variant="primary"
             onClick={() => {
               ref.instance?.close();
               onView(testCaseId);

@@ -4,29 +4,20 @@ import {
   resolveSubAgentModel,
 } from '@lobechat/const';
 import { resolveEffectiveReasoningChatConfig } from '@lobechat/model-runtime/utils/modelExtendParams';
-import {
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Icon,
-  Select,
-  SliderWithInput,
-  Spin,
-  Switch,
-  TextArea,
-} from '@lobehub/ui';
+import { Flexbox, Icon, SliderWithInput, Spin, Switch, TextArea } from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { debounce } from 'es-toolkit/compat';
 import isEqual from 'fast-deep-equal';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { MODEL_REASONING_EXTEND_PARAMS } from 'model-bank/aiModel';
 import type { ReactNode } from 'react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PartialDeep } from 'type-fest';
 
 import InfoTooltip from '@/components/InfoTooltip';
+import { ICON_SIZE } from '@/const/iconSize';
 import ModelSelect from '@/features/ModelSelect';
 import ControlsForm from '@/features/ModelSwitchPanel/components/ControlsForm';
 import { usePermission } from '@/hooks/usePermission';
@@ -35,6 +26,7 @@ import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selec
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 import type { LobeAgentChatConfig, LobeAgentConfig } from '@/types/agent';
 
 import { useAgentId } from '../../hooks/useAgentId';
@@ -45,20 +37,6 @@ interface ControlsProps {
   variant?: 'popover' | 'sidebar';
 }
 
-type ParamKey = 'temperature' | 'top_p' | 'presence_penalty' | 'frequency_penalty';
-
-type ParamLabelKey =
-  | 'settingModel.params.panel.creativity'
-  | 'settingModel.params.panel.openness'
-  | 'settingModel.params.panel.topicDivergence'
-  | 'settingModel.params.panel.vocabularyRichness';
-
-type ParamDescKey =
-  | 'settingModel.frequencyPenalty.desc'
-  | 'settingModel.presencePenalty.desc'
-  | 'settingModel.temperature.desc'
-  | 'settingModel.topP.desc';
-
 interface SliderConfig {
   max: number;
   min: number;
@@ -66,254 +44,146 @@ interface SliderConfig {
   unlimitedInput?: boolean;
 }
 
-const styles = createStaticStyles(({ css }) => ({
-  advancedContent: css`
-    display: flex;
-    flex-direction: column;
-
-    .control-row {
-      border-block-start: 1px solid ${cssVar.colorSplit};
-    }
-
-    .control-row:first-child {
-      border-block-start: none;
-    }
-  `,
-  sectionHeader: css`
-    cursor: pointer;
-
-    width: calc(100% + 16px);
-    margin-inline: -8px;
-    padding-block: 12px;
-    padding-inline: 8px;
-    border: none;
-    border-radius: 10px;
-
-    font: inherit;
-    font-size: 12px;
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-    text-align: start;
-
-    background: transparent;
-
-    transition: color 0.2s ease;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-
-    &:hover .section-header-label {
-      color: ${cssVar.colorText};
-    }
-
-    &:focus-visible {
-      outline: 1px solid ${cssVar.colorBorder};
-      outline-offset: 2px;
-    }
-  `,
-  body: css`
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-
-    min-height: 0;
-    padding-block-end: 4px;
-    padding-inline: 12px;
-  `,
-  commonSection: css`
-    display: flex;
-    flex-direction: column;
-    padding-block: 0;
-  `,
-  divider: css`
-    height: 1px;
-    background: ${cssVar.colorSplit};
-  `,
-  hint: css`
-    font-size: 12px;
-    line-height: 18px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  form: css`
-    margin: 0;
-  `,
-  formSidebar: css`
-    display: flex;
-    flex: 1;
-
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-  `,
-  header: css`
-    display: flex;
-    gap: 12px;
-    align-items: center;
-    justify-content: space-between;
-
-    padding-block: 16px;
-    padding-inline: 12px;
-    border-block-end: 1px solid ${cssVar.colorSplit};
-
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.4;
-    color: ${cssVar.colorText};
-  `,
-  headerLoading: css`
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-
-    width: 18px;
-    height: 18px;
-
-    color: ${cssVar.colorTextTertiary};
-  `,
-  headerTitle: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  label: css`
-    user-select: none;
-
-    min-width: 0;
-
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 20px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  labelMain: css`
-    flex-wrap: wrap;
-    min-width: 0;
-  `,
-  muted: css`
-    .control-label {
-      color: ${cssVar.colorTextTertiary};
-    }
-  `,
-  modelConfigSection: css`
-    padding-block: 12px;
-  `,
-  panel: css`
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    width: min(384px, 100%);
-    max-height: 50vh;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 16px;
-
-    background: ${cssVar.colorBgElevated};
-    box-shadow: ${cssVar.boxShadowSecondary};
-  `,
-  sidebarPanel: css`
-    width: 100%;
-    height: 100%;
-    max-height: none;
-    border: none;
-    border-radius: 0;
-
-    background: transparent;
-    box-shadow: none;
-  `,
-  rowControl: css`
-    width: 100%;
-  `,
-  rowRoot: css`
-    padding-block: 12px;
-  `,
-  tag: css`
-    user-select: none;
-
-    align-self: flex-start;
-
-    width: fit-content;
-    padding-block: 2px;
-    padding-inline: 7px;
-    border-radius: 999px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 10px;
-    font-weight: 500;
-    line-height: 1.2;
-    color: ${cssVar.colorTextQuaternary};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  tooltipContent: css`
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-width: 240px;
-  `,
-  slider: css`
-    width: 100%;
-  `,
-}));
-
-const PARAM_NAME_MAP: Record<ParamKey, string> = {
-  frequency_penalty: 'params.frequency_penalty',
-  presence_penalty: 'params.presence_penalty',
-  temperature: 'params.temperature',
-  top_p: 'params.top_p',
-};
-
-const PARAM_DEFAULTS: Record<ParamKey, number> = {
-  frequency_penalty: 0,
-  presence_penalty: 0,
-  temperature: 0.7,
-  top_p: 1,
-};
-
-const PARAM_CONFIG = {
-  frequency_penalty: {
-    descKey: 'settingModel.frequencyPenalty.desc',
-    labelKey: 'settingModel.params.panel.vocabularyRichness',
-    slider: { max: 2, min: -2, step: 0.1 },
-    tag: 'frequency_penalty',
+const styles = stylex.create({
+  sectionHeader: {
+    cursor: 'pointer',
+    width: 'calc(100% + 16px)',
+    marginInline: '-8px',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: '8px',
+    borderStyle: 'none',
+    borderRadius: '10px',
+    fontFamily: 'inherit',
+    fontStyle: 'inherit',
+    fontVariant: 'inherit',
+    fontStretch: 'inherit',
+    fontFeatureSettings: 'inherit',
+    fontVariationSettings: 'inherit',
+    fontKerning: 'inherit',
+    fontOpticalSizing: 'inherit',
+    fontSizeAdjust: 'inherit',
+    lineHeight: 'inherit',
+    fontSize: '12px',
+    fontWeight: 500,
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    transition: 'color 0.2s ease',
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineWidth: { 'default': null, ':focus-visible': '1px' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorBorder },
+    outlineOffset: { 'default': null, ':focus-visible': '2px' },
   },
-  presence_penalty: {
-    descKey: 'settingModel.presencePenalty.desc',
-    labelKey: 'settingModel.params.panel.topicDivergence',
-    slider: { max: 2, min: -2, step: 0.1 },
-    tag: 'presence_penalty',
+  sectionHeaderLabel: {
+    color: {
+      default: cssVar.colorTextSecondary,
+      [stylex.when.ancestor(':hover')]: cssVar.colorText,
+    },
   },
-  temperature: {
-    descKey: 'settingModel.temperature.desc',
-    labelKey: 'settingModel.params.panel.creativity',
-    slider: { max: 2, min: 0, step: 0.1 },
-    tag: 'temperature',
+  body: {
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    display: 'flex',
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: 'auto',
+    flexDirection: 'column',
+    minHeight: '0',
+    paddingBlockEnd: '4px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
-  top_p: {
-    descKey: 'settingModel.topP.desc',
-    labelKey: 'settingModel.params.panel.openness',
-    slider: { max: 1, min: 0, step: 0.1 },
-    tag: 'top_p',
+  commonSection: { display: 'flex', flexDirection: 'column', paddingBlock: '0' },
+  divider: { height: '1px', backgroundColor: cssVar.colorSplit, backgroundImage: 'none' },
+  hint: { fontSize: '12px', lineHeight: '18px', color: cssVar.colorTextTertiary },
+  form: { margin: '0' },
+  formSidebar: { display: 'flex', flex: '1', width: '100%', height: '100%', minHeight: '0' },
+  header: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorSplit,
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 600,
+    lineHeight: 1.4,
+    color: cssVar.colorText,
   },
-} satisfies Record<
-  ParamKey,
-  {
-    descKey: ParamDescKey;
-    labelKey: ParamLabelKey;
-    slider: SliderConfig;
-    tag: string;
-  }
->;
+  headerLoading: {
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '18px',
+    height: '18px',
+    color: cssVar.colorTextTertiary,
+  },
+  headerTitle: {
+    overflow: 'hidden',
+    minWidth: '0',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  label: {
+    userSelect: 'none',
+    minWidth: '0',
+    fontSize: '13px',
+    fontWeight: 500,
+    lineHeight: '20px',
+    color: cssVar.colorTextSecondary,
+  },
+  labelMain: { flexWrap: 'wrap', minWidth: '0' },
+  labelMuted: { color: cssVar.colorTextTertiary },
+  modelConfigSection: { paddingBlock: densityTokens['--lobe-density-content-gap'] },
+  panel: {
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    width: 'min(384px, 100%)',
+    maxHeight: '50vh',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '16px',
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    boxShadow: cssVar.boxShadowSecondary,
+  },
+  sidebarPanel: {
+    width: '100%',
+    height: '100%',
+    maxHeight: 'none',
+    borderStyle: 'none',
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    boxShadow: 'none',
+  },
+  rowControl: { width: '100%' },
+  rowRoot: { paddingBlock: densityTokens['--lobe-density-content-gap'] },
+  tag: {
+    userSelect: 'none',
+    alignSelf: 'flex-start',
+    width: 'fit-content',
+    paddingBlock: '2px',
+    paddingInline: '7px',
+    borderRadius: '999px',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '10px',
+    fontWeight: 500,
+    lineHeight: 1.2,
+    color: cssVar.colorTextQuaternary,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  tooltipContent: { display: 'flex', flexDirection: 'column', gap: '6px', maxWidth: '240px' },
+  slider: { width: '100%' },
+});
 
-const PARAM_ORDER: ParamKey[] = ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'];
-
-const REASONING_PARAMS_SET = new Set<string>(MODEL_REASONING_EXTEND_PARAMS);
-
-const ADVANCED_OPEN_STORAGE_KEY = 'lobehub-chat-input-params-advanced-open';
 const MODEL_CONFIG_OPEN_STORAGE_KEY = 'lobehub-chat-input-params-model-config-open';
 
 const getStoredOpen = (storageKey: string) => {
@@ -329,20 +199,30 @@ const setStoredOpen = (storageKey: string, open: boolean) => {
 };
 
 interface ControlLabelProps {
+  muted?: boolean;
   tag?: string;
   title: string;
   tooltip?: string;
 }
 
-const ControlLabel = memo<ControlLabelProps>(({ title, tooltip, tag }) => (
-  <Flexbox align={'flex-start'} className={cx(styles.label, 'control-label')} gap={6}>
-    <Flexbox horizontal align={'center'} className={styles.labelMain} gap={6}>
+const ControlLabel = memo<ControlLabelProps>(({ muted, title, tooltip, tag }) => (
+  <Flexbox
+    align={'flex-start'}
+    className={stylex.props(styles.label, muted && styles.labelMuted).className}
+    gap={6}
+  >
+    <Flexbox
+      horizontal
+      align={'center'}
+      className={stylex.props(styles.labelMain).className}
+      gap={6}
+    >
       {title}
       {tooltip && (
         <InfoTooltip
           title={
-            <div className={styles.tooltipContent}>
-              {tag && <span className={styles.tag}>{tag}</span>}
+            <div {...stylex.props(styles.tooltipContent)}>
+              {tag && <span {...stylex.props(styles.tag)}>{tag}</span>}
               <span>{tooltip}</span>
             </div>
           }
@@ -362,12 +242,12 @@ interface ControlRowProps {
 }
 
 const ControlRow = ({ action, children, muted, tag, title, tooltip }: ControlRowProps) => (
-  <Flexbox className={cx('control-row', styles.rowRoot, muted && styles.muted)} gap={10}>
+  <Flexbox className={stylex.props(styles.rowRoot).className} gap={10}>
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-      <ControlLabel tag={tag} title={title} tooltip={tooltip} />
+      <ControlLabel muted={muted} tag={tag} title={title} tooltip={tooltip} />
       {action}
     </Flexbox>
-    {children && <div className={styles.rowControl}>{children}</div>}
+    {children && <div {...stylex.props(styles.rowControl)}>{children}</div>}
   </Flexbox>
 );
 
@@ -378,10 +258,15 @@ interface SectionHeaderProps {
 }
 
 const SectionHeader = memo<SectionHeaderProps>(({ onToggle, open, title }) => (
-  <button aria-expanded={open} className={styles.sectionHeader} type="button" onClick={onToggle}>
+  <button
+    aria-expanded={open}
+    type="button"
+    {...stylex.props(styles.sectionHeader, stylex.defaultMarker())}
+    onClick={onToggle}
+  >
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-      <span className={cx(styles.label, 'section-header-label')}>{title}</span>
-      <Icon icon={open ? ChevronUp : ChevronDown} size={18} />
+      <span {...stylex.props(styles.label, styles.sectionHeaderLabel)}>{title}</span>
+      <Icon icon={open ? ChevronUp : ChevronDown} size={ICON_SIZE.xs} />
     </Flexbox>
   </button>
 ));
@@ -405,7 +290,7 @@ const SliderField = ({
 }: SliderFieldProps) => (
   <SliderWithInput
     changeOnWheel
-    className={styles.slider}
+    className={stylex.props(styles.slider).className}
     controls={false}
     disabled={disabled}
     gap={10}
@@ -438,34 +323,21 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     (s) => agentByIdSelectors.getAgentConfigById(agentId)(s) || DEFAULT_AGENT_CONFIG,
     isEqual,
   );
-  const { disabledParams, model, provider } = useParamsModelConfig(agentId);
-  const modelExtendParamsList = useAiInfraStore(
-    aiModelSelectors.modelExtendParams(model, provider),
-    isEqual,
-  );
+  const { model, provider } = useParamsModelConfig(agentId);
   // Reasoning fields are user-level model-instance settings now (edited via
   // the ChatInput Effort control); only non-reasoning params warrant this section
-  const hasModelConfig = (modelExtendParamsList ?? []).some(
-    (param) => !REASONING_PARAMS_SET.has(param),
+  const hasModelConfig = useAiInfraStore(
+    aiModelSelectors.isModelHasNonReasoningExtendParams(model, provider),
   );
-  // Same reason: hide the legacy Advanced raw `params.reasoning_effort` for
-  // those models — the send path strips it in favor of the instance config
-  const hasReasoningExtendParams = (modelExtendParamsList ?? []).some((param) =>
-    REASONING_PARAMS_SET.has(param),
-  );
-  const enableAgentMode = useAgentStore(agentByIdSelectors.getAgentEnableModeById(agentId));
   const form = useForm();
-  const [advancedOpen, setAdvancedOpen] = useState(() => getStoredOpen(ADVANCED_OPEN_STORAGE_KEY));
   const [modelConfigOpen, setModelConfigOpen] = useState(() =>
     getStoredOpen(MODEL_CONFIG_OPEN_STORAGE_KEY),
   );
   const [, refreshFormValues] = useState(0);
 
   const enableContextCompression = form.getValue('chatConfig.enableContextCompression');
-  const enableMaxTokens = form.getValue('chatConfig.enableMaxTokens');
   const enableHistoryCount = form.getValue('chatConfig.enableHistoryCount');
   const historyCountValue = form.getValue('chatConfig.historyCount');
-  const maxTokensValue = form.getValue('params.max_tokens');
   const inputTemplateValue = form.getValue('chatConfig.inputTemplate');
   const enableAutoScrollOnStreaming = form.getValue('chatConfig.enableAutoScrollOnStreaming');
   const enableStreaming = form.getValue('chatConfig.enableStreaming');
@@ -475,9 +347,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
   const globalFollowUpReady =
     globalFollowUp.enabled === true && !!globalFollowUp.model && !!globalFollowUp.provider;
   const showFollowUpHint = !globalFollowUpReady && Boolean(enableFollowUpChips);
-  const enableReasoningEffort = form.getValue('chatConfig.enableReasoningEffort');
-  const reasoningEffortValue = form.getValue('params.reasoning_effort');
-  const { frequency_penalty, presence_penalty, temperature, top_p } = config.params ?? {};
 
   const historyCountFromStore = useAgentStore((s) =>
     chatConfigByIdSelectors.getHistoryCountById(agentId)(s),
@@ -487,26 +356,10 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     (s) => chatConfigByIdSelectors.getChatConfigById(agentId)(s).enableHistoryCount,
   );
 
-  const lastValuesRef = useRef<Record<ParamKey, number | undefined>>({
-    frequency_penalty,
-    presence_penalty,
-    temperature,
-    top_p,
-  });
-
   useEffect(() => {
     form.setValues(config);
-
-    if (typeof temperature === 'number') lastValuesRef.current.temperature = temperature;
-    if (typeof top_p === 'number') lastValuesRef.current.top_p = top_p;
-    if (typeof presence_penalty === 'number') {
-      lastValuesRef.current.presence_penalty = presence_penalty;
-    }
-    if (typeof frequency_penalty === 'number') {
-      lastValuesRef.current.frequency_penalty = frequency_penalty;
-    }
     refreshFormValues((value) => value + 1);
-  }, [config, form, frequency_penalty, presence_penalty, temperature, top_p]);
+  }, [config, form]);
 
   // Sync history count values to form
   useEffect(() => {
@@ -523,20 +376,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     refreshFormValues((value) => value + 1);
   }, [form, enableHistoryCountFromStore, historyCountFromStore, updating]);
 
-  const temperatureValue = form.getValue(PARAM_NAME_MAP.temperature);
-  const topPValue = form.getValue(PARAM_NAME_MAP.top_p);
-  const presencePenaltyValue = form.getValue(PARAM_NAME_MAP.presence_penalty);
-  const frequencyPenaltyValue = form.getValue(PARAM_NAME_MAP.frequency_penalty);
-
-  const enabledMap: Record<ParamKey, boolean> = {
-    frequency_penalty: typeof frequencyPenaltyValue === 'number',
-    presence_penalty: typeof presencePenaltyValue === 'number',
-    temperature: typeof temperatureValue === 'number',
-    top_p: typeof topPValue === 'number',
-  };
-  const panelTitle = enableAgentMode
-    ? t('settingModel.params.panel.agentTitle')
-    : t('settingModel.params.panel.title');
+  const panelTitle = t('settingModel.params.panel.agentTitle');
 
   // Explicit sub-agent model override, if any. When unset, sub-agents follow
   // the parent run's effective model — rendered as the select's empty state
@@ -547,7 +387,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     : undefined;
   const rawSubAgentChatConfig = config.agencyConfig?.subagent?.chatConfig;
   const subAgentHasReasoningParams = useAiInfraStore(
-    aiModelSelectors.isModelHasReasoningExtendParams(
+    aiModelSelectors.isModelHasReasoningControls(
       subAgentModelValue?.model || '',
       subAgentModelValue?.provider || '',
     ),
@@ -588,62 +428,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     ),
   );
 
-  const handleToggle = useCallback(
-    async (key: ParamKey, enabled: boolean) => {
-      if (!canCreate) return;
-      const namePath = PARAM_NAME_MAP[key];
-      let newValue: number | undefined;
-
-      if (!enabled) {
-        const currentValue = form.getValue(namePath);
-        if (typeof currentValue === 'number') {
-          lastValuesRef.current[key] = currentValue;
-        }
-        newValue = undefined;
-        form.setValue(namePath, undefined);
-      } else {
-        const fallback = lastValuesRef.current[key];
-        const nextValue = typeof fallback === 'number' ? fallback : PARAM_DEFAULTS[key];
-        lastValuesRef.current[key] = nextValue;
-        newValue = nextValue;
-        form.setValue(namePath, nextValue);
-      }
-      refreshFormValues((value) => value + 1);
-
-      // Save changes immediately - manually construct config object to ensure latest values are used
-      setUpdating(true);
-      const currentValues = form.getValues() as PartialDeep<LobeAgentConfig>;
-      const prevParams = (currentValues.params ?? {}) as Partial<
-        Record<ParamKey, null | number | undefined>
-      >;
-      const currentParams: Partial<Record<ParamKey, null | number | undefined>> = {
-        ...prevParams,
-      };
-
-      if (newValue === undefined) {
-        // Explicitly delete the property instead of setting it to undefined
-        // This ensures the Form state stays in sync
-        delete currentParams[key];
-        // Use null as a disabled marker (the database preserves null, and the frontend uses it to determine checkbox state)
-        currentParams[key] = null;
-      } else {
-        currentParams[key] = newValue;
-      }
-
-      const updatedConfig = {
-        ...currentValues,
-        params: currentParams as LobeAgentConfig['params'],
-      } satisfies PartialDeep<LobeAgentConfig>;
-
-      try {
-        await updateAgentConfig(updatedConfig);
-      } finally {
-        setUpdating(false);
-      }
-    },
-    [canCreate, form, refreshFormValues, setUpdating, updateAgentConfig],
-  );
-
   const handleValuesChange = useMemo(
     () =>
       debounce(async (values: PartialDeep<LobeAgentConfig>) => {
@@ -662,10 +446,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     (namePath: string, value: boolean | number | string) => {
       if (!canCreate) return;
       form.setValue(namePath, value);
-      const [scope, key] = namePath.split('.');
-      if (scope === 'params' && key in PARAM_NAME_MAP && typeof value === 'number') {
-        lastValuesRef.current[key as ParamKey] = value;
-      }
       refreshFormValues((current) => current + 1);
       handleValuesChange(form.getValues() as PartialDeep<LobeAgentConfig>);
     },
@@ -708,14 +488,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     [canCreate, updateAgentConfig],
   );
 
-  const handleAdvancedOpenChange = useCallback(() => {
-    setAdvancedOpen((open) => {
-      const nextOpen = !open;
-      setStoredOpen(ADVANCED_OPEN_STORAGE_KEY, nextOpen);
-      return nextOpen;
-    });
-  }, []);
-
   const handleModelConfigOpenChange = useCallback(() => {
     setModelConfigOpen((open) => {
       const nextOpen = !open;
@@ -725,18 +497,18 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
   }, []);
 
   return (
-    <div className={cx(styles.form, variant === 'sidebar' && styles.formSidebar)}>
-      <div className={cx(styles.panel, variant === 'sidebar' && styles.sidebarPanel)}>
-        <div className={styles.header}>
-          <span className={styles.headerTitle}>{panelTitle}</span>
+    <div {...stylex.props(styles.form, variant === 'sidebar' && styles.formSidebar)}>
+      <div {...stylex.props(styles.panel, variant === 'sidebar' && styles.sidebarPanel)}>
+        <div {...stylex.props(styles.header)}>
+          <span {...stylex.props(styles.headerTitle)}>{panelTitle}</span>
           {updating && (
-            <div className={styles.headerLoading}>
+            <div {...stylex.props(styles.headerLoading)}>
               <Spin size="small" />
             </div>
           )}
         </div>
-        <div className={styles.body}>
-          <div className={styles.commonSection}>
+        <div {...stylex.props(styles.body)}>
+          <div {...stylex.props(styles.commonSection)}>
             <ControlRow
               tag="compression"
               title={t('settingModel.params.panel.contextCompression')}
@@ -840,7 +612,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
               }
             >
               {showFollowUpHint && (
-                <div className={styles.hint}>
+                <div {...stylex.props(styles.hint)}>
                   {t('settingChat.enableFollowUpChips.notConfiguredHint')}
                 </div>
               )}
@@ -858,48 +630,46 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                 }}
               />
             </ControlRow>
-            {enableAgentMode && (
-              <ControlRow
-                tag="subAgentModel"
-                title={t('settingModel.params.panel.subAgentModel')}
-                tooltip={t('settingModel.subAgentModel.desc')}
-              >
-                <ModelSelect
-                  allowClear
+            <ControlRow
+              tag="subAgentModel"
+              title={t('settingModel.params.panel.subAgentModel')}
+              tooltip={t('settingModel.subAgentModel.desc')}
+            >
+              <ModelSelect
+                allowClear
+                disabled={!canCreate}
+                placeholder={t('settingModel.subAgentModel.followParent')}
+                style={{ width: '100%' }}
+                value={subAgentModelValue}
+                onChange={handleSubAgentModelChange}
+                onClear={handleSubAgentModelClear}
+              />
+              {/* Thinking / reasoning-effort controls for the overridden
+               * sub-agent model. Hidden while following the parent model —
+               * the sub-agent then inherits the parent's chatConfig wholesale,
+               * so the main panel's controls already describe it. */}
+              {subAgentModelValue && subAgentHasModelConfig && (
+                <ControlsForm
+                  chatConfig={subAgentChatConfig}
                   disabled={!canCreate}
-                  placeholder={t('settingModel.subAgentModel.followParent')}
-                  style={{ width: '100%' }}
-                  value={subAgentModelValue}
-                  onChange={handleSubAgentModelChange}
-                  onClear={handleSubAgentModelClear}
+                  model={subAgentModelValue.model}
+                  provider={subAgentModelValue.provider}
+                  onChatConfigChange={handleSubAgentChatConfigChange}
+                  onUpdatingChange={setUpdating}
                 />
-                {/* Thinking / reasoning-effort controls for the overridden
-                 * sub-agent model. Hidden while following the parent model —
-                 * the sub-agent then inherits the parent's chatConfig wholesale,
-                 * so the main panel's controls already describe it. */}
-                {subAgentModelValue && subAgentHasModelConfig && (
-                  <ControlsForm
-                    chatConfig={subAgentChatConfig}
-                    disabled={!canCreate}
-                    model={subAgentModelValue.model}
-                    provider={subAgentModelValue.provider}
-                    onChatConfigChange={handleSubAgentChatConfigChange}
-                    onUpdatingChange={setUpdating}
-                  />
-                )}
-              </ControlRow>
-            )}
+              )}
+            </ControlRow>
           </div>
           {hasModelConfig && (
             <>
-              <div className={styles.divider} />
+              <div {...stylex.props(styles.divider)} />
               <SectionHeader
                 open={modelConfigOpen}
                 title={t('ModelSwitchPanel.detail.config', { ns: 'components' })}
                 onToggle={handleModelConfigOpenChange}
               />
               {modelConfigOpen && (
-                <div className={styles.modelConfigSection}>
+                <div {...stylex.props(styles.modelConfigSection)}>
                   <ControlsForm
                     hideReasoningParams
                     disabled={!canCreate}
@@ -907,133 +677,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                     provider={provider}
                     onUpdatingChange={setUpdating}
                   />
-                </div>
-              )}
-            </>
-          )}
-          {!enableAgentMode && (
-            <>
-              <div className={styles.divider} />
-              <SectionHeader
-                open={advancedOpen}
-                title={t('settingModel.params.panel.advanced')}
-                onToggle={handleAdvancedOpenChange}
-              />
-              {advancedOpen && (
-                <div className={styles.advancedContent}>
-                  {PARAM_ORDER.filter((key) => !disabledParams?.includes(key)).map((key) => {
-                    const meta = PARAM_CONFIG[key];
-                    const enabled = enabledMap[key];
-
-                    return (
-                      <ControlRow
-                        key={key}
-                        muted={!enabled}
-                        tag={meta.tag}
-                        title={t(meta.labelKey)}
-                        tooltip={t(meta.descKey)}
-                        action={
-                          <Switch
-                            checked={enabled}
-                            disabled={!canCreate}
-                            size={'small'}
-                            onChange={(checked) => {
-                              handleToggle(key, checked);
-                            }}
-                          />
-                        }
-                      >
-                        {enabled && (
-                          <SliderField
-                            disabled={!canCreate}
-                            value={form.getValue(PARAM_NAME_MAP[key])}
-                            onChange={(value) => {
-                              handleFieldChange(PARAM_NAME_MAP[key], value);
-                            }}
-                            {...meta.slider}
-                          />
-                        )}
-                      </ControlRow>
-                    );
-                  })}
-                  <ControlRow
-                    tag="max_tokens"
-                    title={t('settingModel.params.panel.responseLength')}
-                    tooltip={t('settingModel.maxTokens.desc')}
-                    action={
-                      <Switch
-                        checked={Boolean(enableMaxTokens)}
-                        disabled={!canCreate}
-                        size={'small'}
-                        onChange={(checked) => {
-                          if (checked && typeof maxTokensValue !== 'number') {
-                            form.setValue('params.max_tokens', 4096);
-                          }
-                          handleFieldChange('chatConfig.enableMaxTokens', checked);
-                        }}
-                      />
-                    }
-                  >
-                    {enableMaxTokens && (
-                      <SliderField
-                        unlimitedInput
-                        disabled={!canCreate}
-                        inputWidth={64}
-                        max={32_000}
-                        min={0}
-                        step={100}
-                        value={typeof maxTokensValue === 'number' ? maxTokensValue : 4096}
-                        onChange={(value) => {
-                          handleFieldChange('params.max_tokens', value);
-                        }}
-                      />
-                    )}
-                  </ControlRow>
-                  {!hasReasoningExtendParams && (
-                    <ControlRow
-                      tag="reasoning_effort"
-                      title={t('settingModel.reasoningEffort.title')}
-                      tooltip={t('settingModel.reasoningEffort.desc')}
-                      action={
-                        <Switch
-                          checked={Boolean(enableReasoningEffort)}
-                          size={'small'}
-                          onChange={(checked) => {
-                            if (checked && typeof reasoningEffortValue !== 'string') {
-                              form.setValue('params.reasoning_effort', 'medium');
-                            }
-                            handleFieldChange('chatConfig.enableReasoningEffort', checked);
-                          }}
-                        />
-                      }
-                    >
-                      {enableReasoningEffort && (
-                        <Select
-                          size={'small'}
-                          style={{ width: '100%' }}
-                          options={[
-                            { label: t('settingModel.reasoningEffort.options.low'), value: 'low' },
-                            {
-                              label: t('settingModel.reasoningEffort.options.medium'),
-                              value: 'medium',
-                            },
-                            {
-                              label: t('settingModel.reasoningEffort.options.high'),
-                              value: 'high',
-                            },
-                          ]}
-                          value={
-                            typeof reasoningEffortValue === 'string'
-                              ? reasoningEffortValue
-                              : 'medium'
-                          }
-                          onChange={(value) => {
-                            handleFieldChange('params.reasoning_effort', value);
-                          }}
-                        />
-                      )}
-                    </ControlRow>
-                  )}
                 </div>
               )}
             </>

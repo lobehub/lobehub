@@ -19,6 +19,11 @@ export type { GoalListItem };
 export type GoalListFilter = 'all' | 'review' | 'running' | 'achieved' | 'archived';
 export type GoalViewMode = 'card' | 'list';
 
+/** `topic: null` is a settled "came from no conversation", distinct from no entry yet. */
+export interface GoalSourceTopicEntry {
+  topic: { agentId: string; topicId: string } | null;
+}
+
 export interface GoalState {
   /**
    * Goal Graph snapshots keyed by `goals.id` — the process-control surface's
@@ -39,6 +44,12 @@ export interface GoalState {
   goalListAgentFilter?: string;
   goalListByAgentId: Record<string, GoalListValue>;
   goalListFilter: GoalListFilter;
+  /**
+   * The goals page's search box, matched against the loaded rows' title and
+   * requirement. Kept in the store, like the tab, so returning from a goal
+   * keeps the search.
+   */
+  goalListKeyword: string;
   /** Local-first bookkeeping for `goalListByAgentId`. */
   goalListReplica: ReplicaState<GoalListValue>;
   goalListVisibleLimit: number;
@@ -50,6 +61,10 @@ export interface GoalState {
   goalMetricSeriesById: Record<string, MetricSeriesWithPoints[]>;
   /** Local-first bookkeeping for `goalMetricSeriesById`. */
   goalMetricSeriesReplica: ReplicaState<MetricSeriesWithPoints[]>;
+  /** The conversation each goal was created from, keyed by goal id. */
+  goalSourceTopicById: Record<string, GoalSourceTopicEntry>;
+  /** Local-first bookkeeping for `goalSourceTopicById`. */
+  goalSourceTopicReplica: ReplicaState<GoalSourceTopicEntry>;
   /** Goals whose title is being generated right now, for the header's loading state. */
   goalTitleRenamingIds: string[];
   goalViewMode: GoalViewMode;
@@ -73,10 +88,13 @@ export const initialState: GoalState = {
   goalGraphReplica: createReplicaState(),
   goalListByAgentId: {},
   goalListFilter: 'all',
+  goalListKeyword: '',
   goalListReplica: createReplicaState(),
   goalListVisibleLimit: 10,
   goalMetricSeriesById: {},
   goalMetricSeriesReplica: createReplicaState(),
+  goalSourceTopicById: {},
+  goalSourceTopicReplica: createReplicaState(),
   goalTitleRenamingIds: [],
   goalViewMode: 'list',
   homeGoalsByScope: {},

@@ -19,7 +19,7 @@ const CreateFolderIntervention = memo<BuiltinInterventionProps<CreateFolderArgs>
   return (
     <Flexbox className={cardStyles.card} gap={6}>
       <Flexbox horizontal align={'center'} gap={8}>
-        <Icon className={cardStyles.arrow} icon={FolderPlusIcon} size={16} />
+        <Icon className={cardStyles.arrow} icon={FolderPlusIcon} />
         <Text strong>{args?.title}</Text>
       </Flexbox>
       <Flexbox horizontal align={'center'} gap={8}>

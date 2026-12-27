@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { ContextMemoryItemSchema } from './context';
-import { ExperienceMemoryItemSchema } from './experience';
 import { AddIdentityActionSchema } from './identity';
 import { PreferenceMemoryItemSchema } from './preference';
 
@@ -27,27 +26,6 @@ describe('memory item sourceIds schemas', () => {
       },
     });
 
-    const experience = ExperienceMemoryItemSchema.safeParse({
-      details: 'Debugging details',
-      memoryCategory: 'work',
-      memoryType: 'other',
-      summary: 'The user learned a debugging approach.',
-      tags: ['debugging'],
-      title: 'Debugging approach',
-      withExperience: {
-        action: 'Traced the data flow.',
-        keyLearning: 'Validate inputs at boundaries.',
-        knowledgeValueScore: 0.8,
-        labels: ['debugging'],
-        possibleOutcome: 'Fewer production regressions.',
-        problemSolvingScore: 0.9,
-        reasoning: 'The error came from malformed tool args.',
-        scoreConfidence: 0.8,
-        situation: 'A production memory tool failed.',
-        type: 'debugging',
-      },
-    });
-
     const preference = PreferenceMemoryItemSchema.safeParse({
       details: 'The user prefers concise answers.',
       memoryCategory: 'communication',
@@ -68,7 +46,6 @@ describe('memory item sourceIds schemas', () => {
     });
 
     expect(context.success && context.data.sourceIds).toEqual([]);
-    expect(experience.success && experience.data.sourceIds).toEqual([]);
     expect(preference.success && preference.data.sourceIds).toEqual([]);
   });
 

@@ -218,4 +218,22 @@ Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu 
       'only the first 5000000 of the original 9000000 characters were kept, ending at line 80',
     );
   });
+
+  it('tells files with the same name apart by path', () => {
+    const result = promptFileContents([
+      { content: 'a', fileId: 'file-1', filename: 'rest.md', path: 'binance/rest.md' },
+      {
+        content: '',
+        error: 'Broken',
+        fileId: 'file-2',
+        filename: 'rest.md',
+        path: 'R&D "x"/rest.md',
+      },
+      { content: 'c', fileId: 'file-3', filename: 'rest.md' },
+    ]);
+
+    expect(result).toContain('<file id="file-1" name="rest.md" path="binance/rest.md">');
+    expect(result).toContain('path="R&amp;D &quot;x&quot;/rest.md" error="Broken" />');
+    expect(result).toContain('<file id="file-3" name="rest.md">');
+  });
 });

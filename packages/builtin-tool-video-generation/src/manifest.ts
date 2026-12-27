@@ -87,7 +87,7 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
           parameters: {
             additionalProperties: true,
             description:
-              'Model-specific generation parameters. Call getVideoModelParameters first and only pass supported keys such as aspectRatio, resolution, size, duration, cameraFixed, generateAudio, promptExtend, watermark, webSearch, or seed.',
+              'Model-specific generation parameters. Put them inside this object, not next to prompt. Call getVideoModelParameters first and only pass supported keys such as aspectRatio, resolution, size, duration, cameraFixed, generateAudio, promptExtend, watermark, webSearch, or seed. An unsupported key or out-of-range value fails the call instead of falling back to a default.',
             type: 'object',
           },
           prompt: {
@@ -98,6 +98,12 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
           provider: {
             description:
               'Video provider id. When omitted, the runtime resolves it from the requested model or its available model selection.',
+            type: 'string',
+          },
+          userRequest: {
+            description:
+              'The user\'s own request for this video, copied from their latest message in their language (verbatim or lightly trimmed, at most 200 characters). For follow-ups such as "continue" or "another one", restate what they asked for. Never add style, lighting, camera, or other details you wrote into prompt.',
+            maxLength: 500,
             type: 'string',
           },
           waitTimeoutMs: {

@@ -72,7 +72,7 @@ const EntryTable = ({
         icon={RefreshCw}
         size={'small'}
         title={'Re-run the mounted useSync queries of this resource'}
-        type={'text'}
+        variant={'ghost'}
         onClick={onRevalidate}
       >
         Revalidate

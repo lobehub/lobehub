@@ -2,7 +2,7 @@ import type { AgentTopicShareSubject, LobeAgentAgencyConfig } from '@lobechat/ty
 import { getHeterogeneousTaskModelProvider } from '@lobechat/types';
 import { and, eq, or, sql } from 'drizzle-orm';
 
-import { agents } from '../../schemas';
+import { agents, topics } from '../../schemas';
 import { notTrashed } from '../../utils/softDelete';
 import { type AgentModelContext } from './context';
 
@@ -45,6 +45,33 @@ export const getAgentVisibility = async (
     .where(and(eq(agents.id, id), ctx.ownership()))
     .limit(1);
   return (rows[0]?.visibility as 'private' | 'public' | undefined) ?? null;
+};
+
+/**
+ * How a run reads its agent. A workspace agent that is not public may answer someone other than the
+ * user it runs as: a Channel runs a private agent as its owner when a colleague asks it there, and
+ * the topic names the asker as its sender. Such a run reads what a public agent's does, since the
+ * owner's private pages, skills and environments are not the asker's to see, and
+ * `answersSomeoneElse` tells tools not to act with the owner's own sign-in.
+ *
+ * A share visitor's run has its own gate and keeps {@link getAgentVisibility}.
+ */
+export const getRunAgentAccess = async (
+  ctx: AgentModelContext,
+  id: string,
+  topicId: string | null | undefined,
+): Promise<{ answersSomeoneElse: boolean; visibility: 'private' | 'public' | null }> => {
+  const visibility = await getAgentVisibility(ctx, id);
+  if (visibility === 'public' || !topicId) return { answersSomeoneElse: false, visibility };
+  // By id alone: a run resumed without its workspace must still be recognised.
+  const [topic] = await ctx.db
+    .select({ senderId: topics.senderId, workspaceId: topics.workspaceId })
+    .from(topics)
+    .where(and(eq(topics.id, topicId), eq(topics.userId, ctx.userId)))
+    .limit(1);
+  const answersSomeoneElse =
+    !!topic?.workspaceId && !!topic.senderId && topic.senderId !== ctx.userId;
+  return { answersSomeoneElse, visibility: answersSomeoneElse ? 'public' : visibility };
 };
 
 export const existsById = async (ctx: AgentModelContext, id: string): Promise<boolean> => {
@@ -95,6 +122,23 @@ export const getAgentModelConfig = async (
   const row = rows[0];
   if (!row || !row.model || !row.provider) return null;
   return { model: row.model, provider: row.provider };
+};
+
+/**
+ * An agent's slug and stored model selection, in one narrow SELECT — enough to
+ * tell a platform agent row (`platform:<id>`) apart without loading its config.
+ */
+export const getSlugAndModelById = async (
+  ctx: AgentModelContext,
+  id: string,
+): Promise<{ model: string | null; provider: string | null; slug: string | null } | undefined> => {
+  const rows = await ctx.db
+    .select({ model: agents.model, provider: agents.provider, slug: agents.slug })
+    .from(agents)
+    .where(and(ctx.ownership(), eq(agents.id, id)))
+    .limit(1);
+
+  return rows[0];
 };
 
 /**
@@ -210,15 +254,26 @@ export const getTopicShareSubject = async (
 export const getAgentVisibilityMeta = async (
   ctx: AgentModelContext,
   id: string,
-): Promise<{ slug: string | null; userId: string; visibility: 'private' | 'public' } | null> => {
+): Promise<{
+  pinned: boolean;
+  slug: string | null;
+  userId: string;
+  visibility: 'private' | 'public';
+} | null> => {
   const rows = await ctx.db
-    .select({ slug: agents.slug, userId: agents.userId, visibility: agents.visibility })
+    .select({
+      pinned: agents.pinned,
+      slug: agents.slug,
+      userId: agents.userId,
+      visibility: agents.visibility,
+    })
     .from(agents)
     .where(and(eq(agents.id, id), ctx.ownership()))
     .limit(1);
   const row = rows[0];
   if (!row) return null;
   return {
+    pinned: !!row.pinned,
     slug: row.slug,
     userId: row.userId,
     visibility: row.visibility,
@@ -301,4 +356,22 @@ export const resolveIdBySlug = async (
     .limit(1);
 
   return rows[0]?.id ?? null;
+};
+
+export const getAgentToolPolicy = async (ctx: AgentModelContext, id: string) => {
+  const [row] = await ctx.db
+    .select({
+      plugins: agents.plugins,
+      chatConfig: agents.chatConfig,
+      agencyConfig: agents.agencyConfig,
+      createdAt: agents.createdAt,
+      slug: agents.slug,
+      userId: agents.userId,
+      visibility: agents.visibility,
+      workspaceId: agents.workspaceId,
+    })
+    .from(agents)
+    .where(and(eq(agents.id, id), ctx.ownership()))
+    .limit(1);
+  return row;
 };

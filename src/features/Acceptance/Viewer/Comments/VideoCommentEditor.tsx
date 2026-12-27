@@ -226,7 +226,7 @@ export const VideoCommentEditor = ({
                       })}
                       onClick={() => show(note)}
                     >
-                      <Icon icon={Crosshair} size={12} />
+                      <Icon icon={Crosshair} />
                       {formatVideoTime(note.time.start)}
                     </button>
                     <Text ellipsis fontSize={12} style={{ color: cssVar.colorTextTertiary }}>

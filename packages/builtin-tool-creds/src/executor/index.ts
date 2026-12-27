@@ -10,6 +10,7 @@ import { ComposioServerStatus } from '@/store/tool/slices/composioStore/types';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
 
+import { buildInjectCredsResult } from '../injectResult';
 import { CredsIdentifier } from '../manifest';
 import { buildRequestCredsInputResult } from '../requestCredsInput';
 import type {
@@ -25,6 +26,12 @@ const log = debug('lobe-creds:executor');
 class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
   readonly identifier = CredsIdentifier;
   protected readonly apiEnum = CredsApiName;
+
+  checkDeviceCredential = async (): Promise<BuiltinToolResult> => ({
+    content: 'Managed computer credentials require a server-side run.',
+    success: false,
+  });
+  authorizeDeviceCredential = this.checkDeviceCredential;
 
   /**
    * Connect a Composio integration service via OAuth
@@ -311,7 +318,17 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
         };
       }
 
-      // Get userId from user store (like cloud-sandbox does)
+      // Agent calls must always carry the policy owner, even when resumed.
+      const agentId = ctx?.agentId;
+      if (!agentId) {
+        return {
+          content: 'Cannot inject credentials without an agent.',
+          error: { message: 'Missing agent ID', type: 'MissingAgentId' },
+          success: false,
+        };
+      }
+
+      // Injection runs for the signed-in user; bail out early without one
       const userId = userProfileSelectors.userId(useUserStore.getState());
       if (!userId) {
         return {
@@ -326,12 +343,12 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
 
       log('[CredsExecutor] injectCredsToSandbox - keys:', params.keys, 'topicId:', topicId);
 
-      // Call the inject API with keys, topicId and userId from context
+      // The server injects for the signed-in session's user
       const result = await lambdaClient.market.creds.inject.mutate({
+        agentId,
         keys: params.keys,
         sandbox: true,
         topicId,
-        userId,
       });
 
       const credentials = (result as any).credentials || {};
@@ -345,30 +362,17 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
         unsupportedInSandbox,
       });
 
-      // Build response content
-      const injectedKeys = params.keys.filter((k) => !notFound.includes(k));
-      let content = '';
-
-      if (injectedKeys.length > 0) {
-        content = `Credentials injected successfully: ${injectedKeys.join(', ')}.`;
-      }
-
-      if (notFound.length > 0) {
-        content += ` Not found: ${notFound.join(', ')}. Please configure them in Settings > Credentials.`;
-      }
-
-      if (unsupportedInSandbox.length > 0) {
-        content += ` Not supported in sandbox: ${unsupportedInSandbox.join(', ')}.`;
-      }
+      const summary = buildInjectCredsResult(params.keys, result as any);
 
       return {
-        content: content.trim(),
+        content: summary.content,
         state: {
-          credentials,
-          injected: injectedKeys,
-          notFound,
-          success: notFound.length === 0,
-          unsupportedInSandbox,
+          credentials: summary.credentials,
+          envVarsByKey: summary.envVarsByKey,
+          injected: summary.injected,
+          notFound: summary.notFound,
+          success: summary.notFound.length === 0,
+          unsupportedInSandbox: summary.unsupportedInSandbox,
         },
         success: true,
       };

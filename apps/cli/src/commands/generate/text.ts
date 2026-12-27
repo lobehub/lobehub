@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
 
+import { cliFetch } from '../../api/fetch';
 import { getAuthInfo } from '../../api/http';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
 import { log } from '../../utils/logger';
@@ -66,7 +67,7 @@ export function registerTextCommand(parent: Command) {
 
         const { serverUrl, headers } = await getAuthInfo();
 
-        const res = await fetch(`${serverUrl}/webapi/chat/${provider}`, {
+        const res = await cliFetch(`${serverUrl}/webapi/chat/${provider}`, {
           body: JSON.stringify(payload),
           headers,
           method: 'POST',

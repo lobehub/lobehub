@@ -31,8 +31,16 @@ describe('useCreateFolder', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(toast, 'success').mockImplementation(() => undefined);
-    vi.spyOn(toast, 'error').mockImplementation(() => undefined);
+    vi.spyOn(toast, 'success').mockImplementation(() => ({
+      close: vi.fn(),
+      id: 'toast',
+      update: vi.fn(),
+    }));
+    vi.spyOn(toast, 'error').mockImplementation(() => ({
+      close: vi.fn(),
+      id: 'toast',
+      update: vi.fn(),
+    }));
   });
 
   it('creates the trimmed name inside the browsed folder and reports the new path', async () => {
@@ -57,9 +65,9 @@ describe('useCreateFolder', () => {
   it('does not navigate after the user dismisses the creating row', async () => {
     let resolveCreate!: (value: { path: string; success: boolean }) => void;
     vi.mocked(deviceService.createDirectory).mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<{ path: string; success: boolean }>((resolve) => {
         resolveCreate = resolve;
-      }),
+      }) as unknown as ReturnType<typeof deviceService.createDirectory>,
     );
     const { hook, onCreated } = setup();
     act(() => hook.result.current.setName('new'));
@@ -79,9 +87,9 @@ describe('useCreateFolder', () => {
   it('reports a creation failure after the picker closes', async () => {
     let rejectCreate!: (error: unknown) => void;
     vi.mocked(deviceService.createDirectory).mockReturnValue(
-      new Promise((_, reject) => {
+      new Promise<{ path: string; success: boolean }>((_, reject) => {
         rejectCreate = reject;
-      }),
+      }) as unknown as ReturnType<typeof deviceService.createDirectory>,
     );
     const { hook } = setup();
     act(() => hook.result.current.setName('new'));

@@ -25,10 +25,11 @@ import {
 const logger = createLogger('core:RendererUrlManager');
 
 // Vite build with root=monorepo preserves input path structure,
-// so index.html / overlay.html / popup.html end up under apps/desktop/ in outDir.
+// so index.html / overlay.html / popup.html / stream.html end up under apps/desktop/ in outDir.
 const SPA_ENTRY_HTML = 'apps/desktop/index.html';
 const OVERLAY_ENTRY_HTML = 'apps/desktop/overlay.html';
 const POPUP_ENTRY_HTML = 'apps/desktop/popup.html';
+const STREAM_ENTRY_HTML = 'apps/desktop/stream.html';
 
 // An external core ships no renderer files; its tree resolves against the builtin archive and
 // the OTA object store.
@@ -112,7 +113,8 @@ export class RendererUrlManager {
    * HTML mappings stay in one place.
    *
    * Static assets map directly; /overlay routes fall back to overlay.html;
-   * popup routes go to popup.html; all other routes fall back to index.html (SPA).
+   * popup routes go to popup.html; the stream viewer to stream.html; all other routes fall back
+   * to index.html (SPA).
    */
   resolveRendererFilePath = async (url: URL): Promise<RendererFile | null> => {
     const pathname = url.pathname;
@@ -136,6 +138,10 @@ export class RendererUrlManager {
     // Topic popup window has its own SPA bundle.
     if (pathname === '/popup' || pathname.startsWith('/popup/')) {
       return this.resolveEntry(POPUP_ENTRY_HTML);
+    }
+
+    if (pathname === '/stream' || pathname === '/stream.html') {
+      return this.resolveEntry(STREAM_ENTRY_HTML);
     }
 
     // All other routes fallback to index.html (SPA)

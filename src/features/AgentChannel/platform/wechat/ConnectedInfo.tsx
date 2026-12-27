@@ -62,7 +62,7 @@ const WechatConnectedInfo = memo<WechatConnectedInfoProps>(
         </div>
         {onQrAuthenticated && (
           <QrCodeAuth
-            buttonType="default"
+            buttonVariant="outline"
             disabled={disabled}
             showTips={false}
             onAuthenticated={onQrAuthenticated}

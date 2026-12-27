@@ -9,8 +9,8 @@ import {
   NavSideBarSkeleton,
 } from './components/SideBarSkeleton';
 import { NAV_PANEL_RIGHT_DRAWER_ID } from './constants';
-import { NAV_PANEL_HIDDEN_KEY } from './railRouteKey';
 import { getNavPanelRegistrySnapshot, subscribeNavPanelRegistry } from './registry';
+import { FULLSCREEN_NAV_KEY } from './routeKey';
 import { useActiveNavKey } from './useActiveNavKey';
 
 const NavPanelFallback = memo<{ navKey: string }>(({ navKey }) => (
@@ -18,7 +18,10 @@ const NavPanelFallback = memo<{ navKey: string }>(({ navKey }) => (
 ));
 
 const NavPanel = memo(() => {
-  const activeNavKey = useActiveNavKey();
+  const routeNavKey = useActiveNavKey();
+  // A full screen route collapses the panel; it keeps the Home content so the
+  // panel has nothing to load and reopens as it was when the route is left.
+  const activeNavKey = routeNavKey === FULLSCREEN_NAV_KEY ? 'home' : routeNavKey;
   const getActiveContent = () => getNavPanelRegistrySnapshot().get(activeNavKey);
   const registeredContent = useSyncExternalStore(
     subscribeNavPanelRegistry,
@@ -35,12 +38,9 @@ const NavPanel = memo(() => {
     getHomeContent,
   );
 
-  // Full-page tabs (tasks, goals, project index) render without a list column.
-  const hidden = activeNavKey === NAV_PANEL_HIDDEN_KEY;
-
   return (
     <>
-      {!hidden && <NavPanelDraggable activeContent={activeContent} homeContent={homeContent} />}
+      <NavPanelDraggable activeContent={activeContent} homeContent={homeContent} />
       <div
         id={NAV_PANEL_RIGHT_DRAWER_ID}
         style={{

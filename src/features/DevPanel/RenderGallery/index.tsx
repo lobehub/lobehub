@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 import { useAgentStore } from '@/store/agent';
 import { useAgentGroupStore } from '@/store/agentGroup';
+import { densityVars } from '@/styles/densityVars';
 
 import {
   DEVTOOLS_AGENT_ID,
@@ -12,6 +13,7 @@ import {
   DEVTOOLS_GROUP_DETAIL,
   DEVTOOLS_GROUP_ID,
 } from './fixtures';
+import InspectorSheet from './InspectorSheet';
 import Sidebar from './Sidebar';
 import ToolPage from './ToolPage';
 import { useDevtoolsEntries } from './useDevtoolsEntries';
@@ -22,7 +24,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
     justify-content: center;
 
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     color: ${cssVar.colorTextTertiary};
   `,
   main: css`
@@ -41,6 +43,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     background: ${cssVar.colorBgContainer};
   `,
 }));
+
+/** The sidebar entry that shows the title rows of all tools at once. */
+const ALL_INSPECTORS = 'all-inspectors';
 
 const RenderGallery = () => {
   const { defaultToolset, menuItems, toolsetMap } = useDevtoolsEntries();
@@ -76,9 +81,15 @@ const RenderGallery = () => {
 
   return (
     <Flexbox horizontal className={styles.page}>
-      <Sidebar items={menuItems} selectedKey={identifier} onSelect={setIdentifier} />
+      <Sidebar
+        items={[{ key: ALL_INSPECTORS, label: 'All inspectors' }, ...menuItems]}
+        selectedKey={identifier}
+        onSelect={setIdentifier}
+      />
       <Flexbox className={styles.main}>
-        {toolset ? (
+        {identifier === ALL_INSPECTORS ? (
+          <InspectorSheet toolsets={[...toolsetMap.values()]} />
+        ) : toolset ? (
           <ToolPage toolset={toolset} />
         ) : (
           <Flexbox className={styles.empty}>No builtin tool renders registered.</Flexbox>

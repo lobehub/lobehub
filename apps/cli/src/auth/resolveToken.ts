@@ -14,7 +14,7 @@ interface ResolveTokenOptions {
   userId?: string;
 }
 
-interface ResolvedAuth {
+export interface ResolvedAuth {
   serverUrl: string;
   token: string;
   tokenType: 'apiKey' | 'jwt' | 'serviceToken';

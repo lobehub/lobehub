@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SAMPLE_HTML = `<body>
@@ -41,6 +44,21 @@ describe('customBrandingLoadingScreen', () => {
     expect(result).toContain('id="loading-brand"');
     // the rest of the document is preserved
     expect(result).toContain('<div id="root" style="height: 100%"></div>');
+  });
+
+  // The brand sits inside the boot-shell card in the real page; the rewrite
+  // must replace only the wordmark and keep that structure.
+  it('rewrites the real index.html without breaking the boot-shell markup', async () => {
+    vi.doMock('@lobechat/business-const/branding', () => ({ BRANDING_NAME: 'AI Workstation' }));
+    const handler = await loadHandler();
+    const html = readFileSync(path.resolve(__dirname, '../../index.html'), 'utf8');
+
+    const result = handler(html);
+    expect(result).not.toContain('<svg');
+    expect(result).toMatch(
+      /<div id="loading-card">\s*<div id="loading-brand"[^>]*>AI Workstation<\/div>\s*<\/div>/,
+    );
+    expect(result).toContain('<div id="loading-nav"></div>');
   });
 
   it('escapes HTML-sensitive characters in the brand name', async () => {

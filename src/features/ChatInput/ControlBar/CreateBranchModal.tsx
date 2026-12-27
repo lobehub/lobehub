@@ -71,7 +71,12 @@ const CreateBranchContent = memo<CreateBranchContentProps>(({ onSubmit }) => {
         <Button disabled={loading} onClick={close}>
           {tCommon('cancel')}
         </Button>
-        <Button disabled={!value.trim()} loading={loading} type={'primary'} onClick={handleSubmit}>
+        <Button
+          disabled={!value.trim()}
+          loading={loading}
+          variant={'primary'}
+          onClick={handleSubmit}
+        >
           {tDevice('workingDirectory.checkoutAction')}
         </Button>
       </Flexbox>

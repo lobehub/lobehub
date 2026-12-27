@@ -1,4 +1,5 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import { parse } from '@lobechat/conversation-flow';
 import { describe, expect, it } from 'vitest';
 
 import { extractArtifacts, extractFromFinalState, extractMutations } from '../finalStateExtractor';
@@ -63,6 +64,62 @@ describe('extractFromFinalState', () => {
           kind: 'mutation',
           resourceId: 'skill_1',
           summary: 'New skill',
+        },
+        kind: 'mutation',
+        toolCallId: 'call_1',
+      },
+    ]);
+  });
+
+  /**
+   * ROOT CAUSE: every step reloads `state.messages` from the DB through conversation-flow
+   * `parse()`, which folds the tool rows of a turn into one `assistantGroup`. Only top-level
+   * `role: 'tool'` messages were read, so a run that spoke after writing a skill ended with no
+   * mutation: no receipt, and "Save as skill" never learned which skill was saved.
+   */
+  it('reads tool results folded into an assistant group by the step-entry reload', () => {
+    const row = { createdAt: 1, meta: {}, updatedAt: 1 };
+    const { flatList } = parse([
+      { ...row, content: 'Save this workflow', id: 'u1', role: 'user' },
+      {
+        ...row,
+        content: '',
+        id: 'a1',
+        parentId: 'u1',
+        role: 'assistant',
+        tools: [
+          {
+            apiName: 'createSkillIfAbsent',
+            arguments: '{}',
+            id: 'call_1',
+            identifier: 'agent-signal-skill-curator',
+            type: 'builtin',
+          },
+        ],
+      },
+      {
+        ...row,
+        content: JSON.stringify({
+          apiName: 'createSkillIfAbsent',
+          kind: 'mutation',
+          target: { id: 'skill_1', title: 'Daily report' },
+        }),
+        id: 't1',
+        parentId: 'a1',
+        role: 'tool',
+        tool_call_id: 'call_1',
+      },
+      { ...row, content: 'Saved.', id: 'a2', parentId: 't1', role: 'assistant' },
+    ] as never);
+    expect(flatList.map((message) => message.role)).toEqual(['user', 'assistantGroup']);
+
+    expect(extractMutations(buildState(flatList))).toEqual([
+      {
+        apiName: 'createSkillIfAbsent',
+        data: {
+          apiName: 'createSkillIfAbsent',
+          kind: 'mutation',
+          target: { id: 'skill_1', title: 'Daily report' },
         },
         kind: 'mutation',
         toolCallId: 'call_1',

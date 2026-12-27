@@ -7,22 +7,26 @@ import { CheckCircle2, Clock, DollarSign, Hash } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { densityVars } from '@/styles/densityVars';
+
 import { formatDuration } from '../../../../../../utils';
+import { attemptRates } from './attemptRates';
 
 const styles = createStaticStyles(({ css }) => ({
   card: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadius};
   `,
   grid: css`
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
   `,
   // Pass rate hero — the run's headline outcome, given the most visual weight.
   hero: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -66,6 +70,16 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: ${cssVar.colorFillSecondary};
   `,
+  attemptRates: css`
+    padding-block-start: ${densityVars.contentGap};
+    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+  `,
+  attemptValue: css`
+    font-family: ${cssVar.fontFamilyCode};
+    font-size: ${cssVar.fontSizeLG};
+    font-weight: 600;
+    color: ${cssVar.colorText};
+  `,
   subtitle: css`
     font-size: ${cssVar.fontSize};
     color: ${cssVar.colorTextSecondary};
@@ -83,16 +97,31 @@ const styles = createStaticStyles(({ css }) => ({
 }));
 
 interface StatsCardsProps {
+  /** Attempts per case; above 1 the pass rate is pass@k and pass^k is shown beside it. */
+  k?: number;
   metrics?: EvalRunMetrics;
 }
 
-const StatsCards = memo<StatsCardsProps>(({ metrics }) => {
+const percent = (rate: number) => `${Math.round(rate * 100)}%`;
+
+const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
   const { t } = useTranslation('eval');
 
   const passedCount = metrics?.passedCases ?? 0;
   const totalCases = metrics?.totalCases ?? 0;
   const hasPassRate = metrics?.passRate !== undefined;
   const passPct = hasPassRate ? Math.round((metrics?.passRate ?? 0) * 100) : 0;
+  const rates = attemptRates(metrics, k);
+  const attemptItems = rates
+    ? [
+        {
+          count: rates.allK?.count,
+          label: t('run.metrics.passAllK', { k }),
+          rate: rates.allK?.rate,
+        },
+        { label: t('run.metrics.perAttempt'), rate: rates.perAttempt?.rate },
+      ]
+    : [];
 
   const cards = [
     {
@@ -147,9 +176,15 @@ const StatsCards = memo<StatsCardsProps>(({ metrics }) => {
           <Flexbox gap={6}>
             <Flexbox horizontal align={'center'} gap={8}>
               <div className={styles.iconBox} style={{ background: cssVar.colorSuccessBg }}>
-                <Icon icon={CheckCircle2} size={16} style={{ color: cssVar.colorSuccess }} />
+                <Icon
+                  icon={CheckCircle2}
+                  size={ICON_SIZE.md}
+                  style={{ color: cssVar.colorSuccess }}
+                />
               </div>
-              <span className={styles.label}>{t('run.metrics.passRate')}</span>
+              <span className={styles.label}>
+                {rates ? t('run.metrics.passRate.anyK', { k }) : t('run.metrics.passRate')}
+              </span>
             </Flexbox>
             <span className={styles.heroValue}>{hasPassRate ? `${passPct}%` : '-'}</span>
           </Flexbox>
@@ -165,6 +200,25 @@ const StatsCards = memo<StatsCardsProps>(({ metrics }) => {
             <div className={styles.progressFill} style={{ width: `${passPct}%` }} />
           </div>
         )}
+        {attemptItems.length > 0 && (
+          <Flexbox horizontal className={styles.attemptRates} gap={32} wrap={'wrap'}>
+            {attemptItems.map((item) => (
+              <Flexbox gap={2} key={item.label}>
+                <span className={styles.label}>{item.label}</span>
+                <Flexbox horizontal align={'baseline'} gap={8}>
+                  <span className={styles.attemptValue}>
+                    {item.rate === undefined ? '-' : percent(item.rate)}
+                  </span>
+                  {item.count !== undefined && totalCases > 0 && (
+                    <span className={styles.subtitleUnit}>
+                      {item.count}/{totalCases}
+                    </span>
+                  )}
+                </Flexbox>
+              </Flexbox>
+            ))}
+          </Flexbox>
+        )}
       </Flexbox>
 
       {/* Secondary metrics */}
@@ -172,7 +226,7 @@ const StatsCards = memo<StatsCardsProps>(({ metrics }) => {
         {cards.map((card) => (
           <Flexbox horizontal align={'center'} className={styles.card} gap={12} key={card.label}>
             <div className={styles.iconBox} style={{ background: card.bgColor }}>
-              <Icon icon={card.icon} size={16} style={{ color: card.color }} />
+              <Icon icon={card.icon} size={ICON_SIZE.md} style={{ color: card.color }} />
             </div>
             <Flexbox gap={2}>
               <span className={styles.label}>{card.label}</span>

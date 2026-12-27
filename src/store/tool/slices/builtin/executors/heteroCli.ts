@@ -1,6 +1,8 @@
 import type { ToolAfterCallContext } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
+import { isRecord, pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 
+import { getExecutor } from './index';
 import {
   recordGitCommandEffects,
   recordWorktreeEnter,
@@ -9,7 +11,7 @@ import {
 
 /**
  * Hook-only executor for a heterogeneous CLI agent's tool identifier
- * (`amp` / `claude-code` / `codebuddy` / `codex` / `cursor` / `droid` / `grok-build` /
+ * (`amp` / `antigravity` / `claude-code` / `codebuddy` / `codex` / `cursor` / `droid` / `grok-build` /
  * `kimi-code` / `opencode` / `pi` / `qoder` / `trae` — set by the adapters in
  * `packages/heterogeneous-agents/src/adapters/*`). These agents run their OWN
  * tools, so this executor is NEVER invoked: `apiEnum` is empty → `hasApi()` is
@@ -25,17 +27,36 @@ import {
 const EMPTY_API_ENUM = {} as Record<string, string>;
 
 /**
- * Pull the command out of a shell tool's parsed params. Only reads `command`/`cmd`
- * — never `content` — so a file-write tool can't be mistaken for a shell command.
+ * Pull the command out of a shell tool's parsed params. Only reads `command`, `cmd`,
+ * or Antigravity's `CommandLine` — never `content` — so file writes aren't commands.
  * Returns the raw value (string OR the argv-array form) so the detector can keep
  * argument boundaries.
  */
 const readShellCommand = (params: unknown): string | string[] | undefined => {
-  if (!params || typeof params !== 'object') return undefined;
-  const raw = (params as { cmd?: unknown; command?: unknown }).command ?? (params as any).cmd;
+  if (!isRecord(params)) return undefined;
+  const raw = params.command ?? params.cmd ?? params.CommandLine;
   if (typeof raw === 'string') return raw;
   if (Array.isArray(raw) && raw.every((t) => typeof t === 'string')) return raw as string[];
   return undefined;
+};
+
+/**
+ * The LobeHub tool a CLI agent ran through the `lobehub_exec` MCP bridge. Claude Code and
+ * most CLIs put the bridge's name in the api name (`mcp__lobe_cc__lobehub_exec`); Codex
+ * reports every MCP call as `mcp_tool_call`, with the name and arguments in its params.
+ */
+const readLobeHubToolCall = (apiName: string, params: unknown) => {
+  const input = toRecord(params);
+  const isCodexMcpCall = apiName === 'mcp_tool_call';
+  const toolName = isCodexMcpCall ? input?.tool : apiName;
+  if (typeof toolName !== 'string' || !toolName.endsWith('lobehub_exec')) return undefined;
+
+  const call = isCodexMcpCall ? toRecord(input?.arguments) : input;
+  const identifier = pickNonEmptyString(call?.identifier);
+  const api = pickNonEmptyString(call?.api);
+  return identifier && api
+    ? { apiName: api, identifier, params: call?.arguments ?? {} }
+    : undefined;
 };
 
 /**
@@ -67,12 +88,16 @@ class HeteroCliExecutor extends BaseExecutor<typeof EMPTY_API_ENUM> {
     super();
   }
 
-  onAfterCall = async ({
-    apiName,
-    params,
-    result,
-    topicId,
-  }: ToolAfterCallContext): Promise<void> => {
+  onAfterCall = async (ctx: ToolAfterCallContext): Promise<void> => {
+    const { apiName, params, result, toolCallId, topicId } = ctx;
+
+    // The bridged tool ran on the server: its own hook knows which views to refresh.
+    const lobeHubCall = readLobeHubToolCall(apiName, params);
+    if (lobeHubCall) {
+      await getExecutor(lobeHubCall.identifier)?.onAfterCall?.({ ...ctx, ...lobeHubCall });
+      return;
+    }
+
     // Constrain to a SUCCESSFUL call bound to a run topic. A refused `ExitWorktree`
     // (dirty worktree, no active session) fails validation and lands here with
     // `success: false` — it must not clear the topic's worktree.
@@ -92,7 +117,12 @@ class HeteroCliExecutor extends BaseExecutor<typeof EMPTY_API_ENUM> {
     const command = readShellCommand(params);
     if (command === undefined) return;
 
-    await recordGitCommandEffects({ command, resultContent: result.content, topicId });
+    await recordGitCommandEffects({
+      command,
+      resultContent: result.content,
+      toolCallId,
+      topicId,
+    });
   };
 }
 
@@ -100,6 +130,7 @@ class HeteroCliExecutor extends BaseExecutor<typeof EMPTY_API_ENUM> {
 // `command_execution`; Cursor's is `shellToolCall`; Grok Build uses ACP's stable `execute`
 // kind; Kimi Code uses `Shell`; OpenCode and Pi both use `bash`.
 export const ampExecutor = new HeteroCliExecutor('amp', new Set(['shell_command']));
+export const antigravityExecutor = new HeteroCliExecutor('antigravity', new Set(['run_command']));
 export const claudeCodeExecutor = new HeteroCliExecutor('claude-code', new Set(['Bash']), {
   enter: 'EnterWorktree',
   exit: 'ExitWorktree',

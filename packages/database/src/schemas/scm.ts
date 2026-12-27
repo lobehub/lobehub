@@ -13,6 +13,7 @@ import type {
   ScmReviewDecision,
   ScmWebhookDeliveryStatus,
 } from '@lobechat/types';
+import { isNotNull } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -257,6 +258,8 @@ export const scmChangeRequests = pgTable(
     /** Personal listing ordered by recency; workspace listing filters on workspace_id first. */
     index('scm_change_requests_user_updated_at_idx').on(t.userId, t.updatedAt),
     index('scm_change_requests_workspace_id_idx').on(t.workspaceId),
+    /** Lookup for the ON DELETE action when a task is hard-deleted (recycle-bin purge). */
+    index('scm_change_requests_task_id_idx').on(t.taskId).where(isNotNull(t.taskId)),
     /** `check_suite` events name a commit, not a number. */
     index('scm_change_requests_head_sha_idx').on(t.headSha),
   ],

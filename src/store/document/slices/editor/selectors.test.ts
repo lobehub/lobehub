@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { type DocumentStore } from '../../store';
 import { editorSelectors } from './selectors';
 
+const dirtyNotebookInput = () => ({
+  content: '',
+  editorData: null,
+  isDirty: true,
+  lastSavedContent: '',
+  lastUpdatedTime: null,
+  saveStatus: 'idle' as const,
+  sourceType: 'notebook' as const,
+});
+
 describe('DocumentStore - Editor Selectors', () => {
   const createMockState = (overrides?: Partial<DocumentStore>): DocumentStore =>
     ({
@@ -93,15 +103,7 @@ describe('DocumentStore - Editor Selectors', () => {
     it('should return isDirty status', () => {
       const state = createMockState({
         documents: {
-          'doc-1': {
-            content: '',
-            editorData: null,
-            isDirty: true,
-            lastSavedContent: '',
-            lastUpdatedTime: null,
-            saveStatus: 'idle' as const,
-            sourceType: 'notebook' as const,
-          },
+          'doc-1': dirtyNotebookInput(),
         },
       });
       expect(editorSelectors.isDirty('doc-1')(state)).toBe(true);
@@ -215,15 +217,7 @@ describe('DocumentStore - Editor Selectors', () => {
       const state = createMockState({
         activeDocumentId: 'doc-1',
         documents: {
-          'doc-1': {
-            content: '',
-            editorData: null,
-            isDirty: true,
-            lastSavedContent: '',
-            lastUpdatedTime: null,
-            saveStatus: 'idle' as const,
-            sourceType: 'notebook' as const,
-          },
+          'doc-1': dirtyNotebookInput(),
         },
       });
       expect(editorSelectors.activeIsDirty(state)).toBe(true);
@@ -301,15 +295,7 @@ describe('DocumentStore - Editor Selectors', () => {
       const state = createMockState({
         activeDocumentId: 'doc-1',
         documents: {
-          'doc-1': {
-            content: '',
-            editorData: null,
-            isDirty: true,
-            lastSavedContent: '',
-            lastUpdatedTime: null,
-            saveStatus: 'idle' as const,
-            sourceType: 'notebook' as const,
-          },
+          'doc-1': dirtyNotebookInput(),
         },
       });
       expect(editorSelectors.canSave(state)).toBe(true);
@@ -377,6 +363,22 @@ describe('DocumentStore - Editor Selectors', () => {
       const mockEditor = { focus: () => {} } as any;
       const state = createMockState({ editor: mockEditor });
       expect(editorSelectors.editor(state)).toBe(mockEditor);
+    });
+  });
+
+  describe('isDocumentMissing', () => {
+    it('is true only when the detail entry resolved to null', () => {
+      const state = createMockState({
+        documentDetailMap: {
+          'doc-gone': { document: null },
+          'doc-ok': { document: { id: 'doc-ok' } },
+        },
+      } as unknown as Partial<DocumentStore>);
+
+      expect(editorSelectors.isDocumentMissing('doc-gone')(state)).toBe(true);
+      expect(editorSelectors.isDocumentMissing('doc-ok')(state)).toBe(false);
+      expect(editorSelectors.isDocumentMissing('doc-unread')(state)).toBe(false);
+      expect(editorSelectors.isDocumentMissing(undefined)(state)).toBe(false);
     });
   });
 

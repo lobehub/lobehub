@@ -56,6 +56,8 @@ vi.mock('@/database/models/agentSignal/reviewContext', () => ({
 
 vi.mock('@/server/services/agentSignal/featureGate', () => ({
   isAgentSignalEnabledForUser: mockIsAgentSignalEnabledForUser,
+  // Self-review proposals come from nightly review, gated by its own switch.
+  isNightlyReviewEnabledForUser: mockIsAgentSignalEnabledForUser,
 }));
 
 vi.mock('@/server/services/agentSignal/services/receiptService', () => ({
@@ -73,8 +75,8 @@ vi.mock('@/server/services/agentSignal/store/adapters/redis/sourceEventStore', (
   },
 }));
 
-vi.mock('@/server/services/skillManagement/SkillManagementDocumentService', () => ({
-  SkillManagementDocumentService: vi.fn().mockImplementation(function () {
+vi.mock('@/server/services/skillManagement/SkillManagementService', () => ({
+  SkillManagementService: vi.fn().mockImplementation(function () {
     return mockSkillDocumentService;
   }),
 }));
@@ -321,6 +323,8 @@ describe('AgentSignalSelfReviewBriefService', () => {
       bodyMarkdown: 'Review preferences',
       description: 'Reusable review preferences.',
       name: 'code-review',
+      note: 'Created from an approved self-review proposal.',
+      origin: { agentId: 'agt_1', kind: 'system' },
       title: 'Code Review',
     });
     expect(mockReadWindow).toHaveBeenCalledWith(

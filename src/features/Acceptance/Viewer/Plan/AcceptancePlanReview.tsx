@@ -43,7 +43,7 @@ export function AcceptancePlanReview({ runId }: { runId: string | undefined }) {
           <Button
             disabled={pending}
             size="small"
-            type="text"
+            variant="ghost"
             onClick={() =>
               openGroupFeedbackModal({
                 title: t('flow.plan.requestChanges'),

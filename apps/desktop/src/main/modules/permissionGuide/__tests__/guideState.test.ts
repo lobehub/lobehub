@@ -12,6 +12,7 @@ const build = (phase: GuidePhase) =>
     phase,
     sidebarWidth: 232,
     t,
+    usePicker: false,
   });
 
 describe('buildGuideState', () => {

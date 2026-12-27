@@ -15,10 +15,36 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 vi.mock('@/business/client/features/SandboxStorageUpsell', () => ({
   SandboxStorageUpgradeGuide: () => null,
 }));
-vi.mock('./DriveExplorer', () => ({ default: () => null }));
+vi.mock('./DriveExplorer', () => ({
+  default: ({ readOnly }: { readOnly?: boolean }) => (
+    <div>{readOnly ? 'read-only explorer' : 'writable explorer'}</div>
+  ),
+}));
 vi.mock('./DriveUsage', () => ({ default: () => null }));
 
 describe('DriveSettings', () => {
+  it('lets a former subscriber export an existing drive after the deadline', () => {
+    entitlement.value = { entitled: false, migration: { drives: ['personal'], readOnly: true } };
+    render(
+      <MemoryRouter>
+        <DriveSettings />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('read-only explorer')).toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/settings/devices');
+  });
+
+  it('keeps the explorer closed for an account without a captured drive', () => {
+    entitlement.value = { entitled: false, migration: { drives: [], readOnly: false } };
+    render(
+      <MemoryRouter>
+        <DriveSettings />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText('writable explorer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('should offer a retry, not an endless spinner, when the entitlement cannot be read', () => {
     const retry = vi.fn();
     entitlement.value = { entitled: undefined, error: new Error('offline'), retry };

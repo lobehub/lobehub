@@ -35,7 +35,7 @@ function expected(): Array<
     ['listBindingScopes', 'query', 10],
     ['listMyInstallations', 'query', 10],
     ['listMyLinks', 'query', 10],
-    ['peekLinkToken', 'query', 7],
+    ['peekLinkToken', 'query', 8],
     ['pollLinqLink', 'query', 11],
     ['pollWechatQrSession', 'mutation', 11],
     ['sendMessengerPush', 'mutation', 11],

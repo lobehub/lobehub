@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import FormAction from '@/components/FormAction';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 const OllamaDesktopSetupGuide = memo(() => {
   const { t } = useTranslation('components');
@@ -11,7 +12,7 @@ const OllamaDesktopSetupGuide = memo(() => {
   return (
     <Center gap={16} paddingBlock={32} style={{ maxWidth: 300, width: '100%' }}>
       <FormAction
-        avatar={<Ollama color={cssVar.colorPrimary} size={64} />}
+        avatar={<Ollama color={cssVar.colorPrimary} size={ICON_DISPLAY_SIZE.xl} />}
         title={t('OllamaSetupGuide.install.title')}
         description={
           <span>

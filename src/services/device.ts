@@ -5,7 +5,11 @@ import type {
   DeviceScope,
 } from '@lobechat/types';
 
-import { createWorkspaceLambdaClient, lambdaClient } from '@/libs/trpc/client';
+import {
+  createKeepaliveLambdaClient,
+  createWorkspaceLambdaClient,
+  lambdaClient,
+} from '@/libs/trpc/client';
 import { type TopicListItem } from '@/services/topic';
 
 type DeviceClient = typeof lambdaClient.device;
@@ -14,6 +18,15 @@ type DeviceClient = typeof lambdaClient.device;
 export interface DeviceRunningTopic extends TopicListItem {
   user: DeviceEnroller | null;
 }
+
+/**
+ * The client a terminal call goes through. A caller that knows the device's
+ * scope pins it, so a personal device's shell is reached even while a
+ * workspace is active; without one the call follows the active workspace.
+ */
+let personalClient: ReturnType<typeof createWorkspaceLambdaClient> | undefined;
+const terminalClient = (scope?: DeviceScope) =>
+  scope === 'personal' ? (personalClient ??= createWorkspaceLambdaClient(null)) : lambdaClient;
 
 /**
  * Single chokepoint for the `device` TRPC router. Components, hooks and stores
@@ -41,6 +54,16 @@ class DeviceService {
     return client.device.wakeManagedDevice.mutate({ deviceId });
   }
 
+  /** Forward throttled human interaction so an online cloud machine stays awake while in use. */
+  touchDeviceActivity({ deviceId, scope }: { deviceId: string; scope?: DeviceScope }) {
+    return terminalClient(scope).device.touchDeviceActivity.mutate({ deviceId });
+  }
+
+  /** Fixed workspace agents pinning a workspace device (blocks remove / make private). */
+  getFixedAgentBindings(deviceId: string) {
+    return lambdaClient.device.getFixedAgentBindings.query({ deviceId });
+  }
+
   /** Update user-editable fields of a workspace-enrolled device (workspace-scoped write). */
   updateWorkspaceDevice(input: Parameters<DeviceClient['updateWorkspaceDevice']['mutate']>[0]) {
     return lambdaClient.device.updateWorkspaceDevice.mutate(input);
@@ -65,6 +88,14 @@ class DeviceService {
    * `statPath` RPC). Returns `null` when the device is unreachable — callers
    * treat "can't verify" as non-blocking.
    */
+  /**
+   * Conversations running in `path` on `deviceId` (every member's, in a
+   * workspace). Read from the database, so an offline device still answers.
+   */
+  countRunningTopicsInDirectory(deviceId: string, path: string): Promise<number> {
+    return lambdaClient.device.countRunningTopicsInDirectory.query({ deviceId, path });
+  }
+
   statPath(deviceId: string, path: string) {
     return lambdaClient.device.statPath.query({ deviceId, path });
   }
@@ -87,6 +118,26 @@ class DeviceService {
   /** Fetch the agent profile (title / description / avatar) from a device platform. */
   getAgentProfile(input: Parameters<DeviceClient['getAgentProfile']['query']>[0]) {
     return lambdaClient.device.getAgentProfile.query(input);
+  }
+
+  /** Newest release of an agent CLI; `latestVersion` is `null` when unknown. */
+  getAgentCliLatestVersion(agentType: string) {
+    return lambdaClient.device.getAgentCliLatestVersion.query({ agentType });
+  }
+
+  /** Start installing an agent CLI on a device; the device returns the running job. */
+  startAgentCliInstall(input: Parameters<DeviceClient['startAgentCliInstall']['mutate']>[0]) {
+    return lambdaClient.device.startAgentCliInstall.mutate(input);
+  }
+
+  /** Start updating an agent CLI on a device; the device returns the running job. */
+  startAgentCliUpdate(input: Parameters<DeviceClient['startAgentCliUpdate']['mutate']>[0]) {
+    return lambdaClient.device.startAgentCliUpdate.mutate(input);
+  }
+
+  /** The latest agent CLI install or update on a device, for polling a running one. */
+  getAgentCliJob(input: Parameters<DeviceClient['getAgentCliJob']['query']>[0]) {
+    return lambdaClient.device.getAgentCliJob.query(input);
   }
 
   /** Scan a device for every known heterogeneous agent type in one pass. */
@@ -113,6 +164,13 @@ class DeviceService {
   }
 
   /** Running-topic count and the members behind it, for every device in the list. */
+  /** Own devices in the active pool against the plan limit; `limit: null` = no limit. */
+  getOwnDeviceQuota(
+    scope?: 'personal' | 'workspace',
+  ): Promise<{ count: number; limit: number | null }> {
+    return lambdaClient.device.getOwnDeviceQuota.query(scope ? { scope } : undefined);
+  }
+
   getRunningSummary(): Promise<DeviceRunningSummary[]> {
     return lambdaClient.device.getRunningSummary.query();
   }
@@ -145,6 +203,11 @@ class DeviceService {
     return lambdaClient.device.getDeviceSystemInfo.query(input);
   }
 
+  /** Native runtimes of the connection an agent run on the device reaches. */
+  getAgentRunRuntimes(input: Parameters<DeviceClient['getAgentRunRuntimes']['query']>[0]) {
+    return lambdaClient.device.getAgentRunRuntimes.query(input);
+  }
+
   /** Where the device's desktop app update stands; never starts a check. */
   getAppUpdateState(input: Parameters<DeviceClient['getAppUpdateState']['query']>[0]) {
     return lambdaClient.device.getAppUpdateState.query(input);
@@ -158,6 +221,10 @@ class DeviceService {
   /** Restart the device's desktop app into its downloaded update. */
   installAppUpdate(input: Parameters<DeviceClient['installAppUpdate']['mutate']>[0]) {
     return lambdaClient.device.installAppUpdate.mutate(input);
+  }
+
+  restartApp(input: Parameters<DeviceClient['restartApp']['mutate']>[0]) {
+    return lambdaClient.device.restartApp.mutate(input);
   }
 
   /** Read CLI maintenance state without checking the release registry. */
@@ -180,24 +247,62 @@ class DeviceService {
    * `closeTerminal` to end it. Polling rather than streaming is deliberate —
    * see `@lobechat/device-control`'s terminal types.
    */
-  createTerminalSession(input: Parameters<DeviceClient['createTerminalSession']['mutate']>[0]) {
-    return lambdaClient.device.createTerminalSession.mutate(input);
+  createTerminalSession(
+    input: Parameters<DeviceClient['createTerminalSession']['mutate']>[0],
+    scope?: DeviceScope,
+  ) {
+    return terminalClient(scope).device.createTerminalSession.mutate(input);
   }
 
-  writeTerminal(input: Parameters<DeviceClient['writeTerminal']['mutate']>[0]) {
-    return lambdaClient.device.writeTerminal.mutate(input);
+  writeTerminal(
+    input: Parameters<DeviceClient['writeTerminal']['mutate']>[0],
+    scope?: DeviceScope,
+  ) {
+    return terminalClient(scope).device.writeTerminal.mutate(input);
   }
 
-  readTerminal(input: Parameters<DeviceClient['readTerminal']['mutate']>[0]) {
-    return lambdaClient.device.readTerminal.mutate(input);
+  getShellCommandStatus(
+    input: Parameters<DeviceClient['getShellCommandStatus']['mutate']>[0],
+    scope?: DeviceScope,
+  ) {
+    return terminalClient(scope).device.getShellCommandStatus.mutate(input);
   }
 
-  resizeTerminal(input: Parameters<DeviceClient['resizeTerminal']['mutate']>[0]) {
-    return lambdaClient.device.resizeTerminal.mutate(input);
+  killShellCommand(
+    input: Parameters<DeviceClient['killShellCommand']['mutate']>[0],
+    scope?: DeviceScope,
+  ) {
+    return terminalClient(scope).device.killShellCommand.mutate(input);
   }
 
-  closeTerminal(input: Parameters<DeviceClient['closeTerminal']['mutate']>[0]) {
-    return lambdaClient.device.closeTerminal.mutate(input);
+  readTerminal(input: Parameters<DeviceClient['readTerminal']['mutate']>[0], scope?: DeviceScope) {
+    return terminalClient(scope).device.readTerminal.mutate(input);
+  }
+
+  resizeTerminal(
+    input: Parameters<DeviceClient['resizeTerminal']['mutate']>[0],
+    scope?: DeviceScope,
+  ) {
+    return terminalClient(scope).device.resizeTerminal.mutate(input);
+  }
+
+  closeTerminal(
+    input: Parameters<DeviceClient['closeTerminal']['mutate']>[0],
+    options: { scope?: DeviceScope } = {},
+  ) {
+    return terminalClient(options.scope).device.closeTerminal.mutate(input);
+  }
+
+  /**
+   * A `closeTerminal` that still arrives after the page is gone, for ending a
+   * shell from `pagehide`, when an ordinary request is cancelled with the tab.
+   * Prepare it while the page is alive: only a call made from the ready closer
+   * starts its request before the page unloads.
+   */
+  async prepareCloseTerminalOnUnload(scope?: DeviceScope) {
+    const client = await createKeepaliveLambdaClient(scope === 'personal' ? null : undefined);
+    return (input: Parameters<DeviceClient['closeTerminal']['mutate']>[0]) =>
+      client.device.closeTerminal.mutate(input);
   }
 
   /** The device's recent CPU / memory / load history, bucketed for charting. */
@@ -206,6 +311,26 @@ class DeviceService {
   }
 
   /** Revoke a link. */
+  /** Members other than the device's managers allowed to run commands on a workspace device. */
+  listExecGrants(deviceId: string) {
+    return lambdaClient.device.listDeviceExecGrants.query({ deviceId });
+  }
+
+  /** Allow a workspace member to run commands on a device; granting again replaces the old grant. */
+  grantExec(input: Parameters<DeviceClient['grantDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.grantDeviceExec.mutate(input);
+  }
+
+  /** Withdraw a member's permission to run commands on a device. */
+  revokeExec(input: Parameters<DeviceClient['revokeDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.revokeDeviceExec.mutate(input);
+  }
+
+  /** Approve or reject a member's pending request to run commands on a device. */
+  decideExec(input: Parameters<DeviceClient['decideDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.decideDeviceExec.mutate(input);
+  }
+
   revokeTunnel(input: Parameters<DeviceClient['revokeTunnel']['mutate']>[0]) {
     return lambdaClient.device.revokeTunnel.mutate(input);
   }

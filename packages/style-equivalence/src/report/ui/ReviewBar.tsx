@@ -120,7 +120,7 @@ export const ReviewBar = ({
             disabled={Boolean(busy || blocker)}
             icon={Check}
             loading={busy === 'pass'}
-            type="primary"
+            variant="primary"
             onClick={onPass}
           >
             通过

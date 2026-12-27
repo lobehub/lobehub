@@ -49,7 +49,9 @@ vi.mock('@/business/server/bot/featureAccess', async () =>
 vi.mock('@/envs/gateway', async () => (await import('./testUtils')).gatewayEnvModule());
 vi.mock('../installations', async () => (await import('./testUtils')).installationsModule());
 vi.mock('../oauth/slackOAuth', async () => (await import('./testUtils')).slackOAuthModule());
-vi.mock('@/server/featureFlags', async () => (await import('./testUtils')).featureFlagsModule());
+vi.mock('@lobechat/business-const', async () =>
+  (await import('./testUtils')).businessConstModule(),
+);
 vi.mock('@/config/messenger', async () => (await import('./testUtils')).messengerConfigModule());
 vi.mock('chat', async () => (await import('./testUtils')).chatModule());
 vi.mock('@chat-adapter/state-ioredis', async () =>
@@ -235,6 +237,15 @@ describe('MessengerRouter text commands', () => {
 
     expect(mockSlackBinder.sendDmText).toHaveBeenCalledWith('D_DM', strings.help);
   });
+
+  it('rejects retired /mode text commands without dispatching an LLM run', async () => {
+    mockFindLink.mockResolvedValue(LINK);
+
+    await sendDm('/mode chat');
+
+    expect(mockSlackBinder.sendDmText).toHaveBeenCalledWith('D_DM', strings.unknownCommand('mode'));
+    expect(mockHandleMention).not.toHaveBeenCalled();
+  });
 });
 
 describe('MessengerRouter dispatch guards', () => {
@@ -270,11 +281,11 @@ describe('MessengerRouter dispatch guards', () => {
 describe('MessengerRouter slash edge cases', () => {
   it('answers an unregistered slash command with the unknown-command reply', async () => {
     await loadSlackBot();
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     const event = {
       channel: { id: 'slack:C_GENERAL', isDM: false },
-      command: '/bogus',
-      text: '',
+      command: '/mode',
+      text: 'chat',
       user: { userId: 'U_ALICE', userName: 'alice' },
     };
 
@@ -284,14 +295,14 @@ describe('MessengerRouter slash edge cases', () => {
     expect(mockSlackBinder.replyPrivately).toHaveBeenCalledWith(
       event.channel,
       event.user,
-      strings.unknownCommand('bogus'),
+      strings.unknownCommand('mode'),
     );
   });
 
   it('keeps the link flow out of a Telegram group: /start posts a DM-only notice', async () => {
     await loadTelegramBot();
     mockFindLink.mockResolvedValue(null);
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     const channel = { id: 'telegram:-100200', isDM: false, post: vi.fn() };
 
     await handler({ channel, command: '/start', text: '', user: { userId: '42' } });
@@ -523,7 +534,6 @@ describe('MessengerRouter bot lifecycle', () => {
       'agents',
       'switch',
       'new',
-      'mode',
       'stop',
       'feedback',
       'help',

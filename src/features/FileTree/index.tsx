@@ -178,9 +178,9 @@ const TreeNode = memo<{
         title={node.path}
         onClick={handleClick}
       >
-        {isDir && <Icon icon={isExpanded ? ChevronDown : ChevronRight} size={14} />}
-        {!isDir && <span style={{ flexShrink: 0, width: 14 }} />}
-        <Icon icon={isDir ? (isExpanded ? FolderOpenIcon : FolderIcon) : File} size={16} />
+        {isDir && <Icon icon={isExpanded ? ChevronDown : ChevronRight} />}
+        {!isDir && <span style={{ flexShrink: 0, width: '1em' }} />}
+        <Icon icon={isDir ? (isExpanded ? FolderOpenIcon : FolderIcon) : File} />
         {isEditing ? (
           <Input
             className={styles.editingInputRoot}
@@ -300,8 +300,8 @@ const FileTree = memo<FileTreeProps>(
         style={{ paddingInlineStart: 8 }}
         onClick={() => onSelectFile(rootFilePath)}
       >
-        <span style={{ flexShrink: 0, width: 14 }} />
-        <Icon icon={File} size={16} />
+        <span style={{ flexShrink: 0, width: '1em' }} />
+        <Icon icon={File} />
         <span className={styles.label}>{rootFileLabel}</span>
       </div>
     );

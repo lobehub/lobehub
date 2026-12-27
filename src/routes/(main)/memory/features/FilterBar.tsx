@@ -26,7 +26,7 @@ const FilterBar = memo<FilterBarProps>(
           allowClear
           defaultValue={searchValue}
           placeholder={t('filter.search')}
-          prefix={<Search size={16} />}
+          prefix={<Search size="1em" />}
           style={{ flex: 1 }}
           onSearch={(v) => onSearch(v)}
           onInputChange={(v) => {

@@ -91,7 +91,7 @@ describe('ShellBackend injection', () => {
 
     expect(started).toMatchObject({ success: true });
     // Shell ids carry a per-process token (see `ShellProcessManager.createShellId`).
-    expect(started.shell_id).toMatch(/^sh-[\da-f]{6}-1$/);
+    expect(started.shell_id).toMatch(/^sh-[\da-f]{6}-[\da-z]+-1$/);
     const shellId = started.shell_id!;
     expect(backend.spawnCalls).toHaveLength(1);
     const [{ command, options }] = backend.spawnCalls;

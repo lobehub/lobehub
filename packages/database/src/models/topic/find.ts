@@ -27,7 +27,7 @@ import { sanitizeBm25Query } from '../../utils/bm25';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { inJsonStringArray } from '../../utils/inJsonStringArray';
 import { searchableMessage } from '../../utils/searchableMessage';
-import { notChannelTopic } from '../../utils/topicVisibility';
+import { notChannelTopic, readableChannelTopic } from '../../utils/topicVisibility';
 import { nonNull } from '../utils/rows';
 import type { TopicModelContext } from './context';
 import type { TopicKeywordScope } from './types';
@@ -52,6 +52,27 @@ export const findById = async (ctx: TopicModelContext, id: string) => {
  */
 export const findOwnTopicById = async (ctx: TopicModelContext, id: string) => {
   return findById(ctx, id);
+};
+
+/**
+ * A guest's Channel run the viewer may read (`readableChannelTopic`), for the reads that open one
+ * from the agent's topic list. {@link findById} leaves it out like every other visitor topic, and
+ * only the run itself writes to it.
+ */
+export const findReadableGuestRun = async (ctx: TopicModelContext, id: string) => {
+  const [row] = await ctx.db
+    .select()
+    .from(topics)
+    .where(
+      and(
+        eq(topics.id, id),
+        ctx.workspaceScope(),
+        isNotNull(topics.senderId),
+        readableChannelTopic(ctx),
+      ),
+    )
+    .limit(1);
+  return row;
 };
 
 /**
@@ -182,6 +203,32 @@ export const findRunInitiators = async (
   return new Map(
     rows.map((row) => [nonNull(row.topicId, 'agent_operations.topic_id'), row.userId]),
   );
+};
+
+/**
+ * The Topic a generic webhook thread continues: the newest of the agent's
+ * Topics stamped with `metadata.webhook` for this webhook and thread key at
+ * creation. Narrowed by `agent_id` first, which keeps the unindexed JSON path
+ * test to one agent's Topics.
+ */
+export const findByWebhookThread = async (
+  ctx: TopicModelContext,
+  params: { agentId: string; threadKey: string; webhookId: string },
+): Promise<TopicItem | undefined> => {
+  const [topic] = await ctx.db
+    .select()
+    .from(topics)
+    .where(
+      and(
+        ctx.ownership(),
+        eq(topics.agentId, params.agentId),
+        sql`${topics.metadata} -> 'webhook' ->> 'webhookId' = ${params.webhookId}`,
+        sql`${topics.metadata} -> 'webhook' ->> 'threadKey' = ${params.threadKey}`,
+      ),
+    )
+    .orderBy(desc(topics.createdAt))
+    .limit(1);
+  return topic;
 };
 
 /**

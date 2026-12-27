@@ -35,6 +35,7 @@ const createProc = () => {
   const stdinWrites: string[] = [];
   proc.stdin = {
     end: vi.fn(),
+    on: vi.fn(),
     once: vi.fn(),
     write: vi.fn((chunk: string, cb?: () => void) => {
       stdinWrites.push(chunk);
@@ -149,6 +150,25 @@ describe('spawnAgent — LobeHub CLI guide for Claude Code', () => {
     expect(pluginDirArg(args)).toBeUndefined();
     expect(userContent[0]).toEqual({ text: lobeHubCliGuide, type: 'text' });
   });
+
+  it.each([false, true])(
+    'adds no guide skill or in-message copy to a run without the lh guide (resumed: %s)',
+    async (resumed) => {
+      const { args, userContent } = await run({
+        env: { LOBEHUB_TOPIC_ID: 'tpc_1' },
+        lobeHubCli: false,
+        prompt: buildHeterogeneousPrompt({
+          isNewSession: !resumed,
+          lobeHubCli: false,
+          prompt: userRequest,
+        }),
+        resumeSessionId: resumed ? 'cc-session' : undefined,
+      });
+
+      expect(pluginDirArg(args)).toBeUndefined();
+      expect(userContent).toEqual([{ text: userRequest, type: 'text' }]);
+    },
+  );
 
   it('keeps the guide in the prompt when skills are disabled for the run', async () => {
     const { args, userContent } = await run({

@@ -12,18 +12,29 @@ import type {
 } from './types';
 import { normalizeUserMemorySearchQueries, shouldRunUserMemoryLexicalSearch } from './utils';
 
-interface HybridLayerLimitRecord {
-  activities?: number;
-  contexts?: number;
-  experiences?: number;
-  identities?: number;
-  preferences?: number;
-}
+/**
+ * Evidence activities filed under one dossier describe the same matter: keep the best match only,
+ * so a long-running matter cannot fill the whole result. A question about a period still gets
+ * every event in it.
+ */
+const onePerDossier = <T extends { dossierId: string | null }>(
+  items: RankedSearchCandidate<T>[],
+): RankedSearchCandidate<T>[] => {
+  const seen = new Set<string>();
+
+  return [...items]
+    .sort((left, right) => right.score.final - left.score.final)
+    .filter(({ item }) => {
+      if (!item.dossierId) return true;
+      if (seen.has(item.dossierId)) return false;
+      seen.add(item.dossierId);
+      return true;
+    });
+};
 
 const createEmptySearchLayerMeta = (): Record<SearchLayerKey, HybridSearchLayerMeta> => ({
   activities: { hasMore: false, returned: 0, total: 0 },
   contexts: { hasMore: false, returned: 0, total: 0 },
-  experiences: { hasMore: false, returned: 0, total: 0 },
   identities: { hasMore: false, returned: 0, total: 0 },
   preferences: { hasMore: false, returned: 0, total: 0 },
 });
@@ -35,50 +46,29 @@ export const searchMemory = async (
 ): Promise<UserMemoryHybridSearchAggregatedResult> => {
   const appliedQueries = normalizeUserMemorySearchQueries(params.queries);
   const lexicalSearch = shouldRunUserMemoryLexicalSearch(appliedQueries, queryEmbeddings);
-  const limits: HybridLayerLimitRecord = {
+  const limits: Record<SearchLayerKey, number> = {
     activities: params.topK?.activities ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     contexts: params.topK?.contexts ?? DEFAULT_HYBRID_SEARCH_LIMIT,
-    experiences: params.topK?.experiences ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     identities: params.topK?.identities ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     preferences: params.topK?.preferences ?? DEFAULT_HYBRID_SEARCH_LIMIT,
   };
-  // Experience memory is retired: nothing writes it any more and no surface lists it, so the
-  // search never reaches for those rows either — whichever caller asked, whatever it requested.
   const requestedLayers = new Set(
     (params.layers ?? Object.values(LayersEnum)).filter((layer) => {
-      if (layer === LayersEnum.Experience) return false;
       switch (layer) {
         case LayersEnum.Activity: {
-          return (
-            (limits.activities ??
-              // v8 ignore start -- unreachable: limits.activities always falls back to DEFAULT_HYBRID_SEARCH_LIMIT
-              0) > 0
-            // v8 ignore stop
-          );
+          return limits.activities > 0;
         }
         case LayersEnum.Context: {
-          return (
-            (limits.contexts ??
-              // v8 ignore start -- unreachable: limits.contexts always falls back to DEFAULT_HYBRID_SEARCH_LIMIT
-              0) > 0
-            // v8 ignore stop
-          );
+          return limits.contexts > 0;
         }
         case LayersEnum.Identity: {
-          return (
-            (limits.identities ??
-              // v8 ignore start -- unreachable: limits.identities always falls back to DEFAULT_HYBRID_SEARCH_LIMIT
-              0) > 0
-            // v8 ignore stop
-          );
+          return limits.identities > 0;
         }
         case LayersEnum.Preference: {
-          return (
-            (limits.preferences ??
-              // v8 ignore start -- unreachable: limits.preferences always falls back to DEFAULT_HYBRID_SEARCH_LIMIT
-              0) > 0
-            // v8 ignore stop
-          );
+          return limits.preferences > 0;
+        }
+        default: {
+          return false;
         }
       }
     }),
@@ -86,7 +76,7 @@ export const searchMemory = async (
 
   const layerMeta = createEmptySearchLayerMeta();
 
-  const [activities, contexts, experiences, identities, preferences] = await Promise.all([
+  const [activities, contexts, identities, preferences] = await Promise.all([
     requestedLayers.has(LayersEnum.Activity)
       ? ctx.searchHybridActivities({
           embeddings: queryEmbeddings,
@@ -103,16 +93,6 @@ export const searchMemory = async (
           queries: appliedQueries,
         })
       : Promise.resolve([]),
-    requestedLayers.has(LayersEnum.Experience)
-      ? // v8 ignore start -- unreachable: requestedLayers filters out LayersEnum.Experience; the pair is ignored because a skipped first arm shifts the second arm's count
-        ctx.searchHybridExperiences({
-          embeddings: queryEmbeddings,
-          lexicalSearch,
-          params,
-          queries: appliedQueries,
-        })
-      : Promise.resolve([]),
-    // v8 ignore stop
     requestedLayers.has(LayersEnum.Identity)
       ? ctx.searchHybridIdentities({
           embeddings: queryEmbeddings,
@@ -137,11 +117,7 @@ export const searchMemory = async (
     key: SearchLayerKey,
     items: RankedSearchCandidate<T>[],
   ) => {
-    const limit =
-      limits[key] ??
-      // v8 ignore start -- unreachable: every limits entry is already defaulted
-      DEFAULT_HYBRID_SEARCH_LIMIT;
-    // v8 ignore stop
+    const limit = limits[key];
     const sorted = items.sort((left, right) => right.score.final - left.score.final);
     const selected = sorted.slice(0, limit).map((entry) => entry.item);
     ranking[key] = Object.fromEntries(
@@ -158,9 +134,11 @@ export const searchMemory = async (
   };
 
   return {
-    activities: finalizeLayer('activities', activities),
+    activities: finalizeLayer(
+      'activities',
+      params.timeRange ? activities : onePerDossier(activities),
+    ),
     contexts: finalizeLayer('contexts', contexts),
-    experiences: finalizeLayer('experiences', experiences),
     identities: finalizeLayer('identities', identities),
     meta: {
       appliedFilters: {
@@ -205,7 +183,7 @@ export const searchMemory = async (
  *   - Aggregated from base-memory tags (`user_memories.tags`).
  *   - Useful for stable user-defined tags already attached to the memory root.
  * - `labels`:
- *   - Aggregated from layer-local tag arrays across activity/context/experience/identity/preference.
+ *   - Aggregated from layer-local tag arrays across activity/context/identity/preference.
  *   - Merges repeated values across layers and records which layers they appear in.
  * - `types`:
  *   - Aggregated from each layer's `type` column.

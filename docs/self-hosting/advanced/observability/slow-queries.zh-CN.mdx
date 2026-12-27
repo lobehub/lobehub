@@ -1,0 +1,85 @@
+---
+title: 查找数据库慢查询
+description: 记录执行慢的 SQL，并找出占用数据库时间最多的语句。
+tags:
+  - 可观测性
+  - PostgreSQL
+  - 私有部署
+---
+
+# 查找数据库慢查询
+
+LobeHub 有两种数据库查询记录：
+
+| 记录                   | 能回答的问题        | 保存位置    |
+| -------------------- | ------------- | ------- |
+| `pg_stat_statements` | 哪些语句累计占用的时间最多 | 数据库内    |
+| 慢查询日志                | 哪条语句慢，发生在什么时间 | 应用的输出日志 |
+
+两种记录都不包含查询时传入的值，例如消息内容和用户 ID。
+
+## 累计耗时最多的语句
+
+PostgreSQL 的 `pg_stat_statements` 扩展会统计每条语句的执行次数和累计耗时。官方 Docker Compose 文件已经加载了它。其他自行管理的数据库，需要把它加入 `shared_preload_libraries` 并重启。大多数托管数据库自带这个扩展。
+
+在 LobeHub 使用的数据库中创建扩展，只需执行一次：
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+```
+
+然后列出累计耗时最多的语句：
+
+```sql
+SELECT
+  calls,
+  round(total_exec_time::numeric / 1000, 1) AS total_seconds,
+  round(mean_exec_time::numeric, 1) AS mean_ms,
+  round(max_exec_time::numeric, 1) AS max_ms,
+  rows / calls AS rows_per_call,
+  query
+FROM pg_stat_statements
+WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+ORDER BY total_exec_time DESC
+LIMIT 20;
+```
+
+把 `ORDER BY` 改成 `mean_exec_time`，可以查看平均耗时最长的语句。执行很快但次数极多的语句，占用的时间可能超过一天只跑一次的慢语句，所以两种排序都要看。升级后想重新统计，执行 `SELECT pg_stat_statements_reset();`。
+
+## 慢查询日志
+
+设置需要记录的最短耗时，单位为毫秒，然后重启 LobeHub：
+
+```bash
+DATABASE_SLOW_QUERY_MS=500
+```
+
+耗时达到这个值的每条语句，都会在应用的输出中写一行 JSON：
+
+```json
+{"durationMs":812,"event":"db.slow_query","fingerprint":"a2aab0baba08","outcome":"ok","sql":"select … from \"messages\" where …"}
+```
+
+- `durationMs`：LobeHub 等待结果的时间，包含网络传输和等待锁的时间。
+- `fingerprint`：同一条语句每次执行都相同，可以按它分组统计次数。
+- `outcome`：`ok` 表示成功，`error` 表示执行失败或超时。
+
+使用 Docker 和 `jq` 时，可以这样统计最近一天的慢语句：
+
+```bash
+docker logs --since 24h lobehub 2>&1 | grep '"event":"db.slow_query"' \
+  | jq -rs 'group_by(.fingerprint) | map({n: length, max: (map(.durationMs) | max), sql: .[0].sql})
+    | sort_by(-.n) | .[] | "\(.n)\t\(.max) ms\t\(.sql[0:160])"'
+```
+
+在日志平台中，按 `event = db.slow_query` 过滤，再按 `fingerprint` 分组。
+
+## 关闭 JIT 编译
+
+PostgreSQL 执行查询前，可能会先把它编译成机器码。LobeHub 的查询条件多、读取的行少，查询本身只要几毫秒，编译却可能花上几秒。官方 Docker Compose 文件已关闭这项功能。其他数据库可以先用 `SHOW jit;` 查看，再执行下面的语句关闭：
+
+```sql
+ALTER DATABASE your_database_name SET jit = off;
+```
+
+这项设置只对新连接生效，执行后请重启 LobeHub。

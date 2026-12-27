@@ -7,17 +7,22 @@ import type {
   DeviceCopyAssetForPublishResult,
   DeviceDirectoryBrowseResult,
   DeviceExternalAssetForPublishResult,
+  DeviceFileExportBytes,
+  DeviceFileExportParams,
   DeviceListClaudeCodeMemoryResult,
   DeviceListProjectSkillsResult,
   DeviceLocalFilePreviewResult,
   DeviceProjectDirectoryListResult,
   DeviceProjectFileIndexResult,
   DeviceProjectFileSearchResult,
+  VisitorFence,
 } from '@lobechat/types';
 import debug from 'debug';
 
 import { assertPathsWithinWorkspace } from './paths';
 import type { DeviceClientGetter } from './types';
+import { fenceDeviceRpc } from './visitorFence';
+import { type DeviceWorktree, invokeWorkspaceFileRpc } from './workspaceFileRpc';
 
 const log = debug('lobe-server:device-gateway');
 
@@ -209,6 +214,7 @@ export async function getLocalFilePreview(
     timeout?: number;
     userId: string;
     workingDirectory: string;
+    worktree?: DeviceWorktree;
     workspaceId?: string;
   },
 ): Promise<DeviceLocalFilePreviewResult> {
@@ -225,12 +231,14 @@ export async function getLocalFilePreview(
   if (!client) return { error: 'Device gateway not configured', success: false };
 
   try {
-    const result = await client.invokeRpc<DeviceLocalFilePreviewResult>(
+    const result = await invokeWorkspaceFileRpc<DeviceLocalFilePreviewResult>(
+      client,
       { deviceId, timeout, userId, workspaceId },
       {
         method: 'getLocalFilePreview',
         params: { accept, path, workingDirectory },
       },
+      params.worktree,
     );
 
     if (!result.success || !result.data) {
@@ -243,6 +251,27 @@ export async function getLocalFilePreview(
     log('getLocalFilePreview: error for deviceId=%s — %O', deviceId, error);
     return { error: (error as Error).message, success: false };
   }
+}
+
+/** No preview fallback: legacy clients do not enforce both export roots. */
+export async function readFileForExport(
+  getClient: DeviceClientGetter,
+  {
+    deviceId,
+    userId,
+    workspaceId,
+    ...params
+  }: DeviceFileExportParams & { deviceId: string; userId: string; workspaceId?: string },
+): Promise<DeviceFileExportBytes> {
+  const result = await getClient()?.invokeRpc<DeviceFileExportBytes>(
+    { deviceId, timeout: 30_000, userId, workspaceId },
+    { method: 'readFileForExport', params },
+  );
+  if (!result?.success || !result.data)
+    throw new Error(
+      'Cannot export this file. Check the selected device is online, its client is up to date, and the file is inside the approved directory and at most 20 MiB.',
+    );
+  return result.data;
 }
 
 export async function copyAssetForPublish(
@@ -282,6 +311,10 @@ export async function readExternalAssetForPublish(
   getClient: DeviceClientGetter,
   params: {
     deviceId: string;
+    /** Set for a share visitor: the file is read behind their fence. */
+    fence?: VisitorFence;
+    /** Refused on the device before it reads, by clients that know the field. */
+    maxBytes?: number;
     path: string;
     timeout?: number;
     userId: string;
@@ -289,14 +322,29 @@ export async function readExternalAssetForPublish(
     workspaceId?: string;
   },
 ): Promise<DeviceExternalAssetForPublishResult> {
-  const { userId, deviceId, path, workingDirectory, timeout = 30_000, workspaceId } = params;
+  const {
+    userId,
+    deviceId,
+    fence,
+    maxBytes,
+    path,
+    workingDirectory,
+    timeout = 30_000,
+    workspaceId,
+  } = params;
   const client = getClient();
   if (!client) return { error: 'Device gateway not configured', success: false };
 
   try {
     const result = await client.invokeRpc<DeviceExternalAssetForPublishResult>(
       { deviceId, timeout, userId, workspaceId },
-      { method: 'readExternalAssetForPublish', params: { path, workingDirectory } },
+      fenceDeviceRpc(
+        {
+          method: 'readExternalAssetForPublish',
+          params: { ...(maxBytes !== undefined && { maxBytes }), path, workingDirectory },
+        },
+        fence,
+      ),
     );
     if (!result.success || !result.data) {
       return { error: result.error || 'Failed to read external publish asset', success: false };

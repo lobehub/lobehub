@@ -11,8 +11,10 @@ import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TopicModel } from '@/database/models/topic';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import type { LobeChatDatabase } from '@/database/type';
+import { takeTaskArtboardsOffline } from '@/server/services/artboard/taskCleanup';
 
 import { AiAgentService } from '../aiAgent';
+import { removeByTopics } from '../inboundWebhook/lifecycle';
 import { displaySubtaskPlan, type SubtaskGraphPlan, TaskGraphService } from '../taskGraph';
 import { type ReviewResult, TaskReviewService } from '../taskReview';
 import { TaskRunnerService } from '../taskRunner';
@@ -23,6 +25,7 @@ import { armScheduleOnCreate } from './armScheduleOnCreate';
 import type { TaskServiceDeps } from './deps';
 import { TaskDetailService } from './detail';
 import { resolveMissingTaskModelConfig } from './modelSnapshot';
+import { requestRunSkip } from './runSkip';
 import {
   updateStatus,
   updateStatusCascade,
@@ -337,6 +340,13 @@ export class TaskService {
       await this.interruptTaskOperation(aiAgentService, target.operationId);
     }
 
+    try {
+      await removeByTopics(this.db, { userId: this.userId, workspaceId: this.workspaceId }, [
+        topicId,
+      ]);
+    } catch (error) {
+      console.error('[task:deleteTopic] Inbound webhook cleanup failed', error);
+    }
     await this.taskTopicModel.remove(target.taskId, topicId);
     await this.topicModel.delete(topicId);
   }
@@ -392,6 +402,7 @@ export class TaskService {
     // hard-deleted at purge). The kept operation's own topic is excluded — it
     // must survive with its run (see the snapshot below).
     const handled = new Set(runningTopics.map((topic) => topic.operationId));
+    let removedTopicIds: string[] = [];
     const outcome = await this.db.transaction(async (tx) => {
       const taskModel = new TaskModel(tx, this.userId, this.workspaceId);
       if (!(await taskModel.lockForUpdate(task.id))) return 'gone' as const;
@@ -424,6 +435,7 @@ export class TaskService {
         [{ status: task.status, taskId: task.id, topicIds }],
       );
       if (trashed.length === 0) return 'conflict' as const;
+      removedTopicIds = topicIds;
       return 'deleted' as const;
     });
     if (outcome === 'conflict') {
@@ -432,6 +444,28 @@ export class TaskService {
         message:
           'The task changed while it was being deleted (it may have just started). Try again.',
       });
+    }
+    if (outcome === 'deleted') {
+      try {
+        await takeTaskArtboardsOffline(
+          { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+          [task.id],
+        );
+      } catch (error) {
+        console.error('[task:delete] Artboard share teardown failed', error);
+      }
+    }
+    // Remote teardown follows commit: conflicts and rollbacks preserve the live endpoints.
+    if (outcome === 'deleted' && removedTopicIds.length > 0) {
+      try {
+        await removeByTopics(
+          this.db,
+          { userId: this.userId, workspaceId: this.workspaceId },
+          removedTopicIds,
+        );
+      } catch (error) {
+        console.error('[task:delete] Inbound webhook cleanup failed', error);
+      }
     }
     return task;
   }
@@ -503,6 +537,15 @@ export class TaskService {
     ...args: Parameters<typeof updateStatus> extends [unknown, ...infer A] ? A : never
   ): Promise<UpdateStatusResult> {
     return updateStatus(this.deps, ...args);
+  }
+
+  /**
+   * The running automation tick reports it had nothing to do; it settles as
+   * `skipped` (no success notification, not charged to `maxExecutions`) once it
+   * finishes. See {@link requestRunSkip}.
+   */
+  async requestRunSkip(input: { id: string; operationId: string }): Promise<TaskItem> {
+    return requestRunSkip(this.deps, input);
   }
 
   /**
@@ -761,7 +804,10 @@ export class TaskService {
     return findTaskOrThrow(this.taskModel, taskId);
   }
 
-  async getTaskDetail(taskId: string): Promise<TaskDetailData | null> {
-    return new TaskDetailService(this.db, this.userId, this.workspaceId).getTaskDetail(taskId);
+  async getTaskDetail(taskId: string, preloaded?: TaskItem): Promise<TaskDetailData | null> {
+    return new TaskDetailService(this.db, this.userId, this.workspaceId).getTaskDetail(
+      taskId,
+      preloaded,
+    );
   }
 }

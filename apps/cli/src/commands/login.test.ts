@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 
+import { resolveOidcBaseUrl } from '@lobechat/utils/oidcBaseUrl';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +11,9 @@ import { loadSettings, saveSettings } from '../settings';
 import { log } from '../utils/logger';
 import { registerLoginCommand, resolveCommandExecutable } from './login';
 
+vi.mock('@lobechat/utils/oidcBaseUrl', () => ({
+  resolveOidcBaseUrl: vi.fn(async (serverUrl: string) => `${serverUrl}/oidc`),
+}));
 vi.mock('../auth/apiKey', () => ({
   getUserIdFromApiKey: vi.fn(),
 }));
@@ -83,8 +87,8 @@ describe('login command', () => {
         expires_in: 600,
         interval: 1,
         user_code: 'USER-CODE',
-        verification_uri: 'https://app.lobehub.com/verify',
-        verification_uri_complete: 'https://app.lobehub.com/verify?code=USER-CODE',
+        verification_uri: 'https://api.lobehub.com/verify',
+        verification_uri_complete: 'https://api.lobehub.com/verify?code=USER-CODE',
         ...overrides,
       }),
       ok: true,
@@ -150,7 +154,7 @@ describe('login command', () => {
         refreshToken: 'refresh-tok',
       }),
     );
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://api.lobehub.com' });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -161,9 +165,9 @@ describe('login command', () => {
     const program = createProgram();
     await runLogin(program);
 
-    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://app.lobehub.com');
+    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://api.lobehub.com');
     expect(saveCredentials).not.toHaveBeenCalled();
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://api.lobehub.com' });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -226,7 +230,7 @@ describe('login command', () => {
 
     expect(saveSettings).toHaveBeenCalledWith({
       gatewayUrl: 'https://gateway.example.com',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: 'https://api.lobehub.com',
     });
   });
 
@@ -244,7 +248,7 @@ describe('login command', () => {
 
     expect(saveSettings).toHaveBeenCalledWith({
       gatewayUrl: 'https://gateway.example.com',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: 'https://api.lobehub.com',
     });
   });
 
@@ -277,7 +281,7 @@ describe('login command', () => {
     await runLoginAndAdvanceTimers(program, ['--server', 'https://new.example.com/']);
 
     expect(saveSettings).toHaveBeenCalledWith({
-      deviceGatewayUrls: { 'https://app.lobehub.com': 'http://localhost:8788' },
+      deviceGatewayUrls: { 'https://api.lobehub.com': 'http://localhost:8788' },
       serverUrl: 'https://new.example.com',
     });
   });
@@ -291,6 +295,26 @@ describe('login command', () => {
     await runLoginAndAdvanceTimers(program, ['--server', 'https://test.com/']);
 
     expect(fetch).toHaveBeenCalledWith('https://test.com/oidc/device/auth', expect.any(Object));
+  });
+
+  it('signs in at the address that the server names for it', async () => {
+    vi.mocked(resolveOidcBaseUrl).mockResolvedValueOnce('https://id.test');
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(deviceAuthResponse())
+      .mockResolvedValueOnce(tokenSuccessResponse());
+
+    await runLoginAndAdvanceTimers(createProgram(), ['--server', 'https://test.com']);
+
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.slice(0, 2)
+        .map(([url]) => url),
+    ).toEqual(['https://id.test/device/auth', 'https://id.test/token']);
+    // Everything else stays with the server.
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ serverUrl: 'https://test.com' }),
+    );
   });
 
   it('should handle device auth failure', async () => {
@@ -407,6 +431,52 @@ describe('login command', () => {
 
     expect(log.error).toHaveBeenCalledWith(expect.stringContaining('expired'));
     expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  describe('--pair', () => {
+    it('redeems the pairing code at the token endpoint without opening a browser', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(tokenSuccessResponse());
+
+      const program = createProgram();
+      await runLoginAndAdvanceTimers(program, ['--pair', ' pair-code-123 ']);
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = vi.mocked(fetch).mock.calls[0]!;
+      expect(url).toBe('https://api.lobehub.com/oidc/token');
+      const body = new URLSearchParams(String((init as RequestInit).body));
+      expect(body.get('device_code')).toBe('pair-code-123');
+      expect(body.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:device_code');
+      expect(log.info).not.toHaveBeenCalledWith(expect.stringContaining('Open this URL'));
+      expect(saveCredentials).toHaveBeenCalledWith(
+        expect.objectContaining({ accessToken: 'new-token', refreshToken: 'refresh-tok' }),
+      );
+      expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
+    });
+
+    it('reports a used or unknown pairing code', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        tokenErrorResponse('invalid_grant', 'grant request is invalid'),
+      );
+
+      const program = createProgram();
+      await runLoginAndAdvanceTimers(program, ['--pair', 'used-code']);
+
+      expect(log.error).toHaveBeenCalledWith(
+        expect.stringContaining('Pairing code is invalid or already used'),
+      );
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(saveCredentials).not.toHaveBeenCalled();
+    });
+
+    it('reports an expired pairing code', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(tokenErrorResponse('expired_token'));
+
+      const program = createProgram();
+      await runLoginAndAdvanceTimers(program, ['--pair', 'old-code']);
+
+      expect(log.error).toHaveBeenCalledWith(expect.stringContaining('Pairing code expired'));
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
   });
 
   it('should resolve Windows executable via PATHEXT', () => {

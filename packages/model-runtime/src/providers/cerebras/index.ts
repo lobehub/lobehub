@@ -1,10 +1,11 @@
 import { ModelProvider } from 'model-bank';
 
-import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
+import { withReasoningField } from '../../core/contextBuilders/openai';
+import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import {
   createOpenAICompatibleRuntime,
   transformResponseToStream,
-} from '../../core/openaiCompatibleFactory';
+} from '../../core/openaiCompatible';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 
 export const params = {
@@ -66,34 +67,10 @@ export const params = {
         }
       }
 
-      // --- Reasoning context retention ---
-      // Cerebras does not accept a standalone `reasoning_content` field.
-      // Per docs: inject prior reasoning into the `content` of assistant messages.
-      // GLM: wrap in <think>...</think> tags. GPT-OSS: prepend directly.
-      const messages = ((rest.messages as any[]) || []).map((msg: any) => {
-        if (msg.role !== 'assistant') return msg;
-
-        const { reasoning_content, ...msgRest } = msg;
-        if (!reasoning_content) return msg;
-
-        const existingContent = typeof msgRest.content === 'string' ? msgRest.content : '';
-        let newContent: string;
-        if (isGlm) {
-          newContent = `<think>${reasoning_content}</think>${existingContent}`;
-        } else if (isGptOss) {
-          newContent = `${reasoning_content}${existingContent}`;
-        } else {
-          // Gemma 4: docs don't specify a retention format; drop reasoning_content
-          return msgRest;
-        }
-
-        return { ...msgRest, content: newContent };
-      });
-
       return {
         ...rest,
         ...cerebrasReasoningParams,
-        messages,
+        messages: withReasoningField(rest.messages ?? []),
         model,
       } as any;
     },

@@ -33,7 +33,7 @@ const SendToChatButton = ({ markup, onBeforeSend, onSent }: SendToChatButtonProp
       label={t(hasComposer ? 'imageViewer.markup.addToChat' : 'imageViewer.markup.askInNewChat')}
       loading={sending}
       title={empty ? t('imageViewer.markup.empty') : undefined}
-      type={'primary'}
+      variant={'primary'}
       onClick={async () => {
         const toSend = onBeforeSend?.() ?? markup;
         if (await send(toSend)) onSent(toSend);

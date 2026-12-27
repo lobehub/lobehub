@@ -2,6 +2,8 @@
 
 import { Center, cssVar, Flexbox } from '@lobehub/ui';
 
+import { isMobileSurface } from '@/utils/mobileSurface';
+
 import SkeletonBar from './Bar';
 
 export interface AgentProfileNavSkeletonProps {
@@ -9,13 +11,14 @@ export interface AgentProfileNavSkeletonProps {
   actions?: number;
   /** Extra breadcrumb segments after the agent name (e.g. `Channels › Discord`). */
   breadcrumbItems?: number;
-  /** Whether the centred profile tab switcher is drawn (hidden on nested detail pages). */
+  /** Whether the centred profile tab switcher is drawn (mobile only, and not on nested detail pages). */
   tabs?: boolean;
 }
 
 /**
  * `NavHeader` of the agent profile group (Profile / Channels / Statistics /
- * Share): a 44px bar with padding 8, the `AgentBreadcrumb` text (no avatar)
+ * Share): a 44px bar with padding 8, the `AgentBreadcrumb` text (no avatar;
+ * a bare agent name is mobile only, the desktop sidebar already shows it)
  * offset by the extra 8px `paddingInlineStart`, the small `AgentProfileTabs`
  * Segmented centred on the header midpoint (`AGENT_PROFILE_TABS_CENTER_STYLE`,
  * measured 244×34), and optional right-side action icons.
@@ -23,7 +26,7 @@ export interface AgentProfileNavSkeletonProps {
 const AgentProfileNavSkeleton = ({
   actions = 0,
   breadcrumbItems = 0,
-  tabs = true,
+  tabs = isMobileSurface(),
 }: AgentProfileNavSkeletonProps) => (
   <Flexbox
     horizontal
@@ -35,7 +38,7 @@ const AgentProfileNavSkeleton = ({
     style={{ position: 'relative' }}
   >
     <Flexbox horizontal align={'center'} gap={8} style={{ paddingInlineStart: 8 }}>
-      <SkeletonBar height={14} width={72} />
+      {(breadcrumbItems > 0 || isMobileSurface()) && <SkeletonBar height={14} width={72} />}
       {Array.from({ length: breadcrumbItems }).map((_, index) => (
         <Flexbox horizontal align={'center'} gap={8} key={index}>
           <SkeletonBar height={10} radius={'50%'} width={10} />

@@ -7,6 +7,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TaskRunClaimRepo } from '@/database/repositories/taskRunClaim';
 import type { LobeChatDatabase } from '@/database/type';
+import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 
 import { TaskLifecycleService } from './index';
@@ -125,6 +126,11 @@ const settleOrphanedRun = async (
     await new TaskLifecycleService(db, row.userId, row.workspaceId ?? undefined).onTopicComplete({
       // The structured type picks the error brief's remedy (a budget failure
       // leads with "Upgrade plan"), exactly as the lost hook would have.
+      // The category tells a plan-gated model apart from other refusals, so a
+      // lost hook still pauses the task with its cause.
+      errorCategory: row.operationError
+        ? formatErrorForState(row.operationError).category
+        : undefined,
       errorCode: resolveOrphanedRunErrorType(row),
       errorMessage,
       operationId: row.operationId,
@@ -193,8 +199,13 @@ const handBackClaimedRun = async (
  * `LEASE_EXPIRED_ERROR` is the existing vocabulary for exactly that. Settling it
  * as an unrecoverable failure instead would open a decision gate for work that
  * only needs another attempt.
+ *
+ * The runner reuses it for a leftover run that blocks a new one (see
+ * `taskRunner/runConflict`), so both paths classify a dead run the same way.
  */
-const resolveOrphanedRunError = (row: OrphanedRunningTopic): string => {
+export const resolveOrphanedRunError = (
+  row: Pick<OrphanedRunningTopic, 'completionReason' | 'operationError' | 'operationStatus'>,
+): string => {
   // `agent_operations.error` holds the raw `state.error`, so the message can sit
   // nested — a provider failure is `{ errorType, error: { message } }`. Read it
   // the way the completion hook does, or a real quota / provider failure would
@@ -217,6 +228,9 @@ const resolveOrphanedRunErrorType = (row: OrphanedRunningTopic): string | undefi
   const error = row.operationError;
   if (!error) return undefined;
   const type = error.errorType ?? error.type;
+  // A gateway refusal carries a numeric type (`403`); the lifecycle event
+  // stringifies it the same way.
+  if (typeof type === 'number') return String(type);
   return typeof type === 'string' && type ? type : undefined;
 };
 
@@ -241,8 +255,11 @@ export interface SettledRunQuery {
  * Task still `running` is a settle that broke midway, and is let through so the
  * retry can finish it.
  *
- * Only failures are fenced — the sweep never settles a successful or interrupted
- * run, so those deliveries keep their existing behaviour.
+ * Any outcome is fenced once the Task has started its next run: the runner
+ * settles a leftover run of any outcome before starting a new one (see
+ * `taskRunner/runConflict`), and a delivery for it that lands afterwards would
+ * pause, reschedule or complete the Task under that live run. Otherwise only
+ * failures are fenced — the sweep never settles a successful or interrupted run.
  */
 export const isRunAlreadySettled = async (
   db: LobeChatDatabase,
@@ -250,11 +267,17 @@ export const isRunAlreadySettled = async (
   workspaceId: string | undefined,
   { operationId, reason, taskId, topicId }: SettledRunQuery,
 ): Promise<boolean> => {
-  if (reason !== 'error' || !topicId) return false;
+  if (!topicId) return false;
 
-  const run = await new TaskTopicModel(db, userId, workspaceId).findByTopicId(topicId);
+  const taskTopicModel = new TaskTopicModel(db, userId, workspaceId);
+  const run = await taskTopicModel.findByTopicId(topicId);
   if (!run || run.taskId !== taskId || run.operationId !== operationId) return false;
   if (run.status === 'running') return false;
+
+  const running = await taskTopicModel.findRunningByTaskIds([taskId]);
+  if (running.some((row) => row.topicId !== topicId)) return true;
+
+  if (reason !== 'error') return false;
 
   const task = await new TaskModel(db, userId, workspaceId).findById(taskId);
   return !!task && task.status !== 'running';

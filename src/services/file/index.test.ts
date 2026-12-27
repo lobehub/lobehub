@@ -9,16 +9,17 @@ const { mockGetDocumentById, mockGetFileItemById } = vi.hoisted(() => ({
   mockGetFileItemById: vi.fn(),
 }));
 
-vi.mock('@/libs/trpc/client', () => ({
-  lambdaClient: {
+vi.mock('@/libs/trpc/client', () => {
+  const lambdaClient = {
     document: {
       getDocumentById: { query: mockGetDocumentById },
     },
     file: {
       getFileItemById: { query: mockGetFileItemById },
     },
-  },
-}));
+  };
+  return { lambdaClient, scopedLambdaClient: () => lambdaClient };
+});
 
 describe('FileService.getKnowledgeItem', () => {
   const service = new FileService();
@@ -65,6 +66,45 @@ describe('FileService.getKnowledgeItem', () => {
     expect(
       isPdfFile({ fileName: result?.name, fileType: result?.fileType, path: result?.url }),
     ).toBe(true);
+  });
+
+  // https://github.com/lobehub/lobehub/issues/18051
+  it('carries the backing file chunk count and task statuses for a file-backed document', async () => {
+    mockGetDocumentById.mockResolvedValue({
+      createdAt: new Date('2026-07-22T00:00:00.000Z'),
+      fileId: 'file_pdf',
+      fileType: 'custom/document',
+      id: 'docs_pdf',
+      sourceType: 'file',
+      title: 'Parsed PDF',
+      updatedAt: new Date('2026-07-22T00:00:00.000Z'),
+    });
+    mockGetFileItemById.mockResolvedValue({
+      chunkCount: 178,
+      chunkingError: null,
+      chunkingStatus: 'success',
+      embeddingError: null,
+      embeddingStatus: 'success',
+      fileType: 'application/pdf',
+      finishEmbedding: true,
+      id: 'file_pdf',
+      name: 'original.pdf',
+      size: 98_765,
+      sourceType: 'file',
+      url: 'https://app.lobehub.com/f/file_pdf',
+    });
+
+    const result = await service.getKnowledgeItem('docs_pdf');
+
+    expect(result).toMatchObject({
+      chunkCount: 178,
+      chunkingError: null,
+      chunkingStatus: 'success',
+      embeddingError: null,
+      embeddingStatus: 'success',
+      finishEmbedding: true,
+      id: 'docs_pdf',
+    });
   });
 
   it('keeps native documents as pages without requesting backing file metadata', async () => {

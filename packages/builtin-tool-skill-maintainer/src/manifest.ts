@@ -15,7 +15,7 @@ const skillTargetProperties = {
 
 const skillBodyMarkdownProperty = {
   description:
-    'Markdown body for SKILL.md. Do not include YAML frontmatter — a pasted frontmatter block is stripped automatically, and frontmatter is rendered from name/description.',
+    'Markdown body for SKILL.md. Do not include YAML frontmatter — a pasted frontmatter block is stripped automatically, and frontmatter is rendered from name/description. It must end with a "## Self-update" section: the observable trigger, the ledger (learnings/LOG.md, seeded into the package), the layer the fix lands in (structure | lint | rule | style), and how a later run verifies it. A create whose body lacks that section is rejected.',
   type: 'string',
 } as const;
 

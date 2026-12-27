@@ -1,5 +1,5 @@
 import type { HeterogeneousAgentMode, HeterogeneousReasoningEffort } from '@lobechat/types';
-import { HETEROGENEOUS_AGENT_DEFAULT_SELECTION } from '@lobechat/types';
+import { HETEROGENEOUS_AGENT_DEFAULT_SELECTION, parseModelTuple } from '@lobechat/types';
 
 import { MODEL_LABELS } from './modelOptions';
 
@@ -9,6 +9,7 @@ const EFFORT_LABEL_KEYS = {
   low: 'heteroAgent.modelSelector.reasoning.low',
   max: 'heteroAgent.modelSelector.reasoning.max',
   medium: 'heteroAgent.modelSelector.reasoning.medium',
+  none: 'heteroAgent.modelSelector.reasoning.none',
   ultra: 'heteroAgent.modelSelector.reasoning.ultra',
   xhigh: 'heteroAgent.modelSelector.reasoning.xhigh',
 } as const satisfies Record<HeterogeneousReasoningEffort, string>;
@@ -41,11 +42,24 @@ export const getEffortLabelKeys = (
 
 export const getModeLabelKey = (mode: HeterogeneousAgentMode) => MODE_LABEL_KEYS[mode];
 
+/**
+ * Menu description for a catalog option. Synthetic ids (deepseek-harness's
+ * `[provider, model]` tuples) read better as `provider/model`; plain ids stay
+ * untouched so other catalog providers keep their current copy.
+ */
+export const getModelOptionDescription = (model: string): string => {
+  const tuple = parseModelTuple(model);
+  return tuple ? `${tuple.providerId}/${tuple.modelId}` : model;
+};
+
 export const getModelLabel = (model: string, defaultLabel: string) => {
   if (model === HETEROGENEOUS_AGENT_DEFAULT_SELECTION) return defaultLabel;
 
   const aliasLabel = MODEL_LABELS[model];
   if (aliasLabel) return aliasLabel;
+
+  const tuple = parseModelTuple(model);
+  if (tuple) return tuple.modelId;
 
   const match = /^claude-(opus|sonnet|haiku)-(\d+)-(\d+)/.exec(model);
   if (!match) return model;
@@ -57,7 +71,8 @@ export const getModelLabel = (model: string, defaultLabel: string) => {
 /**
  * The two halves of the composer chip: the model (ellipsised when long) and
  * the reasoning effort (never truncated). Collapses to a single "Default
- * config" label when nothing is overridden.
+ * model" label when nothing is overridden so users can tell where to pick a
+ * model.
  */
 export interface TriggerLabel {
   secondaryText?: string;
@@ -65,7 +80,6 @@ export interface TriggerLabel {
 }
 
 export const getTriggerLabel = ({
-  defaultConfigLabel,
   defaultModelLabel,
   defaultReasoningLabel,
   effort,
@@ -73,7 +87,6 @@ export const getTriggerLabel = ({
   model,
   modelLabel,
 }: {
-  defaultConfigLabel: string;
   defaultModelLabel: string;
   defaultReasoningLabel: string;
   effort?: HeterogeneousReasoningEffort;
@@ -84,10 +97,10 @@ export const getTriggerLabel = ({
   const isDefaultModel = model === HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const resolvedModelLabel = isDefaultModel ? defaultModelLabel : modelLabel;
 
-  if (!effort) return { text: isDefaultModel ? defaultConfigLabel : resolvedModelLabel };
+  if (!effort) return { text: resolvedModelLabel };
 
   const isDefaultEffort = effort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
-  if (isDefaultModel && isDefaultEffort) return { text: defaultConfigLabel };
+  if (isDefaultModel && isDefaultEffort) return { text: defaultModelLabel };
 
   return {
     secondaryText: isDefaultEffort ? defaultReasoningLabel : effortLabel,

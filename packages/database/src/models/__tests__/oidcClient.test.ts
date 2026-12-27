@@ -276,6 +276,24 @@ describe('OidcClientModel', () => {
     });
   });
 
+  describe('markIssuerMigrated', () => {
+    it('records when an app of the owner has moved, and nobody else can', async () => {
+      const {
+        client: { id, issuerMigratedAt },
+      } = await oidcClientModel.create({ name: 'My App' });
+      expect(issuerMigratedAt).toBeNull();
+
+      await new OidcClientModel(serverDB, otherUserId).markIssuerMigrated(id);
+      await new OidcClientModel(serverDB, userId, workspaceId).markIssuerMigrated(id);
+      expect((await oidcClientModel.findById(id))?.issuerMigratedAt).toBeNull();
+
+      const before = Date.now();
+      await oidcClientModel.markIssuerMigrated(id);
+      const moved = (await oidcClientModel.findById(id))?.issuerMigratedAt;
+      expect(moved?.getTime()).toBeGreaterThanOrEqual(before);
+    });
+  });
+
   describe('delete', () => {
     it('should delete own client and its dependent token rows', async () => {
       const {

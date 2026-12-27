@@ -12,7 +12,7 @@ export const TopicCommentsTitle = memo(() => {
 
   return (
     <Flexbox horizontal align={'center'} gap={8}>
-      <Icon icon={MessageCircle} size={18} />
+      <Icon icon={MessageCircle} />
       <Text weight={500}>
         {view?.messageId ? t('topicComment.messageComments') : t('topicComment.title')}
       </Text>

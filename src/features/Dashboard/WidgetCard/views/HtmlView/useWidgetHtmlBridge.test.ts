@@ -8,6 +8,7 @@ const output: WidgetOutput = { data: { ready: 3 }, type: 'data' };
 
 const setup = () => {
   const frame = document.createElement('iframe');
+  frame.srcdoc = '';
   document.body.append(frame);
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
   const hook = renderHook(

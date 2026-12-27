@@ -36,6 +36,7 @@ const SearchResult = memo(() => {
           runStartedAt={topic.runStartedAt}
           status={topic.status}
           title={topic.title}
+          trigger={topic.trigger}
           userId={topic.userId}
         />
       ))}

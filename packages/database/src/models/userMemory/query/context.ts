@@ -5,14 +5,12 @@ import type { buildCandidateFilters, fetchFtsSearchCandidates } from './ftsCandi
 import type {
   searchHybridActivities,
   searchHybridContexts,
-  searchHybridExperiences,
   searchHybridIdentities,
   searchHybridPreferences,
 } from './hybrid';
 import type {
   searchActivitiesLexical,
   searchContextsLexical,
-  searchExperiencesLexical,
   searchIdentitiesLexical,
   searchPreferencesLexical,
 } from './lexical';
@@ -30,7 +28,6 @@ import type {
 import type {
   searchActivitiesSemantic,
   searchContextsSemantic,
-  searchExperiencesSemantic,
   searchIdentitiesSemantic,
   searchPreferencesSemantic,
 } from './semantic';
@@ -82,11 +79,8 @@ export interface UserMemoryQueryContext {
   searchActivitiesSemantic: OmitContext<typeof searchActivitiesSemantic>;
   searchContextsLexical: OmitContext<typeof searchContextsLexical>;
   searchContextsSemantic: OmitContext<typeof searchContextsSemantic>;
-  searchExperiencesLexical: OmitContext<typeof searchExperiencesLexical>;
-  searchExperiencesSemantic: OmitContext<typeof searchExperiencesSemantic>;
   searchHybridActivities: OmitContext<typeof searchHybridActivities>;
   searchHybridContexts: OmitContext<typeof searchHybridContexts>;
-  searchHybridExperiences: OmitContext<typeof searchHybridExperiences>;
   searchHybridIdentities: OmitContext<typeof searchHybridIdentities>;
   searchHybridPreferences: OmitContext<typeof searchHybridPreferences>;
   searchIdentitiesLexical: OmitContext<typeof searchIdentitiesLexical>;

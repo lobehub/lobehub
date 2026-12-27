@@ -92,6 +92,13 @@ export class OAuthAppActionImpl {
     await this.#apps.optimistic(id, 'remove', () => oauthAppService.delete(id));
   };
 
+  /** Not optimistic: until the server has it, the old address still accepts the app. */
+  markIssuerMigrated = async (id: string) => {
+    await oauthAppService.markIssuerMigrated(id);
+    // A failed refresh must not read as "the old address still works": there is no way back.
+    await Promise.allSettled([this.refreshAppDetail(id), this.refreshAppList()]);
+  };
+
   refreshAppDetail = async (id: string) => {
     await this.#detail.fetch(id, { fresh: true });
   };

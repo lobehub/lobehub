@@ -1,13 +1,18 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
+import { TopicModel } from '@/database/models/topic';
+import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { InMemoryStreamEventManager } from '@/server/modules/AgentRuntime/InMemoryStreamEventManager';
 import type {
   StreamChunkData,
   StreamEvent,
 } from '@/server/modules/AgentRuntime/StreamEventManager';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { BaseService } from '../common/base.service';
 import type {
@@ -22,10 +27,12 @@ import type {
   Tool,
 } from '../types/responses.type';
 import {
+  assertCanResumeParkedRun,
   ClientToolResumeError,
   executeResponseRun,
   parkedOnToolsReason,
   pendingFunctionCallItems,
+  resolveParkedCallerRun,
   resumeParkedClientTools,
 } from './client-tool-resume.responses';
 
@@ -38,6 +45,20 @@ import {
  * with executeSync used when synchronous results are needed.
  */
 export class ResponsesService extends BaseService {
+  private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
+
+  constructor(
+    db: LobeChatDatabase,
+    userId: string | null,
+    workspaceId?: string,
+    caller: { apiKeyId?: string; oauthClientId?: string } = {},
+  ) {
+    super(db, userId, workspaceId);
+    this.apiKeyId = caller.apiKeyId;
+    this.oauthClientId = caller.oauthClientId;
+  }
+
   /**
    * Extract hosted builtin tool identifiers from tools array
    */
@@ -111,6 +132,38 @@ export class ResponsesService extends BaseService {
     }
 
     return '';
+  }
+
+  /**
+   * Images on the last user message, as attachments for the run's new user turn.
+   * `data:` URLs are decoded here; http(s) URLs are fetched by the attachment
+   * ingestion, which blocks private addresses. Any other scheme is dropped.
+   */
+  private extractInputImages(input: string | InputItem[]): InternalExecAgentParams['files'] {
+    if (typeof input === 'string') return undefined;
+
+    const message = input.findLast((item) => item.type === 'message' && item.role === 'user');
+    if (!message || message.type !== 'message' || typeof message.content === 'string')
+      return undefined;
+
+    const files: NonNullable<InternalExecAgentParams['files']> = [];
+    for (const part of message.content) {
+      if (part.type !== 'input_image' || !part.image_url) continue;
+      const name = `image-${files.length + 1}`;
+      const data = /^data:([^;,]+)((?:;[^;,]+)*?);base64,(.*)$/s.exec(part.image_url);
+      if (data) {
+        const buffer = Buffer.from(data[3], 'base64');
+        files.push({
+          buffer,
+          mimeType: data[1],
+          name: `${name}.${data[1].split('/')[1] ?? 'bin'}`,
+          size: buffer.length,
+        });
+      } else if (/^https?:\/\//i.test(part.image_url)) {
+        files.push({ name, url: part.image_url });
+      }
+    }
+    return files.length > 0 ? files : undefined;
   }
 
   /**
@@ -259,9 +312,81 @@ export class ResponsesService extends BaseService {
     const tokens = state.usage?.llm?.tokens;
     return {
       input_tokens: tokens?.input ?? 0,
+      input_tokens_details: { cached_tokens: tokens?.cachedInput ?? 0 },
       output_tokens: tokens?.output ?? 0,
       total_tokens: tokens?.total ?? 0,
     };
+  }
+
+  /**
+   * Authorize a run before anything is created or read, mirroring the tRPC
+   * `aiAgent.execAgent` chain: workspace `message:create` capability (denies a
+   * viewer), `use` on the agent and every parent group, and `use` on the
+   * conversation a `previous_response_id` continues.
+   *
+   * The topic lookup fails closed on ids the caller cannot see at all: in
+   * personal mode `TopicModel` only resolves the caller's own rows, and in
+   * workspace mode — where every member's topic is readable — the resource
+   * guard still has to pass, so a colleague's private conversation cannot be
+   * pulled into context or written back.
+   */
+  async assertRunAuthorized(params: CreateResponseRequest): Promise<void> {
+    const permission = await this.resolveOperationPermission('MESSAGE_CREATE');
+    if (!permission.isPermitted) {
+      throw this.createAuthorizationError(
+        permission.message || 'No permission to create a response',
+      );
+    }
+
+    const previousTopicId = params.previous_response_id
+      ? this.extractTopicIdFromResponseId(params.previous_response_id)
+      : null;
+    if (previousTopicId) {
+      const topic = await new TopicModel(this.db, this.userId, this.workspaceId).findById(
+        previousTopicId,
+      );
+      if (!topic) {
+        throw this.createNotFoundError('The previous response was not found');
+      }
+    }
+
+    await assertCanUseWorkspaceAgent({
+      agentId: params.model,
+      db: this.db,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    await assertCanUseAgentRunConversation({
+      db: this.db,
+      topicId: previousTopicId,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+
+    // A request carrying tool outputs resumes the run parked on this topic,
+    // which executes the parked operation's agent — not `params.model`. Check
+    // that agent here too, so its denial is an HTTP refusal instead of a
+    // `status: "failed"` body or an SSE event on an already-opened stream.
+    if (previousTopicId && this.extractFunctionCallOutputs(params.input).length > 0) {
+      const parked = await resolveParkedCallerRun({
+        agentRuntimeService: new AgentRuntimeService(this.db, this.userId, {
+          queueService: null,
+          workspaceId: this.workspaceId,
+        }),
+        db: this.db,
+        topicId: previousTopicId,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+      if (parked) {
+        await assertCanResumeParkedRun({
+          db: this.db,
+          run: parked,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+      }
+    }
   }
 
   /**
@@ -308,6 +433,7 @@ export class ResponsesService extends BaseService {
     const prompt = isResumeFlow
       ? this.buildToolResultPrompt(functionCallOutputs)
       : this.extractPrompt(params.input);
+    const files = isResumeFlow ? undefined : this.extractInputImages(params.input);
 
     this.log('info', 'Creating response via execAgent', {
       hasInstructions: !!instructions,
@@ -325,9 +451,12 @@ export class ResponsesService extends BaseService {
     const execResult = await aiAgentService.execAgent({
       additionalPluginIds: additionalPluginIds.length > 0 ? additionalPluginIds : undefined,
       agentId: params.model,
+      apiKeyId: this.apiKeyId,
+      oauthClientId: this.oauthClientId,
       appContext: previousTopicId ? { topicId: previousTopicId } : undefined,
       autoStart: false,
       exclusivePluginIds: params.tools_mode === 'exclusive' ? additionalPluginIds : undefined,
+      files,
       functionTools: functionTools.length > 0 ? functionTools : undefined,
       instructions,
       prompt,
@@ -348,6 +477,10 @@ export class ResponsesService extends BaseService {
    */
   async createResponse(params: CreateResponseRequest): Promise<ResponseObject> {
     const createdAt = Math.floor(Date.now() / 1000);
+
+    // Kept outside the `try` below: an authorization refusal is an HTTP error,
+    // not a `status: "failed"` response object.
+    await this.assertRunAuthorized(params);
 
     try {
       const agentRuntimeService = new AgentRuntimeService(this.db, this.userId, {
@@ -387,6 +520,11 @@ export class ResponsesService extends BaseService {
         usage,
       });
     } catch (error) {
+      // Shared-service refusals (resource guards — including the parked-run
+      // check inside a resume that raced the preflight) are HTTP errors, not
+      // `status: "failed"` response objects.
+      if (error instanceof Error && error.name === 'TRPCError') throw error;
+
       const errorResponseId = this.generateResponseId();
       this.log('error', 'Response creation failed', { error, responseId: errorResponseId });
 
@@ -419,6 +557,11 @@ export class ResponsesService extends BaseService {
     let releaseStream: (() => Promise<void>) | undefined;
 
     try {
+      // Inside the generator the refusal can only degrade to a `response.failed`
+      // event; the controller repeats this check before opening SSE so a denied
+      // request never sees a 200.
+      await this.assertRunAuthorized(params);
+
       // 1. Run the operation on the gateway-aware stream pipeline, with this
       // generator's own subscription on a private in-memory manager.
       //
@@ -817,7 +960,9 @@ export class ResponsesService extends BaseService {
             status: 'incomplete' as any,
             usage: {
               input_tokens: usage.input_tokens,
-              input_tokens_details: { cached_tokens: 0 },
+              input_tokens_details: {
+                cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0,
+              },
               output_tokens: usage.output_tokens,
               output_tokens_details: { reasoning_tokens: 0 },
               total_tokens: usage.total_tokens,
@@ -836,7 +981,9 @@ export class ResponsesService extends BaseService {
             status: (finalState?.status === 'error' ? 'failed' : 'completed') as any,
             usage: {
               input_tokens: usage.input_tokens,
-              input_tokens_details: { cached_tokens: 0 },
+              input_tokens_details: {
+                cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0,
+              },
               output_tokens: usage.output_tokens,
               output_tokens_details: { reasoning_tokens: 0 },
               total_tokens: usage.total_tokens,
@@ -950,7 +1097,9 @@ export class ResponsesService extends BaseService {
           : (opts.params.truncation ?? 'disabled'),
       usage: {
         input_tokens: opts.usage?.input_tokens ?? 0,
-        input_tokens_details: { cached_tokens: 0 },
+        input_tokens_details: {
+          cached_tokens: opts.usage?.input_tokens_details?.cached_tokens ?? 0,
+        },
         output_tokens: opts.usage?.output_tokens ?? 0,
         output_tokens_details: { reasoning_tokens: 0 },
         total_tokens: opts.usage?.total_tokens ?? 0,

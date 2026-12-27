@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { BOT_REPLY_OPENER_PROMPT_VERSION } from '@lobechat/prompts';
+
 import { createReplyOpener, normalizeReplyOpening } from '../opener';
 
 const mockGenerateObject = vi.hoisted(() => vi.fn());
@@ -33,7 +35,7 @@ describe('createReplyOpener', () => {
     const [payload, options] = mockGenerateObject.mock.calls[0];
     expect(options.tracing).toMatchObject({
       agentId: 'agt',
-      promptVersion: 'v2',
+      promptVersion: BOT_REPLY_OPENER_PROMPT_VERSION,
       scenario: 'bot_reply_opener',
       schemaName: 'bot_reply_opener',
     });
@@ -90,6 +92,9 @@ describe('normalizeReplyOpening', () => {
       placement: 'channel',
     });
     expect(normalizeReplyOpening({ ...answer, ack: '  ', acknowledge: true }, true)).toEqual({
+      placement: 'channel',
+    });
+    expect(normalizeReplyOpening({ ...answer, ack: ':', acknowledge: true }, true)).toEqual({
       placement: 'channel',
     });
   });

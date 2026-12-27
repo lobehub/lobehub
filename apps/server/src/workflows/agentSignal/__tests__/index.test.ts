@@ -177,6 +177,20 @@ describe('AgentSignalWorkflow', () => {
     });
 
     expect(mocks.trigger).toHaveBeenCalledOnce();
+    expect(mocks.trigger.mock.calls[0][0]).not.toHaveProperty('delay');
     expect(mocks.runAgentSignalWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('forwards a delivery delay to Upstash Workflow', async () => {
+    mocks.appEnv.enableQueueAgentRuntime = true;
+
+    await AgentSignalWorkflow.triggerRun(createPayload(), { delaySeconds: 90 });
+
+    expect(mocks.trigger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        delay: 90,
+        flowControl: { key: 'agent-signal.run.scope.topic_topic-1', parallelism: 1 },
+      }),
+    );
   });
 });

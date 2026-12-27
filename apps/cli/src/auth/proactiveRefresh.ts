@@ -1,16 +1,16 @@
+import { parseJwtExpMs } from '@lobechat/device-gateway-client';
+
 // How far before expiry to proactively refresh (1 hour)
 const PROACTIVE_REFRESH_BUFFER = 60 * 60;
+const INITIAL_RETRY_DELAY_MS = 30_000;
+const MAX_RETRY_DELAY_MS = 5 * 60_000;
 
 /**
- * Parse the `exp` claim from a JWT without verifying the signature.
+ * Parse the `exp` claim (in seconds) from a JWT without verifying the signature.
  */
 function parseJwtExp(token: string): number | undefined {
-  try {
-    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-    return typeof payload.exp === 'number' ? payload.exp : undefined;
-  } catch {
-    return undefined;
-  }
+  const expMs = parseJwtExpMs(token);
+  return expMs === undefined ? undefined : expMs / 1000;
 }
 
 /**
@@ -31,11 +31,58 @@ export function scheduleProactiveRefresh(
   const exp = parseJwtExp(token);
   if (!exp) return null;
 
-  const lifetimeMs = exp * 1000 - Date.now();
+  const expMs = exp * 1000;
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let retryDelayMs = INITIAL_RETRY_DELAY_MS;
+
+  const cancel = () => {
+    cancelled = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const scheduleRetry = () => {
+    if (cancelled) return;
+    const remainingMs = expMs - Date.now();
+    if (remainingMs <= 0) return;
+
+    const delay = Math.min(retryDelayMs, remainingMs);
+    retryDelayMs = Math.min(retryDelayMs * 2, MAX_RETRY_DELAY_MS);
+    timer = setTimeout(() => {
+      timer = null;
+      void doRefresh();
+    }, delay);
+  };
+
+  async function doRefresh() {
+    if (cancelled) return;
+    try {
+      const newToken = await refresh();
+      if (cancelled) return;
+      if (!newToken) {
+        error('Proactive token refresh failed — no valid credentials.');
+        scheduleRetry();
+        return;
+      }
+      if (newToken !== token) info('Proactively refreshed token.');
+    } catch {
+      if (cancelled) return;
+      error('Proactive token refresh failed.');
+      scheduleRetry();
+    }
+  }
+
+  const lifetimeMs = expMs - Date.now();
   if (lifetimeMs <= 0) {
     // Token already expired — refresh once on next tick.
-    void doRefresh();
-    return null;
+    timer = setTimeout(() => {
+      timer = null;
+      void doRefresh();
+    }, 0);
+    return cancel;
   }
 
   // Refresh ahead of expiry, but never let the buffer meet or exceed the token's
@@ -46,19 +93,9 @@ export function scheduleProactiveRefresh(
   const bufferMs = Math.min(PROACTIVE_REFRESH_BUFFER * 1000, lifetimeMs / 2);
   const delay = lifetimeMs - bufferMs;
 
-  const timer = setTimeout(() => void doRefresh(), delay);
-  return () => clearTimeout(timer);
-
-  async function doRefresh() {
-    try {
-      const newToken = await refresh();
-      if (!newToken) {
-        error('Proactive token refresh failed — no valid credentials.');
-        return;
-      }
-      if (newToken !== token) info('Proactively refreshed token.');
-    } catch {
-      error('Proactive token refresh failed.');
-    }
-  }
+  timer = setTimeout(() => {
+    timer = null;
+    void doRefresh();
+  }, delay);
+  return cancel;
 }

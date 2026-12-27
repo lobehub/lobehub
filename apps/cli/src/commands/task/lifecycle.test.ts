@@ -10,6 +10,7 @@ const { client, followAgentRun, pollAgentRunStatus } = vi.hoisted(() => ({
       find: { query: vi.fn() },
       heartbeat: { mutate: vi.fn() },
       run: { mutate: vi.fn() },
+      skipRun: { mutate: vi.fn() },
       update: { mutate: vi.fn() },
       updateStatus: { mutate: vi.fn() },
     },
@@ -154,6 +155,72 @@ describe('task complete', () => {
   });
 });
 
+describe('task skip', () => {
+  beforeEach(() => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    client.task.skipRun.mutate.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('reports the current run as having nothing to do', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_tick');
+    client.task.skipRun.mutate.mockResolvedValue({ data: { identifier: 'T-1' } });
+
+    await createProgram().parseAsync(['node', 'test', 'task', 'skip', 'T-1']);
+
+    expect(client.task.skipRun.mutate).toHaveBeenCalledWith({ id: 'T-1', operationId: 'op_tick' });
+  });
+
+  it('refuses outside an agent run, without calling the server', async () => {
+    await expect(
+      createProgram().parseAsync(['node', 'test', 'task', 'skip', 'T-1']),
+    ).rejects.toThrow('only works inside a running agent run');
+    expect(client.task.skipRun.mutate).not.toHaveBeenCalled();
+  });
+});
+
+describe('task cancel', () => {
+  beforeEach(() => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    client.task.updateStatus.mutate.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('passes the current run so cancelling its own task is deferred', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_run');
+    client.task.updateStatus.mutate.mockResolvedValue({
+      cancellationDeferred: true,
+      data: { identifier: 'T-1' },
+    });
+
+    await createProgram().parseAsync(['node', 'test', 'task', 'cancel', 'T-1']);
+
+    expect(client.task.updateStatus.mutate).toHaveBeenCalledWith({
+      id: 'T-1',
+      operationId: 'op_run',
+      status: 'canceled',
+    });
+  });
+
+  it('omits the operation outside an agent run', async () => {
+    client.task.updateStatus.mutate.mockResolvedValue({ data: { identifier: 'T-1' } });
+
+    await createProgram().parseAsync(['node', 'test', 'task', 'cancel', 'T-1']);
+
+    expect(client.task.updateStatus.mutate).toHaveBeenCalledWith({
+      id: 'T-1',
+      operationId: undefined,
+      status: 'canceled',
+    });
+  });
+});
+
 describe('task lifecycle — following the agent stream', () => {
   let exitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -165,7 +232,7 @@ describe('task lifecycle — following the agent stream', () => {
     followAgentRun.mockReset();
     pollAgentRunStatus.mockReset();
     client.task.find.query.mockResolvedValue({
-      data: { assigneeAgentId: 'agt_1', identifier: 'T-1', status: 'pending' },
+      data: { assigneeAgentId: 'agt_1', identifier: 'T-1', status: 'backlog' },
     });
     client.task.updateStatus.mutate.mockResolvedValue({ data: { identifier: 'T-1' } });
     client.task.run.mutate.mockResolvedValue({

@@ -231,7 +231,7 @@ describe('AgentRuntimeService', () => {
                 data: { items: [1, 2, 3] },
                 executionTime: 200,
                 isSuccess: true,
-                toolCall: { identifier: 'lobe-skills', apiName: 'activateSkill', id: 'tc-2' },
+                toolCall: { identifier: 'builtin-skills', apiName: 'activateSkill', id: 'tc-2' },
                 toolCallId: 'tc-2',
               },
             ],
@@ -263,7 +263,7 @@ describe('AgentRuntimeService', () => {
             }),
             expect.objectContaining({
               apiName: 'activateSkill',
-              identifier: 'lobe-skills',
+              identifier: 'builtin-skills',
               output: JSON.stringify({ items: [1, 2, 3] }),
             }),
           ],

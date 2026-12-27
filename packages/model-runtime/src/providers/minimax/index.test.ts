@@ -374,6 +374,23 @@ describe('LobeMinimaxAI - handlePayload', () => {
     ).not.toThrow();
   });
 
+  it('counts replayed unsigned reasoning toward the input estimate', () => {
+    // Unsigned reasoning is sent back upstream, so it must fill the window:
+    // M2-her has contextWindow=65_536 and ~60k tokens of reasoning leave no headroom.
+    const longReasoning = 'r'.repeat(400_000);
+
+    expect(() =>
+      handlePayload({
+        messages: [
+          { content: 'short reply', reasoning: { content: longReasoning }, role: 'assistant' },
+          { content: 'next', role: 'user' },
+        ],
+        model: 'M2-her',
+        temperature: 1,
+      } as any),
+    ).toThrow(ContextExceededPreFlightError);
+  });
+
   it('preserves existing message and parameter handling', () => {
     const result = handlePayload({
       messages: [
@@ -451,6 +468,42 @@ describe('LobeMinimaxAI - handlePayload', () => {
     expect(result.thinking).toBeUndefined();
   });
 
+  it.each(['MiniMax-M4', 'MiniMax-M3.1-Flash'])(
+    'sends the always-thinking contract for %s',
+    (model) => {
+      const result = handlePayload({
+        messages: [
+          {
+            content: 'reply',
+            reasoning: { content: 'thought' },
+            role: 'assistant',
+            tool_calls: [
+              { function: { arguments: '{}', name: 'calc' }, id: 'call_1', type: 'function' },
+            ],
+          },
+          { content: '42', role: 'tool', tool_call_id: 'call_1' },
+        ],
+        model,
+        reasoning_effort: 'low',
+        temperature: 0.7,
+        thinking: { budget_tokens: 0, type: 'disabled' },
+        top_p: 0,
+      } as any);
+
+      // Docs: thinking comes back in `reasoning_content` and must be replayed there.
+      expect(result.messages[0].reasoning_content).toBe('thought');
+      expect(result.messages[0].reasoning_details).toBeUndefined();
+      expect(result.messages[0].reasoning).toBeUndefined();
+      expect(result.reasoning_effort).toBe('low');
+      expect(result.thinking).toBeUndefined();
+      expect(result.temperature).toBeUndefined();
+      // top_p must be within (0, 1].
+      expect(result.top_p).toBe(0.01);
+      expect(result.max_tokens).toBeUndefined();
+      expect(result.max_completion_tokens).toBe(model === 'MiniMax-M4' ? 262_144 : 524_288);
+    },
+  );
+
   it('passes through MiniMax-M3 multimodal user content', () => {
     const content = [
       { text: 'describe this media', type: 'text' },
@@ -515,6 +568,43 @@ describe('LobeMinimaxAI - handlePayload', () => {
   });
 });
 
+describe('LobeMinimaxAI - handleTransformResponseToStream', () => {
+  const readAll = async (stream: ReadableStream) => {
+    const chunks: any[] = [];
+    const reader = stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return chunks;
+      chunks.push(value);
+    }
+  };
+
+  it('emits reasoning_content returned by always-thinking models', async () => {
+    const stream = openAIParams.chatCompletion!.handleTransformResponseToStream!({
+      choices: [
+        {
+          finish_reason: 'stop',
+          index: 0,
+          logprobs: null,
+          message: { content: '4', reasoning_content: '2 + 2 = 4', role: 'assistant' },
+        },
+      ],
+      created: 1,
+      id: 'id-1',
+      model: 'MiniMax-M4',
+      object: 'chat.completion',
+    } as any);
+
+    const chunks = await readAll(stream as ReadableStream);
+    expect(chunks[0].choices[0].delta).toEqual({
+      content: null,
+      reasoning_content: '2 + 2 = 4',
+      role: 'assistant',
+    });
+    expect(chunks[1].choices[0].delta.content).toBe('4');
+  });
+});
+
 describe('LobeMinimaxAnthropicAI - handlePayload', () => {
   it('normalizes MiniMax sampling params consistently with the OpenAI runtime', async () => {
     const result = await handleAnthropicPayload(
@@ -530,6 +620,23 @@ describe('LobeMinimaxAnthropicAI - handlePayload', () => {
 
     expect(result.temperature).toBeUndefined();
     expect(result.top_p).toBe(0.9);
+  });
+
+  it('maps reasoning_effort to output_config.effort for MiniMax-M4', async () => {
+    const result = await handleAnthropicPayload(
+      {
+        max_tokens: 4096,
+        messages: [{ content: 'hi', role: 'user' }],
+        model: 'MiniMax-M4',
+        reasoning_effort: 'medium',
+        temperature: 1,
+      } as any,
+      {} as any,
+    );
+
+    expect((result as any).output_config).toEqual({ effort: 'medium' });
+    expect(result.temperature).toBeUndefined();
+    expect(result.thinking).toBeUndefined();
   });
 
   it('maps reasoning_effort to output_config.effort for MiniMax-M3.1-Flash', async () => {

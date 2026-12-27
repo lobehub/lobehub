@@ -106,7 +106,7 @@ const ParameterList = memo(() => {
           key: item.key,
           title: (
             <Flexbox horizontal align={'center'} gap={8}>
-              <Icon icon={item.icon} size={16} />
+              <Icon icon={item.icon} />
               {item.label}
               <Tag>{item.key}</Tag>
             </Flexbox>

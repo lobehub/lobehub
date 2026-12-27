@@ -143,7 +143,7 @@ const DeliverableRow = memo<{
       // affordance it cannot honour.
       {...(openable ? { onClick: () => onOpen(artifact), type: 'button' as const } : {})}
     >
-      <Icon color={cssVar.colorTextQuaternary} icon={icon} size={14} />
+      <Icon color={cssVar.colorTextQuaternary} icon={icon} />
       {/* The title takes the slack so the attribution and the timestamp form
           right-aligned columns; letting the title size itself left every row's
           attribution starting at a different x. */}
@@ -181,8 +181,8 @@ const Deliverables = memo<{ graph: GoalGraphView }>(({ graph }) => {
 
   if (artifacts.length === 0)
     return (
-      <Flexbox horizontal align={'center'} gap={6}>
-        <Icon color={cssVar.colorTextQuaternary} icon={Link2} size={14} />
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13 }}>
+        <Icon color={cssVar.colorTextQuaternary} icon={Link2} />
         <Text fontSize={13} type={'secondary'}>
           {t('goalProcess.deliverables.empty')}
         </Text>

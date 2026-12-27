@@ -66,7 +66,7 @@ export const ReviewItemView = ({
             href={hrefOf({ key: item.key, kind: 'case' })}
             icon={ExternalLink}
             size="small"
-            type="text"
+            variant="ghost"
           >
             用例详情
           </Button>

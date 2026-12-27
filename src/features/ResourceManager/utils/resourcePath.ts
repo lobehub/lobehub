@@ -55,6 +55,10 @@ export const legacyLibraryItemRedirect = (
 export const libraryFolderPath = (libraryId: string, folderId?: string | null): string =>
   `/resource/library/${libraryId}${folderId ? `/folder/${encodeURIComponent(folderId)}` : ''}`;
 
+/** A library's settings page. */
+export const librarySettingsPath = (libraryId: string): string =>
+  `/resource/library/${libraryId}/settings`;
+
 /** Path of a library's explorer: `/resource/library/<id>`. */
 export const buildLibraryPath = (
   libraryId: string,

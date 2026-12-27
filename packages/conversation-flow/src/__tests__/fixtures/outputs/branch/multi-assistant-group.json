@@ -95,6 +95,7 @@
       "children": [
         {
           "content": "",
+          "createdAt": 1704067240000,
           "id": "msg-assistant-6",
           "tools": [
             {
@@ -105,6 +106,7 @@
               "type": "builtin",
               "result": {
                 "content": "<searchResults>\n  <item title=\"Weather Portal\" url=\"https://weather3.example.com/\">Weather data...</item>\n</searchResults>",
+                "createdAt": 1704067243000,
                 "id": "msg-tool-5",
                 "state": {
                   "query": "杭州 天气 现在 北京 天气 现在",
@@ -127,6 +129,7 @@
         },
         {
           "content": "好的——我可以立刻去查并把结果发给你。",
+          "createdAt": 1704067246000,
           "id": "msg-assistant-7",
           "usage": {
             "totalInputTokens": 7604,

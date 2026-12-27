@@ -32,7 +32,7 @@ const DeviceCodeInput = memo<DeviceCodeInputProps>(({ xsrf, errorKey, userCode }
               size="large"
               style={{ fontFamily: 'monospace', letterSpacing: '0.15em', textAlign: 'center' }}
             />
-            <Button block htmlType="submit" size="large" type="primary">
+            <Button block htmlType="submit" size="large" variant="primary">
               {t('device.input.submit')}
             </Button>
           </Flexbox>

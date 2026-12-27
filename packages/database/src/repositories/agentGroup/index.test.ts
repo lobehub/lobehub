@@ -2336,7 +2336,7 @@ describe('AgentGroupRepository', () => {
         'remove-cross-member-virtual',
       ]);
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         deletedVirtualAgentIds: ['remove-cross-member-virtual'],
         removedFromGroup: 1,
       });

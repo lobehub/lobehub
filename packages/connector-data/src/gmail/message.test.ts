@@ -228,6 +228,89 @@ describe('parseGmailMessages', () => {
     ).toMatchObject([{ id: 'first' }]);
   });
 
+  it('falls back to "(No subject)" when subject is an empty or whitespace string', () => {
+    expect(
+      parseGmailMessages({
+        data: [
+          {
+            id: 'empty-subject',
+            sender: 'sender@example.com',
+            snippet: 'Quick follow-up without subject header',
+            subject: '',
+          },
+          {
+            id: 'whitespace-subject',
+            payload: { headers: [{ name: 'Subject', value: 'Header subject' }] },
+            sender: 'sender@example.com',
+            subject: '   ',
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: 'empty-subject',
+        labels: [],
+        sender: 'sender@example.com',
+        snippet: 'Quick follow-up without subject header',
+        sourceUrl: 'gmail:message:empty-subject',
+        subject: '(No subject)',
+      },
+      {
+        id: 'whitespace-subject',
+        labels: [],
+        sender: 'sender@example.com',
+        sourceUrl: 'gmail:message:whitespace-subject',
+        subject: 'Header subject',
+      },
+    ]);
+  });
+
+  it('ignores blank IDs and falls back past empty or whitespace metadata fields', () => {
+    expect(
+      parseGmailMessages({
+        data: [
+          {
+            id: ' \u0000 ',
+            sender: 'ghost@example.com',
+            subject: 'Blank ID should be dropped',
+          },
+          {
+            date: '2026-08-15T09:30:00Z',
+            from: 'Fallback Sender <sender@example.com>',
+            id: '',
+            internalDate: '   ',
+            messageId: '  msg-fallback  ',
+            messageTimestamp: '',
+            messageUrl: '',
+            payload: {
+              headers: [
+                { name: 'To', value: 'Recipient <recipient@example.com>' },
+                { name: 'Subject', value: ' \u0000 ' },
+              ],
+            },
+            sender: '   ',
+            snippet: ' \u0000 ',
+            subject: '',
+            threadId: '  thread-fallback  ',
+            to: '',
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        bodyPreview: undefined,
+        date: '2026-08-15T09:30:00.000Z',
+        id: 'msg-fallback',
+        labels: [],
+        recipient: 'recipient@example.com',
+        sender: 'sender@example.com',
+        snippet: undefined,
+        sourceUrl: 'gmail:thread:thread-fallback',
+        subject: '(No subject)',
+      },
+    ]);
+  });
+
   it('rejects unsupported recursive envelope shapes', () => {
     expect(
       parseGmailMessages({ response: { items: [message('unexpected-recursive-envelope')] } }),

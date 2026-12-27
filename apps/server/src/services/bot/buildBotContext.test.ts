@@ -29,6 +29,16 @@ describe('buildBotContext', () => {
     expect(ctx.senderExternalUserId).toBe('sender-2');
   });
 
+  it('records a direct message and stays silent about everything else', () => {
+    const owner = { ...baseParams, authorUserId: 'user-1', operatorUserId: 'user-1' };
+
+    expect(buildBotContext({ ...owner, isDirectMessage: true }).isDirectMessage).toBe(true);
+    expect(buildBotContext({ ...owner, isDirectMessage: false })).not.toHaveProperty(
+      'isDirectMessage',
+    );
+    expect(buildBotContext(owner)).not.toHaveProperty('isDirectMessage');
+  });
+
   it('fails closed when operatorUserId is undefined (contract)', () => {
     const ctx = buildBotContext({
       ...baseParams,
@@ -127,6 +137,66 @@ describe('buildBotContext', () => {
       });
       expect(ctx.isOwner).toBe(true);
       expect(ctx.isDeviceTrusted).toBeUndefined();
+    });
+  });
+
+  describe('device channel scope', () => {
+    it('marks a restricted channel on the context', () => {
+      const ctx = buildBotContext({
+        ...baseParams,
+        authorUserId: undefined,
+        deviceChannelRestricted: true,
+        operatorUserId: undefined,
+      });
+      expect(ctx.isDeviceChannelRestricted).toBe(true);
+    });
+
+    it('omits the flag when the channel is allowed or no scope is configured', () => {
+      expect(
+        buildBotContext({
+          ...baseParams,
+          authorUserId: undefined,
+          deviceChannelRestricted: false,
+          operatorUserId: undefined,
+        }),
+      ).not.toHaveProperty('isDeviceChannelRestricted');
+      expect(
+        buildBotContext({ ...baseParams, authorUserId: undefined, operatorUserId: undefined }),
+      ).not.toHaveProperty('isDeviceChannelRestricted');
+    });
+  });
+
+  describe('device channel grant', () => {
+    it('grants a sender who is not the owner in a granted channel', () => {
+      const ctx = buildBotContext({
+        ...baseParams,
+        authorUserId: 'team-mate',
+        deviceChannelGranted: true,
+        operatorUserId: 'owner-1',
+      });
+      expect(ctx.isOwner).toBe(false);
+      expect(ctx.isDeviceChannelGranted).toBe(true);
+    });
+
+    it('does not grant an unknown sender', () => {
+      const ctx = buildBotContext({
+        ...baseParams,
+        authorUserId: undefined,
+        deviceChannelGranted: true,
+        operatorUserId: 'owner-1',
+      });
+      expect(ctx).not.toHaveProperty('isDeviceChannelGranted');
+    });
+
+    it('leaves the owner marked as owner only', () => {
+      const ctx = buildBotContext({
+        ...baseParams,
+        authorUserId: 'owner-1',
+        deviceChannelGranted: true,
+        operatorUserId: 'owner-1',
+      });
+      expect(ctx.isOwner).toBe(true);
+      expect(ctx).not.toHaveProperty('isDeviceChannelGranted');
     });
   });
 });

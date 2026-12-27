@@ -2,6 +2,8 @@ import { Button, createModal, ModalFooter, Text, useModalContext } from '@lobehu
 import { lazy, memo, type ReactNode, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { storeInputSlots } from '@/features/ChatInput/InputEditor/InputSlot/syntax';
+
 import type { EditorBridge } from './type';
 import { useEditorBridgeReady } from './useEditorBridgeReady';
 
@@ -31,8 +33,9 @@ const EditorModalFooter = memo<EditorModalFooterProps>((props) => {
 
     setConfirmLoading(true);
     try {
-      const finalValue = (editor.getDocument('markdown') as unknown as string) || '';
-      const editorData = editor.getDocument('json');
+      const finalValue =
+        (editor.getDocument('markdown', { format: false }) as unknown as string) || '';
+      const editorData = storeInputSlots(editor.getDocument('json'));
       await onConfirm?.(finalValue, editorData);
       close();
     } finally {
@@ -48,7 +51,12 @@ const EditorModalFooter = memo<EditorModalFooterProps>((props) => {
         </Text>
       )}
       <Button onClick={close}>{t('cancel')}</Button>
-      <Button disabled={!ready} loading={confirmLoading} type={'primary'} onClick={handleConfirm}>
+      <Button
+        disabled={!ready}
+        loading={confirmLoading}
+        variant={'primary'}
+        onClick={handleConfirm}
+      >
         {okText ?? t('ok', { defaultValue: 'OK' })}
       </Button>
     </ModalFooter>

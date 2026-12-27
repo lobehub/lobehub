@@ -10,6 +10,7 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import type { SerializedPlatformDefinition } from '@/server/services/bot/platforms/types';
+import { densityTokens } from '@/styles/density.stylex';
 
 import type { ChannelFormValues, CurrentConfig, TestResult } from './index';
 
@@ -24,19 +25,19 @@ const styles = stylex.create({
     alignItems: 'center',
     display: 'flex',
     justifyContent: 'space-between',
-    paddingBlockStart: 16,
+    paddingBlockStart: densityTokens['--lobe-density-card-padding'],
   },
   bottom: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 16,
+    gap: densityTokens['--lobe-density-section-gap'],
     maxWidth: 1024,
     width: '100%',
   },
   notices: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 12,
+    gap: densityTokens['--lobe-density-content-gap'],
     marginBlockStart: { ':empty': 0, 'default': 8 },
     maxWidth: 1024,
     width: '100%',
@@ -61,7 +62,7 @@ const styles = stylex.create({
     height: cssVar.controlHeight,
     lineHeight: cssVar.controlHeight,
     overflow: 'hidden',
-    paddingInline: 12,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
@@ -79,7 +80,7 @@ const ResultDetail = memo<{ detail?: string; hint: string }>(({ detail, hint }) 
   return (
     <Flexbox align={'flex-start'} gap={4}>
       <span>{hint}</span>
-      <Button size={'small'} type={'text'} onClick={() => setOpen((value) => !value)}>
+      <Button size={'small'} variant={'ghost'} onClick={() => setOpen((value) => !value)}>
         {open ? t('channel.resultDetail.hide') : t('channel.resultDetail.show')}
       </Button>
       {open && <span {...stylex.props(styles.resultDetail)}>{detail}</span>}
@@ -317,9 +318,13 @@ export const FooterActions = memo<FooterActionsProps>(
     const settingsConnectionMode = useWatch(form, 'settings.connectionMode');
     const showWebhookUrl = platformDef.showWebhookUrl || settingsConnectionMode === 'webhook';
 
-    const webhookUrl = applicationId
-      ? `${origin}/api/agent/webhooks/${platformId}/${applicationId}`
-      : `${origin}/api/agent/webhooks/${platformId}`;
+    // A custom webhook bot has its own inbound route; the rest share the per-platform one.
+    const isCustomWebhook = platformId === 'webhook';
+    const webhookUrl = isCustomWebhook
+      ? `${origin}/api/agent/webhooks/custom/${applicationId ?? ''}`
+      : applicationId
+        ? `${origin}/api/agent/webhooks/${platformId}/${applicationId}`
+        : `${origin}/api/agent/webhooks/${platformId}`;
 
     const showConnectionActions = connectionActions && hasConfig;
     const showActionBar = showConnectionActions || isDirty || !hideSave;
@@ -332,7 +337,7 @@ export const FooterActions = memo<FooterActionsProps>(
               <Button
                 danger
                 disabled={disabled || saving || connecting}
-                icon={<Trash2 size={16} />}
+                icon={<Trash2 size="1em" />}
                 onClick={onDelete}
               >
                 {t('channel.removeChannel')}
@@ -344,7 +349,7 @@ export const FooterActions = memo<FooterActionsProps>(
               {showConnectionActions && (
                 <Button
                   disabled={writeDisabled || saving || connecting}
-                  icon={<RefreshCw size={16} />}
+                  icon={<RefreshCw size="1em" />}
                   loading={testing}
                   onClick={onTestConnection}
                 >
@@ -360,7 +365,7 @@ export const FooterActions = memo<FooterActionsProps>(
                 <Button
                   disabled={writeDisabled}
                   loading={saving || connecting}
-                  type="primary"
+                  variant="primary"
                   onClick={onSave}
                 >
                   {connecting
@@ -376,7 +381,9 @@ export const FooterActions = memo<FooterActionsProps>(
           <Flexbox gap={8}>
             <Flexbox horizontal align="center" gap={8}>
               <span style={{ fontWeight: 600 }}>{t('channel.endpointUrl')}</span>
-              <Tag>{'Event Subscription URL'}</Tag>
+              <Tag>
+                {isCustomWebhook ? t('channel.webhook.inboundUrl') : 'Event Subscription URL'}
+              </Tag>
             </Flexbox>
             <Flexbox horizontal gap={8}>
               <div {...stylex.props(styles.webhookBox)}>{webhookUrl}</div>
@@ -394,12 +401,16 @@ export const FooterActions = memo<FooterActionsProps>(
               style={NOTICE_STYLE}
               type="info"
               message={
-                <Trans<'channel.endpointUrlHint', 'agent'>
-                  components={{ bold: <strong /> }}
-                  i18nKey="channel.endpointUrlHint"
-                  ns="agent"
-                  values={{ fieldName: 'Event Subscription URL', name: platformDef.name }}
-                />
+                isCustomWebhook ? (
+                  t('channel.webhook.inboundUrlHint')
+                ) : (
+                  <Trans<'channel.endpointUrlHint', 'agent'>
+                    components={{ bold: <strong /> }}
+                    i18nKey="channel.endpointUrlHint"
+                    ns="agent"
+                    values={{ fieldName: 'Event Subscription URL', name: platformDef.name }}
+                  />
+                )
               }
             />
           </Flexbox>

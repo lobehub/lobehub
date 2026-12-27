@@ -31,4 +31,26 @@ describe('createGmailTaskRecommendationProvider', () => {
     ]);
     expect(provider.guide.examples.length).toBeGreaterThan(0);
   });
+
+  /** @example Subjectless sent mail does not crash Gmail signal collection. */
+  it('handles subjectless Gmail messages without throwing', async () => {
+    const searchMessages = vi.fn(async () => [
+      {
+        id: 'message-empty-subject',
+        labels: ['SENT'],
+        sourceUrl: 'gmail:thread:thread-empty',
+        subject: undefined as unknown as string,
+      },
+    ]);
+    const provider = createGmailTaskRecommendationProvider();
+
+    const result = await provider.collect({
+      connectorData: {
+        getGmailClient: vi.fn(async () => ({ searchMessages })),
+      },
+    } as never);
+
+    expect(result.signalCount).toBe(3);
+    expect(result.sources).toEqual([{ type: 'gmail', url: 'gmail:thread:thread-empty' }]);
+  });
 });

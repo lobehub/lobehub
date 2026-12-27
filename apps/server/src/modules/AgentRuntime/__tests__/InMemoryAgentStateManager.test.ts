@@ -39,7 +39,6 @@ describe('InMemoryAgentStateManager', () => {
       expect(meta!.totalCost).toBe(0);
       expect(meta!.totalSteps).toBe(0);
       expect(meta!.userId).toBeUndefined();
-      expect(meta!.agentConfig).toBeUndefined();
       expect(meta!.modelRuntimeConfig).toBeUndefined();
       expect(typeof meta!.createdAt).toBe('string');
       expect(typeof meta!.lastActiveAt).toBe('string');
@@ -53,16 +52,14 @@ describe('InMemoryAgentStateManager', () => {
       );
     });
 
-    it('should store provided userId, agentConfig and modelRuntimeConfig', async () => {
+    it('should store provided userId and modelRuntimeConfig', async () => {
       await manager.createOperationMetadata('op-2', {
-        agentConfig: { maxSteps: 10 },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-42',
       });
 
       const meta = await manager.getOperationMetadata('op-2');
       expect(meta!.userId).toBe('user-42');
-      expect(meta!.agentConfig).toEqual({ maxSteps: 10 });
       expect(meta!.modelRuntimeConfig).toEqual({ model: 'gpt-4' });
     });
 
@@ -85,6 +82,23 @@ describe('InMemoryAgentStateManager', () => {
 
       await manager.releaseStepLock('op-lock', 1, 'owner-a');
       await expect(manager.tryClaimStep('op-lock', 2, 60, 'owner-b')).resolves.toBe(true);
+    });
+
+    it('reports whether a step currently holds the lock', async () => {
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(false);
+
+      await manager.tryClaimStep('op-held', 1, 60, 'owner-a');
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(true);
+
+      await manager.releaseStepLock('op-held', 1, 'owner-a');
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(false);
+    });
+
+    it('treats an expired lock as free', async () => {
+      // A step that died stops refreshing; its lock lapses after the TTL.
+      await manager.tryClaimStep('op-expired', 1, 0, 'owner-a');
+
+      await expect(manager.isStepLockHeld('op-expired')).resolves.toBe(false);
     });
 
     it('refreshes only the caller-owned lock', async () => {
@@ -314,6 +328,15 @@ describe('InMemoryAgentStateManager', () => {
 
       await manager.setQueuedMessages('op-q', false);
       expect(await manager.hasQueuedMessages('op-q')).toBe(false);
+    });
+
+    it('should keep the Follow-up behavior the client named', async () => {
+      await manager.setQueuedMessages('op-q', true, 'steer');
+      expect(await manager.getQueuedMessagesMode('op-q')).toBe('steer');
+
+      await manager.setQueuedMessages('op-q', true);
+      expect(await manager.getQueuedMessagesMode('op-q')).toBeUndefined();
+      expect(await manager.hasQueuedMessages('op-q')).toBe(true);
     });
 
     it('should clear the flag when the operation is deleted', async () => {

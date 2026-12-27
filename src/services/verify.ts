@@ -27,9 +27,18 @@ import type {
   VerifyRunItem,
 } from '@/database/schemas/verify';
 import { lambdaClient, withLlmRelay } from '@/libs/trpc/client';
-import { oneShotRelay } from '@/services/llmRelay';
+import type { oneShotRelay as oneShotRelayInstance } from '@/services/llmRelay';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
+
+// The relay pulls the model-bank catalog, the AI-infra store and the model
+// runtime. Only plan/criteria generation needs it, so keep it out of every
+// page that merely reads or reviews an acceptance.
+type OneShotRelay = typeof oneShotRelayInstance;
+const oneShotRelay: Pick<OneShotRelay, 'run'> = {
+  run: (async (...args: Parameters<OneShotRelay['run']>) =>
+    (await import('@/services/llmRelay')).oneShotRelay.run(...args)) as OneShotRelay['run'],
+};
 
 /** The `goal` system agent's provider: goal criteria / plans run on it server-side. */
 const goalModelProvider = () => systemAgentSelectors.goal(useUserStore.getState()).provider;

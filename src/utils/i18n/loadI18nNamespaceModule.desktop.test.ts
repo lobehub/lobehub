@@ -17,7 +17,24 @@ vi.mock('/locales/zh-CN/common.json', () => {
   return { default: { source: 'localized' } };
 });
 
+vi.mock('/packages/locales/src/default/spend.test.ts', () => ({
+  default: { source: 'test module' },
+}));
+
 describe('loadI18nNamespaceModule.desktop', () => {
+  it('rejects test files as translation namespaces', async () => {
+    const { loadI18nNamespaceModule } = await import('./loadI18nNamespaceModule.desktop');
+
+    await expect(
+      loadI18nNamespaceModule({
+        defaultLang: 'en-US',
+        lng: 'en-US',
+        normalizeLocale: (locale) => locale ?? 'en-US',
+        ns: 'spend.test',
+      }),
+    ).rejects.toThrow('Missing default namespace: spend.test');
+  });
+
   it('evaluates only the requested locale namespace', async () => {
     const { loadI18nNamespaceModule } = await import('./loadI18nNamespaceModule.desktop');
 

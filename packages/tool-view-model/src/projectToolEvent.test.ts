@@ -97,7 +97,7 @@ describe('projectToolEndResult', () => {
       { query: 'x', resultCount: 1 },
     ],
     [
-      'lobe-knowledge-base',
+      'builtin-knowledge-base',
       'searchKnowledgeBase',
       { chunks: [], fileResults: [{ id: 'f1' }] },
       { resultCount: 1 },

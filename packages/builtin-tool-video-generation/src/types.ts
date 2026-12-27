@@ -1,7 +1,7 @@
 import type { AsyncTaskError, AsyncTaskStatus, Generation } from '@lobechat/types';
 import type { Pricing, RuntimeVideoGenParams, VideoModelParamsSchema } from 'model-bank';
 
-export const VideoGenerationIdentifier = 'lobe-video-generation';
+export const VideoGenerationIdentifier = 'builtin-video-generation';
 
 export const VideoGenerationApiName = {
   generateVideo: 'generateVideo',
@@ -83,6 +83,11 @@ export interface GenerateVideoParams {
   parameters?: Partial<RuntimeVideoGenParams> & Record<string, unknown>;
   prompt: string;
   provider?: string;
+  /**
+   * The user's own request for this video in their words, without details the assistant added
+   * to `prompt`. Used as the generation topic title.
+   */
+  userRequest?: string;
   /**
    * Maximum time to wait for the final video URL when waitUntilComplete is enabled.
    */

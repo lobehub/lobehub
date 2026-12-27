@@ -7,7 +7,6 @@ import { LayersEnum } from '@/types/userMemory';
 const LAYER_MAP = {
   activity: LayersEnum.Activity,
   context: LayersEnum.Context,
-  experience: LayersEnum.Experience,
   identity: LayersEnum.Identity,
   preference: LayersEnum.Preference,
 };

@@ -1,3 +1,4 @@
+import { PUSH_APPS } from '@lobechat/types';
 import { z } from 'zod';
 
 import {
@@ -20,22 +21,38 @@ const authedPushTokenProcedure = authedProcedure.use(serverDatabase).use(async (
   });
 });
 
+/** APNs device tokens are hex: 32 bytes today, and Apple may lengthen them. */
+const APNS_DEVICE_TOKEN = /^(?:[\da-f]{2}){32,100}$/i;
+
 export const pushTokenRouter = router({
   register: authedPushTokenProcedure
     .input(
-      z.object({
-        apnsEnvironment: z.enum(['sandbox', 'production']).optional(),
-        appVersion: z.string().optional(),
-        deviceId: z.string().min(1),
-        expoToken: z.string().min(1),
-        liveActivityPushToStartToken: z.string().min(1).max(512).optional(),
-        locale: z.string().optional(),
-        platform: z.enum(['ios', 'android']),
-      }),
+      z
+        .object({
+          apnsEnvironment: z.enum(['sandbox', 'production']).optional(),
+          /** Omitted by the LobeHub app. */
+          app: z.enum(PUSH_APPS).optional(),
+          appVersion: z.string().optional(),
+          deviceId: z.string().min(1),
+          /** Lobot sends its APNs device token here. */
+          expoToken: z.string().min(1),
+          liveActivityPushToStartToken: z.string().min(1).max(512).optional(),
+          locale: z.string().optional(),
+          platform: z.enum(['ios', 'android']),
+        })
+        .refine(
+          ({ apnsEnvironment, app, expoToken, platform }) =>
+            app !== 'lobot' ||
+            (platform === 'ios' && !!apnsEnvironment && APNS_DEVICE_TOKEN.test(expoToken)),
+          { message: 'Lobot registers an iOS APNs device token with its apnsEnvironment' },
+        ),
     )
     .mutation(async ({ ctx, input }) => {
       const { apnsEnvironment, liveActivityPushToStartToken, ...pushToken } = input;
-      const row = await ctx.pushTokenModel.upsert(pushToken);
+      const row = await ctx.pushTokenModel.upsert(
+        // The LobeHub app's environment is stored with its Live Activity token below.
+        input.app === 'lobot' ? { ...pushToken, apnsEnvironment } : pushToken,
+      );
 
       if (apnsEnvironment && liveActivityPushToStartToken) {
         await registerLiveActivityPushToStartToken({

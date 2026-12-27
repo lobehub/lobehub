@@ -113,22 +113,21 @@ app.post(
 ## File Structure
 
 ```text
-src/app/(backend)/api/workflows/
-└── [[...route]]/route.ts             # Single catch-all — forwards every request to the Hono app below
-
-apps/server/src/router-hono/workflows/
-├── index.ts                          # Mounts each workflow's Hono app at /api/workflows/{workflow-name}
-└── {workflow-name}/
-    ├── index.ts                       # Hono app — one `app.post('/{layer}', serve(handler, options))` per layer
-    ├── dispatch.ts / paginate-*.ts    # Layer 1 + 2 handler(s) — entry point, dry-run, pagination, fan-out
-    └── execute.ts / execute-*.ts      # Layer 3 handler — single-task execution
+apps/server/src/router-hono/
+├── index.ts                          # Mounts the workflows Hono router at /api/workflows and /api/workflows/*
+└── workflows/
+    ├── index.ts                      # Mounts each workflow's Hono app at /api/workflows/{workflow-name}
+    └── {workflow-name}/
+        ├── index.ts                  # Hono app — one `app.post('/{layer}', serve(handler, options))` per layer
+        ├── dispatch.ts / paginate-*.ts  # Layer 1 + 2 handler(s) — entry point, dry-run, pagination, fan-out
+        └── execute.ts / execute-*.ts    # Layer 3 handler — single-task execution
 
 apps/server/src/workflows/
 └── {workflowName}/
-    └── index.ts                       # Workflow class — static trigger*() methods that POST to the routes above
+    └── index.ts                      # Workflow class — static trigger*() methods that POST to the routes above
 ```
 
-Every layer is a handler mounted on a per-workflow Hono app under `apps/server/src/router-hono/workflows/`; the Next.js route under `src/app` only dispatches into it.
+Every layer is a handler mounted on a per-workflow Hono app under `apps/server/src/router-hono/workflows/`, mounted directly by `apps/server/src/router-hono/index.ts` at `/api/workflows/*`.
 
 ---
 
@@ -193,5 +192,5 @@ QSTASH_URL=https://custom-qstash.com
 
 - [Upstash Workflow Documentation](https://upstash.com/docs/workflow)
 - [QStash Documentation](https://upstash.com/docs/qstash)
-- [Example Workflows in Codebase](<../../../src/app/(backend)/api/workflows/>)
+- [Example Workflows in Codebase](../../../apps/server/src/router-hono/workflows/)
 - [Workflow Classes](../../../apps/server/src/workflows/)

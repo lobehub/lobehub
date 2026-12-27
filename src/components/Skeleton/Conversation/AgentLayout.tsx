@@ -8,6 +8,7 @@ import {
   OVERVIEW_PANEL_WIDTH,
   resolveWorkingPanelPlaceholder,
 } from '@/features/Conversation/WorkingSidebar/layout';
+import { useShowWorkingOverview } from '@/features/Conversation/WorkingSidebar/overviewDefault';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 
@@ -41,11 +42,11 @@ const PanelRows = ({ rows }: { rows: number }) => (
 );
 
 const AgentConversationLayoutSkeleton = () => {
-  const [showRightPanel, showWorkingOverview, workingSidebarWidth] = useGlobalStore((s) => [
+  const [showRightPanel, workingSidebarWidth] = useGlobalStore((s) => [
     systemStatusSelectors.showRightPanel(s),
-    systemStatusSelectors.showWorkingOverview(s),
     systemStatusSelectors.workingSidebarWidth(s),
   ]);
+  const showWorkingOverview = useShowWorkingOverview();
   const { overview, rightPanelWidth } = resolveWorkingPanelPlaceholder({
     showRightPanel,
     showWorkingOverview,

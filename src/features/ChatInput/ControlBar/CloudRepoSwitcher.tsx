@@ -8,6 +8,7 @@ import { CheckIcon, ChevronDownIcon, SquircleDashed } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -141,9 +142,12 @@ const CloudRepoSwitcher = memo<CloudRepoSwitcherProps>(({ agentId }) => {
               <div
                 {...stylex.props(styles.checkIndicator, isChecked && styles.checkIndicatorChecked)}
               >
-                {isChecked && <Icon icon={CheckIcon} size={12} />}
+                {isChecked && <Icon icon={CheckIcon} size={ICON_SIZE.xs} />}
               </div>
-              <Github size={16} style={{ color: cssVar.colorTextTertiary, flex: 'none' }} />
+              <Github
+                size={ICON_SIZE.md}
+                style={{ color: cssVar.colorTextTertiary, flex: 'none' }}
+              />
               <Flexbox flex={1} style={{ minWidth: 0 }}>
                 <div {...stylex.props(styles.repoName)}>{getRepoName(repo)}</div>
                 <div {...stylex.props(styles.repoUrl)}>{repo}</div>
@@ -157,9 +161,9 @@ const CloudRepoSwitcher = memo<CloudRepoSwitcherProps>(({ agentId }) => {
 
   const button = (
     <div {...stylex.props(styles.button, !canCreateContent && styles.buttonDisabled)}>
-      {displayRepos.length > 0 ? <Github size={14} /> : <Icon icon={SquircleDashed} size={14} />}
+      {displayRepos.length > 0 ? <Github size="1em" /> : <Icon icon={SquircleDashed} />}
       <span>{buttonLabel}</span>
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={ChevronDownIcon} />
     </div>
   );
 

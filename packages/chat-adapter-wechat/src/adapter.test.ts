@@ -5,6 +5,7 @@ import { createWechatAdapter, downloadMediaFromRawMessage, WechatAdapter } from 
 import { WechatApiClient, WechatUploadMediaType } from './api';
 import type { WechatRawMessage } from './types';
 import { MessageItemType, MessageState, MessageType } from './types';
+import { deriveWechatWebhookToken } from './webhookAuth';
 
 const { mockDecodeWechatVoice } = vi.hoisted(() => ({ mockDecodeWechatVoice: vi.fn() }));
 
@@ -27,10 +28,15 @@ function makeRawMessage(overrides: Partial<WechatRawMessage> = {}): WechatRawMes
   };
 }
 
-function makeRequest(body: unknown): Request {
+const WEBHOOK_AUTH = `Bearer ${deriveWechatWebhookToken('tok')}`;
+
+function makeRequest(body: unknown, authorization: string | null = WEBHOOK_AUTH): Request {
   return new Request('http://localhost/webhook', {
     body: JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authorization ? { Authorization: authorization } : {}),
+    },
     method: 'POST',
   });
 }
@@ -150,11 +156,37 @@ describe('WechatAdapter', () => {
     it('should return 400 for invalid JSON', async () => {
       const req = new Request('http://localhost/webhook', {
         body: 'not json',
+        headers: { Authorization: WEBHOOK_AUTH },
         method: 'POST',
       });
 
       const res = await adapter.handleWebhook(req);
       expect(res.status).toBe(400);
+    });
+
+    it('should reject requests without authorization', async () => {
+      const res = await adapter.handleWebhook(makeRequest(makeRawMessage(), null));
+      expect(res.status).toBe(401);
+      expect(mockChat.processMessage).not.toHaveBeenCalled();
+    });
+
+    it('should reject requests with a wrong token', async () => {
+      const res = await adapter.handleWebhook(
+        makeRequest(makeRawMessage(), `Bearer ${deriveWechatWebhookToken('other')}`),
+      );
+      expect(res.status).toBe(401);
+      expect(mockChat.processMessage).not.toHaveBeenCalled();
+    });
+
+    it('should accept an explicitly configured webhook token', async () => {
+      const a = new WechatAdapter({ botToken: 'tok', webhookToken: 'explicit' });
+      await a.initialize(mockChat as any);
+      const res = await a.handleWebhook(makeRequest(makeRawMessage(), 'Bearer explicit'));
+      expect(res.status).toBe(200);
+      expect(mockChat.processMessage).toHaveBeenCalledTimes(1);
+
+      const derived = await a.handleWebhook(makeRequest(makeRawMessage()));
+      expect(derived.status).toBe(401);
     });
 
     it('should skip bot messages', async () => {

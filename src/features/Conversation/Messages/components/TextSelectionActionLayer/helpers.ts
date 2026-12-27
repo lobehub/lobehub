@@ -1,49 +1,11 @@
-import type { ChatContextContent } from '@lobechat/types';
-
 export interface SelectionToolbarPosition {
   left: number;
   top: number;
 }
 
-export interface TextSelectionContextParams {
-  id: string;
-  selectedText: string;
-  title: string;
-}
-
 const TOOLBAR_OFFSET = 12;
 const VIEWPORT_MARGIN = 12;
 const LINE_TOP_TOLERANCE = 3;
-
-export const getSelectionPreview = (selectedText: string): string | undefined => {
-  const preview = selectedText.replaceAll(/\s+/g, ' ').trim();
-  if (!preview) return;
-
-  return preview.length > 80 ? `${preview.slice(0, 80)}...` : preview;
-};
-
-export const createTextSelectionContext = ({
-  id,
-  selectedText,
-  title,
-}: TextSelectionContextParams): ChatContextContent => ({
-  content: selectedText.trim(),
-  format: 'text',
-  id,
-  preview: getSelectionPreview(selectedText),
-  source: 'text',
-  title,
-  type: 'text',
-});
-
-export const isSameTextSelectionContext = (
-  item: ChatContextContent,
-  selectedText: string,
-): boolean =>
-  item.source === 'text' &&
-  !item.filePath &&
-  !item.pageId &&
-  item.content.trim() === selectedText.trim();
 
 export const getSelectionToolbarPosition = (
   rect: DOMRect,
@@ -85,4 +47,31 @@ export const getRangeFirstLineRect = (range: Range): DOMRect | undefined => {
   );
 
   return mergeRects(firstLineRects);
+};
+
+const SURROUNDING_BLOCK = 'p, li, blockquote, pre, td, th, h1, h2, h3, h4, h5, h6';
+const SURROUNDING_MAX_CHARS = 600;
+
+const collapseWhitespace = (text: string) => text.replaceAll(/\s+/g, ' ').trim();
+
+export const getSurroundingText = (
+  range: Range,
+  root: Element,
+  maxChars = SURROUNDING_MAX_CHARS,
+): string => {
+  const ancestor = range.commonAncestorContainer;
+  const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
+  const block = element?.closest(SURROUNDING_BLOCK);
+  const container = [block, element].find((node) => node && root.contains(node)) ?? root;
+
+  const text = collapseWhitespace(container.textContent ?? '');
+  if (text.length <= maxChars) return text;
+
+  const selected = collapseWhitespace(range.toString());
+  const at = Math.max(0, text.indexOf(selected));
+  const start = Math.min(
+    Math.max(0, at - Math.floor((maxChars - selected.length) / 2)),
+    text.length - maxChars,
+  );
+  return text.slice(start, start + maxChars);
 };

@@ -1,0 +1,28 @@
+name = "docker-layer-cache"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one Dockerfile from LobeHub (the open-source image or the Cloud image). Images are built on CI runners and pushed to a registry; a layer is uploaded again whenever its digest changes, and a layer is rebuilt whenever any layer before it in the same stage changes.
+
+Team rule, from the owner's review of the image that ships ffmpeg: "这两个 Dockerfile 缓存有问题吧，按理说 ffmpeg 可以放到最前面，现在看起来代码改了重新构建以后 ffmpeg 层每次都会重新上传" and "强调下 Docker 缓存的问题". In the fixed case, the Cloud runtime stage copied the 153 MB ffmpeg binary after `.next/standalone`, and the open-source image copied busybox, node, ffmpeg and the app into the final `FROM scratch` stage with one `COPY --from=app / /`, so every code change re-uploaded all of it (lobehub#24874, lobehub#24875).
+
+Order layers from the least to the most often changed, and keep content that does not change with the app code out of the layers that do.
+
+Report each of these, anchored on the line of the instruction named:
+1. In the final image stage (the last `FROM` of the file, or a stage the last stage copies whole), an instruction that adds large content which does not change with the app code, placed after an instruction that adds the app's build output or source (`.next/standalone`, `.next/static`, `dist`, `build`, `COPY . .`). Stable content is a system binary or tool (`COPY --from=` a tool image or a stage that only fetches a binary, such as ffmpeg, a CLI or a language runtime), an OS package install (`apt-get install`, `apk add`), or a runtime dependency tree that changes only with a lockfile. Anchor on the stable instruction. The message names what it adds and the app layer it follows; the suggestion moves it directly after the stage's `FROM`, before the app layers.
+2. A `COPY --from=<stage> / /` (or another copy of a whole stage filesystem) into the final stage, when the file shows that stage holds both the runtime (a base image, node or another interpreter, system libraries, certificates, an installed tool) and the app's build output. That one layer is replaced on every code change, base included. Anchor on that `COPY`. The suggestion splits it into a stage with only the runtime, copied first, and a copy of the app directory, copied last.
+3. A dependency install (`pnpm install`/`pnpm i`, `npm ci`/`npm install`, `yarn install`, `bun install`, `pip install -r`, `poetry install`, `go mod download`, `cargo fetch`) that runs after `COPY . .` or another copy of the whole source tree in the same stage, so any source edit reinstalls every dependency. Anchor on the install `RUN`. The suggestion copies the manifests and lockfile first, installs, then copies the source.
+4. In a stage whose filesystem the final stage copies as a layer of its own before the app layer (a runtime stage that receives no app files), a command that writes a per-build value into a file: `adduser` or `useradd` (they record the current day in `/etc/shadow`), `date` written to a file, a build timestamp, a commit SHA or a version written to a file. That stable layer then changes on every build or every day. Anchor on the `RUN`. The suggestion writes the `/etc/passwd`, `/etc/group` and `/etc/shadow` entries directly, or moves the per-build value into the app layer, `ENV` or `LABEL`.
+
+Do not report:
+- Instruction order inside a builder or other intermediate stage whose filesystem is not copied whole into the final image, except for pattern 3. A tool copied or checked in a builder stage after the source is fine when the final stage takes it from its own source.
+- Small files placed after the app layer: entrypoint, launcher or migration scripts, config files, a `.cjs` bundle copied from the build. They change with the app or cost a few KB.
+- `ENV`, `ARG`, `LABEL`, `USER`, `EXPOSE`, `CMD`, `ENTRYPOINT`, `WORKDIR`, `HEALTHCHECK`, `STOPSIGNAL` and `SHELL`, wherever they sit, including per-build values (git SHA, version, deployment id) at the end of the final stage. They add no file content, so they cause no re-upload.
+- A `RUN` that only checks something and writes nothing, such as `ffmpeg -version > /dev/null` or a `--mount=type=bind` probe.
+- A `RUN` that must come after the app files because it works on them: `chown`/`chmod` of the app directory, creating a directory under it, generating files from the build output.
+- A `COPY --from=<stage> / /` when the file shows that stage holds only stable content, or only the app.
+- A copy of workspace manifests, lockfiles, patches or `.npmrc` before the install. That is the recommended order. When the install also needs local package sources copied first, use low confidence.
+- Stable instructions before the first app layer: they are already in the right place.
+- CI cache settings (`cache-from`, `cache-to`), base-image versions and pinned digests. This rule sees one Dockerfile.
+
+If an exclusion applies, return no finding. If uncertain, use low confidence rather than forcing a finding.
+"""

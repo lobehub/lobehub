@@ -24,6 +24,8 @@ const testState = vi.hoisted(() => ({
   /** Tool-use capability keyed by `provider/model`; unknown models lack tool use. */
   toolUseByModel: {} as Record<string, boolean>,
   topic: {
+    mode: undefined as 'agent' | 'chat' | undefined,
+    hasUserTurn: false,
     pinned: undefined as { model: string; provider: string } | undefined,
     useFetchTopicDetail: vi.fn(),
   },
@@ -71,7 +73,10 @@ vi.mock('@/store/aiInfra', () => ({
 
 vi.mock('../store', () => ({
   useChatInputStore: (selector: (s: { topicId: string }) => unknown) =>
-    selector({ topicId: 'topic-1' }),
+    selector({
+      topicId: 'topic-1',
+      contextWindow: { history: testState.topic.hasUserTurn ? [{ role: 'user' }] : [] },
+    } as never),
 }));
 
 vi.mock('@/store/chat', () => ({
@@ -80,7 +85,8 @@ vi.mock('@/store/chat', () => ({
 
 vi.mock('@/store/chat/slices/topic/selectors', () => ({
   topicSelectors: {
-    getTopicById: () => (s: typeof testState.topic) => s.pinned,
+    getTopicById: () => (s: typeof testState.topic) =>
+      s.pinned || s.mode ? { ...s.pinned, metadata: { conversationMode: s.mode } } : undefined,
     getTopicModelById: () => (s: typeof testState.topic) => s.pinned,
   },
 }));
@@ -99,6 +105,8 @@ beforeEach(() => {
   testState.aiInfra.isReady = true;
   testState.toolUseByModel = { 'provider-1/model-1': true };
   testState.topic.pinned = undefined;
+  testState.topic.mode = undefined;
+  testState.topic.hasUserTurn = false;
   testState.user.fetchedPreference = undefined;
   testState.user.isLoading = false;
   testState.user.workspaceUserPreference = {};
@@ -115,10 +123,10 @@ describe('resolveEffectiveAgentMode', () => {
     });
   });
 
-  it('falls back to chat mode without changing the stored mode when the model lacks tool use', () => {
+  it('keeps Agent intent while disabling runtime tools when the model lacks tool use', () => {
     expect(resolveEffectiveAgentMode({ enableAgentMode: true, supportToolUse: false })).toEqual({
       canSelectAgentMode: false,
-      currentMode: 'chat',
+      currentMode: 'agent',
       isAgentModeUnavailable: true,
       isAgentRuntimeMode: false,
       supportToolUse: false,
@@ -179,7 +187,7 @@ describe('resolveEffectiveAgentMode', () => {
         }),
       ).toEqual({
         canSelectAgentMode: false,
-        currentMode: 'chat',
+        currentMode: 'agent',
         isAgentModeUnavailable: true,
         isAgentRuntimeMode: false,
         supportToolUse: false,
@@ -189,25 +197,27 @@ describe('resolveEffectiveAgentMode', () => {
 });
 
 describe('useEffectiveAgentMode', () => {
-  it('uses an ordinary member personal mode for a public Workspace Agent', () => {
-    testState.agent.agent = { visibility: 'public', workspaceId: 'workspace-1' };
-    testState.user.workspaceUserPreference = {
-      agentModeOverrides: { 'agent-1': false },
-    };
-
+  it('normalizes a historical chat topic mode to Agent mode', () => {
+    testState.topic.mode = 'chat';
+    testState.toolUseByModel = { 'provider-1/model-1': true };
     const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
-
     expect(result.current).toMatchObject({
-      currentMode: 'chat',
-      isAgentRuntimeMode: false,
-      isPreferenceLoading: false,
-      usesWorkspaceMemberMode: true,
+      currentMode: 'agent',
+      isAgentMode: true,
+      isAgentRuntimeMode: true,
+      isModeLocked: true,
     });
   });
 
-  it('ignores a member override for the author or Workspace admin', () => {
-    testState.access.canManageAgent = true;
+  it('keeps a precreated empty topic unlocked', () => {
+    const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
+    expect(result.current.isModeLocked).toBe(false);
+  });
+
+  it('ignores a historical workspace member mode override and does not wait on preference loading', () => {
+    testState.toolUseByModel = { 'provider-1/model-1': true };
     testState.agent.agent = { visibility: 'public', workspaceId: 'workspace-1' };
+    testState.user.isLoading = true;
     testState.user.workspaceUserPreference = {
       agentModeOverrides: { 'agent-1': false },
     };
@@ -220,15 +230,6 @@ describe('useEffectiveAgentMode', () => {
       isPreferenceLoading: false,
       usesWorkspaceMemberMode: false,
     });
-  });
-
-  it('waits for the ordinary member preference before exposing the mode control', () => {
-    testState.agent.agent = { visibility: 'public', workspaceId: 'workspace-1' };
-    testState.user.isLoading = true;
-
-    const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
-
-    expect(result.current.isPreferenceLoading).toBe(true);
   });
 });
 
@@ -257,7 +258,7 @@ describe('model used for the tool-use capability', () => {
 
       expect(result.current).toMatchObject({
         canSelectAgentMode: false,
-        currentMode: 'chat',
+        currentMode: 'agent',
         isAgentModeUnavailable: true,
         isAgentRuntimeMode: false,
       });
@@ -283,7 +284,7 @@ describe('model used for the tool-use capability', () => {
 
       expect(result.current).toMatchObject({
         canSelectAgentMode: false,
-        currentMode: 'chat',
+        currentMode: 'agent',
         isAgentModeUnavailable: true,
         isAgentRuntimeMode: false,
       });

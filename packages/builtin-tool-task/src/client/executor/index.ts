@@ -33,8 +33,9 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
+import { buildScheduleConfigPatch } from '../../automation';
 import { MISSING_TASK_NAME_ERROR } from '../../constants';
-import { normalizeListTasksParams } from '../../listTasks';
+import { normalizeListTasksParams, validateListTasksParams } from '../../listTasks';
 import { selectAssignableMembers } from '../../listWorkspaceMembers';
 import { TaskIdentifier } from '../../manifest';
 import { normalizeSetTaskVerifyParams } from '../../setTaskVerify';
@@ -51,11 +52,14 @@ import type {
   DeleteTaskCommentParams,
   ListWorkspaceMembersParams,
   RunTasksItemResult,
+  SetTaskScheduleParams,
   UpdateTaskCommentParams,
 } from '../../types';
 import { TaskApiName } from '../../types';
+import { checkChannelDelivery } from './channelDelivery';
 import { applyTaskLabelDelta, resolveLabelIdsOrThrow } from './labelIds';
 import { settleAll } from './settleAll';
+import { skipTaskRun } from './skipTaskRun';
 
 const log = debug('lobe-task:executor');
 
@@ -599,14 +603,7 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
   };
 
   setTaskSchedule = async (
-    params: {
-      automationMode?: TaskAutomationMode | null;
-      heartbeatInterval?: number;
-      identifier: string;
-      maxExecutions?: number | null;
-      schedulePattern?: string | null;
-      scheduleTimezone?: string | null;
-    },
+    params: SetTaskScheduleParams,
     ctx?: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
     try {
@@ -628,6 +625,9 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
           success: false,
         };
       }
+
+      const delivery = await checkChannelDelivery(identifier, params.channelDelivery, ctx);
+      if (delivery?.refused) return delivery.refused;
 
       // Top-level schedule columns — direct service.update bypasses the
       // store.updateTask optimistic path, which would otherwise need to map
@@ -679,21 +679,15 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
         );
       }
 
-      // maxExecutions lives in `tasks.config.schedule.maxExecutions` (JSONB);
+      // maxExecutions / notifyOnSuccess live in `tasks.config.schedule` (JSONB);
       // route through updateConfig so the server-side merge preserves siblings
       // (checkpoint, review, model snapshot, etc).
-      if (params.maxExecutions !== undefined) {
-        ops.push(
-          taskService.updateConfig(identifier, {
-            schedule: { maxExecutions: params.maxExecutions },
-          }),
-        );
-        changes.push(
-          params.maxExecutions === null
-            ? 'max executions cleared (unlimited)'
-            : `max executions → ${params.maxExecutions}`,
-        );
+      const scheduleConfig = buildScheduleConfigPatch(params, changes);
+      if (scheduleConfig) {
+        ops.push(taskService.updateConfig(identifier, { schedule: scheduleConfig }));
       }
+
+      delivery?.queue(ops, changes);
 
       if (ops.length === 0) {
         return {
@@ -903,6 +897,9 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
   ): Promise<BuiltinToolResult> => {
     try {
       log('[TaskExecutor] listTasks - params:', params);
+
+      const invalidParams = validateListTasksParams(params);
+      if (invalidParams) throw new Error(invalidParams);
 
       const normalized = normalizeListTasksParams(params, {
         currentAgentId: ctx?.agentId,
@@ -1123,6 +1120,11 @@ class TaskExecutor extends BaseExecutor<typeof TaskApiName> {
       };
     }
   };
+
+  skipTaskRun = async (
+    _params: Record<string, never>,
+    ctx?: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => skipTaskRun(ctx);
 
   updateTaskStatus = async (
     params: { error?: string; identifier?: string; status: TaskStatus },

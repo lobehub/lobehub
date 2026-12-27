@@ -20,7 +20,7 @@ the proposed general Goal supervisor, not a claim of unattended long-horizon
 operation. Agent-authored failures without a persisted operation are outside it.
 
 A virtual native agent investigates the failure in a separate durable Topic
-with an exclusive `lobe-goal-supervisor` tool set: `inspectGoal`, `inspectTask`,
+with an exclusive `builtin-goal-supervisor` tool set: `inspectGoal`, `inspectTask`,
 `readArtifact`, and `resolveInterruption`. Every call checks the server-created
 Goal/incident/topic/agent/operation binding. The model must inspect the Goal and
 Task before recording an idempotent recovery request; final prose/JSON is not an
@@ -32,7 +32,7 @@ recovery through the ordinary dispatcher. Recovery instructions require checking
 and reusing saved work and reconciling external side effects before replay. This
 instruction is not an exactly-once guarantee for arbitrary external systems.
 
-A five-second scheduled Goal advance checks the asynchronous diagnosis. Existing
+A scheduled Goal advance checks the asynchronous diagnosis, every five seconds at first and backing off to once a minute the longer it stays open. Existing
 sweep infrastructure provides the fallback if the callback is lost. Queue mode
 is required for durable wakeups; local in-process timers alone cannot survive a
 restart. A lost diagnostic dispatch response can be adopted from the dedicated

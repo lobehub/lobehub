@@ -1,4 +1,3 @@
-import { EdgeConfig } from '@lobechat/edge-config';
 import debug from 'debug';
 
 import { getDevDockAccess } from '@/business/server/devDockAccess';
@@ -6,6 +5,7 @@ import { businessConfigEndpoints } from '@/business/server/lambda-routers/config
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { getServerDefaultAgentConfig, getServerGlobalConfig } from '@/server/globalConfig';
+import { EdgeConfig } from '@/server/services/edgeConfig';
 import {
   type GlobalBillboard,
   type GlobalBillboardItem,

@@ -157,7 +157,7 @@ describe('agentBotProviderRouter · bindings stranded outside the active scope',
 
       expect(mockDeleteAcrossScopes).toHaveBeenCalledWith(BOT_ID);
       // The gateway still has to be told, using the stranded row's identifiers.
-      expect(mockStopClient).toHaveBeenCalledWith('feishu', 'cli_app', 'user-1');
+      expect(mockStopClient).toHaveBeenCalledWith('feishu', 'cli_app');
       expect(mockInvalidateBot).toHaveBeenCalledWith('feishu', 'cli_app');
     });
 

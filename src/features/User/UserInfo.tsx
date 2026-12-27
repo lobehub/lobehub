@@ -7,6 +7,7 @@ import { memo } from 'react';
 import ThemeButton from '@/features/User/UserPanel/ThemeButton';
 import { useUserStore } from '@/store/user';
 import { authSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { useDensity } from '@/styles/density';
 
 import UserAvatar from './UserAvatar';
 import { type UserAvatarProps } from './UserAvatar';
@@ -22,6 +23,7 @@ const UserInfo = memo<UserInfoProps>(({ avatarProps, onClick, ...rest }) => {
     userProfileSelectors.nickName(s),
     userProfileSelectors.displayUserName(s),
   ]);
+  const { tokens } = useDensity();
 
   return (
     <Flexbox
@@ -29,14 +31,18 @@ const UserInfo = memo<UserInfoProps>(({ avatarProps, onClick, ...rest }) => {
       align={'center'}
       gap={12}
       justify={'space-between'}
-      paddingBlock={12}
+      paddingBlock={tokens.spaceBase}
       paddingInline={12}
       {...rest}
     >
       <Flexbox horizontal align={'center'} gap={10} onClick={onClick}>
-        <UserAvatar background={cssVar.colorFill} size={36} {...(avatarProps as any)} />
+        <UserAvatar
+          background={cssVar.colorFill}
+          size={tokens.avatarSize}
+          {...(avatarProps as any)}
+        />
         <Flexbox flex={1}>
-          <Text style={{ lineHeight: 1.4 }} weight={'bold'}>
+          <Text fontSize={tokens.fontSize} style={{ lineHeight: 1.4 }} weight={'bold'}>
             {nickname}
           </Text>
           {username && (

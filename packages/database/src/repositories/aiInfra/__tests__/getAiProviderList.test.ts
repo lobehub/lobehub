@@ -1,5 +1,5 @@
 import type { AiProviderListItem } from '@lobechat/types';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
@@ -43,14 +43,14 @@ describe('AiInfraRepos', () => {
       expect(openaiProvider).toMatchObject({ enabled: true, name: 'Custom OpenAI' });
     });
 
-    it('should sort providers according to DEFAULT_MODEL_PROVIDER_LIST order', async () => {
+    it('should sort providers according to getDefaultModelProviderList order', async () => {
       vi.spyOn(repo.aiProviderModel, 'getAiProviderList').mockResolvedValue([]);
 
       const result = await repo.getAiProviderList();
 
       expect(result).toEqual(
         expect.arrayContaining(
-          DEFAULT_MODEL_PROVIDER_LIST.map((item) =>
+          getDefaultModelProviderList().map((item) =>
             expect.objectContaining({
               id: item.id,
               source: 'builtin',

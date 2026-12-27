@@ -3,15 +3,19 @@ import { ModelProvider, zhipu as zhipuChatModels } from 'model-bank';
 import {
   createOpenAICompatibleRuntime,
   type OpenAICompatibleFactoryOptions,
-} from '../../core/openaiCompatibleFactory';
+} from '../../core/openaiCompatible';
 import { resolveParameters } from '../../core/parameterResolver';
-import { OpenAIStream } from '../../core/streams/openai';
+import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import { convertIterableToStream } from '../../core/streams/protocol';
 import { getModelMaxOutputs } from '../../utils/getModelMaxOutputs';
 import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
 import { createZhipuImage } from './createImage';
 import { createZhipuVideo } from './createVideo';
-import { isAlwaysOnThinkingGLMModel, isToolStreamSupportedGLMModel } from './modelId';
+import {
+  isAlwaysOnThinkingGLMModel,
+  isToolStreamSupportedGLMModel,
+  supportsClearThinkingParam,
+} from './modelId';
 
 export interface ZhipuModelCard {
   description: string;
@@ -65,7 +69,8 @@ export const params = {
         return messageRest;
       });
 
-      const shouldSetClearThinking = typeof preserveThinking === 'boolean';
+      const shouldSetClearThinking =
+        typeof preserveThinking === 'boolean' && supportsClearThinkingParam(model);
       const thinkingPayload = thinking ? { type: thinking.type } : undefined;
       const resolvedThinking = shouldSetClearThinking
         ? {
@@ -141,7 +146,9 @@ export const params = {
         messages,
         model,
         ...(reasoning_effort && !shouldDropReasoningEffort ? { reasoning_effort } : {}),
-        ...(isFireworks && preserveThinking ? { reasoning_history: 'preserved' } : {}),
+        ...(isFireworks && shouldSetClearThinking && preserveThinking
+          ? { reasoning_history: 'preserved' }
+          : {}),
         stream,
         thinking: shouldDropThinking ? undefined : enforcedThinking,
         tool_stream: shouldEnableToolStream ? true : undefined,

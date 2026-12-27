@@ -1,6 +1,8 @@
 // @vitest-environment node
+import matter from 'gray-matter';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 import { type ChangelogIndexItem } from '@/types/changelog';
 
 import { ChangelogService } from './index';
@@ -171,6 +173,27 @@ describe('ChangelogService', () => {
       const result = await service.getPostById('error');
       expect(result).toBe(false);
     });
+
+    it('parses post frontmatter as data only', async () => {
+      vi.spyOn(service, 'getIndexItemById').mockResolvedValue(undefined);
+      (global.fetch as any).mockResolvedValue({
+        text: vi.fn().mockResolvedValue('# Post Title\nPost content'),
+      });
+
+      await service.getPostById('2025-01-22-new-ai-provider');
+
+      expect(matter).toHaveBeenCalledWith('# Post Title\nPost content', safeMatterOptions);
+    });
+
+    it.each(['../../../../other/repo/main/post', 'post/../../index', 'post?x=1', 'post#x', ''])(
+      'rejects a post id that is not a changelog slug: %s',
+      async (id) => {
+        const result = await service.getPostById(id);
+
+        expect(result).toBe(false);
+        expect(global.fetch).not.toHaveBeenCalled();
+      },
+    );
 
     it('should use the correct locale for fetching content', async () => {
       vi.spyOn(service, 'getIndexItemById').mockResolvedValue({

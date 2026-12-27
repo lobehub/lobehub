@@ -1,12 +1,11 @@
-import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import { nanoid } from '@lobechat/utils';
 
 import {
   holdAgentRunFee,
+  type HoldAgentRunFeeParams,
   rebindAgentRunFee,
   releaseAgentRunFee,
 } from '@/business/server/agent-run/runFee';
-import type { AgentConfigWithId } from '@/server/services/agent';
 
 import type { InternalExecAgentParams } from '../types';
 
@@ -18,12 +17,15 @@ import type { InternalExecAgentParams } from '../types';
  * - a continuation of a run already started (approval or tool-result resume,
  *   steer), which belongs to the run that held the fee;
  * - a sub-agent or group member, which is a step of its root run;
- * - Workspace runs, which bill elsewhere;
- * - an external agent (Claude Code, Codex, …), which runs on the user's device.
+ * - Workspace runs, which bill elsewhere.
+ *
+ * An external agent (Claude Code, Codex, …) the server dispatches to a device
+ * or sandbox pays the fee like any other run: it is held here, bound to the
+ * hetero operation once that row exists, and settled by `heteroFinish`.
  */
 export const shouldHoldRunFee = (
   params: InternalExecAgentParams,
-  { agentConfig, workspaceId }: { agentConfig: AgentConfigWithId; workspaceId?: string },
+  { workspaceId }: { workspaceId?: string | null },
 ): boolean => {
   const { appContext } = params;
   if (workspaceId) return false;
@@ -33,12 +35,6 @@ export const shouldHoldRunFee = (
     appContext?.orchestrationRole === 'member'
   )
     return false;
-  if (
-    agentConfig.agencyConfig?.heterogeneousProvider?.type ||
-    isHeterogeneousAgentModelId(agentConfig.model)
-  )
-    return false;
-
   const continuesRun =
     !!params.resume ||
     !!params.resumeApproval ||
@@ -59,29 +55,31 @@ export interface RunFeeClaim {
   /** Set once the started operation owns the fee. */
   handedOff?: boolean;
   holderId?: string;
+  userId?: string;
 }
 
-/** Holds the run's fee under a provisional id. */
+/** Keep the payer with the hold, including on an exit before the operation starts. */
 export const claimRunFee = async (
   claim: RunFeeClaim,
-  { hold, userId }: { hold: boolean; userId: string },
+  { hold, ...params }: Omit<HoldAgentRunFeeParams, 'holderId'> & { hold: boolean },
 ): Promise<void> => {
   if (!hold) return;
 
   const holderId = `pending_${nanoid()}`;
-  await holdAgentRunFee({ holderId, userId });
+  await holdAgentRunFee({ ...params, holderId });
   claim.holderId = holderId;
+  claim.userId = params.userId;
 };
 
 /** Moves the held fee to the operation that settles it. */
-export const bindRunFee = async (claim: RunFeeClaim, userId: string, operationId: string) => {
-  if (!claim.holderId || claim.holderId === operationId) return;
-  await rebindAgentRunFee(userId, claim.holderId, operationId);
+export const bindRunFee = async (claim: RunFeeClaim, operationId: string) => {
+  if (!claim.holderId || !claim.userId || claim.holderId === operationId) return;
+  await rebindAgentRunFee(claim.userId, claim.holderId, operationId);
   claim.holderId = operationId;
 };
 
 /** Gives back a fee whose operation never started. */
-export const releaseUnstartedRunFee = async (claim: RunFeeClaim, userId: string) => {
-  if (!claim.holderId || claim.handedOff) return;
-  await releaseAgentRunFee(userId, claim.holderId);
+export const releaseUnstartedRunFee = async (claim: RunFeeClaim) => {
+  if (!claim.holderId || !claim.userId || claim.handedOff) return;
+  await releaseAgentRunFee(claim.userId, claim.holderId);
 };

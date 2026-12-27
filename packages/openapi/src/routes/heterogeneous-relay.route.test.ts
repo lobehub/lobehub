@@ -20,7 +20,7 @@ vi.mock('../middleware/hetero-operation-auth', () => {
     async (c, next) => {
       c.set(
         'heteroOperationClaims' as never,
-        { model: relayContext.model, provider_id: 'lobehub' } as never,
+        { model: relayContext.model, operation_id: 'relay-run', provider_id: 'lobehub' } as never,
       );
       c.set(
         'heteroAgentType' as never,
@@ -72,7 +72,7 @@ describe('heterogeneous relay route failures', () => {
         ['RateLimitExceeded', 429, true],
         ['InsufficientQuota', 429, false],
         ['DatabasePersistError', 500, false],
-        ['ProviderBizError', 502, true],
+        ['ProviderBizError', 500, true],
       ] as const) {
         invokeServerDefaultModel.mockRejectedValue({ error: 'fixture failure', errorType });
         const response = await app.request(path, {
@@ -160,13 +160,13 @@ describe('heterogeneous relay route failures', () => {
       method: 'POST',
     });
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: { message: failureMessage, type: 'api_error' },
       type: 'error',
     });
     expect(invokeServerDefaultModel).toHaveBeenCalledWith(
-      expect.objectContaining({ agentType: 'kimi-code' }),
+      expect.objectContaining({ agentType: 'kimi-code', operationId: 'relay-run' }),
     );
   });
 
@@ -233,12 +233,12 @@ describe('heterogeneous relay route failures', () => {
       method: 'POST',
     });
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: { message: failureMessage, type: 'api_error' },
     });
     expect(invokeServerDefaultModel).toHaveBeenCalledWith(
-      expect.objectContaining({ agentType: 'grok-build' }),
+      expect.objectContaining({ agentType: 'grok-build', operationId: 'relay-run' }),
     );
   });
 });

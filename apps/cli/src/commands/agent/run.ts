@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import type { UserInterventionConfig } from '@lobechat/types';
+import { HETERO_PERMISSION_MODES, isHeteroPermissionMode } from '@lobechat/types';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
@@ -58,6 +59,16 @@ export function registerAgentRunCommand(agent: Command) {
       "Disable headless mode: tool calls that need approval park the run for a human (default: headless — tools auto-run, matching the CLI's non-interactive nature). The CLI does not wait for that approval; it returns with exit code 2 and the run continues once it is answered in LobeHub",
     )
     .option(
+      '--permission-mode <mode>',
+      `Claude Code permission mode for a NEW topic: ${HETERO_PERMISSION_MODES.join(' | ')} (default: bypassPermissions, nothing asks). A topic keeps the mode it was born with, so this cannot be combined with --topic-id`,
+      (value: string) => {
+        if (!isHeteroPermissionMode(value)) {
+          throw new InvalidArgumentError(`Use one of: ${HETERO_PERMISSION_MODES.join(', ')}.`);
+        }
+        return value;
+      },
+    )
+    .option(
       '--tool <id>',
       "Enable a tool for this run on top of the agent's own, like @-mentioning it in chat (repeatable)",
       collectId,
@@ -68,6 +79,10 @@ export function registerAgentRunCommand(agent: Command) {
       collectId,
     )
     .option('--json', 'Output full JSON event stream')
+    .option(
+      '--jsonl',
+      'Stream events as JSON Lines while the run is live: one object per line, the first is `operation_started` with the operation and topic ids',
+    )
     .option('--detach', 'Start the operation and return its IDs without waiting for events')
     .option('-v, --verbose', 'Show detailed tool call info')
     .option('--replay <file>', 'Replay events from a saved JSON file (offline)')
@@ -92,7 +107,9 @@ Exit codes:
         device?: string;
         detach?: boolean;
         headless?: boolean;
+        permissionMode?: string;
         json?: boolean;
+        jsonl?: boolean;
         prompt?: string;
         replay?: string;
         skill?: string[];
@@ -103,6 +120,8 @@ Exit codes:
         verbose?: boolean;
       }) => {
         if (options.verbose) setVerbose(true);
+        // --jsonl is --json delivered live: same quiet stdout, events one per line.
+        if (options.jsonl) options.json = true;
 
         // Replay mode: render from saved JSON file, no network needed
         if (options.replay) {
@@ -182,6 +201,16 @@ Exit codes:
         if (deviceId) input.deviceId = deviceId;
         if (options.slug) input.slug = options.slug;
         if (options.topicId) input.appContext = { topicId: options.topicId };
+        if (options.permissionMode) {
+          if (options.topicId) {
+            log.error('--permission-mode only applies to a new topic; drop --topic-id.');
+            process.exit(1);
+          }
+          input.appContext = {
+            ...input.appContext,
+            initialTopicMetadata: { heteroPermissionMode: options.permissionMode },
+          };
+        }
         if (options.autoStart === false) input.autoStart = false;
         if (options.tool?.length) input.selectedToolIds = options.tool;
         if (options.skill?.length) input.selectedSkillIds = options.skill;
@@ -210,8 +239,7 @@ Exit codes:
           // for a human, as this flag's help text promises.
           const savedConfig = (
             (await client.user.getUserState.query().catch(() => undefined)) as
-              | { settings?: { tool?: { humanIntervention?: UserInterventionConfig } } }
-              | undefined
+              { settings?: { tool?: { humanIntervention?: UserInterventionConfig } } } | undefined
           )?.settings?.tool?.humanIntervention;
           // The Web tool-intervention selector treats a persisted 'headless' as
           // a backend-only value and shows 'auto-run' instead (settings
@@ -255,7 +283,9 @@ Exit codes:
           else log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
           return;
         }
-        if (!options.json) {
+        if (options.jsonl) {
+          console.log(JSON.stringify({ operationId, topicId: r.topicId, type: 'operation_started' }));
+        } else if (!options.json) {
           log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
         }
 
@@ -264,6 +294,7 @@ Exit codes:
           try {
             return await followAgentRun(operationId, {
               json: options.json,
+              jsonl: options.jsonl,
               // A quiet stream is checked against the run status rather than
               // treated as finished or failed — a long tool call can be silent.
               onStall: () => probeRunOutcome(client, operationId, { json: options.json }),

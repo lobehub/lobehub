@@ -107,11 +107,18 @@ export async function executeWithCallback(
   // required, and which most platforms have no `listChannels` to discover —
   // is unusable, and the model falls back to asking the user for a group ID.
   const currentChannel = resolveCurrentChannel(opts.botContext, opts.client);
+  // A group on a platform that delivers only the messages addressed to the bot (WeCom).
+  const seesOnlyAddressedMessages =
+    !!platformDef &&
+    'groupMessagesAddressedOnly' in platformDef &&
+    !!platformDef.groupMessagesAddressedOnly &&
+    opts.botContext?.platformThreadId?.split(':')[1] === 'group';
   const botPlatformContext: BotPlatformContext | undefined = platformDef
     ? {
         canReadHistory,
         ...(currentChannel && { currentChannel }),
         platformName: platformDef.name,
+        ...(seesOnlyAddressedMessages && { seesOnlyAddressedMessages }),
         supportsMarkdown: platformDef.supportsMarkdown !== false,
       }
     : undefined;
@@ -161,17 +168,6 @@ export async function executeWithCallback(
     } catch (error) {
       log('executeWithWebhooks: buildRecentChannelHistory failed (non-fatal): %O', error);
     }
-  }
-
-  // Per-conversation mode switch (`/mode agent|chat`). Read from thread
-  // state on every run so both fresh mentions and follow-ups honour it;
-  // best-effort — a transient state-store error falls back to the agent's
-  // configured default rather than blocking the reply.
-  let toolModeOverride: ThreadState['toolMode'];
-  try {
-    toolModeOverride = (await thread.state)?.toolMode;
-  } catch (error) {
-    log('executeWithCallback: failed to read thread state for toolMode: %O', error);
   }
 
   const queueMode = isQueueAgentRuntimeEnabled();
@@ -381,7 +377,6 @@ export async function executeWithCallback(
       progressMessage,
       prompt,
       replyLocale,
-      toolModeOverride,
       topicId,
       trigger,
       webhookBody,
@@ -407,7 +402,6 @@ export async function executeWithCallback(
     reactionMode,
     replyLocale,
     showFeedback: deferFeedback ? showFeedback : undefined,
-    toolModeOverride,
     topicId,
     trigger,
     userMessage,

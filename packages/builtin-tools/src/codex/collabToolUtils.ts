@@ -87,5 +87,3 @@ export const getCollabStatusTone = (status?: string): CollabStatusTone => {
     }
   }
 };
-
-export const formatCollabStatus = (status?: string) => (status || '').replaceAll('_', ' ');

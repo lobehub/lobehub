@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import NavHeader from '@/features/NavHeader';
+import { useSandboxDriveEntitlement } from '@/hooks/useSandboxDriveEntitlement';
 
 import SandboxDrive from './index';
 
@@ -31,12 +32,17 @@ const styles = stylex.create({
  */
 const SandboxStoragePage = memo(() => {
   const { t } = useTranslation('file');
+  const { migration } = useSandboxDriveEntitlement();
 
   return (
     <Flexbox height={'100%'}>
       <NavHeader
-        left={<Flexbox style={{ marginLeft: 8 }}>{t('docs.section.sandboxStorage')}</Flexbox>}
         style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
+        left={
+          <Flexbox style={{ marginLeft: 8 }}>
+            {t(migration ? 'docs.section.sandboxMigration' : 'docs.section.sandboxStorage')}
+          </Flexbox>
+        }
       />
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.content)}>

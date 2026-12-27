@@ -1,3 +1,4 @@
+import { UsageCounter } from '../core';
 import type { AgentRuntimeHost, ToolRunResult } from '../transport';
 import type {
   AgentEvent,
@@ -23,6 +24,19 @@ const createSession = (state: AgentState, operationId: string): RuntimeSessionWi
   status: state.status,
   stepCount: state.stepCount + 1,
 });
+
+/**
+ * A resolved tool call reached a tool executor, so the model is naming real
+ * tools again: clear the unresolved-name feedback count so it only ever
+ * measures consecutive rejected turns. Without this, two early misses from a
+ * tool surface that changed under the model would let a single typo many
+ * successful steps later end the run.
+ *
+ * Applied on executor entry, before any branch, so every outcome of the call
+ * (run, failed, deferred to a sub-agent or client, aborted) carries the reset.
+ */
+export const resetUnresolvedToolFeedback = (state: AgentState): AgentState =>
+  state.unresolvedToolFeedbackRounds ? { ...state, unresolvedToolFeedbackRounds: 0 } : state;
 
 /**
  * `resolve_blocked_tools` executor — turns policy-blocked tool calls into
@@ -58,9 +72,32 @@ export const resolveBlockedTools =
     // never learns its tool name was wrong.
     if (payload.unresolvedToolNames) {
       try {
+        let content: string | undefined;
+        if (payload.parentNote) {
+          const parent = await transports.messages.findById(payload.parentMessageId);
+          // A multimodal reply stores serialized content parts, not text to
+          // append to; its rejected tool rows still carry the note.
+          if (!parent?.metadata?.isMultimodal) {
+            content = [parent?.content, payload.parentNote].filter(Boolean).join('\n\n');
+          }
+        }
         await transports.messages.update(payload.parentMessageId, {
+          ...(content !== undefined && { content }),
           tools: payload.toolsCalling,
         });
+
+        // Mirror the persisted note into the runtime state: the completion
+        // lifecycle derives \`lastAssistantContent\` from \`state.messages\` and
+        // only falls back to the row when that text is empty, so a reply that
+        // already carried text would reach the user without the stop reason.
+        if (content !== undefined) {
+          const parentIndex = newState.messages.findIndex(
+            (message) => message?.id === payload.parentMessageId,
+          );
+          if (parentIndex !== -1) {
+            newState.messages[parentIndex] = { ...newState.messages[parentIndex], content };
+          }
+        }
       } catch (error) {
         await publishPersistError(host, error);
         throw error;
@@ -71,7 +108,7 @@ export const resolveBlockedTools =
 
     for (const toolPayload of payload.toolsCalling) {
       const result: ToolRunResult = {
-        content: blockedContent,
+        content: payload.blockedContentByCallId?.[toolPayload.id] ?? blockedContent,
         error: blockedReason,
         executionTime: 0,
         state: {
@@ -131,6 +168,17 @@ export const resolveBlockedTools =
       });
       events.push({ id: toolPayload.id, result, type: 'tool_result' });
       toolResults.push({ data: result, toolCallId: toolPayload.id });
+
+      const { cost, usage } = UsageCounter.accumulateTool({
+        cost: newState.cost,
+        executionTime: 0,
+        success: false,
+        toolCost: 0,
+        toolName: `${toolPayload.identifier}/${toolPayload.apiName}`,
+        usage: newState.usage,
+      });
+      newState.usage = usage;
+      if (cost) newState.cost = cost;
     }
 
     newState.lastModified = new Date().toISOString();

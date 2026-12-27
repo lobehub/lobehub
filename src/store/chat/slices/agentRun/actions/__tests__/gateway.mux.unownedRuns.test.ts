@@ -2,6 +2,7 @@ import type { GatewayMuxClient, OperationClient } from '@lobechat/agent-gateway-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ConstVersion from '@/const/version';
+import { RUN_SETTLE_DELAY_MS } from '@/libs/realtime/hub';
 import { messageService } from '@/services/message';
 import * as serverConfigStore from '@/store/serverConfig';
 
@@ -254,6 +255,39 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       expect(refreshTopic).toHaveBeenCalledWith(expect.stringContaining('agent-1'));
     });
 
+    // ROOT CAUSE:
+    //
+    // A run the server starts on its own (`lh topic send`, another device)
+    // only marks the topic; the notice can reach this tab before that marker
+    // (or, at the end, the operation's terminal status) is written. The one
+    // refetch per transition then read the pre-run row, and the sidebar showed
+    // no spinner until the user opened the topic.
+    //
+    // Before: one topic-list read per transition.
+    // After: the read repeats once after the hub's settle delay.
+    it('re-reads the topic list once the run has settled into the database', () => {
+      vi.useFakeTimers();
+      try {
+        const { mux, refreshTopic } = setup();
+        const meta = { agentId: 'agent-1', topicId: 'topic-1' };
+
+        mux.emit('lifecycle', lifecycle('cli-op', 'running', meta));
+        expect(refreshTopic).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
+        expect(refreshTopic).toHaveBeenCalledTimes(2);
+
+        mux.emit('lifecycle', lifecycle('cli-op', 'completed', meta));
+        expect(refreshTopic).toHaveBeenCalledTimes(3);
+
+        vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
+        expect(refreshTopic).toHaveBeenCalledTimes(4);
+        expect(refreshTopic).toHaveBeenLastCalledWith(expect.stringContaining('agent-1'));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('ignores runs this tab is already streaming and runs without a topic', () => {
       const { mux, refreshTopic } = setup();
 
@@ -354,6 +388,42 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
 
       expect(refreshMessages).toHaveBeenCalledWith({ agentId: 'a', topicId: 'topic-1' });
       expect(refreshTopic).toHaveBeenCalledTimes(1);
+    });
+
+    // ROOT CAUSE:
+    //
+    // The hub forwards `op_lifecycle` asynchronously, so a stopped run's
+    // `interrupted` notice can land after its socket closed on the terminal
+    // frame but before the server's in-flight step persisted the partial reply.
+    // The run then looked unowned, and its refetch replaced the streamed text
+    // the terminal handler had kept with the step's empty placeholder.
+    //
+    // Before: the notice refetched the topic's messages.
+    // After: a run stopped in this tab settles through its own stream only.
+    it('does not refetch messages when a run stopped here ends after its socket closed', () => {
+      const { mux, refreshMessages, refreshTopic, state } = setup();
+      state.operations = {
+        'local-run': {
+          context: { agentId: 'a', scope: 'main', threadId: null, topicId: 'topic-1' },
+          id: 'local-run',
+          metadata: { serverOperationId: 'stopped-op' },
+          status: 'cancelled',
+          type: 'execServerAgentRuntime',
+        },
+      };
+
+      mux.emit('lifecycle', lifecycle('stopped-op', 'interrupted', { agentId: 'a', topicId: 't' }));
+
+      expect(refreshMessages).not.toHaveBeenCalled();
+      expect(refreshTopic).not.toHaveBeenCalled();
+    });
+
+    it('still refetches messages when a run stopped elsewhere ends', () => {
+      const { mux, refreshMessages } = setup();
+
+      mux.emit('lifecycle', lifecycle('other-op', 'interrupted', { agentId: 'a', topicId: 't' }));
+
+      expect(refreshMessages).toHaveBeenCalledWith({ agentId: 'a', topicId: 't' });
     });
   });
 });

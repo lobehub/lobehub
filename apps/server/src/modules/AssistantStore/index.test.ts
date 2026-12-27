@@ -1,12 +1,13 @@
 // @vitest-environment node
-import { EdgeConfig } from '@lobechat/edge-config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { EdgeConfig } from '@/server/services/edgeConfig';
 
 import { AssistantStore } from './index';
 
 const baseURL = 'https://registry.npmmirror.com/@lobehub/agents-index/v1/files/public';
 
-vi.mock('@lobechat/edge-config', () => {
+vi.mock('@/server/services/edgeConfig', () => {
   const EdgeConfigMock = vi.fn();
   // @ts-expect-error: static mock for isEnabled
   EdgeConfigMock.isEnabled = vi.fn();

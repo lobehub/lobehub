@@ -13,7 +13,6 @@ import {
 import type { LobeChatDatabase } from '../../../type';
 import { UserMemoryActivityModel } from '../activity';
 import { UserMemoryContextModel } from '../context';
-import { UserMemoryExperienceModel } from '../experience';
 import { UserMemoryIdentityModel } from '../identity';
 import { UserMemoryModel } from '../model';
 
@@ -145,30 +144,6 @@ describe('UserMemoryModel create defaults', () => {
       type: null,
       userMemoryIds: [memory.id],
     });
-  });
-
-  it('createExperienceMemory() falls back to the memory type, then to null', async () => {
-    const typed = await memoryModel.createExperienceMemory({
-      experience: {},
-      memoryLayer: LayersEnum.Experience,
-      memoryType: 'learning',
-    } as any);
-    const untyped = await memoryModel.createExperienceMemory({
-      experience: {},
-      memoryLayer: LayersEnum.Experience,
-    } as any);
-
-    expect(typed.memory.tags).toBeNull();
-    expect(typed.experience).toMatchObject({
-      action: null,
-      keyLearning: null,
-      possibleOutcome: null,
-      reasoning: null,
-      situation: null,
-      tags: [],
-      type: 'learning',
-    });
-    expect(untyped.experience.type).toBeNull();
   });
 
   it('createPreferenceMemory() fills omitted fields and a null type', async () => {
@@ -469,29 +444,6 @@ describe('UserMemoryModel.queryMemories - filters and candidate paths', () => {
     expect(result.items.map((item: any) => item.activity.id)).toEqual([match.activity.id]);
   });
 
-  it('hydrates experience candidates with type and tag filters', async () => {
-    const match = await memoryModel.createExperienceMemory({
-      experience: { scoreConfidence: 0.8, tags: ['focus'], type: 'learning' },
-      memoryLayer: LayersEnum.Experience,
-    } as any);
-    await memoryModel.createExperienceMemory({
-      experience: { tags: ['other'], type: 'learning' },
-      memoryLayer: LayersEnum.Experience,
-    } as any);
-    const model = new UserMemoryModel(serverDB, userId, ftsSource([match.experience.id]));
-
-    const result = await model.queryMemories({
-      layer: LayersEnum.Experience,
-      q: 'focus',
-      sort: 'scoreConfidence',
-      tags: ['focus'],
-      types: ['learning'],
-    });
-
-    expect(result.items.map((item: any) => item.experience.id)).toEqual([match.experience.id]);
-    expect(result.total).toBe(1);
-  });
-
   it('hydrates identity candidates with type and tag filters', async () => {
     const match = await memoryModel.addIdentityEntry({
       identity: { relationship: 'self', tags: ['core'], type: 'personal' },
@@ -571,13 +523,6 @@ describe('layer models queryList fallbacks', () => {
       filters: { tags: ['t1'], types: ['event'] },
       expectedFilters: { memoryTagMatch: 'any', memoryTags: ['t1'], memoryTypes: ['event'] },
       name: 'activity',
-    },
-    {
-      Model: UserMemoryExperienceModel,
-      entity: 'memoryExperiences',
-      filters: {},
-      expectedFilters: {},
-      name: 'experience',
     },
     {
       Model: UserMemoryIdentityModel,

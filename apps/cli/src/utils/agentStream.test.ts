@@ -102,6 +102,15 @@ class MockWebSocket {
   }
 }
 
+const stalledStreamOptions = (
+  onStall: ReturnType<typeof vi.fn>,
+): Parameters<typeof streamAgentEvents>[0] => ({
+  gatewayUrl: 'https://gw.test.com',
+  onStall,
+  operationId: 'op-1',
+  stallTimeoutMs: 1000,
+});
+
 describe('streamAgentEvents', () => {
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
   let consoleSpy: ReturnType<typeof vi.spyOn>;
@@ -207,6 +216,30 @@ describe('streamAgentEvents', () => {
 
     expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('"agent_runtime_init"'));
     expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('"agent_runtime_end"'));
+  });
+
+  it('prints one JSON line per event as it arrives with jsonl, and no final array', async () => {
+    const promise = streamAgentEvents({
+      gatewayUrl: 'https://gw.test.com',
+      json: true,
+      jsonl: true,
+      operationId: 'op-1',
+    });
+
+    await flush();
+
+    emit({ data: null, type: 'agent_runtime_init' });
+    await flush();
+    // The first event is already on stdout while the run is still going.
+    const live = consoleSpy.mock.calls.map((c) => String(c[0]));
+    expect(live).toHaveLength(1);
+    expect(JSON.parse(live[0]).type).toBe('agent_runtime_init');
+
+    end({ stepCount: 1 });
+    await promise;
+
+    const lines = consoleSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
+    expect(lines.map((e) => e.type)).toEqual(['agent_runtime_init', 'agent_runtime_end']);
   });
 
   it('should reject on auth failure', async () => {
@@ -512,12 +545,7 @@ describe('run outcome of the live stream (#19543 #19613 #19615)', () => {
       .mockResolvedValueOnce(undefined) // still running → keep streaming
       .mockResolvedValueOnce({ kind: 'completed', status: 'done' });
 
-    const promise = streamAgentEvents({
-      gatewayUrl: 'https://gw.test.com',
-      onStall,
-      operationId: 'op-1',
-      stallTimeoutMs: 1000,
-    });
+    const promise = streamAgentEvents(stalledStreamOptions(onStall));
     const settled = vi.fn();
     promise.then(settled, settled);
     const failure = expect(promise).rejects.toMatchObject({ name: 'AgentStreamHistoryError' });
@@ -538,12 +566,7 @@ describe('run outcome of the live stream (#19543 #19613 #19615)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const onStall = vi.fn().mockResolvedValue({ kind: 'completed', status: 'done' });
 
-    const promise = streamAgentEvents({
-      gatewayUrl: 'https://gw.test.com',
-      onStall,
-      operationId: 'op-1',
-      stallTimeoutMs: 1000,
-    });
+    const promise = streamAgentEvents(stalledStreamOptions(onStall));
     await vi.advanceTimersByTimeAsync(1000);
     expect(onStall).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -564,12 +587,7 @@ describe('run outcome of the live stream (#19543 #19613 #19615)', () => {
   it('real stream progress restarts the quiet window, so a slow healthy run is not probed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const onStall = vi.fn();
-    const promise = streamAgentEvents({
-      gatewayUrl: 'https://gw.test.com',
-      onStall,
-      operationId: 'op-1',
-      stallTimeoutMs: 1000,
-    });
+    const promise = streamAgentEvents(stalledStreamOptions(onStall));
     await vi.advanceTimersByTimeAsync(0);
 
     for (let i = 0; i < 10; i++) {

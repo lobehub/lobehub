@@ -3,6 +3,8 @@ import { SearchIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const SEARCH_DEBOUNCE_MS = 180;
 
 interface SkillsSearchBarProps {
@@ -29,7 +31,7 @@ const SkillsSearchBar = ({ onSearch }: SkillsSearchBarProps) => {
       allowClear
       aria-label={t('workingPanel.skills.searchPlaceholder')}
       placeholder={t('workingPanel.skills.searchPlaceholder')}
-      prefix={<Icon icon={SearchIcon} size={13} />}
+      prefix={<Icon icon={SearchIcon} size={ICON_SIZE.xs} />}
       size={'small'}
       style={{ flexShrink: 0 }}
       value={value}

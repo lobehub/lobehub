@@ -21,6 +21,31 @@ describe('resolveAgentManagementManifest', () => {
     expect(resolveAgentManagementManifest({})).toBe(AgentManagementManifest);
   });
 
+  // Agent avatars no longer carry a background color, so the model must not be offered one.
+  it('does not let the model pass an avatar background color', () => {
+    const schemaOf = (name: string) =>
+      JSON.stringify(AgentManagementManifest.api.find((a) => a.name === name)?.parameters);
+    expect(schemaOf(AgentManagementApiName.createAgent)).not.toContain('backgroundColor');
+    expect(schemaOf(AgentManagementApiName.updateAgent)).not.toContain('backgroundColor');
+    expect(systemPrompt).not.toContain('backgroundColor');
+  });
+
+  // `title` was offered as the "display name", so renaming an agent replaced its role.
+  it('offers the name and the role as two fields', () => {
+    const parametersOf = (name: string) =>
+      AgentManagementManifest.api.find((a) => a.name === name)!.parameters as any;
+    const created = parametersOf(AgentManagementApiName.createAgent);
+    const updatedMeta = parametersOf(AgentManagementApiName.updateAgent).properties.meta;
+
+    for (const { properties } of [created, updatedMeta]) {
+      expect(properties.name.description).toContain('personal name');
+      expect(properties.title.description).toContain('role');
+      expect(properties.title.description).not.toMatch(/display name/i);
+    }
+    expect(created.required).toEqual(['title']);
+    expect(systemPrompt).toContain('`updateAgent` with `meta.name` for the name');
+  });
+
   // installPlugin(source: 'market') needs an identifier the model can only get
   // from a marketplace search; without one it guessed ids.
   it('pairs market installPlugin with searchMarketTools', () => {
@@ -107,5 +132,20 @@ describe('systemPromptWithoutCallAgent', () => {
     ]) {
       expect(systemPromptWithoutCallAgent).toContain(`<${section}>`);
     }
+  });
+});
+
+describe('agent self-configuration', () => {
+  /**
+   * @example
+   * The activator lists this tool by `meta.description`, so a model told
+   * "你是我的文案助理" must be able to find it as the place to configure itself,
+   * and the system role must send the role there instead of to user memory.
+   */
+  it('advertises self-configuration for role assignments', () => {
+    expect(AgentManagementManifest.meta.description).toContain('your own system prompt');
+    expect(systemPrompt).toContain('**Role assignments are self-configuration**');
+    expect(systemPrompt).toContain('你是我的文案助理');
+    expect(systemPromptWithoutCallAgent).toContain('**Role assignments are self-configuration**');
   });
 });

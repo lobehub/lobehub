@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS, TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 
 interface StatusGlyphProps {
   size?: number;
@@ -17,7 +18,7 @@ interface StatusGlyphProps {
  * a second icon set for the same state. Note `task:paused` deliberately renders
  * as the "waiting for human" hand: it means *pending review*, not "suspended".
  */
-const StatusGlyph = memo<StatusGlyphProps>(({ status, variant, size = 14 }) => {
+const StatusGlyph = memo<StatusGlyphProps>(({ status, variant, size = ICON_SIZE.sm }) => {
   const { t } = useTranslation('chat');
 
   const visual =

@@ -3,7 +3,7 @@
 import { defineFixtures, single } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-group-agent-builder',
+  identifier: 'builtin-group-agent-builder',
   fixtures: {
     batchCreateAgents: single({
       args: {

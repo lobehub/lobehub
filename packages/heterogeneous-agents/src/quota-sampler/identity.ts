@@ -68,8 +68,26 @@ export const parseClaudeCredentialPlan = (
 };
 
 /**
+ * ChatGPT plans whose `chatgpt_account_id` names a shared workspace rather than
+ * one person: every seat of a Team/Business/Enterprise/Edu workspace signs in
+ * with the same one, while each seat has its own Codex limits.
+ */
+const isCodexWorkspacePlan = (planTier?: string): boolean =>
+  !!planTier && /team|business|enterprise|edu/i.test(planTier);
+
+const nonEmpty = (value: unknown): string | undefined =>
+  typeof value === 'string' && value ? value : undefined;
+
+/**
  * Parse the account identity from `~/.codex/auth.json`. The account id is a
  * top-level field; email/plan live inside the (unverified) `id_token` JWT.
+ *
+ * `tokens.account_id` is the ChatGPT workspace (Codex writes it from the
+ * token's `chatgpt_account_id`). On a personal plan that workspace is the
+ * person's own, so it stays the account id. On a workspace plan it is shared
+ * by every seat, so the seat is keyed by its member id instead and the
+ * workspace becomes `organizationId` — otherwise all seats would merge into
+ * one account whose quota no single login actually has.
  */
 export const parseCodexAccountIdentity = (authJsonText: string): QuotaAccountIdentity | null => {
   let parsed: { tokens?: { account_id?: unknown; id_token?: unknown } };
@@ -81,21 +99,35 @@ export const parseCodexAccountIdentity = (authJsonText: string): QuotaAccountIde
   const tokens = parsed.tokens;
   if (!tokens) return null;
 
-  const accountId = typeof tokens.account_id === 'string' ? tokens.account_id : undefined;
   const claims = typeof tokens.id_token === 'string' ? decodeJwtPayload(tokens.id_token) : null;
 
   const auth = (claims?.['https://api.openai.com/auth'] ?? {}) as Record<string, unknown>;
-  const email = typeof claims?.email === 'string' ? claims.email : undefined;
-  const planTier = typeof auth.chatgpt_plan_type === 'string' ? auth.chatgpt_plan_type : undefined;
-  const chatgptAccountId =
-    typeof auth.chatgpt_account_id === 'string' ? auth.chatgpt_account_id : undefined;
+  const profile = (claims?.['https://api.openai.com/profile'] ?? {}) as Record<string, unknown>;
+  const email = nonEmpty(claims?.email) ?? nonEmpty(profile.email);
+  const planTier = nonEmpty(auth.chatgpt_plan_type);
+  const workspaceId = nonEmpty(tokens.account_id) ?? nonEmpty(auth.chatgpt_account_id);
 
-  const externalAccountId = accountId ?? chatgptAccountId;
+  let externalAccountId = workspaceId;
+  let organizationId: string | undefined;
+  if (workspaceId && isCodexWorkspacePlan(planTier)) {
+    // Codex only trusts the member id when it belongs to the selected workspace.
+    const memberId =
+      nonEmpty(auth.chatgpt_account_id) === workspaceId
+        ? nonEmpty(auth.chatgpt_account_user_id)
+        : undefined;
+    const userId = nonEmpty(auth.chatgpt_user_id) ?? nonEmpty(auth.user_id);
+    const seatId = memberId ?? (userId ? `${userId}__${workspaceId}` : undefined);
+    if (seatId) {
+      externalAccountId = seatId;
+      organizationId = workspaceId;
+    }
+  }
   if (!externalAccountId && !email) return null;
 
   return {
     email,
     externalAccountId,
+    ...(organizationId && { organizationId }),
     planTier,
   };
 };

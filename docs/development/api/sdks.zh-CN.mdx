@@ -1,0 +1,286 @@
+---
+title: LobeHub TypeScript 与 Python SDK 及文件上传
+description: >-
+  使用 TypeScript 的 @lobehub/sdk 和即将推出的 Python 包 lobehub 调用 LobeHub
+  公开 API，并通过 REST 上传文件。
+tags:
+  - LobeHub
+  - SDK
+  - TypeScript
+  - Python
+  - 文件上传
+---
+
+# LobeHub TypeScript 与 Python SDK 及文件上传
+
+两个 SDK 都由同一份 OpenAPI 规范生成，因此资源和方法名一致：`agents.list` 在 TypeScript 中是 `lobehub.agents.list()`，在 Python 中是 `client.agents.list()`。
+
+| SDK        | 包                                                                   | 状态                                                            |
+| ---------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| TypeScript | npm 上的 [`@lobehub/sdk`](https://www.npmjs.com/package/@lobehub/sdk) | 已可用                                                           |
+| Python     | PyPI 上的 `lobehub`                                                   | 即将推出（[#23337](https://github.com/lobehub/lobehub/pull/23337)） |
+
+## TypeScript SDK
+
+```bash
+npm install @lobehub/sdk
+```
+
+### 创建客户端
+
+```ts
+import { createLobeHub } from '@lobehub/sdk';
+
+const lobehub = createLobeHub({
+  apiKey: process.env.LOBEHUB_API_KEY!, // an API key (sk-lh-…) or an OIDC access token
+  // baseURL: 'https://lobehub.example.com', // a self-hosted deployment
+});
+```
+
+选项：`apiKey`、`accessToken`（返回当前 token 的函数，优先级高于 `apiKey`）、`baseURL`（默认 `https://app.lobehub.com`）、`workspaceId`、`maxRetries`（默认 2）、`timeout`（每次尝试的毫秒数，默认 600000，设为 `0` 则不限制）、`throwOnError`，以及任意客户端选项，如自定义 `fetch` 或 `headers`。
+
+### 调用方法
+
+资源与 API 的顶层路径对应（`agents`、`topics`、`messages`、`files`、`knowledgeBases`、`tasks`、`goals`、`responses`、`runs`、`text`、`objects`、`images`、`videos`、`generations`……）。方法名取自每个操作的 `operationId`：`list`、`get`、`create`、`update` 和 `delete`，以及 `files.uploadBatch`、`tasks.run`、`users.me` 等具名操作。每个方法的 JSDoc 都注明了它所需的 API Key scope。
+
+默认情况下，方法在 HTTP 出错时不会抛出异常，而是返回 `{ data, error, request, response }`，其中 `data` 是完整的响应信封：
+
+```ts
+const { data, error } = await lobehub.agents.get({ path: { id: 'agt_xxx' } });
+if (error) {
+  console.error('Request failed', error);
+} else {
+  console.log(data.data.title);
+}
+
+const created = await lobehub.topics.create({
+  body: { agentId: 'agt_xxx', title: 'Weekly review' },
+});
+```
+
+设置 `workspaceId` 即可在工作区内操作：之后每个请求都会携带 `X-Workspace-Id`。单次调用中传入的请求头优先。
+
+```ts
+import { createLobeHub } from '@lobehub/sdk';
+
+const team = createLobeHub({ apiKey: process.env.LOBEHUB_API_KEY!, workspaceId: 'ws_xxx' });
+await team.agents.list();
+
+await team.agents.list({ headers: { 'X-Workspace-Id': 'ws_other' } });
+```
+
+个人 API Key 不能发送该请求头（返回 `403` `workspace_mismatch`）。工作区 API Key 绑定在其所属工作区上，因此可以省略 `workspaceId`；如果设置，必须是该工作区。
+
+### 处理错误
+
+API 返回的错误会是一个 `LobeHubAPIError`，包含 `status`、`code`、`message`、`details`、`requestId`、`headers` 以及原始的 `body`。请按 `code` 分支处理（见[错误码](/zh/docs/development/api/conventions#error-codes)）。请求未收到任何响应时抛出 `LobeHubConnectionError`；超过 `timeout` 时抛出 `LobeHubTimeoutError`。
+
+```ts
+import { LobeHubAPIError } from '@lobehub/sdk';
+
+const { error } = await lobehub.agents.get({ path: { id } });
+if (error instanceof LobeHubAPIError && error.code === 'not_found') {
+  // error.status, error.code, error.message, error.details, error.requestId
+}
+```
+
+在单次调用或 `createLobeHub` 中传入 `throwOnError: true`，即可改为抛出错误；此时 `data` 的类型始终存在。
+
+<a id="retries-and-timeouts" />
+
+### 重试与超时
+
+可以安全重发的请求在遇到 `408`、`429`、`5xx` 和网络错误时，最多重试 `maxRetries` 次（默认 2 次），采用指数退避（约 0.5 秒、1 秒、2 秒…… 最长 8 秒，带 ±25% 抖动），或严格按服务端的 `Retry-After` 等待。`Retry-After` 超过 60 秒时，SDK 不再等待，直接返回错误。“可以安全重发” 指 `GET`、`HEAD`、`OPTIONS`、`PUT`、`DELETE`，或带 `idempotencyKey` 的 `POST`；普通 `POST`、`PATCH` 和流式请求从不重发。带 Key 的 `POST` 在首次尝试仍在执行时重发，会收到 `409` `idempotency_conflict`，SDK 会等待后再重试。
+
+`timeout` 限定每次尝试等待响应头的时间。两个设置都可以在客户端或单次调用上配置：
+
+```ts
+const lobehub = createLobeHub({ apiKey, maxRetries: 4, timeout: 30_000 });
+
+await lobehub.agents.list({ maxRetries: 0, timeout: 5000 });
+
+await lobehub.agents.create({ body: { title: 'Researcher' }, idempotencyKey: crypto.randomUUID() });
+```
+
+### 分页遍历
+
+`paginate` 沿着 `nextCursor` 逐页读取，并逐条产出条目（`items`，或端点自己的数组键，如 `agents`）。除 `cursor` 外的查询参数会随每一页一起发送。
+
+```ts
+for await (const agent of lobehub.paginate(lobehub.agents.list, { query: { limit: 100 } })) {
+  console.log(agent.id);
+}
+```
+
+### 流式获取响应
+
+`responses.stream` 以 `stream: true` 发起响应，并产出带类型的 OpenResponses 事件。`finalResponse()` 会读完整个流，并返回最终的响应对象；调用 `abort()` 或跳出循环会关闭连接。
+
+```ts
+const stream = lobehub.responses.stream({ model: 'agt_xxx', input: 'Summarize my week' });
+for await (const event of stream) {
+  if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
+}
+
+const response = await lobehub.responses.stream({ model: 'agt_xxx', input: 'Hi' }).finalResponse();
+```
+
+事件类型见[流式响应](/zh/docs/development/api/streaming#with-streaming)。
+
+### Agent 运行
+
+`runs.create` 在后台启动一次 Agent 运行，并以 `202` 返回运行 ID；`runs.get` 读取其状态、用量和结果。在此之上还有三个辅助方法：
+
+- `runs.stream(id)` 产出带类型的运行事件：从第一个事件（或 `after` 之后）开始回放，服务端提前关闭连接时用 `Last-Event-ID` 重连，并在 `run.completed`、`run.failed`、`run.cancelled` 或 `run.waiting` 时结束。`finalEvent()` 会读完整个流。
+- `runs.createAndStream(body)` 启动运行并返回它的事件流。
+- `runs.wait(id)` 轮询直到运行结束或需要你介入，并在介入处理后沿 `continuedByRunId` 跟进到接续的运行。
+
+```ts
+const stream = await lobehub.runs.createAndStream({
+  agentId: 'agt_xxx',
+  input: 'Clean up the stale branches',
+});
+for await (const event of stream) {
+  if (event.type === 'message.delta') process.stdout.write(event.data.delta);
+}
+```
+
+运行需要 `run:read` / `run:write` scope；启动或恢复运行还需要 `model:invoke`。
+
+### 生成
+
+`text.generate` 和 `objects.generate` 执行一次补全并立即返回结果。`images.generate` 和 `videos.generate` 发起图像和视频生成。`generations.wait` 轮询某个生成任务，直到状态为 `success` 或 `error`；超过 `timeout`（默认 10 分钟）时以 `GenerationWaitTimeoutError` 拒绝。
+
+```ts
+const { data } = await lobehub.videos.generate({
+  body: { model: 'seedance-1-0-pro', prompt: 'Waves at sunset', provider: 'volcengine' },
+});
+const video = await lobehub.generations.wait(data!.data.generations[0].id);
+if (video.status === 'success') console.log(video.asset?.url);
+```
+
+<a id="sign-in-with-oidc-and-pkce" />
+
+### 使用 OIDC 和 PKCE 登录
+
+适用于每位用户通过**公开客户端**（没有客户端密钥，例如 LobeHub 内置客户端）登录的原生应用和桌面应用。这些辅助函数不会发送客户端密钥，因此不适用于在设置中注册的 Web OAuth 应用（机密客户端）；见 [OIDC 与 PKCE](/zh/docs/development/api/authentication#oidc-with-pkce)。
+
+```ts
+import {
+  createAuthorizationUrl,
+  createLobeHub,
+  createPkcePair,
+  exchangeAuthorizationCode,
+  parseAuthorizationCallback,
+  refreshAccessToken,
+} from '@lobehub/sdk';
+
+const client = { clientId: 'your-public-client-id', redirectUri: 'http://127.0.0.1:8765/callback' };
+const state = crypto.randomUUID();
+const pkce = await createPkcePair();
+const url = createAuthorizationUrl({ ...client, codeChallenge: pkce.challenge, state });
+// open `url` in the system browser, then receive `callbackUrl`
+
+const code = parseAuthorizationCallback(callbackUrl, state);
+let tokens = await exchangeAuthorizationCode({ ...client, code, codeVerifier: pkce.verifier });
+
+const lobehub = createLobeHub({
+  accessToken: async () => {
+    if (tokens.expiresAt - Date.now() < 60_000) {
+      tokens = await refreshAccessToken({
+        clientId: client.clientId,
+        refreshToken: tokens.refreshToken!,
+      });
+      // persist tokens.refreshToken: refresh tokens rotate
+    }
+    return tokens.accessToken;
+  },
+});
+```
+
+`code: 'invalid_grant'` 的 `LobeHubOAuthError` 表示用户需要重新登录。
+
+## Python SDK
+
+<Callout type="info">
+  **即将推出**（[#23337](https://github.com/lobehub/lobehub/pull/23337)）。`lobehub` 包尚未发布到
+  PyPI。以下示例展示的是该 PR 中的接口，正式发布前可能调整。
+</Callout>
+
+```bash
+pip install lobehub
+```
+
+需要 Python 3.9 或更高版本。同时提供同步客户端（`LobeHub`）和异步客户端（`AsyncLobeHub`）。方法以普通 dict 返回响应信封中的 `data`，并用 `TypedDict` 标注类型。
+
+```python
+from lobehub import LobeHub, NotFoundError
+
+client = LobeHub(api_key="sk-lh-...")  # or set LOBEHUB_API_KEY; workspace_id="ws_..." for a Workspace
+
+me = client.users.me()
+print(me["id"])
+
+for agent in client.agents.iter_list(limit=50):
+    print(agent["id"], agent["title"])
+
+agent = client.agents.create({"title": "Reviewer"}, idempotency_key="create-reviewer-1")
+
+try:
+    client.agents.get("agt_missing")
+except NotFoundError as error:
+    print(error.status_code, error.code, error.request_id)
+
+with client.responses.stream({"model": "agt_...", "input": "Summarize my week"}) as stream:
+    for event in stream:
+        if event["type"] == "response.output_text.delta":
+            print(event["delta"], end="", flush=True)
+    final = stream.final_response()
+```
+
+```python
+import asyncio
+from lobehub import AsyncLobeHub
+
+
+async def main() -> None:
+    async with AsyncLobeHub() as client:
+        me = await client.users.me()
+        print(me["id"])
+
+
+asyncio.run(main())
+```
+
+选项：`api_key`、`access_token`（字符串或可调用对象）、`base_url`（或 `LOBEHUB_BASE_URL`）、`workspace_id`、`timeout`（秒，默认 600）和 `max_retries`（默认 2）。错误按状态码分为 `APIError` 的各个子类（`BadRequestError`、`AuthenticationError`、`PermissionDeniedError`、`NotFoundError`、`ConflictError`、`UnprocessableEntityError`、`RateLimitError`、`InternalServerError`），未收到响应时抛出 `APIConnectionError` / `APITimeoutError`。`lobehub.oauth` 提供与 TypeScript SDK 相同的 PKCE 辅助函数。
+
+## 文件上传
+
+上传使用 `multipart/form-data`，需要 `file:write` scope。
+
+| 端点                           | 字段                                                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/files`         | `file`（必填）；可选 `knowledgeBaseId`、`agentId`、`sessionId`、`directory`、`skipCheckFileType`、`skipDeduplication` |
+| `POST /api/v1/files/batches` | `files`（1–20 个文件）；可选字段同上，但不含 `skipDeduplication`                                                          |
+
+限制：单个文件最大 100 MB，文件名最长 255 个字符，文件类型需在允许列表内，涵盖图片、视频、音频、文本、PDF、Office 文档、YAML、JSON、Markdown 和 CSV。账户超出存储上限时，上传也可能被拒绝。
+
+```bash
+curl https://app.lobehub.com/api/v1/files \
+  -H "Authorization: Bearer $LOBEHUB_API_KEY" \
+  -F "file=@./report.pdf" \
+  -F "knowledgeBaseId=kb_xxx"
+```
+
+在 TypeScript SDK 中，`files.upload` 接受本地文件路径（Node、Bun、Deno）、`File`、`Blob` 或原始字节，以及其他上传字段。文件名默认取 `File` 的名称或路径中的文件名；上传原始字节时请传入 `name` 和 `type`。
+
+```ts
+const { data, error } = await lobehub.files.upload('./report.pdf', { knowledgeBaseId: 'kb_xxx' });
+if (!error) console.log(data.data.file.id);
+```
+
+响应包含文件记录 `{ file: { id, name, fileType, url, … } }`。上传之后：
+
+- `GET /files/{id}/url?expiresIn=3600` 返回临时下载 URL。
+- `POST /files/{id}/parses` 提取文本；`POST /files/{id}/chunks` 对文本切分并向量化，以便搜索。
+- 上传时附带 `knowledgeBaseId`，文件会直接放入对应资源库。

@@ -1,11 +1,13 @@
 import { cssVar } from '@lobehub/ui';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /**
  * lucide-react 1.47 has no FolderDashed, and a strokeDasharray on the stock
  * FolderIcon is imperceptible at 14px. This is the lucide `folder` outline
  * redrawn with wide, rounded dashes so the unselected state actually reads.
  */
-const DashedFolderIcon = ({ size = 14 }: { size?: number }) => (
+const DashedFolderIcon = ({ size = ICON_SIZE.sm }: { size?: number }) => (
   <svg
     aria-hidden
     fill="none"

@@ -197,7 +197,7 @@ const KeyValueEditor = memo<KeyValueEditorProps>(
             icon={<Icon icon={LucidePlus} />}
             size={'small'}
             style={{ marginTop: items.length > 0 ? 16 : 8 }}
-            type="dashed"
+            variant="dashed"
             onClick={handleAdd}
           >
             {addButtonText || t('KeyValueEditor.addButton')}

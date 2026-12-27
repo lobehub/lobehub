@@ -67,7 +67,7 @@ const GuideModalContent = memo<GuideModalContentProps>(
           >
             {cancelText ? <Button onClick={handleCancel}>{cancelText}</Button> : null}
             {okText ? (
-              <Button type={'primary'} onClick={handleOk}>
+              <Button variant={'primary'} onClick={handleOk}>
                 {okText}
               </Button>
             ) : null}

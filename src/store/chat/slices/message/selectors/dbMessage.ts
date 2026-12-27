@@ -80,6 +80,27 @@ export const getDbMessageByToolCallId = (id: string) => (s: ChatStoreState) => {
 };
 
 /**
+ * Get a tool call from the assistant message that made it, with the state of its result.
+ * There is no tool message before the arguments are complete, so a call that is
+ * still being written can only be found here.
+ */
+const getToolCall = (messageId: string, toolCallId: string) => (s: ChatStoreState) => {
+  for (const messages of Object.values(s.dbMessagesMap)) {
+    const call = chatHelpers
+      .getMessageById(messages, messageId)
+      ?.tools?.find((tool) => tool.id === toolCallId);
+    if (!call) continue;
+    const result = messages.find((message) => message.tool_call_id === toolCallId);
+    return {
+      apiName: call.apiName,
+      arguments: call.arguments,
+      finished: !!(result?.content || result?.pluginState || result?.pluginError),
+      state: result?.pluginState,
+    };
+  }
+};
+
+/**
  * Get traceId from a message by ID
  */
 const getTraceIdByDbMessageId = (id: string) => (s: ChatStoreState) =>
@@ -236,9 +257,8 @@ export const selectActivatedSkillsFromMessages = (
  * @param messages - Array of chat messages to search
  * @returns The latest todos state or undefined if not found
  */
-export const selectTodosFromMessages = (
-  messages: UIChatMessage[],
-): StepContextTodos | undefined => extractTodosFromMessages(messages);
+export const selectTodosFromMessages = (messages: UIChatMessage[]): StepContextTodos | undefined =>
+  extractTodosFromMessages(messages);
 
 /**
  * Select todos from the current agent turn only — messages after the last
@@ -282,6 +302,7 @@ export const dbMessageSelectors = {
   getDbMessageById,
   getDbMessageByToolCallId,
   getDbMessagesByKey,
+  getToolCall,
   getTraceIdByDbMessageId,
   inboxActiveTopicDbMessages,
   isCurrentDbChatLoaded,

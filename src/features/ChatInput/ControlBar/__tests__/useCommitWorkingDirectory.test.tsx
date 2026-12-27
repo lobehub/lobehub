@@ -20,7 +20,7 @@ const testState = vi.hoisted(() => ({
     updateTopicMetadata: vi.fn(),
   },
   currentDeviceId: 'this-machine' as string | undefined,
-  updateDeviceCwd: vi.fn(),
+  recordPickedWorkingDir: vi.fn(),
   resolveGatewayDeviceId: vi.fn(async (): Promise<string | undefined> => undefined),
   effective: {
     agencyConfig: undefined as Record<string, unknown> | undefined,
@@ -50,8 +50,8 @@ vi.mock('@/store/chat/selectors', () => ({
 }));
 
 vi.mock('@/store/device', () => ({
-  useDeviceStore: (selector: (s: { updateDeviceCwd: unknown }) => unknown) =>
-    selector({ updateDeviceCwd: testState.updateDeviceCwd }),
+  useDeviceStore: (selector: (s: { recordPickedWorkingDir: unknown }) => unknown) =>
+    selector({ recordPickedWorkingDir: testState.recordPickedWorkingDir }),
 }));
 
 vi.mock('@/store/electron', () => ({
@@ -167,11 +167,9 @@ describe('useCommitWorkingDirectory — localTarget', () => {
 
     await result.current.commit({ path: '/local/repo' }, { localTarget: true });
 
-    expect(testState.updateDeviceCwd).toHaveBeenCalledWith(
-      'this-machine',
-      { path: '/local/repo' },
-      { setDefault: false },
-    );
+    expect(testState.recordPickedWorkingDir).toHaveBeenCalledWith('this-machine', {
+      path: '/local/repo',
+    });
   });
 
   it('records the picked folder on the same newly resolved device as the topic', async () => {
@@ -186,16 +184,14 @@ describe('useCommitWorkingDirectory — localTarget', () => {
       'topic',
       expect.objectContaining({ boundDeviceId: 'resolved-device', workingDirectory: '/repo' }),
     );
-    expect(testState.updateDeviceCwd).toHaveBeenCalledWith(
-      'resolved-device',
-      { path: '/repo' },
-      { setDefault: false },
-    );
+    expect(testState.recordPickedWorkingDir).toHaveBeenCalledWith('resolved-device', {
+      path: '/repo',
+    });
   });
 
   it('keeps the selection unchanged when saving the reusable directory fails', async () => {
     testState.chat.activeTopicId = 'topic';
-    testState.updateDeviceCwd.mockRejectedValueOnce(new Error('save failed'));
+    testState.recordPickedWorkingDir.mockRejectedValueOnce(new Error('save failed'));
     const { result } = renderHook(() => useCommitWorkingDirectory('agent-id'));
 
     await expect(result.current.commit({ path: '/repo' })).rejects.toThrow('save failed');
@@ -394,6 +390,36 @@ describe('useCommitWorkingDirectory — commitAgentDefault', () => {
         .then(startTopic),
     ).rejects.toThrow('save failed');
     expect(startTopic).not.toHaveBeenCalled();
+  });
+
+  it('writes an explicitly named device, not the stale resolved target', async () => {
+    // The sidebar "+" moves the agent to another device in the same action;
+    // the resolved target still names this machine when the folder is written.
+    const { result } = renderHook(() => useCommitWorkingDirectory('agent-id', null));
+
+    await result.current.commitAgentDefault('/repo', { deviceId: 'device-b', rethrow: true });
+
+    expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith(
+      'agent-id',
+      { agencyConfig: { workingDirByDevice: { 'device-b': '/repo' } } },
+      { replaceWorkingDirDeviceIds: ['device-b'], rethrow: true },
+    );
+  });
+
+  it("keeps a workspace agent's folder on this machine in the per-user slot", async () => {
+    testState.agent.agentMap = { 'agent-id': { workspaceId: 'ws-1' } };
+    // A public-workspace member who had no personal target yet: the resolved
+    // scope is still the shared one when the "+" moves them to this machine.
+    testState.effective = { ...testState.effective, workspaceScoped: true };
+
+    const { result } = renderHook(() => useCommitWorkingDirectory('agent-id', null));
+
+    await result.current.commitAgentDefault('/repo', { deviceId: 'this-machine' });
+
+    expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
+    expect(testState.agent.updateAgentRuntimeEnvConfigById).toHaveBeenCalledWith('agent-id', {
+      workingDirectory: '/repo',
+    });
   });
 
   it('exposes the workspace preference loading state for writers to wait on', () => {

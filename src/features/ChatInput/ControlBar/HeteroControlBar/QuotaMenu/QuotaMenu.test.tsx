@@ -11,6 +11,7 @@ import { openQuotaCalendarModal } from '@/features/AgentQuotaCalendar';
 import { cacheScope } from '@/libs/replica';
 import { hashQuotaSourceKey, quotaPanelResource } from '@/store/agentQuota/projection';
 
+import { AntigravityQuotaMenu } from './AntigravityQuotaMenu';
 import ClaudeCodeQuotaMenu from './ClaudeCodeQuotaMenu';
 import CodexQuotaMenu from './CodexQuotaMenu';
 import KimiCodeQuotaMenu from './KimiCodeQuotaMenu';
@@ -19,6 +20,7 @@ import { claudeSnapshot, codexSnapshot, isolateQuotaReplica, kimiCodeSnapshot } 
 
 const mockService = vi.hoisted(() => ({
   consumeCodexRateLimitResetCredit: vi.fn(),
+  getAntigravityQuota: vi.fn(),
   getClaudeCodeQuota: vi.fn(),
   getCodexQuota: vi.fn(),
   getKimiCodeQuota: vi.fn(),
@@ -39,6 +41,9 @@ vi.mock('@/features/AgentQuotaCalendar', () => ({
 }));
 
 vi.mock('@/features/ChatInput/hooks/useAgentId', () => ({ useAgentId: () => 'agent-1' }));
+vi.mock('../../HeteroModel/useEffectiveHeteroProvider', () => ({
+  useSelectedHeteroModel: () => undefined,
+}));
 
 const { confirmModalMock, toastErrorMock, toastSuccessMock } = vi.hoisted(() => ({
   confirmModalMock: vi.fn(),
@@ -92,6 +97,7 @@ vi.mock('@/services/agentQuota', () => ({ agentQuotaService: mockQuotaService })
 // target the exact i18n key + params a snapshot should produce.
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'en-US' },
     t: translate,
   }),
 }));
@@ -106,15 +112,17 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
         ...(await importOriginal<object>()),
         ActionIcon: ({
           disabled,
+          'aria-label': ariaLabel,
           onClick,
           title,
         }: {
-          disabled?: boolean;
-          onClick?: () => void;
-          title?: string;
+          'aria-label'?: string;
+          'disabled'?: boolean;
+          'onClick'?: () => void;
+          'title'?: string;
         }) => (
           <button
-            aria-label={title}
+            aria-label={ariaLabel ?? title}
             data-testid={title ? 'calendar' : 'refresh'}
             disabled={disabled}
             type="button"
@@ -151,16 +159,18 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
     async (importOriginal) => ({
       ...((await importOriginal()) as Record<string, unknown>),
       ActionIcon: ({
+        'aria-label': ariaLabel,
         onClick,
         title,
         disabled,
       }: {
-        disabled?: boolean;
-        onClick?: (e: React.MouseEvent) => void;
-        title?: string;
+        'aria-label'?: string;
+        'disabled'?: boolean;
+        'onClick'?: (e: React.MouseEvent) => void;
+        'title'?: string;
       }) => (
         <button
-          aria-label={title}
+          aria-label={ariaLabel ?? title}
           data-testid={title ? 'calendar' : 'refresh'}
           disabled={disabled}
           type="button"
@@ -192,6 +202,7 @@ beforeEach(() => {
   isolateQuotaReplica();
   confirmModalMock.mockReset();
   mockService.consumeCodexRateLimitResetCredit.mockReset();
+  mockService.getAntigravityQuota.mockReset();
   mockService.getClaudeCodeQuota.mockReset();
   mockService.getCodexQuota.mockReset();
   mockService.getKimiCodeQuota.mockReset();
@@ -227,10 +238,79 @@ describe('quota panels sharing the account pool', () => {
 
     for (const name of ['claudeQuota', 'codexQuota', 'kimiCodeQuota']) {
       const trigger = screen.getByRole('button', { name: `heteroAgent.${name}.tooltip` });
-      await waitFor(() => expect(trigger.textContent).toContain('compactLeft:92'));
+      await waitFor(() => expect(trigger.textContent).toContain('used:8'));
     }
     expect(mockQuotaService.listAccounts).toHaveBeenCalledTimes(1);
     expect(mockQuotaService.listBindings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AntigravityQuotaMenu', () => {
+  const bucket = (overrides: Record<string, unknown>) => ({
+    disabled: false,
+    id: 'gemini-weekly',
+    name: 'Weekly Limit Remaining',
+    remainingAmount: null,
+    remainingFraction: 1,
+    resetsAt: null,
+    window: 'weekly',
+    ...overrides,
+  });
+
+  it('shows each group on the trigger and treats a passed reset as refilled', async () => {
+    const sample = {
+      error: null,
+      groups: [
+        {
+          buckets: [
+            bucket({ remainingFraction: 0.6847, resetsAt: Date.now() + 86_400_000 }),
+            bucket({
+              id: 'gemini-5h',
+              name: 'Five Hour Limit Remaining',
+              remainingFraction: 0.078,
+              resetsAt: Date.now() - 1000,
+              window: '5h',
+            }),
+            bucket({ id: 'future', name: 'Dynamic limit', remainingFraction: null }),
+          ],
+          name: 'Gemini Models',
+        },
+        {
+          buckets: [bucket({ id: '3p-weekly', remainingFraction: 0.5 })],
+          name: 'Claude and GPT models',
+        },
+      ],
+      provider: 'antigravity',
+      status: 'ok',
+      updatedAt: Date.now(),
+    };
+    mockService.getAntigravityQuota.mockResolvedValue(sample);
+    render(<AntigravityQuotaMenu command="/custom/agy" />);
+
+    // Visible without opening the panel, like Claude Code and Codex.
+    const trigger = screen.getByRole('button', { name: 'heteroAgent.antigravityQuota.tooltip' });
+    await waitFor(() => expect(trigger.textContent).toContain('Gemini'));
+    expect(trigger.textContent).toContain('used:32');
+    expect(trigger.textContent).toContain('Claude/GPT');
+    expect(trigger.textContent).toContain('used:50');
+    expect(mockService.getAntigravityQuota).toHaveBeenCalledWith({
+      command: '/custom/agy',
+      env: undefined,
+      force: undefined,
+    });
+
+    fireEvent.click(trigger);
+    expect(await screen.findByText('Gemini Models')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:32')).toBeTruthy();
+    // The 5-hour bucket reset a second ago: refilled to 0% used, not its last 92% used.
+    expect(screen.getByText('heteroAgent.quota.used:0')).toBeTruthy();
+    expect(screen.queryByText('heteroAgent.quota.used:92')).toBeNull();
+    expect(screen.getByText('heteroAgent.antigravityQuota.unknown')).toBeTruthy();
+
+    mockService.getAntigravityQuota.mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
+    expect(await screen.findByText('heteroAgent.antigravityQuota.error')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:32')).toBeTruthy();
   });
 });
 
@@ -259,15 +339,15 @@ describe('KimiCodeQuotaMenu', () => {
     expect(screen.getByText('heteroAgent.quota.weekly')).toBeTruthy();
     expect(screen.getByText('heteroAgent.kimiCodeQuota.monthly')).toBeTruthy();
     expect(screen.getByText('heteroAgent.kimiCodeQuota.monthlyCode')).toBeTruthy();
-    expect(screen.getByText('92%')).toBeTruthy();
-    expect(screen.getByText('39%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:8')).toBeTruthy();
+    expect(screen.getAllByText('heteroAgent.quota.used:61').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('heteroAgent.kimiCodeQuota.extraUsage')).toBeTruthy();
     expect(
       screen.getByText((content) => content.startsWith('heteroAgent.kimiCodeQuota.monthlyCap:')),
     ).toBeTruthy();
-    // The trigger compacts every window into the tightest remaining value.
+    // The trigger compacts every window into the highest usage value.
     const trigger = screen.getByRole('button', { name: 'heteroAgent.kimiCodeQuota.tooltip' });
-    expect(trigger.textContent).toContain('heteroAgent.quota.compactLeft:39');
+    expect(trigger.textContent).toContain('heteroAgent.quota.used:61');
     expect(mockService.getKimiCodeQuota).toHaveBeenCalledWith({ env: undefined });
   });
 
@@ -276,13 +356,13 @@ describe('KimiCodeQuotaMenu', () => {
     mockService.getKimiCodeQuota.mockResolvedValueOnce(kimiCodeSnapshot(live));
     const badge = () => screen.getByRole('button', { name: 'heteroAgent.kimiCodeQuota.tooltip' });
     const first = render(<KimiCodeQuotaMenu />);
-    await waitFor(() => expect(badge().textContent).toContain('compactLeft:92'));
+    await waitFor(() => expect(badge().textContent).toContain('used:8'));
     first.unmount();
 
     // The next sample never answers: the badge can only come from the replica.
     mockService.getKimiCodeQuota.mockImplementation(() => new Promise(() => {}));
     render(<KimiCodeQuotaMenu />);
-    await waitFor(() => expect(badge().textContent).toContain('compactLeft:92'));
+    await waitFor(() => expect(badge().textContent).toContain('used:8'));
   });
 
   it('keeps the stored snapshot when a reload samples an error before hydration', async () => {
@@ -319,7 +399,7 @@ describe('KimiCodeQuotaMenu', () => {
     });
     releaseStorage();
 
-    await waitFor(() => expect(badge().textContent).toContain('compactLeft:92'));
+    await waitFor(() => expect(badge().textContent).toContain('used:8'));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
@@ -383,6 +463,44 @@ describe('KimiCodeQuotaMenu', () => {
 });
 
 describe('CodexQuotaMenu', () => {
+  it('shows a stale warning for the confirmed account and clears its quota when the login changes', async () => {
+    mockService.getCodexQuota
+      .mockResolvedValueOnce(
+        codexSnapshot({
+          credits: { balance: '1250.75', unlimited: false },
+          identity: { externalAccountId: 'a' },
+          session: { resetsAt: null, usedPercent: 19, windowMinutes: 300 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        codexSnapshot({
+          error: 'Codex RPC timed out',
+          identity: { externalAccountId: 'a' },
+          status: 'error',
+        }),
+      )
+      .mockResolvedValueOnce(
+        codexSnapshot({
+          error: 'Codex RPC timed out',
+          identity: { externalAccountId: 'b' },
+          status: 'error',
+        }),
+      );
+
+    render(<CodexQuotaMenu />);
+    expect(await screen.findByText('1250.75')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
+    expect(await screen.findByText('heteroAgent.quota.refreshFailed')).toBeTruthy();
+    expect(screen.getAllByText('heteroAgent.quota.used:19').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('1250.75')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
+    expect(await screen.findByText('heteroAgent.codexQuota.errorGeneric')).toBeTruthy();
+    expect(screen.queryByText('heteroAgent.quota.used:19')).toBeNull();
+    expect(screen.queryByText('1250.75')).toBeNull();
+  });
+
   it('opens the usage calendar for the codex account from the header switcher', async () => {
     mockService.getCodexQuota.mockResolvedValue(
       codexSnapshot({
@@ -429,19 +547,16 @@ describe('CodexQuotaMenu', () => {
 
     render(<CodexQuotaMenu command="codex" />);
 
-    expect(await screen.findByText('81%')).toBeTruthy();
-    expect(screen.getByText('12%')).toBeTruthy();
-    expect(screen.getByText('heteroAgent.quota.compactLeft:12')).toBeTruthy();
-    expect(
-      screen
-        .getByRole('button', { name: 'heteroAgent.codexQuota.tooltip' })
-        .getAttribute('data-quota-level'),
-    ).toBe('low');
+    expect(await screen.findByText('heteroAgent.quota.used:19')).toBeTruthy();
+    expect(screen.getAllByText('heteroAgent.quota.used:88').length).toBeGreaterThanOrEqual(1);
+    const trigger = screen.getByRole('button', { name: 'heteroAgent.codexQuota.tooltip' });
+    expect(trigger.textContent).toContain('heteroAgent.quota.used:88');
+    expect(trigger.getAttribute('data-quota-level')).toBe('low');
     expect(screen.getByText('heteroAgent.codexQuota.fiveHour')).toBeTruthy();
     expect(screen.getByText('heteroAgent.quota.weekly')).toBeTruthy();
-    // each bar fill is styled (height + color), and a low window paints differently
+    // each bar fill is styled (height + color), and a high-usage window paints differently
     const fills = [...document.querySelectorAll<HTMLElement>('div[data-quota-level]')];
-    expect(fills.map((fill) => fill.style.width)).toEqual(['81%', '12%']);
+    expect(fills.map((fill) => fill.style.width)).toEqual(['19%', '88%']);
     const [normalFill, lowFill] = fills;
     expect(normalFill.className).not.toBe('');
     expect(lowFill.className).not.toBe('');
@@ -497,15 +612,16 @@ describe('CodexQuotaMenu', () => {
 
     render(<CodexQuotaMenu />);
 
-    expect(await screen.findByText('heteroAgent.quota.compactLeft:80')).toBeTruthy();
+    const trigger = screen.getByRole('button', { name: 'heteroAgent.codexQuota.tooltip' });
+    await waitFor(() => expect(trigger.textContent).toContain('heteroAgent.quota.used:20'));
     expect(screen.getByText('heteroAgent.codexQuota.fiveHour')).toBeTruthy();
     expect(screen.getByText('heteroAgent.quota.weekly')).toBeTruthy();
     expect(screen.queryByText('Codex Other · heteroAgent.quota.session')).toBeNull();
     expect(screen.queryByText('Codex Other · heteroAgent.codexQuota.monthly')).toBeNull();
-    expect(screen.getByText('90%')).toBeTruthy();
-    expect(screen.getByText('80%')).toBeTruthy();
-    expect(screen.queryByText('2%')).toBeNull();
-    expect(screen.queryByText('60%')).toBeNull();
+    expect(screen.getByText('heteroAgent.quota.used:10')).toBeTruthy();
+    expect(screen.getAllByText('heteroAgent.quota.used:20').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('heteroAgent.quota.used:98')).toBeNull();
+    expect(screen.queryByText('heteroAgent.quota.used:40')).toBeNull();
   });
 
   it('renders the credits-unavailable footer when the RPC omits credits', async () => {
@@ -632,7 +748,9 @@ describe('CodexQuotaMenu', () => {
         idempotencyKey: expect.any(String),
       }),
     );
-    expect(await screen.findByText('100%')).toBeTruthy();
+    expect((await screen.findAllByText('heteroAgent.quota.used:0')).length).toBeGreaterThanOrEqual(
+      1,
+    );
     expect(screen.getByText('heteroAgent.codexQuota.resetSuccess')).toBeTruthy();
     expect(toastSuccessMock).toHaveBeenCalledWith('heteroAgent.codexQuota.resetSuccess');
   });
@@ -662,7 +780,9 @@ describe('CodexQuotaMenu', () => {
 
     render(<CodexQuotaMenu />);
 
-    expect(await screen.findByText('4%')).toBeTruthy();
+    expect((await screen.findAllByText('heteroAgent.quota.used:96')).length).toBeGreaterThanOrEqual(
+      1,
+    );
     fireEvent.click(screen.getByText('heteroAgent.codexQuota.resetCredits:1'));
 
     fireEvent.click(screen.getByTestId('refresh'));
@@ -676,7 +796,9 @@ describe('CodexQuotaMenu', () => {
       await confirmModalMock.mock.calls[0][0].onOk();
     });
 
-    expect(await screen.findByText('100%')).toBeTruthy();
+    expect((await screen.findAllByText('heteroAgent.quota.used:0')).length).toBeGreaterThanOrEqual(
+      1,
+    );
     expect((screen.getByTestId('refresh') as HTMLButtonElement).disabled).toBe(false);
 
     await act(async () => {
@@ -688,8 +810,8 @@ describe('CodexQuotaMenu', () => {
       );
     });
 
-    expect(screen.getByText('100%')).toBeTruthy();
-    expect(screen.queryByText('20%')).toBeNull();
+    expect(screen.getAllByText('heteroAgent.quota.used:0').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('heteroAgent.quota.used:80')).toBeNull();
     expect((screen.getByTestId('refresh') as HTMLButtonElement).disabled).toBe(false);
   });
 });

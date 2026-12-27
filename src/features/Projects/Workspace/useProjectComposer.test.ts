@@ -9,6 +9,7 @@ import type { ProjectDetail } from '@/store/project';
 
 import {
   AttachmentsNotReadyError,
+  DirectoryUnavailableError,
   toConversationTitle,
   useProjectComposer,
 } from './useProjectComposer';
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   agentMap: {} as Record<string, unknown>,
   clearChatUploadFileList: vi.fn(),
   createProjectTopic: vi.fn(),
-  createTask: vi.fn(),
+  startTopic: vi.fn(),
   fileList: [] as unknown[],
   getAgentConfigById: vi.fn(),
   internal_dispatchAgentMap: vi.fn(),
@@ -51,12 +52,8 @@ vi.mock('@/store/projectWorkingDirectory', () => ({
   useProjectDirectoryStore: (selector: (state: unknown) => unknown) =>
     selector({
       createProjectTopic: mocks.createProjectTopic,
+      startTopic: mocks.startTopic,
     }),
-}));
-
-vi.mock('@/store/task', () => ({
-  useTaskStore: (selector: (state: unknown) => unknown) =>
-    selector({ createTask: mocks.createTask }),
 }));
 
 vi.mock('@/store/chat', () => {
@@ -158,7 +155,7 @@ describe('useProjectComposer', () => {
   it('sends the message and its attachments into the project conversation it creates', async () => {
     mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
     mocks.fileList = [image];
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
     const input = composer('  Plan the next milestone\nwith details  ');
 
     await act(async () => {
@@ -182,13 +179,12 @@ describe('useProjectComposer', () => {
     expect(mocks.navigate).toHaveBeenCalledWith('/project/apollo/topic/tpc_1');
     expect(input.clearContent).toHaveBeenCalled();
     expect(mocks.clearChatUploadFileList).toHaveBeenCalled();
-    expect(mocks.createTask).not.toHaveBeenCalled();
   });
 
   it('sends to the project agent the user picked instead of the main agent', async () => {
     mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
     mocks.agentMap = { reviewer: {} };
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'reviewer'));
+    const { result } = renderHook(() => useProjectComposer(project, 'reviewer'));
 
     await act(async () => {
       await result.current.send(composer('Review the release notes'));
@@ -202,17 +198,54 @@ describe('useProjectComposer', () => {
     );
   });
 
-  it('assigns a task to the picked project agent', async () => {
-    mocks.createTask.mockResolvedValue({ id: 'task_1', identifier: 'T-1', name: 'Ship it' });
-    const { result } = renderHook(() => useProjectComposer(project, 'task', 'reviewer'));
+  // The topic exists before the send, so the repository has to go with it.
+  it('starts the conversation in the repository picked in the context bar', async () => {
+    mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
+    const { result } = renderHook(() =>
+      useProjectComposer(project, 'coordinator', { environmentId: 'env-repo' }),
+    );
 
     await act(async () => {
-      await result.current.send(composer('Ship it'));
+      await result.current.send(composer('Fix the flaky test'));
     });
 
-    expect(mocks.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({ assigneeAgentId: 'reviewer', projectId: 'prj_1' }),
+    expect(mocks.createProjectTopic).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentId: 'env-repo', projectId: 'prj_1' }),
     );
+  });
+
+  // On a device the conversation is bound to the project folder picked there,
+  // not to the device's default directory.
+  it('starts the conversation in the project folder picked on a device', async () => {
+    mocks.startTopic.mockResolvedValue({ id: 'tpc_dir' });
+    const { result } = renderHook(() =>
+      useProjectComposer(project, 'coordinator', { directoryId: 'dir_mail' }),
+    );
+
+    await act(async () => {
+      await result.current.send(composer('Run the tests'));
+    });
+
+    expect(mocks.startTopic).toHaveBeenCalledWith('dir_mail', 'coordinator', 'Run the tests');
+    expect(mocks.createProjectTopic).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ context: { agentId: 'coordinator', topicId: 'tpc_dir' } }),
+    );
+  });
+
+  it('keeps the draft and says why when the picked folder cannot be reached', async () => {
+    mocks.startTopic.mockRejectedValue(new Error('Device is offline'));
+    const send = composer('Run the tests');
+    const { result } = renderHook(() =>
+      useProjectComposer(project, 'coordinator', { directoryId: 'dir_mail' }),
+    );
+
+    await act(async () => {
+      await expect(result.current.send(send)).rejects.toBeInstanceOf(DirectoryUnavailableError);
+    });
+
+    expect(send.clearContent).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
   /**
@@ -222,7 +255,7 @@ describe('useProjectComposer', () => {
   it('opens the conversation before the server has accepted the message', async () => {
     mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
     mocks.sendMessage.mockReturnValue(new Promise(() => {}));
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
     const input = composer('Hello');
 
     await act(async () => {
@@ -244,7 +277,7 @@ describe('useProjectComposer', () => {
     mocks.fileList = [image];
     const editor = mountConversationEditor();
     mocks.sendMessage.mockRejectedValue(new Error('device offline'));
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -264,7 +297,7 @@ describe('useProjectComposer', () => {
   it('keeps a draft refused before the conversation composer mounts in that conversation', async () => {
     mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
     mocks.sendMessage.mockRejectedValue(new Error('device offline'));
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -283,7 +316,7 @@ describe('useProjectComposer', () => {
       onPreflightFailure();
       throw new Error('refused');
     });
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -306,7 +339,7 @@ describe('useProjectComposer', () => {
       onPreflightFailure();
       throw new Error('skill unavailable');
     });
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -325,7 +358,7 @@ describe('useProjectComposer', () => {
     mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
     const other = mountConversationEditor('tpc_other');
     mocks.sendMessage.mockRejectedValue(new Error('device offline'));
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -340,7 +373,7 @@ describe('useProjectComposer', () => {
     const editor = mountConversationEditor();
     const abort = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
     mocks.sendMessage.mockRejectedValue(abort);
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -354,7 +387,7 @@ describe('useProjectComposer', () => {
   it('sends with the active workspace so its links stay inside it', async () => {
     mocks.workspaceSlug = 'acme';
     mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -371,7 +404,7 @@ describe('useProjectComposer', () => {
     mocks.agentMap = {};
     mocks.getAgentConfigById.mockResolvedValue({ model: 'm' });
     mocks.createProjectTopic.mockResolvedValue({ id: 'tpc_1' });
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('Hello'));
@@ -381,32 +414,9 @@ describe('useProjectComposer', () => {
     expect(mocks.sendMessage).toHaveBeenCalled();
   });
 
-  it('records a project task with its attachments in task mode', async () => {
-    mocks.createTask.mockResolvedValue({ id: 'task_1', identifier: 'T-1', name: 'Ship it' });
-    mocks.fileList = [image];
-    const { result } = renderHook(() => useProjectComposer(project, 'task', 'coordinator'));
-
-    await act(async () => {
-      await result.current.send(composer('Ship it\nwith the changelog'));
-    });
-
-    expect(mocks.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        assigneeAgentId: 'coordinator',
-        instruction: 'Ship it\nwith the changelog',
-        name: 'Ship it',
-        projectId: 'prj_1',
-      }),
-    );
-    expect(mocks.clearChatUploadFileList).toHaveBeenCalledWith('project-home:prj_1', ['file_1']);
-    expect(mocks.navigate).toHaveBeenCalledWith('/task/T-1/ship-it');
-    expect(mocks.createProjectTopic).not.toHaveBeenCalled();
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-  });
-
   it('ignores an empty composer and keeps a failed send in it', async () => {
     mocks.createProjectTopic.mockRejectedValue(new Error('denied'));
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await result.current.send(composer('   '));
@@ -426,7 +436,7 @@ describe('useProjectComposer', () => {
 
   it('refuses to send while an attachment is still uploading', async () => {
     mocks.fileList = [{ ...image, fileUrl: undefined, status: 'uploading' }];
-    const { result } = renderHook(() => useProjectComposer(project, 'chat', 'coordinator'));
+    const { result } = renderHook(() => useProjectComposer(project, 'coordinator'));
 
     await act(async () => {
       await expect(result.current.send(composer('Hello'))).rejects.toBeInstanceOf(

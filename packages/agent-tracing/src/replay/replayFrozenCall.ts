@@ -23,6 +23,8 @@ export interface ReplayAttempt {
 
 /** How a caller reaches `/webapi/chat/<provider>` — CLIs differ only in auth. */
 export interface ReplayConnection {
+  /** Transport to use; defaults to the global `fetch`. */
+  fetch?: typeof fetch;
   headers: Record<string, string>;
   serverUrl: string;
 }
@@ -52,8 +54,9 @@ export const replayFrozenCall = async ({
   const request = buildReplayRequest({ call, maxTokens, target, temperature, withTools });
   const startedAt = Date.now();
 
+  const fetchImpl = connection.fetch ?? fetch;
   try {
-    const res = await fetch(`${connection.serverUrl}/webapi/chat/${target.provider}`, {
+    const res = await fetchImpl(`${connection.serverUrl}/webapi/chat/${target.provider}`, {
       body: JSON.stringify(request),
       headers: connection.headers,
       method: 'POST',

@@ -196,12 +196,13 @@ const readMerges = (sheet: Worksheet, rowIndexes: number[], colCount: number) =>
 };
 
 const readSheet = (sheet: Worksheet): SheetModel => {
-  const colCount = Math.max(sheet.actualColumnCount, 1);
   const view = sheet.views?.[0] as { state?: string; xSplit?: number; ySplit?: number } | undefined;
   const previewRows: Row[] = [];
   sheet.eachRow((row: Row) => {
     if (previewRows.length < MAX_PREVIEW_ROWS) previewRows.push(row);
   });
+  // actualColumnCount counts populated columns; the grid needs the rightmost index.
+  const colCount = Math.max(1, ...previewRows.map((row) => row.cellCount));
   const rowIndexes = previewRows.map((row) => row.number);
   const { covered, spans } = readMerges(sheet, rowIndexes, colCount);
 

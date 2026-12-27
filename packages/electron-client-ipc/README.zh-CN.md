@@ -4,7 +4,7 @@
 
 ## 介绍
 
-在 Electron 应用中，IPC（进程间通信）是连接主进程（Main Process）、渲染进程（Renderer Process）以及 NextJS 进程的桥梁。为了更好地组织和管理这些通信，我们将 IPC 相关的代码分成了两个包：
+在 Electron 应用中，IPC（进程间通信）是连接主进程（Main Process）、渲染进程（Renderer Process）以及服务端进程的桥梁。为了更好地组织和管理这些通信，我们将 IPC 相关的代码分成了两个包：
 
 - `@lobechat/electron-client-ipc`：**客户端 IPC 包**
 - `@lobechat/electron-server-ipc`：**服务端 IPC 包**
@@ -21,7 +21,7 @@
 
 ### electron-server-ipc
 
-- 运行环境：在 Electron 主进程和 Next.js 服务端进程中运行
+- 运行环境：在 Electron 主进程和服务端进程中运行
 - 主要职责：
   - 提供基于 Socket 的 IPC 通信机制
   - 实现服务端（ElectronIPCServer）和客户端（ElectronIpcClient）通信组件

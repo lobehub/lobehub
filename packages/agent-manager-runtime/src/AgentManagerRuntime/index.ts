@@ -15,23 +15,25 @@
  * (e.g., server-side services vs client-side services).
  */
 import {
+  agentIdentityLines,
   marketToolsResultsPrompt,
   modelsResultsPrompt,
   searchAgentsResultsPrompt,
 } from '@lobechat/prompts';
 import {
+  agentDisplayName,
   type BuiltinToolResult,
   type DiscoverAssistantDetail,
-  getPluginMode,
   parsePluginEntry,
-  upsertPluginMode,
+  setBuiltinPluginMode,
+  upsertConnectorEnabled,
 } from '@lobechat/types';
 
 import { getAgentStoreState } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors/selectors';
 import { getAiInfraStoreState } from '@/store/aiInfra';
 import { getToolStoreState } from '@/store/tool';
-import { pluginSelectors } from '@/store/tool/selectors';
+import { builtinToolSelectors, pluginSelectors } from '@/store/tool/selectors';
 
 import { describeHeterogeneousAgent, renderHeteroRuntimeLines } from '../heteroAgentDescriptor';
 import type {
@@ -104,9 +106,9 @@ export class AgentManagerRuntime {
 
       const config = {
         avatar: params.avatar,
-        backgroundColor: params.backgroundColor,
         description: params.description,
         model: params.model,
+        name: params.name,
         openingMessage: params.openingMessage,
         openingQuestions: parseArrayParam(params.openingQuestions),
         plugins: parseArrayParam(params.plugins),
@@ -119,7 +121,7 @@ export class AgentManagerRuntime {
       const result = await this.agentService.createAgent({ config });
 
       return {
-        content: `Successfully created agent "${params.title}" with ID: ${result.agentId}`,
+        content: `Successfully created agent "${agentDisplayName(params)}" with ID: ${result.agentId}`,
         state: {
           agentId: result.agentId,
           success: true,
@@ -176,17 +178,21 @@ export class AgentManagerRuntime {
       // Handle togglePlugin - merge into config.plugins
       if (params.togglePlugin) {
         const { pluginId, enabled } = params.togglePlugin;
-        const isCurrentlyEnabled = getPluginMode(previousConfig?.plugins, pluginId) === 'pinned';
+        const existing = previousConfig?.plugins?.find(
+          (entry) => parsePluginEntry(entry).identifier === pluginId,
+        );
+        const isCurrentlyEnabled = existing
+          ? parsePluginEntry(existing).mode !== 'disabled'
+          : false;
         const shouldEnable = enabled !== undefined ? enabled : !isCurrentlyEnabled;
 
-        // upsertPluginMode preserves an already-matching entry as-is and
-        // flips a disabled entry back to pinned in place, instead of
-        // blindly pushing a duplicate bare-string identifier.
-        const newPlugins = upsertPluginMode(
-          previousConfig?.plugins,
-          pluginId,
-          shouldEnable ? 'pinned' : 'auto',
-        );
+        const newPlugins = builtinToolSelectors.needsBuiltinOverride(pluginId)
+          ? setBuiltinPluginMode(
+              previousConfig?.plugins,
+              pluginId,
+              shouldEnable ? 'auto' : 'disabled',
+            )
+          : upsertConnectorEnabled(previousConfig?.plugins, pluginId, shouldEnable);
 
         finalConfig = { ...finalConfig, plugins: newPlugins };
 
@@ -341,19 +347,21 @@ export class AgentManagerRuntime {
           plugins: pluginSummaries,
           provider: config.provider,
           ...(runtime && { runtime }),
+          speakingStyle: config.chatConfig?.speakingStyle,
           systemRole: config.systemRole,
         },
         meta: {
           avatar: config.avatar,
           backgroundColor: config.backgroundColor,
           description: raw.description as string | undefined,
+          name: config.name ?? undefined,
           tags: raw.tags as string[] | undefined,
           title: config.title,
         },
       };
 
       const parts: string[] = [];
-      if (detail.meta.title) parts.push(`**${detail.meta.title}**`);
+      parts.push(...agentIdentityLines(detail.meta));
       if (detail.meta.description) parts.push(detail.meta.description);
       if (detail.config.model)
         parts.push(`Model: ${detail.config.provider || ''}/${detail.config.model}`);
@@ -361,6 +369,7 @@ export class AgentManagerRuntime {
         parts.push(`Plugins: ${detail.config.plugins.join(', ')}`);
       }
       parts.push(...renderHeteroRuntimeLines(runtime));
+      if (detail.config.speakingStyle) parts.push(`Speaking style: ${detail.config.speakingStyle}`);
       if (detail.config.systemRole) {
         parts.push(`System Prompt: ${detail.config.systemRole}`);
       }

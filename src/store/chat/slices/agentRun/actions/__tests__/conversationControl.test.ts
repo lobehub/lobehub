@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lambdaClient } from '@/libs/trpc/client';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 import { messageService } from '@/services/message';
+import { shareChatService } from '@/services/shareChat';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useUserStore } from '@/store/user';
 
@@ -31,16 +32,14 @@ vi.mock('@/libs/trpc/client', () => ({
       stopPendingApproval: { mutate: vi.fn().mockResolvedValue({ success: true }) },
       submitHeteroIntervention: { mutate: vi.fn().mockResolvedValue({ success: true }) },
     },
-    shareChat: {
-      resolveInterventionBySource: {
-        mutate: vi.fn().mockResolvedValue({
-          contractVersion: 2,
-          status: 'unavailable',
-          success: false,
-        }),
-      },
-      stopPendingApproval: { mutate: vi.fn().mockResolvedValue({ success: true }) },
-    },
+  },
+}));
+
+// The share visitor's mirror of the owner endpoints, a business slot this build leaves empty.
+vi.mock('@/services/shareChat', () => ({
+  shareChatService: {
+    resolveInterventionBySource: vi.fn(),
+    stopPendingApproval: vi.fn(),
   },
 }));
 
@@ -71,16 +70,12 @@ beforeEach(() => {
       status: 'unavailable',
       success: false,
     });
-  vi.mocked(lambdaClient.shareChat.resolveInterventionBySource.mutate)
+  vi.mocked(shareChatService.resolveInterventionBySource)
     .mockReset()
-    .mockResolvedValue({
-      contractVersion: 2,
-      status: 'unavailable',
-      success: false,
-    });
-  vi.mocked(lambdaClient.shareChat.stopPendingApproval.mutate)
+    .mockResolvedValue({ handled: false });
+  vi.mocked(shareChatService.stopPendingApproval)
     .mockReset()
-    .mockResolvedValue({ operationId: 'operation-share', success: true } as any);
+    .mockResolvedValue({ operationId: 'operation-share', success: true });
   useChatStore.setState({
     updateTopicStatus: vi.fn().mockResolvedValue(undefined),
     questionSubmissions: {},
@@ -91,6 +86,40 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+const createToolMessageState = (
+  agentId: string,
+  topicId: string,
+  chatKey: string,
+  toolMessage: ReturnType<typeof createMockMessage>,
+) => ({
+  activeAgentId: agentId,
+  activeTopicId: topicId,
+  dbMessagesMap: { [chatKey]: [toolMessage] },
+  messagesMap: { [chatKey]: [toolMessage] },
+});
+
+const createToolCallMessage = () =>
+  createMockMessage({
+    id: 'tool-msg-1',
+    role: 'tool',
+    plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
+    tool_call_id: 'call-1',
+  });
+
+const createHeteroQuestionMessage = (parentId: string) =>
+  createMockMessage({
+    id: 'tool-msg-1',
+    parentId,
+    plugin: {
+      apiName: 'askUserQuestion',
+      arguments: '{}',
+      identifier: 'lobe-claude-code',
+      type: 'default',
+    },
+    role: 'tool',
+    tool_call_id: 'cc_call_1',
+  } as any);
 
 const captureActError = async (action: () => Promise<void>): Promise<unknown> => {
   let captured: unknown;
@@ -627,11 +656,7 @@ describe('ConversationControl actions', () => {
       const builderTopicId = 'builder-topic';
 
       // Create tool message
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       // Setup store with global context and builder context messages
       const globalKey = messageMapKey({ agentId: globalAgentId, topicId: null });
@@ -717,11 +742,7 @@ describe('ConversationControl actions', () => {
       const globalTopicId = 'global-topic';
 
       // Create tool message
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       const globalKey = messageMapKey({ agentId: globalAgentId, topicId: globalTopicId });
 
@@ -806,11 +827,7 @@ describe('ConversationControl actions', () => {
       const agentId = 'global-agent';
       const topicId = 'global-topic';
 
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       const globalKey = messageMapKey({ agentId, topicId });
 
@@ -853,7 +870,7 @@ describe('ConversationControl actions', () => {
     });
 
     describe('server-mode branch', () => {
-      it("uses a workspace member's effective device override to choose the resume transport", async () => {
+      it("uses a private workspace agent owner's device override to choose the resume transport", async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = 'workspace-agent';
         const topicId = 'workspace-topic';
@@ -878,7 +895,7 @@ describe('ConversationControl actions', () => {
           () => () =>
             ({
               userId: 'workspace-owner',
-              visibility: 'public',
+              visibility: 'private',
               workspaceId: 'workspace-1',
             }) as any,
         );
@@ -894,12 +911,7 @@ describe('ConversationControl actions', () => {
           );
 
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
         });
 
         vi.spyOn(result.current, 'isGatewayModeEnabled').mockReturnValue(true);
@@ -1053,7 +1065,7 @@ describe('ConversationControl actions', () => {
           plugin: {
             apiName: 'execScript',
             arguments: '{"command":"echo hi"}',
-            identifier: 'lobe-skills',
+            identifier: 'builtin-skills',
             type: 'builtin',
           },
           role: 'tool',
@@ -1125,12 +1137,7 @@ describe('ConversationControl actions', () => {
         } as any;
 
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
         });
         vi.spyOn(result.current, 'isGatewayModeEnabled').mockReturnValue(true);
         const executeGatewayAgentSpy = vi
@@ -1161,7 +1168,7 @@ describe('ConversationControl actions', () => {
           batchId: 'batch-durable',
           operationId: 'operation-durable',
           resolutionRequestId: expect.any(String),
-          streamFeatures: ['file_works', 'member_runtime_end'],
+          streamFeatures: ['file_works', 'image_tool_error_card', 'member_runtime_end'],
           targets: [{ toolCallId: 'call-durable', toolMessageId: 'tool-msg-durable' }],
         });
         expect(result.current.dbMessagesMap[chatKey][0].plugin?.arguments).toBe(
@@ -1200,12 +1207,7 @@ describe('ConversationControl actions', () => {
         } as any);
 
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
           pausedOperationId = result.current.startOperation({
             context: { agentId, topicId, threadId: null },
             type: 'execServerAgentRuntime',
@@ -1266,12 +1268,7 @@ describe('ConversationControl actions', () => {
           tool_call_id: 'call-claim-failure',
         } as any);
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
         });
         vi.spyOn(result.current, 'isGatewayModeEnabled').mockReturnValue(true);
         const mutation = vi.mocked(lambdaClient.aiAgent.resolveAgentInterventionBySource.mutate);
@@ -1312,12 +1309,7 @@ describe('ConversationControl actions', () => {
         } as any);
 
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
         });
         vi.spyOn(result.current, 'isGatewayModeEnabled').mockReturnValue(true);
         const executeGatewayAgentSpy = vi
@@ -1417,12 +1409,7 @@ describe('ConversationControl actions', () => {
 
         let serverOpId: string | undefined;
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
 
           serverOpId = result.current.startOperation({
             context: { agentId, topicId, threadId: null },
@@ -1488,12 +1475,7 @@ describe('ConversationControl actions', () => {
         } as any);
 
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
 
           result.current.startOperation({
             context: { agentId, topicId, threadId: null },
@@ -1546,12 +1528,7 @@ describe('ConversationControl actions', () => {
         } as any);
 
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
         });
 
         vi.spyOn(result.current, 'optimisticUpdateMessagePlugin').mockResolvedValue(undefined);
@@ -1599,12 +1576,7 @@ describe('ConversationControl actions', () => {
         } as any);
 
         act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
+          useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
 
           // Server op is indexed under the group-scope key. Without scope
           // forwarding the lookup would hit the default 'main' bucket instead.
@@ -1689,12 +1661,12 @@ describe('ConversationControl actions', () => {
         await result.current.approveToolCalling('tool-msg-share', '', context);
       });
 
-      expect(lambdaClient.shareChat.resolveInterventionBySource.mutate).toHaveBeenCalledWith(
+      expect(shareChatService.resolveInterventionBySource).toHaveBeenCalledWith(
+        'share-1',
+        topicId,
         expect.objectContaining({
           action: { scope: 'once', type: 'approve_tool' },
-          shareId: 'share-1',
           targets: [{ toolCallId: 'call-share', toolMessageId: 'tool-msg-share' }],
-          topicId,
         }),
       );
       expect(lambdaClient.aiAgent.resolveAgentInterventionBySource.mutate).not.toHaveBeenCalled();
@@ -1710,14 +1682,14 @@ describe('ConversationControl actions', () => {
     });
 
     it.each([
-      ['durable store', { contractVersion: 2, state: 'claimed', success: true }],
-      ['legacy resume', { contractVersion: 2, status: 'unavailable', success: false }],
+      ['durable store', { handled: true, state: 'claimed' }],
+      ['legacy resume', { handled: false }],
     ])(
       'keeps a visitor\'s "don\'t ask again" in their own allow list (%s)',
       async (_label, resolution) => {
         const { result } = renderHook(() => useChatStore());
         seedShareCard();
-        vi.mocked(lambdaClient.shareChat.resolveInterventionBySource.mutate).mockResolvedValue(
+        vi.mocked(shareChatService.resolveInterventionBySource).mockResolvedValue(
           resolution as any,
         );
         vi.spyOn(result.current, 'executeGatewayAgent').mockResolvedValue({} as any);
@@ -1731,7 +1703,9 @@ describe('ConversationControl actions', () => {
         });
 
         // A server-side `remember` would write the creator's allow list.
-        expect(lambdaClient.shareChat.resolveInterventionBySource.mutate).toHaveBeenCalledWith(
+        expect(shareChatService.resolveInterventionBySource).toHaveBeenCalledWith(
+          'share-1',
+          topicId,
           expect.objectContaining({ action: { scope: 'once', type: 'approve_tool' } }),
         );
         expect(addToolToAllowList).toHaveBeenCalledWith('lobe-cloud-sandbox/runCommand');
@@ -1746,10 +1720,9 @@ describe('ConversationControl actions', () => {
         await result.current.stopPendingApproval(['tool-msg-share'], context);
       });
 
-      expect(lambdaClient.shareChat.stopPendingApproval.mutate).toHaveBeenCalledWith({
+      expect(shareChatService.stopPendingApproval).toHaveBeenCalledWith('share-1', {
         batchId: 'batch-share',
         operationId: 'operation-share',
-        shareId: 'share-1',
         toolMessageIds: ['tool-msg-share'],
         topicId,
       });
@@ -1777,12 +1750,7 @@ describe('ConversationControl actions', () => {
       let pausedOperationId!: string;
 
       act(() => {
-        useChatStore.setState({
-          activeAgentId: agentId,
-          activeTopicId: topicId,
-          dbMessagesMap: { [chatKey]: [toolMessage] },
-          messagesMap: { [chatKey]: [toolMessage] },
-        });
+        useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
         pausedOperationId = result.current.startOperation({
           context: { agentId, topicId, threadId: null },
           type: 'execServerAgentRuntime',
@@ -1882,7 +1850,6 @@ describe('ConversationControl actions', () => {
     it('completes only the local action when custom cancel wins the durable claim', async () => {
       const { result } = renderHook(() => useChatStore());
       const pausedOperationId = seedDurableTerminalCard(result);
-      const legacyFallback = vi.fn().mockResolvedValue(undefined);
       const executeGatewayAgentSpy = vi
         .spyOn(result.current, 'executeGatewayAgent')
         .mockResolvedValue({} as any);
@@ -1898,12 +1865,9 @@ describe('ConversationControl actions', () => {
       );
 
       await act(async () => {
-        await result.current.cancelToolInteraction('tool-msg-terminal-source', undefined, {
-          onLegacyFallback: legacyFallback,
-        });
+        await result.current.cancelToolInteraction('tool-msg-terminal-source');
       });
 
-      expect(legacyFallback).not.toHaveBeenCalled();
       expect(executeGatewayAgentSpy).not.toHaveBeenCalled();
       expect(updateTopicStatusSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({ status: 'active' }),
@@ -1932,12 +1896,7 @@ describe('ConversationControl actions', () => {
       } as any);
 
       act(() => {
-        useChatStore.setState({
-          activeAgentId: agentId,
-          activeTopicId: topicId,
-          dbMessagesMap: { [chatKey]: [toolMessage] },
-          messagesMap: { [chatKey]: [toolMessage] },
-        });
+        useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
 
         result.current.startOperation({
           context: { agentId, topicId, threadId: null },
@@ -1989,12 +1948,7 @@ describe('ConversationControl actions', () => {
       } as any);
 
       act(() => {
-        useChatStore.setState({
-          activeAgentId: agentId,
-          activeTopicId: topicId,
-          dbMessagesMap: { [chatKey]: [toolMessage] },
-          messagesMap: { [chatKey]: [toolMessage] },
-        });
+        useChatStore.setState(createToolMessageState(agentId, topicId, chatKey, toolMessage));
 
         result.current.startOperation({
           context: { agentId, topicId, threadId: null },
@@ -2497,67 +2451,6 @@ describe('ConversationControl actions', () => {
         executeGatewayAgentSpy.mockRestore();
       });
 
-      it('propagates a generic custom-submit failure without running side effects or settling the card', async () => {
-        const { result } = renderHook(() => useChatStore());
-        const agentId = 'server-agent';
-        const topicId = 'server-topic';
-        const chatKey = messageMapKey({ agentId, topicId });
-        const toolMessage = createMockMessage({
-          id: 'tool-msg-custom-failure',
-          plugin: {
-            apiName: 'showAgentMarketplace',
-            arguments: '{}',
-            identifier: 'lobe-web-onboarding',
-            type: 'default',
-          },
-          pluginIntervention: {
-            batchId: 'batch-custom-failure',
-            operationId: 'operation-custom-failure',
-            status: 'pending',
-          },
-          role: 'tool',
-          tool_call_id: 'call-custom-failure',
-        } as any);
-        act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: topicId,
-            dbMessagesMap: { [chatKey]: [toolMessage] },
-            messagesMap: { [chatKey]: [toolMessage] },
-          });
-        });
-        vi.spyOn(result.current, 'isGatewayModeEnabled').mockReturnValue(true);
-        const legacySideEffect = vi.fn().mockResolvedValue({
-          response: { selectedTemplateIds: ['template-1'] },
-        });
-        const mutation = vi.mocked(lambdaClient.aiAgent.resolveAgentInterventionBySource.mutate);
-        mutation.mockRejectedValue(new Error('custom claim unavailable'));
-        const submit = () =>
-          result.current.submitToolInteraction('tool-msg-custom-failure', {}, undefined, {
-            agentInterventionAction: {
-              result: {
-                kind: 'agent_marketplace',
-                selectedTemplateIds: ['template-1'],
-              },
-              type: 'submit_custom',
-            },
-            prepareLegacyFallback: legacySideEffect,
-          });
-
-        expect(await captureActError(submit)).toMatchObject({
-          message: 'custom claim unavailable',
-        });
-        expect(await captureActError(submit)).toMatchObject({
-          message: 'custom claim unavailable',
-        });
-
-        expect(legacySideEffect).not.toHaveBeenCalled();
-        expect(result.current.dbMessagesMap[chatKey][0].pluginIntervention?.status).toBe('pending');
-        expect(mutation.mock.calls[0]?.[0].resolutionRequestId).toBe(
-          mutation.mock.calls[1]?.[0].resolutionRequestId,
-        );
-      });
-
       it('takes the client path (executeClientAgent) when gateway mode is disabled', async () => {
         const { result } = renderHook(() => useChatStore());
 
@@ -2822,9 +2715,9 @@ describe('ConversationControl actions', () => {
         id: 'tool-msg-1',
         parentId: onboardingAssistantMessage.id,
         plugin: {
-          apiName: 'showAgentMarketplace',
+          apiName: 'askUserQuestion',
           arguments: '{}',
-          identifier: 'lobe-web-onboarding',
+          identifier: 'lobe-user-interaction',
           type: 'default',
         },
         role: 'tool',
@@ -3108,7 +3001,7 @@ describe('ConversationControl actions', () => {
   // the code does NOW.
   // ===========================================================================
   describe('rejectAndContinueToolCalling client characterization (lifecycle refactor regression net)', () => {
-    it('runs rejectToolCalling (one op completes) then starts a NEW op and executes client agent with phase=user_input', async () => {
+    it('runs rejectToolCalling (one op completes) then starts a NEW op and executes client agent with phase=tool_result', async () => {
       const { result } = renderHook(() => useChatStore());
 
       const agentId = 'client-agent';
@@ -3156,10 +3049,10 @@ describe('ConversationControl actions', () => {
       expect(rejectToolCallingSpy).toHaveBeenCalledWith('tool-msg-1', 'not safe', undefined);
 
       // 2) Then a SECOND op is created and the client runtime continues with
-      //    phase overridden to 'user_input', resuming from the tool message.
+      //    phase overridden to 'tool_result', resuming from the tool message.
       expect(executeClientAgentSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          initialContext: expect.objectContaining({ phase: 'user_input' }),
+          initialContext: expect.objectContaining({ phase: 'tool_result' }),
           parentMessageId: 'tool-msg-1',
           parentMessageType: 'tool',
         }),
@@ -3297,7 +3190,7 @@ describe('ConversationControl actions', () => {
           batchId: `batch-${interactionKind}`,
           operationId: `server-operation-${interactionKind}`,
           resolutionRequestId: expect.any(String),
-          streamFeatures: ['file_works', 'member_runtime_end'],
+          streamFeatures: ['file_works', 'image_tool_error_card', 'member_runtime_end'],
           targets: [{ toolCallId: `call-${interactionKind}`, toolMessageId: toolMessage.id }],
         });
         const resolvingIntervention = {
@@ -3713,18 +3606,7 @@ describe('ConversationControl actions', () => {
         id: 'assistant-msg-1',
         role: 'assistant',
       });
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        parentId: assistantMessage.id,
-        plugin: {
-          apiName: 'askUserQuestion',
-          arguments: '{}',
-          identifier: 'lobe-claude-code',
-          type: 'default',
-        },
-        role: 'tool',
-        tool_call_id: 'cc_call_1',
-      } as any);
+      const toolMessage = createHeteroQuestionMessage(assistantMessage.id);
 
       let assistantOpId!: string;
       act(() => {
@@ -3792,18 +3674,7 @@ describe('ConversationControl actions', () => {
         id: 'assistant-msg-1',
         role: 'assistant',
       });
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        parentId: assistantMessage.id,
-        plugin: {
-          apiName: 'askUserQuestion',
-          arguments: '{}',
-          identifier: 'lobe-claude-code',
-          type: 'default',
-        },
-        role: 'tool',
-        tool_call_id: 'cc_call_1',
-      } as any);
+      const toolMessage = createHeteroQuestionMessage(assistantMessage.id);
 
       let executionOpId!: string;
       let reasoningOpId!: string;
@@ -3869,18 +3740,7 @@ describe('ConversationControl actions', () => {
       const chatKey = messageMapKey({ agentId, topicId });
 
       const assistantMessage = createMockMessage({ id: 'assistant-msg-1', role: 'assistant' });
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        parentId: assistantMessage.id,
-        plugin: {
-          apiName: 'askUserQuestion',
-          arguments: '{}',
-          identifier: 'lobe-claude-code',
-          type: 'default',
-        },
-        role: 'tool',
-        tool_call_id: 'cc_call_1',
-      } as any);
+      const toolMessage = createHeteroQuestionMessage(assistantMessage.id);
 
       act(() => {
         useChatStore.setState({
@@ -4002,18 +3862,7 @@ describe('ConversationControl actions', () => {
       const chatKey = messageMapKey({ agentId, topicId: cardTopicId });
 
       const assistantMessage = createMockMessage({ id: 'assistant-msg-1', role: 'assistant' });
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        parentId: assistantMessage.id,
-        plugin: {
-          apiName: 'askUserQuestion',
-          arguments: '{}',
-          identifier: 'lobe-claude-code',
-          type: 'default',
-        },
-        role: 'tool',
-        tool_call_id: 'cc_call_1',
-      } as any);
+      const toolMessage = createHeteroQuestionMessage(assistantMessage.id);
 
       let assistantOpId!: string;
       act(() => {
@@ -4076,7 +3925,7 @@ describe('ConversationControl actions', () => {
           plugin: {
             apiName: 'calculate',
             arguments: `{"expression":"${index}"}`,
-            identifier: 'lobe-calculator',
+            identifier: 'builtin-calculator',
             type: 'default',
           },
           role: 'tool',

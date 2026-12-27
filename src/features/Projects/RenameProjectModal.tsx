@@ -58,7 +58,7 @@ const RenameProjectContent = ({ project }: RenameProjectContentProps) => {
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
         <Button
           disabled={!normalizedName || normalizedName === project.name}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleRename}
         >
           {t('rename.action')}

@@ -3,15 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatTerminalStore } from './store';
 import { xtermManager } from './xtermManager';
 
-const { createSession, exitListeners, navListeners, openDeviceSession } = vi.hoisted(() => ({
-  createSession: vi.fn(),
-  openDeviceSession: vi.fn(),
-  exitListeners: [] as ((sessionId: string, exitCode: number) => void)[],
-  navListeners: [] as ((sessionId: string, direction: -1 | 1) => void)[],
-}));
+const { writeSession, createSession, exitListeners, navListeners, openDeviceSession } = vi.hoisted(
+  () => ({
+    createSession: vi.fn(),
+    writeSession: vi.fn(),
+    openDeviceSession: vi.fn(),
+    exitListeners: [] as ((sessionId: string, exitCode: number) => void)[],
+    navListeners: [] as ((sessionId: string, direction: -1 | 1) => void)[],
+  }),
+);
 
 vi.mock('@/services/electron/terminal', () => ({
-  electronTerminalService: { createSession },
+  electronTerminalService: { createSession, writeSession },
 }));
 
 vi.mock('./deviceTerminal', () => ({
@@ -301,5 +304,28 @@ describe('session exit', () => {
     expect(tabsByTopic.topic.map((t) => t.id)).toEqual(['a']);
     expect(activeTabIds.topic).toBe('a');
     expect(tabsByTopic.other.map((t) => t.id)).toEqual(['x']);
+  });
+});
+
+describe('script submission', () => {
+  it('keeps input bound to the new local session even if a different tab is selected', async () => {
+    createSession.mockResolvedValue({ id: 'local', shell: '/bin/bash', cwd: '/home' });
+    const store = useChatTerminalStore.getState();
+    const session = await store.createTab('topic');
+    store.setActiveTab('topic', 'a');
+    await session!.writeInput('pwd\r');
+    expect(writeSession).toHaveBeenCalledWith({ data: 'pwd\r', id: 'local' });
+  });
+
+  it('propagates a device write failure without falling back to this computer', async () => {
+    const writeInput = vi.fn().mockRejectedValue(new Error('offline'));
+    openDeviceSession.mockResolvedValue({
+      info: { id: 'remote', shell: '/bin/bash', cwd: '/home' },
+      writeInput,
+    });
+    const session = await useChatTerminalStore.getState().createTab('topic', undefined, 'device');
+    await expect(session!.writeInput('pwd\r')).rejects.toThrow('offline');
+    expect(writeInput).toHaveBeenCalledTimes(1);
+    expect(writeSession).not.toHaveBeenCalled();
   });
 });

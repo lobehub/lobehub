@@ -1,4 +1,9 @@
-import { EXPERTISE_ENFORCEMENTS, EXPERTISE_RULE_DIRECTIONS } from '@lobechat/types';
+import {
+  EXPERTISE_ENFORCEMENTS,
+  EXPERTISE_RULE_DIRECTIONS,
+  type ExpertiseHistoryTopicsPage,
+} from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import {
@@ -7,6 +12,7 @@ import {
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { ExpertiseModel } from '@/database/models/expertise';
 import { ExpertiseRuleRepository } from '@/database/repositories/expertiseRules';
+import { EXPERTISE_HIT_USER_DECISIONS } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import {
@@ -18,6 +24,7 @@ import {
   EditableDomainDraftSchema,
   ExpertiseDomainService,
 } from '@/server/services/expertise/domain';
+import { MAX_HISTORICAL_TOPIC_SELECTION } from '@/server/services/expertise/historicalTopics';
 import { ExpertiseIngestionService } from '@/server/services/expertise/ingestion';
 import {
   DraftRuleInputSchema,
@@ -474,6 +481,34 @@ export const expertiseRouter = router({
       candidateCount: await ctx.expertiseIngestionService.countHistoricalTopics(input.agentId),
     })),
 
+  /** Lists candidate past conversations newest-first so the user can pick a subset to try. */
+  listHistoryTopics: expertiseProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        cursor: z
+          .object({
+            lastActivityAt: z.string(),
+            topicId: z.string(),
+          })
+          .optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+        search: z.string().max(200).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }): Promise<ExpertiseHistoryTopicsPage> =>
+      ctx.expertiseIngestionService.listHistoricalTopicSummaries(input.agentId, {
+        cursor: input.cursor
+          ? {
+              lastActivityAt: new Date(input.cursor.lastActivityAt),
+              topicId: input.cursor.topicId,
+            }
+          : undefined,
+        limit: input.limit,
+        search: input.search,
+      }),
+    ),
+
   /** The user teaches one lesson directly, in their own words. */
   teachLesson: expertiseWriteProcedure
     .input(z.object({ domainId: z.string(), text: z.string().min(1).max(2000) }))
@@ -488,15 +523,66 @@ export const expertiseRouter = router({
       ctx.expertiseModel.reviseLesson(input.lessonId, input.text),
     ),
 
+  /**
+   * A person's verdict on one hit: `agree` confirms it, `reject` marks a false alarm, `incident`
+   * says the turn failed at the platform; `null` clears it. A hit outside the caller's scope is
+   * not found.
+   */
+  setHitDecision: expertiseWriteProcedure
+    .input(
+      z.object({
+        decision: z.enum(EXPERTISE_HIT_USER_DECISIONS).nullable(),
+        hitId: z.string().uuid(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const hit = await ctx.expertiseModel.setHitDecision(input.hitId, input.decision);
+      if (!hit) throw new TRPCError({ code: 'NOT_FOUND', message: 'Hit not found' });
+      return hit;
+    }),
+
   /** The user asks it to forget a lesson. */
   retireLesson: expertiseWriteProcedure
     .input(z.object({ lessonId: z.string() }))
     .mutation(async ({ ctx, input }) => ctx.expertiseModel.retireLesson(input.lessonId)),
 
-  /** Explicitly bootstraps expertise from conversations that existed before the domain did. */
+  /**
+   * Explicitly bootstraps expertise from conversations that existed before the domain did.
+   * Accepts an optional `topicIds` list or recent `limit` so large histories can be trialed first.
+   */
   ingestHistory: expertiseWriteProcedure
-    .input(z.object({ agentId: z.string() }))
+    .input(
+      z
+        .object({
+          agentId: z.string(),
+          limit: z.number().int().min(1).max(MAX_HISTORICAL_TOPIC_SELECTION).optional(),
+          topicIds: z
+            .array(z.string().min(1))
+            .min(1)
+            .max(MAX_HISTORICAL_TOPIC_SELECTION)
+            .optional(),
+        })
+        .refine((value) => !(value.limit && value.topicIds), {
+          message: 'Provide either limit or topicIds, not both.',
+        }),
+    )
     .mutation(async ({ ctx, input }) => {
+      if (input.topicIds || input.limit) {
+        const selected = await ctx.expertiseIngestionService.resolveHistoricalTopicSelection(
+          input.agentId,
+          { limit: input.limit, topicIds: input.topicIds },
+        );
+        if (selected.length === 0) return { candidateCount: 0, workflowRunId: null };
+
+        const { workflowRunId } = await ExpertiseHistoryWorkflow.trigger({
+          agentId: input.agentId,
+          topicIds: selected.map((topic) => topic.topicId),
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
+        return { candidateCount: selected.length, workflowRunId };
+      }
+
       const candidateCount = await ctx.expertiseIngestionService.countHistoricalTopics(
         input.agentId,
       );

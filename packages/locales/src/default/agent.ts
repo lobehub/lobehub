@@ -8,6 +8,7 @@ export default {
   'channel.quickSetup.link.openBotFather': 'Open BotFather',
   'channel.quickSetup.link.openBotSettings': 'Open bot settings',
   'channel.quickSetup.link.openConsole': 'Open developer console',
+  'channel.quickSetup.link.openAdminConsole': 'Open admin console',
   'channel.quickSetup.link.createLineAccount': 'Create Official Account',
   'channel.quickSetup.link.openLineAccountManager': 'Open Official Account Manager',
   'channel.quickSetup.link.openSlackApp': 'Open app settings',
@@ -61,9 +62,11 @@ export default {
     'In the Developer Portal, click New Application and name it.',
   'channel.quickSetup.discord.credentials.title': 'Copy the Application ID and Public Key',
   'channel.quickSetup.discord.credentials.desc': 'Both are on General Information.',
-  'channel.quickSetup.discord.bot.title': 'Get the bot token and allow message content',
-  'channel.quickSetup.discord.bot.desc':
-    'On the Bot page, Reset Token and copy it, then turn on Message Content Intent.',
+  'channel.quickSetup.discord.bot.title': 'Get the bot token',
+  'channel.quickSetup.discord.bot.desc': 'On the Bot page, click Reset Token and copy it.',
+  'channel.quickSetup.discord.intent.title': 'Turn on Message Content Intent',
+  'channel.quickSetup.discord.intent.desc':
+    "On the Bot page, under Privileged Gateway Intents, turn on Message Content Intent and save. Without it, the bot can't read messages.",
   'channel.quickSetup.discord.invite.title': 'Invite the bot to your server',
   'channel.quickSetup.discord.invite.desc':
     "The invite link already carries the permissions the bot needs. For a private channel, also add the bot in that channel's Settings → Permissions.",
@@ -80,6 +83,36 @@ export default {
     'On the QQ Open Platform, create a bot and finish its basic setup.',
   'channel.quickSetup.qq.credentials.title': 'Copy the App ID and App Secret',
   'channel.quickSetup.qq.credentials.desc': "Find them in the bot's Development settings.",
+  'channel.quickSetup.wecom.access.title': 'Get permission to create long-connection bots',
+  'channel.quickSetup.wecom.access.desc':
+    'Admins can skip this. Other members need an admin to grant them access under Smart Zone → AI Bots → Permissions → API Mode Management in the admin console, and to add them to Bot Creation Permission too if the organization restricts it.',
+  'channel.quickSetup.wecom.create.title': 'Create an AI bot in API mode',
+  'channel.quickSetup.wecom.create.desc':
+    'In the admin console, go to Smart Zone → AI Bots and click Create, or open Workbench → AI Bots in the WeCom app. Choose to create it in API mode.',
+  'channel.quickSetup.wecom.connection.title': 'Choose long connection and set the visible range',
+  'channel.quickSetup.wecom.connection.desc':
+    'On the API settings page, set the connection method to Use long connection, then set the visible range: only members in it can find and use the bot. Leave the rest as is.',
+  'channel.quickSetup.wecom.credentials.title': 'Copy the BotID and Secret',
+  'channel.quickSetup.wecom.credentials.desc':
+    'The page generates the BotID and Secret. Copy them into the fields below and keep the Secret somewhere safe before you save the bot settings.',
+  'channel.quickSetup.wecom.usage.title': 'Use it in direct and group chats',
+  'channel.quickSetup.wecom.usage.desc':
+    "Members in the visible range find the bot under AI Bots in WeCom Contacts and can chat with it directly. To use it in a group, add it to an internal group from the top-right corner → Add members → AI Bots; there it replies only when @-mentioned. External, interconnected, and upstream/downstream groups aren't supported.",
+  'channel.quickSetup.dingtalk.create.title': 'Create an internal app',
+  'channel.quickSetup.dingtalk.create.desc':
+    'In the DingTalk developer console, create an internal app, then copy the Client ID and Client Secret from Credentials & Basic Info.',
+  'channel.quickSetup.dingtalk.robot.title': 'Add the robot and choose Stream mode',
+  'channel.quickSetup.dingtalk.robot.desc':
+    'Under App Capabilities, add Robot, fill in its details and set the message receiving mode to Stream mode.',
+  'channel.quickSetup.dingtalk.robotWebhook.title': 'Add the robot and choose HTTP callback',
+  'channel.quickSetup.dingtalk.robotWebhook.desc':
+    'Under App Capabilities, add Robot, fill in its details, set the message receiving mode to HTTP callback, and paste the Webhook URL shown here after saving as the message receiving address.',
+  'channel.quickSetup.dingtalk.permissions.title': 'Grant the robot send permission',
+  'channel.quickSetup.dingtalk.permissions.desc':
+    'Under Permissions, request qyapi_robot_sendmsg so the bot can reply in single and group chats.',
+  'channel.quickSetup.dingtalk.publish.title': 'Publish a version',
+  'channel.quickSetup.dingtalk.publish.desc':
+    'Under Version Management, publish and choose who can see the robot. Internal apps go live without review.',
   'channel.quickSetup.line.account.title': 'Create a LINE Official Account',
   'channel.quickSetup.line.account.desc':
     'Sign in with your LINE Business ID and create the account the bot speaks as.',
@@ -106,7 +139,7 @@ export default {
     'This does not look like a Discord bot token. Reset and copy it from the Bot tab of your Discord app — it is three segments separated by dots.',
   'channel.botTokenPlaceholderExisting': 'Token is hidden for security',
   'channel.botTokenPlaceholderNew': 'Paste your bot token here',
-  'channel.connectionConfig': 'Connection Configuration',
+  'channel.connectionConfig': 'Connection configuration',
   'channel.copied': 'Copied to clipboard',
   'channel.paidFeature.desc':
     '{{name}} is available on paid plans. Upgrade to any paid plan to configure and keep this bot connected.',
@@ -130,25 +163,30 @@ export default {
     'Due to the high communication costs for the {{name}} bot, we plan to make this bot a paid feature soon. Existing connections remain available during the notice period, but creating or reconnecting this bot requires upgrading this workspace to Pro or Business.',
   'channel.paidFeature.notice.title': '{{name}} will soon require a paid plan',
   'channel.paidFeature.noticeBadge': 'Pro soon',
-  'channel.comingSoon': 'Coming Soon',
+  'channel.comingSoon': 'Coming soon',
   'channel.comingSoonDesc':
     'We are working on bringing this integration to LobeHub. Stay tuned for updates.',
   'channel.comingSoonTitle': '{{name}} integration is coming soon',
   'channel.copy': 'Copy',
-  'channel.deleteAllChannels': 'Remove All IM Bots',
+  'channel.deleteAllChannels': 'Remove all IM bots',
   'channel.deleteAllConfirmDesc':
     'This action will permanently remove all bots and their configurations for this agent. This cannot be undone.',
   'channel.deleteAllSuccess': 'All channels removed',
   'channel.deleteAllFailed': 'Failed to remove all bots',
   'channel.deleteConfirmDesc':
     'This action will permanently remove this bot and its configuration. This cannot be undone.',
-  'channel.devWebhookProxyUrl': 'HTTPS Tunnel URL',
+  'channel.devWebhookProxyUrl': 'HTTPS tunnel URL',
   'channel.devWebhookProxyUrlHint':
     'Optional. HTTPS tunnel URL for forwarding webhook requests to local dev server.',
   'channel.discard': 'Discard',
-  'channel.home.title': 'Chat with <avatar/>{{name}} on Your Favorite Chat App',
+  'channel.home.title': 'Chat with <avatar/>{{name}} on your favorite chat app',
   'channel.platform.default.description':
     'Let people reach this agent from {{name}} without switching apps—ideal for anyone who wants help close at hand.',
+  'channel.platform.dingtalk.name': 'DingTalk',
+  'channel.platform.feishu.name': 'Feishu',
+  'channel.platform.wecom.name': 'WeCom',
+  'channel.platform.dingtalk.description':
+    'Answer questions and assist work in single chats and group @-mentions—ideal for teams that collaborate in DingTalk.',
   'channel.platform.discord.description':
     'Support communities in servers and DMs—ideal for moderators, member support, and always-on help.',
   'channel.platform.feishu.description':
@@ -161,6 +199,10 @@ export default {
     'Provide help in direct and group chats—ideal for customer service, communities, and official accounts.',
   'channel.platform.qq.description':
     'Serve users in private, group, and guild chats—ideal for Chinese communities, support, and fan groups.',
+  'channel.platform.webhook.description':
+    "Connect any chat platform you run: it POSTs signed messages in, and the agent's replies are POSTed to your callback URL—ideal for in-house IM, custom apps and platforms without a built-in channel.",
+  'channel.platform.wecom.description':
+    'Answer colleagues in WeCom direct chats and in internal group chats when they @-mention the bot—ideal for teams that already work in WeCom.',
   'channel.platform.slack.description':
     'Answer questions and run agent workflows in channels or DMs—ideal for teams that live in Slack.',
   'channel.platform.telegram.description':
@@ -176,10 +218,10 @@ export default {
   'channel.messengerPromo.desc': 'No bot setup. Chat with LobeHub on Slack, Discord, Telegram.',
   'channel.messengerPromo.dismiss': 'Dismiss',
   'channel.messengerPromo.title': 'Skip the setup',
-  'channel.exportConfig': 'Export Configuration',
+  'channel.exportConfig': 'Export configuration',
   'channel.exportContainsCredentials':
     'This file contains bot credentials in plain text — store it somewhere safe.',
-  'channel.importConfig': 'Import Configuration',
+  'channel.importConfig': 'Import configuration',
   'channel.importSuccess': 'Configuration imported successfully',
   'channel.importFailed': 'Failed to import configuration',
   'channel.importInvalidFormat': 'Invalid configuration file format',
@@ -213,9 +255,25 @@ export default {
     'The bot session has expired. Save the bot again to reconnect it.',
   'channel.connectionError.upstream_unavailable':
     'The platform service is temporarily unavailable. LobeHub will try again later.',
+  'channel.connectionError.webhook_mode_required':
+    'This deployment can only connect this platform in Webhook mode. Switch the connection mode to Webhook and update the callback address in the platform console.',
   'channel.endpointUrl': 'Webhook URL',
   'channel.endpointUrlHint':
     'Please copy this URL and paste it into the <bold>{{fieldName}}</bold> field in the {{name}} Developer Portal.',
+  'channel.dingtalk.clientId': 'Client ID (AppKey)',
+  'channel.dingtalk.clientIdHint':
+    'From the DingTalk developer console → your internal app → Credentials & Basic Info. Formerly called AppKey.',
+  'channel.dingtalk.clientIdPlaceholder': 'e.g. dingxxxxxxxxxxxxxxxx',
+  'channel.dingtalk.clientSecret': 'Client Secret (AppSecret)',
+  'channel.dingtalk.clientSecretHint':
+    'Shown next to the Client ID. Formerly called AppSecret. It will be encrypted and stored securely.',
+  'channel.dingtalk.description':
+    'Connect this agent to a DingTalk robot for single chats and group @-mentions.',
+  'channel.dingtalk.identifierInvalid':
+    'Use only letters, digits, hyphens and underscores. Copy the value from the DingTalk developer console without spaces.',
+  'channel.dingtalk.robotCode': 'RobotCode',
+  'channel.dingtalk.robotCodeHint':
+    "Optional. An internal-app robot's RobotCode is its Client ID, which is used when this is blank. Fill it in only if the robot page shows a different code.",
   'channel.feishu.description': 'Connect this agent to Feishu for private and group chats.',
   'channel.feishu.webhookMigrationTitle': 'Consider migrating to WebSocket mode',
   'channel.feishu.webhookMigrationDesc':
@@ -225,15 +283,15 @@ export default {
   'channel.imessage.applicationIdHint':
     'A stable identifier shared by the cloud bot and the Desktop bridge.',
   'channel.imessage.applicationIdPlaceholder': 'e.g. home-mac-mini',
-  'channel.imessage.blueBubblesPassword': 'BlueBubbles Password',
+  'channel.imessage.blueBubblesPassword': 'BlueBubbles password',
   'channel.imessage.blueBubblesPasswordHint':
     'Stored locally in LobeHub Desktop and used only to call the local BlueBubbles server.',
-  'channel.imessage.blueBubblesServerUrl': 'BlueBubbles Server URL',
+  'channel.imessage.blueBubblesServerUrl': 'BlueBubbles server URL',
   'channel.imessage.blueBubblesServerUrlHint':
-    'The local BlueBubbles server URL reachable from this Desktop app.',
+    'The local BlueBubbles server URL reachable from this desktop app.',
   'channel.imessage.blueBubblesServerUrlTip':
     'If BlueBubbles and LobeHub Desktop run on the same Mac, use 127.0.0.1; if they run on different devices, enter the LAN IP.',
-  'channel.imessage.bridgeEnabled': 'Enable Bridge',
+  'channel.imessage.bridgeEnabled': 'Enable bridge',
   'channel.imessage.bridgeEnabledHint':
     'When enabled, LobeHub Desktop receives local BlueBubbles webhooks and forwards them to LobeHub.',
   'channel.imessage.bridgeRunningDesc':
@@ -243,34 +301,34 @@ export default {
   'channel.imessage.bridgeRunningTitle': 'Bridge service running',
   'channel.imessage.bridgeSectionDesc':
     'Confirm the Server URL and password first, then enable the bridge and test the connection.',
-  'channel.imessage.bridgeSectionTitle': 'BlueBubbles Connection',
+  'channel.imessage.bridgeSectionTitle': 'BlueBubbles connection',
   'channel.imessage.bridgeStatusConnected': 'Connected',
-  'channel.imessage.bridgeStatusFailed': 'Connection Failed',
-  'channel.imessage.bridgeStatusPending': 'Pending Test',
+  'channel.imessage.bridgeStatusFailed': 'Connection failed',
+  'channel.imessage.bridgeStatusPending': 'Pending test',
   'channel.imessage.bridgeStoppedDesc':
     'Enable the bridge to relay iMessage messages to LobeHub, then test the connection.',
   'channel.imessage.bridgeStoppedTitle': 'Bridge service stopped',
   'channel.imessage.bridgeTestDisabledHint': 'Enable the bridge service first.',
-  'channel.imessage.bridgeMissingApplicationId': 'Enter the Application ID first.',
+  'channel.imessage.bridgeMissingApplicationId': 'Enter the application ID first.',
   'channel.imessage.bridgeMissingPassword': 'Enter the BlueBubbles password first.',
-  'channel.imessage.bridgeMissingServerUrl': 'Enter the BlueBubbles Server URL first.',
-  'channel.imessage.bridgeMissingWebhookSecret': 'Enter the Webhook Secret first.',
+  'channel.imessage.bridgeMissingServerUrl': 'Enter the BlueBubbles server URL first.',
+  'channel.imessage.bridgeMissingWebhookSecret': 'Enter the webhook secret first.',
   'channel.imessage.bridgePasswordSavedPlaceholder': 'Leave blank to keep the saved password',
   'channel.imessage.bridgeRefresh': 'Refresh',
-  'channel.imessage.bridgeRefreshFailed': 'Failed to refresh iMessage Desktop bridge',
+  'channel.imessage.bridgeRefreshFailed': 'Failed to refresh iMessage desktop bridge',
   'channel.imessage.bridgeRunning': 'Running',
-  'channel.imessage.bridgeSave': 'Save Bridge',
-  'channel.imessage.bridgeSaveFailed': 'Failed to save iMessage Desktop bridge',
-  'channel.imessage.bridgeSaved': 'iMessage Desktop bridge saved',
+  'channel.imessage.bridgeSave': 'Save bridge',
+  'channel.imessage.bridgeSaveFailed': 'Failed to save iMessage desktop bridge',
+  'channel.imessage.bridgeSaved': 'iMessage desktop bridge saved',
   'channel.imessage.bridgeStopped': 'Stopped',
   'channel.imessage.bridgeTest': 'Test BlueBubbles',
   'channel.imessage.bridgeTestFailed': 'BlueBubbles test failed',
   'channel.imessage.bridgeTestSuccess': 'BlueBubbles connection passed',
-  'channel.imessage.desktopDeviceId': 'Desktop Device ID',
+  'channel.imessage.desktopDeviceId': 'Desktop device ID',
   'channel.imessage.desktopDeviceIdHint':
     'The LobeHub Desktop device that runs the local BlueBubbles bridge. Find it in Desktop Gateway settings.',
-  'channel.imessage.desktopBridge': 'Desktop Bridge',
-  'channel.imessage.webhookSecret': 'Webhook Secret',
+  'channel.imessage.desktopBridge': 'Desktop bridge',
+  'channel.imessage.webhookSecret': 'Webhook secret',
   'channel.imessage.webhookSecretHint':
     'A shared secret used between LobeHub Desktop and the cloud webhook. Use the same value in the Desktop bridge config.',
   'channel.lark.description': 'Connect this agent to Lark for private and group chats.',
@@ -306,30 +364,56 @@ export default {
   'channel.qq.webhookMigrationTitle': 'Consider migrating to WebSocket mode',
   'channel.qq.webhookMigrationDesc':
     'WebSocket mode provides real-time event delivery and automatic reconnection without needing a callback URL. To migrate, create a new bot on QQ Open Platform without configuring a callback URL, then switch the Connection Mode to WebSocket under Connection options on the Connect tab.',
+  'channel.webhook.botId': 'Bot ID',
+  'channel.webhook.botIdHint':
+    'A name for this bot, unique across LobeHub. It is part of the inbound URL and is sent back as `botId` in every callback.',
+  'channel.webhook.botIdPlaceholder': 'e.g. support-bot',
+  'channel.webhook.botIdInvalid':
+    'Use 3–64 letters, digits, "-" or "_", starting with a letter or digit (not a UUID).',
+  'channel.webhook.callbackUrl': 'Callback URL',
+  'channel.webhook.callbackUrlHint':
+    "Where LobeHub POSTs the agent's replies. It must be publicly reachable; private and internal addresses are refused.",
+  'channel.webhook.callbackUrlInvalid': 'Enter an http:// or https:// URL.',
+  'channel.webhook.signingSecret': 'Signing Secret',
+  'channel.webhook.signingSecretHint':
+    'Shared by both directions: sign inbound requests with it, and verify the X-LobeHub-Signature on callbacks. At least 32 characters; stored encrypted.',
+  'channel.webhook.signingSecretInvalid':
+    'The secret must be at least 32 characters with no spaces.',
+  'channel.webhook.generateSecret': 'Generate secret',
+  'channel.webhook.generateSecretSuccess':
+    'Secret generated. Copy it to your platform before saving.',
+  'channel.webhook.inboundUrl': 'Inbound URL',
+  'channel.webhook.inboundUrlHint':
+    'Have your platform POST each message to this URL, signed with the signing secret. See the setup guide for the message format.',
+  'channel.wecom.botId': 'BotID',
+  'channel.wecom.botIdHint': 'The BotID of your WeCom AI bot (API mode).',
+  'channel.wecom.secret': 'Secret',
+  'channel.wecom.secretHint':
+    "The bot's long-connection Secret. A bot can be connected in only one place at a time: saving here takes over a connection it has elsewhere, and connecting it elsewhere later disconnects it here.",
   'channel.wechat.description':
     'Connect this agent to WeChat via iLink Bot for private and group chats.',
   'channel.wechatQrExpired': 'QR code expired. Please refresh to get a new one.',
   'channel.wechatQrLoadFailed': 'Failed to load the QR code. Please try again.',
-  'channel.wechatQrRefresh': 'Refresh QR Code',
+  'channel.wechatQrRefresh': 'Refresh QR code',
   'channel.wechatQrScaned': 'QR code scanned. Please confirm the login on WeChat.',
   'channel.wechatQrWait': 'Open WeChat and scan the QR code to connect.',
   'channel.wechatBotId': 'Bot ID',
-  'channel.wechatConnectedInfo': 'Connected WeChat Account',
+  'channel.wechatConnectedInfo': 'Connected WeChat account',
   'channel.wechatManagedCredentials':
     'This channel is already connected through QR code authorization. Credentials are managed automatically.',
-  'channel.wechatGenerateQrCode': 'Generate QR Code',
-  'channel.wechatRebind': 'Rebind via QR Code',
-  'channel.wechatScanTitle': 'Connect WeChat Bot',
+  'channel.wechatGenerateQrCode': 'Generate QR code',
+  'channel.wechatRebind': 'Rebind via QR code',
+  'channel.wechatScanTitle': 'Connect WeChat bot',
   'channel.wechatTips':
     'Open WeChat on your phone, scan this code, and confirm. This code is single-use and expires in 5 minutes.',
-  'channel.wechatUserId': 'WeChat User ID',
+  'channel.wechatUserId': 'WeChat user ID',
   'channel.wechatBotIdHint': 'Bot identifier assigned after QR code authorization.',
   'channel.wechatUserIdHint': 'WeChat account identifier returned by the authorization flow.',
-  'channel.removeChannel': 'Remove IM Bot',
+  'channel.removeChannel': 'Remove IM bot',
   'channel.removed': 'Bot removed',
   'channel.removeFailed': 'Failed to remove bot',
-  'channel.save': 'Save Configuration',
-  'channel.setupGuide': 'Setup Guide',
+  'channel.save': 'Save configuration',
+  'channel.setupGuide': 'Setup guide',
   'channel.saveFailed': 'Failed to save configuration',
   'channel.saveFailedHint': 'Check the fields above and try again.',
   'channel.connectFailedHint':
@@ -353,26 +437,27 @@ export default {
     'Used to verify webhook requests from Telegram. Leave blank and LobeHub derives one for this bot — verification is always on.',
   'channel.secretTokenPlaceholder': 'Leave blank to auto-generate',
   'channel.telegram.description': 'Connect this agent to Telegram for private and group chats.',
-  'channel.testConnection': 'Test Connection',
+  'channel.testConnection': 'Test connection',
   'channel.testFailed': 'Connection test failed',
   'channel.testSuccess': 'Connection test passed',
   'channel.updateFailed': 'Failed to update status',
   'channel.validationError': 'Please fill in Application ID and Token',
   'channel.verificationToken': 'Verification Token',
-  'channel.verificationTokenHint': 'Optional. Used to verify webhook event source.',
+  'channel.verificationTokenHint':
+    'Required in Webhook mode, optional in WebSocket mode. Copy it from Encryption Strategy on the event subscription page; events without it are rejected.',
   'channel.verificationTokenPlaceholder': 'Paste your verification token here',
 
   'channel.appSecretHint':
     'The App Secret of your bot application. It will be encrypted and stored securely.',
-  'channel.connectionMode': 'Connection Mode',
+  'channel.connectionMode': 'Connection mode',
   'channel.connectionModeHint': 'How the platform delivers events to the bot',
   'channel.connectionModeWebSocket': 'WebSocket',
   'channel.connectionModeWebSocketHint': 'Recommended for new bots',
   'channel.connectionModeWebhook': 'Webhook',
   'channel.connectionModeWebhookHint': 'Use if your bot has a callback URL configured',
-  'channel.charLimit': 'Character Limit',
+  'channel.charLimit': 'Character limit',
   'channel.charLimitHint': 'Maximum number of characters per message',
-  'channel.concurrency': 'Concurrency Mode',
+  'channel.concurrency': 'Concurrency mode',
   'channel.concurrencyBurst': 'Burst',
   'channel.concurrencyBurstHint':
     'Wait briefly, then handle a run of messages as one turn (nothing is dropped)',
@@ -383,11 +468,11 @@ export default {
   'channel.concurrencyQueue': 'Queue',
   'channel.concurrencyQueueHint': 'Process messages one at a time',
   'channel.credentials': 'Credentials',
-  'channel.debounceMs': 'Wait Window (ms)',
+  'channel.debounceMs': 'Wait window (ms)',
   'channel.debounceMsHint':
     'How long to wait for additional messages before dispatching to the agent (ms)',
-  'channel.dm': 'Direct Messages',
-  'channel.dmPolicy': 'DM Policy',
+  'channel.dm': 'Direct messages',
+  'channel.dmPolicy': 'DM policy',
   'channel.dmPolicyHint': 'Who can DM the bot',
   'channel.dmPolicyAllowlist': 'Allowlist',
   'channel.dmPolicyAllowlistHint': 'Only listed users can DM the bot',
@@ -397,26 +482,26 @@ export default {
   'channel.dmPolicyOpenHint': 'Accept DMs from anyone',
   'channel.dmPolicyPairing': 'Pairing',
   'channel.dmPolicyPairingHint': 'Strangers need /approve to DM',
-  'channel.guestPolicy': 'Guest Policy',
+  'channel.guestPolicy': 'Guest policy',
   'channel.guestPolicyHint': 'Who can summon the bot through Telegram Guest Mode',
   'channel.guestPolicyAllowlist': 'Allowlist',
   'channel.guestPolicyAllowlistHint': 'Only listed users can use Guest Mode',
   'channel.guestPolicyDisabled': 'Disabled',
-  'channel.guestPolicyDisabledHint': 'Reject all Guest Mode summons',
+  'channel.guestPolicyDisabledHint': 'Reject all guest mode summons',
   'channel.guestPolicyOpen': 'Open',
-  'channel.guestPolicyOpenHint': 'Accept Guest Mode summons from anyone',
+  'channel.guestPolicyOpenHint': 'Accept guest mode summons from anyone',
   'channel.guestPolicyPairing': 'Pairing',
-  'channel.guestPolicyPairingHint': 'Strangers need /approve to use Guest Mode',
-  'channel.allowFrom': 'Allowed Users',
+  'channel.guestPolicyPairingHint': 'Strangers need /approve to use guest mode',
+  'channel.allowFrom': 'Allowed users',
   'channel.allowFromHint':
-    "Only listed users can interact with the bot in DMs, groups, and Guest Mode; your 'Platform User ID' is auto-included.",
+    "Only listed users can interact with the bot in DMs, groups, and Guest Mode; your 'Platform user ID' is auto-included.",
   'channel.allowFromIdLabel': 'User ID',
   'channel.allowFromIdPlaceholder': 'Platform user ID',
   'channel.allowFromNameLabel': 'Note',
   'channel.allowFromNamePlaceholder': 'e.g. Alice (your reminder)',
   'channel.allowFromAdd': 'Add user',
   'channel.allowFromEmpty': 'No users added yet — anyone can interact with the bot.',
-  'channel.groupPolicy': 'Group Policy',
+  'channel.groupPolicy': 'Group policy',
   'channel.groupPolicyHint': 'Where the bot responds in groups, channels, and threads',
   'channel.groupPolicyAllowlist': 'Allowlist',
   'channel.groupPolicyAllowlistHint': 'Only respond in listed channels',
@@ -433,7 +518,7 @@ export default {
   'channel.groupAllowFromAdd': 'Add channel',
   'channel.groupAllowFromEmpty': 'No channels added yet — the bot will not respond anywhere.',
   'channel.allowListRemove': 'Remove',
-  'channel.watchKeywords': 'Watch Keywords',
+  'channel.watchKeywords': 'Watch keywords',
   'channel.watchKeywordsHint':
     'A keyword match wakes the bot without an @mention; its instruction is prepended to the user message. Whole-word, case-insensitive.',
   'channel.watchKeywordLabel': 'Keyword',
@@ -643,13 +728,48 @@ export default {
   'channel.access.device.listHint':
     'Listed people can read and write files and run commands on your devices through the bot. Add only people you trust.',
   'channel.access.device.listEmpty': 'No one is authorized yet, so only you can use your devices.',
+  'channel.access.device.channel.label': 'Where devices can be used',
+  'channel.access.device.channel.any': 'Any channel',
+  'channel.access.device.channel.anyDesc':
+    'Device access follows the choice above wherever the bot is used.',
+  'channel.access.device.channel.allowlist': 'Only listed channels',
+  'channel.access.device.channel.allowlistDesc':
+    'Outside the channels listed below, the bot runs in the sandbox for everyone, you included. Direct messages are not affected.',
+  'channel.access.device.channel.list': 'Channels for devices',
+  'channel.access.device.channel.listHint':
+    'Use the same channel / group / chat IDs as allowed channels for conversations.',
+  'channel.access.device.channel.listEmpty':
+    'No channels added yet, so devices cannot be used in any channel.',
+  'channel.access.device.channelMembers': 'Anyone in the listed channels',
+  'channel.access.device.channelMembersDesc':
+    'You anywhere, plus everyone in the channels listed below. In other channels and in direct messages, only you.',
+  'channel.access.device.channelMembersRisk':
+    'Anyone in these channels can have the bot read and write files and run commands on your devices. List only channels whose members you all trust.',
+  'channel.access.device.grant.listEmpty':
+    'No channels added yet, so only you can use your devices.',
+  'channel.access.device.grant.listHint':
+    'Everyone in these channels can use your devices. Use the same channel / group / chat IDs as allowed channels for conversations.',
+  'channel.access.device.grantConfirmTitle': 'Grant these channels?',
+  'channel.access.device.grantConfirmContent':
+    '{{count}} channel(s) are already on the device channel list. They will now grant access: everyone in them can have the bot operate your devices.',
+  'channel.access.device.grantConfirmOk': 'Grant access',
   'channel.access.device.ownerMissing':
     'Add your platform user ID under Owner identity first. Until then the bot cannot recognize you, and no one can use your devices.',
-  'channel.devicePolicy': 'Device Access',
+  'channel.access.device.ownerMissingChannel':
+    'Add your platform user ID under Owner identity first. Until then the bot cannot recognize you, so only members of the listed channels can use your devices, and only in those channels.',
+  'channel.devicePolicy': 'Device access',
   'channel.devicePolicyHint': 'Who may operate your devices through the bot.',
-  'channel.deviceAllowFrom': 'Authorized People',
+  'channel.deviceAllowFrom': 'Authorized people',
   'channel.deviceAllowFromAdd': 'Add person',
   'channel.deviceAllowFromEmpty': 'No one is authorized yet, so only you can use your devices.',
+  'channel.deviceChannelPolicy': 'Device channels',
+  'channel.deviceChannelPolicyHint': 'In which channels the bot may operate your devices.',
+  'channel.deviceChannelAllowFrom': 'Device channels',
+  'channel.deviceChannelAllowFromAdd': 'Add channel',
+  'channel.deviceChannelAllowFromEmpty':
+    'No channels added yet, so devices cannot be used in any channel.',
+  'channel.deviceChannelAllowFromHint':
+    'Channel / group / chat IDs where the bot may operate your devices.',
   'channel.deviceAllowFromHint':
     'Listed people can read and write files and run commands on your devices through the bot.',
   'channel.hero.title': '{{name}} bot',
@@ -714,6 +834,17 @@ export default {
   'channel.records.reason.scheduled': 'Held to read with the next messages',
   'channel.records.reason.solo-conversation': 'One-on-one conversation',
   'channel.records.reason.watch-keyword': 'Watch keyword matched',
+  'channel.records.reason.answers-person': 'Answering someone who spoke to them',
+  'channel.records.reason.back-and-forth': 'Two people talking back and forth',
+  'channel.records.reason.empty-or-emoji-only': 'Only emoji or punctuation',
+  'channel.records.reason.excluded': 'Set to stay out unless addressed',
+  'channel.records.reason.human-exchange': 'People talking to each other',
+  'channel.records.reason.not-chosen': 'Not the one to answer',
+  'channel.records.reason.routing-deferred': "Adding to another agent's answer",
+  'channel.records.reason.routing-selected': 'Chosen to answer',
+  'channel.records.reason.routing-uncertain': 'Possibly for it',
+  'channel.records.reason.unassigned': 'Could not tell who should answer',
+  'channel.records.trialDeny': 'A rule on trial would have skipped it: {{reason}}',
   'channel.records.noReplyReason.already_handled': 'Already handled',
   'channel.records.noReplyReason.duplicate': 'Already answered',
   'channel.records.noReplyReason.empty_completion': 'Empty reply',
@@ -736,6 +867,7 @@ export default {
   'channel.records.column.score': 'Score',
   'channel.records.judge.addressed': 'Is it meant for the bot',
   'channel.records.judge.duty': 'Is it within its duties',
+  'channel.records.judge.routing': 'Should it be the one to answer',
   'channel.records.judge.allow': 'over the threshold',
   'channel.records.judge.deny': 'under the threshold',
   'channel.records.judge.hint': '{{judge}}: {{verdict}}',
@@ -753,20 +885,20 @@ export default {
     'Changes here take effect as soon as you make them. There is nothing to save.',
   'channel.reply.section.display': 'How replies look',
   'channel.reply.section.style': 'Style and emoji',
-  'channel.settings': 'Advanced Settings',
+  'channel.settings': 'Advanced settings',
   'channel.settingsResetConfirm': 'Are you sure you want to reset advanced settings to default?',
-  'channel.settingsResetDefault': 'Reset to Default',
+  'channel.settingsResetDefault': 'Reset to default',
   'channel.signingSecret': 'Signing Secret',
   'channel.signingSecretHint': 'Used to verify webhook requests.',
-  'channel.showUsageStats': 'Show Usage Stats',
+  'channel.showUsageStats': 'Show usage stats',
   'channel.showUsageStatsHint': 'Show token usage, cost, and duration stats in bot replies',
-  'channel.displayToolCalls': 'Display Tool Calls',
+  'channel.displayToolCalls': 'Display tool calls',
   'channel.displayToolCallsHint':
     'Show tool call details during AI responses. When disabled, only the final response is displayed for a cleaner experience.',
-  'channel.processingMessage': 'Processing Message',
+  'channel.processingMessage': 'Processing message',
   'channel.processingMessageHint':
     'Post a short message saying the bot is working on it before the reply. Where messages can be edited, tool call progress also shows in this message.',
-  'channel.reactionMode': 'Status Reactions',
+  'channel.reactionMode': 'Status reactions',
   'channel.reactionModeHint':
     'How the bot updates the emoji reaction on your message while it works. Every change can notify members who have message alerts enabled.',
   'channel.reactionModeMinimal': 'Minimal',
@@ -775,7 +907,7 @@ export default {
   'channel.reactionModeFullHint': 'Also switch between thinking and working after every step',
   'channel.reactionModeNone': 'Off',
   'channel.reactionModeNoneHint': 'Never add status reactions',
-  'channel.replyPlacement': 'Where to Reply',
+  'channel.replyPlacement': 'Where to reply',
   'channel.replyPlacementHint':
     'Where the bot answers a message sent to it in a channel. Messages already in a thread or a DM are answered where they are.',
   'channel.replyPlacementAgent': 'Let the bot decide',
@@ -784,21 +916,23 @@ export default {
   'channel.replyPlacementThread': 'Always open a thread',
   'channel.replyPlacementThreadHint':
     'Every message that wakes the bot in a channel gets its own thread.',
-  'channel.historyLimit': 'History Message Limit',
+  'channel.historyLimit': 'History message limit',
   'channel.historyLimitHint': 'Default number of messages to fetch when reading channel history',
-  'channel.serverId': 'Default Server ID',
+  'channel.serverId': 'Default server ID',
   'channel.serverIdHint':
     'When the bot uses its tools (looking up channels, reading or sending messages) without being told which server, it works in this one. It does not decide where the bot replies.',
   'channel.serverIdHint.discord':
     'Enable Developer Mode (Settings → Advanced), then right-click the server icon → Copy Server ID.',
   'channel.serverIdHint.slack':
     'Workspace ID (starts with T). Find it under Settings & administration → Workspace settings, or in the workspace URL.',
-  'channel.userId': 'Your Platform User ID',
+  'channel.userId': 'Your platform user ID',
   'channel.userIdHint':
     'Lets AI tools reach you proactively (e.g. reminders); auto-trusted by the global allowlist',
   'channel.userIdMissingDesc':
     "Without it, AI tools can't reach you with reminders, and pairing approvals will fail. Send /whoami to the bot to get your ID, then fill it in on the Access tab.",
-  'channel.userIdMissingTitle': 'Add your platform User ID',
+  'channel.userIdMissingTitle': 'Add your platform user ID',
+  'channel.userIdHint.dingtalk':
+    'Your DingTalk user ID (staff ID). Find it in the DingTalk admin console \u2192 Contacts \u2192 member details, or send /whoami to the bot in a direct message.',
   'channel.userIdHint.discord':
     'Enable Developer Mode (Settings → Advanced), then right-click your avatar → Copy User ID.',
   'channel.userIdHint.feishu':
@@ -810,6 +944,12 @@ export default {
   'channel.feishu.fetchOwnerIdFailed': 'Failed to read the app owner',
   'channel.feishu.fetchOwnerIdMissingCredentials':
     'Enter the Application ID and App Secret first — the lookup runs as your app.',
+  'channel.imessage.bridgeTestFailedRetry':
+    "Couldn't reach BlueBubbles. Check the server URL and password, then test again.",
+  'channel.imessage.bridgeToggleFailedRetry':
+    "Couldn't change the bridge status. Check the BlueBubbles server URL and password, then try again.",
+  'channel.line.fetchBotInfoFailedRetry':
+    "Couldn't fetch the bot info. Check the Channel Access Token and try again.",
   'channel.userIdHint.imessage':
     'Use your iMessage handle as seen in BlueBubbles, usually an email address or E.164 phone number.',
   'channel.userIdHint.line':
@@ -823,249 +963,88 @@ export default {
   'channel.statusConnected': 'Connected',
   'channel.statusDisconnected': 'Disconnected',
   'channel.statusDormant': 'Dormant',
+  'channel.statusSleeping': 'Asleep',
+  'channel.sleep.title.waking': 'This bot fell asleep from disuse. Waking it up…',
+  'channel.sleep.title.woke': 'This bot fell asleep from disuse and has been woken up',
+  'channel.sleep.title.failed':
+    "This bot is asleep and couldn't be woken up. Refresh the page to try again.",
+  'channel.sleep.desc':
+    'Free plan bots go to sleep after two weeks without use; paid plans extend that to a month.',
+  'channel.sleep.descWithWebhook':
+    'Free plan bots go to sleep after two weeks without use; paid plans extend that to a month. Switch to Webhook mode to keep it always on.',
+  'channel.sleep.descLongest':
+    'Bots go to sleep after a month without use. Opening this page wakes it up.',
+  'channel.sleep.descLongestWithWebhook':
+    'Bots go to sleep after a month without use. Opening this page wakes it up; switch to Webhook mode to keep it always on.',
   'channel.statusFailed': 'Failed',
   'channel.statusQueued': 'Queued',
   'channel.statusStarting': 'Starting',
+  'channel.updateFailedRetry': "Couldn't save this change. Check your network and try again.",
 
-  'share.entry': 'Share this Agent',
-  'share.settings.limits.desc':
-    'Every visitor run is billed to your account, so these caps are what keep a shared link from running up your bill. They always apply — you can change the numbers, but not turn them off.',
-  'share.settings.limits.maxFileStorageHint':
-    'Files visitors attach are stored on your account. Uploads stop once they reach this total; set 0 to turn attachments off.',
-  // Renamed from `maxFileStorage` when the MB unit moved into an input suffix: a new key lets
-  // auto-i18n translate it, which it never does for a changed value under an existing key.
-  'share.settings.limits.maxFileStorageLabel': 'File storage limit',
-  'share.settings.limits.maxFileStorageWorkspaceHint':
-    'Files visitors attach are stored in the Workspace. Uploads stop once they reach this total; set 0 to turn attachments off.',
-  'share.settings.limits.maxTopicsPerVisitor': 'Topics per visitor',
-  'share.settings.limits.maxTopicsPerVisitorHint':
-    'How many separate topics each signed-in visitor can start.',
-  'share.settings.limits.maxTopicsPerVisitorUnit': 'topics',
-  'share.settings.limits.maxTurnsPerTopic': 'Turns per topic',
-  'share.settings.limits.maxTurnsPerTopicHint':
-    'How many messages a visitor can send inside one topic.',
-  'share.settings.limits.maxTurnsPerTopicUnit': 'turns',
-  'share.settings.limits.monthlySpendLimit': 'Monthly spend cap',
-  'share.settings.limits.monthlySpendLimitHint':
-    'Visitor runs stop once this month’s spend on this Agent reaches the cap. Resets on the 1st of each month (UTC).',
-  'share.settings.limits.monthlySpendLimitUnit': 'USD',
-  'share.settings.limits.title': 'Limits',
-  'share.settings.limits.workspaceDesc':
-    'Every visitor run is billed to the Workspace budget, not to the visitor or any member quota. These per-Agent caps always apply — you can change the numbers, but not turn them off.',
-  'share.settings.link.copied': 'Link copied',
-  'share.settings.link.copy': 'Copy link',
-  'share.settings.link.desc':
-    'Anyone signed in who has the link can chat with this Agent. Runs execute on your account.',
-  'share.settings.link.disableConfirmContent':
-    'Visitors lose access to the link right away. The link itself is kept, so turning sharing back on later republishes the exact same URL.',
-  'share.settings.link.disableConfirmOk': 'Turn off sharing',
-  'share.settings.link.disableConfirmTitle': 'Turn off sharing?',
-  'share.settings.link.offHint':
-    'Sharing is off. Turn it on to get a link you can hand out — turning it off again only pauses it, and the same link resumes whenever you turn it back on.',
-  'share.settings.link.publishDisabled':
-    'Sharing is not available on your account yet. You can still turn off a share you already published.',
-  'share.settings.link.modelDisabledTitle': 'Switch model providers to enable sharing',
-  'share.settings.link.changeModel': 'Change model',
+  'inbox.desc':
+    'This agent runs on its own platform. What is sent to it waits here until it takes it with an inbox key and posts the reply where the message came from.',
+  'inbox.endpoint.label': 'Inbox URL',
+  'inbox.keys.create': 'New key',
+  'inbox.keys.createFailed': 'Could not create the key. Try again.',
+  'inbox.keys.created.done': 'Done, I copied it',
+  'inbox.keys.created.invite': 'Message for the agent',
+  'inbox.keys.created.inviteHint':
+    'Send this to the agent on its platform. It holds the key and both calls it makes.',
+  'inbox.keys.created.key': 'Inbox key',
+  'inbox.keys.created.onceHint':
+    'This key is shown only once. Copy it or the message below before closing.',
+  'inbox.keys.created.title': 'Inbox key created',
+  'inbox.keys.desc':
+    'An inbox key speaks for this agent alone: it reads this inbox and posts its replies, and reaches nothing else in your account.',
+  'inbox.keys.empty': 'No keys yet. Create one and give it to the agent so it can read this inbox.',
+  'inbox.keys.expired': 'Expired {{date}}',
+  'inbox.keys.expiresAt': 'Expires {{date}}',
+  'inbox.keys.inactive': 'Inactive',
+  'inbox.keys.lastUsed': 'Last used {{time}}',
+  'inbox.keys.neverUsed': 'Never used',
+  'inbox.keys.revoke.cancel': 'Cancel',
+  'inbox.keys.revoke.content':
+    'The agent can no longer read its inbox or reply with “{{name}}”. This cannot be undone.',
+  'inbox.keys.revoke.done': 'Key revoked',
+  'inbox.keys.revoke.failed': 'Could not revoke the key. Try again.',
+  'inbox.keys.revoke.ok': 'Revoke',
+  'inbox.keys.revoke.title': 'Revoke this key?',
+  'inbox.keys.title': 'Inbox keys',
+  'inbox.run.fromChannel': 'Channel message',
+  'inbox.run.fromChat': 'Chat',
+  'inbox.run.open': 'Open conversation',
+  'inbox.run.pending': 'Waiting',
+  'inbox.run.queuedAt': 'Arrived {{time}}',
+  'inbox.run.taken': 'Taken',
+  'inbox.run.takenAt': 'taken {{time}}',
+  'inbox.runs.count': '{{count}} open',
+  'inbox.runs.empty.desc': 'New messages to this agent wait here until it takes them.',
+  'inbox.runs.empty.title': 'Nothing waiting',
+  'inbox.runs.expiryHint': 'A message nobody answers for an hour is closed.',
+  'inbox.runs.title': 'Waiting for a reply',
+  'share.entry': 'Share this agent',
   'share.settings.modelRestriction.title':
     'Sharing is on: models are limited to the LobeHub provider',
   'share.settings.modelRestriction.description':
     'To choose a model from another provider, turn off sharing first.',
-  'share.settings.link.modelDisabled':
-    'Your current model uses another provider. Choose a model provided by LobeHub, then turn on sharing.',
-  'share.settings.link.slugError.invalid':
-    'Use lowercase letters, numbers and hyphens only, and don’t start or end with a hyphen.',
-  'share.settings.link.slugError.reserved': 'This word is reserved. Please pick another one.',
-  'share.settings.link.slugError.taken': 'This custom link is already taken.',
-  'share.settings.link.slugError.tooLong': 'Custom links can be at most 64 characters.',
-  'share.settings.link.slugError.tooShort': 'Custom links need at least 3 characters.',
-  'share.settings.link.slugHint':
-    '3–64 characters: lowercase letters, numbers and hyphens. Leave it empty to use the generated link.',
-  'share.settings.link.slugLabel': 'Custom link suffix',
-  'share.settings.link.slugSaved': 'Custom link updated',
-  'share.settings.link.title': 'Share link',
-  'share.settings.link.workspaceDesc':
-    'Anyone signed in who has the link can chat with this Agent. Runs execute in the Workspace and are charged to its budget.',
-  'share.settings.notice.desc':
-    'Visitors can use the tools and data you allow below. Review permissions and the monthly spend cap before sharing.',
-  'share.settings.notice.title': 'You pay for visitor usage.',
-  'share.settings.notice.workspaceDesc':
-    'Visitors don’t just read this Agent — they run it. Every reply is generated in the Workspace and charged to its shared budget, without consuming the creator’s or another member’s quota. The Agent only acts with the visitor access you grant below.',
-  'share.settings.notice.workspaceTitle': 'Visitors run this Agent on the Workspace budget',
-  'share.settings.permissions.allowCreatorViewSessions': 'Let me read visitor topics',
-  'share.settings.permissions.allowCreatorViewSessionsHint':
-    'Off by default: visitor topics stay private to the visitor.',
-  'share.settings.permissions.allowReadMemory': 'Allow reading my memory',
-  'share.settings.permissions.allowReadMemoryHint':
-    'The Agent may draw on your long-term memory while answering a visitor.',
-  'share.settings.permissions.desc':
-    'What a visitor’s run may read, and what the visitor gets to see back.',
-  'share.settings.permissions.showErrorDetails': 'Show error details to visitors',
-  'share.settings.permissions.showErrorDetailsHint':
-    'Off by default: visitors see a generic failure notice instead of raw error text.',
-  'share.settings.permissions.showModelInfo': 'Show which model is used',
-  'share.settings.permissions.showModelInfoHint':
-    'Off by default: your model and provider choice stays hidden.',
-  'share.settings.permissions.title': 'Permissions',
-  'share.settings.tabs.access': 'Access',
-  'share.settings.tabs.profile': 'Public profile',
-  'share.settings.tabs.stats': 'Stats',
-  'share.settings.title': 'Share Agent',
-  'share.settings.usage.conversations': 'Topics',
-  'share.settings.usage.conversationsHint': 'Topics created by visitors through this share.',
-  'share.settings.usage.desc': 'What this share has attracted, and what it has cost you.',
-  'share.settings.usage.detail.desc':
-    'Every model call made by visitors of this share, billed to your account.',
-  'share.settings.usage.detail.title': 'Details',
-  'share.settings.usage.detail.workspaceDesc':
-    'Every model call made by visitors of this share, billed to the workspace.',
-  'share.settings.usage.fileStorage': 'File storage',
-  'share.settings.usage.fileStorageOfLimit': '{{used}} of {{limit}}',
-  'share.settings.usage.fileStorageOff': '{{used}} · attachments off',
-  'share.settings.usage.loadFailed': 'Usage could not be loaded',
-  'share.settings.usage.monthlySpend': 'This month’s spend',
-  'share.settings.usage.spendOfLimit': '${{spend}} of ${{limit}}',
-  'share.settings.usage.spendOfLimitCredits': '{{spend}} of {{limit}}',
-  'share.settings.usage.title': 'Usage',
-  'share.settings.usage.views': 'Page views',
-  'share.settings.usage.viewsHint': 'Repeat views included. Your own previews are excluded.',
-  'share.settings.usage.visitors': 'Users',
-  'share.settings.usage.visitorsHint': 'Distinct signed-in users who created a topic.',
-  'share.settings.skills.availableGroup': 'Not granted · {{count}}',
-  'share.settings.skills.desc':
-    'Only the skills you tick here can be loaded during a visitor run. A skill you grant runs on your account, with whatever its instructions say.',
-  'share.settings.skills.empty': 'This Agent has no skills that can be granted to visitors.',
-  'share.settings.skills.grantedEmpty':
-    'No skills granted yet — visitors cannot load any. Pick from the list below to grant one.',
-  'share.settings.skills.grantedGroup': 'Granted to visitors · {{count}}',
-  'share.settings.skills.loadFailed':
-    'Could not load this Agent’s skills. Close and reopen the share settings to try again.',
-  'share.settings.skills.loading': 'Loading skills…',
-  'share.settings.skills.title': 'Skills visitors can use',
-  'share.settings.tools.apiWritesOwnerDocuments':
-    'Visitors can never delete or copy your documents or change their load rules — this action stays off in shared runs.',
-  'share.settings.tools.desc':
-    'Only the tools you tick here can be called during a visitor run. Tools that could reach your device or local files are never offered.',
-  'share.settings.tools.apiNotAvailableToVisitors':
-    'This action is never available to visitors in a shared run.',
-  'share.settings.tools.apiWritesOwnerData':
-    'Visitors can never write to your memory — this action stays off in shared runs.',
-  'share.settings.tools.availableGroup': 'Not granted · {{count}}',
-  'share.settings.tools.apiGrantedCount': '{{granted}} of {{total}} APIs granted',
-  'share.settings.tools.configureApis': 'Choose which APIs visitors can call',
-  'share.settings.tools.empty': 'This Agent has no tools that can be granted to visitors.',
-  'share.settings.tools.grantedEmpty':
-    'No tools granted yet — visitors get a plain chat. Pick from the list below to grant one.',
-  'share.settings.tools.grantedGroup': 'Granted to visitors · {{count}}',
-  'share.settings.tools.loadFailed':
-    'Could not load this Agent’s tools. Close and reopen the share settings to try again.',
-  'share.settings.tools.loading': 'Loading tools…',
-  'share.settings.tools.needsMemoryPermission':
-    'Also turn on “Allow reading my memory” above, or this tool stays inert for visitors.',
-  'share.settings.tools.notAvailableToVisitors':
-    'This tool can never be used in a shared run — visitor runs are blocked from your knowledge base and Agent files.',
-  'share.settings.tools.onDemandDesc':
-    'Not enabled on this Agent. Once granted, the model turns it on in a visitor run only when needed.',
-  'share.settings.tools.ownerCredentials':
-    'Visitors use MCP servers, connections and plugins with your accounts and credentials.',
-  'share.settings.tools.showOnDemand': 'Show on-demand tools',
-  'share.settings.tools.title': 'Tools visitors can use',
-  'share.settings.updateError': 'Could not save the change. Please try again.',
-  'share.visitor.access.backHome': 'Back to home',
-  'share.visitor.access.forbidden': "You don't have access to this shared agent.",
-  'share.visitor.access.notFound': 'This share link is no longer available.',
-  'share.visitor.access.signInCta': 'Sign in',
-  'share.visitor.access.signInDesc':
-    'Sign in to start chatting with this shared agent. Your topics stay tied to your account.',
-  'share.visitor.access.signInTitle': 'Sign in to continue',
-  'share.visitor.errors.fileUnavailable':
-    'One of the attachments is no longer available. Remove it and try again.',
-  'share.visitor.errors.generic': 'Failed to send the message. Please try again.',
-  'share.visitor.errors.heterogeneousUnsupported':
-    "This shared agent isn't available for visitor chat yet. Please contact its owner.",
-  'share.visitor.errors.insufficientBudget':
-    'This shared agent has run out of budget. Please contact its owner.',
-  'share.visitor.errors.promptTooLong':
-    'Your message is too long. Please shorten it to {{max}} characters or fewer and try again.',
-  'share.visitor.errors.providerNotSupported':
-    'This shared agent is not available right now. Please contact its owner.',
-  'share.visitor.errors.sharingPaused':
-    'The owner has paused sharing, so new messages are turned off.',
-  'share.visitor.errors.spendLimit':
-    'This shared agent has reached its monthly usage limit set by its creator. It will be available again next month.',
-  'share.visitor.errors.stopFailed': "Couldn't stop the run. Please try again.",
-  'share.visitor.errors.topicLimit': 'You have reached the topic limit on this shared agent.',
-  'share.visitor.errors.turnLimit':
-    'This topic has reached its turn limit. Start a new topic to continue.',
-  'share.visitor.errors.unavailable':
-    'This topic is no longer available. Try switching to another topic or starting a new one.',
-  'share.visitor.input.placeholder': 'Message this shared agent…',
-  'share.visitor.input.send': 'Send',
-  'share.visitor.input.stop': 'Stop',
-  'share.visitor.privacyNotice':
-    'This topic runs on the creator’s account. Only you can see its messages.',
-  'share.visitor.privacyNoticeCreatorVisible':
-    'This topic runs on the creator’s account. The creator has turned on topic access and may read its messages, so avoid sharing sensitive information.',
-  'share.visitor.privacyNoticeWorkspace':
-    'This topic runs in the owner Workspace. Only you can see its messages.',
-  'share.visitor.privacyNoticeWorkspaceCreatorVisible':
-    'This topic runs in the owner Workspace. The Agent creator has turned on topic access and may read its messages, so avoid sharing sensitive information.',
-  'share.visitor.profile.about': 'About',
-  'share.visitor.profile.createdBy': 'Created by {{creator}}',
-  'share.visitor.profile.cta': 'Start a topic',
-  'share.visitor.profile.ctaSignIn': 'Sign in to start',
-  'share.visitor.profile.freeNote': 'Free · paid for by the creator',
-  'share.visitor.profile.freeNoteWorkspace': 'Free · paid for by the Workspace',
-  'share.visitor.profile.metrics.conversations': 'Topics',
-  'share.visitor.profile.metrics.conversationsCaption': 'started so far',
-  'share.visitor.profile.metrics.tools': 'Open tools',
-  'share.visitor.profile.metrics.toolsCaption': 'available to you',
-  'share.visitor.profile.metrics.turns': 'Each topic',
-  'share.visitor.profile.metrics.turnsCaption': 'turns at most',
-  'share.visitor.profile.metrics.views': 'Views',
-  'share.visitor.profile.metrics.viewsCaption': 'on this page',
-  'share.visitor.profile.metrics.visitors': 'People who used it',
-  'share.visitor.profile.metrics.visitorsCaption': 'visitors',
-  'share.visitor.profile.starters.desc': 'Pick one and it goes straight into the composer.',
-  'share.visitor.profile.starters.title': 'Try these',
-  'share.visitor.profile.terms.account':
-    'It runs on the creator’s account, and every reply is paid for by them.',
-  'share.visitor.profile.terms.accountWorkspace':
-    'It runs in the owner Workspace, and every reply is paid from the Workspace budget.',
-  'share.visitor.profile.terms.desc':
-    'Today these rules only show up as errors once you hit them. Here they are up front.',
-  'share.visitor.profile.terms.title': 'Before you start',
-  'share.visitor.profile.terms.tools_one': '{{count}} tool is open to visitors.',
-  'share.visitor.profile.terms.tools_other': '{{count}} tools are open to visitors.',
-  'share.visitor.profile.terms.topics': 'You can open up to {{count}} topics.',
-  'share.visitor.profile.terms.turns': 'Each topic allows up to {{count}} turns.',
-  'share.visitor.profile.terms.uploads':
-    'You can attach files; this Agent has {{size}} of file storage for visitors.',
-  'share.visitor.profile.terms.uploadsOff': 'Attachments are turned off.',
-  'share.visitor.profile.terms.visibilityCreator':
-    'The creator has turned on topic access and may read the messages in your topics.',
-  'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
-  'share.visitor.topBar.home': 'Go to my LobeHub',
-  'share.visitor.topics.empty': 'No topics yet',
-  'share.visitor.topics.new': 'New topic',
-  'share.visitor.topics.title': 'Topics',
-  'share.visitor.topics.untitled': 'Untitled topic',
+  /** @deprecated Unused since the on-demand filter was removed; delete after the Cloud picker stops reading it. */
+  /** @deprecated See `share.settings.tools.onDemandDesc`. */
   'share.visitor.upload.creatorStorageBlocked':
-    "This Agent's upload space is full. Ask its creator to free up room or raise the cap.",
+    "This agent's upload space is full. Ask its creator to free up room or raise the cap.",
   'share.visitor.upload.fileTooLarge': 'Files must be under {{max}}.',
-  'share.visitor.upload.tooManyFiles': 'You can attach up to {{max}} files per message.',
 
   'transfer.title': 'Move',
   'transfer.copyTo': 'Copy to…',
-  'transfer.desc': 'Move this Agent to another Workspace or your personal account.',
+  'transfer.desc': 'Move this agent to another workspace or your personal account.',
   'transfer.button': 'Move',
-  'transfer.selectTarget': 'Move Agent to',
+  'transfer.selectTarget': 'Move agent to',
   'transfer.searchWorkspace': 'Search workspaces...',
-  'transfer.personalAccount': 'Personal Account',
-  'transfer.confirm.title': 'Move Agent',
+  'transfer.personalAccount': 'Personal account',
+  'transfer.confirm.title': 'Move agent',
   'transfer.confirm.desc':
     'This will move the agent and all associated data (topics, messages, files, etc.) to the target workspace.',
   'transfer.confirm.warning': "Some links won't move:",
-  'transfer.confirm.plugins': 'Custom plugins may not be available in the target workspace',
+  'transfer.confirm.plugins': 'Custom connectors may not be available in the target workspace',
   'transfer.confirm.chatGroups': 'Multi-agent group associations will be removed',
   'transfer.confirm.botChannels': 'Bot connections may need to be refreshed after moving',
   'transfer.success': 'Agent moved successfully',
@@ -1130,7 +1109,7 @@ export default {
   'transferRequest.outgoingDesc':
     'Nothing changes until they respond. You can withdraw the request at any time.',
   'transferRequest.outgoingTitle': 'Waiting for {{name}} to accept this transfer',
-  'transferRequest.modalTitle': 'Transfer to Member',
+  'transferRequest.modalTitle': 'Transfer to member',
   'transferRequest.outcomeOwnership': 'They become the owner once they accept',
   'transferRequest.outcomeUntouched': 'Settings and everyone’s conversations stay untouched',
   'transferRequest.outcomeWithdraw': 'You can withdraw the request anytime before they respond',
@@ -1142,63 +1121,202 @@ export default {
   'transferRequest.untitledResource': 'Untitled',
   'transferRequest.withdraw': 'Withdraw',
   'transferRequest.withdrawnToast': 'Transfer request withdrawn.',
-  'share.visitor.profile.metrics.unknown': 'No data yet',
-  'share.visitor.profile.metrics.lastDelivered': 'Latest delivery',
-  'share.visitor.profile.metrics.lastDeliveredCaption': 'most recent update',
-  'share.visitor.profile.metrics.works': 'Total works',
-  'share.visitor.profile.metrics.worksCaption': 'creator deliveries',
-  'share.visitor.profile.metrics.duration': 'Average duration',
-  'share.visitor.profile.metrics.durationCaption': 'per operation',
-  'share.visitor.profile.metrics.cost': 'Average cost',
-  'share.visitor.profile.metrics.costCaption': 'per work · paid by the creator',
-  'share.visitor.profile.works.title': 'Featured works',
-  'share.visitor.profile.works.desc': 'Selected by the creator. See what this agent can deliver.',
-  'share.visitor.profile.works.untitled': 'Untitled work',
-  'share.visitor.profile.works.open': 'Open work',
-  'share.visitor.profile.works.type.canvas': 'Canvas',
-  'share.visitor.profile.works.type.document': 'Document',
-  'share.visitor.profile.works.type.task': 'Task',
-  'share.visitor.profile.works.type.file': 'File',
-  'share.visitor.profile.works.type.external': 'Linked work',
-  'share.settings.profile.title': 'Public profile',
-  'share.settings.profile.desc':
-    'Choose what visitors see before starting a topic. Changes are published when you save.',
-  'share.settings.profile.save': 'Save profile',
-  'share.settings.profile.saved': 'Profile saved',
-  'share.settings.profile.saveError': 'Could not save. Your draft is preserved. Try again.',
-  'share.settings.profile.invalid':
-    'Each example needs a task prompt. Keep at most 20 examples and 100 featured works.',
-  'share.settings.profile.demoCases.item': 'Example {{number}}',
-  'share.settings.profile.demoCases.promptLabel': 'Task prompt (required)',
-  'share.settings.profile.demoCases.promptHint':
-    'Shown as the example title. Clicking it fills the visitor’s chat input without sending.',
-  'share.settings.profile.demoCases.descriptionLabel': 'Description (optional)',
-  'share.settings.profile.demoCases.descriptionHint':
-    'Shown below the task prompt to explain what this agent can help with. This text is not added to the chat.',
-  'share.settings.profile.demoCases.title': 'Example tasks',
-  'share.settings.profile.demoCases.desc':
-    'Write examples for visitors to try. These are separate from the agent’s opening questions.',
-  'share.settings.profile.demoCases.add': 'Add example',
-  'share.settings.profile.demoCases.empty': 'No examples published yet.',
-  'share.settings.profile.demoCases.prompt': 'Task prompt',
-  'share.settings.profile.demoCases.promptPlaceholder': 'What would you ask this agent to do?',
-  'share.settings.profile.demoCases.description': 'Description',
-  'share.settings.profile.demoCases.descriptionPlaceholder':
-    'Explain the expected result (optional)',
-  'share.settings.profile.demoCases.remove': 'Remove example',
-  'share.settings.profile.featuredWorks.title': 'Featured works',
-  'share.settings.profile.featuredWorks.desc':
-    'Choose this agent’s works to showcase. Visitor works are never included.',
-  'share.settings.profile.featuredWorks.selected': 'Selected: {{count}} / 100',
-  'share.settings.profile.featuredWorks.select': 'Feature',
-  'share.settings.profile.featuredWorks.withdraw': 'Remove',
-  'share.settings.profile.featuredWorks.empty':
-    'No eligible works yet. Create a work with this agent first.',
-  'share.settings.profile.featuredWorks.loadFailed': 'Could not load works. Try again.',
-  'share.settings.profile.featuredWorks.reload': 'Retry',
-  'share.settings.profile.featuredWorks.loadMore': 'Load more works',
-  'share.settings.profile.featuredWorks.unavailable': 'Unavailable work',
-  'share.settings.profile.unsaved':
-    'You have unsaved changes. Visitors will only see them after you save.',
-  'share.settings.profile.upToDate': 'Visitors see the saved content.',
+  'webhook.actions.delete': 'Delete',
+  'webhook.actions.details': 'Details',
+  'webhook.columns.creator': 'Creator',
+  'webhook.columns.delivery': 'Delivery',
+  'webhook.columns.lastCall': 'Last call',
+  'webhook.columns.name': 'Webhook',
+  'webhook.columns.status': 'Status',
+  'webhook.columns.target': 'Agent & delivery',
+  'webhook.details.instructions': 'Task',
+  'webhook.details.routes': 'Delivery routes',
+  'webhook.endpoint.copied': 'URL copied',
+  'webhook.actions.deliveries': 'Recent calls',
+  'webhook.actions.edit': 'Edit',
+  'webhook.actions.more': 'More',
+  'webhook.actions.pause': 'Pause webhook',
+  'webhook.actions.resume': 'Resume webhook',
+  'webhook.actions.rotate': 'Generate new key',
+  'webhook.actions.test': 'Send test',
+  'webhook.actions.usage': 'How to call',
+  'webhook.autoApproveTag': 'Auto-approve',
+  'webhook.untitledAgent': 'Untitled agent',
+  'webhook.identifier': 'Identifier {{identifier}}',
+  'webhook.renamed': 'Renamed',
+  'webhook.actions.rename': 'Rename',
+  'webhook.cancel': 'Cancel',
+  'webhook.delivery.label': 'Result destination',
+  'webhook.delivery.direct': 'Direct channel (default)',
+  'webhook.delivery.keep': 'Keep current channel',
+  'webhook.delivery.topic': 'Topic only',
+  'webhook.delivery.thread': 'Thread',
+  'webhook.delivery.timeline': 'Channel timeline',
+  'webhook.delivery.untitledThread': 'Untitled thread',
+  'webhook.delivery.routesTakeOver':
+    'Active routes handle delivery. This destination is used when all routes are disabled or removed.',
+  'webhook.delivery.autoApproveOn':
+    'Required tools run automatically. Tools that always need approval are skipped.',
+  'webhook.delivery.autoApproveOff':
+    'Runs follow your tool approval settings and skip calls that still need approval.',
+  'webhook.routes.active': 'Active route',
+  'webhook.routes.inactive': 'Disabled route',
+  'webhook.routes.remove': 'Remove route',
+  'webhook.routes.removeContent':
+    'If no active routes remain, the webhook uses any configured fallback destination without route filtering.',
+  'webhook.routes.removeTitle': 'Remove this delivery route?',
+  'webhook.create': 'Create webhook',
+  'webhook.created.done': 'Done',
+  'webhook.created.title': 'Webhook created',
+  'webhook.created.tryIt': 'Try it now',
+  'webhook.creator.me': 'Me',
+  'webhook.defaultName': 'Webhook',
+  'webhook.delete.content':
+    'The URL of "{{name}}" stops working at once, and its calls no longer wake this agent. This cannot be undone.',
+  'webhook.delete.done': 'Webhook deleted',
+  'webhook.delete.failed': "Couldn't delete the webhook. Try again",
+  'webhook.delete.ok': 'Delete',
+  'webhook.delete.title': 'Delete this webhook?',
+  'webhook.deliveries.columns.receivedAt': 'Received',
+  'webhook.deliveries.columns.request': 'Request',
+  'webhook.deliveries.columns.status': 'Result',
+  'webhook.deliveries.columns.topic': 'Topic',
+  'webhook.deliveries.empty': 'No calls yet. Send a test to see one here.',
+  'webhook.deliveries.loadMore': 'Load more',
+  'webhook.deliveries.purged': 'Content expired',
+  'webhook.deliveries.reason.agent_start_failed': "The agent couldn't start. It will be retried",
+  'webhook.deliveries.reason.feature_disabled': 'Webhooks are turned off for this account',
+  'webhook.deliveries.reason.insufficient_budget': 'Not enough credits to run the agent',
+  'webhook.deliveries.reason.target_removed': 'The agent was removed',
+  'webhook.deliveries.reason.topic_busy': 'Waiting for the topic to finish its current run',
+  'webhook.deliveries.reason.unknown': 'Not run',
+  'webhook.deliveries.reason.wake_cap': 'Skipped: over 30 runs in 10 minutes',
+  'webhook.deliveries.reason.webhook_paused': 'Skipped: the webhook was paused',
+  'webhook.deliveries.reason.webhook_removed': 'The webhook was deleted',
+  'webhook.deliveries.refresh': 'Refresh',
+  'webhook.deliveries.status.failed': 'Failed',
+  'webhook.deliveries.status.ignored': 'Skipped',
+  'webhook.deliveries.status.pending': 'Waiting',
+  'webhook.deliveries.status.processed': 'Ran',
+  'webhook.deliveries.test': 'Test',
+  'webhook.deliveries.thread': 'Thread: {{thread}}',
+  'webhook.deliveries.title': 'Recent calls',
+  'webhook.deliveries.untitledTopic': 'Untitled topic',
+  'webhook.desc':
+    'Give this agent a URL. When any system sends a request to it, the agent runs with what was sent: alerts, CI results, form submissions, anything.',
+  'webhook.empty.desc':
+    'Create a webhook, give its URL and key to the system that should notify this agent, and each call starts a run. No signing or special format needed.',
+  'webhook.empty.title': 'Let other systems wake this agent',
+  'webhook.endpoint.copy': 'Copy URL',
+  'webhook.endpoint.label': 'Webhook URL',
+  'webhook.form.autoApprove.label': 'Auto-approve tool calls',
+  'webhook.form.autoApprove.offHint':
+    'Runs follow your tool approval settings; a call that needs approval waits in the topic until you answer it.',
+  'webhook.form.autoApprove.onHint':
+    'Runs from this webhook use tools without waiting for approval, so anyone with the URL can make the agent act. Tools marked to always ask still wait.',
+  'webhook.form.create': 'Create webhook',
+  'webhook.form.createFailed': "Couldn't create the webhook. Try again",
+  'webhook.form.createTitle': 'Create webhook',
+  'webhook.form.editTitle': 'Edit webhook',
+  'webhook.form.instructions.hint':
+    "Sent with every call. The agent treats the request's content as data, never as instructions.",
+  'webhook.form.instructions.label': 'What should the agent do?',
+  'webhook.form.instructions.placeholder':
+    'For example: Summarize the failure and open an issue if it is new.',
+  'webhook.form.name.label': 'Name',
+  'webhook.form.name.placeholder': 'For example: CI alerts',
+  'webhook.form.save': 'Save',
+  'webhook.form.saveFailed': "Couldn't save the webhook. Try again",
+  'webhook.form.saved': 'Webhook saved',
+  'webhook.form.topicMode.label': 'Topic',
+  'webhook.form.topicMode.newHint':
+    'Each run starts a new topic. Calls that arrive while others are waiting are handled together in one run. A caller can add ?thread=<key> to keep related calls in one topic.',
+  'webhook.form.topicMode.reuseHint':
+    'Every call continues one shared topic, so the agent sees the earlier calls.',
+  'webhook.instructionsPreview': 'Task: {{instructions}}',
+  'webhook.noCalls': 'No calls yet',
+  'webhook.paused': 'Webhook paused. Calls are refused until you resume it',
+  'webhook.resumed': 'Webhook resumed',
+  'webhook.rotate.content':
+    'The current key stops working right away. Give every system that calls the webhook the new key. The URL stays the same, but a caller that has the key in it (?key=) needs the new key there.',
+  'webhook.rotate.ok': 'Generate new key',
+  'webhook.rotate.title': 'Generate a new key?',
+  'webhook.route.actions.pause': 'Pause route',
+  'webhook.route.actions.resume': 'Resume route',
+  'webhook.route.add': 'Add Channel route',
+  'webhook.route.delete.content':
+    "Calls to this webhook will no longer be posted to {{target}}. The route's instructions are deleted with it.",
+  'webhook.route.delete.done': 'Route deleted',
+  'webhook.route.delete.failed': "Couldn't delete the route. Try again",
+  'webhook.route.delete.ok': 'Delete route',
+  'webhook.route.delete.title': 'Delete this route?',
+  'webhook.route.emptyHint':
+    'Route matching calls to different Channels, each with its own instructions. Enabled routes take over delivery above.',
+  'webhook.route.form.add': 'Add route',
+  'webhook.route.form.addTitle': 'Add Channel route',
+  'webhook.route.form.added': 'Route added',
+  'webhook.route.form.channel.allTaken':
+    'This webhook already posts to every Channel this agent is in. Add the agent to another Channel to route there.',
+  'webhook.route.form.channel.hint': 'Only Channels this agent is a member of are listed.',
+  'webhook.route.form.channel.label': 'Channel',
+  'webhook.route.form.channel.loadFailed': "Couldn't load your Channels",
+  'webhook.route.form.channel.noMatch': 'No Channels match',
+  'webhook.route.form.channel.none':
+    "This agent isn't in any Channel yet. Add it to a Channel, then come back to add a route.",
+  'webhook.route.form.channel.placeholder': 'Choose a Channel',
+  'webhook.route.form.channel.required': 'Choose a Channel',
+  'webhook.route.form.channel.retry': 'Retry',
+  'webhook.route.form.channel.search': 'Search Channels',
+  'webhook.route.form.editTitle': 'Edit Channel route',
+  'webhook.route.form.instructions.hint':
+    'On each call the agent reads every route and posts only where the call matches. Say what belongs here and how to write it.',
+  'webhook.route.form.instructions.label': 'What should be posted here?',
+  'webhook.route.form.instructions.placeholder':
+    'e.g. Post only failed production deploys. Start with the service name and link the run.',
+  'webhook.route.form.instructions.required': 'Say what should be posted here',
+  'webhook.route.form.saveFailed': "Couldn't save the route. Try again",
+  'webhook.route.form.saved': 'Route saved',
+  'webhook.route.form.taken.route': 'Already has a route',
+  'webhook.route.form.thread.hint':
+    'This route posts to the thread "{{thread}}". If you choose another Channel, it posts to that Channel itself.',
+  'webhook.route.limit': 'Limit of {{count}} routes reached',
+  'webhook.route.paused': 'Route paused',
+  'webhook.route.pausedTag': 'Paused',
+  'webhook.route.resumed': 'Route resumed',
+  'webhook.route.showAll': 'Show all {{count}}',
+  'webhook.route.showLess': 'Show fewer',
+  'webhook.route.target.hidden': "A Channel you're not in",
+  'webhook.route.target.thread': '{{channel}} › {{thread}}',
+  'webhook.route.target.untitledChannel': 'Untitled Channel',
+  'webhook.route.target.untitledThread': 'Untitled thread',
+  'webhook.route.title': 'Posts to Channels',
+  'webhook.route.updateFailed': "Couldn't update the route",
+  'webhook.test.failed': "Couldn't send the test. Try again",
+  'webhook.test.paused': 'Resume the webhook before sending a test',
+  'webhook.test.sent': 'Test sent. The agent will run shortly',
+  'webhook.topicMode.new': 'New topic',
+  'webhook.topicMode.reuse': 'One shared topic',
+  'webhook.updateFailed': "Couldn't update the webhook. Try again",
+  'webhook.usage.json': 'Send JSON',
+  'webhook.usage.notes':
+    'Send the key as "Authorization: Bearer <key>". A sender that can only take a URL can add ?key=<key> to it instead; use the header when you can, since URLs end up in logs. When both are sent, only the header counts. The key is shown once, when the webhook is created or given a new key. Any body works: JSON, a form or plain text, up to 256 KB. Retries with the same Idempotency-Key run once. Calls are limited per workspace, or per personal space: 120 a minute for each member, across all its webhooks and event subscriptions.',
+  'webhook.usage.simple': 'The simplest call',
+  'webhook.usage.thread': 'Keep a thread in one topic, safe to retry',
+  'webhook.usage.urlOnly': 'Sender only takes a URL (such as Zoho Mail): put the key in it',
+  'webhook.endpoint.hint': 'Calls go to this URL. It never changes.',
+  'webhook.key.label': 'Key',
+  'webhook.key.newTitle': 'New key',
+  'webhook.key.onceHint':
+    'Copy this key now: it won\'t be shown again. Callers send it as "Authorization: Bearer <key>", or add ?key=<key> to the URL if they can only take a URL. Anyone with it can wake the agent; if it leaks, generate a new one.',
+  'webhook.topic.continues': 'Continues "{{title}}"',
+  'webhook.topic.pickedGone': "The picked topic was deleted · calls use the webhook's own topic",
+  'webhook.topic.empty': 'No matching topics',
+  'webhook.topic.hint':
+    'Pick one of your topics with this agent, or let the webhook keep a topic of its own.',
+  'webhook.topic.label': 'Continue in',
+  'webhook.topic.loadFailed': "Couldn't load topics",
+  'webhook.topic.own': "The webhook's own topic",
+  'webhook.topic.ownHint': 'Started on the first call',
+  'webhook.topic.searchPlaceholder': 'Search your topics with this agent',
+  'webhook.topic.untitled': 'Untitled topic',
 } as const;

@@ -4,7 +4,7 @@ import type { BuiltinToolManifest } from '@lobechat/types';
 import { systemPrompt } from './systemRole';
 import { MessageApiName, MessageToolIdentifier, MESSENGER_PUSH_CONTENT_MAX_LENGTH } from './types';
 
-const platformEnum = ['discord', 'telegram', 'slack', 'feishu', 'lark', 'qq', 'wechat'];
+const platformEnum = ['discord', 'telegram', 'slack', 'feishu', 'lark', 'qq', 'wechat', 'dingtalk'];
 
 /**
  * Shared schema fragment for the outbound `attachments` array on message-
@@ -433,7 +433,7 @@ export const MessageManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Read the full text of a cloud document shared in the chat (Feishu/Lark docx, wiki pages, meeting minutes / 智能纪要 documents). Pass the document URL exactly as it appears in the message. Use this IMMEDIATELY whenever the user points at a document link ("看这份纪要", "总结这个文档") or a message you read contains one — never ask the user to paste the content.',
+        'Read the full text of a cloud document shared in the chat (Feishu/Lark docx, wiki pages, meeting minutes / 智能纪要 documents, and Bitable / 多维表格 bases, returned as tab-separated rows per table). Pass the document URL exactly as it appears in the message. Use this IMMEDIATELY whenever the user points at a document link ("看这份纪要", "总结这个文档") or a message you read contains one — never ask the user to paste the content.',
       name: MessageApiName.readDocument,
       parameters: {
         additionalProperties: false,
@@ -450,7 +450,7 @@ export const MessageManifest: BuiltinToolManifest = {
           },
           url: {
             description:
-              'Document URL as it appeared in the chat, e.g. https://<tenant>.feishu.cn/docx/<token> or a /wiki/ link.',
+              'Document URL as it appeared in the chat, e.g. https://<tenant>.feishu.cn/docx/<token>, a /wiki/ link, or a /base/<token>?table=<tableId> Bitable link (keep the query so only that table is read).',
             type: 'string',
           },
         },
@@ -1069,7 +1069,7 @@ export const MessageManifest: BuiltinToolManifest = {
       },
     },
     {
-      description: `List the platforms where the user can connect the ${BRANDING_NAME} System Bot. Returns \`appId\` / \`botUsername\` when relevant. Use when guiding the user through \`Settings → Messenger\`; browser OAuth and QR setup flows cannot be initiated from this tool.`,
+      description: `List the platforms where the user can connect the ${BRANDING_NAME} System Bot. Returns \`appId\` / \`botUsername\` when relevant. Use when guiding the user through \`Marketplace → Apps\`; browser OAuth and QR setup flows cannot be initiated from this tool.`,
       name: MessageApiName.listMessengerPlatforms,
       parameters: {
         additionalProperties: false,

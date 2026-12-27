@@ -2,6 +2,7 @@
  * Remote desktop-app and CLI update RPCs.
  */
 import type {
+  DeviceAppRestartResult,
   DeviceAppUpdateFailure,
   DeviceAppUpdateInstallResult,
   DeviceAppUpdateState,
@@ -61,6 +62,14 @@ export async function installAppUpdate(
     : result;
 }
 
+export async function restartApp(
+  getClient: DeviceClientGetter,
+  params: AppUpdateRpcParams,
+): Promise<DeviceAppRestartResult> {
+  const result = await invokeAppUpdate<{ restarting: true }>(getClient, 'restartApp', params);
+  return result.status === 'ok' ? { status: 'ok' } : result;
+}
+
 /**
  * Shared relay for the remote app-update RPCs. Only the desktop app can
  * update itself, so the call asks for the `desktop` channel; an older gateway
@@ -69,7 +78,7 @@ export async function installAppUpdate(
  */
 export async function invokeAppUpdate<T>(
   getClient: DeviceClientGetter,
-  method: 'checkAppUpdate' | 'getAppUpdateState' | 'installAppUpdate',
+  method: 'checkAppUpdate' | 'getAppUpdateState' | 'installAppUpdate' | 'restartApp',
   params: AppUpdateRpcParams,
 ): Promise<{ data: T; status: 'ok' } | { message: string; status: DeviceAppUpdateFailure }> {
   const { deviceId, timeout = 15_000, userId, workspaceId } = params;

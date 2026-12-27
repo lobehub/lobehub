@@ -1,10 +1,37 @@
+import { type ChatMessageError } from '@lobechat/types';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { type ComponentProps, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import Checker from './Checker';
+import Checker, { CheckerError, type CheckErrorRender } from './Checker';
+
+type CheckerHarnessProps = Omit<ComponentProps<typeof Checker>, 'setError'> & {
+  checkErrorRender?: CheckErrorRender;
+};
+
+/** Holds the check error the way ProviderConfig does. */
+const CheckerHarness = ({ checkErrorRender, ...props }: CheckerHarnessProps) => {
+  const [error, setError] = useState<ChatMessageError>();
+
+  return (
+    <>
+      <Checker {...props} setError={setError} />
+      {error && (
+        <CheckerError checkErrorRender={checkErrorRender} error={error} setError={setError} />
+      )}
+    </>
+  );
+};
 
 const fetchPresetTaskResult = vi.fn();
+const checkProviderConnectivity = vi.fn();
+
+vi.mock('@/services/aiProvider', () => ({
+  aiProviderService: {
+    checkProviderConnectivity: (...args: any[]) => checkProviderConnectivity(...args),
+  },
+}));
 
 vi.mock('@/services/chat', () => ({
   chatService: { fetchPresetTaskResult: (...args: any[]) => fetchPresetTaskResult(...args) },
@@ -28,6 +55,7 @@ vi.mock('@/store/aiInfra', () => ({
 describe('Checker', () => {
   beforeEach(() => {
     fetchPresetTaskResult.mockReset();
+    checkProviderConnectivity.mockReset();
   });
 
   // A provider error that arrives inside a 200 stream (a relayed device call, or
@@ -51,7 +79,7 @@ describe('Checker', () => {
     const checkErrorRender = vi.fn(({ error }) => <div>{`render:${error?.type}`}</div>);
 
     render(
-      <Checker
+      <CheckerHarness
         checkErrorRender={checkErrorRender}
         model="gpt-oss:20b"
         provider="ollama"
@@ -66,5 +94,79 @@ describe('Checker', () => {
 
     expect(await screen.findByText('render:OllamaBizError')).toBeInTheDocument();
     expect(screen.queryByText('render:ConnectionCheckFailed')).not.toBeInTheDocument();
+  });
+
+  describe('credentials check mode', () => {
+    const renderCredentialsChecker = (onBeforeCheck = async () => true) => {
+      const checkErrorRender = vi.fn(({ error }) => (
+        <div>{`render:${error?.type}:${error?.message}`}</div>
+      ));
+      render(
+        <CheckerHarness
+          checkErrorRender={checkErrorRender}
+          checkMode="credentials"
+          model=""
+          provider="fal"
+          onAfterCheck={async () => {}}
+          onBeforeCheck={onBeforeCheck}
+        />,
+      );
+    };
+
+    it('hides the check-model picker and verifies the key on the server', async () => {
+      checkProviderConnectivity.mockResolvedValue({ balance: 100, ok: true });
+      renderCredentialsChecker();
+
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+      await act(async () => {
+        await userEvent.click(screen.getByRole('button'));
+      });
+
+      expect(checkProviderConnectivity).toHaveBeenCalledWith('fal');
+      expect(fetchPresetTaskResult).not.toHaveBeenCalled();
+      expect(await screen.findByText('llm.checker.pass')).toBeInTheDocument();
+    });
+
+    it('shows the rejected-key error type and gateway message', async () => {
+      checkProviderConnectivity.mockResolvedValue({
+        error: 'InvalidProviderAPIKey: Unauthorized',
+        errorType: 'InvalidProviderAPIKey',
+        ok: false,
+      });
+      renderCredentialsChecker();
+
+      await act(async () => {
+        await userEvent.click(screen.getByRole('button'));
+      });
+
+      expect(
+        await screen.findByText('render:InvalidProviderAPIKey:InvalidProviderAPIKey: Unauthorized'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('llm.checker.pass')).not.toBeInTheDocument();
+    });
+
+    it('falls back to ConnectionCheckFailed when the request itself fails', async () => {
+      checkProviderConnectivity.mockRejectedValue(new Error('network down'));
+      renderCredentialsChecker();
+
+      await act(async () => {
+        await userEvent.click(screen.getByRole('button'));
+      });
+
+      expect(
+        await screen.findByText('render:ConnectionCheckFailed:network down'),
+      ).toBeInTheDocument();
+    });
+
+    it('does not check when the form is invalid', async () => {
+      renderCredentialsChecker(async () => false);
+
+      await act(async () => {
+        await userEvent.click(screen.getByRole('button'));
+      });
+
+      expect(checkProviderConnectivity).not.toHaveBeenCalled();
+    });
   });
 });

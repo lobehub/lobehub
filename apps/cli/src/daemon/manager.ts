@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { x, xSync } from 'tinyexec';
 
-import { CLI_CONFIG_DIR_NAME } from '../constants/identity';
+import { resolveCliDirName } from '../constants/identity';
 import { assertExternalDaemonRestart } from './restartGuard';
 
 const MAX_LOG_SIZE = 5 * 1024 * 1024; // 5MB
@@ -13,8 +14,12 @@ const STARTUP_TIMEOUT_MS = 30_000;
 
 type DaemonStartupMessage = { message: string; type: 'startup-error' } | { type: 'startup-ready' };
 
+/**
+ * Daemon state lives in the same `LOBEHUB_CLI_HOME` as credentials and settings, so a CLI with an
+ * isolated home never reads, signals or overwrites the default home's daemon.
+ */
 function getLobehubDir() {
-  return path.join(os.homedir(), CLI_CONFIG_DIR_NAME);
+  return path.join(os.homedir(), resolveCliDirName());
 }
 
 function getPidPath() {
@@ -40,6 +45,8 @@ export interface DaemonStatus {
   gatewaySource?: string;
   gatewayUrl: string;
   lastRequestAt?: string;
+  /** `external` when started by `lh connect external` to serve external agents only. */
+  mode?: 'external';
   pid: number;
   startedAt: string;
 }
@@ -229,8 +236,14 @@ export function appendLog(line: string): void {
 /**
  * Spawn the current script as a detached daemon process and wait until the
  * child completes its startup preflight.
+ *
+ * With `onSpawn`, a running daemon is starting its own successor: it gets the process as soon as
+ * it exists and keeps the pid file, so a stop meanwhile still reaches the daemon that is connected.
  */
-export function spawnDaemon(args: string[]): Promise<number> {
+export function spawnDaemon(
+  args: string[],
+  onSpawn?: (daemon: ChildProcess) => void,
+): Promise<number> {
   ensureDir();
 
   const logFd = fs.openSync(getLogFilePath(), 'a');
@@ -254,7 +267,8 @@ export function spawnDaemon(args: string[]): Promise<number> {
 
   const pid = daemon.pid;
 
-  writePid(pid);
+  if (onSpawn) onSpawn(child);
+  else writePid(pid);
   fs.closeSync(logFd);
 
   return new Promise((resolve, reject) => {

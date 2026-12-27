@@ -76,7 +76,7 @@ const BoardEmpty = ({ title }: BoardEmptyProps) => {
               <Button
                 data-dashboard-board-empty-create
                 icon={SparklesIcon}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleCreate}
               >
                 {t('board.emptyAction')}

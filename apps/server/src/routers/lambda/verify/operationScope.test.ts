@@ -41,7 +41,7 @@ vi.mock('@/database/models/verifyRun', () => ({
 vi.mock('@/database/models/file', async (importOriginal) => {
   const actual = await importOriginal<typeof FileModelModule>();
   class FileModel extends actual.FileModel {
-    findById = modelMocks.findFileById as unknown as actual.FileModel['findById'];
+    findById = modelMocks.findFileById as unknown as FileModelModule.FileModel['findById'];
   }
   return { ...actual, FileModel };
 });
@@ -112,6 +112,21 @@ describe("verifyRouter with a run's operation token", () => {
       }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
+    expect(modelMocks.upsertByCheckItem).not.toHaveBeenCalled();
+  });
+
+  /** Regression: a token could dispute a check of another operation owned by the same principal. */
+  it("refuses to dispute another operation's round", async () => {
+    modelMocks.findRunByOperation.mockResolvedValueOnce(otherRun);
+
+    await expect(
+      createOperationCaller().disputeCheck({
+        checkItemId: 'item-1',
+        kind: 'invalid_criterion',
+        operationId: 'op_other',
+        reason: 'Out of scope',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(modelMocks.upsertByCheckItem).not.toHaveBeenCalled();
   });
 

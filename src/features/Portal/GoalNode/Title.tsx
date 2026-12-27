@@ -61,16 +61,16 @@ const Title = memo(() => {
 
   return (
     // Hug the content so the shared `…` sits right after the title.
-    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
+    <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14, minWidth: 0 }}>
       {node &&
         (node.gate ? (
-          <Icon color={GATE_COLOR.line} icon={DoorOpen} size={14} />
+          <Icon color={GATE_COLOR.line} icon={DoorOpen} />
         ) : node.skill ? (
-          <Icon color={SKILL_COLOR.line} icon={SKILL_ICON} size={14} />
+          <Icon color={SKILL_COLOR.line} icon={SKILL_ICON} />
         ) : (
           <KindIcon kind={node.kind} />
         ))}
-      <Text className={oneLineEllipsis} style={{ flex: '0 1 auto', fontSize: 14, minWidth: 0 }}>
+      <Text className={oneLineEllipsis} style={{ flex: '0 1 auto', minWidth: 0 }}>
         {node?.title ?? t('goalProcess.node.detailTitle')}
       </Text>
     </Flexbox>

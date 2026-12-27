@@ -3,6 +3,7 @@ import { LinkIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import type { ConnectorWithTools } from '@/store/tool/slices/connector';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   active: css`
@@ -18,8 +19,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     margin-block: 0;
     margin-inline: 4px;
     padding-block: 6px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border-radius: 6px;
+
+    font-size: 14px;
 
     &:hover {
       background: ${cssVar.colorFillTertiary};
@@ -38,8 +41,8 @@ const ConnectorItem = memo<ConnectorItemProps>(({ connector, active, onClick }) 
 
   return (
     <div className={itemClass} onClick={onClick}>
-      <LinkIcon size={14} />
-      <span style={{ flex: 1, fontSize: 14 }}>{connector.name}</span>
+      <LinkIcon size="1em" />
+      <span style={{ flex: 1 }}>{connector.name}</span>
     </div>
   );
 });

@@ -7,6 +7,7 @@ import { createContextInner } from '@/libs/trpc/lambda/context';
 import { documentRouter } from './document';
 
 const mocks = vi.hoisted(() => ({
+  assertAgentUsableBy: vi.fn(),
   createDocument: vi.fn(),
   createDocuments: vi.fn(),
   findDocumentById: vi.fn(),
@@ -21,6 +22,9 @@ vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: vi.fn().mockImplementation(function () {
     return { findOwnOperationById: mocks.findOwnOperationById };
   }),
+}));
+vi.mock('@/database/utils/agent-access', () => ({
+  assertAgentUsableBy: mocks.assertAgentUsableBy,
 }));
 vi.mock('@/database/models/work', () => ({
   WorkModel: vi.fn().mockImplementation(function () {
@@ -134,6 +138,9 @@ describe('document work provenance', () => {
     expect(mocks.createDocument).toHaveBeenCalledWith(
       expect.not.objectContaining({ operationId: expect.anything() }),
     );
+    expect(mocks.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ createdByAgentId: 'agent-1' }),
+    );
     expect(mocks.registerDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'agent-1',
@@ -156,9 +163,32 @@ describe('document work provenance', () => {
       await expect(
         (await caller()).createDocument({ content: 'Report', operationId: 'child', title: 'R' }),
       ).resolves.toMatchObject({ id: 'doc-1' });
+      expect(mocks.createDocument.mock.calls[0][0].createdByAgentId).toBeUndefined();
       expect(mocks.registerDocument).not.toHaveBeenCalled();
     },
   );
+
+  it('records the agent a client-side tool call names, when the caller may use it', async () => {
+    await (await caller()).createDocument({ agentId: 'agent-1', content: 'Report', title: 'R' });
+
+    expect(mocks.assertAgentUsableBy).toHaveBeenCalledWith(
+      expect.anything(),
+      'agent-1',
+      expect.objectContaining({ userId: 'user-1' }),
+    );
+    expect(mocks.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ createdByAgentId: 'agent-1' }),
+    );
+  });
+
+  it("writes the document without an agent when the named one is not the caller's", async () => {
+    mocks.assertAgentUsableBy.mockRejectedValue(new Error('NOT_FOUND'));
+
+    await expect(
+      (await caller()).createDocument({ agentId: 'theirs', content: 'Report', title: 'R' }),
+    ).resolves.toMatchObject({ id: 'doc-1' });
+    expect(mocks.createDocument.mock.calls[0][0].createdByAgentId).toBeUndefined();
+  });
 
   it('adds a version when a live run edits the content', async () => {
     mocks.findOwnOperationById.mockResolvedValue({ ...liveChild, parentOperationId: null });

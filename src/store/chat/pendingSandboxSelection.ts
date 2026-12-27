@@ -58,6 +58,25 @@ export const setPendingSandboxSelection = (agentId: string, selection?: SandboxS
 };
 
 /**
+ * Selections the composer filled in itself rather than the person choosing
+ * them: the plan's default placement. Kept by identity, so a pick — always a
+ * new object — is never mistaken for one. The server needs the difference: a
+ * project conversation started on the default is given the project's
+ * repository checkout instead, while one the person placed keeps their choice.
+ */
+const seeded = new WeakSet<SandboxSelection>();
+
+/** Whether a selection is the composer's default rather than anyone's pick. */
+export const isSeededSandboxSelection = (selection: SandboxSelection): boolean =>
+  seeded.has(selection);
+
+/** Fill an agent's empty slot with the default placement, marked as not chosen by anyone. */
+export const seedPendingSandboxSelection = (agentId: string, selection: SandboxSelection): void => {
+  seeded.add(selection);
+  setPendingSandboxSelection(agentId, selection);
+};
+
+/**
  * The place an agent's next conversation starts when nobody picks one, and
  * the plan turns out to include a drive. Registered by the composer as soon as
  * it knows the agent runs in the sandbox — before the entitlement has loaded —
@@ -69,48 +88,61 @@ const defaults = new Map<string, SandboxSelection>();
 
 /** Register an agent's default placement; `undefined` clears it. */
 export const setSandboxDefaultSelection = (agentId: string, selection?: SandboxSelection): void => {
+  if (selection) seeded.add(selection);
   if (selection) defaults.set(agentId, selection);
   else defaults.delete(agentId);
 };
 
 /**
- * Whether the active workspace's plan includes a drive. A cached yes is taken
- * as is; a cached no is confirmed with the server first, because the cache is
- * persisted — an account that has just upgraded still reads no until its
- * revalidation lands, and its first conversation would otherwise lose the
- * drive. A failed lookup reads as no — the run goes to the temporary sandbox,
- * as it would have anyway.
+ * Where an agent's next conversation starts when it runs in the temporary
+ * sandbox — the repository its last temporary sandbox used. Registered beside
+ * the drive default so a first send made before the entitlement is known
+ * still carries it once the plan turns out to have no drive.
  */
-const isDriveEntitled = async (): Promise<boolean> => {
-  const cached = sandboxSelectors.entitlement(useSandboxStore.getState());
-  if (cached?.entitled) return true;
+const temporaryDefaults = new Map<string, SandboxSelection>();
 
+/** Register an agent's temporary-sandbox default; `undefined` clears it. */
+export const setSandboxTemporaryDefaultSelection = (
+  agentId: string,
+  selection?: SandboxSelection,
+): void => {
+  if (selection) seeded.add(selection);
+  if (selection) temporaryDefaults.set(agentId, selection);
+  else temporaryDefaults.delete(agentId);
+};
+
+/** Confirm persistent selections at first send: a previous session may have cached a writable drive. */
+const isDriveEntitled = async (): Promise<boolean> => {
+  if (sandboxSelectors.entitlement(useSandboxStore.getState())?.migration) return false;
   try {
-    return (await sandboxStorageService.getEntitlement()).entitled;
+    const result = await sandboxStorageService.getEntitlement();
+    return !result.migration && result.entitled;
   } catch (error) {
     log('Failed to resolve the drive entitlement for a first send: %O', error);
     return false;
   }
 };
 
-/**
- * The selection the first send carries: the pick, if one was made; otherwise
- * the registered default, once the plan is confirmed to include a drive. The
- * default then becomes the pick, so every later reader of this send sees it.
- */
+const keepsFiles = (selection: SandboxSelection) =>
+  !!selection.instanceId || selection.workingDirectory !== undefined;
+
 export const resolvePendingSandboxSelection = async (
   agentId: string,
 ): Promise<SandboxSelection | undefined> => {
-  const picked = map.get(agentId);
-  if (picked) return picked;
+  const initial = map.get(agentId);
+  if (initial && !keepsFiles(initial)) return initial;
 
-  const fallback = defaults.get(agentId);
-  if (!fallback || !(await isDriveEntitled())) return undefined;
+  const candidate = initial ?? defaults.get(agentId);
+  const allowed = candidate && (await isDriveEntitled());
+  // The picker or the entitlement sync can update the slot while the request is in flight.
+  const latest = map.get(agentId);
+  if (latest && (!keepsFiles(latest) || allowed)) return latest;
 
-  // A pick made while the entitlement was in flight wins over the default.
-  if (!map.has(agentId)) setPendingSandboxSelection(agentId, fallback);
-
-  return map.get(agentId);
+  const next = allowed
+    ? defaults.get(agentId)
+    : (temporaryDefaults.get(agentId) ?? (latest && { environmentId: latest.environmentId }));
+  if (next) setPendingSandboxSelection(agentId, next);
+  return next;
 };
 
 /** Read without consuming — what the closed chip names itself after. */
@@ -130,7 +162,13 @@ export const consumePendingSandboxSelection = (agentId: string): SandboxSelectio
   return selection;
 };
 
-/** The topic metadata a pending selection becomes when the topic is created with it. */
+/**
+ * The topic metadata a pending selection becomes when the topic is created with
+ * it. An empty selection is the temporary sandbox picked on purpose, and says so:
+ * otherwise it would arrive as nothing picked, and a project conversation would
+ * be given the project's checkout instead. A default nobody picked says that
+ * too, so the project's checkout can take its place.
+ */
 export const toSandboxTopicMetadata = (
   selection: SandboxSelection | undefined,
 ): ChatTopicMetadata | undefined =>
@@ -139,4 +177,8 @@ export const toSandboxTopicMetadata = (
     sandboxEnvironmentId: selection.environmentId,
     sandboxInstanceId: selection.instanceId,
     sandboxWorkingDirectory: selection.workingDirectory,
+    ...(seeded.has(selection) && { sandboxSeeded: true }),
+    ...(!selection.environmentId &&
+      !selection.instanceId &&
+      selection.workingDirectory === undefined && { sandboxTemporary: true }),
   };

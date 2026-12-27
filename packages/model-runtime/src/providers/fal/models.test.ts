@@ -147,7 +147,7 @@ describe('LobeFalAI models', () => {
       : undefined;
 
   const stubCatalog = (pages: Record<string, any[]>) => {
-    const fetchMock = vi.fn(async (url: URL) => {
+    const fetchMock = vi.fn(async (url: URL, _init?: RequestInit) => {
       const rejected = rejectsLargePages(url);
       if (rejected) return rejected;
       const category = url.searchParams.get('category') ?? '';
@@ -237,7 +237,7 @@ describe('LobeFalAI models', () => {
   });
 
   it('follows the catalog cursor', async () => {
-    const fetchMock = vi.fn(async (url: URL) => {
+    const fetchMock = vi.fn(async (url: URL, _init?: RequestInit) => {
       const rejected = rejectsLargePages(url);
       if (rejected) return rejected;
       const category = url.searchParams.get('category');

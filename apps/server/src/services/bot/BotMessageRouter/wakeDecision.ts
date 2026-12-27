@@ -230,7 +230,9 @@ export interface BotWakeRecorderOptions {
    * from the person who set it up. Called lazily; the loader is expected to cache.
    */
   identity?: () => Promise<{
+    agentDescription?: string;
     agentName?: string;
+    agentSpeakingStyle?: string;
     agentTitle?: string;
     ownerNames?: readonly string[];
   }>;
@@ -543,8 +545,10 @@ export const createBotWakeRecorder = (options: BotWakeRecorderOptions): BotWakeR
         : undefined,
     ]);
     const hasIdentity = !!(
+      identity.agentDescription ||
       identity.agentName ||
       identity.agentTitle ||
+      identity.agentSpeakingStyle ||
       identity.ownerNames?.length
     );
     if (botNames.length === 0 && !lines && !hasIdentity) return;
@@ -573,8 +577,16 @@ export const createBotWakeRecorder = (options: BotWakeRecorderOptions): BotWakeR
 
     return {
       agent:
-        identity.agentName || identity.agentTitle
-          ? { name: identity.agentName, title: identity.agentTitle }
+        identity.agentName ||
+        identity.agentTitle ||
+        identity.agentDescription ||
+        identity.agentSpeakingStyle
+          ? {
+              description: identity.agentDescription,
+              name: identity.agentName,
+              speakingStyle: identity.agentSpeakingStyle,
+              title: identity.agentTitle,
+            }
           : undefined,
       botNames: [...botNames],
       lastBotMessage: lastBotLine?.text,

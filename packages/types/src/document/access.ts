@@ -14,9 +14,23 @@ export type AgentShareDocumentProvenance = z.infer<typeof AgentShareDocumentProv
  * them later.
  */
 export type DocumentAccessScope =
-  ({ type: 'agentShare' } & AgentShareDocumentProvenance) | { type: 'ordinary' };
+  | ({ type: 'agentShare' } & AgentShareDocumentProvenance)
+  | {
+      /**
+       * Leave out the agent documents whose policy audience is `private`. Set for a conversation
+       * other people can see, such as a bot in a group chat.
+       */
+      excludePrivate?: true;
+      type: 'ordinary';
+    };
 
 export const ordinaryDocumentAccessScope = {
+  type: 'ordinary',
+} as const satisfies DocumentAccessScope;
+
+/** The ordinary scope of a conversation other people can see. */
+export const sharedConversationDocumentAccessScope = {
+  excludePrivate: true,
   type: 'ordinary',
 } as const satisfies DocumentAccessScope;
 

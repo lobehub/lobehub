@@ -18,6 +18,7 @@ import {
   Ruler,
   ScanEye,
   Terminal,
+  Waypoints,
 } from 'lucide-react';
 
 import { isDesktop } from '@/const/version';
@@ -234,6 +235,15 @@ export const registerBuiltinDevDockItems = () => {
         label: 'Tab Routers',
         load: () => import('@/features/DevPanel/TabRouters'),
         type: 'panel',
+      },
+      {
+        getChecked: () => useDevDockStore.getState().streamRelayOnly,
+        icon: Waypoints,
+        id: 'stream-relay-only',
+        label: 'Remote view via TURN only',
+        onToggle: (checked) => useDevDockStore.getState().setStreamRelayOnly(checked),
+        subscribe: subscribeDevDock,
+        type: 'toggle',
       },
       {
         icon: Terminal,

@@ -28,14 +28,38 @@ describe('parseClientMetadata', () => {
     });
   });
 
+  it('should parse the CLI user agent', () => {
+    const headers = new Headers({
+      'user-agent': '@lobehub/cli/0.0.512',
+    });
+
+    expect(parseClientMetadata(headers)).toEqual({
+      type: 'cli',
+      version: '0.0.512',
+    });
+  });
+
   it('should parse the desktop user agent', () => {
     const headers = new Headers({
       'user-agent': 'LobeHub Desktop/1.2.3',
     });
 
     expect(parseClientMetadata(headers)).toEqual({
+      app: 'lobehub',
       type: 'desktop',
       version: '1.2.3',
+    });
+  });
+
+  it('should parse the Lobot desktop user agent', () => {
+    const headers = new Headers({
+      'user-agent': 'Lobot Desktop/0.4.1',
+    });
+
+    expect(parseClientMetadata(headers)).toEqual({
+      app: 'lobot',
+      type: 'desktop',
+      version: '0.4.1',
     });
   });
 
@@ -78,6 +102,7 @@ describe('parseClientMetadata', () => {
     });
 
     expect(parseClientMetadata(headers)).toEqual({
+      app: 'lobehub',
       type: 'desktop',
       version: '1.2.3',
     });

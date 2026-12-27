@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { QQApiClient } from './api';
+import { verifyWebhookRequest } from './crypto';
 import type { QQGatewayOptions } from './gateway';
 import { QQGatewayConnection } from './gateway';
 import { QQ_WS_OP_CODES } from './types';
@@ -65,11 +67,23 @@ class MockWebSocket {
 // ---- Mock API Client ----
 
 function createMockApi() {
-  return {
-    getAccessToken: vi.fn().mockResolvedValue('mock_access_token'),
-    getGatewayUrl: vi.fn().mockResolvedValue({ url: 'wss://mock-gateway.qq.com/websocket/' }),
-  } as any;
+  const api = new QQApiClient('test_app', 'secret');
+  vi.spyOn(api, 'getAccessToken').mockResolvedValue('mock_access_token');
+  vi.spyOn(api, 'getGatewayUrl').mockResolvedValue({ url: 'wss://mock-gateway.qq.com/websocket/' });
+  return api;
 }
+
+const createReadyPayload = () => ({
+  d: {
+    session_id: 'sess_1',
+    shard: [0, 1],
+    user: { bot: true, id: 'bot_1', username: 'TestBot' },
+    version: 1,
+  },
+  op: QQ_WS_OP_CODES.DISPATCH,
+  s: 1,
+  t: 'READY',
+});
 
 // ---- Tests ----
 
@@ -120,17 +134,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
 
       await connectPromise;
     });
@@ -148,17 +152,7 @@ describe('QQGatewayConnection', () => {
       expect(identifyPayload?.d.shard).toEqual([0, 1]);
 
       // Complete the connection
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
     });
 
@@ -189,17 +183,7 @@ describe('QQGatewayConnection', () => {
       await vi.advanceTimersByTimeAsync(10);
 
       // Complete READY
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       // Advance past jitter + interval to trigger heartbeat
@@ -219,17 +203,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       // Send heartbeat ACK
@@ -245,17 +219,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       // Simulate a message event
@@ -278,13 +242,21 @@ describe('QQGatewayConnection', () => {
         'http://localhost:3000/api/agent/webhooks/qq/test_app',
         expect.objectContaining({
           body: expect.any(String),
-          headers: { 'Content-Type': 'application/json' },
+          headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
           method: 'POST',
         }),
       );
 
       const fetchCall = vi.mocked(fetch).mock.calls[0];
-      const body = JSON.parse(fetchCall[1]!.body as string);
+      const forwarded = fetchCall[1]!;
+      expect(
+        verifyWebhookRequest(
+          new Headers(forwarded.headers),
+          Buffer.from(String(forwarded.body)),
+          'secret',
+        ),
+      ).toBe(true);
+      const body = JSON.parse(forwarded.body as string);
       expect(body.op).toBe(0);
       expect(body.t).toBe('GROUP_AT_MESSAGE_CREATE');
       expect(body.d.content).toBe('hello');
@@ -298,17 +270,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       // Server requests reconnect
@@ -324,17 +286,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       // Invalid session, cannot resume
@@ -348,17 +300,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       ws.close(4000, 'network reset');
@@ -375,17 +317,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       conn.close();
@@ -399,17 +331,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       abort.abort();
@@ -424,17 +346,7 @@ describe('QQGatewayConnection', () => {
       ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 45000 } });
       await vi.advanceTimersByTimeAsync(10);
 
-      ws.simulateMessage({
-        d: {
-          session_id: 'sess_1',
-          shard: [0, 1],
-          user: { bot: true, id: 'bot_1', username: 'TestBot' },
-          version: 1,
-        },
-        op: QQ_WS_OP_CODES.DISPATCH,
-        s: 1,
-        t: 'READY',
-      });
+      ws.simulateMessage(createReadyPayload());
       await connectPromise;
 
       // Send another event with s=5

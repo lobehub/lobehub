@@ -7,7 +7,9 @@ import { ModelProvider } from 'model-bank';
 import type OpenAI from 'openai';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
-import { transformResponseToStream } from '../../core/openaiCompatibleFactory';
+import { dropMessageReasoning } from '../../core/contextBuilders/openai';
+import { transformResponseToStream } from '../../core/openaiCompatible';
+import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import {
   appendProviderResponseEvent,
   appendRawProviderEvent,
@@ -16,7 +18,7 @@ import {
   observeProviderReadableStream,
   recordProviderError,
 } from '../../core/providerDiagnostics';
-import { createSSEDataExtractor, OpenAIStream } from '../../core/streams';
+import { createSSEDataExtractor } from '../../core/streams';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
@@ -61,7 +63,7 @@ export class LobeAzureAI implements LobeRuntimeAI {
     // o1 series models on Azure OpenAI does not support streaming currently
     const enableStreaming = model.includes('o1') ? false : (params.stream ?? true);
 
-    const updatedMessages = messages.map((message) => ({
+    const updatedMessages = dropMessageReasoning(messages).map((message) => ({
       ...message,
       role:
         // Convert 'system' role to 'user' or 'developer' based on the model

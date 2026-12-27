@@ -2,6 +2,8 @@ import { TRPCError } from '@trpc/server';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
+
 export type ReviewErrorCode =
   | 'FORBIDDEN'
   | 'INTERNAL'
@@ -21,6 +23,12 @@ export const reviewError = (
   code: ReviewErrorCode,
   message: string,
 ) => c.json({ error: { code, message } }, status);
+
+/** A client signs out on 401, so it must not get one while tokens cannot be checked. */
+export const tokenError = (c: Context, error: unknown) =>
+  error instanceof TokenKeysUnavailableError
+    ? reviewError(c, 503, 'INTERNAL', 'Tokens cannot be checked right now')
+    : reviewError(c, 401, 'UNAUTHORIZED', 'Invalid token');
 
 const TRPC_CODES: Partial<Record<TRPCError['code'], [ContentfulStatusCode, ReviewErrorCode]>> = {
   BAD_REQUEST: [400, 'INVALID_INPUT'],

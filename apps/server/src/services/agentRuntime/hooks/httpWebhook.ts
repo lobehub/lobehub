@@ -8,6 +8,8 @@ import { readBlobWithLimit } from '@lobechat/utils/readBlobWithLimit';
 import { QstashError } from '@upstash/qstash';
 
 import { OtelQstashClient } from '@/libs/qstash';
+import { toQStashDeduplicationId } from '@/libs/qstash/deduplicationId';
+import { signInternalCallback } from '@/libs/qstash/internalSignature';
 
 import type { AgentHookWebhook } from './types';
 
@@ -44,17 +46,6 @@ function resolveUrl(url: string): string {
   } catch {
     throw new HookHttpError('configuration');
   }
-}
-
-function isApplicationOrigin(url: string): boolean {
-  return [process.env.INTERNAL_APP_URL, process.env.APP_URL].some((base) => {
-    if (!base) return false;
-    try {
-      return new URL(base).origin === new URL(url).origin;
-    } catch {
-      return false;
-    }
-  });
 }
 
 /** Only explicitly allowlisted variables are expanded; errors never contain their values. */
@@ -95,9 +86,11 @@ async function fetchWebhook<T>(
   const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
     combinedSignal.throwIfAborted();
-    const response = await fetch(resolveUrl(webhook.url), {
-      body: JSON.stringify(payload),
-      headers: resolveWebhookHeaders(webhook),
+    const url = resolveUrl(webhook.url);
+    const body = JSON.stringify(payload);
+    const response = await fetch(url, {
+      body,
+      headers: { ...resolveWebhookHeaders(webhook), ...signInternalCallback(url, body) },
       method: 'POST',
       redirect: 'error',
       signal: combinedSignal,
@@ -145,6 +138,10 @@ async function readControlBody(response: Response, signal: AbortSignal): Promise
 export async function deliverWebhook(
   webhook: AgentHookWebhook,
   payload: Record<string, unknown>,
+  options: {
+    /** Logical id QStash drops repeats of; encoded at the provider boundary. */
+    deduplicationId?: string;
+  } = {},
 ): Promise<void> {
   const parsed = agentHookWebhookSchema.safeParse(webhook);
   if (!parsed.success || webhook.responseHandling === 'toolCall')
@@ -162,13 +159,10 @@ export async function deliverWebhook(
     const client = new OtelQstashClient({ token: process.env.QSTASH_TOKEN });
     await client.publishJSON({
       body: payload,
-      headers: {
-        ...headers,
-        ...(isApplicationOrigin(url) &&
-          process.env.VERCEL_AUTOMATION_BYPASS_SECRET && {
-            'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
-          }),
-      },
+      ...(options.deduplicationId && {
+        deduplicationId: toQStashDeduplicationId(options.deduplicationId),
+      }),
+      headers,
       timeout: webhook.timeout ?? 30,
       url,
     });

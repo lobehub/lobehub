@@ -53,7 +53,7 @@ Examples:
   $ lh recall 安全信道 -t message,topic --json
 
 Topics combine title matches with the conversations whose messages matched.
-Follow up with \`lh topic view <id>\`, \`lh goal show <id>\` or \`lh doc view <id>\`.`,
+Follow up with \`lh topic view <id>\`, \`lh goal view <id>\` or \`lh doc view <id>\`.`,
     )
     .action(async (query: string, options: RecallOptions) => {
       let window: TimeWindow;

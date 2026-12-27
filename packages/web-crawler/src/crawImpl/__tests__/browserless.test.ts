@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { BlockedPageError } from '../../utils/errorType';
 import * as withTimeoutModule from '../../utils/withTimeout';
 import { browserless } from '../browserless';
 
@@ -9,14 +10,14 @@ vi.spyOn(withTimeoutModule, 'withTimeout').mockImplementation((fn) =>
 );
 
 describe('browserless', () => {
-  it('should throw BrowserlessInitError when env vars not set', async () => {
+  it('reports missing configuration without exposing environment names', async () => {
     const originalEnv = { ...process.env };
     process.env = { ...originalEnv };
     delete process.env.BROWSERLESS_URL;
     delete process.env.BROWSERLESS_TOKEN;
 
     await expect(browserless('https://example.com', { filterOptions: {} })).rejects.toThrow(
-      '`BROWSERLESS_URL` or `BROWSERLESS_TOKEN` are required',
+      'The browserless crawler is not configured',
     );
 
     process.env = originalEnv;
@@ -45,17 +46,32 @@ describe('browserless', () => {
     expect(result).toBeUndefined();
   });
 
-  it('should return undefined when title is "Just a moment..."', async () => {
+  it.each([
+    [
+      'a full-length challenge page',
+      '<p>This website uses a security service to protect against malicious bots. This page is displayed while the website verifies you are not a bot.</p>',
+    ],
+    [
+      'a challenge page shorter than the minimum length',
+      '<p>Enable JavaScript and cookies to continue</p>',
+    ],
+    ['a challenge page with an empty body', ''],
+  ])('should throw BlockedPageError for %s', async (_, body) => {
     process.env.BROWSERLESS_TOKEN = 'test-token';
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       statusText: 'OK',
-      text: vi.fn().mockResolvedValue('<html><title>Just a moment...</title></html>'),
+      text: vi
+        .fn()
+        .mockResolvedValue(
+          `<html><head><title>Just a moment...</title></head><body>${body}</body></html>`,
+        ),
     } as any);
 
-    const result = await browserless('https://example.com', { filterOptions: {} });
-    expect(result).toBeUndefined();
+    await expect(browserless('https://example.com', { filterOptions: {} })).rejects.toThrow(
+      BlockedPageError,
+    );
   });
 
   it('should return crawl result on successful fetch', async () => {

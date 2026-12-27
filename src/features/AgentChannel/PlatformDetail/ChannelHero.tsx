@@ -7,6 +7,7 @@ import { ExternalLink } from 'lucide-react';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import type { SerializedPlatformDefinition } from '@/server/services/bot/platforms/types';
 import type { BotRuntimeStatus } from '@/types/botRuntimeStatus';
 
@@ -69,7 +70,7 @@ export const ChannelHero = memo<ChannelHeroProps>(
     return (
       <Flexbox horizontal align={'center'} data-testid={'channel-hero'} gap={12} wrap={'wrap'}>
         <div {...stylex.props(styles.logo)}>
-          {ColorIcon && <ColorIcon size={28} />}
+          {ColorIcon && <ColorIcon size={ICON_DISPLAY_SIZE.xs} />}
           <ChannelStatusDot status={status} />
         </div>
         <Flexbox flex={1} gap={2} style={{ minWidth: 200 }}>

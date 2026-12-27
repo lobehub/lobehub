@@ -1,6 +1,8 @@
 import type { CredType } from '@lobechat/types';
 
 export const CredsApiName = {
+  authorizeDeviceCredential: 'authorizeDeviceCredential',
+  checkDeviceCredential: 'checkDeviceCredential',
   /**
    * Connect a Composio integration service via OAuth
    * Initiates Composio OAuth flow for third-party services like Gmail, Google Calendar, etc.
@@ -76,6 +78,10 @@ export interface InjectCredsToSandboxParams {
 }
 
 export interface InjectCredsToSandboxState {
+  /**
+   * Environment variable names each injected key set (names only, never values)
+   */
+  envVarsByKey?: Record<string, string[]>;
   /**
    * Injected credential keys
    */

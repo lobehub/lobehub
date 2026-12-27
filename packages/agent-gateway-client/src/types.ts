@@ -12,8 +12,12 @@ import type { UIChatMessage } from '@lobechat/types';
  * - `file_works`: pushed message snapshots and patches may carry `file` Work
  *   summaries. Released desktop builds predate that Work type and crash on it,
  *   so the server keeps it out of the push unless the client declares this.
+ * - `image_tool_error_card`: the client renders custom tool-level recovery cards
+ *   for failed image-generation calls, so the server may stop execution after
+ *   terminal account/workspace errors instead of running a follow-up LLM step.
  */
-export type AgentStreamClientFeature = 'file_works' | 'member_runtime_end';
+export type AgentStreamClientFeature =
+  'artboard_works' | 'file_works' | 'image_tool_error_card' | 'member_runtime_end';
 
 export type AgentStreamEventType =
   | 'agent_runtime_init'
@@ -38,6 +42,12 @@ export type AgentStreamEventType =
   | 'tool_start'
   | 'tool_end'
   | 'tool_execute'
+  /**
+   * Snapshot of one background task a heterogeneous agent's tool started
+   * (Claude Code `run_in_background` Bash, Monitor). Persisted on that tool
+   * message's `pluginState.backgroundTask`.
+   */
+  | 'background_task'
   /**
    * Server → executor client: run one LLM attempt for a model provider only
    * the user's device can reach, and upload its protocol chunks back over
@@ -69,6 +79,13 @@ export type AgentStreamEventType =
    * cancellation marker.
    */
   | 'agent_intervention_response'
+  /**
+   * A heterogeneous agent called a caller tool (`POST /runs` `tools`) through
+   * `lobe_cc`; the producer's MCP handler stays pending until the paired
+   * `caller_tool_response` (the caller's `POST /runs/{id}/tool-results`).
+   */
+  | 'caller_tool_request'
+  | 'caller_tool_response'
   /**
    * Protocol-v2-only canonical conversation delta. Native server agent runs
    * emit one after each durable step instead of repeating the whole topic on
@@ -142,8 +159,16 @@ export interface StreamChunkData {
    * `lh hetero exec` coalesces main-agent text deltas into full-text
    * snapshots: `content` carries the WHOLE message so far and must replace
    * the accumulated text, not append to it. Absent on plain deltas.
+   *
+   * `splice` carries only the text from `snapshotOffset` on:
+   * `text = text.slice(0, snapshotOffset) + content`. It is idempotent like
+   * `replace` but keeps a long answer from being re-sent whole on every request.
+   * A reader that predates it treats it as a plain delta, which is still correct
+   * for an in-order event (offset == current length).
    */
-  snapshotMode?: 'replace';
+  snapshotMode?: 'replace' | 'splice';
+  /** Start of the region `content` replaces when `snapshotMode` is `splice`. */
+  snapshotOffset?: number;
   /**
    * Sequence for `replace` snapshots. Text/reasoning producers keep it
    * operation-monotonic; `tool_state` keeps it monotonic per toolCallId.
@@ -180,6 +205,8 @@ export interface ToolStateChunkData {
  */
 export interface StreamStartAssistantMessage {
   agentId?: string | null;
+  /** Server creation time (epoch ms). Absent from older servers. */
+  createdAt?: number;
   groupId?: string | null;
   id: string;
   model?: string | null;
@@ -197,8 +224,13 @@ export interface StreamStartAssistantMessage {
  * ends and the queued message vanishes from both the tray and the chat.
  */
 export interface StreamStartParentMessage {
+  /** Agent the row was persisted under (the executing agent). Absent from older servers. */
+  agentId?: string | null;
   content: string;
+  /** Server creation time (epoch ms). Absent from older servers. */
+  createdAt?: number;
   id: string;
+  imageList?: UIChatMessage['imageList'];
   metadata?: Record<string, unknown> | null;
   parentId?: string | null;
   role: 'user';
@@ -235,6 +267,12 @@ export interface StepCompleteData {
   phase: string;
   reason?: string;
   reasonDetail?: string;
+  /**
+   * On `phase: 'user_message'`: the steer user message a heterogeneous run
+   * just read from its live session. Shown at once, ahead of the reply it
+   * opens. Absent from older servers and for replays that delivered nothing.
+   */
+  steerMessage?: StreamStartParentMessage;
 }
 
 /**
@@ -278,7 +316,15 @@ export type AgentInterventionInteractionKind = 'permission' | 'plan' | 'question
 
 /** Producer that owns the blocked interaction. */
 export type AgentInterventionProvider =
-  'claude-code' | 'codex' | 'copilot' | 'cursor' | 'devin' | 'droid' | 'opencode' | 'qoder';
+  | 'antigravity'
+  | 'claude-code'
+  | 'codex'
+  | 'copilot'
+  | 'cursor'
+  | 'devin'
+  | 'droid'
+  | 'opencode'
+  | 'qoder';
 
 /** Whitelisted option surface that may be persisted for cold-start review. */
 export interface AgentInterventionRenderOption {

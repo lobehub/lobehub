@@ -86,4 +86,13 @@ Instruction: child task
     expect(parsed.parentTaskBlock).toContain('<parentTask identifier="T-1"');
     expect(parsed.parentTaskBlock).toContain('</parentTask>');
   });
+  it('shows @ mentions as their names instead of the raw tag', () => {
+    const parsed = parseTaskContent(`T-1 demo
+Status: ⭕ backlog     Priority: -
+Instruction: ask <mention id="agt_1" name="Reviewer" /> and <mention id="u_2" name='A"B' /> to review.
+
+Review: (not configured)`);
+
+    expect(parsed.instruction).toBe('ask @Reviewer and @A"B to review.');
+  });
 });

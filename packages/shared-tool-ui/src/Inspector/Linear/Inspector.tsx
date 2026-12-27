@@ -1,110 +1,22 @@
 'use client';
 
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { CornerLeftUp } from 'lucide-react';
 import { memo } from 'react';
 
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 import { capitalize, type ParsedTool, parseToolName } from './labels';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chip: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    align-items: stretch;
+const styles = stylex.create({
+  figure: { display: 'inline-flex', gap: '4px', alignItems: 'center' },
+});
 
-    min-width: 0;
-    margin-inline-start: 6px;
-    border-radius: 999px;
-
-    font-size: 12px;
-    line-height: 18px;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  chipAction: css`
-    flex-shrink: 0;
-    padding-block: 2px;
-    padding-inline: 10px;
-    color: ${cssVar.colorText};
-  `,
-  chipDivider: css`
-    flex-shrink: 0;
-    align-self: stretch;
-    width: 1px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  chipIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextDescription};
-  `,
-  chipKey: css`
-    color: ${cssVar.colorTextDescription};
-  `,
-  chipValue: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    gap: 4px;
-    align-items: center;
-
-    min-width: 0;
-    padding-block: 2px;
-    padding-inline: 10px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    color: ${cssVar.colorText};
-  `,
-  chipValueText: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  icon: css`
-    flex-shrink: 0;
-    margin-inline-end: 6px;
-    color: ${cssVar.colorTextDescription};
-  `,
-  parentBadge: css`
-    display: inline-flex;
-    flex-shrink: 0;
-    gap: 4px;
-    align-items: center;
-
-    margin-inline-start: 6px;
-    padding-block: 2px;
-    padding-inline: 8px;
-    border-radius: 999px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  parentBadgeIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextDescription};
-  `,
-  productPrefix: css`
-    flex-shrink: 0;
-
-    margin-inline-end: 2px;
-
-    font-size: 13px;
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
-
-const LinearLogomark = memo<{ size?: number }>(({ size = 14 }) => (
+const LinearLogomark = memo<{ size?: number | string }>(({ size = '1em' }) => (
   <svg
-    aria-hidden="true"
-    className={styles.icon}
+    aria-label="Linear"
     height={size}
+    role="img"
     viewBox="0 0 100 100"
     width={size}
     xmlns="http://www.w3.org/2000/svg"
@@ -160,9 +72,15 @@ const PRIORITY_LABEL: Record<number, string> = {
   4: 'Low',
 };
 
+const ParentFigure = memo<{ id: string }>(({ id }) => (
+  <span {...stylex.props(styles.figure)} title={`parent: ${id}`}>
+    <CornerLeftUp size="1em" />
+    {id}
+  </span>
+));
+ParentFigure.displayName = 'LinearParentFigure';
+
 interface Chip {
-  iconType?: 'parent';
-  key?: string;
   value: string;
 }
 
@@ -174,7 +92,7 @@ interface ChipResult {
 const pickPrimaryChip = (parsed: ParsedTool, args: Record<string, unknown>): Chip | null => {
   const { verb } = parsed;
 
-  // Hard cap chip text so very long bodies/queries don't push the rest of the
+  // Hard cap the text so very long bodies/queries don't push the rest of the
   // inspector row off-screen; CSS ellipsis was unreliable at deep flex nesting.
   const PRIMARY_MAX = 60;
   const FILTER_MAX = 40;
@@ -186,40 +104,35 @@ const pickPrimaryChip = (parsed: ParsedTool, args: Record<string, unknown>): Chi
 
   if (verb === 'get' || verb === 'delete') {
     const id = stringArg(args, 'id');
-    if (id) return { key: 'id', value: id };
+    if (id) return { value: id };
   }
 
   if (verb === 'save' || verb === 'create') {
     const id = stringArg(args, 'id');
-    if (id) return { key: 'id', value: id };
+    if (id) return { value: id };
     const title = stringArg(args, 'title') ?? stringArg(args, 'name') ?? stringArg(args, 'body');
     if (title) return { value: truncate(title, PRIMARY_MAX) };
   }
 
   if (verb === 'list') {
     const query = stringArg(args, 'query');
-    if (query) return { key: 'query', value: truncate(query, PRIMARY_MAX) };
+    if (query) return { value: truncate(query, PRIMARY_MAX) };
 
     const filterKeys = ['team', 'project', 'assignee', 'state', 'cycle', 'parentId', 'label'];
     for (const key of filterKeys) {
       const value = stringArg(args, key);
       if (value) {
-        return key === 'parentId'
-          ? { iconType: 'parent', value }
-          : { key, value: truncate(value, FILTER_MAX) };
+        return { value: truncate(value, FILTER_MAX) };
       }
     }
     if (typeof args.priority === 'number') {
-      return {
-        key: 'priority',
-        value: PRIORITY_LABEL[args.priority as number] ?? String(args.priority),
-      };
+      return { value: PRIORITY_LABEL[args.priority as number] ?? String(args.priority) };
     }
   }
 
-  for (const [key, value] of Object.entries(args)) {
+  for (const value of Object.values(args)) {
     if (typeof value === 'string' && value.length > 0) {
-      return { key, value: truncate(value, PRIMARY_MAX) };
+      return { value: truncate(value, PRIMARY_MAX) };
     }
   }
   return null;
@@ -229,7 +142,7 @@ const pickChip = (parsed: ParsedTool, args: Record<string, unknown> | undefined)
   if (!args) return { primary: null };
   const primary = pickPrimaryChip(parsed, args);
   const parentId = stringArg(args, 'parentId');
-  // Skip the secondary badge when parentId is already the primary chip value
+  // Skip the parent when parentId is already the subject
   // (avoid duplicating the same identifier on the row).
   const showParent = parentId && primary?.value !== parentId;
   return { parentId: showParent ? parentId : undefined, primary };
@@ -243,39 +156,13 @@ const LinearInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
     const { primary, parentId } = pickChip(parsed, effectiveArgs);
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <LinearLogomark />
-        <span
-          className={cx(
-            styles.productPrefix,
-            (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-          )}
-        >
-          Linear
-        </span>
-        <span className={styles.chip}>
-          <span className={styles.chipAction}>{label}</span>
-          {primary && (
-            <>
-              <span className={styles.chipDivider} />
-              <span className={styles.chipValue}>
-                {primary.iconType === 'parent' ? (
-                  <CornerLeftUp className={styles.chipIcon} size={12} />
-                ) : (
-                  primary.key && <span className={styles.chipKey}>{primary.key}:</span>
-                )}
-                <span className={styles.chipValueText}>{primary.value}</span>
-              </span>
-            </>
-          )}
-        </span>
-        {parentId && (
-          <span className={styles.parentBadge} title={`parent: ${parentId}`}>
-            <CornerLeftUp className={styles.parentBadgeIcon} size={12} />
-            <span>{parentId}</span>
-          </span>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        icon={<LinearLogomark />}
+        meta={parentId && <ParentFigure id={parentId} />}
+        subject={primary?.value}
+        title={label}
+      />
     );
   },
 );

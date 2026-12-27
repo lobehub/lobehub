@@ -22,6 +22,17 @@ const messageWarning = vi.hoisted(() => vi.fn());
 const modalConfirm = vi.hoisted(() => vi.fn());
 const openDocumentMock = vi.hoisted(() => vi.fn());
 const removeDocumentMock = vi.hoisted(() => vi.fn());
+const convertDocumentToSkillMock = vi.hoisted(() => vi.fn());
+const openConvertToSkillModalMock = vi.hoisted(() => vi.fn());
+
+const openLibraryMock = vi.hoisted(() => vi.fn());
+vi.mock('@/features/LibraryGallery/useAgentLibrary', () => ({
+  useOpenAgentLibrary: () => ({ open: openLibraryMock, opening: false }),
+}));
+vi.mock('@/store/serverConfig', () => ({
+  serverConfigSelectors: {},
+  useServerConfigStore: () => true,
+}));
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
@@ -71,8 +82,14 @@ vi.mock('antd', async (importOriginal) => ({
 
 vi.mock('@/services/agentDocument', () => ({
   agentDocumentService: {
+    convertDocumentToSkill: convertDocumentToSkillMock,
     removeDocument: removeDocumentMock,
   },
+}));
+
+vi.mock('./ConvertToSkillModal', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  openConvertToSkillModal: openConvertToSkillModalMock,
 }));
 
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
@@ -230,6 +247,27 @@ const createDocument = (overrides: Partial<AgentDocumentItem>): AgentDocumentIte
     ...overrides,
   }) as AgentDocumentItem;
 
+const skillBundleInput = (): Parameters<typeof createDocument>[0] => ({
+  category: AGENT_DOCUMENT_SKILL_CATEGORY,
+  documentId: 'skill-bundle-doc',
+  fileType: 'skills/bundle',
+  filename: 'youtube-comment-retrieval-workflow',
+  id: 'skill-bundle-row',
+  isFolder: true,
+  isSkillBundle: true,
+  templateId: 'agent-skill',
+  title: 'YouTube Comment Retrieval Workflow',
+});
+
+const notesFolderInput = (): Parameters<typeof createDocument>[0] => ({
+  documentId: 'folder-doc',
+  fileType: CUSTOM_FOLDER_FILE_TYPE,
+  filename: 'Notes',
+  id: 'folder-row',
+  isFolder: true,
+  title: 'Notes',
+});
+
 describe('DocumentExplorerTree', () => {
   beforeEach(() => {
     messageError.mockReset();
@@ -260,6 +298,16 @@ describe('DocumentExplorerTree', () => {
     expect(screen.getByTestId('create-menu-upload-file')).toHaveTextContent(
       'workingPanel.resources.tree.uploadFile',
     );
+  });
+
+  it('names the panel after the knowledge base and opens the library of this agent', () => {
+    render(<DocumentExplorerTree agentId="agent-1" data={[]} mutate={vi.fn()} />, {
+      wrapper: MemoryRouter,
+    });
+
+    expect(screen.getByText('workingPanel.resources.filter.library')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'workingPanel.resources.openLibrary' }));
+    expect(openLibraryMock).toHaveBeenCalledWith({ agentId: 'agent-1' });
   });
 
   // A workflow document holding its run records must stay expandable in the
@@ -313,6 +361,34 @@ describe('DocumentExplorerTree', () => {
     expect(screen.queryByTestId('tree-menu-sop-row-new-folder')).not.toBeInTheDocument();
   });
 
+  it('converts a document into a skill and refreshes the document tree', async () => {
+    const mutate = vi.fn().mockResolvedValue(undefined);
+    convertDocumentToSkillMock.mockResolvedValue({ name: 'weekly-report' });
+    render(
+      <DocumentExplorerTree
+        agentId="agent-1"
+        data={[createDocument({ sourceType: undefined })]}
+        mutate={mutate}
+      />,
+      { wrapper: MemoryRouter },
+    );
+
+    fireEvent.click(screen.getByTestId('tree-menu-agent-doc-1-convert-to-skill'));
+    const { onSubmit } = openConvertToSkillModalMock.mock.calls[0][0];
+    await expect(
+      onSubmit({ description: 'd', name: 'weekly-report', title: 'Weekly report' }),
+    ).resolves.toBeUndefined();
+
+    expect(convertDocumentToSkillMock).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      description: 'd',
+      name: 'weekly-report',
+      sourceAgentDocumentId: 'agent-doc-1',
+      title: 'Weekly report',
+    });
+    expect(mutate).toHaveBeenCalled();
+  });
+
   it('offers a sub-document entry on a plain document', () => {
     render(
       <DocumentExplorerTree agentId="agent-1" data={[createDocument({})]} mutate={vi.fn()} />,
@@ -326,16 +402,7 @@ describe('DocumentExplorerTree', () => {
   });
 
   it('offers upload on a folder context menu', () => {
-    const data = [
-      createDocument({
-        documentId: 'folder-doc',
-        fileType: CUSTOM_FOLDER_FILE_TYPE,
-        filename: 'Notes',
-        id: 'folder-row',
-        isFolder: true,
-        title: 'Notes',
-      }),
-    ];
+    const data = [createDocument(notesFolderInput())];
 
     render(<DocumentExplorerTree agentId="agent-1" data={data} mutate={vi.fn()} />, {
       wrapper: MemoryRouter,
@@ -346,17 +413,7 @@ describe('DocumentExplorerTree', () => {
 
   it('renders managed skill bundle as a folder with SKILL.md underneath', () => {
     const data = [
-      createDocument({
-        category: AGENT_DOCUMENT_SKILL_CATEGORY,
-        documentId: 'skill-bundle-doc',
-        fileType: 'skills/bundle',
-        filename: 'youtube-comment-retrieval-workflow',
-        id: 'skill-bundle-row',
-        isFolder: true,
-        isSkillBundle: true,
-        templateId: 'agent-skill',
-        title: 'YouTube Comment Retrieval Workflow',
-      }),
+      createDocument(skillBundleInput()),
       createDocument({
         category: AGENT_DOCUMENT_SKILL_CATEGORY,
         documentId: 'skill-index-doc',
@@ -368,14 +425,7 @@ describe('DocumentExplorerTree', () => {
         templateId: 'agent-skill',
         title: 'Generated workflow title',
       }),
-      createDocument({
-        documentId: 'folder-doc',
-        fileType: CUSTOM_FOLDER_FILE_TYPE,
-        filename: 'Notes',
-        id: 'folder-row',
-        isFolder: true,
-        title: 'Notes',
-      }),
+      createDocument(notesFolderInput()),
     ];
 
     render(<DocumentExplorerTree agentId="agent-1" data={data} mutate={vi.fn()} />, {
@@ -396,17 +446,7 @@ describe('DocumentExplorerTree', () => {
 
   it('opens SKILL.md in the document page but does not open the empty skill bundle', () => {
     const data = [
-      createDocument({
-        category: AGENT_DOCUMENT_SKILL_CATEGORY,
-        documentId: 'skill-bundle-doc',
-        fileType: 'skills/bundle',
-        filename: 'youtube-comment-retrieval-workflow',
-        id: 'skill-bundle-row',
-        isFolder: true,
-        isSkillBundle: true,
-        templateId: 'agent-skill',
-        title: 'YouTube Comment Retrieval Workflow',
-      }),
+      createDocument(skillBundleInput()),
       createDocument({
         category: AGENT_DOCUMENT_SKILL_CATEGORY,
         documentId: 'skill-index-doc',
@@ -493,14 +533,7 @@ describe('DocumentExplorerTree', () => {
 
   it('does not default-expand document folders', () => {
     const data = [
-      createDocument({
-        documentId: 'folder-doc',
-        fileType: CUSTOM_FOLDER_FILE_TYPE,
-        filename: 'Notes',
-        id: 'folder-row',
-        isFolder: true,
-        title: 'Notes',
-      }),
+      createDocument(notesFolderInput()),
       createDocument({
         documentId: 'nested-folder-doc',
         fileType: CUSTOM_FOLDER_FILE_TYPE,
@@ -521,19 +554,7 @@ describe('DocumentExplorerTree', () => {
 
   it('shows delete recovery action for a managed skill bundle without SKILL.md', async () => {
     const mutate = vi.fn().mockResolvedValue(undefined);
-    const data = [
-      createDocument({
-        category: AGENT_DOCUMENT_SKILL_CATEGORY,
-        documentId: 'skill-bundle-doc',
-        fileType: 'skills/bundle',
-        filename: 'youtube-comment-retrieval-workflow',
-        id: 'skill-bundle-row',
-        isFolder: true,
-        isSkillBundle: true,
-        templateId: 'agent-skill',
-        title: 'YouTube Comment Retrieval Workflow',
-      }),
-    ];
+    const data = [createDocument(skillBundleInput())];
 
     render(<DocumentExplorerTree agentId="agent-1" data={data} mutate={mutate} />, {
       wrapper: MemoryRouter,

@@ -4,10 +4,12 @@ import SiGit from '@icons-pack/react-simple-icons/icons/SiGit';
 import SiGooglechrome from '@icons-pack/react-simple-icons/icons/SiGooglechrome';
 import SiNodedotjs from '@icons-pack/react-simple-icons/icons/SiNodedotjs';
 import SiPython from '@icons-pack/react-simple-icons/icons/SiPython';
+import { getDeviceCommand } from '@lobechat/shared-tool-ui/device-command';
 import { getGoalCommand } from '@lobechat/shared-tool-ui/goal-command';
 import {
   createGrepContentInspector,
   createReadLocalFileInspector,
+  DeviceCommandInspector,
   GoalCommandInspector,
   RunCommandInspector,
 } from '@lobechat/shared-tool-ui/inspectors';
@@ -43,7 +45,7 @@ const READ_FILE_KEY = 'builtins.codex.commandExecution.readFile';
 
 const AGENT_BROWSER_DISPLAY: Record<
   AgentBrowserAction,
-  { icon: ComponentType<{ className?: string; size?: number }>; translationKey: string }
+  { icon: ComponentType<{ className?: string; size?: number | string }>; translationKey: string }
 > = {
   click: { icon: MousePointerClick, translationKey: 'builtins.codex.agentBrowser.click' },
   eval: { icon: CodeXml, translationKey: 'builtins.codex.agentBrowser.eval' },
@@ -61,7 +63,7 @@ const AGENT_BROWSER_DISPLAY: Record<
 /** Dedicated label + brand icon per program family. */
 const PROGRAM_DISPLAY: Record<
   CodexCommandProgram,
-  { icon: ComponentType<{ className?: string; size?: number }>; translationKey: string }
+  { icon: ComponentType<{ className?: string; size?: number | string }>; translationKey: string }
 > = {
   'agent-browser': {
     icon: SiGooglechrome,
@@ -129,6 +131,10 @@ const CommandExecutionInspector = memo<
   // `/goal` in a Codex conversation creates and plans the goal through `lh`.
   const goalCommand = getGoalCommand(args?.command) ?? getGoalCommand(partialArgs?.command);
   if (goalCommand) return <GoalCommandInspector {...props} goalCommand={goalCommand} />;
+
+  // Brain-Hand / remote-device operations run through `lh device exec|read|edit|write|cp|use`.
+  const deviceCommand = getDeviceCommand(args?.command) ?? getDeviceCommand(partialArgs?.command);
+  if (deviceCommand) return <DeviceCommandInspector {...props} deviceCommand={deviceCommand} />;
 
   const readArgs = mapCommandToReadArgs(args?.command);
   const partialReadArgs = mapCommandToReadArgs(partialArgs?.command);

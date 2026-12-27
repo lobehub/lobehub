@@ -5,21 +5,33 @@ import type { Context } from 'hono';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { AgentOperationModel } from '@/database/models/agentOperation';
+import { MessageRowCache } from '@/database/models/message';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime';
 import {
   AbandonOperationService,
   type AgentExecutionResult,
   type AgentStepContinuation,
+  scheduleOpportunisticInterventionExpirySweep,
   scheduleOpportunisticStaleSweep,
+  scheduleOpportunisticVerifySweep,
 } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { scheduleInboundWebhookSweep } from '@/server/services/inboundWebhook/sweep';
+import {
+  noteAgentDelivery,
+  noteDeliveryBoundaryWait,
+  noteDeliveryRequeue,
+  runInAgentDelivery,
+} from '@/server/utils/agentLoopObservation';
 import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
 import {
   flushScheduledWork,
+  holdUntilSettled,
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
+import { STEP_INVOCATION_MAX_DURATION_MS } from '../invocationBudget';
 import { resumeAbandonedParent } from './resumeAbandonedParent';
 
 const log = debug('lobe-server:agent:run-step');
@@ -38,13 +50,12 @@ const log = debug('lobe-server:agent:run-step');
  * headroom between this deadline and the route's `maxDuration`. That headroom
  * has to cover a long LLM step, and step length varies a lot by model: most
  * models finish LLM steps within ~40s at p99, but some run into several
- * minutes (one model family measured ~317s at p99, ~439s max). With 450s under
- * a 600s `maxDuration`, steps started before the deadline were observed ending
- * within seconds of the kill.
+ * minutes (one model family measured ~317s at p99, ~439s max).
  *
- * 300s leaves 300s of headroom under 600s. A killed step is not lost — it
- * resumes from the parked envelope — but it is paid for twice, so keep this
- * conservative and raise it only alongside `maxDuration`. Once past the
+ * 450s leaves 1350s of headroom under the 1800s invocation. A server LLM call
+ * still streaming 60s before the kill is stopped and fails the operation with
+ * `LlmStepTimeout` (see `serverCallLlmAttempt`), so keep this conservative and
+ * raise it only alongside `STEP_INVOCATION_MAX_DURATION_MS`. Once past the
  * deadline the pending step goes back to the queue and a fresh invocation
  * picks it up.
  */
@@ -60,12 +71,6 @@ const INLINE_STEP_START_DEADLINE_MS = Number(process.env.AGENT_INLINE_STEP_DEADL
  * anything still running keeps going.
  */
 const STEP_BOUNDARY_FLUSH_TIMEOUT_MS = 10_000;
-
-/**
- * The route's `maxDuration`: when the host kills this invocation, counted from
- * the start of the request.
- */
-const STEP_INVOCATION_MAX_DURATION_MS = 600_000;
 
 const toIsoString = (value: Date | string | null | undefined): null | string => {
   if (!value) return null;
@@ -183,8 +188,24 @@ async function settleOrphanedRunningOperation(
  * `{ operationId, stepIndex, context, humanInput?, approvedToolCall?, ... }`.
  *
  * Auth: `qstashAuth` on the route — QStash signature required.
+ *
+ * The step outlives its request. A proxy in front of the server can cut a
+ * response that sends no bytes for a while (CloudFront and Cloudflare do at
+ * about 120s), long before a step is done, and nothing here stops when that
+ * happens. So the step is not tied to the connection either: it is held until
+ * it settles, and a server draining for shutdown waits for it instead of
+ * exiting under it once the cut connection no longer counts as open. The
+ * queue's redelivery of the cut request is absorbed by the step lock while
+ * this run is alive, and resumes the operation if it did not survive.
  */
-export async function runStep(c: Context): Promise<Response> {
+export function runStep(c: Context): Promise<Response> {
+  // Logs the delivery (`agent.delivery`): queue lag, retries, outcome, its steps.
+  const execution = runInAgentDelivery(() => executeRunStep(c));
+  holdUntilSettled(execution);
+  return execution;
+}
+
+async function executeRunStep(c: Context): Promise<Response> {
   const startTime = Date.now();
 
   let body: any;
@@ -213,6 +234,7 @@ export async function runStep(c: Context): Promise<Response> {
       resumeAsyncTool,
       finishAfterAsyncTool,
       groupMemberTimeout,
+      subAgentTimeout,
       toolMessageId,
       verifyAsyncToolBarrier,
       asyncToolVerifyAttempt,
@@ -226,14 +248,29 @@ export async function runStep(c: Context): Promise<Response> {
     }
 
     log(`[${operationId}] Starting step ${stepIndex}`);
+    noteAgentDelivery({
+      delayMs: typeof body.delayMs === 'number' ? body.delayMs : undefined,
+      enqueuedAt: typeof body.timestamp === 'number' ? body.timestamp : undefined,
+      lockRetryAttempt: typeof lockRetryAttempt === 'number' ? lockRetryAttempt : undefined,
+      messageId: getQStashMessageId(c),
+      operationId,
+      retried: externalRetryCount,
+      stepIndex,
+    });
 
     // Ride the always-exercised step path to run the stale-operation sweep, at
     // most once a minute cluster-wide. The sweep's only other entry point is a
-    // Vercel cron this deployment does not schedule, so without this a run
+    // cron this deployment does not schedule, so without this a run
     // whose next step never dispatched is left to the gateway's destructive
     // inactivity watchdog. Fire-and-forget: it is background repair and must
     // not add latency to, or fail, this delivery.
     scheduleOpportunisticStaleSweep();
+    // Same for verification rounds stranded in `verifying`: their sweep route
+    // expects a QStash Schedule no deployment registers.
+    scheduleOpportunisticVerifySweep();
+    // And for runs parked on a question nobody answers, which nothing else ends.
+    scheduleOpportunisticInterventionExpirySweep();
+    scheduleInboundWebhookSweep();
 
     // Get userId from operation metadata stored in Redis
     const coordinator = new AgentRuntimeCoordinator();
@@ -312,7 +349,8 @@ export async function runStep(c: Context): Promise<Response> {
       !verifyAsyncToolBarrier &&
       !resumeClientLlm &&
       !clientLlmWaitExpired &&
-      !groupMemberTimeout;
+      !groupMemberTimeout &&
+      !subAgentTimeout;
 
     // A previous invocation may have died part-way through its own inline loop.
     // It parks the envelope for each step before running it, so an envelope
@@ -330,6 +368,7 @@ export async function runStep(c: Context): Promise<Response> {
       );
       currentStepIndex = resumeFrom.stepIndex;
       touchedEnvelope = true;
+      noteAgentDelivery({ operationId, resumedAt: resumeFrom.stepIndex, stepIndex });
     }
 
     try {
@@ -353,11 +392,13 @@ export async function runStep(c: Context): Promise<Response> {
           // delivery rather than the step's payload. A parked approval whose Review
           // failed to persist is only replayed when the count is nonzero, so
           // dropping it here would leave that approval permanently unavailable.
+          const messageRowCache = new MessageRowCache();
           result = resumeFrom
             ? await aiAgentService.executeStep({
                 context: resumeFrom.context,
                 externalRetryCount,
                 inlineContinuation: true,
+                messageRowCache,
                 operationId,
                 retainStepLock: true,
                 stepIndex: resumeFrom.stepIndex,
@@ -374,6 +415,7 @@ export async function runStep(c: Context): Promise<Response> {
                 humanInput,
                 inlineContinuation: true,
                 lockRetryAttempt,
+                messageRowCache,
                 operationId,
                 rejectAndContinue,
                 rejectionReason,
@@ -382,6 +424,7 @@ export async function runStep(c: Context): Promise<Response> {
                 retainStepLock: true,
                 stepIndex,
                 stepLockOwner,
+                subAgentTimeout,
                 toolMessageId,
                 verifyAsyncToolBarrier,
               });
@@ -391,7 +434,9 @@ export async function runStep(c: Context): Promise<Response> {
           while (pendingContinuation) {
             // Let the previous step's deferred work finish first. Its budget
             // hold is released there, and the next step reserves again.
+            const flushStartedAt = performance.now();
             const settled = await flushScheduledWork({ timeoutMs: STEP_BOUNDARY_FLUSH_TIMEOUT_MS });
+            noteDeliveryBoundaryWait(performance.now() - flushStartedAt);
             if (!settled) {
               // The deferred work cannot be told apart, so a slow telemetry call
               // and a slow budget settlement look the same. Reserving again on
@@ -401,6 +446,7 @@ export async function runStep(c: Context): Promise<Response> {
               log(
                 `[${operationId}] Deferred work still running after ${STEP_BOUNDARY_FLUSH_TIMEOUT_MS}ms, handing step ${pendingContinuation.stepIndex} back to the queue`,
               );
+              noteDeliveryRequeue('boundary-flush-timeout', pendingContinuation.stepIndex);
               break;
             }
 
@@ -409,6 +455,7 @@ export async function runStep(c: Context): Promise<Response> {
               log(
                 `[${operationId}] Inline budget spent after ${inlinedSteps} extra step(s) (${elapsed}ms), handing step ${pendingContinuation.stepIndex} back to the queue`,
               );
+              noteDeliveryRequeue('deadline', pendingContinuation.stepIndex);
               break;
             }
 
@@ -418,8 +465,13 @@ export async function runStep(c: Context): Promise<Response> {
 
             result = await aiAgentService.executeStep({
               context: next.context,
+              // The previous step's message patch, which this step's entry read
+              // completes. It never leaves this invocation.
+              deferredMessagePatch: result.deferredMessagePatch,
               inlineContinuation: true,
+              messageRowCache,
               operationId,
+              ownsStepLock: true,
               retainStepLock: true,
               stepIndex: next.stepIndex,
               stepLockOwner,
@@ -436,7 +488,10 @@ export async function runStep(c: Context): Promise<Response> {
           // Whatever is still pending goes back to the queue so the operation
           // resumes in a fresh invocation.
           if (pendingContinuation) {
-            await aiAgentService.scheduleContinuation(pendingContinuation);
+            await aiAgentService.scheduleContinuation(
+              pendingContinuation,
+              result.deferredMessagePatch,
+            );
             result = { ...result, nextStepScheduled: true };
             pendingContinuation = undefined;
           }

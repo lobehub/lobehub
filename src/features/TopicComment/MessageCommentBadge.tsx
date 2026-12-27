@@ -49,7 +49,7 @@ const MessageCommentBadge = memo<MessageCommentBadgeProps>(({ count, messageId, 
         icon={MessageCircle}
         size={'small'}
         title={label}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => openTopicComments(topicId, messageId)}
       >
         {count > 99 ? '99+' : count}

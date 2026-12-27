@@ -3,13 +3,15 @@ import { isDesktop } from '@lobechat/const';
 import { useEditor } from '@lobehub/editor/react';
 import type { DropdownItem } from '@lobehub/ui';
 import { confirmModal, cssVar, Icon, toast, useResponsive } from '@lobehub/ui';
-import { Download, Link2, Maximize2, Trash2 } from 'lucide-react';
+import { Download, Link2, Maximize2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { buildDocumentRulesPath } from '@/features/AgentDocumentRules/navigation';
 import { formatPageEditorInfoTime } from '@/features/PageEditor/formatPageEditorInfoTime';
 import { useIsHtmlPage } from '@/features/PageEditor/HtmlPageBody';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { agentDocumentService } from '@/services/agentDocument';
 import { useDocumentStore } from '@/store/document';
@@ -41,11 +43,12 @@ export const useMenu = ({
   title,
   updatedAt,
 }: UseMenuParams): { menuItems: DropdownItem[] } => {
-  const { i18n, t } = useTranslation(['file', 'common', 'chat']);
+  const { i18n, t } = useTranslation(['file', 'common', 'chat', 'setting']);
 
   const { lg = true } = useResponsive();
   const editor = useEditor();
   const appOrigin = useAppOrigin();
+  const navigate = useWorkspaceAwareNavigate();
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
   const dateLocale = i18n.resolvedLanguage || i18n.language;
 
@@ -175,6 +178,13 @@ export const useMenu = ({
         label: t('pageEditor.menu.export'),
       },
       {
+        disabled: !agentDocumentId,
+        icon: <Icon icon={SlidersHorizontal} />,
+        key: 'document-rules',
+        label: t('settingAgent.documentRules.title', { ns: 'setting' }),
+        onClick: () => navigate(buildDocumentRulesPath(agentId, title)),
+      },
+      {
         danger: true,
         disabled: !agentDocumentId,
         icon: <Icon icon={Trash2} />,
@@ -216,6 +226,7 @@ export const useMenu = ({
     isHtmlPage,
     lg,
     dateLocale,
+    navigate,
     onDeleted,
     t,
     title,

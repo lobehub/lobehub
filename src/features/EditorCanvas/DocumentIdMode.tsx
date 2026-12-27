@@ -2,7 +2,7 @@
 
 import { type IEditor } from '@lobehub/editor';
 import isEqual from 'fast-deep-equal';
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createStoreUpdater } from 'zustand-utils';
 
@@ -26,6 +26,14 @@ const EditorSkeleton = () => (
     <ArticleSkeleton rows={8} />
   </div>
 );
+
+/**
+ * Stored markdown length from which a body loads after the switch has painted
+ * instead of inside it. Building a long, deeply nested body blocks the main thread
+ * for hundreds of milliseconds; inside the click it freezes the previous page until
+ * it is done. Shorter bodies keep the atomic swap, so they never flash a skeleton.
+ */
+const AFTER_PAINT_HYDRATION_MIN_LENGTH = 50_000;
 
 export interface DocumentIdModeProps extends EditorCanvasProps {
   documentId: string;
@@ -57,14 +65,21 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     storeUpdater('editor', editor);
 
     // Get document store actions
-    const [onEditorInit, handleContentChangeStore, useFetchDocument, performSave, saveVersion] =
-      useDocumentStore((s) => [
-        s.onEditorInit,
-        s.handleContentChange,
-        s.useFetchDocument,
-        s.performSave,
-        s.saveVersion,
-      ]);
+    const [
+      onEditorInit,
+      handleContentChangeStore,
+      markEditorChanged,
+      useFetchDocument,
+      performSave,
+      saveVersion,
+    ] = useDocumentStore((s) => [
+      s.onEditorInit,
+      s.handleContentChange,
+      s.markEditorChanged,
+      s.useFetchDocument,
+      s.performSave,
+      s.saveVersion,
+    ]);
 
     const handleManualSave = useCallback(async () => {
       handleContentChangeStore();
@@ -116,9 +131,10 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       />
     );
 
-    // Handle content change
+    // Every keystroke: the store only notes that the editor is ahead and reads
+    // the body later (see `markEditorChanged`).
     const handleChange = () => {
-      handleContentChangeStore();
+      markEditorChanged();
       onContentChange?.();
     };
 
@@ -129,6 +145,98 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     // Track which documentId has already had onEditorInit called
     const initializedDocIdRef = useRef<string | null>(null);
     const hydratedVersionRef = useRef<string | undefined>(undefined);
+    // Cancels a load still waiting for the switch to paint.
+    const cancelPendingHydrationRef = useRef<(() => void) | undefined>(undefined);
+
+    // The document whose body the editor holds. Until a long body is this one's,
+    // the editor (still holding the previous body) hides behind a skeleton.
+    const [bodyDocumentId, setBodyDocumentId] = useState<string>();
+    const isLongBody = useDocumentStore(
+      (s) => editorSelectors.content(documentId)(s).length >= AFTER_PAINT_HYDRATION_MIN_LENGTH,
+    );
+    const isAwaitingBody = !collab && isLongBody && bodyDocumentId !== documentId;
+
+    // Every load of the stored body runs with the content-change callback locked:
+    // the load's own update is not an edit, and reporting it would serialize the
+    // whole body again inside the route switch.
+    const hydrate = useCallback(
+      (editorInstance: IEditor, afterPaint = false) => {
+        cancelPendingHydrationRef.current?.();
+        cancelPendingHydrationRef.current = undefined;
+
+        const run = () => {
+          cancelPendingHydrationRef.current = undefined;
+          const runId = ++initRunIdRef.current;
+          contentChangeLockRef.current = true;
+
+          void onEditorInit(editorInstance, documentId).finally(() => {
+            onInit?.(editorInstance);
+            queueMicrotask(() => {
+              if (initRunIdRef.current === runId) {
+                contentChangeLockRef.current = false;
+              }
+            });
+          });
+          setBodyDocumentId(documentId);
+        };
+
+        if (!afterPaint) {
+          run();
+          return;
+        }
+
+        // A frame callback runs before that frame paints; a task it queues runs after.
+        let timer: number | undefined;
+        const frame = window.requestAnimationFrame(() => {
+          timer = window.setTimeout(run, 0);
+        });
+        cancelPendingHydrationRef.current = () => {
+          window.cancelAnimationFrame(frame);
+          window.clearTimeout(timer);
+        };
+      },
+      [documentId, onEditorInit, onInit],
+    );
+
+    // The autosave of a long page waits up to 10 s after the last key (see
+    // `getAutoSaveTiming`). Save right away when the user switches away from the tab
+    // or the page is being hidden, so less is left to a tab that is closed or
+    // discarded meanwhile.
+    useEffect(() => {
+      const flushWhenHidden = () => {
+        if (document.visibilityState === 'hidden')
+          useDocumentStore.getState().flushSave(documentId);
+      };
+      const flushOnPageHide = () => useDocumentStore.getState().flushSave(documentId);
+      document.addEventListener('visibilitychange', flushWhenHidden);
+      window.addEventListener('pagehide', flushOnPageHide);
+      return () => {
+        document.removeEventListener('visibilitychange', flushWhenHidden);
+        window.removeEventListener('pagehide', flushOnPageHide);
+      };
+    }, [documentId]);
+
+    // Leaving a document (a switch or unmount) reads what its editor holds into the
+    // store before the editor moves on or goes away; its autosave then sends it.
+    // A layout cleanup runs before the parent's passive cleanups tear the editor down.
+    useLayoutEffect(
+      () => () => {
+        useDocumentStore.getState().flushEditorSync(documentId);
+      },
+      [documentId],
+    );
+
+    // A load waiting for its paint belongs to the document it was scheduled for.
+    // Leaving that document first drops it, and a return has to load it again.
+    useEffect(
+      () => () => {
+        if (!cancelPendingHydrationRef.current) return;
+        cancelPendingHydrationRef.current();
+        cancelPendingHydrationRef.current = undefined;
+        if (initializedDocIdRef.current === documentId) initializedDocIdRef.current = null;
+      },
+      [documentId],
+    );
 
     const handleEditorInit = useCallback(
       (editorInstance: IEditor) => {
@@ -145,11 +253,9 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
         initializedDocIdRef.current = documentId;
         hydratedVersionRef.current = remoteDocumentVersion;
 
-        void onEditorInit(editorInstance, documentId).finally(() => {
-          onInit?.(editorInstance);
-        });
+        hydrate(editorInstance, isAwaitingBody);
       },
-      [collab, documentId, onEditorInit, onInit, remoteDocumentVersion],
+      [collab, documentId, hydrate, isAwaitingBody, onInit, remoteDocumentVersion],
     );
 
     // Critical fix: if the editor is already initialized, we need to manually call onEditorInit
@@ -163,30 +269,19 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
         !isLoading &&
         initializedDocIdRef.current !== documentId
       ) {
-        const runId = ++initRunIdRef.current;
         initializedDocIdRef.current = documentId;
         hydratedVersionRef.current = remoteDocumentVersion;
 
-        // Lock content-change callback while hydrating document content into editor.
-        contentChangeLockRef.current = true;
-
-        void onEditorInit(editor, documentId).finally(() => {
-          onInit?.(editor);
-          queueMicrotask(() => {
-            if (initRunIdRef.current === runId) {
-              contentChangeLockRef.current = false;
-            }
-          });
-        });
+        hydrate(editor, isAwaitingBody);
       }
     }, [
       collab,
       documentId,
       editor,
+      hydrate,
+      isAwaitingBody,
       isEditorInitialized,
       isLoading,
-      onEditorInit,
-      onInit,
       remoteDocumentVersion,
     ]);
 
@@ -200,33 +295,27 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       hydratedVersionRef.current = remoteDocumentVersion;
 
       // Every autosave mirrors its row into the detail replica, so the version also
-      // moves on our own writes. The store body is synced from the editor on each
-      // change, so when it still matches the editor nothing remote was adopted:
-      // re-hydrating would only `setDocument` the same body and reset the caret and
-      // selection mid-edit.
-      const doc = useDocumentStore.getState().documents[documentId];
+      // moves on our own writes. The store reads the editor later than each change,
+      // so after our own save the editor can be ahead of the stored body: loading it
+      // then would drop what was typed while the save was in flight and move the
+      // caret. A store body that is still the one the editor loaded or that was read
+      // from it means nothing remote was adopted either; only then is the export
+      // compared, before a reload that would reset the caret and selection.
+      const state = useDocumentStore.getState();
+      if (state.isEditorAhead(documentId)) return;
+      const doc = state.documents[documentId];
+      if (doc && state.isStoreBodyFromEditor(documentId, editor)) return;
       if (doc && isEqual(editor.getDocument('json'), doc.editorData)) return;
 
-      const runId = ++initRunIdRef.current;
-      contentChangeLockRef.current = true;
-
-      void onEditorInit(editor, documentId).finally(() => {
-        onInit?.(editor);
-        queueMicrotask(() => {
-          if (initRunIdRef.current === runId) {
-            contentChangeLockRef.current = false;
-          }
-        });
-      });
+      hydrate(editor);
     }, [
       collab,
       documentId,
       editor,
+      hydrate,
       isDirty,
       isEditorInitialized,
       isLoading,
-      onEditorInit,
-      onInit,
       remoteDocumentVersion,
     ]);
 
@@ -285,9 +374,12 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
           />
         )}
         {pendingBody}
-        {/* A room binds to the mounted editor, so it stays mounted behind the pending body. */}
-        <div style={{ display: pendingBody ? 'none' : 'contents' }}>
+        {isAwaitingBody && <EditorSkeleton />}
+        {/* A room binds to the mounted editor, so it stays mounted behind the pending body;
+            a long body loads into the hidden editor after the switch paints. */}
+        <div style={{ display: pendingBody || isAwaitingBody ? 'none' : 'contents' }}>
           <InternalEditor
+            deferContentCompare
             contentChangeLockRef={contentChangeLockRef}
             editor={editor}
             placeholder={editorProps.placeholder || t('pageEditor.editorPlaceholder')}

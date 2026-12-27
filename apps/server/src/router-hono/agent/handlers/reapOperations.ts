@@ -1,14 +1,14 @@
 import debug from 'debug';
 import type { Context } from 'hono';
 
+import { recoverChannels } from '@/business/server/channel/recover';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { StaleOperationReaper } from '@/server/services/agentRuntime';
-import { recoverChannels } from '@/server/services/channel/recover';
 
 const log = debug('lobe-server:agent:reap-operations');
 
 /**
- * Vercel cron entry point for recovering operations whose executing host died
+ * Cron entry point for recovering operations whose executing host died
  * mid-step — see {@link StaleOperationReaper}.
  *
  * Auth: `bearerSecretAuth(CRON_SECRET)` on the route, matching the existing

@@ -1,0 +1,111 @@
+---
+title: 将 LobeHub 作为 MCP Server 连接
+description: >-
+  通过 MCP Server，在 Claude Code、Cursor 或 Codex 中使用
+  LobeHub：工具、资源、鉴权与 scope。
+tags:
+  - LobeHub
+  - MCP
+  - MCP Server
+  - Claude Code
+  - Cursor
+---
+
+# 将 LobeHub 作为 MCP Server 连接
+
+LobeHub 可以作为 [MCP](https://modelcontextprotocol.io) Server，让编码助手或任意 MCP 客户端列出你的 Agent、运行 Agent，并读取话题、消息、文件和资源库。
+
+面向用户的使用指南见 [在 Claude Code、Cursor 和 Codex 中使用 LobeHub](/zh/docs/usage/integrations/mcp-server)；本页是开发者参考。
+
+这与你**向** LobeHub Agent 添加 MCP Server 的方向相反（后者通过 `/api/v1/mcp-servers` 管理，现已可用）。
+
+## 端点与鉴权
+
+URL 取决于你的 LobeHub 部署在哪里：
+
+| 部署方式          | URL                                            |
+| ------------- | ---------------------------------------------- |
+| LobeHub Cloud | `https://mcp.lobehub.com/mcp`                  |
+| 自部署           | 你自己源站（`APP_URL`）下的 `/mcp`：`https://<你的域名>/mcp` |
+
+本页示例使用 Cloud 的 URL。自部署时请换成你自己的地址，并使用在该部署上创建的 API Key。自部署需要包含 [#25767](https://github.com/lobehub/lobehub/pull/25767)（2026-12-25 合并）的版本，更早的版本没有这个端点。
+
+- 传输方式：Streamable HTTP，无状态。客户端用 `POST` 发送 JSON-RPC；`GET` 和 `DELETE` 返回 `405`。需要同时接受 `application/json` 和 `text/event-stream`：耗时较长的工具以流返回，每 15 秒发送一次注释，空闲超时不要短于这个时间。
+- 鉴权：`Authorization: Bearer <token>`，使用 API Key 或 OAuth access token。
+
+| 凭证                                  | 可用工具                                  |
+| ----------------------------------- | ------------------------------------- |
+| API Key                             | scope 覆盖的工具；完全访问的 Key 可用全部工具          |
+| 面向此端点的 OAuth token                  | 全部工具                                  |
+| 面向 `urn:lobehub:chat` 的 OAuth token | 与 REST API 一致：全部工具，或其 API scope 覆盖的工具 |
+| 面向 `<origin>/api/v1` 的 OAuth token  | 无：它只能用于 REST API，`/mcp` 返回 `401`      |
+| 应用自己的 token（`client_credentials`）   | 其 API scope 覆盖的工具                     |
+
+给编码助手使用时，建议单独创建一个 API Key，只授予它需要的下列 scope。
+
+### 登录
+
+此端点本身是一个 OAuth 资源。它的元数据（[RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)）位于同一源站的 `/.well-known/oauth-protected-resource/mcp`，`401` 响应会在 `WWW-Authenticate` 中给出这个地址。客户端以端点 URL 作为 `resource`（[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)），并使用 [OAuth 应用](/zh/docs/development/api/authentication#oauth-应用) 的 client id。得到的 token 只能用于 `/mcp`，REST API 会拒绝它。
+
+自部署时如果没有配置 `JWKS_KEY`，就不会签发 token。此时元数据不包含授权服务器，只能使用 API Key。
+
+### 工作区
+
+API Key 在其所属的空间中操作。使用 OAuth token 时，`X-Workspace-Id` 决定请求所在的工作区。没有这个请求头时，工具默认在个人空间中操作，除非调用时传入 `workspaceId`；`list_workspaces` 会列出可用的值。每次调用都会检查用户是否仍是成员。资源和提示词没有这个参数，所以没有请求头时只来自个人空间。
+
+## 工具
+
+| 工具                                            | 作用                                         | Scope                      |
+| --------------------------------------------- | ------------------------------------------ | -------------------------- |
+| `list_agents`、`get_agent`                     | 列出 Agent，读取单个 Agent                        | `agent:read`               |
+| `run_agent`                                   | 运行 Agent 并等待回复（`waitSeconds`，默认 50，最多 120） | `run:write`、`model:invoke` |
+| `get_run`                                     | 读取运行的状态和结果                                 | `run:read`                 |
+| `search_topics`、`get_topic`、`search_messages` | 查找和读取对话                                    | `chat:read`                |
+| `list_files`、`read_file`                      | 列出和读取文件                                    | `file:read`                |
+| `upload_file`                                 | 上传文件                                       | `file:write`               |
+| `list_knowledge_bases`                        | 列出资源库                                      | `knowledge:read`           |
+| `list_workspaces`                             | 列出工作区；仅在调用可以选择工作区时提供                       | `workspace:read`           |
+
+资源：`lobehub://agents`、`lobehub://agents/{agentId}`、`lobehub://topics/{topicId}`。提示词：`summarize_topic`。
+
+如果 `run_agent` 未在 `waitSeconds` 内完成，会返回运行 id；稍后调用 `get_run` 获取结果。
+
+## 客户端配置
+
+自部署时，把 `https://mcp.lobehub.com/mcp` 换成 `https://<你的域名>/mcp`。
+
+### Claude Code
+
+```bash
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
+  --header "Authorization: Bearer sk-lh-your-key"
+```
+
+### Cursor
+
+添加到 `~/.cursor/mcp.json`：
+
+```json
+{
+  "mcpServers": {
+    "lobehub": {
+      "url": "https://mcp.lobehub.com/mcp",
+      "headers": { "Authorization": "Bearer sk-lh-your-key" }
+    }
+  }
+}
+```
+
+### Codex
+
+添加到 `~/.codex/config.toml`，并导出 `LOBEHUB_API_KEY`：
+
+```toml
+[mcp_servers.lobehub]
+url = "https://mcp.lobehub.com/mcp"
+bearer_token_env_var = "LOBEHUB_API_KEY"
+```
+
+## 检查连接
+
+添加服务器后，让助手「list my LobeHub agents」。它应当调用 `list_agents` 并显示你的 Agent。如果返回 `401`，请检查 API Key；如果缺少某个工具，说明该 API Key 没有对应工具的 scope。

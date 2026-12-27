@@ -1,9 +1,9 @@
-import { ACCEPTANCE_REVIEW_ACTIVATION_PARAM } from '@lobechat/const';
 import { normalizeSiteOrigin, type SiteOriginError } from '@lobechat/utils/siteOrigin';
 
 const ACCEPTANCE_SDK_SRC =
   'https://web-assets.lobehub.com/acceptance-sdk/assets/v1/lobehub-acceptance.js';
 const REVIEW_DEFAULT_SERVER = 'https://app.lobehub.com';
+const SITE_WAKE_PARAM = 'lh-site';
 
 const HTML_ATTRIBUTE_ESCAPES: Record<string, string> = {
   '"': '&quot;',
@@ -22,9 +22,10 @@ export const siteSnippet = (siteId: string, server: string) =>
   }></script>`;
 
 /**
- * Opens a site with the toolbar activated. A site only stores origins (paths,
- * queries and hashes are rejected), so this always targets the origin root;
- * the parameter is what tells the SDK which acceptance to review.
+ * Opens a site with the toolbar activated in site mode. A site only stores
+ * origins (paths, queries and hashes are rejected), so this always targets the
+ * origin root. The embedded snippet names the site; an acceptance activation
+ * link would drop the site scope and leave review rounds unable to start.
  */
 export const reviewLink = (origins: string[], acceptanceId?: null | string) => {
   const origin = origins.find((item) => !item.includes('://*.'));
@@ -35,7 +36,7 @@ export const reviewLink = (origins: string[], acceptanceId?: null | string) => {
   try {
     const url = new URL(origin);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    url.searchParams.set(ACCEPTANCE_REVIEW_ACTIVATION_PARAM, acceptanceId);
+    url.search = `?${SITE_WAKE_PARAM}`;
     return url.toString();
   } catch {
     return null;

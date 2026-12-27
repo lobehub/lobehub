@@ -1,18 +1,19 @@
 ---
 title: Architecture Design
 description: >-
-  Explore the architecture of LobeHub, an open-source AI Agent platform built on
-  Next.js, covering frontend, backend, runtime, and data storage.
+  Explore the architecture of LobeHub, an open-source AI Agent platform built as
+  a Vite SPA served by a Hono server, covering frontend, backend, runtime, and
+  data storage.
 tags:
   - LobeHub
   - Architecture Design
   - Agent Platform
-  - Next.js
+  - Hono
 ---
 
 # Architecture Design
 
-LobeHub is an open-source AI Agent platform built on Next.js, enabling users to interact with AI through natural language, use tools, manage knowledge bases, and more. The following is an overview of LobeHub's architecture design.
+LobeHub is an open-source AI Agent platform built as a React SPA served by a Hono server, enabling users to interact with AI through natural language, use tools, manage knowledge bases, and more. The following is an overview of LobeHub's architecture design.
 
 ## Application Architecture Overview
 
@@ -22,8 +23,8 @@ The overall architecture of LobeHub consists of the following core layers:
 +---------------------+--------------------------------------------------+
 | Layer               | Description                                      |
 +---------------------+--------------------------------------------------+
-| Frontend            | Next.js RSC + React Router DOM hybrid SPA        |
-| Backend API         | RESTful WebAPI + tRPC Routers                    |
+| Frontend            | React SPA (Vite + React Router)                  |
+| Backend API         | Hono server: RESTful WebAPI + tRPC Routers       |
 | Runtime             | Model Runtime + Agent Runtime                    |
 | Auth                | Better Auth (email/password + SSO)               |
 | Data Storage        | PostgreSQL + Redis + S3                          |
@@ -33,14 +34,14 @@ The overall architecture of LobeHub consists of the following core layers:
 
 ## Frontend Architecture
 
-The frontend uses the Next.js framework with a **Next.js RSC + React Router DOM hybrid routing** approach: Next.js App Router handles server-rendered pages (e.g., auth pages), while React Router DOM powers the main SPA.
+The frontend is a React 19 single-page app built with Vite. React Router handles all page routing in the browser, including the auth pages. The Hono server in `apps/server` serves the APIs and returns the HTML shell for every page path.
 
-| Router                 | Use Case                        | Location                   |
-| ---------------------- | ------------------------------- | -------------------------- |
-| **Next.js App Router** | Auth pages, SSR, static routes  | `src/app/(backend)/`       |
-| **React Router DOM**   | Main chat SPA, agent interfaces | `src/spa/` + `src/routes/` |
+| Part             | Use Case                                       | Location                       |
+| ---------------- | ---------------------------------------------- | ------------------------------ |
+| **React Router** | Main chat SPA, agent interfaces, auth pages    | `src/spa/` + `src/routes/`     |
+| **Hono server**  | API routes, HTML shells with SEO meta & config | `apps/server/src/router-hono/` |
 
-**Why hybrid?** SSR delivers auth page security, SEO, and static page performance; SPA delivers instant navigation and reactive state for interactive chat and agent interfaces — the best of both worlds.
+**Why an SPA behind a server?** The browser handles all navigation, so moving between agents and topics never waits on a server render. The server only injects locale, SEO meta, and runtime config into the HTML shell, then serves the APIs.
 
 Key tech stack:
 
@@ -56,9 +57,9 @@ Frontend code is organized by responsibility under `src/`. See [Directory Struct
 
 ## Backend API
 
-The backend provides two API styles:
+The backend is a [Hono](https://hono.dev/) server (`apps/server/src/router-hono/`) that provides two API styles:
 
-- **RESTful WebAPI** (`src/app/(backend)/webapi/`): Handles endpoints requiring special processing such as chat streaming, TTS, and file serving
+- **RESTful WebAPI** (`apps/server/src/routeHandlers/webapi/`): Handles endpoints requiring special processing such as chat streaming, TTS, and file serving
 - **tRPC Routers** (`apps/server/src/routers/`): Type-safe main business routes, grouped by runtime:
   - `lambda/` — Main business (agent, session, message, topic, file, knowledge, settings, etc.)
   - `async/` — Long-running async operations (file processing, image generation, RAG evaluation)
@@ -100,7 +101,7 @@ LobeHub uses [Better Auth](https://www.better-auth.com/) as the authentication f
 - Email + password registration and login
 - SSO single sign-on (GitHub, Google, and various OAuth providers)
 
-Auth configuration is in `src/auth.ts`, with related routes under `src/app/(backend)/api/`.
+Auth configuration is in `src/auth.ts`, with related routes under `apps/server/src/routeHandlers/api/auth/`.
 
 ## Data Storage
 
@@ -128,7 +129,7 @@ Database operations use Drizzle ORM, with schemas defined in `packages/database/
 - **Code splitting**: Route-based chunking keeps initial bundle size small
 - **Lazy loading**: Heavy components and routes load on demand
 - **SWR caching**: Client-side data is cached and revalidated in the background
-- **Edge caching**: Static and CDN-cacheable responses are edge-distributed
+- **HTTP caching**: Hashed build assets and static images are served with long-lived `immutable` cache headers, so browsers and any CDN in front of the server can cache them; credential-scoped API responses default to `no-store`
 - **Streaming**: Chat responses stream incrementally via SSE for perceived speed
 - **Virtualization**: Long message lists and agent lists use virtual scroll
 
@@ -136,7 +137,7 @@ Database operations use Drizzle ORM, with schemas defined in `packages/database/
 
 - **CSRF protection**: SameSite cookies and token validation
 - **XSS prevention**: Content Security Policy headers and output sanitization
-- **Rate limiting**: API rate limits enforced at the edge
+- **Rate limiting**: The public REST API (`packages/openapi`) limits each API key per minute through Redis (`OPENAPI_RATE_LIMIT_PER_MINUTE`, default 600); Better Auth limits auth endpoints such as password reset and verification emails
 - **SSRF prevention**: Outbound request allowlisting for plugin and MCP calls
 - **SQL injection prevention**: Parameterized queries via Drizzle ORM
 - **Secret management**: API keys and credentials stored as environment variables, never in code or client bundles
@@ -144,7 +145,7 @@ Database operations use Drizzle ORM, with schemas defined in `packages/database/
 ## Development and Deployment
 
 - **Version Control**: Git + GitHub, gitmoji commit conventions
-- **Code Quality**: ESLint, Stylelint, TypeScript type checking, circular dependency detection (dpdm), dead code detection (knip)
+- **Code Quality**: oxlint, Stylelint, TypeScript type checking, circular dependency detection (dpdm), dead code detection (knip)
 - **Testing**: Vitest unit tests + Cucumber/Playwright E2E tests
 - **CI/CD**: GitHub Actions for automated testing, building, and releasing
-- **Deployment**: Supports Vercel, Docker, and self-hosting on major cloud platforms
+- **Deployment**: Docker image, self-hosted on your own server or on major cloud platforms

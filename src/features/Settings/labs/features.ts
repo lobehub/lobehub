@@ -15,17 +15,15 @@ export type LabStage = 'alpha' | 'beta';
  */
 type LabFeatureI18nKey =
   | 'agentGraphConfig'
-  | 'artifactDeployment'
+  | 'agentIdentity'
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
+  | 'deviceStreaming'
   | 'deviceTunnel'
   | 'evalCapture'
-  | 'goals'
-  | 'heteroSessionImport'
   | 'imessage'
-  | 'messageTextSelectionActions'
-  | 'oauthApps'
+  | 'pageCollab'
   | 'projects'
   | 'selfLearning'
   | 'topicBugReport';
@@ -65,9 +63,9 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableMessageTextSelectionActions',
-    i18nKey: 'messageTextSelectionActions',
-    searchKeywords: ['text selection', 'quote'],
+    flag: 'enableAgentIdentity',
+    i18nKey: 'agentIdentity',
+    searchKeywords: ['agent identity', 'agent mail', 'inbox', 'address'],
     stage: 'alpha',
   },
   {
@@ -99,12 +97,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableGoals',
-    i18nKey: 'goals',
-    searchKeywords: ['goal', 'goals', 'objective'],
-    stage: 'beta',
-  },
-  {
     flag: 'enableDeviceTunnel',
     i18nKey: 'deviceTunnel',
     searchKeywords: ['tunnel', 'port forwarding', 'dev server', 'localhost'],
@@ -117,22 +109,25 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableOAuthApps',
-    i18nKey: 'oauthApps',
-    searchKeywords: ['oauth', 'oauth apps'],
-    stage: 'beta',
-  },
-  {
-    flag: 'enableArtifactDeployment',
-    i18nKey: 'artifactDeployment',
-    searchKeywords: ['artifact', 'deploy', 'publish'],
-    stage: 'beta',
+    businessOnly: true,
+    flag: 'enablePageCollab',
+    i18nKey: 'pageCollab',
+    searchKeywords: ['collaboration', 'co-editing', 'realtime', 'live editing', 'page'],
+    stage: 'alpha',
+    workspaceOnly: true,
   },
   {
     desktopOnly: true,
     flag: 'enableDesktopSplitView',
     i18nKey: 'desktopSplitView',
     searchKeywords: ['split view', 'split tab'],
+    stage: 'alpha',
+  },
+  {
+    desktopOnly: true,
+    flag: 'enableDeviceStreaming',
+    i18nKey: 'deviceStreaming',
+    searchKeywords: ['remote view', 'screen sharing', 'simulator', 'streaming', 'remote desktop'],
     stage: 'alpha',
   },
   {
@@ -150,20 +145,10 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    desktopOnly: true,
     flag: 'enableCodexAppServer',
     i18nKey: 'codexAppServer',
     searchKeywords: ['codex', 'app server'],
     stage: 'alpha',
-  },
-  // rides on the Claude Code hetero-agent stack: scans local CLI transcripts
-  // via the Electron main process — desktop only
-  {
-    desktopOnly: true,
-    flag: 'enableHeteroSessionImport',
-    i18nKey: 'heteroSessionImport',
-    searchKeywords: ['import session', 'claude code', 'codex'],
-    stage: 'beta',
   },
 ];
 

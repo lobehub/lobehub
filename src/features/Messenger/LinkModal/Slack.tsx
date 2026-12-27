@@ -32,7 +32,7 @@ const SlackLinkBody = memo<SlackLinkBodyProps>(({ disabled }) => {
         href={disabled ? undefined : installHref}
         size="large"
         target="_blank"
-        type="primary"
+        variant="primary"
       >
         {t('messenger.slack.connectModal.continueButton')}
       </Button>

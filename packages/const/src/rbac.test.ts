@@ -6,6 +6,7 @@ import {
   PERSONAL_DEFAULT_PERMISSIONS,
   WORKSPACE_ROLE_PERMISSIONS,
   WORKSPACE_SYSTEM_ROLES,
+  type WorkspaceSystemRoleName,
 } from './rbac';
 
 describe('workspace built-in roles', () => {
@@ -52,7 +53,7 @@ describe('workspace built-in roles', () => {
   // accepts either scope; the project model itself lets any such member manage
   // a project they can see, so the viewer exclusion rests on this mapping.
   it('grants project writes to every role except the viewer', () => {
-    const canUpdateAgents = (role: string) =>
+    const canUpdateAgents = (role: WorkspaceSystemRoleName) =>
       WORKSPACE_ROLE_PERMISSIONS[role].some((code) => code.startsWith('agent:update:'));
 
     expect(canUpdateAgents(WORKSPACE_SYSTEM_ROLES.OWNER)).toBe(true);

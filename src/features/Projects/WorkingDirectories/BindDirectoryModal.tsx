@@ -61,13 +61,13 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
         <Text type="secondary">{t('directories.bindDescription')}</Text>
         <Flexbox gap={6}>
           <Text weight={500}>{t('directories.currentFolder')}</Text>
-          <Flexbox horizontal align="center" gap={8}>
-            {getDeviceIcon(device?.platform, 16)}
-            <Text fontSize={13}>{deviceName}</Text>
+          <Flexbox horizontal align="center" gap={8} style={{ fontSize: 13 }}>
+            {getDeviceIcon(device?.platform, '1em')}
+            <Text>{deviceName}</Text>
           </Flexbox>
-          <Flexbox horizontal align="start" gap={8}>
-            <Icon icon={FolderIcon} size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-            <Text fontSize={13} style={{ overflowWrap: 'anywhere' }} type="secondary">
+          <Flexbox horizontal align="start" gap={8} style={{ fontSize: 13 }}>
+            <Icon icon={FolderIcon} style={{ flexShrink: 0, marginTop: 2 }} />
+            <Text style={{ overflowWrap: 'anywhere' }} type="secondary">
               {options.path}
             </Text>
           </Flexbox>
@@ -85,7 +85,7 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
               ...projects.map((project) => ({
                 label: (
                   <Flexbox horizontal align="center" gap={8}>
-                    <ProjectAvatar avatar={project.avatar} name={project.name} />
+                    <ProjectAvatar avatar={project.avatar} id={project.id} name={project.name} />
                     {project.name}
                   </Flexbox>
                 ),
@@ -94,7 +94,7 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
               {
                 label: (
                   <Flexbox horizontal align="center" gap={8}>
-                    <Icon icon={PlusIcon} size={16} />
+                    <Icon icon={PlusIcon} />
                     {t('directories.createProject')}
                   </Flexbox>
                 ),
@@ -139,7 +139,7 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
               {
                 label: (
                   <Flexbox horizontal align="center" gap={8}>
-                    <Icon icon={PlusIcon} size={16} />
+                    <Icon icon={PlusIcon} />
                     {t('directories.newEnvironment')}
                   </Flexbox>
                 ),
@@ -180,7 +180,7 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
         <Button
           disabled={!projectId || !environmentId || !name.trim()}
           loading={pending}
-          type="primary"
+          variant="primary"
           onClick={save}
         >
           {t('directories.bind')}

@@ -42,6 +42,31 @@ export type ManagedDevicePhase = (typeof MANAGED_DEVICE_PHASES)[number];
 export const isManagedCloudDevice = (device: { identitySource?: string | null }): boolean =>
   device.identitySource === MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE;
 
+/**
+ * Whether a device came with a coding plan. The cloud service marks such a
+ * device in `metadata.source`; a client's own reports are merged around it.
+ * Metadata is client-writable, so only a managed cloud device, whose identity the
+ * server protects, can carry the mark.
+ */
+export const isCodingPlanDevice = (device: {
+  identitySource?: string | null;
+  metadata?: Record<string, string> | null;
+}): boolean => isManagedCloudDevice(device) && device.metadata?.source === 'coding-plan';
+
+/** Metadata role value identifying a hidden platform-managed coding-plan Brain node. */
+export const HIDDEN_BRAIN_DEVICE_ROLE = 'coding-plan-brain';
+
+/**
+ * Whether a device is a hidden platform-managed Brain node (runs locked-down
+ * Claude Code with independent egress IP and in-memory OAuth credentials).
+ * Hidden from user device lists and blocked from interactive terminal, tunnel,
+ * file browsing, and `lh device exec` entry points.
+ */
+export const isHiddenBrainDevice = (device: {
+  identitySource?: string | null;
+  metadata?: Record<string, string> | null;
+}): boolean => isManagedCloudDevice(device) && device.metadata?.role === HIDDEN_BRAIN_DEVICE_ROLE;
+
 /** Phases from which the provider cannot bring a managed device online. */
 const UNWAKEABLE_MANAGED_DEVICE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
 

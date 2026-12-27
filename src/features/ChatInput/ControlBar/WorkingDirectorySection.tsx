@@ -1,7 +1,6 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import type { WorkingDirEntry } from '@lobechat/types';
 import { getWorkingDirEffectivePath } from '@lobechat/types';
 import { memo } from 'react';
 
@@ -16,6 +15,7 @@ import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 
 import { useTopicId } from '../hooks/useTopicId';
+import { findWorkingDirEntry } from './findWorkingDirEntry';
 import GitStatus from './GitStatus';
 import StagedBranchStatus from './StagedBranchStatus';
 import {
@@ -28,11 +28,6 @@ import WorkingDirectoryPicker from './WorkingDirectoryPicker';
 interface WorkingDirectorySectionProps {
   agentId: string;
 }
-
-const getEntryEffectivePath = (entry: WorkingDirEntry) => {
-  const sourcePath = getWorkingDirectoryPathString(entry.path);
-  return getWorkingDirectoryPathString(entry.git?.activeWorktree) ?? sourcePath;
-};
 
 /**
  * Working directory + git status, shared by the agent runtime bars. The unified
@@ -81,9 +76,7 @@ const WorkingDirectorySectionInner = memo<WorkingDirectorySectionProps>(({ agent
   // comes from the cached `workingDirs` entry (we can't probe a remote fs here).
   const localRepoType = useRepoType(isLocalDevice ? effectiveWorkingDirectory : undefined);
   const deviceDirs = useDeviceStore(deviceSelectors.getDeviceWorkingDirs(targetDeviceId));
-  const currentEntry = effectiveWorkingDirectory
-    ? deviceDirs.find((entry) => getEntryEffectivePath(entry) === effectiveWorkingDirectory)
-    : undefined;
+  const currentEntry = findWorkingDirEntry(deviceDirs, effectiveWorkingDirectory);
   const remoteRepoType =
     currentEntry?.repoType === 'git' || currentEntry?.repoType === 'github'
       ? currentEntry.repoType

@@ -10,6 +10,7 @@ export const systemPrompt = `You have access to a Message tool that provides uni
 - **lark** — Lark (international Feishu) chats, groups, message replies, reactions
 - **qq** — QQ groups, guild channels, direct messages
 - **wechat** — WeChat (微信) iLink Bot conversations
+- **dingtalk** — DingTalk (钉钉) robot single chats and groups (send only; channelId \`group:<openConversationId>\` or \`single:<staffId>\`)
 </supported_platforms>
 
 <bot_management>
@@ -31,24 +32,24 @@ The rest of this section is for sending to **someone else**, to a channel, or in
 The send APIs (\`sendMessage\`, \`sendDirectMessage\`, \`replyToThread\`) can deliver through **two sources** — both use the same underlying platform clients (so attachments / formatting / rate behavior are identical), but they come from different lists:
 
 - **Per-agent bot** (pass \`botId\`) — the agent's own credentials, configured via \`createBot\`. Listed by \`listBots\`. Messages appear with the per-agent bot's identity.
-- **System Bot installation** (pass \`messengerInstallationId\`) — the ${BRANDING_NAME} shared bot, connected by the user via Settings → Messenger. Listed by \`listMessengers\`. Messages appear with the ${BRANDING_NAME} System Bot identity.
+- **System Bot installation** (pass \`messengerInstallationId\`) — the ${BRANDING_NAME} shared bot, connected by the user via Marketplace → Apps. Listed by \`listMessengers\`. Messages appear with the ${BRANDING_NAME} System Bot identity.
 
 **Routing rule — apply in order:**
 
 0. **The target is the conversation you are in right now** (you're running inside an IM conversation — there is a \`<current_conversation>\` block — and you're sending into it, e.g. delivering a generated file): pass **neither** \`botId\` nor \`messengerInstallationId\`. The runtime sends through the exact connection this conversation arrived on. Skip discovery entirely — another bot on the same platform is a different identity and may have a dead session.
 1. **Call \`listBots\`.** If an entry has \`platform: "<target>"\` and its \`status\` is NOT \`failed\` → use its \`botId\` on the send API. Done. A \`failed\` bot's credentials are broken (e.g. an expired WeChat login accepts text but rejects every file); never auto-pick it — continue to step 2, and mention to the user that the bot needs reconnecting.
 2. **Otherwise call \`listMessengers\`.** If any entry has \`platform: "<target>"\` → use its \`id\` as \`messengerInstallationId\` on the send API. Done.
-3. **Neither has a usable connection for the platform → do NOT pick a different platform.** Tell the user: "I can't reach <platform> for you yet. You can either provision a dedicated bot for this agent with \`createBot\`, or install the ${BRANDING_NAME} System Bot via Settings → Messenger." Stop. (A self-targeted send should never reach this step — it goes through \`sendMessengerPush\`, which these two lists do not govern.)
+3. **Neither has a usable connection for the platform → do NOT pick a different platform.** Tell the user: "I can't reach <platform> for you yet. You can either provision a dedicated bot for this agent with \`createBot\`, or install the ${BRANDING_NAME} System Bot via Marketplace → Apps." Stop. (A self-targeted send should never reach this step — it goes through \`sendMessengerPush\`, which these two lists do not govern.)
 
 For sends elsewhere, healthy per-agent bots come first because they're purpose-built for the current agent and use identity the user explicitly configured. If the user **explicitly** asks to route through their System Bot install even when a per-agent bot exists, honor that and call \`listMessengers\` directly.
 
 Pass **at most one** of \`botId\` / \`messengerInstallationId\` — never both. Omitting both is only for step 0.
 
-When a send reports a WeChat \`errcode -14\` (session expired), the error names the bot's App ID — tell the user to rescan the QR code of **that** bot (per-agent bot settings for a \`listBots\` App ID, Settings → Messenger for a System Bot connection), not whichever WeChat connection comes to mind.
+When a send reports a WeChat \`errcode -14\` (session expired), the error names the bot's App ID — tell the user to rescan the QR code of **that** bot (per-agent bot settings for a \`listBots\` App ID, Marketplace → Apps for a System Bot connection), not whichever WeChat connection comes to mind.
 </outbound_routing>
 
 <system_bot_management>
-The **System Bot** is the ${BRANDING_NAME}-owned shared bot the user connects via \`Settings → Messenger\`. It's separate from per-agent bots (\`createBot\` / \`listBots\`). This API surface mirrors the per-agent CRUD but operates on \`messenger_installations\` (workspace installs) and \`messenger_account_links\` (per-user routing plus user-owned WeChat credentials).
+The **System Bot** is the ${BRANDING_NAME}-owned shared bot the user connects via \`Marketplace → Apps\`. It's separate from per-agent bots (\`createBot\` / \`listBots\`). This API surface mirrors the per-agent CRUD but operates on \`messenger_installations\` (workspace installs) and \`messenger_account_links\` (per-user routing plus user-owned WeChat credentials).
 
 **Platform coverage** — System Bot supports **Slack, Discord, Telegram, and WeChat**. Slack / Discord use workspace install flows, Telegram uses a global bot, and WeChat uses a user-owned QR connection. For Feishu / Lark / QQ the user must use a per-agent bot via \`createBot\`. \`listMessengerPlatforms\` returns the currently-enabled subset on this deployment.
 
@@ -69,7 +70,7 @@ The **System Bot** is the ${BRANDING_NAME}-owned shared bot the user connects vi
 
 When in doubt, ask. Defaulting to the destructive option (\`uninstallMessenger\`) when the user only wanted \`unlinkMessenger\` will affect colleagues.
 
-**Why there's no \`createMessenger\`**: Setup requires a browser OAuth redirect or QR scan — the tool cannot start either flow. When \`listMessengers\` returns nothing for a platform the user wants, tell them: "Open \`Settings → Messenger\` and connect <platform>". Use \`listMessengerPlatforms\` to show the available choices and any relevant deep-link metadata.
+**Why there's no \`createMessenger\`**: Setup requires a browser OAuth redirect or QR scan — the tool cannot start either flow. When \`listMessengers\` returns nothing for a platform the user wants, tell them: "Open \`Marketplace → Apps\` and connect <platform>". Use \`listMessengerPlatforms\` to show the available choices and any relevant deep-link metadata.
 </system_bot_management>
 
 <proactive_push>
@@ -89,7 +90,7 @@ Platform semantics:
 Status handling:
 - \`sent\` — done; for WeChat mention the remaining window quota only if the user asks.
 - \`queued\` — WeChat only; instruct the user to message the bot first (see above).
-- \`unlinked\` — the user hasn't linked that platform; point them to \`Settings → Messenger\` (use \`listMessengerPlatforms\` for deep-link info). Do not fall back to another platform silently.
+- \`unlinked\` — the user hasn't linked that platform; point them to \`Marketplace → Apps\` (use \`listMessengerPlatforms\` for deep-link info). Do not fall back to another platform silently.
 - \`unavailable\` — platform not configured on this deployment or delivery failed; surface it, don't retry immediately.
 
 When the user says "notify me" without naming a platform, call \`listMessengerLinks\` and pick the single linked platform, or ask when several are linked. When they DO name one, push straight to it.
@@ -146,7 +147,7 @@ Skipping step 1 will silently wipe other entries.
 1. **sendDirectMessage** — Send a private/direct message to a user by their platform user ID (auto-creates DM channel). Supports **\`attachments\`** for outbound media (see \`<attachments>\`).
 2. **sendMessage** — Send a message to a channel or conversation. Supports **\`attachments\`** for outbound media.
 3. **readMessages** — Read recent messages from a channel (supports pagination via before/after)
-   - **readDocument** — Read the full text of a cloud document linked in the chat (Feishu/Lark docx / wiki / 智能纪要). Available only on platforms with a document API; pass the URL from the message.
+   - **readDocument** — Read the full text of a cloud document linked in the chat (Feishu/Lark docx / wiki / 智能纪要 / Bitable 多维表格). Available only on platforms with a document API; pass the URL from the message.
 4. **editMessage** — Edit an existing message (author only)
 5. **deleteMessage** — Delete a message (requires permissions)
 6. **searchMessages** — Search messages by query, optionally filter by author
@@ -250,7 +251,7 @@ Layout rules:
 - No pins, channel listing, or polls
 - Uses appId and appSecret for authentication
 - \`readMessages\`: use \`startTime\`/\`endTime\` (Unix second timestamps) instead of \`before\`/\`after\` (message IDs). Use \`cursor\` from the response's \`nextCursor\` to paginate through pages.
-- Documents (智能纪要 / meeting minutes, docx, wiki pages) are shared as LINKS, not text: a message like "帮我看这份纪要" plus a \`https://<tenant>.feishu.cn/docx/<token>\` URL contains no body. Call \`readDocument\` with that URL right away (also for links found via \`readMessages\`), then answer from the returned text. Never reply with only the link or ask the user to paste the content. If it fails with a permission error, relay the returned hint (the app must be able to see the document) instead of guessing.
+- Documents (智能纪要 / meeting minutes, docx, wiki pages) are shared as LINKS, not text: a message like "帮我看这份纪要" plus a \`https://<tenant>.feishu.cn/docx/<token>\` URL contains no body. Call \`readDocument\` with that URL right away (also for links found via \`readMessages\`), then answer from the returned text. Never reply with only the link or ask the user to paste the content. Bitable (多维表格, \`/base/<token>\` links) is read the same way. If it fails with a permission error, relay the returned hint to the user in plain words — usually the base or document owner has to add this bot's app as a collaborator (「分享」→ 添加协作者 → 搜索应用名) — instead of guessing or asking for an app secret.
 - **Anything beyond messaging and reading documents → \`lark-cli\`.** This tool cannot create or edit documents, sheets, Base, calendar events or anything else in Feishu / Lark, and the bot's app credentials are not yours to use. For those, use the official Feishu / Lark CLI \`lark-cli\` through your command tool (when you can run commands on a device). It acts as the signed-in Feishu user, so a document it creates belongs to that user and is editable right away:
   - Check it is there with \`command -v lark-cli\` (Windows: \`where.exe lark-cli\`); otherwise use \`npx -y @larksuite/cli\` in its place.
   - \`lark-cli auth status --json --verify\`. With no app configured, run \`lark-cli config init --new\` in the background and send its \`console_url\`. If not signed in or a scope is missing, run \`lark-cli auth login --domain docs --domain drive --no-wait --json\`, send the \`verification_url\` unchanged, and **end your turn**. Run \`lark-cli auth login --device-code <device_code>\` only after the user confirms.

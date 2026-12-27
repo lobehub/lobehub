@@ -62,7 +62,7 @@ export const createTopicModelContext = ({
      * Raw workspace/user scope, WITHOUT the visitor exclusion. Backing store for
      * both {@link ownership} and {@link mine}, and the escape hatch for methods
      * that must see visitor rows independent of the instance flag
-     * ({@link queryBySender} / {@link countBySender} / {@link countShareVisitors}).
+     * ({@link queryBySender} / {@link countMessagesBySender} / {@link countShareVisitors}).
      */
     workspaceScope: () =>
       buildWorkspaceWhere({ userId: ctx.userId, workspaceId: ctx.workspaceId }, topics),
@@ -90,7 +90,7 @@ export const createTopicModelContext = ({
      *
      * `mine()` deliberately does NOT AND {@link notShareVisitor} — it is the
      * per-user variant of {@link workspaceScope} and the share-scoped methods
-     * ({@link queryBySender} / {@link countBySender} / {@link countShareVisitors})
+     * ({@link queryBySender} / {@link countMessagesBySender} / {@link countShareVisitors})
      * layer their own `senderId` predicate on top of it. Creator-facing
      * destructive sweeps that reach for `mine()` still get the visitor
      * exclusion by AND-ing {@link notShareVisitor} themselves.
@@ -108,7 +108,7 @@ export const createTopicModelContext = ({
      * true`, so the share runtime opts in explicitly and every other caller
      * gets the visitor guard for free.
      *
-     * The visitor-scoped counterparts ({@link queryBySender}, {@link countBySender})
+     * The visitor-scoped counterparts ({@link queryBySender}, {@link countMessagesBySender})
      * intentionally do the opposite — they match on `senderId`, not exclude
      * it — and use {@link mine} (which skips this helper).
      */
@@ -143,10 +143,20 @@ export const createTopicModelContext = ({
      * (b) leak topics owned by another agent that shares the same session mapping.
      * Legacy rows are backfilled with an agentId by the migration the list query
      * triggers, after which the agentId match finds them.
+     *
+     * A scope that names no conversation owner at all (`{}`) is not the legacy
+     * "topics with neither a session nor a group" query: it means the caller
+     * searched across every conversation it can read, and the caller applies the
+     * visibility filter itself. Returning `matchContainer(undefined)` there made
+     * an unscoped search drop every group topic, because group rows always carry
+     * a `groupId`. `containerId: null` is still the explicit legacy request —
+     * string-arg callers go through it — so only an omitted `containerId` means
+     * "unscoped".
      */
     matchKeywordScope: ({ agentId, containerId, groupId }: TopicKeywordScope): SQL | undefined => {
       if (groupId) return eq(topics.groupId, groupId);
       if (agentId) return eq(topics.agentId, agentId);
+      if (containerId === undefined) return undefined;
       return ctx.matchContainer(containerId);
     },
   };

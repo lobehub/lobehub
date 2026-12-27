@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -57,6 +57,24 @@ describe('CLI bundle', () => {
       success: boolean;
     };
   };
+
+  it('scopes --version to the requested command and atomically refreshes an MCP manifest', async () => {
+    const run = (...args: string[]) =>
+      execFileAsync(process.execPath, [bundlePath, ...args], { cwd: workDir });
+    const { stdout } = await run('--version');
+    const pkg = JSON.parse(await readFile(path.join(workDir, 'package.json'), 'utf8'));
+    expect(stdout.trim()).toBe(pkg.version);
+
+    const file = path.join(workDir, 'lhm.plugin.json');
+    const init = (...args: string[]) => run('market', 'mcp', 'init', ...args);
+    await init('--identifier', 'sample', '--version', '1.2.3');
+    expect(JSON.parse(await readFile(file, 'utf8')).version).toBe('1.2.3');
+    await init('--refresh', '--version', '1.2.4');
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
+      identifier: 'sample',
+      version: '1.2.4',
+    });
+  });
 
   it('reads a plain text file', async () => {
     const filePath = path.join(workDir, 'hello.txt');

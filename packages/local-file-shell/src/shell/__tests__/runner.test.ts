@@ -12,6 +12,15 @@ describe('runCommand', () => {
   let processManager: ShellProcessManager;
   let tmpDir: string;
 
+  const requiredSandboxOptions = (): Parameters<typeof runCommand>[1] => ({
+    processManager,
+    sandboxPolicy: {
+      allowNetwork: false,
+      onUnavailable: 'deny',
+      writableRoots: [tmpDir],
+    },
+  });
+
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lobehub-shell-runner-'));
     processManager = new ShellProcessManager(tmpDir);
@@ -51,7 +60,7 @@ describe('runCommand', () => {
       const first = await runCommand({ command: 'echo first' }, { processManager: localManager });
       const second = await runCommand({ command: 'echo second' }, { processManager: localManager });
 
-      expect(first.shell_id).toMatch(/^sh-[\da-f]{6}-1$/);
+      expect(first.shell_id).toMatch(/^sh-[\da-f]{6}-[\da-z]+-1$/);
       expect(second.shell_id).toBe(first.shell_id!.replace(/-1$/, '-2'));
       localManager.cleanupAll();
     });
@@ -93,6 +102,22 @@ describe('runCommand', () => {
       expect(result.success).toBe(true);
       expect(result.exit_code).toBe(1);
     });
+
+    // A `(y/N)` prompt (e.g. `lh gen delete` without `--yes`) used to wait on
+    // an open stdin pipe nobody writes to, until the shell timeout.
+    it.skipIf(process.platform === 'win32')(
+      'should give a command reading stdin EOF instead of hanging',
+      async () => {
+        const result = await runCommand(
+          { command: 'read answer; echo "read-exit=$? answer=[$answer]"', timeout: 3_000 },
+          { processManager },
+        );
+
+        expect(result.exit_code).toBe(0);
+        expect(result.stdout).toContain('read-exit=1 answer=[]');
+      },
+      10_000,
+    );
 
     it('should handle command not found', async () => {
       const result = await runCommand(
@@ -212,14 +237,7 @@ describe('runCommand', () => {
       const missingCwd = path.join(tmpDir, 'missing-worktree');
       const result = await runCommand(
         { command: 'echo unreachable', cwd: missingCwd },
-        {
-          processManager,
-          sandboxPolicy: {
-            allowNetwork: false,
-            onUnavailable: 'deny',
-            writableRoots: [tmpDir],
-          },
-        },
+        requiredSandboxOptions(),
       );
 
       expect(result.success).toBe(false);
@@ -358,14 +376,7 @@ describe('runCommand', () => {
             command: 'printf "output:%s" "${LOB_TEST_SANDBOX_SECRET-unset}"',
             env: { LOB_TEST_SANDBOX_SECRET: 'must-not-leak' },
           },
-          {
-            processManager,
-            sandboxPolicy: {
-              allowNetwork: false,
-              onUnavailable: 'deny',
-              writableRoots: [tmpDir],
-            },
-          },
+          requiredSandboxOptions(),
         );
 
         expect(result).toMatchObject({ exit_code: 0, success: true });
@@ -401,7 +412,7 @@ describe('runCommand', () => {
       expect(result.success).toBe(true);
       expect(result.shell_id).toBeDefined();
       expect(result.exit_code).toBeUndefined();
-      expect(result.output_files?.stdout.path).toMatch(/sh-[\da-f]{6}-\d+\/stdout\.log$/);
+      expect(result.output_files?.stdout.path).toMatch(/sh-[\da-f]{6}-[\da-z]+-\d+\/stdout\.log$/);
       expect(result.stdout).toBeUndefined();
     });
 
@@ -439,14 +450,7 @@ describe('runCommand', () => {
       async () => {
         const result = await runCommand(
           { command: 'sleep 0.05 && echo sandbox-background', run_in_background: true },
-          {
-            processManager,
-            sandboxPolicy: {
-              allowNetwork: false,
-              onUnavailable: 'deny',
-              writableRoots: [tmpDir],
-            },
-          },
+          requiredSandboxOptions(),
         );
 
         const output = await processManager.getOutput({ shell_id: result.shell_id! });
@@ -460,14 +464,7 @@ describe('runCommand', () => {
       async () => {
         const result = await runCommand(
           { command: 'sleep 60', run_in_background: true },
-          {
-            processManager,
-            sandboxPolicy: {
-              allowNetwork: false,
-              onUnavailable: 'deny',
-              writableRoots: [tmpDir],
-            },
-          },
+          requiredSandboxOptions(),
         );
 
         expect(processManager.kill(result.shell_id!).success).toBe(true);

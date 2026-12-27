@@ -16,7 +16,7 @@ on:
 permissions: read-all
 
 env:
-  NODE_VERSION: '24.11.1'
+  NODE_VERSION: '24.16.0'
 
 jobs:
   build-core:

@@ -118,14 +118,14 @@ const DataModeStep = memo<DataModeStepProps>(({ onBack, onNext }) => {
           <Button
             icon={Undo2Icon}
             style={{ color: cssVar.colorTextDescription }}
-            type={'text'}
+            variant={'ghost'}
             onClick={onBack}
           >
             {t('back')}
           </Button>
         }
         right={
-          <Button type={'primary'} onClick={onNext}>
+          <Button variant={'primary'} onClick={onNext}>
             {t('next')}
           </Button>
         }

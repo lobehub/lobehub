@@ -119,8 +119,8 @@ export const MetricsDisplay = memo<MetricsDisplayProps>(({ metrics, status }) =>
     <Flexbox horizontal align="center" gap={8}>
       {/* LLM calls */}
       {hasLlmCalls && (
-        <Flexbox horizontal align="center" gap={2}>
-          <Icon color={cssVar.colorTextTertiary} icon={BrainCircuit} size={12} />
+        <Flexbox horizontal align="center" gap={2} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorTextTertiary} icon={BrainCircuit} />
           <Text fontSize={12} type="secondary">
             {llmCalls}
           </Text>
@@ -128,8 +128,8 @@ export const MetricsDisplay = memo<MetricsDisplayProps>(({ metrics, status }) =>
       )}
       {/* Tool calls */}
       {hasToolCalls && (
-        <Flexbox horizontal align="center" gap={2}>
-          <Icon color={cssVar.colorTextTertiary} icon={Wrench} size={12} />
+        <Flexbox horizontal align="center" gap={2} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorTextTertiary} icon={Wrench} />
           <Text fontSize={12} type="secondary">
             {toolCalls}
           </Text>

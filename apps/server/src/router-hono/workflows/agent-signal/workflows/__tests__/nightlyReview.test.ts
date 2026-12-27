@@ -213,6 +213,23 @@ describe('nightly review layered workflows', () => {
     });
   });
 
+  it('dispatches nothing for a user the deployment does not run nightly review for', async () => {
+    const service = createService();
+    const canRunNightlyReview = vi.fn().mockResolvedValue(false);
+    const { dependencies } = createDependencies(service);
+    const context = createContext<ExecuteNightlyReviewUserPayload>({
+      requestedAt: '2026-05-03T18:30:00.000Z',
+      targetLimit: 5,
+      user: { createdAt: '2026-01-01T00:00:00.000Z', id: 'user-1', timezone: 'Asia/Shanghai' },
+    });
+
+    await expect(
+      executeNightlyReviewUser(context, { ...dependencies, canRunNightlyReview }),
+    ).resolves.toEqual({ enqueued: 0, skipped: 1, success: true, userId: 'user-1' });
+    expect(canRunNightlyReview).toHaveBeenCalledWith('user-1');
+    expect(service.dispatchNightlyReviewForUser).not.toHaveBeenCalled();
+  });
+
   it("runs one retro step per bot agent over the user's previous local day", async () => {
     const service = createService();
     const listTargets = vi.fn().mockResolvedValue(['agent-a', 'agent-b']);

@@ -15,7 +15,7 @@ const ItemLink = memo<ItemLinkProps>(({ label, href }) => {
     <a href={href} rel="noreferrer" style={{ color: 'inherit' }} target="_blank">
       <Flexbox horizontal align={'center'} gap={8}>
         {label}
-        <Icon color={cssVar.colorTextDescription} icon={SquareArrowOutUpRight} size={14} />
+        <Icon color={cssVar.colorTextDescription} icon={SquareArrowOutUpRight} />
       </Flexbox>
     </a>
   );

@@ -7,7 +7,7 @@ services:
       - '127.0.0.1:${EVAL_POSTGRES_PORT:-15433}:5432'
     volumes:
       - 'postgresql-data:/var/lib/postgresql/data'
-    command: ['postgres', '-c', 'shared_preload_libraries=pg_search']
+    command: ['postgres', '-c', 'shared_preload_libraries=pg_search,pg_cron', '-c', 'jit=off']
     environment:
       POSTGRES_DB: ${EVAL_POSTGRES_DB:-lobechat}
       POSTGRES_PASSWORD: ${EVAL_POSTGRES_PASSWORD:-postgres}

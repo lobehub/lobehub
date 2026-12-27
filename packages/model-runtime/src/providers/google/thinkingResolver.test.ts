@@ -6,9 +6,20 @@ import {
   isThinkingEnabledModel,
   resolveGoogleThinkingBudget,
   resolveGoogleThinkingConfig,
+  resolveGoogleThinkingLevel,
 } from './thinkingResolver';
 
 describe('thinkingResolver', () => {
+  describe('resolveGoogleThinkingLevel', () => {
+    it('forwards an xhigh reasoning effort as the Gemini thinking level', () => {
+      expect(resolveGoogleThinkingLevel(undefined, 'xhigh')).toBe('xhigh');
+    });
+
+    it('drops an effort Gemini does not accept', () => {
+      expect(resolveGoogleThinkingLevel(undefined, 'max')).toBeUndefined();
+    });
+  });
+
   describe('getGoogleThinkingModelCategory', () => {
     it('should return "other" for undefined model', () => {
       expect(getGoogleThinkingModelCategory(undefined)).toBe('other');
@@ -108,6 +119,10 @@ describe('thinkingResolver', () => {
       'gemma-4-31b-it',
       'gemma-4-26b-a4b-it',
       'gemini-nano-banana-2.1',
+      'gemini-helium',
+      'gemini-helium-20261218',
+      'google/gemini-helium',
+      'publishers/google/models/gemini-helium',
     ])('should return true for %s', (model) => {
       expect(isGemini3Model(model)).toBe(true);
     });
@@ -268,6 +283,32 @@ describe('thinkingResolver', () => {
       expect(
         resolveGoogleThinkingConfig('gemini-nano-banana-2.1', { thinkingLevel: 'high' }),
       ).toMatchObject({ thinkingBudget: undefined, thinkingLevel: 'high' });
+    });
+
+    it('passes the xhigh thinkingLevel through for Gemini 4 Hydrogen', () => {
+      expect(resolveGoogleThinkingConfig('gemini-4-hydrogen', { thinkingLevel: 'xhigh' })).toEqual({
+        includeThoughts: true,
+        thinkingBudget: undefined,
+        thinkingLevel: 'xhigh',
+      });
+    });
+
+    it.each(['minimal', 'low', 'medium', 'high', 'xhigh'] as const)(
+      'passes the %s thinkingLevel through for unversioned Gemini Helium',
+      (thinkingLevel) => {
+        expect(resolveGoogleThinkingConfig('gemini-helium', { thinkingLevel })).toEqual({
+          includeThoughts: true,
+          thinkingBudget: undefined,
+          thinkingLevel,
+        });
+      },
+    );
+
+    it('lets the API apply its default thinking level when Gemini Helium omits thinkingLevel', () => {
+      expect(resolveGoogleThinkingConfig('gemini-helium', {})).toEqual({
+        includeThoughts: undefined,
+        thinkingBudget: undefined,
+      });
     });
 
     describe('gemini-pro (legacy unversioned model)', () => {

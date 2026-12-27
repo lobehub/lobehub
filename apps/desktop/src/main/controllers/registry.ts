@@ -1,5 +1,6 @@
 import type { CreateServicesResult, IpcServiceConstructor, MergeIpcService } from '@/utils/ipc';
 
+import AppLaunchCtr from './AppLaunchCtr';
 import AuthCtr from './AuthCtr';
 import AuvCtr from './AuvCtr';
 import BinaryCtr from './BinaryCtr';
@@ -29,6 +30,8 @@ import RendererOtaCtr from './RendererOtaCtr';
 import ScreenCaptureCtr from './ScreenCaptureCtr';
 import ShellCommandCtr from './ShellCommandCtr';
 import ShortcutController from './ShortcutCtr';
+import SkillSyncCtr from './SkillSyncCtr';
+import StreamingCtr from './StreamingCtr';
 import SystemController from './SystemCtr';
 import TabPreviewCtr from './TabPreviewCtr';
 import TerminalCtr from './TerminalCtr';
@@ -39,6 +42,7 @@ import WorkspaceCtr from './WorkspaceCtr';
 export const controllerIpcConstructors = [
   HeterogeneousAgentCtr,
   HeteroSessionCtr,
+  AppLaunchCtr,
   AuthCtr,
   AuvCtr,
   BrowserControlCtr,
@@ -65,6 +69,8 @@ export const controllerIpcConstructors = [
   ScreenCaptureCtr,
   ShellCommandCtr,
   ShortcutController,
+  SkillSyncCtr,
+  StreamingCtr,
   SystemController,
   TabPreviewCtr,
   TerminalCtr,

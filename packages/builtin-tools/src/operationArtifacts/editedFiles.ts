@@ -43,7 +43,7 @@ export const collectFileEditToolCallRecords = (
  * entity-format files (pptx / xlsx / docx / pdf / …) whose last edit is
  * sandbox-backed — those surface through the `file` Work system (WorksSection /
  * WorkGallery) instead. An entity file last edited by a hetero source (codex /
- * claude-code / lobe-local-system / device-routed lobe-skills commands, including
+ * claude-code / lobe-local-system / device-routed builtin-skills commands, including
  * entities detected from shell command text) registers NO file Work (registration
  * only exports from the cloud sandbox, see server `fileWorkRegistration`), so it
  * stays in the card — the only place it remains visible. HTML (artifact hosting) and every other file stay in the card
@@ -106,4 +106,27 @@ export const deriveOperationEditedFiles = (
         entry.sandboxBacked
       ),
   );
+};
+
+interface CoveringWork {
+  event: { metadata?: { coveredPaths?: string[] } | null };
+}
+
+const slashed = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '');
+
+/** Leave out the files a Work of the round already stands for (`coveredPaths`). */
+export const withoutCoveredFiles = <T extends { path: string }>(
+  entries: T[],
+  works: readonly CoveringWork[],
+): T[] => {
+  const covered = works
+    .flatMap((work) => work.event.metadata?.coveredPaths ?? [])
+    .map(slashed)
+    .filter(Boolean);
+  if (covered.length === 0) return entries;
+
+  return entries.filter((entry) => {
+    const path = slashed(entry.path);
+    return !covered.some((cover) => path === cover || path.startsWith(`${cover}/`));
+  });
 };

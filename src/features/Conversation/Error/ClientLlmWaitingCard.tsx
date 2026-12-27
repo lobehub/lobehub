@@ -4,6 +4,7 @@ import { MonitorSmartphone } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useProviderName } from '@/hooks/useProviderName';
 import { getLlmExecutorDeclarationFor } from '@/services/llmRelay';
 import { useChatStore } from '@/store/chat';
@@ -49,6 +50,7 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
           provider,
           threadId: context.threadId,
           topicId: context.topicId ?? undefined,
+          workspaceSlug: context.workspaceSlug,
         });
         if (resumed) {
           await updateMessageError(id, null);
@@ -66,6 +68,7 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
       context.agentId,
       context.threadId,
       context.topicId,
+      context.workspaceSlug,
       id,
       operationId,
       provider,
@@ -87,11 +90,11 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
 
   return (
     <BaseErrorForm
-      avatar={<Icon icon={MonitorSmartphone} size={24} />}
+      avatar={<Icon icon={MonitorSmartphone} size={ICON_SIZE.xxl} />}
       title={t('clientLlmWait.title', { provider: providerName })}
       action={
         canContinueHere ? (
-          <Button loading={loading} type={'primary'} onClick={() => void continueHere(false)}>
+          <Button loading={loading} variant={'primary'} onClick={() => void continueHere(false)}>
             {t('clientLlmWait.continue')}
           </Button>
         ) : undefined

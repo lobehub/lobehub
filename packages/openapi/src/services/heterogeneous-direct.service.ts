@@ -17,6 +17,8 @@ import {
 import { isRecord } from '@lobechat/utils/object';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
+import { getServerDB } from '@/database/core/db-adaptor';
+import { addServerDefaultRelayUsage } from '@/database/models/agentOperationRelayUsage';
 import type { ServerDefaultHeterogeneousAgentType } from '@/server/modules/ModelRuntime';
 import {
   initModelRuntimeFromServerConfig,
@@ -35,6 +37,7 @@ export { encodeAnthropicStream } from './heterogeneous-direct.stream';
 export const invokeServerDefaultModel = async (params: {
   agentType: ServerDefaultHeterogeneousAgentType;
   model: string;
+  operationId?: string;
   payload: ChatStreamPayload;
   signal: AbortSignal;
   userId: string;
@@ -105,7 +108,39 @@ export const invokeServerDefaultModel = async (params: {
       model,
       stream: true,
     },
-    { metadata: { trigger: RequestTrigger.Api }, signal: params.signal, user: params.userId },
+    {
+      metadata: { trigger: RequestTrigger.Api },
+      signal: params.signal,
+      user: params.userId,
+      callback: {
+        async onFinal(data) {
+          const operationId = params.operationId;
+          if (!operationId || !data.usage) return;
+          try {
+            const usage = data.usage;
+            const recorded = await addServerDefaultRelayUsage(
+              await getServerDB(),
+              { userId: params.userId, workspaceId: params.workspaceId },
+              operationId,
+              {
+                costUsd: usage.cost ?? 0,
+                inputTokens: usage.totalInputTokens ?? 0,
+                outputTokens: usage.totalOutputTokens ?? 0,
+                totalTokens: usage.totalTokens ?? 0,
+              },
+            );
+            if (!recorded) {
+              console.error('[hetero-relay] record relay usage failed', {
+                operationId,
+                error: 'no matching server-default operation',
+              });
+            }
+          } catch (error) {
+            console.error('[hetero-relay] record relay usage failed', { operationId, error });
+          }
+        },
+      },
+    },
   );
   if (!response.body) throw new Error('Model runtime returned an empty stream');
   return { model, response };
@@ -123,8 +158,10 @@ const readMessage = (value: unknown): string | undefined => {
  *
  * `runtime.chat` rejects with a plain `{ error, errorType, provider }` object
  * rather than an `Error`. Keep its readable body, but do not turn known terminal
- * failures into retryable 502s. Unclassified failures still use 502 because some
- * adapters discard the original upstream status.
+ * failures into retryable 500s. Unclassified failures still use 500 because some
+ * adapters discard the original upstream status. A provider's own 502 / 504 is
+ * never repeated: the edge in front of the app replaces those statuses with its
+ * own error page, and the caller would lose this body.
  */
 export const describeRelayFailure = (error: unknown) => {
   const payload = isRecord(error) ? error : undefined;
@@ -155,14 +192,17 @@ export const describeRelayFailure = (error: unknown) => {
   // Generic provider buckets defer to HTTP semantics; other categories keep their
   // explicit retry policy even when marked as monitoring fallbacks.
   const classified = spec && !(spec.isFallback && spec.category === 'provider');
-  const candidateStatus = httpStatus ?? (classified ? spec.httpStatus : 502);
-  // Runtime-only 470/471/472 codes are not public HTTP protocol statuses.
+  const candidateStatus = httpStatus ?? (classified ? spec.httpStatus : 500);
+  // Runtime-only 470/471/472 codes are not public HTTP protocol statuses, and
+  // gateway statuses (502 / 504) are not ours to answer.
   const status = (
     [470, 471, 472].includes(candidateStatus)
       ? classified && !spec.retryable
         ? 400
-        : 502
-      : candidateStatus
+        : 500
+      : candidateStatus === 502 || candidateStatus === 504
+        ? 500
+        : candidateStatus
   ) as ContentfulStatusCode;
   // Providers can reuse request-error phrases in transient responses. Let HTTP
   // semantics win over those inferences, but retain explicit types and quota policy.

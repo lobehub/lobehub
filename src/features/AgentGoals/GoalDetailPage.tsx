@@ -1,5 +1,6 @@
 'use client';
 
+import { getGoalOriginalInput } from '@lobechat/utils/goalOriginalInput';
 import { Button, createStaticStyles, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { ArchiveIcon, ArchiveRestoreIcon, PauseIcon, PlayIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
@@ -34,6 +35,7 @@ import { GoalConversationContext } from './goalConversation';
 import GoalDetailActions from './GoalDetailActions';
 import GoalDetailTitle from './GoalDetailTitle';
 import GoalHeaderMetrics from './GoalHeaderMetrics';
+import GoalOriginalInput from './GoalOriginalInput';
 import { goalManagerConversation } from './goalPresentation';
 import GoalRequirement from './GoalRequirement';
 import { GoalSupervision } from './GoalSupervision';
@@ -101,6 +103,13 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     snapshot ? goalManagerConversation(snapshot.goal) : undefined,
   );
   const clearPortalStack = useChatStore((s) => s.clearPortalStack);
+
+  // A goal with a supervision record is bound to it; any other goal opens on
+  // the conversation it was created from.
+  const useFetchGoalSourceTopic = useGoalStore((s) => s.useFetchGoalSourceTopic);
+  const sourceTopicWanted = !!snapshot && !goalManagerConversation(snapshot.goal);
+  const { error: sourceTopicError } = useFetchGoalSourceTopic(goalId, sourceTopicWanted);
+  const sourceTopic = useGoalStore(goalSelectors.goalSourceTopic(goalId));
 
   // While the exploration map runs fullscreen its overlay carries the portal
   // panel; ours unmounts so exactly one PortalContent is alive at a time.
@@ -190,6 +199,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     );
 
   const { goal, nodes } = snapshot;
+  const originalInput = getGoalOriginalInput(goal.requirement, goal.config?.originalInput);
   const managerConversation = goalManagerConversation(goal);
 
   // Who supervises this page: the agent the route names, the agent behind the
@@ -201,6 +211,13 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     chat.agentId ?? managerConversation?.agentId ?? goal.agentId ?? undefined;
   const panelExpandable = !!supervisingAgentId;
   const chatVisible = chat.open && panelExpandable;
+  // A goal handed to another agent since keeps its conversation with the old
+  // one, so the panel, which talks to the current agent, does not open it.
+  const sourceTopicId =
+    !chat.sourceOpened && sourceTopic?.agentId === supervisingAgentId
+      ? sourceTopic?.topicId
+      : undefined;
+  const sourceTopicLoading = sourceTopic === undefined && !sourceTopicError;
 
   /**
    * One entry, one destination. A goal with a supervision conversation opens that
@@ -337,7 +354,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                     // Archived goals stay put: start / resume refuse them until
                     // restored, so restoring is the one control offered.
                     <>
-                      <Tag icon={<ArchiveIcon size={12} />}>{t('goalList.archived')}</Tag>
+                      <Tag icon={<ArchiveIcon size={'1em'} />}>{t('goalList.archived')}</Tag>
                       {canEdit && canStart && (
                         <Button
                           icon={ArchiveRestoreIcon}
@@ -364,7 +381,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                       <Button
                         icon={PlayIcon}
                         loading={starting}
-                        type={'primary'}
+                        variant={'primary'}
                         onClick={async () => {
                           setStarting(true);
                           try {
@@ -382,7 +399,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                   ) : canPause ? (
                     <Button
                       icon={paused ? PlayIcon : PauseIcon}
-                      type={paused ? 'primary' : 'default'}
+                      variant={paused ? 'primary' : 'outline'}
                       onClick={() => void (paused ? resumeGoal(goal.id) : pauseGoal(goal.id))}
                     >
                       {paused ? t('goalProcess.resume') : t('goalProcess.pause')}
@@ -409,6 +426,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                 {goal.requirement && (
                   <GoalRequirement goalId={goal.id} requirement={goal.requirement} />
                 )}
+                {originalInput && <GoalOriginalInput content={originalInput} />}
                 {/* North-star strip follows the requirement it measures: the
                   numbers are what executing that requirement has observed so
                   far, so they read as its outcome, below it. */}
@@ -474,8 +492,8 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
               onCollapse={() => chat.setOpen(false)}
               onInitialMessageConsumed={chat.consumeInitialMessage}
             />
-          ) : chat.awaitingRecord ? (
-            // The supervision record is on its way: show it loading, not the
+          ) : chat.awaitingRecord || (supervisingAgentId && sourceTopicLoading) ? (
+            // The conversation to open is on its way: show it loading, not the
             // side conversation's empty welcome.
             <Flexbox flex={1} padding={16}>
               <ConversationSkeleton />
@@ -485,10 +503,11 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
               agentId={supervisingAgentId}
               goalId={goalId}
               initialMessage={chat.initialMessage}
-              initialTopicId={chat.topicId}
+              initialTopicId={chat.topicId ?? sourceTopicId}
               key={`${goalId}:${supervisingAgentId}:${chat.request}`}
               onCollapse={() => chat.setOpen(false)}
               onInitialMessageConsumed={chat.consumeInitialMessage}
+              onInitialTopicOpened={chat.markSourceOpened}
             />
           ) : null}
         </RightPanel>

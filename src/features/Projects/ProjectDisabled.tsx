@@ -4,6 +4,7 @@ import { Button, Center, Flexbox, Icon, Text } from '@lobehub/ui';
 import { FolderKanbanIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 const ProjectDisabled = () => {
@@ -13,7 +14,7 @@ const ProjectDisabled = () => {
   return (
     <Center height={'100%'} width={'100%'}>
       <Flexbox align={'center'} gap={12}>
-        <Icon icon={FolderKanbanIcon} size={40} />
+        <Icon icon={FolderKanbanIcon} size={ICON_DISPLAY_SIZE.md} />
         <Text fontSize={18} weight={600}>
           {t('disabled.title')}
         </Text>

@@ -76,6 +76,43 @@ describe('TopicRepository - duplicate', () => {
       expect(duplicatedMessages[1].content).toBe('Assistant message');
     });
 
+    it('leaves the credential cards and allowed keys with the source conversation', async () => {
+      const topicId = 'topic-duplicate-credentials';
+      const allowance = {
+        allowedAt: '2026-12-15T00:00:00.000Z',
+        credentialId: 1,
+        requestId: 'creq_1',
+        topicId,
+        userId,
+      };
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          credentialAllowances: { agt_1: { GITHUB_TOKEN: allowance } },
+          credentialRequests: [
+            {
+              agentId: 'agt_1',
+              createdAt: '2026-12-15T00:00:00.000Z',
+              id: 'creq_1',
+              keys: ['GITHUB_TOKEN'],
+              operationId: 'op_1',
+              requestKey: 'k',
+              requesterId: userId,
+              status: 'allowed',
+            },
+          ],
+          repos: ['lobehub/lobehub'],
+        },
+        sessionId,
+        title: 'Original Topic',
+        userId,
+      });
+
+      const { topic } = await topicRepo.duplicate(topicId);
+
+      expect(topic.metadata).toEqual({ repos: ['lobehub/lobehub'] });
+    });
+
     it('should duplicate workspace messages created by other members', async () => {
       const workspaceId = 'topic-duplicate-workspace';
       const topicId = 'workspace-topic-duplicate';

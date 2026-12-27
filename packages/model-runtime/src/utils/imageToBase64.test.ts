@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { DEFAULT_REMOTE_BINARY_MAX_BYTES } from '@lobechat/const/largeAllocation';
 import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { imageUrlToBase64 } from './imageToBase64';
+import { RemoteBinaryTooLargeError } from './readBlobWithLimit';
 
 vi.mock('@lobechat/ssrf-safe-fetch', () => ({
   ssrfSafeFetch: vi.fn(),
@@ -38,6 +40,33 @@ describe('imageUrlToBase64', () => {
 
     await imageUrlToBase64('https://example.com/a.bin', { signal });
 
-    expect(ssrfSafeFetch).toHaveBeenCalledWith('https://example.com/a.bin', { signal }, undefined);
+    expect(ssrfSafeFetch).toHaveBeenCalledWith(
+      'https://example.com/a.bin',
+      { signal },
+      { maxContentLength: DEFAULT_REMOTE_BINARY_MAX_BYTES + 1 },
+    );
+  });
+
+  it('caps the download at DEFAULT_REMOTE_BINARY_MAX_BYTES when no maxBytes is given', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const declared = DEFAULT_REMOTE_BINARY_MAX_BYTES + 1;
+    vi.mocked(ssrfSafeFetch).mockResolvedValue(
+      new Response(new Uint8Array([1]), { headers: { 'content-length': String(declared) } }),
+    );
+
+    await expect(imageUrlToBase64('https://example.com/huge.mp4')).rejects.toThrow(
+      RemoteBinaryTooLargeError,
+    );
+
+    const line = JSON.parse(warn.mock.calls[0][0] as string);
+    expect(line).toMatchObject({
+      bytes: declared,
+      event: 'memory.large_allocation',
+      limitBytes: DEFAULT_REMOTE_BINARY_MAX_BYTES,
+      op: 'imageUrlToBase64',
+      rejected: true,
+    });
+    warn.mockRestore();
   });
 });

@@ -3,7 +3,7 @@ import type { VerifyCheckItem } from '@lobechat/types';
 import pc from 'picocolors';
 
 import type { TrpcClient } from '../../../api/client';
-import { resolveServerUrl } from '../../../settings';
+import { resolveWebUrl } from '../../../settings/webUrl';
 import { outputJson } from '../../../utils/format';
 import { log } from '../../../utils/logger';
 import type { EvidenceType } from '../utils';
@@ -154,7 +154,7 @@ export async function ingestIntoPlanRound(
   }
 
   const acceptanceUrl = run?.acceptanceId
-    ? new URL(`/acceptance/${encodeURIComponent(run.acceptanceId)}`, resolveServerUrl()).toString()
+    ? new URL(`/acceptance/${encodeURIComponent(run.acceptanceId)}`, resolveWebUrl()).toString()
     : null;
   // The evidence landed, but with no acceptance there is nothing to hand off:
   // a caller reading only the status must not take this for a publication.

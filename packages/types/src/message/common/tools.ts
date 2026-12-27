@@ -91,6 +91,8 @@ export interface ChatToolResult {
    * `!!content` test reads a projected result as still running.
    */
   contentLength?: number;
+  /** `createdAt` of the tool row this result came from. */
+  createdAt?: number;
   error?: any;
   id: string;
   state?: any;

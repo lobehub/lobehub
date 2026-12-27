@@ -88,7 +88,7 @@ vi.mock('@/server/services/resourcePermission', () => ({
 vi.mock('../agentBuilder', () => ({
   agentBuilderRuntime: {
     factory: () => ({ updateConfig: vi.fn() }),
-    identifier: 'lobe-agent-builder',
+    identifier: 'builtin-agent-builder',
   },
 }));
 
@@ -201,7 +201,7 @@ describe('group agent builder — members after createGroup', () => {
 
     expect(mockFindLatestPluginStateInTopic).toHaveBeenCalledWith({
       apiName: 'createGroup',
-      identifier: 'lobe-group-agent-builder',
+      identifier: 'builtin-group-agent-builder',
       threadId: null,
       topicId: 'tpc_builder',
     });
@@ -225,13 +225,13 @@ describe('group agent builder — members after createGroup', () => {
     expect(mockFindLatestPluginStateInTopic.mock.calls.map(([params]) => params)).toEqual([
       {
         apiName: 'createGroup',
-        identifier: 'lobe-group-agent-builder',
+        identifier: 'builtin-group-agent-builder',
         threadId: 'thd_branch',
         topicId: 'tpc_builder',
       },
       {
         apiName: 'createGroup',
-        identifier: 'lobe-group-agent-builder',
+        identifier: 'builtin-group-agent-builder',
         threadId: null,
         topicId: 'tpc_builder',
       },
@@ -266,14 +266,14 @@ describe('group agent builder — siblings of a createGroup awaiting approval', 
     assistantMessages = {
       msg_assistant: {
         tools: [
-          { apiName: 'createGroup', id: 'call_group', identifier: 'lobe-group-agent-builder' },
-          { apiName: 'updateGroup', id: 'call_update', identifier: 'lobe-group-agent-builder' },
+          { apiName: 'createGroup', id: 'call_group', identifier: 'builtin-group-agent-builder' },
+          { apiName: 'updateGroup', id: 'call_update', identifier: 'builtin-group-agent-builder' },
           {
             apiName: 'updateGroupPrompt',
             id: 'call_prompt',
-            identifier: 'lobe-group-agent-builder',
+            identifier: 'builtin-group-agent-builder',
           },
-          { apiName: 'createAgent', id: 'call_agent', identifier: 'lobe-group-agent-builder' },
+          { apiName: 'createAgent', id: 'call_agent', identifier: 'builtin-group-agent-builder' },
         ],
       },
     };
@@ -326,7 +326,7 @@ describe('group agent builder — siblings of a createGroup awaiting approval', 
     assistantMessages = {
       msg_assistant: {
         tools: [
-          { apiName: 'createAgent', id: 'call_agent', identifier: 'lobe-group-agent-builder' },
+          { apiName: 'createAgent', id: 'call_agent', identifier: 'builtin-group-agent-builder' },
         ],
       },
     };

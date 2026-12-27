@@ -7,11 +7,17 @@ import { AGENT_SIGNAL_DEFAULTS } from '../constants';
 const service = vi.hoisted(() => ({
   available: true,
   countClassifierCall: vi.fn(),
+  countSkillCuration: vi.fn(),
   counters: new Map<string, number>(),
 }));
 
 vi.mock('@/server/services/redis', () => ({
-  redisService: { agentSignal: { countClassifierCall: service.countClassifierCall } },
+  redisService: {
+    agentSignal: {
+      countClassifierCall: service.countClassifierCall,
+      countSkillCuration: service.countSkillCuration,
+    },
+  },
 }));
 
 const NOW = Date.UTC(2026, 9, 11, 23, 30);
@@ -30,6 +36,18 @@ describe('acquireAgentSignalDailyBudget', () => {
         return next;
       },
     );
+  });
+
+  it('meters nightly skill runs on their own counter', async () => {
+    service.countSkillCuration.mockResolvedValueOnce(3).mockResolvedValueOnce(4);
+
+    await expect(
+      acquireAgentSignalDailyBudget({ kind: 'skill-curation', now: NOW, userId: 'u1' }),
+    ).resolves.toMatchObject({ allowed: true, limit: 3 });
+    await expect(
+      acquireAgentSignalDailyBudget({ kind: 'skill-curation', now: NOW, userId: 'u1' }),
+    ).resolves.toMatchObject({ allowed: false, reason: 'exceeded' });
+    expect(service.countClassifierCall).not.toHaveBeenCalled();
   });
 
   /**

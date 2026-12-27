@@ -28,3 +28,24 @@ export const isSandboxAuthError = (error?: { message?: string; name?: string }) 
  */
 export const isSandboxAccessDeniedError = (error: unknown) =>
   typeof error === 'object' && error !== null && 'kind' in error && error.kind === 'stop';
+
+/**
+ * Names {@link SandboxExecutionBlockedError} to a client: the lambda
+ * errorFormatter forwards the error's `data` as `errorData`.
+ */
+export const SANDBOX_DRIVE_RETIRED = 'SANDBOX_DRIVE_RETIRED' as const;
+
+/**
+ * A run asked to execute on a topic whose placement can no longer take it: a
+ * folder or environment directory picked on a drive that has since gone
+ * read-only. Typed so a route can answer with a 4xx — the request is not
+ * wrong and nothing failed; the topic needs another placement first.
+ */
+export class SandboxExecutionBlockedError extends Error {
+  readonly data = { code: SANDBOX_DRIVE_RETIRED };
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'SandboxExecutionBlockedError';
+  }
+}

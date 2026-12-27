@@ -1,32 +1,66 @@
-import { FileTextIcon } from 'lucide-react';
 import type { RouteObject } from 'react-router';
 
+import { BusinessAgentPageRoutes } from '@/business/client/BusinessAgentPageRoutes';
 import { agentDocumentRouteMeta } from '@/features/AgentDocumentPage/routeMeta';
-import { goalDetailRouteMeta, goalsRouteMeta } from '@/features/AgentGoals/routeMeta';
-import { taskRouteMeta, tasksRouteMeta } from '@/features/AgentTasks/routeMeta';
+import { goalDetailRouteMeta } from '@/features/AgentGoals/routeMeta';
+import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
 import {
+  agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
+  agentCharacterRouteMeta,
+  agentCredentialsRouteMeta,
+  agentDeliveriesRouteMeta,
+  agentDocumentsRouteMeta,
+  agentEngineRouteMeta,
+  agentEnvironmentRouteMeta,
+  agentGoalsRouteMeta,
+  agentGraphRouteMeta,
+  agentInboxRouteMeta,
+  agentInstructionRouteMeta,
+  agentKnowledgeRouteMeta,
+  agentMailRouteMeta,
   agentPermissionRouteMeta,
   agentProfileRouteMeta,
   agentSelfLearningRouteMeta,
-  agentShareRouteMeta,
+  agentSkillDetailRouteMeta,
+  agentSkillsRouteMeta,
   agentStatisticsRouteMeta,
+  agentTasksRouteMeta,
+  agentToolsRouteMeta,
+  agentWebhookRouteMeta,
   topicsRouteMeta,
 } from '@/routes/(main)/agent/features/routeMeta';
 import { agentDocumentListLoader } from '@/spa/router/agentDocumentListLoader';
+import { AGENT_RESOURCE_PRELOAD_ID } from '@/spa/router/agentResourcePreload';
+import { agentSkillPageLoader } from '@/spa/router/agentSkillPageLoader';
+import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
+import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
+import { LegacyChannelRunTopicRedirect } from '@/spa/router/legacyPathRedirect';
+import { LEGACY_REDIRECT_HANDLE } from '@/spa/router/marketplaceRoutes';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
-import { scheduledTaskListLoader } from '@/spa/router/scheduledTaskListLoader';
+import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
+import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
+import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
+
+// One element for both routes: a document and a skill share the same mounted
+// layout, so moving between them keeps the sidebar instead of remounting it.
+const agentResourceLayoutElement = dynamicLayout(
+  () => import('@/routes/(main)/agent/docs/_layout'),
+  'Desktop > Chat > DocumentLayout',
+  { preloadId: AGENT_RESOURCE_PRELOAD_ID },
+);
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
- * goals, profile, channels, topics, statistics, share, self-evolving,
+ * goals, profile, instruction, knowledge, engine, environment, tools, skills, credentials, channels, topics, deliveries, statistics, self-evolving,
  * permission and tasks. Mounted by the desktop router under the agent layout
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
 export const agentPageChildren: RouteObject[] = [
+  ...BusinessAgentPageRoutes,
   {
     children: [
       {
@@ -34,13 +68,7 @@ export const agentPageChildren: RouteObject[] = [
           () => import('@/routes/(main)/agent/docs'),
           'Desktop > Chat > DocumentsIndex',
         ),
-        handle: {
-          meta: routeMeta({
-            icon: FileTextIcon,
-            Skeleton: NoRouteSkeleton,
-            titleKey: 'navigation.document',
-          }),
-        },
+        handle: { meta: agentDocumentsRouteMeta },
         index: true,
       },
       {
@@ -52,17 +80,14 @@ export const agentPageChildren: RouteObject[] = [
         path: ':docId',
       },
     ],
-    element: dynamicLayout(
-      () => import('@/routes/(main)/agent/docs/_layout'),
-      'Desktop > Chat > DocumentLayout',
-    ),
+    element: agentResourceLayoutElement,
     // Seed the persisted document list before the docs sidebar paints.
     loader: agentDocumentListLoader,
     path: 'docs',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/goals'), 'Desktop > Chat > Goals'),
-    handle: { meta: goalsRouteMeta },
+    handle: { meta: agentGoalsRouteMeta },
     path: 'goals',
   },
   {
@@ -80,6 +105,98 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentProfileRouteMeta },
     path: 'profile',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/instruction'),
+      'Desktop > Chat > Instruction',
+    ),
+    handle: { meta: agentInstructionRouteMeta },
+    path: 'instruction',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/knowledge'),
+      'Desktop > Chat > Knowledge',
+    ),
+    handle: { meta: agentKnowledgeRouteMeta },
+    path: 'knowledge',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/knowledge/documents'),
+      'Desktop > Chat > Document Rules',
+    ),
+    handle: { meta: agentKnowledgeRouteMeta },
+    // The page lists the same documents as the docs sidebar.
+    loader: agentDocumentListLoader,
+    path: 'knowledge/documents',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/engine'),
+      'Desktop > Chat > Engine',
+    ),
+    handle: { meta: agentEngineRouteMeta },
+    path: 'engine',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/environment'),
+      'Desktop > Chat > Environment',
+    ),
+    handle: { meta: agentEnvironmentRouteMeta },
+    path: 'environment',
+  },
+  {
+    element: dynamicElement(() => import('@/routes/(main)/agent/tools'), 'Desktop > Chat > Tools'),
+    handle: { meta: agentToolsRouteMeta },
+    path: 'tools',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/skills'),
+      'Desktop > Chat > Skills',
+    ),
+    handle: { meta: agentSkillsRouteMeta },
+    path: 'skills',
+  },
+  // One of the agent's own skills. It shares the document view's layout, whose
+  // sidebar switches between the agent's Documents and Skills.
+  {
+    children: [
+      {
+        element: dynamicElement(
+          () => import('@/routes/(main)/agent/skills/[skillId]'),
+          'Desktop > Chat > Skill Detail',
+          { preloadId: AGENT_RESOURCE_PRELOAD_ID },
+        ),
+        handle: { meta: agentSkillDetailRouteMeta },
+        index: true,
+      },
+    ],
+    element: agentResourceLayoutElement,
+    // Seed the persisted lists and the skill itself before the page paints.
+    loader: agentSkillPageLoader,
+    path: 'skills/:skillId',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/credentials'),
+      'Desktop > Chat > Credentials',
+    ),
+    handle: { meta: agentCredentialsRouteMeta },
+    path: 'credentials',
+  },
+  {
+    element: dynamicElement(() => import('@/routes/(main)/agent/inbox'), 'Desktop > Chat > Inbox'),
+    handle: { meta: agentInboxRouteMeta },
+    path: 'inbox',
+  },
+  {
+    element: dynamicElement(() => import('@/routes/(main)/agent/mail'), 'Desktop > Chat > Mail'),
+    handle: { meta: agentMailRouteMeta },
+    path: 'mail/:messageId?',
   },
   {
     element: dynamicElement(
@@ -101,6 +218,22 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/agent/automations'),
+      'Desktop > Chat > Automations',
+    ),
+    handle: { meta: agentAutomationsRouteMeta },
+    path: 'automations',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/webhook'),
+      'Desktop > Chat > Webhook',
+    ),
+    handle: { meta: agentWebhookRouteMeta },
+    path: 'webhook',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/agent/topics'),
       'Desktop > Chat > Topics',
     ),
@@ -109,16 +242,25 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/agent/deliveries'),
+      'Desktop > Chat > Deliveries',
+    ),
+    handle: { meta: agentDeliveriesRouteMeta },
+    path: 'deliveries',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/agent/statistics'),
       'Desktop > Chat > Statistics',
     ),
     handle: { meta: agentStatisticsRouteMeta },
+    loader: agentUsageLoader,
     path: 'statistics',
   },
   {
-    element: dynamicElement(() => import('@/routes/(main)/agent/share'), 'Desktop > Chat > Share'),
-    handle: { meta: agentShareRouteMeta },
-    path: 'share',
+    element: <LegacyChannelRunTopicRedirect />,
+    handle: LEGACY_REDIRECT_HANDLE,
+    path: 'channel-topic/:topicId',
   },
   // Legacy `/agent/:aid/stats` URLs — kept for deep-links.
   {
@@ -131,6 +273,7 @@ export const agentPageChildren: RouteObject[] = [
       'Desktop > Chat > Self Learning',
     ),
     handle: { meta: agentSelfLearningRouteMeta },
+    loader: selfLearningLoader,
     path: 'self-evolving',
   },
   {
@@ -183,6 +326,7 @@ export const agentPageChildren: RouteObject[] = [
         path: 'rules/:lessonId',
       },
     ],
+    loader: selfLearningLoader,
     path: 'self-evolving/:domainId',
   },
   // Legacy `/self-learning` deep-links keep their remaining path when redirected.
@@ -196,6 +340,34 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/agent/character'),
+      'Desktop > Chat > Character Card',
+    ),
+    handle: { meta: agentCharacterRouteMeta },
+    path: 'character',
+  },
+  // The speaking style and the opening used to be pages of their own; both now sit below the
+  // character card.
+  {
+    element: redirectElement('../character'),
+    handle: LEGACY_REDIRECT_HANDLE,
+    path: 'speaking',
+  },
+  {
+    element: redirectElement('../character'),
+    handle: LEGACY_REDIRECT_HANDLE,
+    path: 'opening',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/graph'),
+      'Desktop > Chat > Graph Runtime',
+    ),
+    handle: { meta: agentGraphRouteMeta },
+    path: 'graph',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/agent/permission'),
       'Desktop > Chat > Permission',
     ),
@@ -204,16 +376,18 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/tasks'), 'Desktop > Chat > Tasks'),
-    handle: { meta: tasksRouteMeta },
-    loader: scheduledTaskListLoader,
+    handle: { meta: agentTasksRouteMeta },
+    loader: taskListLoader,
     path: 'tasks',
   },
   {
     element: dynamicElement(
       () => import('@/routes/(main)/agent/task/[taskId]'),
       'Desktop > Chat > Task Detail',
+      { preloadId: TASK_DETAIL_PRELOAD_ID },
     ),
     handle: { meta: taskRouteMeta },
+    loader: taskDetailLoader,
     // `:slug?` is the readable title tail (Linear-style). It is never
     // resolved against — `:taskId` alone identifies the task — so the
     // optional segment keeps every pre-slug link working.

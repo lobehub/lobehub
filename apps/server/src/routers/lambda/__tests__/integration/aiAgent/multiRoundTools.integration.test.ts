@@ -223,6 +223,7 @@ beforeEach(async () => {
   const [agentWithTools] = await serverDB
     .insert(agents)
     .values({
+      // Web browsing is callable on the first turn when searchMode is auto.
       chatConfig: { searchMode: 'auto' },
       model: 'gpt-5-pro',
       plugins: [],

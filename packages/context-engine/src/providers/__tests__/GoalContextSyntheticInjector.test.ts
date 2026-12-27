@@ -114,6 +114,17 @@ describe('GoalContextSyntheticInjector', () => {
     expect(result.messages[5].tool_call_id).toBe('call_real');
   });
 
+  it('renders the same pair on every step so the prompt-cache prefix holds', async () => {
+    const provider = new GoalContextSyntheticInjector({ enabled: true, overview: OVERVIEW });
+    const messages = [{ content: '现在进展如何？', role: 'user' }];
+
+    const first = await provider.process(createContext([...messages]));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await provider.process(createContext([...messages]));
+
+    expect(second.messages).toEqual(first.messages);
+  });
+
   it('does nothing when disabled, without overview, or with no user message', async () => {
     const messages = [{ content: 'sys', role: 'system' }];
 

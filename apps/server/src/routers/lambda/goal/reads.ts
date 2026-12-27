@@ -100,7 +100,7 @@ const readEvents = async (goalService: GoalService, input: EventsInput) => {
  *
  * The capability is `hetero:ingest` rather than `goal:manage` because the token
  * a takeover planning turn holds never carries `goal:manage` — that is granted
- * only to the `/goal` message that creates a goal, so requiring it would leave
+ * only to runs the user sent and `/goal` runs, so requiring it would leave
  * the planner locked out. `hetero:ingest` is what the same token already uses to
  * submit its plan.
  *
@@ -185,6 +185,14 @@ export const readRouter = router({
         mapGoalError(error, 'graph');
       }
     }),
+  /** The conversation the goal was created from, which its page opens by default. */
+  sourceTopic: goalProcedure.input(idInput).query(async ({ ctx, input }) => {
+    try {
+      return { data: await ctx.goalService.sourceTopic(input.id), success: true };
+    } catch (error) {
+      mapGoalError(error, 'read the source topic of');
+    }
+  }),
   /**
    * Each declared measured clause with the value the acceptance gate reads for
    * it now. `lh goal show` / `lh goal metric list` render it.

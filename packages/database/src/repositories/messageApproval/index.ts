@@ -1,7 +1,11 @@
 import { merge } from '@/utils/merge';
 
 import { MessageLookupQueries } from '../../models/message/lookup';
-import { HumanApprovalAlreadyResolvedError, MessagePluginStore } from '../../models/message/plugin';
+import {
+  HumanApprovalAlreadyResolvedError,
+  HumanApprovalTargetNotFoundError,
+  MessagePluginStore,
+} from '../../models/message/plugin';
 import type { MessageScopeArgs } from '../../models/message/scope';
 import type { HumanApprovalResolution, MessageModelOptions } from '../../models/message/types';
 import { MessageWriteMutations } from '../../models/message/write';
@@ -62,7 +66,7 @@ export class MessageApprovalRepo {
 
       const rowStates = resolutions.map((resolution) => {
         const row = lockedById.get(resolution.id);
-        if (!row) throw new Error(`Plugin not found: ${resolution.id}`);
+        if (!row) throw new HumanApprovalTargetNotFoundError('plugin', resolution.id);
         if (row.intervention?.status === 'pending') return 'pending' as const;
 
         const sameRequest =
@@ -101,7 +105,7 @@ export class MessageApprovalRepo {
             resolution.id,
             resolution.content,
           );
-          if (!updatedMessage) throw new Error(`Message not found: ${resolution.id}`);
+          if (!updatedMessage) throw new HumanApprovalTargetNotFoundError('message', resolution.id);
         }
 
         const updatedPlugin = await stores.plugins.patchApprovalPlugin(resolution.id, {
@@ -119,7 +123,7 @@ export class MessageApprovalRepo {
                 : merge(row.state || {}, resolution.pluginState || {}),
             }),
         });
-        if (!updatedPlugin) throw new Error(`Plugin not found: ${resolution.id}`);
+        if (!updatedPlugin) throw new HumanApprovalTargetNotFoundError('plugin', resolution.id);
       }
 
       return published ? 'applied' : 'idempotent';
@@ -139,7 +143,7 @@ export class MessageApprovalRepo {
 
       for (const resolution of resolutions) {
         const locked = lockedById.get(resolution.id);
-        if (!locked) throw new Error(`Plugin not found: ${resolution.id}`);
+        if (!locked) throw new HumanApprovalTargetNotFoundError('plugin', resolution.id);
         if (
           resolution.claimedResolutionRequestId &&
           locked.intervention?.resolutionRequestId !== resolution.claimedResolutionRequestId
@@ -151,7 +155,7 @@ export class MessageApprovalRepo {
             resolution.id,
             resolution.content,
           );
-          if (!updatedMessage) throw new Error(`Message not found: ${resolution.id}`);
+          if (!updatedMessage) throw new HumanApprovalTargetNotFoundError('message', resolution.id);
         }
         await stores.plugins.patchApprovalPlugin(resolution.id, {
           intervention: resolution.intervention,

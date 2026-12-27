@@ -8,7 +8,8 @@ import { runFixtureLint } from './runFixtures';
 
 /**
  * Calibration: every `bad-*` fixture must produce a finding for its rule on
- * the line below each standalone `// alint-expect` (or its JSX-comment form inside JSX) comment (±1 line), every
+ * the line below each standalone `// alint-expect` (its JSX-comment form inside JSX, `# alint-expect` in a
+ * Dockerfile) comment (±1 line), every
  * `good-*` fixture must produce none. Runs only when a provider is set up (`bun run alint:setup`);
  * without `.alint/config.toml` the suite is skipped, not failed.
  */
@@ -52,8 +53,8 @@ const fixtures = (
 const fixtureFiles = fixtures.map(({ file }) => file);
 const ruleOf = (file: string) => fixtures.find((fixture) => fixture.file === file)!.rule;
 
-/** `{/* … *\/}` is the only comment JSX children accept. */
-const EXPECT_MARKERS = new Set(['// alint-expect', '{/* alint-expect */}']);
+/** `{/* … *\/}` is the only comment JSX children accept; `#` is the comment of Dockerfiles. */
+const EXPECT_MARKERS = new Set(['// alint-expect', '{/* alint-expect */}', '# alint-expect']);
 
 const expectedLines = async (file: string) =>
   (await readFile(path.join(rootDir, file), 'utf8'))

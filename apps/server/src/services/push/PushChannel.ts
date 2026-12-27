@@ -1,11 +1,13 @@
 import { sleep } from '@lobechat/utils';
 import debug from 'debug';
 import { Expo, type ExpoPushMessage } from 'expo-server-sdk';
+import pMap from 'p-map';
 
-import { PushTokenModel } from '@/database/models/pushToken';
+import { deletePushTokensByExpoTokens, PushTokenModel } from '@/database/models/pushToken';
 import { serverDB } from '@/database/server';
 
-import { DEFAULT_PUSH_CHANNEL_ID } from './constants';
+import { getApnsConfig, sendApnsAlert } from './apns';
+import { DEFAULT_PUSH_CHANNEL_ID, LOBOT_APNS_TOPIC } from './constants';
 import type { PushDeliveryContext, PushDeliveryResult, PushTicketRecord } from './types';
 
 const log = debug('lobe-notification:push');
@@ -14,13 +16,14 @@ const log = debug('lobe-notification:push');
 const SEND_CHUNK_THROTTLE_MS = 100;
 
 /**
- * Push channel implementation backed by the Expo Push Service.
+ * Push channel implementation: the Expo Push Service for the LobeHub app, APNs
+ * directly for Lobot, which is a native app without Expo tokens.
  *
  * Structurally compatible with cloud's `NotificationChannel`; can be registered
  * directly into cloud's `channelInstances` map. Also usable standalone by
  * self-hosters who supply their own EAS credentials.
  *
- * Behaviour:
+ * Behaviour for the LobeHub app:
  *  1. Resolves all of `userId`'s registered Expo tokens via `PushTokenModel`
  *  2. Filters out malformed tokens via `Expo.isExpoPushToken`
  *  3. Chunks + sends with `expo.sendPushNotificationsAsync`, with throttling
@@ -40,7 +43,9 @@ export class PushChannel {
   }
 
   async deliver(ctx: PushDeliveryContext): Promise<PushDeliveryResult> {
-    const tokens = await new PushTokenModel(serverDB, ctx.userId).listByUserId();
+    if (ctx.app === 'lobot') return this.deliverToLobot(ctx);
+
+    const tokens = await new PushTokenModel(serverDB, ctx.userId).listByUserId('lobehub');
 
     if (tokens.length === 0) {
       log('No push tokens for userId=%s', ctx.userId);
@@ -142,5 +147,64 @@ export class PushChannel {
       providerMessageId: JSON.stringify(ticketRecords),
       status: 'sent',
     };
+  }
+
+  private async deliverToLobot(ctx: PushDeliveryContext): Promise<PushDeliveryResult> {
+    const tokens = await new PushTokenModel(serverDB, ctx.userId).listByUserId('lobot');
+    if (tokens.length === 0) return { failedReason: 'no_tokens', status: 'failed' };
+
+    const config = getApnsConfig();
+    if (!config) return { failedReason: 'apns_not_configured', status: 'failed' };
+
+    const localized = ctx.pushPresentation?.localizedAlert;
+    const payload = {
+      ...ctx.pushPresentation?.data,
+      aps: {
+        'alert': {
+          body: ctx.content,
+          title: ctx.title,
+          ...(localized && {
+            'loc-args': localized.bodyArgs ?? [],
+            'loc-key': localized.bodyKey,
+            ...(localized.titleKey && {
+              'title-loc-args': localized.titleArgs ?? [],
+              'title-loc-key': localized.titleKey,
+            }),
+          }),
+        },
+        // Lets the app's notification service extension decorate the alert
+        // (for example with the sender) before it is shown. Without an
+        // extension iOS shows the alert unchanged.
+        'mutable-content': 1,
+        'sound': 'default',
+      },
+      notificationId: ctx.notificationId,
+      type: ctx.type,
+      url: ctx.actionUrl,
+    };
+    const results = await pMap(
+      tokens,
+      async ({ apnsEnvironment, deviceId, expoToken }) => {
+        const result = await sendApnsAlert(config, {
+          environment: apnsEnvironment ?? 'production',
+          payload,
+          token: expoToken,
+          topic: LOBOT_APNS_TOPIC,
+        });
+        if (!result.ok) log('APNs rejected deviceId=%s reason=%s', deviceId, result.reason);
+        return { ...result, expoToken };
+      },
+      { concurrency: 5 },
+    );
+
+    await deletePushTokensByExpoTokens(
+      serverDB,
+      results.filter((result) => result.deadToken).map((result) => result.expoToken),
+    );
+
+    // APNs answers synchronously, so there is no receipt to collect later.
+    return results.some((result) => result.ok)
+      ? { status: 'delivered' }
+      : { failedReason: 'all_send_failed', status: 'failed' };
   }
 }

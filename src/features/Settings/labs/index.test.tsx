@@ -40,17 +40,12 @@ vi.mock('@/features/Settings/features/SettingHeader', () => ({
   ),
 }));
 
-const createWrapper = (enableWorkspace = false) => {
+const createWrapper = (enableBusinessFeatures = false) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <Provider
       createStore={() =>
         initServerConfigStore(
-          enableWorkspace
-            ? {
-                featureFlags: { enableWorkspace: true } as any,
-                serverConfig: { enableBusinessFeatures: true } as any,
-              }
-            : {},
+          enableBusinessFeatures ? { serverConfig: { enableBusinessFeatures: true } as any } : {},
         )
       }
     >
@@ -63,13 +58,13 @@ const createWrapper = (enableWorkspace = false) => {
 
 const initialUserStoreState = useUserStore.getState();
 
-const renderPage = (options: { enableWorkspace?: boolean } = {}) => {
+const renderPage = (options: { enableBusinessFeatures?: boolean } = {}) => {
   useUserStore.setState({
     isUserStateInit: true,
     updateLab: vi.fn(),
   });
 
-  return render(<Page />, { wrapper: createWrapper(options.enableWorkspace) });
+  return render(<Page />, { wrapper: createWrapper(options.enableBusinessFeatures) });
 };
 
 afterEach(() => {
@@ -102,10 +97,10 @@ describe('Labs settings page', () => {
     expect(screen.getByText('group.desktop')).toBeDefined();
   });
 
-  it('renders the message text selection actions lab toggle', () => {
+  it('no longer lists message text selection actions, which left Labs', () => {
     renderPage();
 
-    expect(screen.getByText('features.messageTextSelectionActions.title')).toBeDefined();
+    expect(screen.queryByText('features.messageTextSelectionActions.title')).toBeNull();
   });
 
   it('renders the desktop split view as an alpha lab toggle', () => {
@@ -124,22 +119,18 @@ describe('Labs settings page', () => {
     expect(desc.nextElementSibling).toBe(note);
   });
 
-  it('renders the OAuth Apps lab toggle', () => {
-    renderPage();
+  it('does not list OAuth apps, artifact deployment or nightly review, which left Labs', () => {
+    const flags: string[] = LAB_FEATURES.map(({ flag }) => flag);
 
-    expect(screen.getByText('features.oauthApps.title')).toBeDefined();
+    expect(flags).not.toContain('enableOAuthApps');
+    expect(flags).not.toContain('enableArtifactDeployment');
+    expect(flags).not.toContain('enableNightlyReview');
   });
 
   it('does not render released Integrations as a lab toggle', () => {
     renderPage();
 
     expect(screen.queryByText('features.integrations.title')).toBeNull();
-  });
-
-  it('renders the topic acceptance (tray) lab toggle', () => {
-    renderPage();
-
-    expect(screen.getByText('features.goals.title')).toBeDefined();
   });
 
   it('does not render released task verify as a lab toggle', () => {
@@ -164,7 +155,7 @@ describe('Labs settings page', () => {
     renderPage();
 
     const alphaTags = screen.getAllByText('stage.alpha.label');
-    const betaTags = screen.getAllByText('stage.beta.label');
+    const betaTags = screen.queryAllByText('stage.beta.label');
     // Every toggle carries exactly one stage tag — counted against the registry
     // rather than a literal, so adding an experiment does not fail this test for
     // the wrong reason.
@@ -174,27 +165,21 @@ describe('Labs settings page', () => {
   });
 
   it('does not render an empty workspace group', () => {
-    renderPage({ enableWorkspace: true });
+    renderPage({ enableBusinessFeatures: true });
     expect(screen.queryByText('group.workspace')).toBeNull();
   });
 
-  it('marks internal-testing experiments as alpha and usable ones as beta', () => {
+  it('marks internal-testing experiments as alpha', () => {
     renderPage();
 
     const claudeCodeSdk = screen.getByText('features.claudeCodeSdk.title');
     expect(within(claudeCodeSdk).getByText('stage.alpha.label')).toBeDefined();
-
-    const goals = screen.getByText('features.goals.title');
-    expect(within(goals).getByText('stage.beta.label')).toBeDefined();
   });
 
-  it('explains what each stage means via the tag tooltip', () => {
+  it('explains what a stage means via the tag tooltip', () => {
     renderPage();
 
     const alphaTag = screen.getAllByText('stage.alpha.label')[0];
     expect(alphaTag.closest('[title="stage.alpha.desc"]')).not.toBeNull();
-
-    const betaTag = screen.getAllByText('stage.beta.label')[0];
-    expect(betaTag.closest('[title="stage.beta.desc"]')).not.toBeNull();
   });
 });

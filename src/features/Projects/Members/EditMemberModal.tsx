@@ -73,7 +73,7 @@ function EditMemberContent({ agentId, projectId, responsibility, role }: EditMem
         <Button disabled={pending} onClick={close}>
           {t('cancel', { ns: 'common' })}
         </Button>
-        <Button loading={pending} type="primary" onClick={save}>
+        <Button loading={pending} variant="primary" onClick={save}>
           {t('save', { ns: 'common' })}
         </Button>
       </Flexbox>

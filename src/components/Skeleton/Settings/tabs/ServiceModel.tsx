@@ -4,11 +4,8 @@ import { Flexbox } from '@lobehub/ui';
 import { Form } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 
-import {
-  featureFlagsSelectors,
-  serverConfigSelectors,
-  useServerConfigStore,
-} from '@/store/serverConfig';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
+import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import SkeletonBar from '../../Bar';
 import SettingsSectionSkeleton from '../Section';
@@ -83,7 +80,7 @@ export const ImageSettingsSkeleton = () => {
  */
 export const ServiceModelFormSkeleton = () => {
   const text = useSkeletonText('setting');
-  const enableChannels = useServerConfigStore(serverConfigSelectors.enableChannels);
+  const enableChannels = useChannelsEnabled();
 
   return (
     <Flexbox aria-busy gap={16}>

@@ -108,7 +108,7 @@ const baseProps = {
   chunkCount: null,
   chunkingError: null,
   chunkingStatus: null,
-  columnWidths: { date: 160, name: 400, size: 140, uploader: 180 },
+  columnWidths: { agent: 180, date: 160, name: 400, size: 140, uploader: 180 },
   createdAt: new Date('2026-07-05T00:00:00Z'),
   embeddingError: null,
   embeddingStatus: null,
@@ -132,15 +132,23 @@ const baseProps = {
 };
 
 describe('FileListItem', () => {
-  it('hides uploader identity when the private resource library is active', () => {
-    render(<FileListItem {...baseProps} showUploader={false} />);
+  const creatorAgent = { avatar: '🛰', id: 'agent-1', name: 'Scanner' };
 
-    expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('avatar')).not.toBeInTheDocument();
-    expect(screen.getByText('1.0 KB')).toBeInTheDocument();
+  it('names the agent instead of the user on a personal account', () => {
+    render(<FileListItem {...baseProps} creatorAgent={creatorAgent} />);
+
+    expect(screen.getByTitle('Scanner')).toBeInTheDocument();
+    expect(screen.queryByTitle('Ada Lovelace')).not.toBeInTheDocument();
   });
 
-  it('draws the pixel avatar for an uploader without a profile image', () => {
+  it('names the member and the agent side by side in a workspace', () => {
+    render(<FileListItem {...baseProps} isWorkspace creatorAgent={creatorAgent} />);
+
+    expect(screen.getByTitle('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByTitle('Scanner')).toBeInTheDocument();
+  });
+
+  it('draws the pixel avatar for a creator without a profile image', () => {
     render(<FileListItem {...baseProps} />);
 
     expect(screen.getByTestId('avatar')).toHaveAttribute('data-fallback-variant', 'pixel');

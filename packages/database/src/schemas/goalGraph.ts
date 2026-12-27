@@ -70,6 +70,10 @@ export const goalNodes = pgTable(
   (t) => [
     index('goal_nodes_goal_id_status_idx').on(t.goalId, t.status),
     index('goal_nodes_created_by_user_id_idx').on(t.createdByUserId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('goal_nodes_created_by_agent_id_idx')
+      .on(t.createdByAgentId)
+      .where(isNotNull(t.createdByAgentId)),
     index('goal_nodes_goal_id_kind_idx').on(t.goalId, t.kind),
     unique('goal_nodes_goal_id_id_unique').on(t.goalId, t.id),
     /**
@@ -177,6 +181,10 @@ export const goalNodeDecisions = pgTable(
     uniqueIndex('goal_node_decisions_node_id_unique').on(t.nodeId),
     index('goal_node_decisions_status_idx').on(t.status),
     index('goal_node_decisions_resolved_by_user_id_idx').on(t.resolvedByUserId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('goal_node_decisions_resolved_by_agent_id_idx')
+      .on(t.resolvedByAgentId)
+      .where(isNotNull(t.resolvedByAgentId)),
     index('goal_node_decisions_requested_user_id_status_idx').on(t.requestedUserId, t.status),
   ],
 );

@@ -1,11 +1,12 @@
 import type { ChatModelCard } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 
-import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
+import { withReasoningField } from '../../core/contextBuilders/openai';
+import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import {
   createOpenAICompatibleRuntime,
   transformResponseToStream,
-} from '../../core/openaiCompatibleFactory';
+} from '../../core/openaiCompatible';
 import { resolveParameters } from '../../core/parameterResolver';
 import { AgentRuntimeErrorType } from '../../types/error';
 
@@ -133,6 +134,7 @@ export const params = {
       return {
         ...restPayload,
         ...groqReasoningParams,
+        messages: withReasoningField(payload.messages),
         stream: payload.stream ?? true,
         temperature: resolvedTemp,
       } as any;

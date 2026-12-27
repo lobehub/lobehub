@@ -1,4 +1,5 @@
 import type { BuiltinStreaming } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 /**
  * Builtin tools streaming renderer registry
@@ -47,7 +48,10 @@ export const getBuiltinStreaming = (
 ): BuiltinStreaming | undefined => {
   if (!identifier || !apiName) return undefined;
 
-  const toolset = builtinToolStreamings[identifier];
+  // Calls persisted before a tool was renamed still carry its legacy id.
+  const toolset =
+    builtinToolStreamings[identifier] ??
+    builtinToolStreamings[normalizeBuiltinToolIdentifier(identifier)];
   if (!toolset) return undefined;
 
   return toolset[apiName];

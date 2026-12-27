@@ -8,11 +8,12 @@ export interface FeishuWSOptions {
   /** 'feishu' or 'lark' — determines the API domain */
   domain: 'feishu' | 'lark';
   /**
-   * Verification token configured by the user. When provided, it is injected
-   * into the forwarded webhook payload's `header.token` so the downstream
-   * webhook handler's token check passes.
+   * Token injected into the forwarded payload's `header.token`. The webhook
+   * handler rejects events without it: the console Verification Token when
+   * configured, otherwise the token derived from the App Secret
+   * (`resolveLarkWebhookToken`).
    */
-  verificationToken?: string;
+  webhookToken: string;
   /** URL to forward events to (POST) */
   webhookUrl: string;
 }
@@ -77,19 +78,16 @@ export class FeishuWSConnection {
    * Forward an event to the webhook URL.
    * The webhook handler expects the Lark event payload wrapped in the standard format.
    *
-   * Note: events received via WebSocket are pre-authenticated by the SDK, but the
-   * downstream webhook handler still validates `header.token` against the user's
-   * configured `verificationToken`. We inject the configured token into the payload
-   * so the check passes.
+   * Note: events received via WebSocket are pre-authenticated by the SDK, but
+   * the webhook URL is public, so the handler only accepts events carrying the
+   * app's webhook token. We inject it into the payload here.
    */
   private async forwardEvent(eventType: string, data: any): Promise<void> {
     // Construct a webhook-compatible payload matching what handleWebhook() expects
     const header: Record<string, string> = {
       event_type: eventType,
+      token: this.options.webhookToken,
     };
-    if (this.options.verificationToken) {
-      header.token = this.options.verificationToken;
-    }
 
     const webhookPayload = {
       event: data,

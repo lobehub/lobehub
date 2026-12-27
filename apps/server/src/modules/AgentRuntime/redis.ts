@@ -1,8 +1,9 @@
 import debug from 'debug';
-import Redis from 'ioredis';
+import Redis, { type RedisOptions } from 'ioredis';
 
 import { redisEnv } from '@/envs/redis';
 import { isRedisDisabledByEnv } from '@/server/modules/Redis';
+import { instrumentRedisClient } from '@/server/utils/agentLoopObservation/redis';
 
 const log = debug('lobe-server:agent-runtime:redis');
 const timing = debug('lobe-server:agent-runtime:timing');
@@ -27,7 +28,23 @@ const getRedisConnectionDescription = (url: string): string => {
 };
 
 /**
- * Create Redis client instance for Agent Runtime
+ * Connection options from the shared Redis env, applied the way the main
+ * provider (`IoRedisRedisProvider`) applies them. ioredis lets values already
+ * in the URL win, so `redis://user:pass@host/1` keeps working.
+ */
+const getRedisEnvConnectionOptions = (): RedisOptions => ({
+  db: redisEnv.REDIS_DATABASE,
+  password: redisEnv.REDIS_PASSWORD,
+  tls: redisEnv.REDIS_TLS ? {} : undefined,
+  username: redisEnv.REDIS_USERNAME,
+});
+
+/**
+ * Create Redis client instance for Agent Runtime.
+ *
+ * Without an explicit `url` the client targets the env-configured server and
+ * also uses its credentials/db/TLS. An explicit `url` is self-contained: the
+ * env credentials belong to the env server and are not sent to another host.
  */
 export const createAgentRuntimeRedisClient = (url?: string): Redis | null => {
   if (isRedisDisabledByEnv()) return null;
@@ -44,9 +61,13 @@ export const createAgentRuntimeRedisClient = (url?: string): Redis | null => {
   const createStart = Date.now();
   timing('Redis client creating at %d', createStart);
 
-  const client = new Redis(redisUrl, {
-    maxRetriesPerRequest: 3,
-  });
+  // Commands an agent step sends are added to its phase's Redis time.
+  const client = instrumentRedisClient(
+    new Redis(redisUrl, {
+      ...(url ? {} : getRedisEnvConnectionOptions()),
+      maxRetriesPerRequest: 3,
+    }),
+  );
 
   client.on('connect', () => {
     const connectTime = Date.now();

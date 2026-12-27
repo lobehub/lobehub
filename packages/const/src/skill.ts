@@ -35,3 +35,12 @@ export const parseAgentSkillIdentifier = (identifier: string): string | undefine
   identifier.startsWith(AGENT_SKILLS_IDENTIFIER_PREFIX)
     ? identifier.slice(AGENT_SKILLS_IDENTIFIER_PREFIX.length)
     : undefined;
+
+/**
+ * Id prefix of skill registry rows (`agent_skills.id`). Legacy agent-document
+ * skills are addressed by `agent_documents.id` UUIDs instead, so the prefix
+ * tells which store a skill id names.
+ */
+export const SKILL_REGISTRY_ID_PREFIX = 'skl_';
+
+export const isSkillRegistryId = (id: string): boolean => id.startsWith(SKILL_REGISTRY_ID_PREFIX);

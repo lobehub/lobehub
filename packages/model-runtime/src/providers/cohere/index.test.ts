@@ -2,13 +2,19 @@
 import { ModelProvider } from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LobeOpenAICompatibleRuntime } from '../../core/BaseAI';
 import { LobeCohereAI, params } from './index';
+
+const createCommandRPlusModel = () => ({
+  name: 'command-r-plus',
+  context_length: 128000,
+  features: ['tools', 'chat'],
+  supports_vision: false,
+});
 
 // Mock the console.error to avoid polluting test output
 vi.spyOn(console, 'error').mockImplementation(() => {});
 
-let instance: LobeOpenAICompatibleRuntime;
+let instance: InstanceType<typeof LobeCohereAI>;
 
 beforeEach(() => {
   instance = new LobeCohereAI({ apiKey: 'test' });
@@ -191,12 +197,7 @@ describe('LobeCohereAI - custom features', () => {
       mockClient.models.list.mockResolvedValue({
         body: {
           models: [
-            {
-              name: 'command-r-plus',
-              context_length: 128000,
-              features: ['tools', 'chat'],
-              supports_vision: false,
-            },
+            createCommandRPlusModel(),
             {
               name: 'command-r',
               context_length: 128000,
@@ -299,14 +300,7 @@ describe('LobeCohereAI - custom features', () => {
     it('should merge with known model list for display name and enabled status', async () => {
       mockClient.models.list.mockResolvedValue({
         body: {
-          models: [
-            {
-              name: 'command-r-plus',
-              context_length: 128000,
-              features: ['tools', 'chat'],
-              supports_vision: false,
-            },
-          ],
+          models: [createCommandRPlusModel()],
         },
       });
 
@@ -370,14 +364,7 @@ describe('LobeCohereAI - custom features', () => {
     it('should combine capabilities from both API and known model list', async () => {
       mockClient.models.list.mockResolvedValue({
         body: {
-          models: [
-            {
-              name: 'command-r-plus',
-              context_length: 128000,
-              features: ['tools', 'chat'],
-              supports_vision: false,
-            },
-          ],
+          models: [createCommandRPlusModel()],
         },
       });
 

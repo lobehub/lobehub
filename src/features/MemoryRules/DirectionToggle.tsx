@@ -45,7 +45,7 @@ const DirectionToggle = ({ disabled, onChange, value }: DirectionToggleProps) =>
           if (!disabled) onChange(value === 'positive' ? 'negative' : 'positive');
         }}
       >
-        <Icon icon={DIRECTION_ICON[key]} size={13} />
+        <Icon icon={DIRECTION_ICON[key]} />
         {value ? t(`rules.direction.${value}`) : '—'}
       </span>
     </Tooltip>

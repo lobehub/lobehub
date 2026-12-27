@@ -1,9 +1,16 @@
-import { PROJECT_MEMBER_ROLES, type ProjectMemberRole } from '@lobechat/types';
+import {
+  PROJECT_CREATOR_TRANSFER_FIRST,
+  PROJECT_MEMBER_ROLES,
+  PROJECT_PRIVATE_TRANSFER,
+  type ProjectMemberRole,
+} from '@lobechat/types';
 import { normalizeSiteOrigin } from '@lobechat/utils/siteOrigin';
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 import { ProjectMemberModel, ProjectSiteModel } from '@/database/models/projectReview';
+import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
+import { ProjectOwnershipRepository } from '@/database/repositories/projectOwnership';
 import { acceptances, projectSites, users, verifyRuns, workspaceMembers } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
@@ -142,13 +149,14 @@ export class ProjectReviewService {
 
   async listMembers(projectId: string) {
     const project = await this.assertRole(projectId, ['admin']);
-    const rows = await this.members.listByProject(projectId);
+    const rows = project.workspaceId ? await this.members.listWithDepartures(projectId) : [];
     const people = project.workspaceId
       ? await this.db
           .select({
             avatar: users.avatar,
             email: users.email,
             fullName: users.fullName,
+            role: workspaceMembers.role,
             userId: users.id,
             username: users.username,
           })
@@ -168,11 +176,154 @@ export class ProjectReviewService {
     }));
     const peopleById = new Map(profiles.map((person) => [person.userId, person]));
     const overridden = new Set(rows.map((row) => row.userId));
+    // Someone who left keeps their account, so an admin can still tell who they are removing.
+    const leftIds = rows.filter((row) => row.left).map((row) => row.userId);
+    const departed = leftIds.length
+      ? await this.db
+          .select({
+            email: users.email,
+            fullName: users.fullName,
+            userId: users.id,
+            username: users.username,
+          })
+          .from(users)
+          .where(inArray(users.id, leftIds))
+      : [];
+    const departedById = new Map(departed.map((person) => [person.userId, person]));
     return {
       availableMembers: profiles.filter((person) => !overridden.has(person.userId)),
-      members: rows.map((row) => ({ ...row, user: peopleById.get(row.userId) ?? null })),
+      /** The creator has left the workspace; transfer the project before removing them. */
+      creatorLeft: !!project.workspaceId && !peopleById.has(project.userId),
+      members: rows.map(({ left, ...row }) => {
+        const formerProfile = left ? departedById.get(row.userId) : undefined;
+        return {
+          ...row,
+          formerProfile: formerProfile
+            ? {
+                email: formerProfile.email,
+                name: formerProfile.fullName || formerProfile.username || formerProfile.email,
+              }
+            : null,
+          left,
+          user: peopleById.get(row.userId) ?? null,
+        };
+      }),
       workspaceId: project.workspaceId,
     };
+  }
+
+  /**
+   * Hands the project to another active member of its workspace, directly: the
+   * usual case is a creator who has left, so there is nobody to send a transfer
+   * request. The previous creator keeps the project role they already had
+   * (inherited or overridden) and only loses what is reserved for the creator,
+   * such as changing visibility.
+   */
+  async transferProject(projectId: string, userId: string) {
+    const project = await this.assertCanTransfer(projectId);
+    if (project.userId === userId)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'This member already owns the project' });
+    const result = await new ProjectOwnershipRepository(
+      this.db,
+      this.userId,
+      project.workspaceId,
+    ).transfer(projectId, userId);
+    switch (result.status) {
+      case 'transferred': {
+        return result.project;
+      }
+      case 'privateBindings': {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: PROJECT_PRIVATE_TRANSFER });
+      }
+      case 'recipientCannotOwn': {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Select an active workspace member who can edit',
+        });
+      }
+      case 'notFound': {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
+      }
+    }
+  }
+
+  /**
+   * Who the project can go to: active, non-viewer members other than its owner.
+   * Readable by anyone allowed to transfer, which includes a creator without the
+   * admin role who cannot load the member list.
+   */
+  async listTransferCandidates(projectId: string) {
+    const project = await this.assertCanTransfer(projectId);
+    const people = await this.db
+      .select({
+        avatar: users.avatar,
+        email: users.email,
+        fullName: users.fullName,
+        userId: users.id,
+        username: users.username,
+      })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(users.id, workspaceMembers.userId))
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, project.workspaceId),
+          isNull(workspaceMembers.deletedAt),
+          ne(workspaceMembers.role, 'viewer'),
+          ne(workspaceMembers.userId, project.userId),
+        ),
+      )
+      .orderBy(asc(users.fullName), asc(users.username), asc(users.id));
+    return people.map(({ fullName, username, ...person }) => ({
+      ...person,
+      name: fullName || username || person.email || person.userId,
+    }));
+  }
+
+  /** Admins, or the active creator whatever their role, may hand over a public workspace project. */
+  private async assertCanTransfer(projectId: string) {
+    const project = await findProjectReviewScope(this.db, projectId);
+    if (!project) throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
+    const role = await resolveProjectReviewRole(this.db, this.userId, project);
+    if (role !== 'admin' && !(role && project.userId === this.userId))
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Cannot transfer this project' });
+    const { workspaceId } = project;
+    if (!workspaceId)
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Only a workspace project can be transferred',
+      });
+    // A private project's main agent and libraries are private to its creator
+    // too; moving only the project would leave the new owner a project with
+    // those pieces missing. It has to be made public first, and the repository
+    // refuses a public one that still binds anything private.
+    if (project.visibility === 'private')
+      throw new TRPCError({ code: 'BAD_REQUEST', message: PROJECT_PRIVATE_TRANSFER });
+    return { ...project, workspaceId };
+  }
+
+  /**
+   * Removes someone who has left the workspace from the project. Active members
+   * follow their workspace role instead, and the creator stays until the
+   * project is transferred, so neither can be removed here.
+   */
+  async removeMember(projectId: string, userId: string) {
+    const project = await this.assertRole(projectId, ['admin']);
+    if (!project.workspaceId)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Project members require a workspace' });
+    if (project.userId === userId)
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: PROJECT_CREATOR_TRANSFER_FIRST });
+    const active = await new WorkspaceMemberModel(this.db, this.userId).getMember(
+      project.workspaceId,
+      userId,
+    );
+    if (active)
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Only members who have left the workspace can be removed',
+      });
+    const removed = await this.members.clearRole(project.workspaceId, projectId, userId);
+    if (!removed) throw new TRPCError({ code: 'NOT_FOUND', message: 'Project member not found' });
+    return removed;
   }
 
   async setMemberRole(projectId: string, userId: string, role: ProjectMemberRole | null) {

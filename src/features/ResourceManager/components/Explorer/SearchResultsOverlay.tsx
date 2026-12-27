@@ -1,6 +1,6 @@
 'use client';
 
-import { Center, cssVar, Flexbox, Spin } from '@lobehub/ui';
+import { Button, Center, cssVar, Flexbox, Spin } from '@lobehub/ui';
 import { VirtuosoMasonry } from '@virtuoso.dev/masonry';
 import { SearchIcon } from 'lucide-react';
 import { memo, type UIEvent, useCallback, useMemo, useRef, useState } from 'react';
@@ -9,7 +9,9 @@ import type { VirtuosoHandle } from 'react-virtuoso';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncError from '@/components/AsyncError';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
+import { hasCreatorFilter } from '@/features/ResourceManager/store/selectors';
 import { useGlobalStore } from '@/store/global';
 import {
   DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
@@ -25,12 +27,10 @@ import SelectionToolbar from './MasonryView/SelectionToolbar';
 import { useContainerMasonryColumnCount } from './useMasonryColumnCount';
 
 const SearchResultsOverlay = memo(() => {
-  const { t } = useTranslation('components');
-  const [libraryId, viewMode, listVisibility] = useResourceManagerStore((s) => [
-    s.libraryId,
-    s.viewMode,
-    s.listVisibility,
-  ]);
+  const { t } = useTranslation(['components', 'file']);
+  const [libraryId, viewMode, isCreatorFiltered, setCreatorFilter] = useResourceManagerStore(
+    (s) => [s.libraryId, s.viewMode, hasCreatorFilter(s), s.setCreatorFilter],
+  );
   const {
     data,
     error,
@@ -52,10 +52,7 @@ const SearchResultsOverlay = memo(() => {
   const [masonryContainer, setMasonryContainer] = useState<HTMLDivElement | null>(null);
   const columnCount = useContainerMasonryColumnCount(masonryContainer);
 
-  // Personal account has only one uploader (the user themselves), so hide the
-  // column entirely there — it only makes sense in a workspace with multiple members.
-  const activeWorkspaceId = useActiveWorkspaceId();
-  const showUploader = !!activeWorkspaceId && (!!libraryId || listVisibility !== 'private');
+  const isWorkspace = Boolean(useActiveWorkspaceId());
 
   // Selection lives in the ResourceManager store, like the folder list's, so the
   // header's batch actions (delete, chunking, add to library) act on the hits
@@ -121,10 +118,18 @@ const SearchResultsOverlay = memo(() => {
       ) : data.length === 0 ? (
         <Center height="100%">
           <Flexbox align="center" gap={8}>
-            <SearchIcon size={32} style={{ color: cssVar.colorTextQuaternary as string }} />
+            <SearchIcon
+              size={ICON_DISPLAY_SIZE.sm}
+              style={{ color: cssVar.colorTextQuaternary as string }}
+            />
             <span style={{ color: cssVar.colorTextDescription as string, fontSize: 14 }}>
               {t('FileManager.search.noResults')}
             </span>
+            {isCreatorFiltered && (
+              <Button size={'small'} onClick={() => setCreatorFilter({})}>
+                {t('creator.filter.clear', { ns: 'file' })}
+              </Button>
+            )}
           </Flexbox>
         </Center>
       ) : viewMode === 'list' ? (
@@ -136,18 +141,19 @@ const SearchResultsOverlay = memo(() => {
             columnWidths={columnWidths}
             data={data}
             hasMore={hasMore}
-            showUploader={showUploader}
+            isWorkspace={isWorkspace}
             total={total}
           />
           <div style={{ flex: 1, minHeight: 0 }}>
             <VirtualizedFileList
+              allowReorder={false}
               columnWidths={columnWidths}
               data={data}
               hasMore={hasMore}
               height={'100%'}
+              isWorkspace={isWorkspace}
               loadMore={loadMore}
               loadMoreError={loadMoreError}
-              showUploader={showUploader}
               virtuosoRef={virtuosoRef}
             />
           </div>

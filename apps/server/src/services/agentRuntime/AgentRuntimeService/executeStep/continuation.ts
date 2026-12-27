@@ -1,5 +1,7 @@
 import debug from 'debug';
 
+import { noteStepHandoff } from '@/server/utils/agentLoopObservation';
+
 import { logToolCallPc } from '../../formalObservation';
 import { type AgentStepContinuation } from '../../types';
 import type { AgentRuntimeServiceContext } from '../types';
@@ -26,11 +28,14 @@ export type StepContinuationDeps = Pick<
 export async function scheduleNextStep(
   deps: StepContinuationDeps,
   {
+    beforeQueue,
     inlineContinuation,
     operationId,
     stepIndex,
     stepResult,
   }: {
+    /** Runs before the next step is queued, which lets another invocation start it. */
+    beforeQueue?: () => Promise<void>;
     inlineContinuation: boolean;
     operationId: string;
     stepIndex: number;
@@ -95,6 +100,7 @@ export async function scheduleNextStep(
     // invocation or publishes it via `scheduleContinuation` when its
     // time budget runs out, so the step is never dropped.
     continuation = next;
+    noteStepHandoff({ delayMs: next.delay, mode: 'inline' });
     logToolCallPc(operationId, stepIndex, 'post.next_step_inlined', () => ({
       nextStepIndex,
     }));
@@ -104,10 +110,12 @@ export async function scheduleNextStep(
     // partial from the store — it has to see this step. The gateway
     // pushes this invocation issued have to land for the same reason:
     // nothing carries them once it stops running.
+    await beforeQueue?.();
     await deps.traceRecorder.flushPartial();
     await deps.streamManager.drainPushes?.(operationId);
     await deps.queueService.scheduleMessage({ ...next, endpoint: `${deps.baseURL}/run` });
     nextStepScheduled = true;
+    noteStepHandoff({ delayMs: next.delay, mode: 'queue' });
     logToolCallPc(operationId, stepIndex, 'post.next_step_scheduled', () => ({
       nextStepIndex,
     }));

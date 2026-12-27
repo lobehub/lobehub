@@ -1,11 +1,11 @@
 import type { DBMessageItem, ModelRankItem } from '@lobechat/types';
 import type { HeatmapsProps } from '@lobehub/charts';
 import dayjs from 'dayjs';
-import { and, asc, count, desc, eq, getTableColumns, gt, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
-import { agents, messages } from '../../schemas';
+import { messages } from '../../schemas';
 import { notCopiedTranscript } from '../../utils/copiedTranscript';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
@@ -74,45 +74,14 @@ const computeTopicMessageStats = (counts: number[]): TopicMessageStats => {
 
 export class MessageAnalyticsQueries extends MessageScope {
   /**
-   * Full creator-facing message dump (`getAllMessages` / CLI export), so
-   * agent-share visitor messages must be excluded like every other
-   * creator-facing listing. The exclusion rides on
-   * {@link MessageModel.analyticsConditions}, which already ANDs
-   * `notShareVisitorMessage()` — see `../utils/shareVisitor`.
-   */
-  queryAll = async (params?: MessageAnalyticsFilters & { current?: number; pageSize?: number }) => {
-    const { current = 0, pageSize = 100, ...filters } = params ?? {};
-    const offset = current * pageSize;
-
-    const result = await this.db
-      .select({
-        ...getTableColumns(messages),
-        agentName: agents.name,
-        agentTitle: agents.title,
-      })
-      .from(messages)
-      .leftJoin(agents, eq(messages.agentId, agents.id))
-      .where(genWhere(this.analyticsConditions(filters)))
-      .orderBy(desc(messages.createdAt))
-      .limit(pageSize)
-      .offset(offset);
-
-    return result as (DBMessageItem & {
-      agentName: string | null;
-      agentTitle: string | null;
-    })[];
-  };
-
-  /**
    * Ownership-scoped analytics filter conditions, shared by count /
    * countGroupByTopic / topicMessageStats. The first entry is always the
    * `userId × workspace` ownership predicate; later entries are optional.
    * Agent-share visitor messages carry the creator's `userId`, so personal
    * analytics must exclude them (visitor usage is reported separately by the
    * share usage center) — see `notShareVisitorMessage` in `../utils/shareVisitor`.
-   *
-   * MUST NOT be applied to {@link countByTopic} — see that method's JSDoc for
-   * why exact per-topic turn counting needs the visitor topic's own messages.
+   * The per-visitor message cap counts through `TopicModel.countMessagesBySender`
+   * instead, because it needs exactly those visitor messages.
    */
   private analyticsConditions = (params?: MessageAnalyticsFilters) => [
     this.ownership(),
@@ -235,8 +204,15 @@ export class MessageAnalyticsQueries extends MessageScope {
       .where(genWhere([...this.analyticsConditions(params), isNotNull(messages.topicId)]))
       .groupBy(messages.topicId);
 
-    return computeTopicMessageStats(rows.map((r) => r.count));
+    return this.topicStatsFromCounts(rows.map((r) => r.count));
   };
+
+  /**
+   * Reduce already-fetched per-topic counts into the analytics summary. Exposed
+   * for callers that must drop topics the caller may not see before
+   * aggregating — the REST stats route resolves conversation access per topic.
+   */
+  topicStatsFromCounts = (counts: number[]): TopicMessageStats => computeTopicMessageStats(counts);
 
   hasTopicMessages = async (topicId: string): Promise<boolean> => {
     const rows = await this.db

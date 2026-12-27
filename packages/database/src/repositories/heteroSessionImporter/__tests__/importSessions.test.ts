@@ -190,7 +190,7 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
     expect(rows).toHaveLength(1);
   });
 
-  it('rejects incremental syncs while the imported topic is trashed', async () => {
+  it('skips incremental syncs while the imported topic is trashed', async () => {
     const repo = new HeteroSessionImporterRepo(serverDB, userId);
     const [first] = await repo.importSessions({ agentId, sessions: [basePayload()] });
     await serverDB
@@ -209,9 +209,12 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
       role: 'assistant',
     });
 
-    await expect(repo.importSessions({ agentId, sessions: [grown] })).rejects.toThrow(
-      'restore it before syncing',
-    );
+    const [skipped] = await repo.importSessions({ agentId, sessions: [grown] });
+    expect(skipped).toMatchObject({
+      insertedMessages: 0,
+      skippedReason: 'trashed',
+      topicId: first.topicId,
+    });
 
     const [topic] = await serverDB.select().from(topics).where(eq(topics.id, first.topicId));
     expect(topic.metadata).not.toMatchObject({ workingDirectory: '/repo/after-trash' });

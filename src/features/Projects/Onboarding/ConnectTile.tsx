@@ -3,6 +3,8 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, type LucideIcon } from 'lucide-react';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 const styles = stylex.create({
   done: {
     backgroundColor: `color-mix(in srgb, ${cssVar.colorSuccess} 6%, ${cssVar.colorBgContainer})`,
@@ -30,7 +32,7 @@ const styles = stylex.create({
     gap: 6,
     minWidth: 0,
     paddingBlock: 10,
-    paddingInline: 12,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     textAlign: 'start',
   },
   title: {
@@ -60,12 +62,12 @@ interface ConnectTileProps {
 const ConnectTile = ({ done, icon, onClick, status, title, waiting }: ConnectTileProps) => (
   <button type="button" {...stylex.props(styles.tile, done && styles.done)} onClick={onClick}>
     <span {...stylex.props(styles.title)}>
-      <Icon color={cssVar.colorTextSecondary} icon={icon} size={16} />
+      <Icon color={cssVar.colorTextSecondary} icon={icon} />
       {title}
     </span>
     <Text ellipsis fontSize={12} type={done ? undefined : 'secondary'}>
       <span {...stylex.props(styles.status, done && styles.doneStatus)}>
-        {done ? <Icon icon={CheckIcon} size={12} /> : null}
+        {done ? <Icon icon={CheckIcon} /> : null}
         {waiting ? <span {...stylex.props(styles.waitingDot)} /> : null}
         {status}
       </span>

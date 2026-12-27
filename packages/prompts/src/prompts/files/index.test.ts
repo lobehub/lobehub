@@ -33,6 +33,15 @@ describe('filesPrompts', () => {
     url: 'https://example.com/audio.mp3',
   };
 
+  it.each(['data:application/zip;base64,UEsDBA==', 'blob:unreachable', 'files/storage-key'])(
+    'does not offer %s as a device download URL',
+    (url) => {
+      const prompt = filesPrompts({ fileList: [{ ...mockFile, url }] });
+      expect(prompt).toContain('id="file-1"');
+      expect(prompt).not.toContain(url);
+    },
+  );
+
   it('should generate prompt with only images', () => {
     const result = filesPrompts({
       imageList: [mockImage],

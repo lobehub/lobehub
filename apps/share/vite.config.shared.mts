@@ -10,6 +10,7 @@ import { viteMarkdownImport } from '../../plugins/vite/markdownImport';
 import { viteNodeModuleStub } from '../../plugins/vite/nodeModuleStub';
 import { vitePlatformResolve } from '../../plugins/vite/platformResolve';
 import {
+  sharedRendererClientBuild,
   sharedRendererDedupe,
   sharedRendererDefine,
 } from '../../plugins/vite/sharedRendererConfig';
@@ -35,6 +36,7 @@ export interface ShareRrConfigOptions {
 }
 
 const CLIENT_MODULE_RE = /\.client(?:\.[jt]sx?)?$/;
+const CLIENT_RUNTIME_SPECIFIER_RE = /(?:\/clientModelRuntime|\/executors(?:\/index)?)$/;
 
 export const createShareRrConfig = ({
   appRoot,
@@ -59,6 +61,44 @@ export const createShareRrConfig = ({
     'shiki/wasm': stub('shikiWasm.ts'),
     ...extraSsrStubs,
   };
+
+  // Artboards are private to signed-in projects, and their canvas frames need the
+  // main SPA's `virtual:canvas-runtime` plugin, which the Share build lacks.
+  const appOnlyStubs: Record<string, string> = {
+    '@/features/Artboard/Gallery/loader': stub('artboardLoader.ts'),
+  };
+
+  // A shared topic is read-only: it never runs a model or a builtin tool executor.
+  // These two modules carry the model runtime and every tool's executor stack, and
+  // with them a rebuild for most PRs. Matched by resolved file, because their
+  // importers mix alias and relative specifiers.
+  const sourceRoot = path.resolve(appRoot, '../../src');
+  const clientRuntimeStubs: Record<string, string> = {
+    [path.join(sourceRoot, 'services/chat/mecha/clientModelRuntime.ts')]:
+      stub('clientModelRuntime.ts'),
+    [path.join(sourceRoot, 'store/tool/slices/builtin/executors/index.ts')]:
+      stub('builtinToolExecutors.ts'),
+  };
+
+  const shareClientRuntimeStubs = (): Plugin => ({
+    applyToEnvironment: (environment) => environment.name === 'client',
+    enforce: 'pre',
+    name: 'share-client-runtime-stubs',
+    async resolveId(source, importer, options) {
+      if (!CLIENT_RUNTIME_SPECIFIER_RE.test(source)) return null;
+
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return (resolved && clientRuntimeStubs[resolved.id.split('?')[0]!]) ?? null;
+    },
+  });
+
+  const shareAppOnlyStubs = (): Plugin => ({
+    enforce: 'pre',
+    name: 'share-app-only-stubs',
+    resolveId(source) {
+      return appOnlyStubs[source];
+    },
+  });
 
   const shareSsrStubs = (): Plugin => ({
     applyToEnvironment: (environment) => environment.name === 'ssr',
@@ -170,13 +210,15 @@ export const createShareRrConfig = ({
   return defineConfig({
     base: isDev ? '/' : process.env.VITE_CDN_BASE || '/',
     environments: {
-      client: { define },
+      client: { build: sharedRendererClientBuild, define },
       ssr: { define: ssrDefine, optimizeDeps: { exclude: [...stylexTokenModules] } },
     },
     optimizeDeps: { exclude: [...stylexTokenModules] },
     plugins: [
       process.env.SHARE_CHUNK_REPORT ? ssrChunkReport() : undefined,
       process.env.SHARE_TRACE_MODULE ? ssrModuleTrace(process.env.SHARE_TRACE_MODULE) : undefined,
+      shareAppOnlyStubs(),
+      shareClientRuntimeStubs(),
       shareSsrStubs(),
       shareClientOnlyStub(),
       buildInputsManifest(),

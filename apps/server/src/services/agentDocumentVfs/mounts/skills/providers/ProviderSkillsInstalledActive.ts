@@ -1,11 +1,12 @@
 import {
-  getActivePluginIds,
+  getOptedInPluginIds,
   type SkillItem,
   type SkillListItem,
   type SkillResourceMeta,
 } from '@lobechat/types';
 
 import type { AgentModel } from '@/database/models/agent';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
 import type { SkillResourceService } from '@/server/services/skill/resource';
 
@@ -39,8 +40,9 @@ export class ProviderSkillsInstalledActive implements SkillMountProvider {
   constructor(private readonly deps: ProviderSkillsInstalledActiveDeps) {}
 
   private async getEnabledIdentifiers(agentId: string) {
-    const agent = await this.deps.agentModel.getAgentConfigById(agentId);
-    return new Set(getActivePluginIds(agent?.plugins ?? undefined));
+    const row = await this.deps.agentModel.getAgentConfigById(agentId);
+    const agent = row && (await applyPlatformAgentOverlay(row));
+    return new Set(getOptedInPluginIds(agent?.plugins ?? undefined));
   }
 
   private async findSkillByIdentifier(

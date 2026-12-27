@@ -25,7 +25,7 @@ the next free number of that prefix.
 - **L-E1** A replacing check declares `supersedes`; a visible-UI check passes only on opened visual evidence asserting the full spatial outcome, overlap included.
 - **L-E2** A passing layout screenshot shows the settled real transition — never a DOM under a synthetic transform.
 - **L-E3** An authoring flow is proven end to end: entry, completed input and preview, the created item in its pre-verification state.
-- **L-E4** Verify in the requested product container at representative scale, on both sides of every behavior-changing threshold; a harness is supporting evidence only.
+- **L-E4** Verify in the requested product container, on both sides of every behavior-changing threshold; a harness is supporting evidence only. Representative fixture data is skill M31.
 - **L-E5** Every criterion maps to its verifier, its own inspectable evidence, and a verdict — never an aggregate "all passed".
 - **L-E6** When the Task requires a durable document, create and pin the real artifact; evidence explains a verdict, it is not the deliverable.
 - **L-E9** Check the acceptance's status before ingest; new scoped work on an accepted acceptance goes to a new subject.
@@ -41,6 +41,8 @@ the next free number of that prefix.
 - **L-E21** Publish against production even when the subject exists only locally; a local ingest may supplement, never replace.
 - **L-E22** `requiredEvidence: text` is satisfied only by `.txt`/`.json`-style files; an `.md` file ingests as `markdown` and leaves the check `uncertain`.
 - **L-E23** Published evidence never shows a real person's private content (photos, faces, personal messages); rebuild the case on placeholder fixtures instead of the user's real page.
+- **L-E24** Any acceptance case covering changes to existing user-visible UI requires a real `before` (`canary`) / `after` (delivered branch) `comparison` pair against the same view and fixture, gated by a measured version signal; `acceptance-checker` must reject after-only plans and reports.
+- **L-E25** Flicker, animation, hover-transition, or sub-second timing-window UI checks require 30fps+ video evidence (`agent-browser record start <path.mp4> --fps 30 --cursor`) with timeline `chapters` (and a before/after video `comparison` pair when changing existing UI), never static screenshots or synthetic pulse workarounds; `acceptance-checker` must reject screenshot-only plans and reports for temporal UI claims.
 
 **Product and interaction contracts**
 
@@ -113,9 +115,9 @@ editable pre-verification state, independent of unrelated rubric loading.
 is a Task drawer, or with a small fixture for behavior that changes at a
 list-size threshold.
 
-**Rule:** capture the requested container with representative titles, state mix
-and item count, on both sides of every threshold. Harnesses are supporting
-evidence only.
+**Rule:** capture the requested container on both sides of every threshold.
+Harnesses are supporting evidence only. Fixture counts, title lengths and state
+mix follow skill M31.
 
 ### L-E5 — Replacing per-check evidence with a verification summary
 
@@ -635,6 +637,42 @@ of placeholder messages, `lh topic share` it, and unshare and delete it in
 teardown. When only the real page reproduces the case, redact faces, photos and
 personal text before ingest. Open every image before ingest; if a published
 round still leaks content, `lh acceptance run delete <runId> --yes` and republish.
+
+### L-E24 — Passing a modified-UI case on after-only screenshots without a canary before/after pair
+
+`since 2026-12-24` · `holds-while: ingest does not verify that UI-changing checks attach a comparison pair`
+
+**Trap:** capturing only the delivered branch's screenshots for a UI overhaul and
+approving the round because every post-change check renders cleanly; reviewers
+cannot see what actually changed or verify that old clutter/bugs were removed.
+
+**Rule:** for every check that changes existing user-visible UI, require a
+`comparison` pair (`role: "before"` on base/canary, `role: "after"` on the
+delivered branch) captured on the exact same view, viewport, and fixture data,
+gated by a measured DOM/style version signal (`probe-mock-patterns.md` A6) so
+stale HMR/Turbopack builds cannot masquerade as the other half. Both plan
+review and final evidence review must reject modified-UI cases missing their
+`comparison` pair unless the UI had no prior state.
+
+### L-E25 — Using static or pulsed screenshots instead of video for flicker, transition, or timing-window UI checks
+
+`since 2026-12-25` · `holds-while: ingest does not verify that flicker, animation, or short timing-window checks attach video evidence rather than static screenshots`
+
+**Trap:** a UI bug or guard occurs inside a short window (for example a 150ms
+`pointer-events: none` lockout during scrolling), which is shorter than a
+single `agent-browser screenshot` round-trip. Working around it with static
+screenshots captured during synthetic pulse bursts forces reviewers to trust
+numbers in `.txt` logs instead of seeing the actual flicker, transition, or
+lockout recovery directly.
+
+**Rule:** for any check asserting flicker, absence of flicker, hover or layout
+transitions, animations, or sub-second timing windows, record 30fps+ video
+with `agent-browser record start <path.mp4> --fps 30 --cursor`, attach
+timestamped `chapters` (`step` / `check` / `flag`) verified against extracted
+frames, and pair `before` / `after` videos as a `comparison` pair when changing
+existing UI. Static screenshots and DOM timing logs may supplement video but
+never replace it. Both plan review and final evidence review must reject
+screenshot-only plans and reports for temporal UI claims.
 
 ### L-S26 — 在坏掉的根 `.env` 上原地硬修
 

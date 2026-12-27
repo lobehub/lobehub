@@ -1,6 +1,8 @@
 import { Globe } from 'lucide-react';
 import { memo, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 interface FaviconIconProps {
   domain: string;
   size?: number;
@@ -10,7 +12,7 @@ interface FaviconIconProps {
  * Inline site favicon for generic external links. Falls back to a globe glyph
  * when the favicon cannot be loaded.
  */
-const FaviconIcon = memo<FaviconIconProps>(({ domain, size = 15 }) => {
+const FaviconIcon = memo<FaviconIconProps>(({ domain, size = ICON_SIZE.sm }) => {
   const [failed, setFailed] = useState(false);
 
   if (failed) return <Globe size={size} />;

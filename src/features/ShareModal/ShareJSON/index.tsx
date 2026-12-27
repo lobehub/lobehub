@@ -69,7 +69,7 @@ const ShareJSON = memo(() => {
           <Button
             disabled={disabled}
             icon={DownloadIcon}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => exportFile(content, `${title}.json`)}
           >
             {t('shareModal.actions.download')}

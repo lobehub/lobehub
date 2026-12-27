@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && vite build --mode highlight && vite build --mode mermaid && node scripts/finalize.mjs",
+    "build": "vite build && vite build --mode highlight && vite build --mode math && vite build --mode mermaid && node scripts/finalize.mjs",
     "test": "vitest"
   },
   "dependencies": {
     "@lobechat/canvas": "workspace:*",
+    "@lobehub/a2ui": "^1.7.1",
     "@pierre/highlights": "^0.2.0",
+    "katex": "^0.19.1",
     "pele": "^1.6.0"
   }
 }

@@ -1,5 +1,4 @@
-import type { Operation } from '@trpc/client';
-import { createTRPCClient, httpLink } from '@trpc/client';
+import { createTRPCClient, httpLink, type Operation } from '@trpc/client';
 import superjson from 'superjson';
 
 import type { LambdaRouter } from '@/server/routers/lambda';
@@ -12,11 +11,8 @@ import { CLI_PRIMARY_BIN } from '../constants/identity';
 import { cliPackageName } from '../pkg';
 import { resolveServerUrl } from '../settings';
 import { log } from '../utils/logger';
-import {
-  isOperationToken,
-  operationTokenFallbackLink,
-  operationTokenHeaders,
-} from './operationTokenFallback';
+import { cliFetch } from './fetch';
+import { jsonOnlyFetch, withOperationHeader } from './httpFailure';
 import { resolveWorkspaceId, withWorkspaceHeader } from './workspace';
 
 export type TrpcClient = ReturnType<typeof createTRPCClient<LambdaRouter>>;
@@ -26,14 +22,10 @@ const PERSONAL_KEY = '__personal__';
 const _clients = new Map<string, TrpcClient>();
 const _toolsClients = new Map<string, ToolsTrpcClient>();
 
-type AuthHeaders = (opts?: {
-  op?: Operation;
-}) => Record<string, string> | Promise<Record<string, string>>;
+type AuthHeaders = () => Record<string, string> | Promise<Record<string, string>>;
 
 async function getAuthAndServer(): Promise<{
   headers: AuthHeaders;
-  /** Set when the credential is a run's operation token; see `operationTokenFallback`. */
-  operationToken?: () => string;
   serverUrl: string;
 }> {
   // Precedence lives in `pickAuthSource`, shared with `resolveToken` and
@@ -47,11 +39,10 @@ async function getAuthAndServer(): Promise<{
     // Read per request: `hetero exec` renews its operation token in place, and
     // its clients live for the whole run.
     const envToken = () => process.env.LOBEHUB_JWT || source.token!;
-    if (isOperationToken(source.token)) {
-      return { headers: operationTokenHeaders(envToken), operationToken: envToken, serverUrl };
-    }
-
-    return { headers: () => ({ 'Oidc-Auth': envToken() }), serverUrl };
+    return {
+      headers: () => ({ 'Oidc-Auth': envToken() }),
+      serverUrl,
+    };
   }
 
   if (source.kind === 'env-api-key') {
@@ -96,18 +87,48 @@ export async function getTrpcClient(workspaceId?: string): Promise<TrpcClient> {
   const cached = _clients.get(cacheKey);
   if (cached) return cached;
 
-  const { headers, operationToken, serverUrl } = await getAuthAndServer();
+  const { headers, serverUrl } = await getAuthAndServer();
   const client = createTRPCClient<LambdaRouter>({
     links: [
-      ...(operationToken ? [operationTokenFallbackLink<LambdaRouter>(operationToken)] : []),
       httpLink({
-        headers: async (opts) => withWorkspaceHeader(await headers(opts), wsId),
+        // An edge's HTML page fails with its status and ray id, not a JSON parse error.
+        fetch: jsonOnlyFetch,
+        headers: async (opts?: { op: Operation }) =>
+          withOperationHeader(withWorkspaceHeader(await headers(), wsId), opts?.op.input),
         transformer: superjson,
         url: `${serverUrl}/trpc/lambda`,
       }),
     ],
   });
   _clients.set(cacheKey, client);
+
+  return client;
+}
+
+const PINNED_PERSONAL_KEY = '__pinned_personal__';
+
+/**
+ * A client in personal scope whatever the ambient workspace
+ * (`LOBEHUB_WORKSPACE_ID`, `lh workspace use`). A workspace context lists
+ * personal rows next to workspace ones, but a per-device write on a personal
+ * row is only accepted without the workspace header.
+ */
+export async function getPersonalTrpcClient(): Promise<TrpcClient> {
+  const cached = _clients.get(PINNED_PERSONAL_KEY);
+  if (cached) return cached;
+
+  const { headers, serverUrl } = await getAuthAndServer();
+  const client = createTRPCClient<LambdaRouter>({
+    links: [
+      httpLink({
+        fetch: cliFetch,
+        headers: async () => ({ ...(await headers()) }),
+        transformer: superjson,
+        url: `${serverUrl}/trpc/lambda`,
+      }),
+    ],
+  });
+  _clients.set(PINNED_PERSONAL_KEY, client);
 
   return client;
 }
@@ -121,6 +142,7 @@ export function createPublicLambdaClient(serverUrl: string = resolveServerUrl())
   return createTRPCClient<LambdaRouter>({
     links: [
       httpLink({
+        fetch: cliFetch,
         transformer: superjson,
         url: `${serverUrl}/trpc/lambda`,
       }),
@@ -144,13 +166,13 @@ export function createLambdaClient(
   /** When set, scopes the request to a workspace (e.g. workspace-device enrollment). */
   workspaceId?: string,
 ): TrpcClient {
-  const headers: Record<string, string> = {
-    ...(auth.tokenType === 'apiKey' ? { 'X-API-Key': auth.token } : { 'Oidc-Auth': auth.token }),
-  };
+  const headers: Record<string, string> =
+    auth.tokenType === 'apiKey' ? { 'X-API-Key': auth.token } : { 'Oidc-Auth': auth.token };
 
   return createTRPCClient<LambdaRouter>({
     links: [
       httpLink({
+        fetch: cliFetch,
         headers: workspaceId ? { ...headers, 'X-Workspace-Id': workspaceId } : headers,
         transformer: superjson,
         url: `${auth.serverUrl}/trpc/lambda`,
@@ -171,12 +193,12 @@ export async function getToolsTrpcClient(workspaceId?: string): Promise<ToolsTrp
   const cached = _toolsClients.get(cacheKey);
   if (cached) return cached;
 
-  const { headers, operationToken, serverUrl } = await getAuthAndServer();
+  const { headers, serverUrl } = await getAuthAndServer();
   const client = createTRPCClient<ToolsRouter>({
     links: [
-      ...(operationToken ? [operationTokenFallbackLink<ToolsRouter>(operationToken)] : []),
       httpLink({
-        headers: async (opts) => withWorkspaceHeader(await headers(opts), wsId),
+        fetch: cliFetch,
+        headers: async () => withWorkspaceHeader(await headers(), wsId),
         transformer: superjson,
         url: `${serverUrl}/trpc/tools`,
       }),

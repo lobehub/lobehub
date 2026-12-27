@@ -106,6 +106,18 @@ const stripOptimistic = (resource: ResourceItem): ResourceItem => {
   return rest;
 };
 
+/**
+ * Apply an update's response to a list row. It comes from the single-item
+ * endpoints, which leave out fields only the lists carry (who made the row, its
+ * knowledge bases); an update changes none of those, so the row keeps them.
+ */
+const confirmRow = (row: ResourceItem, confirmed: ResourceItem): ResourceItem => ({
+  ...stripOptimistic(row),
+  ...(Object.fromEntries(
+    Object.entries(stripOptimistic(confirmed)).filter(([, value]) => value !== undefined),
+  ) as ResourceItem),
+});
+
 /** The `ResourceSyncResult` plus the SWR-era aliases the explorer consumes. */
 export interface ResourceListSyncResult extends ReplicaSyncResult {
   /** Nothing painted yet and a fetch is on its way (the list/masonry skeletons). */
@@ -340,6 +352,26 @@ export class ResourceActionImpl {
   /** The list on screen: replica scope + requested storage row. */
   #currentListIdentity = (): string =>
     `${resourceListResource.scope.get()}\u0000${this.#requestedListStorageKey ?? ''}`;
+
+  /** Query-scoped overlay: navigation cannot roll an old order onto a new folder. */
+  reorderCurrentResources = (orderedIds: string[]) => {
+    const order = new Map(orderedIds.map((id, index) => [id, (index + 1) * 1000]));
+    const apply = (data: ResourceListValue): ResourceListValue => ({
+      ...data,
+      items: data.items
+        .map((item) =>
+          order.has(item.id)
+            ? { ...item, metadata: { ...item.metadata, sortOrder: order.get(item.id)! } }
+            : item,
+        )
+        .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity)),
+    });
+    const token = this.#beginListOptimistic(apply);
+    return {
+      commit: () => this.#commitListOptimistic(token, 'reorder', apply),
+      rollback: () => token.rollback(),
+    };
+  };
 
   #revalidateList = async (): Promise<void> => {
     await this.#resourceList.revalidate();
@@ -761,7 +793,7 @@ export class ResourceActionImpl {
     try {
       result = (await resourceService.updateResource(id, updates)) as ResourceItem;
       this.#commitListOptimistic(token, 'updateResource', (data) =>
-        this.#patchRow(data, id, () => result),
+        this.#patchRow(data, id, (row) => confirmRow(row, result)),
       );
     } catch (error) {
       token?.rollback();
@@ -772,8 +804,7 @@ export class ResourceActionImpl {
     // under another sort, view mode or filter, which a later (or offline) visit
     // would paint with the old name: apply the confirmed row to every loaded
     // and persisted variant.
-    const confirmed = stripOptimistic(result);
-    this.#resourceList.updateEntity<ResourceItem>(id, () => confirmed);
+    this.#resourceList.updateEntity<ResourceItem>(id, (row) => confirmRow(row, result));
   };
 
   moveResource = async (id: string, parentId: string | null): Promise<void> => {

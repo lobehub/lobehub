@@ -2,17 +2,18 @@ import type { AgentRuntimeContext, AgentState } from '@lobechat/agent-runtime';
 import type { AgentRunInitRequest } from '@lobechat/types';
 import debug from 'debug';
 
-import { AgentShareModel } from '@/database/models/agentShare';
+import { restoreShareGate } from '@/business/server/agent-share/runtime';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { applyOperationInitSlots } from '@/server/services/agentRuntime/AgentRuntimeService/operationInitSlots';
 import type { MarketService } from '@/server/services/market';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
-import type { AgentShareGate } from '../shareGate';
+import type { AgentShareGate } from '../shareGate/types';
 import type { ExecRunContext } from '../types';
 import { type OperationInitDeps, runOperationInit } from './operationInit';
 import { resolveOperationInitSlots } from './operationInitSlots';
 import { createHistoryMessagesLoader } from './operationPrep';
+import { traceSendStage } from './sendTracing';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -23,36 +24,6 @@ export type DeferredOperationInitDeps = Omit<
   getMarketService: (runFacts: RunFacts) => Promise<MarketService>;
   /** Parse an attachment's body within what the run may read (`shareGate`, if any). */
   readFileContent: (fileId: string, shareGate?: AgentShareGate) => Promise<string | undefined>;
-};
-
-/**
- * The share a visitor run was created under, re-read from its live row: the
- * init works under the share's CURRENT grants, never a snapshot of them — the
- * same rule `createShareRunScope` follows for every visitor turn. Fails closed:
- * a share that is gone, no longer public or no longer this agent's ends the run.
- */
-const resolveShareGate = async (
-  deps: Pick<DeferredOperationInitDeps, 'db' | 'userId'>,
-  shareVisitor: NonNullable<NonNullable<AgentState['principal']>['actor']>['shareVisitor'],
-): Promise<AgentShareGate | undefined> => {
-  if (!shareVisitor) return undefined;
-
-  const share = await AgentShareModel.findByShareId(deps.db, shareVisitor.shareId);
-  if (
-    !share ||
-    share.agentId !== shareVisitor.agentId ||
-    share.ownerId !== deps.userId ||
-    share.visibility !== 'link'
-  ) {
-    throw new Error(`Share ${shareVisitor.shareId} no longer authorizes this run`);
-  }
-
-  return {
-    agentId: share.agentId,
-    shareConfig: share.shareConfig,
-    shareId: share.shareId,
-    visitorUserId: shareVisitor.visitorUserId,
-  };
 };
 
 /**
@@ -108,6 +79,7 @@ const restoreRunContext = async (
       viewedGoal: request.viewedGoal,
     } as ExecRunContext['appContext'],
     assistantMessageId: origin.assistantMessageId,
+    autoSkillIds: state.world?.autoSkillIds ?? [],
     botContext: state.principal?.actor?.bot,
     botPlatformContext: channel?.botPlatform,
     canUseDevice: deviceAccess?.canUseDevice ?? false,
@@ -150,7 +122,26 @@ export const runDeferredOperationInit = async (
   }: { operationId: string; request: AgentRunInitRequest; state: AgentState },
 ): Promise<{ context: AgentRuntimeContext; state: Partial<AgentState> }> => {
   const ctx = await restoreRunContext(deps, state, request);
-  ctx.shareGate = await resolveShareGate(deps, state.principal?.actor?.shareVisitor);
+  const shareVisitor = state.principal?.actor?.shareVisitor;
+  // The init works under the share's CURRENT grants, never a snapshot of them,
+  // and ends the run when the share no longer admits the visitor. Resolved
+  // against the operation's own Agent snapshot, as the send path does.
+  ctx.shareGate = shareVisitor
+    ? await restoreShareGate(shareVisitor, {
+        agent: {
+          autoSkillIds: ctx.autoSkillIds,
+          chatConfig: state.world?.shareGrantChatConfig ?? ctx.agentConfig.chatConfig,
+          createdAt: ctx.agentConfig.createdAt,
+          disabledPluginIds: ctx.disabledPluginIds,
+          plugins: ctx.agentConfig.plugins,
+        },
+        db: deps.db,
+        listLobehubSkillProviderIds: async () =>
+          (await deps.getMarketService(ctx.runFacts)).listLobehubSkillProviderIds(),
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      })
+    : undefined;
 
   const effectiveResume =
     !!request.resume ||
@@ -182,19 +173,21 @@ export const runDeferredOperationInit = async (
     },
   );
 
-  const { discovery, initialContext, prep } = await runOperationInit(
-    {
-      ...deps,
-      getMarketService: () => deps.getMarketService(ctx.runFacts),
-      loadHistoryMessages,
-      readFileContent: (fileId) => deps.readFileContent(fileId, ctx.shareGate),
-      // A Stop during the init is settled by the step once the init returns
-      // (`runPendingInit`), so the stages need no abort probe of their own.
-      throwIfExecutionAborted: async () => {},
-    },
-    ctx,
-    request,
-    operationId,
+  const { discovery, initialContext, prep } = await traceSendStage('operation_init', () =>
+    runOperationInit(
+      {
+        ...deps,
+        getMarketService: () => deps.getMarketService(ctx.runFacts),
+        loadHistoryMessages,
+        readFileContent: (fileId) => deps.readFileContent(fileId, ctx.shareGate),
+        // A Stop during the init is settled by the step once the init returns
+        // (`runPendingInit`), so the stages need no abort probe of their own.
+        throwIfExecutionAborted: async () => {},
+      },
+      ctx,
+      request,
+      operationId,
+    ),
   );
 
   const slots = await resolveOperationInitSlots({ discovery, initialContext, prep });

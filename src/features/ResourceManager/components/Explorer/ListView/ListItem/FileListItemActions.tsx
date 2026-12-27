@@ -101,7 +101,7 @@ const FileListItemActions = ({
                 icon={FileBoxIcon}
                 loading={isCreatingFileParseTask}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => {
                   parseFiles([chunkTargetId]);
                 }}

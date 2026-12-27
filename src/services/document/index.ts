@@ -1,3 +1,4 @@
+import { isCountedAuthoredDocumentFileType } from '@lobechat/const';
 import { type DocumentItem } from '@lobechat/database/schemas';
 
 import { lambdaClient } from '@/libs/trpc/client';
@@ -16,6 +17,7 @@ import type {
 import { workService } from '@/services/work';
 
 import { abortableRequest } from '../utils/abortableRequest';
+import { handleDocumentCountLimitError, revalidateAuthoredDocumentCount } from './countLimit';
 
 const serializeSavedAt = (savedAt: Date | string) =>
   savedAt instanceof Date ? savedAt.toISOString() : savedAt;
@@ -156,12 +158,38 @@ const refreshWorksAfterDocumentDelete = async () => {
 };
 
 export class DocumentService {
+  async countAuthoredDocuments(): Promise<number> {
+    return lambdaClient.document.countAuthoredDocuments.query();
+  }
+
   async createDocument(params: CreateDocumentParams): Promise<DocumentItem> {
-    return lambdaClient.document.createDocument.mutate(params);
+    try {
+      const created = await lambdaClient.document.createDocument.mutate(params);
+      if (isCountedAuthoredDocumentFileType(params.fileType)) {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[DocumentService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return created;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   }
 
   async createDocuments(documents: CreateDocumentParams[]): Promise<DocumentItem[]> {
-    return lambdaClient.document.createDocuments.mutate({ documents });
+    try {
+      const created = await lambdaClient.document.createDocuments.mutate({ documents });
+      if (documents.some((doc) => isCountedAuthoredDocumentFileType(doc.fileType))) {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[DocumentService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return created;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   }
 
   async queryDocuments(params?: {
@@ -223,11 +251,17 @@ export class DocumentService {
 
   async deleteDocument(id: string): Promise<void> {
     await lambdaClient.document.deleteDocument.mutate({ id });
+    void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+      console.error('[DocumentService] Failed to revalidate authored document count:', error);
+    });
     await refreshWorksAfterDocumentDelete();
   }
 
   async deleteDocuments(ids: string[]): Promise<void> {
     await lambdaClient.document.deleteDocuments.mutate({ ids });
+    void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+      console.error('[DocumentService] Failed to revalidate authored document count:', error);
+    });
     await refreshWorksAfterDocumentDelete();
   }
 
@@ -288,11 +322,19 @@ export class DocumentService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ): Promise<void> {
-    await lambdaClient.document.transferDocument.mutate({
-      documentId,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      await lambdaClient.document.transferDocument.mutate({
+        documentId,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+        console.error('[DocumentService] Failed to revalidate authored document count:', error);
+      });
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   }
 
   async copyDocumentToWorkspace(
@@ -300,11 +342,22 @@ export class DocumentService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ): Promise<{ rootId: string }> {
-    return lambdaClient.document.copyDocumentToWorkspace.mutate({
-      documentId,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      const copied = await lambdaClient.document.copyDocumentToWorkspace.mutate({
+        documentId,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      if (targetWorkspaceId === null) {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[DocumentService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return copied;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   }
 
   /**

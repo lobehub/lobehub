@@ -7,6 +7,7 @@ import {
   parseDeviceGatewayDiscovery,
   resolveDeviceGatewayEndpoint,
 } from '@lobechat/device-gateway-client';
+import { delay } from 'es-toolkit';
 
 import { createPublicLambdaClient } from '../api/client';
 import { CLI_PRIMARY_BIN } from '../constants/identity';
@@ -45,14 +46,14 @@ export async function discoverDeviceGateway(serverUrl: string): Promise<DeviceGa
         return parseDeviceGatewayDiscovery(config);
       } catch (error) {
         // Retry the same server only; never start a delay beyond the shared deadline.
-        const delay = DISCOVERY_RETRY_DELAYS_MS[attempt];
+        const retryDelayMs = DISCOVERY_RETRY_DELAYS_MS[attempt];
         if (
-          delay !== undefined &&
+          retryDelayMs !== undefined &&
           !controller.signal.aborted &&
-          delay < deadline - Date.now() &&
+          retryDelayMs < deadline - Date.now() &&
           isTransientNetworkError(error)
         ) {
-          await new Promise((resolve) => setTimeout(resolve, delay));
+          await delay(retryDelayMs);
           continue;
         }
         // Preserve the cause chain while removing URL credentials before any caller logs it.

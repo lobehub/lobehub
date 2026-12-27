@@ -30,6 +30,19 @@ describe('TopicReferenceService scope resolution', () => {
         id: 'reference-personal-messages',
         userId,
       },
+      ...['reference-continued', 'reference-settled'].map((id) => ({
+        historySummary: 'Day one summary',
+        id,
+        metadata: {
+          autoSummary: {
+            lastMessageId: `${id}-old`,
+            lastMessageUpdatedAt: '2026-07-31T10:00:00.000Z',
+            summarizedAt: '2026-07-31T11:00:00.000Z',
+            version: 1,
+          },
+        },
+        userId,
+      })),
       { id: 'reference-current', userId, workspaceId },
       { id: 'reference-other-user', userId: otherUserId, historySummary: 'Foreign secret' },
       {
@@ -48,6 +61,22 @@ describe('TopicReferenceService scope resolution', () => {
       },
     ]);
     await db.insert(messages).values([
+      ...['reference-continued', 'reference-settled'].map((topicId) => ({
+        content: 'Day one message',
+        createdAt: new Date('2026-07-31T10:00:00Z'),
+        id: `${topicId}-old`,
+        role: 'user',
+        topicId,
+        userId,
+      })),
+      {
+        content: 'Day three decision',
+        createdAt: new Date('2026-08-02T10:00:00Z'),
+        id: 'reference-continued-new',
+        role: 'user',
+        topicId: 'reference-continued',
+        userId,
+      },
       {
         agentId: 'reference-personal-agent',
         content: 'Personal pitch notes',
@@ -80,6 +109,19 @@ describe('TopicReferenceService scope resolution', () => {
     });
     expect(result.success).toBe(true);
     expect(result.content).toContain('Personal summary');
+  });
+
+  it('adds the messages sent after the summary was written', async () => {
+    const { content } = await personalService.getTopicContext({ topicId: 'reference-continued' });
+    expect(content).toContain('Day one summary');
+    expect(content).toContain('## Messages after the summary');
+    expect(content).toContain('Day three decision');
+    expect(content).not.toContain('Day one message');
+  });
+
+  it('returns the summary alone when it covers the whole topic', async () => {
+    const { content } = await personalService.getTopicContext({ topicId: 'reference-settled' });
+    expect(content).toBe('# Topic: Untitled\n\n## Summary\nDay one summary');
   });
 
   it('reads personal messages using the target scope and agent', async () => {
@@ -150,6 +192,81 @@ describe('TopicReferenceService scope resolution', () => {
       content: 'Topic not found: reference-current',
       success: false,
     });
+  });
+});
+
+describe('TopicReferenceService workspace view access', () => {
+  const ownerId = 'topic-view-owner';
+  const memberId = 'topic-view-member';
+  const scopeId = 'topic-view-workspace';
+
+  beforeAll(async () => {
+    await db.insert(users).values([{ id: ownerId }, { id: memberId }]);
+    await db.insert(workspaces).values({
+      id: scopeId,
+      name: scopeId,
+      primaryOwnerId: ownerId,
+      slug: scopeId,
+    });
+    await db.insert(agents).values({
+      id: 'topic-view-private-agent',
+      userId: ownerId,
+      visibility: 'private',
+      workspaceId: scopeId,
+    });
+    await db.insert(topics).values([
+      {
+        agentId: 'topic-view-private-agent',
+        historySummary: 'Private agent secret',
+        id: 'topic-view-private-agent-topic',
+        userId: ownerId,
+        workspaceId: scopeId,
+      },
+      {
+        agentId: 'topic-view-private-agent',
+        historySummary: 'Published from a private agent',
+        id: 'topic-view-public-topic',
+        userId: ownerId,
+        visibility: 'public',
+        workspaceId: scopeId,
+      },
+      {
+        historySummary: 'Owner only',
+        id: 'topic-view-private-topic',
+        userId: ownerId,
+        visibility: 'private',
+        workspaceId: scopeId,
+      },
+    ]);
+  });
+
+  afterAll(async () => {
+    await db.delete(users).where(inArray(users.id, [ownerId, memberId]));
+  });
+
+  const owner = new TopicReferenceService(db, ownerId, scopeId);
+  const member = new TopicReferenceService(db, memberId, scopeId);
+
+  it("hides a topic under another member's private agent", async () => {
+    expect(await member.findTopic('topic-view-private-agent-topic')).toBeUndefined();
+    expect(await member.getTopicContext({ topicId: 'topic-view-private-agent-topic' })).toEqual({
+      content: 'Topic not found: topic-view-private-agent-topic',
+      success: false,
+    });
+  });
+
+  it("hides another member's private topic but not from its creator", async () => {
+    expect(await member.findTopic('topic-view-private-topic')).toBeUndefined();
+    expect(await owner.findTopic('topic-view-private-topic')).toMatchObject({
+      id: 'topic-view-private-topic',
+    });
+  });
+
+  it('lets a member read a public topic even under a private agent', async () => {
+    const result = await member.getTopicContext({ topicId: 'topic-view-public-topic' });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('Published from a private agent');
   });
 });
 

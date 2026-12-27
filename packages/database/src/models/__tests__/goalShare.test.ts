@@ -43,7 +43,7 @@ describe('GoalShareModel', () => {
       const result = await shareModel.create(goalId);
 
       expect(result).toMatchObject({ goalId, userId, visibility: 'private' });
-      expect(result!.id).toHaveLength(16);
+      expect(result!.id).toMatch(/^[\w-]{22}$/);
     });
 
     it('creates a link share', async () => {
@@ -211,7 +211,7 @@ describe('GoalShareModel', () => {
 
     it('scopes the share to the workspace', async () => {
       const share = await wsShareModel.create(wsGoalId);
-      expect(share!.workspaceId).toBe(workspaceId);
+      expect(share).toMatchObject({ workspaceId });
     });
 
     it('still finds the share after switching visibility to link', async () => {

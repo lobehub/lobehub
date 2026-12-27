@@ -13,6 +13,7 @@ interface DevDockUIState {
   pinOverrides: Record<string, boolean>;
   reactScan: boolean;
   scrollDebug: boolean;
+  streamRelayOnly: boolean;
 }
 
 const bootReactScan = typeof __REACT_SCAN__ !== 'undefined' && __REACT_SCAN__;
@@ -26,6 +27,7 @@ const DEFAULT_UI: DevDockUIState = {
   pinOverrides: {},
   reactScan: bootReactScan,
   scrollDebug: false,
+  streamRelayOnly: false,
 };
 
 const readPersisted = (): DevDockUIState => {
@@ -33,10 +35,24 @@ const readPersisted = (): DevDockUIState => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_UI;
-    return { ...DEFAULT_UI, ...(JSON.parse(raw) as Partial<DevDockUIState>) };
+
+    // The open panel is never restored: a panel that hangs while mounting (Local Database
+    // reads every entry of the local database) would come back before the user can close it.
+    return {
+      ...DEFAULT_UI,
+      ...(JSON.parse(raw) as Partial<DevDockUIState>),
+      activePanelId: null,
+    };
   } catch {
     return DEFAULT_UI;
   }
+};
+
+const persist = (state: DevDockUIState) => {
+  if (typeof localStorage === 'undefined') return;
+
+  const { activePanelId: _activePanelId, ...rest } = state;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
 };
 
 export interface DevDockStore extends DevDockUIState {
@@ -47,36 +63,14 @@ export interface DevDockStore extends DevDockUIState {
   setPinned: (id: string, pinned: boolean) => void;
   setReactScan: (reactScan: boolean) => void;
   setScrollDebug: (scrollDebug: boolean) => void;
+  setStreamRelayOnly: (streamRelayOnly: boolean) => void;
   togglePanel: (id: string) => void;
 }
 
 export const useDevDockStore = create<DevDockStore>((set, get) => {
   const update = (patch: Partial<DevDockUIState>) => {
     set(patch);
-    if (typeof localStorage === 'undefined') return;
-    const {
-      activePanelId,
-      expanded,
-      maximized,
-      mesurer,
-      panelHeight,
-      pinOverrides,
-      reactScan,
-      scrollDebug,
-    } = get();
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        activePanelId,
-        expanded,
-        maximized,
-        mesurer,
-        panelHeight,
-        pinOverrides,
-        reactScan,
-        scrollDebug,
-      }),
-    );
+    persist(get());
   };
 
   return {
@@ -89,6 +83,7 @@ export const useDevDockStore = create<DevDockStore>((set, get) => {
     setPinned: (id, pinned) => update({ pinOverrides: { ...get().pinOverrides, [id]: pinned } }),
     setReactScan: (reactScan) => update({ reactScan }),
     setScrollDebug: (scrollDebug) => update({ scrollDebug }),
+    setStreamRelayOnly: (streamRelayOnly) => update({ streamRelayOnly }),
     togglePanel: (id) => update({ activePanelId: get().activePanelId === id ? null : id }),
   };
 });

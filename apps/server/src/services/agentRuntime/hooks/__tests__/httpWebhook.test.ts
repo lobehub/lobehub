@@ -249,17 +249,6 @@ describe('credential and response boundaries', () => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
-  it('adds automatic deployment bypass only for the configured application origin', async () => {
-    publish.mockReset().mockResolvedValue({ messageId: 'test' });
-    vi.stubEnv('QSTASH_TOKEN', 'test-token');
-    vi.stubEnv('APP_URL', 'https://app.example.com');
-    vi.stubEnv('INTERNAL_APP_URL', undefined);
-    vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'private-bypass');
-    await deliverWebhook({ delivery: 'qstash', url: 'https://external.example.com/hook' }, {});
-    expect(publish.mock.calls[0][0].headers).not.toHaveProperty('x-vercel-protection-bypass');
-    await deliverWebhook({ delivery: 'qstash', url: '/hook' }, {});
-    expect(publish.mock.calls[1][0].headers['x-vercel-protection-bypass']).toBe('private-bypass');
-  });
   it('reports invalid UTF-8 as a protocol error', async () => {
     fetchMock.mockResolvedValue(new Response(new Uint8Array([0xc3, 0x28])));
     expect(await executeToolCallWebhook(config, {})).toEqual({

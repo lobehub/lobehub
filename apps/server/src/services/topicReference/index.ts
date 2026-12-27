@@ -1,3 +1,4 @@
+import { messagesAfterSummary } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
@@ -5,6 +6,7 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { messages } from '@/database/schemas';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
+import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 
 /** Generated ids are alphanumerics joined by `_` (`tpc_…`); anything else is never matched. */
 const TOPIC_ID_PATTERN = /^\w+$/;
@@ -17,15 +19,26 @@ export class TopicReferenceService {
   ) {}
 
   /**
-   * Find one of the user's topics by id from the current scope. A workspace run can still be
+   * Find a topic the user may view by id from the current scope. A workspace run can still be
    * handed one of the user's personal topic ids, so a workspace miss retries the personal scope.
-   * It never reaches another workspace or another user's topics.
+   * It never reaches another workspace or another user's personal topics.
+   *
+   * Workspace ownership matches every member's topics, so a workspace hit must also pass
+   * `canViewTopic` — the topic's own visibility, then its agent / group. A topic the user may
+   * not view reads as missing, so the answer never confirms that the id exists.
    */
   findTopic = async (topicId: string) => {
     const topic = await new TopicModel(this.db, this.userId, this.workspaceId).findOwnTopicById(
       topicId,
     );
-    if (topic || !this.workspaceId) return topic;
+    if (topic) {
+      const viewable = await canViewTopic(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        topic,
+      );
+      return viewable ? topic : undefined;
+    }
+    if (!this.workspaceId) return topic;
 
     return new TopicModel(this.db, this.userId).findOwnTopicById(topicId);
   };
@@ -69,9 +82,12 @@ export class TopicReferenceService {
     if (!topic) return { content: `Topic not found: ${topicId}`, success: false };
 
     const title = topic.title || 'Untitled';
-    if (topic.historySummary) {
-      return { content: `# Topic: ${title}\n\n## Summary\n${topic.historySummary}`, success: true };
-    }
+    const summarizedAt = topic.metadata?.autoSummary?.summarizedAt;
+    const summaryLines = topic.historySummary
+      ? [`# Topic: ${title}`, '', '## Summary', topic.historySummary]
+      : undefined;
+    // Without a time there is no telling what the summary covers; show it alone.
+    if (summaryLines && !summarizedAt) return { content: summaryLines.join('\n'), success: true };
 
     const messages = await new MessageModel(
       this.db,
@@ -83,8 +99,16 @@ export class TopicReferenceService {
       topicId,
     });
 
-    const lines = [`# Topic: ${title}`, '', '## Recent Messages', ''];
-    for (const message of messages.slice(-30)) {
+    // The background summary stops following a topic a day after it was created,
+    // so a topic that kept going needs its newer messages next to the summary.
+    const unread = summaryLines ? messagesAfterSummary(messages, summarizedAt) : messages;
+    if (summaryLines && unread.length === 0)
+      return { content: summaryLines.join('\n'), success: true };
+
+    const lines = summaryLines
+      ? [...summaryLines, '', '## Messages after the summary', '']
+      : [`# Topic: ${title}`, '', '## Recent Messages', ''];
+    for (const message of unread.slice(-30)) {
       const role =
         message.role === 'user'
           ? 'User'

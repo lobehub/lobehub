@@ -1,84 +1,16 @@
 'use client';
 
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx } from '@lobehub/ui';
 import { memo } from 'react';
 
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 import { type ParsedTwitterTool, parseTwitterToolName, staticTwitterLabelFor } from './labels';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chip: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    align-items: stretch;
-
-    min-width: 0;
-    margin-inline-start: 6px;
-    border-radius: 999px;
-
-    font-size: 12px;
-    line-height: 18px;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  chipAction: css`
-    flex-shrink: 0;
-    padding-block: 2px;
-    padding-inline: 10px;
-    color: ${cssVar.colorText};
-  `,
-  chipDivider: css`
-    flex-shrink: 0;
-    align-self: stretch;
-    width: 1px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  chipKey: css`
-    color: ${cssVar.colorTextDescription};
-  `,
-  chipValue: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    gap: 4px;
-    align-items: center;
-
-    min-width: 0;
-    padding-block: 2px;
-    padding-inline: 10px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    color: ${cssVar.colorText};
-  `,
-  chipValueText: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  icon: css`
-    flex-shrink: 0;
-    margin-inline-end: 6px;
-    color: ${cssVar.colorTextDescription};
-  `,
-  productPrefix: css`
-    flex-shrink: 0;
-
-    margin-inline-end: 2px;
-
-    font-size: 13px;
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
-
-const XLogomark = memo<{ size?: number }>(({ size = 14 }) => (
+const XLogomark = memo<{ size?: number | string }>(({ size = '1em' }) => (
   <svg
-    aria-hidden="true"
-    className={styles.icon}
+    aria-label="X"
     height={size}
+    role="img"
     viewBox="0 0 1200 1227"
     width={size}
     xmlns="http://www.w3.org/2000/svg"
@@ -104,7 +36,6 @@ const stringArg = (args: Record<string, unknown> | undefined, key: string): stri
 };
 
 interface Chip {
-  key?: string;
   value: string;
 }
 
@@ -137,12 +68,12 @@ const pickPrimaryChip = (args: Record<string, unknown> | undefined): Chip | null
 
   for (const key of PRIMARY_KEYS_ORDERED) {
     const value = stringArg(args, key);
-    if (value) return { key, value: truncate(value, PRIMARY_MAX) };
+    if (value) return { value: truncate(value, PRIMARY_MAX) };
   }
 
-  for (const [key, value] of Object.entries(args)) {
+  for (const value of Object.values(args)) {
     if (typeof value === 'string' && value.length > 0) {
-      return { key, value: truncate(value, PRIMARY_MAX) };
+      return { value: truncate(value, PRIMARY_MAX) };
     }
   }
   return null;
@@ -156,29 +87,13 @@ const TwitterInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>
     const primary = pickPrimaryChip(effectiveArgs);
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <XLogomark />
-        <span
-          className={cx(
-            styles.productPrefix,
-            (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-          )}
-        >
-          X (Twitter)
-        </span>
-        <span className={styles.chip}>
-          <span className={styles.chipAction}>{label}</span>
-          {primary && (
-            <>
-              <span className={styles.chipDivider} />
-              <span className={styles.chipValue}>
-                {primary.key && <span className={styles.chipKey}>{primary.key}:</span>}
-                <span className={styles.chipValueText}>{primary.value}</span>
-              </span>
-            </>
-          )}
-        </span>
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        icon={<XLogomark />}
+
+        subject={primary?.value}
+        title={label}
+      />
     );
   },
 );

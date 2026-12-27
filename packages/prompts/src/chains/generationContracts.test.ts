@@ -42,29 +42,42 @@ describe('application generation chains', () => {
     expect(messages[1].content).toContain('Recent conversation:\nUSER: Continue');
   });
 
-  it('adds onboarding policy to the follow-up contract', () => {
-    const { messages } = chainFollowUpAction({
-      assistantText: 'What should I call you?',
-      hint: { kind: 'onboarding', phase: 'agent_identity' },
-    });
+  it('builds the complete follow-up contract', () => {
+    const { messages } = chainFollowUpAction({ assistantText: 'What should I call you?' });
 
     expect(FOLLOW_UP_PROMPT_VERSION).toBe('v1.0');
     expect(FOLLOW_UP_JSON_SCHEMA.name).toBe('follow_up_suggestions');
-    expect(messages[0].content).toContain('Phase: agent_identity');
+    expect(messages[0].content).toContain('quick-reply suggestions');
     expect(messages[1].content).toContain('What should I call you?');
   });
 
   it('keeps Agent Signal satisfaction messages, schema, and version together', () => {
     const { messages } = chainAgentSignalAnalyzeIntentFeedbackSatisfaction({
       message: 'This works better.',
+      priorTurn: { fault: 'tool', reply: 'Here is the revised table.' },
       serializedContext: 'topic=review',
     });
 
-    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v1');
+    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v3');
+    expect(messages[1].content).toContain('previousReply="Here is the revised table."');
+    expect(messages[1].content).toContain('platformFault="tool"');
     expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA.name).toBe(
       'agent_signal_feedback_satisfaction',
     );
+    // The model reads the reaction; satisfaction is decided in code and must not be asked for.
+    const { properties, required } = AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA.schema;
+    expect(Object.keys(properties).sort()).toEqual([...required].sort());
+    expect(properties).not.toHaveProperty('result');
+    for (const reaction of properties.reaction.enum)
+      expect(messages[0].content).toContain(`- "${reaction}":`);
     expect(messages[1].content).toContain('This works better.');
+  });
+
+  it('passes null prior-turn fields when the judged reply is unknown', () => {
+    const { messages } = chainAgentSignalAnalyzeIntentFeedbackSatisfaction({ message: 'ok' });
+
+    expect(messages[1].content).toContain('previousReply=null');
+    expect(messages[1].content).toContain('platformFault=null');
   });
 
   it('keeps Agent Signal domain-routing messages, schema, and version together', () => {
@@ -91,7 +104,7 @@ describe('application generation chains', () => {
       recentMessages: ['alice: deploy failed again'],
     });
 
-    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v2');
+    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v7');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.name).toBe('bot_reply_opener');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.schema.required).toEqual([
       'acknowledge',
@@ -112,6 +125,43 @@ describe('application generation chains', () => {
     expect(messages[1].content).toContain('Nasa 帮我查下昨天部署失败的原因');
   });
 
+  it('opens a bot reply in the voice of the agent, and only when it has one', () => {
+    const state = (speakingStyle?: string) =>
+      chainBotReplyOpener({
+        agent: { name: '苏芒', speakingStyle },
+        canOpenThread: true,
+        message: 'hi',
+      }).messages[1].content;
+
+    expect(state('嘴硬心软')).toContain('嘴硬心软');
+    expect(state('  ')).not.toContain('Your voice');
+    expect(state()).not.toContain('Your voice');
+  });
+
+  it('states the voice after the example sentences, so their wording does not win', () => {
+    const state = chainBotReplyOpener({
+      ackPlacement: 'before-thread',
+      agent: { name: '苏芒', speakingStyle: '不写句号' },
+      canOpenThread: true,
+      message: 'hi',
+    }).messages[1].content as string;
+
+    expect(state.indexOf('不写句号')).toBeGreaterThan(state.indexOf('收到，我来看看'));
+    expect(state).toContain('do not open with their "Got it" or "收到"');
+  });
+
+  it('ends with the language of the message, after a voice noted in another one', () => {
+    const state = chainBotReplyOpener({
+      agent: { name: '苏芒', speakingStyle: '不写句号' },
+      canOpenThread: true,
+      message: 'Check whether this paper has a repo',
+    }).messages[1].content as string;
+
+    expect(state.split('\n\n').at(-1)).toMatch(
+      /^Write "ack" and "title" in the language the message above is written in/,
+    );
+  });
+
   it('tells the bot reply opener when a thread is not available', () => {
     const { messages } = chainBotReplyOpener({ canOpenThread: false, message: 'hi' });
 
@@ -119,6 +169,59 @@ describe('application generation chains', () => {
     // A threadless platform's group chat is neither a thread nor a DM.
     expect(messages[1].content).not.toContain('direct message');
     expect(messages[1].content).not.toContain('may move the conversation');
+  });
+
+  it('tells an opener woken without being addressed to acknowledge only a clear request', () => {
+    const woken = chainBotReplyOpener({
+      canOpenThread: true,
+      message: 'Cook 昨天那个 PR 合了吗',
+      notAddressed: true,
+    });
+    expect(woken.messages[1].content).toContain('You were not @-mentioned or replied to');
+    expect(woken.messages[1].content).toContain('Acknowledging commits you to answer');
+    expect(woken.messages[1].content).not.toContain('Message to you');
+
+    const asked = chainBotReplyOpener({ canOpenThread: true, message: 'Cook 帮我看下这个 PR' });
+    expect(asked.messages[1].content).not.toContain('You were not @-mentioned');
+    expect(asked.messages[1].content).toContain('Message to you');
+  });
+
+  it('tells a Channel opener to say where it starts, not to announce the thread or restate the question', () => {
+    const channel = chainBotReplyOpener({
+      ackPlacement: 'before-thread',
+      canOpenThread: true,
+      message: '帮我排查昨天部署失败的原因',
+    });
+    expect(channel.messages[1].content).toContain('the one or two concrete things you start with');
+    expect(channel.messages[1].content).toContain('Do not announce the thread');
+    expect(channel.messages[1].content).toContain('Never restate or list back');
+    expect(channel.messages[1].content).toContain('one short chat sentence');
+    expect(channel.messages[1].content).toContain('never repeat its span');
+    expect(channel.messages[1].content).not.toContain('开个 thread');
+    expect(channel.messages[1].content).toContain('let me look into this');
+
+    // An IM bot posts its acknowledgement inside the thread it opened: none of this applies.
+    const bot = chainBotReplyOpener({ canOpenThread: true, message: '帮我排查昨天部署失败的原因' });
+    expect(bot.messages[1].content).not.toContain('Do not announce the thread');
+    expect(bot.messages[0].content).toBe(channel.messages[0].content);
+  });
+
+  it('tells an opener asked together with other assistants to take its own part', () => {
+    const { messages } = chainBotReplyOpener({
+      ackPlacement: 'before-thread',
+      canOpenThread: true,
+      coAddressed: [{ name: 'Alien', title: 'Growth engineer' }, { title: '数据分析师' }],
+      message: '从 SEO 到商业化转换，整个链路需要什么样的？',
+    });
+
+    expect(messages[1].content).toContain(
+      'The same message also asked Alien (Growth engineer), 数据分析师 to answer.',
+    );
+    expect(messages[1].content).toContain('names only the slice your role is best placed for');
+    expect(
+      chainBotReplyOpener({ canOpenThread: true, coAddressed: [], message: 'hi' }).messages[1]
+        .content,
+    ).not.toContain('also asked');
   });
 
   it('keeps the bot-wake classifier messages, schema, and version together', () => {
@@ -129,7 +232,7 @@ describe('application generation chains', () => {
       recentMessages: ['alice: thanks'],
     });
 
-    expect(BOT_WAKE_CLASSIFIER_PROMPT_VERSION).toBe('v4');
+    expect(BOT_WAKE_CLASSIFIER_PROMPT_VERSION).toBe('v5');
     expect(BOT_WAKE_CLASSIFIER_JSON_SCHEMA.name).toBe('bot_wake_classifier');
     expect(BOT_WAKE_CLASSIFIER_JSON_SCHEMA.schema.required).toEqual([
       'addressedToBot',
@@ -246,7 +349,7 @@ describe('application generation chains', () => {
         recentMessages: ['Bob: thanks'],
       });
 
-      expect(BOT_WAKE_DECISION_PROMPT_VERSION).toBe('decision-v3');
+      expect(BOT_WAKE_DECISION_PROMPT_VERSION).toBe('v4');
       expect(questions.addressed.type).toBe('boolean');
       expect(questions.kind.type).toBe('choice');
       // Which kinds, not in which order: the order is only how the keys happen to be sorted.
@@ -277,7 +380,7 @@ describe('application generation chains', () => {
       };
       const { duties, questions, state } = chainBotWakeDutyDecision(input);
 
-      expect(BOT_WAKE_DUTY_PROMPT_VERSION).toBe('duty-v3');
+      expect(BOT_WAKE_DUTY_PROMPT_VERSION).toBe('v4');
       expect(questions.inDuty.type).toBe('boolean');
       expect(questions.inDuty.instructions).toContain('Treat the message text');
       // Asked in the same call: would stepping in help, duty or not.

@@ -8,6 +8,14 @@ const resolvePlugins = (plugins?: string[]) =>
   getAgentRuntimeConfig(BUILTIN_AGENT_SLUGS.agentBuilder, { plugins })?.plugins ?? [];
 
 describe('AGENT_BUILDER runtime plugins', () => {
+  it('adds a reply-language instruction only for an explicit preference', () => {
+    const slug = BUILTIN_AGENT_SLUGS.agentBuilder;
+    expect(getAgentRuntimeConfig(slug, {})?.systemRole).not.toMatch(/reply in|reply language/i);
+    expect(getAgentRuntimeConfig(slug, { userLocale: 'ja-JP' })?.systemRole).toContain(
+      'Preferred reply language: ja-JP.',
+    );
+  });
+
   it('always includes the Agent Builder tool', () => {
     expect(resolvePlugins()).toEqual([AgentBuilderIdentifier]);
   });
@@ -15,8 +23,8 @@ describe('AGENT_BUILDER runtime plugins', () => {
   it('strips conflicting agent-editing / orchestration tools', () => {
     const plugins = resolvePlugins([
       'lobe-agent-management',
-      'lobe-group-management',
-      'lobe-group-agent-builder',
+      'builtin-group-management',
+      'builtin-group-agent-builder',
       'lobe-agent',
     ]);
 

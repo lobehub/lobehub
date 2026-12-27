@@ -4,10 +4,11 @@ export const DEFAULT_CHANNEL_ROUTING_PROVIDER = 'typesafe';
 
 export const DEFAULT_EMBEDDING_PROVIDER = 'openai';
 
-export const DEFAULT_MODEL = 'deepseek-v4-flash';
-export const DEFAULT_PROVIDER = 'deepseek';
+/** DeepSeek V4.1 Flash through LobeBase, the provider self-hosted builds enable and list first. */
+export const DEFAULT_MODEL = 'deepseek-flash';
+export const DEFAULT_PROVIDER = 'lobebase';
 export const DEFAULT_MINI_MODEL = 'gpt-5.6-luna';
-export const DEFAULT_MINI_PROVIDER = 'openai';
+export const DEFAULT_MINI_PROVIDER = 'lobebase';
 
 /**
  * The model that scores "is this message talking to the bot?" before a bot joins a conversation
@@ -29,9 +30,6 @@ export const DEFAULT_BOT_WAKE_PROVIDER = 'openai';
 export const DEFAULT_ASR_MODEL = 'gpt-4o-mini-transcribe';
 export const DEFAULT_ASR_PROVIDER = 'openai';
 
-export const DEFAULT_ONBOARDING_MODEL = 'gemini-3-flash-preview';
-export const DEFAULT_ONBOARDING_PROVIDER = 'google';
-
 /**
  * The model Acceptance review predictions judge evidence screenshots with.
  * MUST be vision-capable — a text-only model silently "accepts on missing
@@ -46,6 +44,20 @@ export const DEFAULT_ONBOARDING_PROVIDER = 'google';
  */
 export const DEFAULT_REVIEW_PREDICT_MODEL = 'gemini-3.8-flash';
 export const DEFAULT_REVIEW_PREDICT_PROVIDER = 'google';
+
+/**
+ * The panel that arbitrates a builder's dispute that an Acceptance check itself
+ * is invalid. Three members from three vendors, so one model's blind spot cannot
+ * decide alone; the ruling is a majority vote. A member whose provider is not
+ * configured is replaced from the review model chain by a provider not yet
+ * seated, and a dispute without three distinct usable providers stays
+ * undecided (the check stands).
+ */
+export const DEFAULT_ACCEPTANCE_DISPUTE_PANEL: { model: string; provider: string }[] = [
+  { model: 'claude-sonnet-5', provider: 'anthropic' },
+  { model: 'gemini-3.8-flash', provider: 'google' },
+  { model: 'deepseek-v4-flash', provider: 'deepseek' },
+];
 
 /**
  * The model the Verify LobeHub LLM calls judge a deliverable with when neither
@@ -70,3 +82,13 @@ export const DEFAULT_VERIFY_PROVIDER = 'zhipu';
  */
 export const DEFAULT_VERIFY_PLAN_MODEL = 'deepseek-flash';
 export const DEFAULT_VERIFY_PLAN_PROVIDER = 'deepseek';
+
+/**
+ * The model every background memory write runs on, whatever model the user's agent chats with.
+ *
+ * Unset here: a self-hosted deployment may only have the agent's own provider configured, so the
+ * writer follows the agent. The cloud build sets it, so an expensive chat model is never spent on
+ * writing memories.
+ */
+export const LOCKED_MEMORY_WRITER_MODEL: { model: string; provider: string } | undefined =
+  undefined;

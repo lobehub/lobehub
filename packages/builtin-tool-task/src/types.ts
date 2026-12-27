@@ -1,4 +1,4 @@
-import type { TaskAutomationMode, TaskStatus } from '@lobechat/types';
+import type { TaskAutomationMode, TaskChannelDeliveryInput, TaskStatus } from '@lobechat/types';
 
 export const TaskApiName = {
   /** Add a comment to a task */
@@ -39,6 +39,9 @@ export const TaskApiName = {
 
   /** Configure (or clear) the delivery-acceptance (verify) gate of a task */
   setTaskVerify: 'setTaskVerify',
+
+  /** Report that the current automation tick had nothing to do */
+  skipTaskRun: 'skipTaskRun',
 
   /** Update a task comment */
   updateTaskComment: 'updateTaskComment',
@@ -305,11 +308,21 @@ export interface RunTasksState {
 export interface SetTaskScheduleParams {
   /** Switch automation mode. Pass null to disable automation entirely. */
   automationMode?: TaskAutomationMode | null;
+  /**
+   * Where each run's answer is also posted: `{}` = where the caller is answering now, otherwise
+   * `channelId` (+ `threadId`). Pass null to stop posting.
+   */
+  channelDelivery?: TaskChannelDeliveryInput | null;
   /** Periodic execution interval in seconds (heartbeat mode). Pass 0 to clear. */
   heartbeatInterval?: number;
   identifier: string;
   /** Cap on the number of scheduled executions; null = unlimited. */
   maxExecutions?: number | null;
+  /**
+   * Whether a successful scheduled run notifies the owner. Default true, or false when
+   * `channelDelivery` is set (the answer already posts to the Channel). Failures always notify.
+   */
+  notifyOnSuccess?: boolean;
   /** Cron expression for scheduled mode. Pass null to clear. */
   schedulePattern?: string | null;
   /** IANA timezone for the cron expression. Pass null to clear. */
@@ -344,6 +357,17 @@ export interface SetTaskVerifyParams {
 export interface SetTaskVerifyState {
   enabled?: boolean | null;
   identifier: string;
+  success: boolean;
+  taskId?: string;
+}
+
+// ==================== skipTaskRun ====================
+
+/** No parameters: it always reports on the run that calls it. */
+export type SkipTaskRunParams = Record<string, never>;
+
+export interface SkipTaskRunState {
+  identifier?: string;
   success: boolean;
   taskId?: string;
 }

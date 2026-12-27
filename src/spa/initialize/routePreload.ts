@@ -1,3 +1,4 @@
+import { AGENT_RESOURCE_PRELOAD_ID } from '@/spa/router/agentResourcePreload';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 
 type RoutePreloadPriority = 'high' | 'low' | 'medium';
@@ -59,6 +60,12 @@ const createWebRoutePreloadTasks = (): RoutePreloadTask[] => [
     priority: 'high',
   }),
   createTask({
+    id: AGENT_RESOURCE_PRELOAD_ID,
+    idleDelay: 2500,
+    matches: matchesRoute('agent/[^/]+/(?:docs|skills/[^/]+)'),
+    priority: 'medium',
+  }),
+  createTask({
     id: 'tasks',
     idleDelay: 2500,
     matches: matchesRoute('(?:tasks|task|agent/[^/]+/task)'),
@@ -73,7 +80,7 @@ const createWebRoutePreloadTasks = (): RoutePreloadTask[] => [
   createTask({
     id: 'community',
     idleDelay: 6000,
-    matches: matchesRoute('community'),
+    matches: matchesRoute('marketplace'),
     priority: 'medium',
   }),
   createTask({
@@ -113,6 +120,12 @@ const createWebRoutePreloadTasks = (): RoutePreloadTask[] => [
     priority: 'low',
   }),
   createTask({
+    id: 'music',
+    idleDelay: Number.POSITIVE_INFINITY,
+    matches: matchesRoute('music'),
+    priority: 'low',
+  }),
+  createTask({
     id: 'eval',
     idleDelay: Number.POSITIVE_INFINITY,
     matches: matchesRoute('eval'),
@@ -148,7 +161,7 @@ const createMobileRoutePreloadTasks = (): RoutePreloadTask[] => [
   createTask({
     id: 'mobile-community',
     idleDelay: 6000,
-    matches: matchesRoute('community'),
+    matches: matchesRoute('marketplace'),
     priority: 'medium',
   }),
   createTask({

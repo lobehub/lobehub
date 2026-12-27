@@ -20,6 +20,7 @@ import { GenerationService } from '@/server/services/generation';
 import { VideoGenerationService } from '@/server/services/generation/video';
 import { buildVideoGenerationFilePayload } from '@/server/services/generation/videoFile';
 import { measureVideoOutputUsage } from '@/server/services/generation/videoOutputUsage';
+import { generationProviderConfig } from '@/server/services/generation/visitor';
 import { AsyncTaskError, AsyncTaskErrorType, AsyncTaskStatus } from '@/types/asyncTask';
 import { FileSource } from '@/types/files';
 import type { VideoGenerationAsset } from '@/types/generation';
@@ -79,7 +80,13 @@ export async function processBackgroundVideoPolling(
     const videoService = new VideoGenerationService(db, userId, workspaceId);
     const generationModel = new GenerationModel(db, userId, workspaceId);
 
-    const modelRuntime = await initModelRuntimeFromDB(db, userId, provider, workspaceId);
+    const modelRuntime = await initModelRuntimeFromDB(
+      db,
+      userId,
+      provider,
+      workspaceId,
+      ...generationProviderConfig(spendOrigin, provider, userId, workspaceId),
+    );
     // `route` was pinned for the mapped model id at creation, so poll with that id too;
     // the user-facing alias may resolve to a router list that no longer holds the route.
     const { resolvedModelId: pollModelId } = await resolveBusinessModelMapping(provider, model);
@@ -232,7 +239,10 @@ export async function processBackgroundVideoPolling(
     });
 
     try {
-      const { resolvedModelId } = await resolveBusinessModelMapping(provider, model);
+      // Visitor refunds use the original billing handle, even when the model mapping is gone.
+      const resolvedModelId = spendOrigin?.visitorShare
+        ? model
+        : (await resolveBusinessModelMapping(provider, model)).resolvedModelId;
       await chargeAfterGenerate({
         isError: true,
         metadata: {

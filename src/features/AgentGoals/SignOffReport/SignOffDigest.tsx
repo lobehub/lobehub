@@ -84,9 +84,15 @@ const DigestBody = ({ graph }: { graph: GoalGraphView }) => {
               {t('goalProcess.result.scale.criteria', { met, total: outcomes.length })}
             </Text>
             {outcomes.map(({ criterion, state }) => (
-              <Flexbox horizontal align={'center'} gap={6} key={criterion.id}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                gap={6}
+                key={criterion.id}
+                style={{ fontSize: 13 }}
+              >
                 <span {...stylex.props(styles[state])}>
-                  <Icon icon={STATE_ICON[state]} size={14} />
+                  <Icon icon={STATE_ICON[state]} />
                 </span>
                 <Text ellipsis fontSize={13}>
                   {criterion.title}

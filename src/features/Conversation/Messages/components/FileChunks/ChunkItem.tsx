@@ -4,9 +4,10 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
-import { useChatStore } from '@/store/chat';
 
+import { useOpenConversationFilePreview } from '../../../hooks/useOpenConversationFilePreview';
 import { styles } from './style';
 
 export interface ChunkItemProps extends ChatFileChunk {
@@ -15,8 +16,7 @@ export interface ChunkItemProps extends ChatFileChunk {
 
 const ChunkItem = memo<ChunkItemProps>(({ id, fileId, similarity, text, filename, fileType }) => {
   const isDarkMode = useIsDark();
-  // Note: openFilePreview is a portal action, kept in ChatStore as it's a global UI state
-  const openFilePreview = useChatStore((s) => s.openFilePreview);
+  const openFilePreview = useOpenConversationFilePreview();
 
   return (
     <Flexbox
@@ -33,7 +33,7 @@ const ChunkItem = memo<ChunkItemProps>(({ id, fileId, similarity, text, filename
         openFilePreview({ chunkId: id, chunkText: text, fileId });
       }}
     >
-      <FileIcon fileName={filename} fileType={fileType} size={20} variant={'raw'} />
+      <FileIcon fileName={filename} fileType={fileType} size={ICON_SIZE.sm} variant={'raw'} />
       <Flexbox horizontal gap={12} justify={'space-between'} style={{ maxWidth: 200 }}>
         <Text ellipsis>{filename}</Text>
         {similarity && (

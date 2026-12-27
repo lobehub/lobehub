@@ -5,6 +5,7 @@ import type {
   SignalDecisionOutcome,
   SignalDecisionVerdict,
 } from '@lobechat/types';
+import { isNotNull } from 'drizzle-orm';
 import { index, jsonb, pgTable, real, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createInsertSchema } from 'drizzle-zod';
 
@@ -84,6 +85,8 @@ export const signalDecisions = pgTable(
     index('signal_decisions_signal_id_idx').on(t.signalId),
     index('signal_decisions_user_scope_created_at_idx').on(t.userId, t.scopeKey, t.createdAt),
     index('signal_decisions_agent_created_at_idx').on(t.agentId, t.createdAt),
+    // Lookup for the ON DELETE action when a topic is hard-deleted (recycle-bin purge).
+    index('signal_decisions_topic_id_idx').on(t.topicId).where(isNotNull(t.topicId)),
   ],
 );
 

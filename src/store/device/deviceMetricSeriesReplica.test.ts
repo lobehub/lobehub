@@ -93,8 +93,8 @@ describe('device metric series replica', () => {
   });
 
   it('keeps one entry per device and scope', async () => {
-    vi.mocked(deviceService.getMetricSeries).mockImplementation(async (_id, s) =>
-      series(s === 'workspace' ? 40 : 10),
+    vi.mocked(deviceService.getMetricSeries).mockImplementation(
+      (_id, s) => Promise.resolve(series(s === 'workspace' ? 40 : 10)) as never,
     );
 
     renderHook(
@@ -115,7 +115,9 @@ describe('device metric series replica', () => {
       { queryKey: deviceMetricSeriesResource.storageKey(WORKSPACE), scope },
       { data: series(55), updatedAt: 1 },
     );
-    vi.mocked(deviceService.getMetricSeries).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(deviceService.getMetricSeries).mockImplementation(
+      () => new Promise(() => {}) as never,
+    );
 
     renderHook(() => useDeviceStore((s) => s.useFetchDeviceMetricSeries)(WORKSPACE), { wrapper });
 

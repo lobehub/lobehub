@@ -1,16 +1,16 @@
 import type { ChatModelCard } from '@lobechat/types';
-import { imageUrlToBase64 } from '../../utils/imageToBase64';
 import { ModelProvider } from 'model-bank';
 import type { ChatResponse, Tool } from 'ollama/browser';
 import { Ollama } from 'ollama/browser';
 import type { ClientOptions } from 'openai';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
+import { getReasoningText } from '../../core/contextBuilders/openai';
 import {
   parseStructuredOutputText,
   parseStructuredToolArguments,
   StructuredOutputError,
-} from '../../core/openaiCompatibleFactory/structuredOutput';
+} from '../../core/openaiCompatible/structuredOutput';
 import { convertIterableToStream, createModelPullStream, OllamaStream } from '../../core/streams';
 import type {
   ChatMethodOptions,
@@ -27,6 +27,7 @@ import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
 import { debugStream } from '../../utils/debugStream';
 import { createErrorResponse } from '../../utils/errorResponse';
+import { imageUrlToBase64 } from '../../utils/imageToBase64';
 import { StreamingResponse } from '../../utils/response';
 import { parseDataUri } from '../../utils/uriParser';
 import type { OllamaMessage } from './type';
@@ -256,13 +257,16 @@ export class LobeOllamaAI implements LobeRuntimeAI {
   private convertContentToOllamaMessage = async (
     message: OpenAIChatMessage,
   ): Promise<OllamaMessage> => {
+    const thinking = getReasoningText(message);
+
     if (typeof message.content === 'string') {
-      return { content: message.content, role: message.role };
+      return { content: message.content, role: message.role, ...(thinking && { thinking }) };
     }
 
     const ollamaMessage: OllamaMessage = {
       content: '',
       role: message.role,
+      ...(thinking && { thinking }),
     };
 
     // Collect image processing tasks for parallel execution

@@ -17,8 +17,10 @@ A CLI that predates `lh acceptance plan` has the same command as
 Use the CLI's plan-state help to read the supplied operation's frozen plan.
 Keep its check item IDs, definitions, required flags and evidence declarations
 unchanged. `verifyPlan[].id` is the stable check-item key; `index` is display
-ordering. `verifierConfig.requiredEvidence` declares `{ type, hint }` requirements;
-empty means that criterion is judged on deliverable text. Reuse an acquired
+ordering. `verifierConfig.requiredEvidence` declares `{ type, hint }` requirements,
+optionally with `"provenance": "execution"` (only a captured or imported
+`terminal` bundle covers it); empty means that criterion is judged on deliverable
+text. Reuse an acquired
 plan state instead of querying it again to learn the response shape.
 
 ## Write the round against the frozen plan
@@ -43,13 +45,25 @@ exactly as an authored round does. Every recording gets its chapters while you
 drive it; each case's `observation` says what you saw. Leave `status` honest —
 it is your record, not the verdict.
 
+A frozen item's text stays unchanged, so before capturing each visual item
+write its fixture data — counts, title lengths and state mix, by the
+[authored-plan rule](report.md#workflow) — into the round's review notes, in
+every round, and seed to it.
+
 Only items with a non-empty `requiredEvidence` need an artifact; the rest are
 judged on the deliverable text — don't fabricate evidence for them. The `hint`
 usually implies the surface (SKILL.md, Pick the surface).
 
 Apply [acceptance-checker.md](acceptance-checker.md) before execution and at final handoff
-of the first round; follow-up rounds have no acceptance-checker. Preserve frozen check IDs;
-report coverage gaps instead of silently changing the supplied plan. The
+of the first round; follow-up rounds have no acceptance-checker. Preserve frozen check IDs for the checks in the current operation's plan;
+report coverage gaps instead of silently changing a supplied frozen plan. Never
+copy earlier-round screenshots or text into a new round's `assets/` as fresh
+outcomes (only an unchanged `before` baseline image paired with fresh `after`
+evidence may be reused). When publishing a follow-up or repair round without a
+new frozen plan (`--acceptance <acceptanceId>`), follow the
+[delta-only round rules](../SKILL.md#rounds-are-immutable--repair-means-a-new-round):
+put only checks added or re-verified in that round into `plan[]` and `cases[]`,
+omitting unaffected checks from both regardless of `userReview` state. The
 acceptance-checker's review does not replace the configured verifier or authorize
 overriding its verdict.
 
@@ -101,7 +115,8 @@ Use complete already acquired publication results when they establish coverage;
 query only missing rows or changed evidence, rather than rereading every result.
 
 Coverage rule: for each required criterion, **every** `requiredEvidence[].type`
-appears at least once in its evidence list, and every video has chapters. A gap →
+appears at least once in its evidence list (from a real command run where the
+requirement says `"provenance": "execution"`), and every video has chapters. A gap →
 capture and supplement it; then hand off per SKILL.md (acceptance URL +
 `coverage: n/n`).
 

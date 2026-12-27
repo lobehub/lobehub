@@ -254,6 +254,7 @@ describe('self-feedback intent source handler', () => {
           judgeSatisfaction: async () => ({
             confidence: 1,
             evidence: [],
+            labels: { emotion: ['calm'], reaction: ['proceed'] },
             reason: 'No feedback in shared registration test.',
             result: 'neutral',
           }),

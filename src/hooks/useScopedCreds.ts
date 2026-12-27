@@ -21,8 +21,8 @@ export const useCredsForContext = (enabled = true) =>
   });
 
 /** The caller's personal vault, with `sharedToActiveWorkspace` for the active workspace. */
-export const usePersonalCreds = () =>
-  useClientDataSWR<UserCredSummary[]>([PERSONAL_CREDS_SWR_KEY], async () => {
+export const usePersonalCreds = (enabled = true) =>
+  useClientDataSWR<UserCredSummary[]>(enabled ? [PERSONAL_CREDS_SWR_KEY] : null, async () => {
     const result = await lambdaClient.market.creds.list.query();
     return (result.data ?? []) as UserCredSummary[];
   });

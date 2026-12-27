@@ -18,34 +18,39 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import UserAvatar from '@/components/UserAvatar';
+import { densityTokens } from '@/styles/density.stylex';
 
 import type { MemberCandidate } from './memberSearch';
 import { filterMemberCandidates } from './memberSearch';
 import { useMemberBatch } from './useMemberBatch';
 
-const styles = stylex.create({
+export const memberPickerStyles = stylex.create({
   footer: {
-    paddingBlock: 12,
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
     paddingInline: 20,
     borderBlockStartWidth: 1,
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
   },
-  header: { paddingBlockStart: '4px', paddingBlockEnd: '12px', paddingInline: 20 },
+  header: {
+    paddingBlockStart: '4px',
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
+    paddingInline: 20,
+  },
   indicator: { display: 'inline-flex', color: cssVar.colorPrimary },
   list: {
     overflowY: 'auto',
     height: 'clamp(240px, calc(100dvh - 320px), 360px)',
     paddingBlockStart: '0',
     paddingBlockEnd: '8px',
-    paddingInline: 12,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     userSelect: 'none',
   },
   row: {
     cursor: 'pointer',
     marginBlock: 2,
     paddingBlock: 10,
-    paddingInline: 12,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderRadius: cssVar.borderRadius,
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
   },
@@ -58,7 +63,7 @@ interface AddMemberContentProps {
   onAdd: (userIds: string[], role: ProjectMemberRole) => Promise<void>;
 }
 
-const MemberOption = ({
+export const MemberOption = ({
   member,
   onToggle,
   selected,
@@ -74,7 +79,7 @@ const MemberOption = ({
     gap={12}
     role="option"
     tabIndex={0}
-    {...stylex.props(styles.row, selected && styles.selected)}
+    {...stylex.props(memberPickerStyles.row, selected && memberPickerStyles.selected)}
     onClick={onToggle}
     onKeyDown={(event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -94,7 +99,7 @@ const MemberOption = ({
       )}
     </Flexbox>
     {selected && (
-      <span {...stylex.props(styles.indicator)}>
+      <span {...stylex.props(memberPickerStyles.indicator)}>
         <Icon icon={CheckIcon} size="small" />
       </span>
     )}
@@ -114,7 +119,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
 
   return (
     <Flexbox>
-      <Flexbox {...stylex.props(styles.header)}>
+      <Flexbox {...stylex.props(memberPickerStyles.header)}>
         <SearchBar
           autoFocus
           placeholder={t('review.members.search')}
@@ -129,7 +134,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
         aria-label={t('review.members.add')}
         inert={adding}
         role="listbox"
-        {...stylex.props(styles.list)}
+        {...stylex.props(memberPickerStyles.list)}
       >
         {filtered.length ? (
           filtered.map((member) => (
@@ -150,7 +155,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
           />
         )}
       </Flexbox>
-      <Flexbox horizontal align="center" gap={8} {...stylex.props(styles.footer)}>
+      <Flexbox horizontal align="center" gap={8} {...stylex.props(memberPickerStyles.footer)}>
         <Flexbox horizontal align="center" flex={1} gap={8}>
           <Text fontSize={13} type="secondary">
             {t('review.members.addAs')}
@@ -173,7 +178,7 @@ function AddMemberContent({ candidates, onAdd }: AddMemberContentProps) {
         <Button
           disabled={!selected.length}
           loading={adding}
-          type="primary"
+          variant="primary"
           onClick={() => void submit()}
         >
           {selected.length

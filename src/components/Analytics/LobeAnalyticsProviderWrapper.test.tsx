@@ -61,7 +61,7 @@ describe('LobeAnalyticsProviderWrapper', () => {
       enabled: true,
       host: 'https://posthog.example.com',
       key: 'ph-key',
-      person_profiles: 'always',
+      person_profiles: 'identified_only',
     });
   });
 });

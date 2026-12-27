@@ -9,6 +9,14 @@ import { isUniqueViolation } from '../../utils/uniqueViolation';
 
 export const DEFAULT_TASK_IDENTIFIER_PREFIX = 'T';
 
+/**
+ * Columns no create or update writes. `credentialAllowance` has its own writer
+ * (`TaskModel.setCredentialAllowance`), reached only from a person's own session:
+ * an Agent's tool or the CLI must never be able to hand itself saved credentials.
+ */
+export type TaskProtectedColumn =
+  'createdByUserId' | 'credentialAllowance' | 'id' | 'identifier' | 'seq';
+
 /** Columns whose change is worth a line in the task activity feed. */
 export const TRACKED_TASK_COLUMNS = [
   'assigneeAgentId',
@@ -103,8 +111,8 @@ export const normalizeTaskRefs = <
  */
 export const withStaleReposCleared = (
   before: { assigneeAgentId: string | null; config: unknown },
-  data: Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>>,
-): Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>> => {
+  data: Partial<Omit<NewTask, TaskProtectedColumn>>,
+): Partial<Omit<NewTask, TaskProtectedColumn>> => {
   // Nothing to drop for a task that had no assignee to begin with (the runner's
   // "unassigned → inbox agent" fallback), nor for a write that keeps it.
   if (!before.assigneeAgentId) return data;

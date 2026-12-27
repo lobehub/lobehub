@@ -1,3 +1,4 @@
+export type { Rgb } from './cutOutFlatBackground';
 export { cutOutFlatBackground, type CutOutResult, type RgbaImage } from './cutOutFlatBackground';
 export {
   type AttachedArtworkReferences,
@@ -10,7 +11,7 @@ export {
   type ResolvedArtworkReferenceSource,
 } from './referenceImages';
 export { selectAgentArtworkModel } from './selectModel';
-export { cutOutFullBodyArtwork } from './transparentFullBody';
+export { cutOutAvatarArtwork, cutOutFullBodyArtwork } from './transparentFullBody';
 export {
   generateWorkspaceAvatarImage,
   type GenerateWorkspaceAvatarImageOptions,

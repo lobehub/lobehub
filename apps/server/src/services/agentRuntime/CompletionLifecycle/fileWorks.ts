@@ -6,6 +6,7 @@ import debug from 'debug';
 import { WorkModel } from '@/database/models/work';
 import {
   registerWorksForOperation,
+  type RegisterWorksForOperationOptions,
   resolveRunWorkAccessScope,
 } from '@/server/services/workRegistration';
 
@@ -48,6 +49,7 @@ export async function registerFileWorks(
   deps: CompletionLifecycleDeps,
   operationId: string,
   state: any,
+  onOperationTreeLoaded?: RegisterWorksForOperationOptions['onOperationTreeLoaded'],
 ): Promise<void> {
   if (state?.metadata?._fileWorksRegistered) return;
   try {
@@ -63,31 +65,34 @@ export async function registerFileWorks(
       return;
     }
 
-    const outcome = await registerWorksForOperation({
-      agentShareVisitor: shareVisitor,
-      // The round's final assistant message — the shell github scan stamps the
-      // Work display anchor onto it for hetero runs (see registerWorksForOperation).
-      assistantMessageId:
-        state?.metadata?.workAssistantMessageId ?? state?.metadata?.assistantMessageId ?? null,
-      // Live terminal totals: on the pre-snapshot path the op row's cost/usage
-      // columns are not persisted yet (recordCompletion runs later), so the
-      // registration must not rely on reading them back from the DB.
-      finalCost: state?.cost ?? null,
-      finalUsage: state?.usage ?? null,
-      operationId,
-      serverDB: deps.serverDB,
-      userId: state?.origin?.userId || deps.userId,
-      workspaceId: deps.workspaceId,
-    });
+    const outcome = await registerWorksForOperation(
+      {
+        agentShareVisitor: shareVisitor,
+        // The round's final assistant message — the shell github scan stamps the
+        // Work display anchor onto it for hetero runs (see registerWorksForOperation).
+        assistantMessageId:
+          state?.metadata?.workAssistantMessageId ?? state?.metadata?.assistantMessageId ?? null,
+        // Live terminal totals: on the pre-snapshot path the op row's cost/usage
+        // columns are not persisted yet (recordCompletion runs later), so the
+        // registration must not rely on reading them back from the DB.
+        finalCost: state?.cost ?? null,
+        finalUsage: state?.usage ?? null,
+        operationId,
+        serverDB: deps.serverDB,
+        userId: state?.origin?.userId || deps.userId,
+        workspaceId: deps.workspaceId,
+      },
+      onOperationTreeLoaded ? { onOperationTreeLoaded } : undefined,
+    );
     // Skill tools may have registered Works before the terminal file scan.
     // Query the registry instead of inferring output from display messages.
-    const works = await new WorkModel(
+    const hasWorks = await new WorkModel(
       deps.serverDB,
       state?.origin?.userId || deps.userId,
       deps.workspaceId,
       accessScope,
-    ).listByRootOperation({ includeFileWorks: true, limit: 1, rootOperationId: operationId });
-    if (works.length > 0) {
+    ).existsByRootOperation({ includeFileWorks: true, rootOperationId: operationId });
+    if (hasWorks) {
       const assistantMessageId =
         state?.metadata?.workAssistantMessageId ??
         state?.metadata?.assistantMessageId ??

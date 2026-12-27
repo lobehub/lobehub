@@ -28,10 +28,6 @@ describe('gatewayCron', () => {
   const runCron = () => gatewayCron({ json: (body: unknown) => body } as never);
 
   it('reconciles through the gateway even with no MESSAGE_GATEWAY_URL', async () => {
-    // Node-only deployment: the owning host has a URL, the default host does
-    // not. Gating this entry on MESSAGE_GATEWAY_URL would drop such a
-    // deployment into the legacy path, where nothing ever reconciles the
-    // connections the Node gateway is holding.
     mockService.useMessageGateway = true;
 
     await expect(runCron()).resolves.toEqual({ ensureRunning: true });
@@ -43,10 +39,7 @@ describe('gatewayCron', () => {
     process.env.MESSAGE_GATEWAY_URL = 'https://message-gateway.test.com';
     process.env.MESSAGE_GATEWAY_SERVICE_TOKEN = 'token';
 
-    // Falls through to the legacy in-process path, whose dependencies are not
-    // stubbed here — reaching it at all is the assertion.
-    await runCron().catch(() => undefined);
-
+    await expect(runCron()).resolves.toEqual({ ensureRunning: false });
     expect(mockService.ensureRunning).not.toHaveBeenCalled();
   });
 });

@@ -24,6 +24,7 @@ import {
 import { type KeyboardEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAppProcessMetrics } from '@/features/DevDock/widgets/appProcessMetrics';
 
 import { topicName, TopicTitle } from '../ActivityTable';
@@ -57,7 +58,7 @@ function Cells({ row }: { row: RowModel }) {
   return (
     <span className={cx(styles.cells, row.kind === 'section' && styles.section)}>
       <span className={styles.name}>
-        {icon && <Icon className={styles.kind} icon={icon} size={14} />}
+        {icon && <Icon className={styles.kind} icon={icon} />}
         {hot && <i className={styles.dot} />}
         <span className={styles.label} title={row.label}>
           {row.kind === 'conversation' && row.topicId ? <TopicTitle id={row.topicId} /> : row.label}
@@ -157,7 +158,7 @@ export default function ProcessExplorer() {
       onClick={() => setSort(key)}
     >
       {label}
-      {sort === key && <Icon icon={ChevronDownIcon} size={12} />}
+      {sort === key && <Icon icon={ChevronDownIcon} />}
     </button>
   );
 
@@ -180,7 +181,7 @@ export default function ProcessExplorer() {
         <Flexbox flex={1} />
         <Input
           placeholder={t('processExplorer.filter')}
-          prefix={<Icon icon={SearchIcon} size={14} />}
+          prefix={<Icon icon={SearchIcon} size={ICON_SIZE.sm} />}
           size={'small'}
           style={{ width: 200 }}
           type={'search'}

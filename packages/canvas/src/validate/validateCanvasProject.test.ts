@@ -37,6 +37,87 @@ describe('validateCanvasProject', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('accepts the field, title and format attributes on existing components', () => {
+    const result = run({
+      'index.html': page(`
+        <lobe-grid columns="4"><lobe-stat title="Cost" value="1" icon="coins" caption="USD" tone="warning"></lobe-stat></lobe-grid>
+        <lobe-table title="Teams" page-size="10" searchable columns='[{"title":"Status","key":"s","format":"badge"},{"title":"Due","key":"d","format":"date"}]' data='[]'></lobe-table>
+        <lobe-descriptions title="Meta" items='[{"label":"Period","value":"Oct","hint":"UTC"}]'></lobe-descriptions>
+        <lobe-progress percent="40" label="Budget" caption="40 of 100"></lobe-progress>
+        <lobe-select label="Range" value="7d"><lobe-option value="7d">7 days</lobe-option></lobe-select>
+        <lobe-segmented label="View" value="a"><lobe-option value="a">A</lobe-option></lobe-segmented>
+        <lobe-radio-group label="Sort" value="a"><lobe-option value="a">A</lobe-option></lobe-radio-group>
+        <lobe-input label="Query"></lobe-input>
+        <lobe-slider label="Share" value="4"></lobe-slider>
+        <lobe-line-chart title="Cost" subtitle="USD" index="m" categories='["v"]' data='[]'></lobe-line-chart>
+        <lobe-donut-chart title="Share" index="m" category="v" data='[]'></lobe-donut-chart>
+        <lobe-code language="ts" filename="cost.ts">const a = 1;</lobe-code>
+      `),
+    });
+
+    expect(result.issues).toEqual([]);
+  });
+
+  it('accepts every component added for the A2UI catalog', () => {
+    const result = run({
+      'img/a.png': new Uint8Array([1]),
+      'index.html': page(`
+        <lobe-section title="Cost" eyebrow="October" description="All teams" icon="coins"><p>x</p></lobe-section>
+        <lobe-callout title="Tip" icon="lightbulb" type="info" action-label="Open">Cache prompts.</lobe-callout>
+        <lobe-quote author="Ana" role="CFO">Costs are under control.</lobe-quote>
+        <lobe-kbd keys='["Cmd","K"]' label="Search"></lobe-kbd>
+        <lobe-link-card href="https://lobehub.com" title="LobeHub" description="Docs" image-src="img/a.png" domain="lobehub.com"></lobe-link-card>
+        <lobe-empty title="No incidents" description="Nothing broke" icon="circle-check" action-label="Refresh"></lobe-empty>
+        <lobe-math block>E = mc^2</lobe-math>
+        <lobe-stat-group items='[{"label":"Cost","value":"$1","delta":"+2%","trend":"up"}]'></lobe-stat-group>
+        <lobe-comparison-table title="Plans" options='["Pro","Team"]' rows='[{"feature":"SSO","values":[false,true]}]' highlight="1"></lobe-comparison-table>
+        <lobe-timeline items='[{"title":"Launch","time":"Oct 3","status":"done"}]'></lobe-timeline>
+        <lobe-agenda title="Week" days='[{"date":"2026-10-05","events":[{"title":"Review","time":"10:00"}]}]'></lobe-agenda>
+        <lobe-list marker="number" direction="vertical" connector="line" start="1"><lobe-list-item label="Collect" value="a" description="Usage" icon="database" disabled>Detail</lobe-list-item></lobe-list>
+        <lobe-entity-card title="Plan" subtitle="Team" description="All in" image-src="img/a.png" meta="$29 / month" badge="Popular" rating="4.5" rating-count="120" href="https://lobehub.com" layout="horizontal"></lobe-entity-card>
+        <lobe-rating value="4.5" count="120" label="Reviews"></lobe-rating>
+        <lobe-avatar name="Ana" src="img/a.png" subtitle="CFO" size="md" shape="circle"></lobe-avatar>
+        <lobe-avatar-group people='[{"name":"Ana"}]' max="3" label="Owners"></lobe-avatar-group>
+        <lobe-image-gallery columns="3"><lobe-image src="img/a.png" caption="Before"></lobe-image></lobe-image-gallery>
+        <lobe-gauge value="72" min="0" max="100" label="Score" title="Health" value-format="number" unit="pt"></lobe-gauge>
+        <lobe-treemap title="Spend" subtitle="USD" height="240" value-format="currency" unit="" data='[{"name":"Opus","value":11,"group":"Anthropic"}]'></lobe-treemap>
+        <lobe-sankey-chart title="Flow" links='[{"source":"Budget","target":"Opus","value":11}]'></lobe-sankey-chart>
+        <lobe-candlestick-chart title="Price" data='[{"date":"2026-10-01","open":1,"high":2,"low":0.5,"close":1.5}]'></lobe-candlestick-chart>
+        <lobe-category-bar data='[{"name":"Used","value":61},{"name":"Free","value":39}]' colors='["blue","gray"]'></lobe-category-bar>
+        <lobe-textarea label="Notes" placeholder="Write" rows="3" value="" disabled></lobe-textarea>
+        <lobe-chip-select label="Models" value='["opus"]'><lobe-option value="opus">Opus</lobe-option></lobe-chip-select>
+        <lobe-date-picker label="Start" value="2026-10-01" placeholder="Pick"></lobe-date-picker>
+        <lobe-combobox label="Team" value="core" placeholder="Search"><lobe-option value="core">Core</lobe-option></lobe-combobox>
+      `),
+    });
+
+    expect(result.issues).toEqual([]);
+  });
+
+  it('keeps list items and gallery images inside their parents', () => {
+    expect(rules({ 'index.html': page('<lobe-list-item label="a"></lobe-list-item>') })).toEqual([
+      'misplaced-component',
+    ]);
+    expect(
+      rules({
+        'img/a.png': new Uint8Array([1]),
+        'index.html': page('<lobe-image src="img/a.png"></lobe-image>'),
+      }),
+    ).toEqual(['misplaced-component']);
+  });
+
+  it('requires a section title', () => {
+    expect(rules({ 'index.html': page('<lobe-section><p>x</p></lobe-section>') })).toEqual([
+      'missing-attribute',
+    ]);
+  });
+
+  it('rejects a grid column count outside 1 to 4', () => {
+    expect(rules({ 'index.html': page('<lobe-grid columns="6"></lobe-grid>') })).toEqual([
+      'invalid-attribute',
+    ]);
+  });
+
   it('requires an index.html entry', () => {
     expect(rules({ 'a.html': page('') })).toContain('entry-missing');
   });

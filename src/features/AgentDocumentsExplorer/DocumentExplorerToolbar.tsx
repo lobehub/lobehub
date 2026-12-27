@@ -1,17 +1,28 @@
 import {
   ActionIcon,
   createStaticStyles,
+  cx,
   type DropdownItem,
   DropdownMenu,
   Flexbox,
   Icon,
   Text,
 } from '@lobehub/ui';
-import { ArrowDownUpIcon, FilePlusIcon, FileUp, FolderPlusIcon, PlusIcon } from 'lucide-react';
+import {
+  ArrowDownUpIcon,
+  FilePlusIcon,
+  FileUp,
+  FolderPlusIcon,
+  LibraryBigIcon,
+  PlusIcon,
+} from 'lucide-react';
 import { memo, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useOpenAgentLibrary } from '@/features/LibraryGallery/useAgentLibrary';
 import type { AgentDocumentSort } from '@/store/global/initialState';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { sidebarRow } from '@/styles/density.stylex';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   toolbar: css`
@@ -23,12 +34,32 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     font-size: 11px;
     font-weight: 500;
   `,
+  compactToolbar: css`
+    flex-shrink: 0;
+    gap: 4px;
+    height: ${sidebarRow.toolbarHeight};
+    padding-inline: ${sidebarRow.toolbarPaddingInlineStart} ${sidebarRow.toolbarPaddingInlineEnd};
+  `,
+  compactTitle: css`
+    overflow: hidden;
+    flex: 1;
+
+    min-width: 0;
+
+    font-size: ${sidebarRow.labelFontSize};
+    font-weight: ${sidebarRow.labelFontWeight};
+    color: ${cssVar.colorTextTertiary};
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `,
 }));
 
 const SORT_FIELDS = ['name', 'createdAt', 'updatedAt'] as const;
 const SORT_ORDERS = ['asc', 'desc'] as const;
 
 interface Props {
+  agentId: string;
+  compact?: boolean;
   onCreateDocument: () => void;
   onCreateFolder: () => void;
   onSortChange: (sort: AgentDocumentSort) => void;
@@ -37,8 +68,17 @@ interface Props {
 }
 
 const DocumentExplorerToolbar = memo<Props>(
-  ({ onCreateDocument, onCreateFolder, onSortChange, onUploadFiles, sort }) => {
+  ({ agentId, compact, onCreateDocument, onCreateFolder, onSortChange, onUploadFiles, sort }) => {
     const { t } = useTranslation('chat');
+    const agentLibraryEnabled = useServerConfigStore(
+      serverConfigSelectors.enableAgentKnowledgeSpace,
+    );
+    const { open: openLibrary, opening } = useOpenAgentLibrary();
+    const title = t(
+      agentLibraryEnabled
+        ? 'workingPanel.resources.filter.library'
+        : 'workingPanel.resources.filter.documents',
+    );
     const fileInputRef = useRef<HTMLInputElement>(null);
     const createMenuItems = useMemo<DropdownItem[]>(
       () => [
@@ -108,13 +148,26 @@ const DocumentExplorerToolbar = memo<Props>(
       <Flexbox
         horizontal
         align={'center'}
-        className={styles.toolbar}
+        className={cx(styles.toolbar, compact && styles.compactToolbar)}
         distribution={'space-between'}
       >
-        <Text className={styles.title} type={'secondary'}>
-          {t('workingPanel.resources.filter.documents')}
-        </Text>
-        <Flexbox horizontal align={'center'}>
+        {compact ? (
+          <span className={styles.compactTitle}>{title}</span>
+        ) : (
+          <Text className={styles.title} type={'secondary'}>
+            {title}
+          </Text>
+        )}
+        <Flexbox horizontal align={'center'} gap={compact ? 4 : undefined}>
+          {agentLibraryEnabled && (
+            <ActionIcon
+              icon={LibraryBigIcon}
+              loading={opening}
+              size={'small'}
+              title={t('workingPanel.resources.openLibrary')}
+              onClick={() => void openLibrary({ agentId })}
+            />
+          )}
           <DropdownMenu items={sortMenuItems} placement={'bottomRight'}>
             <ActionIcon
               icon={ArrowDownUpIcon}

@@ -13,6 +13,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 
+import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { readDeviceDispatchRoute } from '../../aiAgent/helpers/heteroErrors';
 import { deviceGateway } from '../../deviceGateway';
 import { isOrphanedRun, readRunTopicMetadata, stopStaleRun } from '../abandonedRun';
@@ -20,7 +21,11 @@ import { LEASE_EXPIRED_ERROR } from '../decideNextMove';
 import { isDeliverySettling } from '../deliverySettle';
 import { readDeviceDispatchStreak } from '../deviceDispatchStreak';
 import { classifyGoalFailure } from '../failureClass';
-import { lastAnsweredGateAt, planMachineRecovery } from '../machineRecovery';
+import {
+  lastAnsweredGateAt,
+  lastGateAnsweredToWait,
+  planMachineRecovery,
+} from '../machineRecovery';
 import {
   classifyRunFailure,
   countConsecutiveDeviceOfflineRuns,
@@ -134,6 +139,16 @@ export const recoverAbandonedTask = async (
     return true;
   });
   if (!reclaimed) return undefined;
+  // In a Workspace the run can belong to another member than the goal's owner.
+  const operation = await new AgentOperationModel(ctx.db, ctx.userId, ctx.workspaceId).findById(
+    operationId,
+  );
+  await endRunMeter({
+    lost: true,
+    operationId,
+    reason: 'abandoned',
+    userId: operation?.userId ?? ctx.userId,
+  });
 
   return ctx.recoverLostRun(graph, nodeId, task, effects);
 };
@@ -265,10 +280,19 @@ export const planMachineRecoveryFor = async (
 ) => {
   // A person's Retry restarts the schedule they overrode.
   const answeredAt = lastAnsweredGateAt(graph, nodeId);
-  const runs = (await ctx.taskTopicModel.findByTaskId(task.id)).filter(
-    (run) => !answeredAt || new Date(run.updatedAt) > answeredAt,
-  );
-  return planMachineRecovery({ error: task.error, now, runs, taskUpdatedAt: task.updatedAt });
+  const allRuns = await ctx.taskTopicModel.findByTaskId(task.id);
+  const runs = allRuns.filter((run) => !answeredAt || new Date(run.updatedAt) > answeredAt);
+  // "Wait for the reset" keeps the schedule running on the limited run it was
+  // answered about. It covers that one wait: a run refused again after it goes
+  // back to the ordinary bound, so a person hears about a limit that outlived it.
+  const holdUntilReset = runs.length === 0 && lastGateAnsweredToWait(graph, nodeId);
+  return planMachineRecovery({
+    error: task.error,
+    holdUntilReset,
+    now,
+    runs: holdUntilReset ? allRuns : runs,
+    taskUpdatedAt: task.updatedAt,
+  });
 };
 
 /**

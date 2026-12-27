@@ -3,6 +3,7 @@ import React, { memo, useCallback, useMemo } from 'react';
 import { type CSSProperties } from 'react';
 
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -15,6 +16,7 @@ import { useDropdownMenu } from './useDropdownMenu';
 
 interface KnowledgeBaseItemProps {
   active?: boolean;
+  avatar?: string | null;
   className?: string;
   description?: string | null;
   id: string;
@@ -28,6 +30,7 @@ interface KnowledgeBaseItemProps {
 
 const KnowledgeBaseItem = memo<KnowledgeBaseItemProps>(
   ({
+    avatar,
     id,
     name,
     description,
@@ -91,13 +94,14 @@ const KnowledgeBaseItem = memo<KnowledgeBaseItemProps>(
       return (
         <LibraryStatusIcon
           memberRestricted={isMemberRestricted}
-          size={18}
+          size={ICON_SIZE.lg}
           visibility={visibility}
         />
       );
     }, [isLoading, visibility, isMemberRestricted]);
 
     const dropdownMenu = useDropdownMenu({
+      avatar,
       description,
       id,
       name,

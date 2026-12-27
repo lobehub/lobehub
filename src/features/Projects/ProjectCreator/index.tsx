@@ -2,7 +2,7 @@
 
 import { Flexbox, Tag, Text } from '@lobehub/ui';
 import dayjs from 'dayjs';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAuthorInfo } from '@/business/client/hooks/useAuthorInfo';
@@ -10,8 +10,11 @@ import { useHasActiveWorkspace } from '@/business/client/hooks/useHasActiveWorks
 import UserAvatar from '@/components/UserAvatar';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { useInterfaceDensity } from '@/styles/density';
 
 export interface ProjectCreatorProps {
+  /** Trailing controls, laid out where a member row puts its role picker. */
+  actions?: ReactNode;
   createdAt: Date | string;
   userId: string;
 }
@@ -21,8 +24,9 @@ export interface ProjectCreatorProps {
  * A workspace project resolves its creator from the workspace members; a
  * personal project is always the signed-in user's.
  */
-const ProjectCreator = memo<ProjectCreatorProps>(({ createdAt, userId }) => {
+const ProjectCreator = memo<ProjectCreatorProps>(({ actions, createdAt, userId }) => {
   const { t } = useTranslation('project');
+  const compact = useInterfaceDensity() === 'compact';
   const hasActiveWorkspace = useHasActiveWorkspace();
   const member = useAuthorInfo(userId);
   const currentUserId = useUserStore(userProfileSelectors.userId);
@@ -36,7 +40,7 @@ const ProjectCreator = memo<ProjectCreatorProps>(({ createdAt, userId }) => {
   const name = creator?.fullName || t('settings.creatorUnknown');
 
   return (
-    <Flexbox horizontal align="center" gap={12} paddingBlock={12} paddingInline={16}>
+    <Flexbox horizontal align="center" gap={12} paddingBlock={compact ? 8 : 12} paddingInline={16}>
       <UserAvatar avatar={creator?.avatar} name={name} size={28} />
       <Flexbox flex={1} style={{ minWidth: 0 }}>
         <Text ellipsis>{name}</Text>
@@ -45,6 +49,7 @@ const ProjectCreator = memo<ProjectCreatorProps>(({ createdAt, userId }) => {
         </Text>
       </Flexbox>
       <Tag>{t('settings.creator')}</Tag>
+      {actions}
     </Flexbox>
   );
 });

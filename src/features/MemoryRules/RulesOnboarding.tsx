@@ -5,7 +5,9 @@ import { BotIcon, ClipboardCheckIcon, FileSearchIcon, PlusIcon, ScaleIcon } from
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   actions: css`
@@ -62,7 +64,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: 14px;
     align-items: center;
 
-    padding-block: 16px;
+    padding-block: ${densityVars.cardPadding};
     padding-inline: 20px;
 
     & + & {
@@ -142,7 +144,7 @@ interface RowProps {
 const Row = ({ action, description, icon, meta, title }: RowProps) => (
   <div className={styles.row}>
     <span className={styles.rowIcon}>
-      <Icon icon={icon} size={18} />
+      <Icon icon={icon} size={ICON_SIZE.lg} />
     </span>
     <span className={styles.rowCopy}>
       <span className={styles.rowTitle}>{title}</span>
@@ -193,7 +195,7 @@ const RulesOnboarding = ({
     <div className={cx(styles.shell, inline && styles.inline)}>
       <div className={styles.hero}>
         <div className={styles.heroIcon}>
-          <Icon icon={ScaleIcon} size={24} />
+          <Icon icon={ScaleIcon} size={ICON_SIZE.xxl} />
         </div>
         <h2 className={styles.title}>{t('rules.onboarding.title')}</h2>
         <p className={styles.description}>
@@ -204,7 +206,7 @@ const RulesOnboarding = ({
       </div>
 
       <div className={styles.actions}>
-        <Button icon={<Icon icon={PlusIcon} />} type={'primary'} onClick={onWrite}>
+        <Button icon={<Icon icon={PlusIcon} />} variant={'primary'} onClick={onWrite}>
           {t('rules.onboarding.write')}
         </Button>
       </div>

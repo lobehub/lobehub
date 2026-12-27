@@ -6,7 +6,7 @@ supervising agent that plans between bounded turns. Task workers execute and
 register deliverables through the normal lifecycle; the planning agent only
 plans.
 
-**Source**: `apps/cli/src/commands/goal.ts`
+**Source**: `apps/cli/src/commands/goal/index.ts`
 
 ## The planning loop
 

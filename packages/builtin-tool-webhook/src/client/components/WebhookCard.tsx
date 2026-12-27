@@ -1,0 +1,126 @@
+'use client';
+
+import {
+  ToolResultFields,
+  ToolResultList,
+  ToolResultRow,
+  ToolResultSection,
+} from '@lobechat/shared-tool-ui/tool-result';
+import { CopyButton, Flexbox, Icon, Tag } from '@lobehub/ui';
+import { WebhookIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import {
+  AutomationStatusReason,
+  AutomationStatusTag,
+} from '@/features/Automations/AutomationStatus';
+import { resolveAutomationStatus } from '@/features/Automations/status';
+
+import type { WebhookSummary } from '../../types';
+import { canIssueKey } from '../toolError';
+import KeyIssuer from './KeyIssuer';
+
+/** "Answers go to #channel" / "… to Thread T in #channel", for a webhook that posts to a Channel. */
+export const useDeliveryLabel = () => {
+  const { t } = useTranslation('plugin');
+  return (deliversTo: WebhookSummary['deliversTo']) => {
+    if (!deliversTo) return undefined;
+    const channel =
+      deliversTo.channelTitle?.trim() || t('builtins.builtin-webhook.render.aChannel');
+    if (deliversTo.threadId)
+      return t('builtins.builtin-webhook.render.deliversToThread', {
+        channel,
+        thread: deliversTo.threadTitle?.trim() || t('builtins.builtin-webhook.render.aThread'),
+      });
+    return t('builtins.builtin-webhook.render.deliversToChannel', { channel });
+  };
+};
+
+interface WebhookCardProps {
+  /** One of several: the row unfolds to the rest. */
+  fold?: boolean;
+  /** Offer to issue a key: `first` right after creating it, `new` on an existing one. */
+  keyAction?: 'first' | 'new';
+  webhook: WebhookSummary;
+}
+
+/**
+ * One custom webhook as the conversation shows it: its name and the fixed identifier the agent
+ * knows it by, where its answers go, then the URL callers use and its task. Only a state that
+ * needs attention gets a tag, and it reads the same as the Webhook page and Automations because
+ * all three resolve it through `AutomationStatus`.
+ */
+const WebhookCard = ({ fold, keyAction, webhook }: WebhookCardProps) => {
+  const { t } = useTranslation('plugin');
+  const { t: tAgent } = useTranslation('agent');
+  const deliveryLabel = useDeliveryLabel();
+  const status = resolveAutomationStatus(webhook);
+
+  const details = (
+    <>
+      {status.reasonKey && (
+        <ToolResultSection>
+          <AutomationStatusReason item={webhook} />
+        </ToolResultSection>
+      )}
+      <ToolResultFields
+        items={[
+          {
+            label: 'URL',
+            value: webhook.endpoint && (
+              <Flexbox horizontal align={'center'} gap={4}>
+                <span>{webhook.endpoint}</span>
+                <CopyButton
+                  content={webhook.endpoint}
+                  size={'small'}
+                  title={tAgent('webhook.endpoint.copy')}
+                />
+              </Flexbox>
+            ),
+          },
+          {
+            label: t('builtins.builtin-webhook.render.instructions'),
+            value: webhook.instructions,
+          },
+        ]}
+      />
+      {keyAction && canIssueKey(webhook) && (
+        <ToolResultSection maxHeight={false}>
+          <KeyIssuer first={keyAction === 'first'} webhookId={webhook.id} />
+        </ToolResultSection>
+      )}
+    </>
+  );
+
+  const row = (
+    <ToolResultRow
+      defaultOpen={!!status.reasonKey}
+      detail={fold && details}
+      icon={<Icon icon={WebhookIcon} />}
+      title={webhook.name?.trim() || tAgent('webhook.defaultName')}
+      description={[
+        webhook.identifier,
+        tAgent(webhook.topicMode === 'reuse' ? 'webhook.topicMode.reuse' : 'webhook.topicMode.new'),
+        !webhook.routes?.some((route) => route.enabled) && deliveryLabel(webhook.deliversTo),
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      tags={
+        <>
+          {status.kind !== 'active' && <AutomationStatusTag item={webhook} />}
+          {webhook.autoApprove && <Tag>{tAgent('webhook.autoApproveTag')}</Tag>}
+        </>
+      }
+    />
+  );
+  if (fold) return row;
+
+  return (
+    <>
+      <ToolResultList>{row}</ToolResultList>
+      {details}
+    </>
+  );
+};
+
+export default WebhookCard;

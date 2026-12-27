@@ -76,6 +76,23 @@ describe('contentProcessor', () => {
       );
     });
 
+    it('should keep a resource link without its metadata and icons', () => {
+      const blocks: ToolCallContent[] = [
+        {
+          _meta: { view: 'only' },
+          description: 'Weekly numbers',
+          icons: [{ src: 'https://example.com/csv.svg' }],
+          name: 'report.csv',
+          title: 'Report',
+          type: 'resource_link',
+          uri: 'https://example.com/report.csv',
+        },
+      ];
+      expect(contentBlocksToString(blocks)).toBe(
+        '<resource type="resource_link">{"description":"Weekly numbers","name":"report.csv","title":"Report","uri":"https://example.com/report.csv"}</resource>',
+      );
+    });
+
     it('should skip unknown content types', () => {
       const blocks = [{ type: 'unknown', data: 'test' }] as unknown as ToolCallContent[];
       expect(contentBlocksToString(blocks)).toBe('');
@@ -113,7 +130,7 @@ describe('contentProcessor', () => {
       expect(mockFileService.uploadBase64).toHaveBeenCalledWith(
         'iVBORw0KGgoAAAANSUhEUg==',
         expect.stringContaining('mcp/images/'),
-        { fileType: 'image/png' },
+        { fileType: 'image/png', ref: { type: 'message' } },
       );
     });
 
@@ -139,7 +156,7 @@ describe('contentProcessor', () => {
       expect(mockFileService.uploadBase64).toHaveBeenCalledWith(
         'base64audiodata==',
         expect.stringContaining('mcp/audio/'),
-        { fileType: 'audio/mp3' },
+        { fileType: 'audio/mp3', ref: { type: 'message' } },
       );
     });
 
@@ -171,7 +188,7 @@ describe('contentProcessor', () => {
       expect(mockFileService.uploadBase64).toHaveBeenCalledWith(
         'resourceImageBase64==',
         expect.stringMatching(/mcp\/images\/.*\.png$/),
-        { fileType: 'image/png' },
+        { fileType: 'image/png', ref: { type: 'message' } },
       );
     });
 
@@ -231,7 +248,7 @@ describe('contentProcessor', () => {
       expect(mockFileService.uploadBase64).toHaveBeenCalledWith(
         'resourceAudioBase64==',
         expect.stringMatching(/mcp\/audio\/.*\.mp3$/),
-        { fileType: 'audio/mpeg' },
+        { fileType: 'audio/mpeg', ref: { type: 'message' } },
       );
     });
 
@@ -258,7 +275,7 @@ describe('contentProcessor', () => {
       expect(mockFileService.uploadBase64).toHaveBeenCalledWith(
         'resourceSvgBase64==',
         expect.stringMatching(/mcp\/images\/.*\.svg$/),
-        { fileType: 'image/svg+xml' },
+        { fileType: 'image/svg+xml', ref: { type: 'message' } },
       );
     });
 

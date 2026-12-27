@@ -9,9 +9,15 @@ import {
 import { knowledgeBaseService } from '@/services/knowledgeBase';
 import type { KnowledgeBaseStore } from '@/store/library/store';
 import type { StoreSetter } from '@/store/types';
-import type { CreateKnowledgeBaseParams, KnowledgeBaseItem } from '@/types/knowledgeBase';
+import type {
+  AgentKnowledgeSpaceItem,
+  CreateKnowledgeBaseParams,
+  KnowledgeBaseItem,
+} from '@/types/knowledgeBase';
 
 import {
+  AGENT_SPACE_LIST_KEY,
+  agentSpaceListResource,
   KNOWLEDGE_BASE_LIST_ALL_KEY,
   knowledgeBaseItemResource,
   knowledgeBaseListResource,
@@ -38,6 +44,7 @@ export const createCrudSlice = (set: Setter, get: () => KnowledgeBaseStore, _api
  * `useFetch*` hooks only orchestrate fetching and return flags.
  */
 export class KnowledgeBaseCrudActionImpl {
+  readonly #agentSpaceList;
   readonly #get: () => KnowledgeBaseStore;
   readonly #kbEntity;
   readonly #kbItem;
@@ -76,6 +83,13 @@ export class KnowledgeBaseCrudActionImpl {
       stateKey: 'knowledgeBaseDetailReplica',
       view: recordLens<KnowledgeBaseStore, KnowledgeBaseItem>('knowledgeBaseDetailMap'),
     });
+    this.#agentSpaceList = createReplicaSlice(agentSpaceListResource, {
+      actionPrefix: 'agentSpaceList',
+      get,
+      set,
+      stateKey: 'agentSpaceListReplica',
+      view: recordLens<KnowledgeBaseStore, AgentKnowledgeSpaceItem[]>('agentSpaceListMap'),
+    });
     // The same KB lives in the list surfaces and in the by-id projection.
     this.#kbEntity = linkReplicaEntity<KnowledgeBaseItem>([this.#kbList, this.#kbItem]);
   }
@@ -112,7 +126,22 @@ export class KnowledgeBaseCrudActionImpl {
   useFetchKnowledgeBaseList = (visibility?: KnowledgeBaseVisibility): ReplicaSyncResult =>
     this.#kbList.useSync({ visibility });
 
+  /** Syncs agents' dedicated libraries; pass `false` until that surface is shown. */
+  useFetchAgentSpaceList = (enabled: boolean): ReplicaSyncResult =>
+    this.#agentSpaceList.useSync(enabled ? AGENT_SPACE_LIST_KEY : null);
+
   // ---- writes ------------------------------------------------------------
+
+  /**
+   * Resolves the library to open for an agent, moving in documents still waiting
+   * outside it. A library that is already complete costs no request.
+   */
+  openAgentSpace = async ({
+    agentId,
+    id,
+    pending,
+  }: Pick<AgentKnowledgeSpaceItem, 'agentId' | 'id' | 'pending'>): Promise<string> =>
+    id && !pending ? id : knowledgeBaseService.openAgentSpace(agentId);
 
   createNewKnowledgeBase = async (params: CreateKnowledgeBaseParams): Promise<string> => {
     const id = await knowledgeBaseService.createKnowledgeBase(params);
@@ -149,11 +178,30 @@ export class KnowledgeBaseCrudActionImpl {
   };
 
   removeKnowledgeBase = async (id: string): Promise<void> => {
-    // One optimistic removal across every loaded list surface; a failed delete
-    // rolls them all back together.
-    await this.#kbEntity.optimistic(id, 'remove', () =>
-      knowledgeBaseService.deleteKnowledgeBase(id),
+    // The overlay below only reaches copies that are already loaded. The mark
+    // also covers a list first loaded while the delete is still running.
+    this.#set(
+      (state) => ({ deletedKnowledgeBaseIds: [...state.deletedKnowledgeBaseIds, id] }),
+      false,
+      'removeKnowledgeBase/start',
     );
+
+    try {
+      // One optimistic removal across every loaded list surface; a failed delete
+      // rolls them all back together.
+      await this.#kbEntity.optimistic(id, 'remove', () =>
+        knowledgeBaseService.deleteKnowledgeBase(id),
+      );
+    } catch (error) {
+      this.#set(
+        (state) => ({
+          deletedKnowledgeBaseIds: state.deletedKnowledgeBaseIds.filter((item) => item !== id),
+        }),
+        false,
+        'removeKnowledgeBase/rollback',
+      );
+      throw error;
+    }
 
     // The library sidebar persists its tree per library: a revisit of the old
     // URL must not repaint the deleted library's rows.
@@ -179,7 +227,10 @@ export class KnowledgeBaseCrudActionImpl {
     await this.#get().refreshKnowledgeBaseList();
   };
 
-  updateKnowledgeBase = async (id: string, value: CreateKnowledgeBaseParams): Promise<void> => {
+  updateKnowledgeBase = async (
+    id: string,
+    value: Partial<CreateKnowledgeBaseParams>,
+  ): Promise<void> => {
     this.#get().internal_toggleKnowledgeBaseLoading(id, true);
     try {
       // Show the new name / description in every loaded copy at once, then

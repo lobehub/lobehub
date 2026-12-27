@@ -866,7 +866,7 @@ describe('CLI main Agent planning', () => {
     const row = (await model().findById(id))!;
     await db
       .update(goals)
-      .set({ config: { ...row.config, report: { nodeId: reportNode.id } } as GoalConfig })
+      .set({ config: { ...row.config, report: { nodeId: reportNode!.id } } as GoalConfig })
       .where(eq(goals.id, id));
     const turnsBefore = (await model().findById(id))!.config!.managerState!.turns;
 
@@ -3305,7 +3305,7 @@ describe('planning the system planner hands to the main Agent', () => {
       .update(goals)
       .set({
         config: {
-          exploration: { maxExperiments: 2 },
+          exploration: { instruction: 'Explore', maxExperiments: 2 },
           manager: { maxTurns: 1 },
           managerState: { consumed: true, token: 'spent', turns: 1 } as GoalConfig['managerState'],
         },

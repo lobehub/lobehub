@@ -89,8 +89,9 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
-      findById: vi.fn().mockResolvedValue(undefined),
+      findById: vi.fn(async (id: string) => ({ id, metadata: {} })),
       releaseTaskCallbackReservation: mockReleaseReservation,
       tryReserveTaskCallback: mockTryReserve,
       updateMetadata: vi.fn().mockResolvedValue(undefined),
@@ -419,7 +420,11 @@ describe('AiAgentService.execAgent - queued follow-up steer mark', () => {
       steer: true,
     });
 
-    expect(userMessageCall()![0].metadata).toMatchObject({ steer: true });
+    expect(userMessageCall()![0].metadata).toMatchObject({
+      steer: true,
+      // It starts its own turn, so no running operation may take it in.
+      steerOperationId: null,
+    });
   });
 
   it('leaves an ordinary user turn unmarked', async () => {

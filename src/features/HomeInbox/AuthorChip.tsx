@@ -5,12 +5,14 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceMemberProfiles } from '@/business/client/hooks/useWorkspaceMemberProfiles';
+import { ICON_SIZE } from '@/const/iconSize';
 
 const AVATAR_SIZE = 16;
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chip: css`
     flex: none;
+    font-size: 11px;
   `,
   label: css`
     font-size: 11px;
@@ -20,6 +22,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 interface AuthorChipProps {
+  /** Just the face (or the schedule glyph), where the row already has its own text. */
+  avatarOnly?: boolean;
   /** `topic.trigger` — a `cron` run has no human triggerer, only an owning schedule. */
   trigger?: string | null;
   /** `topic.userId` — the member who started (or owns) this run. */
@@ -34,15 +38,19 @@ interface AuthorChipProps {
  * A `cron`-triggered run has no person behind it, so it reads as a schedule
  * rather than borrowing its owner's face (which would imply they just ran it).
  */
-const AuthorChip = memo<AuthorChipProps>(({ userId, trigger }) => {
+const AuthorChip = memo<AuthorChipProps>(({ avatarOnly, userId, trigger }) => {
   const { t } = useTranslation('home');
   const profiles = useWorkspaceMemberProfiles();
 
   if (trigger === 'cron')
     return (
       <Flexbox horizontal align={'center'} className={styles.chip} gap={4}>
-        <Icon color={cssVar.colorTextQuaternary} icon={AlarmClockIcon} size={12} />
-        <span className={styles.label}>{t('inbox.author.scheduled')}</span>
+        <Icon
+          color={cssVar.colorTextQuaternary}
+          icon={AlarmClockIcon}
+          size={avatarOnly ? ICON_SIZE.xs : undefined}
+        />
+        {!avatarOnly && <span className={styles.label}>{t('inbox.author.scheduled')}</span>}
       </Flexbox>
     );
 
@@ -60,9 +68,11 @@ const AuthorChip = memo<AuthorChipProps>(({ userId, trigger }) => {
           size={AVATAR_SIZE}
         />
       </Tooltip>
-      <Text ellipsis className={styles.label} style={{ maxWidth: 72 }}>
-        {name}
-      </Text>
+      {!avatarOnly && (
+        <Text ellipsis className={styles.label} style={{ maxWidth: 72 }}>
+          {name}
+        </Text>
+      )}
     </Flexbox>
   );
 });

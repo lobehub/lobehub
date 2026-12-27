@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatSize } from '@/utils/format';
 
 import { useDetailContext } from '../../DetailProvider';
@@ -70,7 +71,7 @@ const Install = memo<{ mobile?: boolean }>(({ mobile }) => {
                 }
               >
                 <Flexbox horizontal align={'center'} gap={10} style={{ minWidth: 0 }}>
-                  <MaterialFileTypeIcon filename={name} size={20} />
+                  <MaterialFileTypeIcon filename={name} size={ICON_SIZE.sm} />
                   <Text ellipsis style={{ fontSize: 14 }}>
                     {name}
                   </Text>

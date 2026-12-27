@@ -1,33 +1,29 @@
 'use client';
 
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@lobechat/const';
 import { ActionIcon } from '@lobehub/ui';
 import { LayoutDashboardIcon, PanelRightOpenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
+import { useShowWorkingOverview } from '@/features/Conversation/WorkingSidebar/overviewDefault';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useHeaderActionSize } from '@/styles/density';
 
 const WorkingPanelToggle = memo(() => {
   const { t } = useTranslation('chat');
   const { pathname } = useLocation();
-  const [
-    showRightPanel,
-    showWorkingOverview,
-    toggleRightPanel,
-    openWorkingSidebar,
-    updateSystemStatus,
-    isStatusInit,
-  ] = useGlobalStore((s) => [
-    systemStatusSelectors.showRightPanel(s),
-    systemStatusSelectors.showWorkingOverview(s),
-    s.toggleRightPanel,
-    s.openWorkingSidebar,
-    s.updateSystemStatus,
-    systemStatusSelectors.isStatusInit(s),
-  ]);
+  const headerActionSmallSize = useHeaderActionSize(true);
+  const [showRightPanel, toggleRightPanel, openWorkingSidebar, updateSystemStatus, isStatusInit] =
+    useGlobalStore((s) => [
+      systemStatusSelectors.showRightPanel(s),
+      s.toggleRightPanel,
+      s.openWorkingSidebar,
+      s.updateSystemStatus,
+      systemStatusSelectors.isStatusInit(s),
+    ]);
+  const showWorkingOverview = useShowWorkingOverview();
 
   // The popup window has no WorkingSidebar — hide the toggle to avoid a
   // button that does nothing visible.
@@ -43,7 +39,7 @@ const WorkingPanelToggle = memo(() => {
         active={showWorkingOverview}
         aria-label={t('workingPanel.overview.title')}
         icon={LayoutDashboardIcon}
-        size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+        size={headerActionSmallSize}
         title={t('workingPanel.overview.title')}
         onClick={() => {
           if (showWorkingOverview) {
@@ -58,7 +54,7 @@ const WorkingPanelToggle = memo(() => {
         <ActionIcon
           aria-label={t('workingPanel.title')}
           icon={PanelRightOpenIcon}
-          size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+          size={headerActionSmallSize}
           title={t('workingPanel.title')}
           onClick={() => openWorkingSidebar()}
         />

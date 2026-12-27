@@ -99,6 +99,8 @@ export interface SkillCreateInput extends SkillBaseInput {
   description?: string;
   /** Stable skill name. */
   name?: string;
+  /** What the skill does for the user, shown in the version history. */
+  summary?: string;
   /** Optional title. */
   title?: string;
 }
@@ -113,6 +115,8 @@ export interface SkillRefineInput extends SkillBaseInput {
   patch?: string;
   /** Writable managed skill agent document id. */
   skillDocumentId: string;
+  /** What changes for the user, shown in the version history. */
+  summary?: string;
 }
 
 /** Input for consolidating managed skills into a canonical skill. */
@@ -192,6 +196,10 @@ export interface SkillResult {
   historyId?: string;
   /** Affected writable managed skill document id. */
   skillDocumentId: string;
+  /** Registry skill id, when the refined skill lives in the skill registry (registry undo). */
+  skillId?: string;
+  /** Registry version the refine published; undo republishes the one before it. */
+  skillVersion?: number;
   /** Optional short persistence summary. */
   summary?: string;
   /** Snapshot of the managed skill target touched by the adapter. */
@@ -311,12 +319,7 @@ export const createSkillManagementService = (adapters: SkillAdapters = {}) => ({
 
 /** Terminal status emitted by safe write tools. */
 export type ToolWriteStatus =
-  | 'applied'
-  | 'deduped'
-  | 'failed'
-  | 'proposed'
-  | 'skipped_stale'
-  | 'skipped_unsupported';
+  'applied' | 'deduped' | 'failed' | 'proposed' | 'skipped_stale' | 'skipped_unsupported';
 
 /** Public result returned by safe write tools. */
 export interface ToolWriteResult {

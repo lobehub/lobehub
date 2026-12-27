@@ -2,9 +2,9 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { getHarnessRuntime } from '@lobechat/heterogeneous-agents/spawn';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { droidDriver } from './drivers/droid';
 import {
   prepareHostedServerDefaultBinding,
   resolveHostedBindingSession,
@@ -23,7 +23,7 @@ describe('Droid server-default binding lifecycle', () => {
       agentType: 'droid',
       appStoragePath,
       args: ['--settings=/unmanaged/settings.json'],
-      driver: droidDriver,
+      runtime: getHarnessRuntime('droid'),
       endpoint: 'https://example.test',
       env: { FACTORY_API_KEY: 'native-identity', LOBEHUB_DROID_API_KEY: 'expired-token' },
       model: 'model-a',

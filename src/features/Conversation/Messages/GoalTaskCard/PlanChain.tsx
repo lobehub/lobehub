@@ -8,6 +8,7 @@ import { Fragment, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import { TASK_HOLD_VISUALS } from '@/features/AgentGoals/ProcessControl/taskHold';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { shinyTextStyles } from '@/styles';
@@ -107,6 +108,7 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: '6px',
+    fontSize: '12px',
   },
   stepOpen: {
     borderColor: cssVar.colorBorder,
@@ -136,9 +138,9 @@ const Step = memo<{ step: PlanStep }>(({ step }) => {
       }
     >
       {visual.icon ? (
-        <Icon color={visual.color} icon={visual.icon} size={13} style={{ flex: 'none' }} />
+        <Icon color={visual.color} icon={visual.icon} style={{ flex: 'none' }} />
       ) : (
-        <RunningGlyph size={13} />
+        <RunningGlyph size="1em" />
       )}
       <Text
         ellipsis
@@ -183,20 +185,32 @@ const PlanChain = memo<{
       {hiddenBefore > 0 && (
         <>
           <span {...stylex.props(styles.more)}>+{hiddenBefore}</span>
-          <Icon className={stylex.props(styles.arrow).className} icon={ArrowRight} size={12} />
+          <Icon
+            className={stylex.props(styles.arrow).className}
+            icon={ArrowRight}
+            size={ICON_SIZE.xs}
+          />
         </>
       )}
       {steps.map((step, index) => (
         <Fragment key={step.id}>
           {index > 0 && (
-            <Icon className={stylex.props(styles.arrow).className} icon={ArrowRight} size={12} />
+            <Icon
+              className={stylex.props(styles.arrow).className}
+              icon={ArrowRight}
+              size={ICON_SIZE.xs}
+            />
           )}
           <Step step={step} />
         </Fragment>
       ))}
       {hiddenAfter > 0 && (
         <>
-          <Icon className={stylex.props(styles.arrow).className} icon={ArrowRight} size={12} />
+          <Icon
+            className={stylex.props(styles.arrow).className}
+            icon={ArrowRight}
+            size={ICON_SIZE.xs}
+          />
           <span {...stylex.props(styles.more)}>+{hiddenAfter}</span>
         </>
       )}

@@ -1,5 +1,5 @@
 import { type ChatToolPayloadWithResult } from '@lobechat/types';
-import { Accordion, ActionIcon, Block, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { Accordion, ActionIcon, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
 import { Check, HandIcon, Maximize2, Minimize2, X } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as motion from 'motion/react-m';
@@ -10,10 +10,14 @@ import { useAutoScroll } from '@/hooks/useAutoScroll';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { shinyTextStyles } from '@/styles';
+import { useDensity } from '@/styles/density';
 
+import StepStatusBox from '../../../components/StepStatusBox';
+import { STEP_ACTION_ICON_SIZE, STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import { messageStateSelectors, useConversationStore } from '../../../store';
 import {
   TIME_MS_PER_SECOND,
+  WORKFLOW_ANIMATED_MAX_TOOLS,
   WORKFLOW_EXPANDED_SCROLL_THRESHOLD_PX,
   WORKFLOW_HEADLINE_DEBOUNCE_MS,
   WORKFLOW_PROSE_IDLE_COMMIT_MS,
@@ -21,6 +25,7 @@ import {
   WORKFLOW_STREAMING_TITLE_MIN_HEIGHT_PX,
   WORKFLOW_WORKING_ELAPSED_SHOW_AFTER_MS,
 } from '../constants';
+import { findLiveViewCall } from '../liveView';
 import {
   areWorkflowToolsComplete,
   formatReasoningDuration,
@@ -30,6 +35,8 @@ import {
   shapeProseForWorkflowHeadline,
 } from '../toolDisplayNames';
 import { getBlocksEndCreatedAt, getFirstBlockCreatedAt } from './groupChain';
+import LiveViewButton from './LiveViewButton';
+import { findRevealBlockIndex, type RevealTarget } from './revealTarget';
 import type { RenderableAssistantContentBlock } from './types';
 import WorkflowExpandedList from './WorkflowExpandedList';
 
@@ -38,6 +45,20 @@ const WORKFLOW_EXPAND_TOGGLE_TRANSITION = {
   duration: 0.18,
   ease: [0.4, 0, 0.2, 1],
 } as const;
+
+// Animating the panel height re-lays out every mounted row on each frame; a
+// long list opens and closes in one step instead.
+const INSTANT_PANEL = { panel: { transitionDuration: '0s' } };
+const WORKFLOW_STYLES = {
+  compact: {
+    default: STEP_TRIGGER_STYLES.compact,
+    large: { ...STEP_TRIGGER_STYLES.compact, ...INSTANT_PANEL },
+  },
+  loose: {
+    default: STEP_TRIGGER_STYLES.loose,
+    large: { ...STEP_TRIGGER_STYLES.loose, ...INSTANT_PANEL },
+  },
+};
 
 export type WorkflowExpandLevel = 'collapsed' | 'semi' | 'full';
 
@@ -67,6 +88,11 @@ interface WorkflowCollapseProps {
    * multi-frame animation, once as the fold swap — is what makes the
    * conversation visibly jitter when a turn with tool calls finishes.
    */
+  /**
+   * Transient reveal target from search or deep links; when it matches a block
+   * inside this workflow, forces full expansion and ensures that step mounts.
+   */
+  revealTarget?: RevealTarget;
   suppressAutoCollapse?: boolean;
   workflowChromeComplete?: boolean;
 }
@@ -147,10 +173,12 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     blocks,
     defaultWorkflowExpandLevel,
     disableEditing,
+    revealTarget,
     suppressAutoCollapse = false,
     workflowChromeComplete = false,
   }) => {
     const { t } = useTranslation('chat');
+    const { compact, density } = useDensity();
     const toolCallsUnit = t('task.metrics.toolCallsShort');
     const allTools = useMemo(() => collectTools(blocks), [blocks]);
     const toolsPhaseComplete = areWorkflowToolsComplete(allTools);
@@ -211,12 +239,24 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     // full list (see manualExpandLevel), so nothing is two hops deep.
     const completionInitialLevel: WorkflowExpandLevel = completionDefault ?? 'collapsed';
 
-    const [expandLevel, setExpandLevel] = useState<WorkflowExpandLevel>(() =>
-      allComplete ? completionInitialLevel : streamingInitialLevel,
+    const revealBlockIndex = useMemo(
+      () => findRevealBlockIndex(blocks, revealTarget?.messageId),
+      [blocks, revealTarget?.messageId],
     );
-    const userOpenedRef = useRef(false);
+    const hasRevealTarget = revealBlockIndex !== undefined;
+
+    const [expandLevel, setExpandLevel] = useState<WorkflowExpandLevel>(() =>
+      hasRevealTarget ? 'full' : allComplete ? completionInitialLevel : streamingInitialLevel,
+    );
+    const userOpenedRef = useRef(hasRevealTarget);
     const prevCompleteRef = useRef(allComplete);
     const prevSuppressRef = useRef(suppressAutoCollapse);
+
+    useEffect(() => {
+      if (!hasRevealTarget) return;
+      userOpenedRef.current = true;
+      setExpandLevel('full');
+    }, [hasRevealTarget, revealTarget?.nonce]);
 
     useEffect(() => {
       const wasComplete = prevCompleteRef.current;
@@ -254,6 +294,11 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     ]);
 
     const streaming = !allComplete;
+    // The row is folded for most people while it runs, so what a call draws has its way in here.
+    const liveViewCall = useMemo(
+      () => (streaming ? findLiveViewCall(blocks) : undefined),
+      [blocks, streaming],
+    );
     /** Where a manual open from the summary row lands: the full list, in both
      *  phases. Opening a workflow means "show me everything that ran"; the
      *  height cap only hides part of the answer behind another click. `semi`
@@ -391,20 +436,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     });
 
     const renderStatusBlock = (): React.ReactNode => {
-      const wrapInBlock = (inner: React.ReactNode) => (
-        <Block
-          horizontal
-          align="center"
-          flex="none"
-          height={24}
-          justify="center"
-          style={{ fontSize: 12 }}
-          variant="outlined"
-          width={24}
-        >
-          {inner}
-        </Block>
-      );
+      const wrapInBlock = (inner: React.ReactNode) => <StepStatusBox>{inner}</StepStatusBox>;
 
       if (streaming) {
         return wrapInBlock(
@@ -456,8 +488,14 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
           >
             <ActionIcon
               icon={expandToggleIcon}
-              size={{ blockSize: 24, size: WORKFLOW_EXPAND_TOGGLE_ICON_SIZE }}
               title={expandToggleLabel}
+              size={
+                // The toggle always sits in the row, so in compact it is bounded
+                // by the row's height rather than adding to it.
+                compact
+                  ? STEP_ACTION_ICON_SIZE.compact
+                  : { blockSize: 24, size: WORKFLOW_EXPAND_TOGGLE_ICON_SIZE }
+              }
               onClick={handleToggleExpand}
             />
           </motion.div>
@@ -538,15 +576,23 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
       </Flexbox>
     );
 
+    const accordionStyles =
+      WORKFLOW_STYLES[density][allTools.length > WORKFLOW_ANIMATED_MAX_TOOLS ? 'large' : 'default'];
+
     return (
       <Accordion
         indicatorPlacement="inline"
-        styles={{ trigger: { paddingBlock: 4, paddingInline: 4 } }}
+        styles={accordionStyles}
         value={expandedKeys}
         variant="borderless"
         items={[
           {
-            action: expandToggleNode,
+            action: (
+              <>
+                {liveViewCall && <LiveViewButton {...liveViewCall} />}
+                {expandToggleNode}
+              </>
+            ),
             alwaysShowAction: true,
             children: (
               <WorkflowExpandedList
@@ -554,6 +600,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
                 blocks={blocks}
                 constrained={constrained}
                 disableEditing={disableEditing}
+                revealIndex={revealBlockIndex}
                 scrollRef={scrollRef}
                 onScroll={handleAutoScroll}
               />

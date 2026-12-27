@@ -17,7 +17,7 @@ const log = debug('lobe-server:service:queue:qstash');
 const toQStashDelaySeconds = (delayMs: number): number | undefined => {
   if (delayMs <= 0) return undefined;
 
-  return Math.max(1, Math.round(delayMs / 1000));
+  return Math.max(1, Math.ceil(delayMs / 1000));
 };
 
 /**
@@ -112,6 +112,8 @@ export class QStashQueueServiceImpl implements QueueServiceImpl {
           priority,
           stepIndex,
           timestamp: Date.now(),
+          // With `timestamp`, lets the receiver tell queue lag from the requested delay.
+          delayMs: qstashDelay === undefined ? 0 : qstashDelay * 1000,
         },
         ...(qstashDelay === undefined ? {} : { delay: qstashDelay }),
         ...(deduplicationId ? { deduplicationId: toQStashDeduplicationId(deduplicationId) } : {}),

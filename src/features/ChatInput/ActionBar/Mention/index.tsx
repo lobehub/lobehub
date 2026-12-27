@@ -1,10 +1,10 @@
 import { agentDisplayName } from '@lobechat/types';
 import { type ItemType } from '@lobehub/ui';
-import { Avatar } from '@lobehub/ui';
 import { AtSign } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import { useMentionStore } from '@/store/mention';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
@@ -29,7 +29,8 @@ const Mention = memo(() => {
       currentSession.members?.forEach((agent) => {
         memberItems.push({
           icon: (
-            <Avatar
+            <AgentAvatar
+              agentId={agent.id}
               avatar={agent.avatar}
               background={agent.backgroundColor ?? undefined}
               shape={'square'}

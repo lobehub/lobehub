@@ -8,6 +8,7 @@ import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfi
 import { useCommandMenuContext } from './CommandMenuContext';
 import { CommandItem } from './components';
 import { useCommandMenu } from './useCommandMenu';
+import { stripWorkspacePrefix } from './utils/context';
 import { buildContextCommands, getContextCommands } from './utils/contextCommands';
 
 const ContextCommands = memo(() => {
@@ -19,10 +20,12 @@ const ContextCommands = memo(() => {
   const { menuContext, pathname } = useCommandMenuContext();
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
 
-  // Extract subPath from pathname
+  // Extract subPath from normalized pathname so workspace routes resolve the real segment
   const subPath = useMemo(() => {
-    const pathParts = pathname?.split('/').filter(Boolean);
-    return pathParts && pathParts.length > 1 ? pathParts[1] : undefined;
+    const pathParts = stripWorkspacePrefix(pathname ?? '/')
+      .split('/')
+      .filter(Boolean);
+    return pathParts.length > 1 ? pathParts[1] : undefined;
   }, [pathname]);
 
   const commands = getContextCommands(menuContext, subPath, { enableBusinessFeatures });
@@ -74,7 +77,7 @@ const ContextCommands = memo(() => {
               >
                 <span style={{ opacity: 0.5 }}>{contextName}</span>
                 <ChevronRight
-                  size={14}
+                  size="1em"
                   style={{
                     display: 'inline',
                     marginInline: '6px',
@@ -121,7 +124,7 @@ const ContextCommands = memo(() => {
               >
                 <span style={{ opacity: 0.5 }}>{settingsContextName}</span>
                 <ChevronRight
-                  size={14}
+                  size="1em"
                   style={{
                     display: 'inline',
                     marginInline: '6px',

@@ -15,7 +15,9 @@ import type { SQL } from 'drizzle-orm';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
+import { artboards } from '../../schemas/artboard';
 import { documents, files } from '../../schemas/file';
+import { liveSurfaces } from '../../schemas/liveSurface';
 import { tasks } from '../../schemas/task';
 import { works, workVersions } from '../../schemas/work';
 import { taskOwnership, type WorkContext, workOwnership } from './context';
@@ -66,6 +68,7 @@ export const truncateSummaryText = (value: string | null | undefined): string | 
 /** Provenance fields shared by all four Register*WorkParams shapes. */
 export type WorkVersionEventParams = Pick<
   RegisterTaskWorkParams,
+  | 'agentEditable'
   | 'agentId'
   | 'cumulativeCost'
   | 'cumulativeUsage'
@@ -186,7 +189,14 @@ export interface TaskWorkSummaryQueryRow {
  * Work types whose list rows are fully described by the `works` display columns
  * (unlike `task`, which additionally joins the live tasks table).
  */
-export type DisplayWorkType = 'canvas' | 'document' | 'external' | 'file';
+export type DisplayWorkType =
+  | 'artboard'
+  | 'canvas'
+  | 'document'
+  | 'external'
+  | 'file'
+  | 'collection'
+  | 'live_report';
 
 /** Version-event row for display-backed types (each mutation event). */
 export interface DisplayVersionEventRow {
@@ -203,6 +213,7 @@ export interface DisplayVersionEventRow {
  */
 export const currentTaskSummaryFields = {
   task: {
+    automationMode: sql<string | null>`${tasks.automationMode}`,
     identifier: sql<string | null>`coalesce(${tasks.identifier}, ${works.identifier})`,
     instruction: sql<string | null>`coalesce(${tasks.instruction}, ${works.description})`,
     name: sql<string | null>`coalesce(${tasks.name}, ${works.title})`,
@@ -214,6 +225,7 @@ export const currentTaskSummaryFields = {
 /** Historical task-event projection with fallback to that event's immutable snapshot. */
 export const eventTaskSummaryFields = {
   task: {
+    automationMode: sql<string | null>`${tasks.automationMode}`,
     identifier: sql<string | null>`coalesce(${tasks.identifier}, ${workVersions.identifier})`,
     instruction: sql<string | null>`coalesce(${tasks.instruction}, ${workVersions.description})`,
     name: sql<string | null>`coalesce(${tasks.name}, ${workVersions.title})`,
@@ -283,6 +295,8 @@ export const resourceDeletedField = sql<boolean>`case ${works.resourceType} when
  */
 export const resourceLiveFilter = sql<boolean>`case ${works.resourceType}
   when 'task' then ${tasks.id} is not null
+  when 'artboard' then exists (select 1 from ${artboards} where ${artboards.id} = ${works.resourceId})
+  when 'live_report' then exists (select 1 from ${liveSurfaces} where ${liveSurfaces.id} = ${works.resourceId})
   when 'document' then ${documents.id} is not null and ${documents.isDeleted} is not true
   when 'file' then coalesce(${currentVersions.metadata} ->> 'fileId', '') = '' or exists (
     select 1 from ${files}

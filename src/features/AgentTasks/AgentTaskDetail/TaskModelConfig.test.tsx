@@ -10,7 +10,9 @@ import { initialState as initialTaskState } from '@/store/task/initialState';
 import TaskModelConfig from './TaskModelConfig';
 
 const fixture = vi.hoisted(() => ({
-  agent: {} as AgentStoreState,
+  agent: {} as AgentStoreState & { useHydrateAgentConfig: () => { isLoading: boolean } },
+  agentConfigLoading: false,
+  isLogin: true,
   task: {} as TaskStoreState,
   updateTaskModelConfig: vi.fn(),
 }));
@@ -18,6 +20,13 @@ const fixture = vi.hoisted(() => ({
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
 vi.mock('@/store/agent', () => ({
   useAgentStore: <T,>(selector: (state: AgentStoreState) => T) => selector(fixture.agent),
+}));
+vi.mock('@/store/user', () => ({
+  useUserStore: <T,>(selector: (state: { isLogin: boolean }) => T) =>
+    selector({ isLogin: fixture.isLogin }),
+}));
+vi.mock('@/store/user/selectors', () => ({
+  authSelectors: { isLogin: (s: { isLogin: boolean }) => s.isLogin },
 }));
 vi.mock('@/store/task', () => ({
   useTaskStore: <T,>(
@@ -52,7 +61,10 @@ describe('TaskModelConfig', () => {
         },
         unrelated: { model: 'unrelated-model', provider: 'openai' },
       },
+      useHydrateAgentConfig: vi.fn(() => ({ isLoading: fixture.agentConfigLoading })),
     };
+    fixture.agentConfigLoading = false;
+    fixture.isLogin = true;
     fixture.task = {
       ...initialTaskState,
       activeTaskId: 'T-1',
@@ -118,5 +130,29 @@ describe('TaskModelConfig', () => {
     fixture.task.taskDetailMap['T-1'].config = {};
     render(<TaskModelConfig />);
     expect(screen.getByRole('button', { name: 'openai / gpt-4o' })).toBeVisible();
+  });
+
+  it('holds a placeholder instead of a fallback model until the assignee config lands', () => {
+    delete fixture.agent.agentMap.assignee;
+    fixture.agentConfigLoading = true;
+    fixture.task.taskDetailMap['T-1'].config = {};
+    const { rerender } = render(<TaskModelConfig />);
+    expect(screen.getByTestId('assignee-config-placeholder')).toBeInTheDocument();
+    // The surrounding chat's agent must never show through as the task's model.
+    expect(screen.queryByRole('button', { name: /unrelated-model/ })).not.toBeInTheDocument();
+
+    fixture.agent.agentMap.assignee = { model: 'gpt-4o', provider: 'openai' };
+    fixture.agentConfigLoading = false;
+    // The fixture store is not reactive: remount to read the landed config.
+    rerender(<TaskModelConfig key={'landed'} />);
+    expect(screen.queryByTestId('assignee-config-placeholder')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'openai / gpt-4o' })).toBeVisible();
+  });
+
+  it('renders the picker when the assignee config settles to nothing', () => {
+    delete fixture.agent.agentMap.assignee;
+    fixture.agentConfigLoading = false;
+    render(<TaskModelConfig />);
+    expect(screen.queryByTestId('assignee-config-placeholder')).not.toBeInTheDocument();
   });
 });

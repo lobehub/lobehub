@@ -1,7 +1,11 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultEmpty,
+  ToolResultImages,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Image, PreviewGroup, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 interface ImageOutputState {
@@ -13,21 +17,17 @@ export const ImageOutputRender = ({
 }: BuiltinRenderProps<unknown, ImageOutputState>) => {
   const { t } = useTranslation('plugin');
   const images = pluginState?.images?.filter(({ url }) => !!url) ?? [];
-  if (images.length === 0) return <Text>{t('builtins.codex.imageOutput.unavailable')}</Text>;
+  if (images.length === 0)
+    return (
+      <ToolResult>
+        <ToolResultEmpty>{t('builtins.codex.imageOutput.unavailable')}</ToolResultEmpty>
+      </ToolResult>
+    );
 
   return (
-    <PreviewGroup>
-      <Flexbox gap={8}>
-        {images.map((image, index) => (
-          <Image
-            alt={t('builtins.codex.apiName.image_output')}
-            key={image.fileId || image.url || index}
-            maxHeight={600}
-            src={image.url}
-            style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
-          />
-        ))}
-      </Flexbox>
-    </PreviewGroup>
+    <ToolResultImages
+      alt={t('builtins.codex.apiName.image_output')}
+      images={images.map(({ url }) => ({ url }))}
+    />
   );
 };

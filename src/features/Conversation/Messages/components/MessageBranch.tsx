@@ -4,6 +4,8 @@ import * as stylex from '@stylexjs/stylex';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { useConversationStore } from '../../store';
 
 const styles = stylex.create({
@@ -81,7 +83,7 @@ const MessageBranch = memo<MessageBranchProps>(({ activeBranchIndex, count, mess
         tabIndex={canGoPrevious ? 0 : -1}
         onClick={handlePrevious}
       >
-        <Icon icon={ChevronLeft} size={16} />
+        <Icon icon={ChevronLeft} size={ICON_SIZE.md} />
       </div>
       <Center className={stylex.props(styles.text).className}>
         {activeBranchIndex + 1}/{count}
@@ -92,7 +94,7 @@ const MessageBranch = memo<MessageBranchProps>(({ activeBranchIndex, count, mess
         tabIndex={canGoNext ? 0 : -1}
         onClick={handleNext}
       >
-        <Icon icon={ChevronRight} size={16} />
+        <Icon icon={ChevronRight} size={ICON_SIZE.md} />
       </div>
     </Flexbox>
   );

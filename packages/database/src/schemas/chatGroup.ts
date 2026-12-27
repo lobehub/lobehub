@@ -112,6 +112,8 @@ export const chatGroupsAgents = pgTable(
   (t) => ({
     pk: primaryKey({ columns: [t.chatGroupId, t.agentId] }),
     userIdIdx: index('chat_groups_agents_user_id_idx').on(t.userId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    agentIdIdx: index('chat_groups_agents_agent_id_idx').on(t.agentId),
     workspaceIdIdx: index('chat_groups_agents_workspace_id_idx').on(t.workspaceId),
   }),
 );

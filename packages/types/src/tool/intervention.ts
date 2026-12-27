@@ -138,15 +138,19 @@ export interface UserInterventionConfig {
    * - auto-run: Automatically approve all tools without user consent
    * - allow-list: Only approve tools in the allow list
    * - manual: Use tool's own humanIntervention config (default)
-   * - headless: Fully automated mode for async tasks - all tools execute automatically,
-   *             security blacklist tools are skipped (not blocked)
+   * - headless: Fully automated mode for async tasks - tools execute automatically,
+   *             except calls matching the security blacklist, which return a blocked
+   *             result instead of running
    */
   approvalMode: 'auto-run' | 'allow-list' | 'manual' | 'headless';
+  /** Return a blocked tool result when approval is needed and nobody can respond. */
+  unattended?: boolean;
 }
 
 export const UserInterventionConfigSchema = z.object({
   allowList: z.array(z.string()).optional(),
   approvalMode: z.enum(['auto-run', 'allow-list', 'manual', 'headless']),
+  unattended: z.boolean().optional(),
 });
 
 /**
@@ -163,6 +167,8 @@ export type ToolInterventionPresentation = {
 };
 
 const ASK_USER_QUESTION_IDENTIFIERS = new Set([
+  'antigravity',
+  'builtin-user-interaction',
   'claude-code',
   'codex',
   'copilot',
@@ -192,15 +198,12 @@ export const classifyToolInterventionPresentation = (
     return { interactionKind: 'question', surface: 'form' };
   }
 
-  if (identifier === 'lobe-web-onboarding' && apiName === 'showAgentMarketplace') {
-    return { interactionKind: 'custom', surface: 'form' };
-  }
-
-  // The secure credential form writes the secret itself and then resolves the
-  // call as an ordinary approval, so it keeps tool-approval semantics. It is
-  // still a form: approving it anywhere but the card (Approve all, a push or
-  // notification action) would skip the form and never store the secret.
-  if (identifier === 'lobe-creds' && apiName === 'requestCredsInput') {
+  // Keep ordinary approval semantics, but require the card: a batch or push
+  // action would skip secret entry or the review of the exact device grant.
+  if (
+    identifier === 'lobe-creds' &&
+    (apiName === 'requestCredsInput' || apiName === 'authorizeDeviceCredential')
+  ) {
     return { interactionKind: 'tool_approval', surface: 'form' };
   }
 

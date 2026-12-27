@@ -113,6 +113,8 @@ export function createMockStore(overrides: Record<string, any> = {}) {
     internal_toggleToolCallingStreaming: vi.fn(),
     markTopicUnread: vi.fn(),
     messagesMap: {},
+    // The queue the drain reads to decide what goes next; tests that drain set it.
+    queuedMessages: {} as Record<string, any[]>,
     operations: {
       'op-1': {
         context: { agentId: 'agent-1', scope: 'main', topicId: 'topic-1' },

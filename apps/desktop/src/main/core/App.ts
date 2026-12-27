@@ -24,8 +24,10 @@ import {
   fileSearchBinaries,
   runtimeEnvironmentBinaries,
 } from '@/modules/binaries';
-import { generateCliWrapper, getCliWrapperDir } from '@/modules/cliEmbedding';
+import { generateCliWrapper, getCliWrapperDir, prepareCliEntry } from '@/modules/cliEmbedding';
+import { syncDebugLogging } from '@/modules/debugLogging';
 import { PermissionGuide } from '@/modules/permissionGuide/PermissionGuide';
+import { applyRemoteDebuggingSwitch } from '@/modules/remoteDebugging';
 import { ScreenCaptureManager } from '@/modules/screenCapture/ScreenCaptureManager';
 import { BUILD_CHANNEL, UPDATE_SERVER_URL } from '@/modules/updater/configs';
 import type { IServiceModule, ServiceLifecycle, ServiceModule } from '@/services';
@@ -37,6 +39,7 @@ import { refreshShellPath } from '@/utils/shellPath';
 import { BrowserManager } from './browser/BrowserManager';
 import { backendProxyProtocolManager } from './infrastructure/BackendProxyProtocolManager';
 import { BinaryManager } from './infrastructure/BinaryManager';
+import { CliUpdateManager } from './infrastructure/cliOta/CliUpdateManager';
 import { CoreUpdateManager } from './infrastructure/coreOta/CoreUpdateManager';
 import { I18nManager } from './infrastructure/I18nManager';
 import { IoCContainer } from './infrastructure/IoCContainer';
@@ -75,6 +78,7 @@ export class App {
   protocolManager: ProtocolManager;
   rendererUrlManager: RendererUrlManager;
   coreUpdateManager: CoreUpdateManager;
+  cliUpdateManager: CliUpdateManager;
   localFileProtocolManager: LocalFileProtocolManager;
   binaryManager: BinaryManager;
   screenCaptureManager: ScreenCaptureManager;
@@ -128,6 +132,7 @@ export class App {
     logger.debug('Initializing App');
     // Initialize store manager
     this.storeManager = new StoreManager(this);
+    syncDebugLogging(this.storeManager);
 
     this.rendererUrlManager = new RendererUrlManager();
     // Wire the backend reverse-proxy as an `app://` interceptor: keeps
@@ -178,6 +183,15 @@ export class App {
 
     this.coreUpdateManager = new CoreUpdateManager(this);
     this.coreUpdateManager.initialize();
+    try {
+      prepareCliEntry();
+    } catch (error) {
+      logger.warn('Failed to prepare the CLI entry:', error);
+    }
+    this.cliUpdateManager = new CliUpdateManager(this);
+    void this.cliUpdateManager
+      .initialize()
+      .catch((error) => logger.warn('CLI OTA initialization failed:', error));
     app.on('web-contents-created', (_event, webContents) => {
       webContents.on('render-process-gone', () => {
         this.coreUpdateManager.handleRendererCrash();
@@ -320,9 +334,10 @@ export class App {
 
     app.on('activate', this.onActivate);
 
-    // Deep links should be actionable as soon as the main window exists.
-    void this.protocolManager.processPendingUrls().catch((error) => {
-      logger.error('Failed to process pending protocol URLs:', error);
+    // Deep links and launch directories should be actionable as soon as the
+    // main window exists.
+    void this.protocolManager.processPendingTargets().catch((error) => {
+      logger.error('Failed to process pending launch targets:', error);
     });
 
     // Work that can trigger disk, network, native permission, or UI setup is
@@ -395,6 +410,7 @@ export class App {
     // Initialize updater manager
     await this.updaterManager.initialize();
     this.coreUpdateManager.startScheduledChecks();
+    this.cliUpdateManager.startScheduledChecks();
     this.screenCaptureManager.prewarmPermissionCheck();
 
     logger.info('Post-first-frame initialization completed');
@@ -505,6 +521,7 @@ export class App {
 
     app.commandLine.appendSwitch('enable-precise-memory-info');
     app.commandLine.appendSwitch('enable-features', this.chromeFlags.join(','));
+    applyRemoteDebuggingSwitch(this.storeManager.get('remoteDebuggingEnabled', false));
 
     logger.debug('Waiting for app to be ready');
     await app.whenReady();

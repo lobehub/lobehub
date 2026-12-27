@@ -1,3 +1,6 @@
+import { Tag } from '@lobehub/ui';
+import { createElement } from 'react';
+
 import { formatValue } from '../format';
 
 const WIDE_RANGES: [number, number][] = [
@@ -33,18 +36,74 @@ export interface CanvasTableColumn {
   title?: string;
 }
 
-export const toTableColumns = (columns: CanvasTableColumn[], rows: Record<string, unknown>[]) =>
+const STATUS_TONE: [RegExp, string][] = [
+  [
+    /^(active|paid|done|complete|completed|approved|live|healthy|online|shipped|delivered|resolved|success|passed|on track)$/i,
+    'success',
+  ],
+  [
+    /^(pending|trial|review|in review|in progress|waiting|draft|scheduled|queued|at risk|degraded|warning|paused)$/i,
+    'warning',
+  ],
+  [
+    /^(overdue|failed|failing|blocked|cancelled|canceled|declined|error|offline|down|churned|rejected|critical|late)$/i,
+    'error',
+  ],
+  [/^(new|info|beta|open|planned)$/i, 'info'],
+];
+
+const badgeTone = (word: string) =>
+  STATUS_TONE.find(([pattern]) => pattern.test(word.trim()))?.[1] ?? 'purple';
+
+const NUMERIC_FORMATS = new Set(['number', 'compact', 'percent', 'currency']);
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
+
+const cellText = (value: unknown, format: string | undefined, locale?: string) => {
+  if (format === 'date' && typeof value === 'string' && ISO_DATE.test(value)) {
+    const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
+    if (!Number.isNaN(date.getTime()))
+      return new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }).format(date);
+  }
+  return formatValue(value, format);
+};
+
+const compare = (a: unknown, b: unknown) =>
+  typeof a === 'number' && typeof b === 'number'
+    ? a - b
+    : String(a ?? '').localeCompare(String(b ?? ''));
+
+export const toTableColumns = (
+  columns: CanvasTableColumn[],
+  rows: Record<string, unknown>[],
+  locale?: string,
+) =>
   columns.map((column) => {
-    const render = (value: unknown) => formatValue(value, column.format);
-    const cellsFit = rows.every((row) => isShortText(render(row[column.key])));
+    const text = (value: unknown) => cellText(value, column.format, locale);
+    const render =
+      column.format === 'badge'
+        ? (value: unknown) => {
+            const word = text(value);
+            return word
+              ? createElement(Tag, { color: badgeTone(word), shape: 'round', size: 'small' }, word)
+              : null;
+          }
+        : text;
+    const cellsFit = rows.every((row) => isShortText(text(row[column.key])));
     return {
-      align: column.align,
+      align:
+        column.align ?? (column.format && NUMERIC_FORMATS.has(column.format) ? 'right' : undefined),
       dataIndex: column.key,
       key: column.key,
       minWidth: cellsFit ? undefined : WRAPPING_COLUMN_MIN_WIDTH,
       onCell: cellsFit ? () => NO_WRAP : undefined,
       onHeaderCell: isShortText(String(column.title ?? '')) ? () => NO_WRAP : undefined,
       render,
+      sorter: (a: Record<string, unknown>, b: Record<string, unknown>) =>
+        compare(a[column.key], b[column.key]),
       title: column.title,
     };
   });

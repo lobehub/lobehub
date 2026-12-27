@@ -13,6 +13,7 @@ import {
   projectWorkingDirectories,
   topics,
   users,
+  workspaces,
 } from '../../schemas';
 import {
   normalizeProjectDirectory,
@@ -114,19 +115,14 @@ describe('project directory queries', () => {
     expect(await runnable()).toBe(true);
     await expect(model.resolve(directory.id)).resolves.toBeTruthy();
 
-    // A disabled project-environment link keeps the directory listed, but a
-    // start there would be refused, so the row is not runnable.
-    await db
-      .update(projectEnvironments)
-      .set({ enabled: false })
-      .where(eq(projectEnvironments.projectId, base.projectId));
+    // A disabled environment keeps the directory listed, but a start there
+    // would be refused, so the row is not runnable.
+    const { environmentId } = await model.resolve(directory.id);
+    await db.update(environments).set({ enabled: false }).where(eq(environments.id, environmentId));
     expect(await runnable()).toBe(false);
     await expect(model.resolve(directory.id)).rejects.toThrow('disabled');
 
-    await db
-      .update(projectEnvironments)
-      .set({ enabled: true })
-      .where(eq(projectEnvironments.projectId, base.projectId));
+    await db.update(environments).set({ enabled: true }).where(eq(environments.id, environmentId));
     await db
       .update(projectWorkingDirectories)
       .set({ permission: 'readOnly' })
@@ -208,6 +204,83 @@ describe('project directory queries', () => {
         agentTitle: 'Design Agent',
         agentAvatar: '🎨',
       }),
+    ]);
+  });
+
+  // The router's view guard refuses the whole list over one hidden row; relocate still needs
+  // every bound conversation so a hidden one refuses the move instead of being left behind.
+  it("lists another member's private-agent conversations only for moves, not for reading", async () => {
+    const workspaceId = 'directory-private-agent-workspace';
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      name: 'Directory workspace',
+      primaryOwnerId: userId,
+      slug: workspaceId,
+    });
+    await db.insert(agents).values([
+      { id: 'ws-coordinator', userId, workspaceId },
+      { id: 'ws-shared-agent', userId, visibility: 'public', workspaceId },
+      { id: 'ws-private-agent', userId, visibility: 'private', workspaceId },
+    ]);
+    await db.insert(projects).values({
+      coordinatorAgentId: 'ws-coordinator',
+      id: 'ws-project',
+      identifier: 'WSP',
+      name: 'Shared project',
+      userId,
+      visibility: 'public',
+      workspaceId,
+    });
+    const [device] = await db
+      .insert(devices)
+      .values({
+        deviceId: 'ws-directory-device',
+        identitySource: 'fallback',
+        platform: 'linux',
+        userId,
+        visibility: 'public',
+        workspaceId,
+      })
+      .returning();
+    const [directory] = await db
+      .insert(projectWorkingDirectories)
+      .values({
+        addedByUserId: userId,
+        deviceId: device.id,
+        name: base.name,
+        path: base.path,
+        projectId: 'ws-project',
+        workspaceId,
+      })
+      .returning();
+    const topic = (id: string, agentId: string) => ({
+      agentId,
+      id,
+      projectId: 'ws-project',
+      projectWorkingDirectoryId: directory.id,
+      title: id,
+      userId,
+      workspaceId,
+    });
+    await db
+      .insert(topics)
+      .values([
+        topic('ws-shared-topic', 'ws-shared-agent'),
+        topic('ws-private-topic', 'ws-private-agent'),
+      ]);
+    const member = new ProjectWorkingDirectoryModel(db, otherUserId, workspaceId);
+    const creator = new ProjectWorkingDirectoryModel(db, userId, workspaceId);
+
+    expect((await member.listTopics(directory.id)).map((row) => row.id)).toEqual([
+      'ws-shared-topic',
+    ]);
+    expect((await creator.listTopics(directory.id)).map((row) => row.id).toSorted()).toEqual([
+      'ws-private-topic',
+      'ws-shared-topic',
+    ]);
+    expect((await member.listBoundTopicIds(directory.id)).toSorted()).toEqual([
+      'ws-private-topic',
+      'ws-shared-topic',
     ]);
   });
 });

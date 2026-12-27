@@ -1,4 +1,5 @@
-import type { ClaudeCodeScopedWeekly, HeteroQuotaWindow } from './snapshot';
+import type { ClaudeCodeScopedWeekly } from '../adapters/claudeCode/quota';
+import type { HeteroQuotaWindow } from './snapshot';
 import type { QuotaLimitReading } from './types';
 import { windowSecondsForKind } from './types';
 
@@ -79,9 +80,14 @@ export const toQuotaWindow = (reading: QuotaDisplayReading, now: number): Hetero
   };
 };
 
-/** The 5-hour window; `five_hour` is the pre-`limits[]` spelling. */
+/**
+ * The account-wide 5-hour window; `five_hour` is the pre-`limits[]` spelling.
+ * A scoped one (Codex reports a session window per metered bucket, e.g.
+ * `codex_other`) is not the account's session: counting it would let a side
+ * bucket's reading overwrite the main one.
+ */
 export const isSessionLimit = (reading: QuotaDisplayReading): boolean =>
-  reading.limitType === 'session' || reading.limitType === 'five_hour';
+  (reading.limitType === 'session' || reading.limitType === 'five_hour') && !reading.scopeKey;
 
 /**
  * The account-wide weekly window. Anthropic has renamed this kind before

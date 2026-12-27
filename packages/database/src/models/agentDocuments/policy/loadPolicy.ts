@@ -1,3 +1,5 @@
+import { testLoadRuleRegexp } from '@lobechat/agent-templates';
+
 import { DocumentLoadRule } from '../types';
 
 export type AgentDocumentLoadRule = 'always' | 'by-keywords' | 'by-regexp' | 'by-time-range';
@@ -63,12 +65,7 @@ export const matchesLoadRules = (
       return keywords.some((keyword) => userMessage.includes(keyword));
     }
     case 'by-regexp': {
-      if (!rules?.regexp || !context.currentUserMessage) return false;
-      try {
-        return new RegExp(rules.regexp, 'i').test(context.currentUserMessage);
-      } catch {
-        return false;
-      }
+      return testLoadRuleRegexp(rules?.regexp, context.currentUserMessage);
     }
     case 'by-time-range': {
       const now = context.currentTime || new Date();

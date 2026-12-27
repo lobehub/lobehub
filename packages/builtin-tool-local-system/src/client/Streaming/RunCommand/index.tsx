@@ -1,7 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultCode } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinStreamingProps } from '@lobechat/types';
-import { Highlighter } from '@lobehub/ui';
 import { memo } from 'react';
 
 interface RunCommandParams {
@@ -17,16 +17,11 @@ export const RunCommandStreaming = memo<BuiltinStreamingProps<RunCommandParams>>
   if (!command) return null;
 
   return (
-    <Highlighter
-      animated
-      wrap
-      language={'sh'}
-      showLanguage={false}
-      style={{ padding: '4px 8px' }}
-      variant={'outlined'}
-    >
-      {command}
-    </Highlighter>
+    <ToolResult>
+      <ToolResultCode animated language={'sh'}>
+        {command}
+      </ToolResultCode>
+    </ToolResult>
   );
 });
 

@@ -125,5 +125,3 @@ jobs:
       - name: Publish to npm
         run: npm publish --provenance --access public
         working-directory: packages/model-bank
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -1,12 +1,12 @@
 // @vitest-environment node
-import type { TopicAnalysisResult } from '@lobechat/types';
+import type { TopicAnalysisResult, TopicAnalysisReview } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { messages, topicAnalyses, topics, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { TopicAnalysisModel } from '../topicAnalysis';
+import { decodeReviewedTopicAnalysisCursor, TopicAnalysisModel } from '../topicAnalysis';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -300,6 +300,279 @@ describe('TopicAnalysisModel', () => {
       await personalModel.save({ ...snapshot, result: result(), topicId, usage });
 
       expect(await personalModel.findByTopic(topicId, 'v1')).toMatchObject(usage);
+    });
+  });
+
+  describe('reviews', () => {
+    const review = (overrides: Partial<TopicAnalysisReview> = {}): TopicAnalysisReview => ({
+      expected: {},
+      modelSnapshot: {
+        analyzedAt: '2026-10-30T12:00:00.000Z',
+        category: 'coding',
+        collaborationMode: 'directive',
+        intent: 'doing',
+        model: 'model-a',
+        outcome: 'success',
+        promptVersion: 'p1',
+        secondaryCategory: null,
+      },
+      reviewedAt: '2026-11-01T00:00:00.000Z',
+      verdict: 'correct',
+      ...overrides,
+    });
+    const key = { taxonomyVersion: 'v1', topicId };
+
+    beforeEach(async () => {
+      await personalModel.save({ ...snapshot, result: result(), topicId });
+    });
+
+    it('finds an analysis without an owner scope', async () => {
+      await workspaceModel.save({
+        lastMessageId: 'msg_ws',
+        lastMessageUpdatedAt: T1,
+        result: result(),
+        topicId: workspaceTopicId,
+      });
+
+      expect(
+        await TopicAnalysisModel.findByTopicVersion(serverDB, workspaceTopicId, 'v1'),
+      ).toMatchObject({ topicId: workspaceTopicId, userId, workspaceId });
+      expect(await TopicAnalysisModel.findByTopicVersion(serverDB, topicId, 'v2')).toBeUndefined();
+    });
+
+    it('sets one source without touching the analysis or its updatedAt', async () => {
+      const before = await TopicAnalysisModel.findByTopicVersion(serverDB, topicId, 'v1');
+      const human = review({ note: 'looks right', reviewer: 'user_reviewer' });
+
+      const row = await TopicAnalysisModel.setReview(serverDB, {
+        ...key,
+        review: human,
+        source: 'human',
+      });
+
+      expect(row?.review).toEqual({ human });
+      expect(row).toMatchObject({ category: 'coding', intent: 'doing', outcome: 'success' });
+      expect(row?.updatedAt.toISOString()).toBe(before?.updatedAt.toISOString());
+    });
+
+    it('keeps each source apart and replaces only the one written', async () => {
+      const human = review();
+      const judge = review({
+        expected: { category: 'research', collaborationMode: 'validation' },
+        reviewer: 'judge-model',
+        verdict: 'corrected',
+      });
+      await TopicAnalysisModel.setReview(serverDB, { ...key, review: human, source: 'human' });
+      await TopicAnalysisModel.setReview(serverDB, { ...key, review: judge, source: 'judge' });
+
+      const replacement = review({
+        expected: { outcome: 'partial' },
+        reviewedAt: '2026-11-02T00:00:00.000Z',
+        verdict: 'unsure',
+      });
+      const row = await TopicAnalysisModel.setReview(serverDB, {
+        ...key,
+        review: replacement,
+        source: 'human',
+      });
+
+      expect(row?.review).toEqual({ human: replacement, judge });
+    });
+
+    it('removes one source and clears the column after the last one', async () => {
+      const human = review();
+      const judge = review({ reviewer: 'judge-model' });
+      await TopicAnalysisModel.setReview(serverDB, { ...key, review: human, source: 'human' });
+      await TopicAnalysisModel.setReview(serverDB, { ...key, review: judge, source: 'judge' });
+
+      expect(
+        (await TopicAnalysisModel.setReview(serverDB, { ...key, review: null, source: 'human' }))
+          ?.review,
+      ).toEqual({ judge });
+      expect(
+        (await TopicAnalysisModel.setReview(serverDB, { ...key, review: null, source: 'judge' }))
+          ?.review,
+      ).toBeNull();
+      // Removing a review that is not there is a no-op on an unreviewed analysis.
+      expect(
+        (await TopicAnalysisModel.setReview(serverDB, { ...key, review: null, source: 'judge' }))
+          ?.review,
+      ).toBeNull();
+    });
+
+    it('returns null when the topic has no analysis under that version', async () => {
+      expect(
+        await TopicAnalysisModel.setReview(serverDB, {
+          review: review(),
+          source: 'human',
+          taxonomyVersion: 'v2',
+          topicId,
+        }),
+      ).toBeNull();
+      expect(
+        await TopicAnalysisModel.setReview(serverDB, {
+          review: null,
+          source: 'human',
+          taxonomyVersion: 'v1',
+          topicId: 'tpc_missing',
+        }),
+      ).toBeNull();
+    });
+
+    it('keeps the review when the topic is analyzed again', async () => {
+      const human = review({ expected: { category: 'research' }, verdict: 'corrected' });
+      await TopicAnalysisModel.setReview(serverDB, { ...key, review: human, source: 'human' });
+      await addNewerMessage();
+
+      const reanalyzed = await personalModel.save({
+        ...newerSnapshot,
+        result: result({ category: 'research' }),
+        topicId,
+      });
+
+      expect(reanalyzed).toMatchObject({ category: 'research', review: { human } });
+    });
+
+    it('is removed with its reviews when the topic, user or workspace goes', async () => {
+      await workspaceModel.save({
+        lastMessageId: 'msg_ws',
+        lastMessageUpdatedAt: T1,
+        result: result(),
+        topicId: workspaceTopicId,
+      });
+      await TopicAnalysisModel.setReview(serverDB, { ...key, review: review(), source: 'human' });
+      await TopicAnalysisModel.setReview(serverDB, {
+        review: review(),
+        source: 'judge',
+        taxonomyVersion: 'v1',
+        topicId: workspaceTopicId,
+      });
+
+      await serverDB.delete(workspaces).where(eq(workspaces.id, workspaceId));
+      expect(await serverDB.select().from(topicAnalyses)).toHaveLength(1);
+
+      await serverDB.delete(users).where(eq(users.id, userId));
+      expect(await serverDB.select().from(topicAnalyses)).toHaveLength(0);
+    });
+
+    describe('listReviewed', () => {
+      const topicIds = ['tpc_review_a', 'tpc_review_b', 'tpc_review_c'];
+
+      beforeEach(async () => {
+        // Three more analyzed topics under v1, plus one under v2.
+        await serverDB.insert(topics).values(topicIds.map((id) => ({ id, userId })));
+        await serverDB.insert(topicAnalyses).values([
+          ...topicIds.map((id) => ({
+            category: 'coding',
+            taxonomyVersion: 'v1',
+            topicId: id,
+            userId,
+          })),
+          { category: 'coding', taxonomyVersion: 'v2', topicId: 'tpc_review_a', userId },
+        ]);
+        const at = (day: number) => `2026-11-0${day}T00:00:00.000Z`;
+        const write = (id: string, source: 'human' | 'judge', day: number, version = 'v1') =>
+          TopicAnalysisModel.setReview(serverDB, {
+            review: review({ reviewedAt: at(day) }),
+            source,
+            taxonomyVersion: version,
+            topicId: id,
+          });
+
+        await write('tpc_review_a', 'human', 1);
+        await write('tpc_review_a', 'judge', 5);
+        await write('tpc_review_b', 'human', 3);
+        await write('tpc_review_c', 'judge', 4);
+        await write('tpc_review_a', 'human', 9, 'v2');
+        // `topicId` (from the outer beforeEach) stays unreviewed.
+      });
+
+      const topicsOf = (items: { topicId: string }[]) => items.map((item) => item.topicId);
+
+      it('lists reviewed analyses of one version, newest review first', async () => {
+        const { items, nextCursor } = await TopicAnalysisModel.listReviewed(serverDB, {
+          limit: 10,
+          taxonomyVersion: 'v1',
+        });
+
+        expect(topicsOf(items)).toEqual(['tpc_review_a', 'tpc_review_c', 'tpc_review_b']);
+        expect(nextCursor).toBeNull();
+      });
+
+      it("filters by source and orders by that source's review time", async () => {
+        const human = await TopicAnalysisModel.listReviewed(serverDB, {
+          limit: 10,
+          source: 'human',
+          taxonomyVersion: 'v1',
+        });
+        const judge = await TopicAnalysisModel.listReviewed(serverDB, {
+          limit: 10,
+          source: 'judge',
+          taxonomyVersion: 'v1',
+        });
+
+        expect(topicsOf(human.items)).toEqual(['tpc_review_b', 'tpc_review_a']);
+        expect(topicsOf(judge.items)).toEqual(['tpc_review_a', 'tpc_review_c']);
+      });
+
+      it('pages with the cursor', async () => {
+        const first = await TopicAnalysisModel.listReviewed(serverDB, {
+          limit: 2,
+          taxonomyVersion: 'v1',
+        });
+        expect(topicsOf(first.items)).toEqual(['tpc_review_a', 'tpc_review_c']);
+        expect(decodeReviewedTopicAnalysisCursor(first.nextCursor!)).toEqual({
+          id: first.items[1].id,
+          reviewedAt: '2026-11-04T00:00:00.000Z',
+        });
+
+        const second = await TopicAnalysisModel.listReviewed(serverDB, {
+          cursor: first.nextCursor!,
+          limit: 2,
+          taxonomyVersion: 'v1',
+        });
+        expect(topicsOf(second.items)).toEqual(['tpc_review_b']);
+        expect(second.nextCursor).toBeNull();
+      });
+
+      it('breaks review-time ties by id', async () => {
+        await TopicAnalysisModel.setReview(serverDB, {
+          review: review({ reviewedAt: '2026-11-04T00:00:00.000Z' }),
+          source: 'human',
+          taxonomyVersion: 'v1',
+          topicId: 'tpc_review_b',
+        });
+
+        const pages: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await TopicAnalysisModel.listReviewed(serverDB, {
+            cursor,
+            limit: 1,
+            taxonomyVersion: 'v1',
+          });
+          pages.push(...topicsOf(page.items));
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+
+        expect(pages).toHaveLength(3);
+        expect(new Set(pages)).toEqual(new Set(topicIds));
+        expect(pages[0]).toBe('tpc_review_a');
+      });
+
+      it('rejects a cursor it did not produce', async () => {
+        await expect(
+          TopicAnalysisModel.listReviewed(serverDB, {
+            cursor: 'not-a-cursor',
+            limit: 10,
+            taxonomyVersion: 'v1',
+          }),
+        ).rejects.toThrow(TypeError);
+        expect(decodeReviewedTopicAnalysisCursor('2026-11-01T00:00:00.000Z_nope')).toBeNull();
+        expect(
+          decodeReviewedTopicAnalysisCursor('garbage_00000000-0000-0000-0000-000000000000'),
+        ).toBeNull();
+      });
     });
   });
 });

@@ -5,7 +5,9 @@ import { DownloadIcon, PauseIcon, PlayIcon, RotateCcwIcon, XIcon } from 'lucide-
 import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { VoiceMessageUploadState } from '@/store/chat/slices/voiceMessage/initialState';
+import { densityVars } from '@/styles/densityVars';
 
 import { useAudioElementSource } from './useAudioElementSource';
 import { useWaveform } from './useWaveform';
@@ -54,13 +56,13 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   container: css`
     display: flex;
-    gap: 12px;
+    gap: ${densityVars.contentGap};
     align-items: center;
 
     width: 360px;
     max-width: 100%;
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: 12px;
 
@@ -337,7 +339,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
           type={'button'}
           onClick={togglePlay}
         >
-          <Icon icon={isPlaying ? PauseIcon : PlayIcon} size={16} />
+          <Icon icon={isPlaying ? PauseIcon : PlayIcon} size={ICON_SIZE.md} />
         </button>
         <div className={styles.waveformWrap}>
           <button
@@ -377,7 +379,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
             type={'button'}
             onClick={() => void handleDownload()}
           >
-            <Icon icon={DownloadIcon} size={15} />
+            <Icon icon={DownloadIcon} size={ICON_SIZE.sm} />
           </button>
         )}
         {uploadState && (
@@ -390,7 +392,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
                 type="button"
                 onClick={() => onRetryUpload?.()}
               >
-                <Icon icon={RotateCcwIcon} size={14} />
+                <Icon icon={RotateCcwIcon} size={ICON_SIZE.sm} />
               </button>
             )}
             {(isPending || isFailed) && (
@@ -401,7 +403,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
                 type="button"
                 onClick={() => onCancelUpload?.()}
               >
-                <Icon icon={XIcon} size={14} />
+                <Icon icon={XIcon} size={ICON_SIZE.sm} />
               </button>
             )}
           </div>

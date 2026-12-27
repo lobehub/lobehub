@@ -465,4 +465,105 @@ describe('diagnoseTopic', () => {
       expect(diagnoseTopic(healthy).issues).toHaveLength(0);
     });
   });
+
+  describe('compressed history', () => {
+    // `MessageModel.query` folds the compressed members into one synthetic node whose id is the
+    // `message_groups` row's — never a `messages` row, so never a legal `parent_id`.
+    const compressedGroup = (id: string, t: number, lastMessageId?: string): Message =>
+      ({
+        compressedMessages: [],
+        content: 'summary of the earlier conversation',
+        createdAt: t,
+        id,
+        lastMessageId,
+        pinnedMessages: [],
+        role: 'compressedGroup',
+        updatedAt: t,
+      }) as unknown as Message;
+
+    const isGroupId = (id: string) => id.startsWith('mg_');
+
+    it('treats a turn continuing after compression as part of the chain', () => {
+      // u3 points at the last compressed member, which `query()` hides inside the group. The
+      // reader hangs it under the group; the doctor must not call it a detached section.
+      const messages = [
+        compressedGroup('mg_1', 20, 'a2'),
+        ...build([
+          { content: 'next question', id: 'u3', parent: 'a2', role: 'user', t: 100 },
+          { content: 'next answer', id: 'a3', parent: 'u3', role: 'assistant', t: 110 },
+        ]),
+      ];
+
+      expect(diagnoseTopic(messages)).toEqual({ hiddenCount: 0, issues: [], patch: [] });
+    });
+
+    it('reattaches a section stranded after compression onto the last compressed row', () => {
+      const messages = [
+        compressedGroup('mg_1', 20, 'a2'),
+        ...build([
+          { content: 'continued', id: 'u3', parent: 'a2', role: 'user', t: 100 },
+          { content: 'reply', id: 'a3', parent: 'u3', role: 'assistant', t: 110 },
+          // sent with an empty local list → no parent
+          { content: 'stranded', id: 'u4', role: 'user', t: 200 },
+          { content: 'stranded reply', id: 'a4', parent: 'u4', role: 'assistant', t: 210 },
+        ]),
+      ];
+
+      const { patch } = diagnoseTopic(messages);
+      expect(patch).toEqual([{ messageId: 'u4', parentId: 'a3', type: 'reparent' }]);
+    });
+
+    it("writes the group's real last member, never the group id, when the group is the anchor", () => {
+      // The section broke off right after compression, so the only thing before it is the
+      // group. Writing `mg_1` into `parent_id` is what made Repair fail with a foreign-key 500.
+      const messages = [
+        compressedGroup('mg_1', 20, 'a2'),
+        ...build([
+          { content: 'stranded', id: 'u3', role: 'user', t: 100 },
+          { content: 'stranded reply', id: 'a3', parent: 'u3', role: 'assistant', t: 110 },
+        ]),
+      ];
+
+      const { issues, patch } = diagnoseTopic(messages);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]).toMatchObject({ kind: 'segment-split', messageId: 'u3' });
+      expect(patch).toEqual([{ messageId: 'u3', parentId: 'a2', type: 'reparent' }]);
+
+      // Once repaired the reader hangs the section under the group and nothing is left to fix.
+      const repaired = applyPatch(messages, patch);
+      const rendered = renderedIds(repaired);
+      expect(rendered.has('u3')).toBe(true);
+      expect(rendered.has('a3')).toBe(true);
+      expect(diagnoseTopic(repaired).patch).toEqual([]);
+    });
+
+    it('leaves a section stranded behind a group with no resolvable member alone', () => {
+      const messages = [
+        compressedGroup('mg_1', 20),
+        ...build([
+          { content: 'stranded', id: 'u3', role: 'user', t: 100 },
+          { content: 'stranded reply', id: 'a3', parent: 'u3', role: 'assistant', t: 110 },
+        ]),
+      ];
+
+      const { patch } = diagnoseTopic(messages);
+      expect(patch.some((op) => op.type === 'reparent' && isGroupId(op.parentId))).toBe(false);
+      expect(patch).toEqual([]);
+    });
+
+    it('never targets a group node with a branch-index write', () => {
+      const group = compressedGroup('mg_1', 20, 'a2');
+      (group as any).metadata = { activeBranchIndex: 5 };
+      const messages = [
+        group,
+        ...build([
+          { content: 'q', id: 'u3', parent: 'a2', role: 'user', t: 100 },
+          { content: 'q again', id: 'u4', parent: 'a2', role: 'user', t: 200 },
+        ]),
+      ];
+
+      const { patch } = diagnoseTopic(messages);
+      expect(patch.some((op) => isGroupId(op.messageId))).toBe(false);
+    });
+  });
 });

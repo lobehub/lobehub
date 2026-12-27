@@ -50,7 +50,7 @@ const CanvasStorageSummary = memo<CanvasStorageSummaryProps>(({ summary }) => {
           <span {...stylex.props(styles.text)}>
             {t('canvasStorage.orphan.desc', { size: formatSize(summary.orphanSize) })}
           </span>
-          <Button size={'small'} type={'link'} onClick={() => cleanOrphans(summary.orphans)}>
+          <Button size={'small'} variant={'link'} onClick={() => cleanOrphans(summary.orphans)}>
             {t('canvasStorage.orphan.clean')}
           </Button>
         </>

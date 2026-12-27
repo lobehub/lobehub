@@ -176,6 +176,18 @@ describe('GoalModel.list archive filter', () => {
     expect(archived.goals[0].goal.archivedAt).toBeInstanceOf(Date);
   });
 
+  it('lists the Archived tab by archive time, newest put away first', async () => {
+    const older = await createListedGoal('Older', 'canceled');
+    const newer = await createListedGoal('Newer', 'canceled');
+    await archiveModel.archive(newer.id);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await archiveModel.archive(older.id);
+
+    const { goals: rows } = await goalModel.list({ archived: true });
+
+    expect(rows.map((item) => item.goal.id)).toEqual([older.id, newer.id]);
+  });
+
   it('combines the archive filter with a status filter', async () => {
     const achieved = await createListedGoal('Achieved', 'achieved');
     await signOff(achieved.id, 'accepted');

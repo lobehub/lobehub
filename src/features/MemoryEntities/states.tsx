@@ -1,4 +1,4 @@
-import { Button, Empty, Skeleton, SkeletonAvatar, SkeletonText } from '@lobehub/ui';
+import { Button, Empty } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CloudOffIcon } from 'lucide-react';
@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MemoryAnalysis from '@/routes/(main)/memory/features/MemoryAnalysis';
+import { densityTokens } from '@/styles/density.stylex';
 
 import KindIcon from './components/KindIcon';
 import { useEntityFormat } from './format';
@@ -32,7 +33,12 @@ const styles = stylex.create({
     textAlign: 'center',
   },
   title: { fontSize: '20px', fontWeight: 600, margin: 0 },
-  desc: { color: cssVar.colorTextSecondary, fontSize: '14px', lineHeight: '22px', margin: 0 },
+  desc: {
+    color: cssVar.colorTextSecondary,
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: '22px',
+    margin: 0,
+  },
   analysis: { maxWidth: '320px', width: '100%' },
   kinds: {
     display: 'grid',
@@ -49,36 +55,13 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderWidth: '1px',
     display: 'flex',
-    gap: '12px',
-    paddingBlock: '12px',
-    paddingInline: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
   kindText: { display: 'flex', flexDirection: 'column', minWidth: 0 },
   kindLabel: { fontSize: '13px', fontWeight: 500 },
   kindExample: { color: cssVar.colorTextTertiary, fontSize: '12px' },
-  loading: { display: 'flex', flex: '1', height: '100%' },
-  loadingList: {
-    borderInlineEndColor: cssVar.colorBorderSecondary,
-    borderInlineEndStyle: 'solid',
-    borderInlineEndWidth: '1px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '16px',
-    paddingBlock: '20px',
-    paddingInline: '16px',
-    width: '320px',
-  },
-  loadingRow: { alignItems: 'flex-start', display: 'flex', gap: '12px' },
-  loadingPage: {
-    display: 'flex',
-    flex: '1',
-    flexDirection: 'column',
-    gap: '40px',
-    marginInline: 'auto',
-    maxWidth: '720px',
-    paddingBlock: '40px',
-    paddingInline: '48px',
-  },
 });
 
 /** First run: say what this page will hold, with one example per kind, and how to fill it. */
@@ -119,7 +102,7 @@ export const ErrorState = memo<{ onRetry: () => void }>(({ onRetry }) => {
         icon={CloudOffIcon}
         title={t('entity.error.title')}
         action={
-          <Button type={'primary'} onClick={onRetry}>
+          <Button variant={'primary'} onClick={onRetry}>
             {t('entity.error.retry')}
           </Button>
         }
@@ -129,29 +112,3 @@ export const ErrorState = memo<{ onRetry: () => void }>(({ onRetry }) => {
 });
 
 ErrorState.displayName = 'ErrorState';
-
-/** Same frame as the loaded page, so nothing jumps when data arrives. */
-export const LoadingState = memo(() => (
-  <div aria-busy {...stylex.props(styles.loading)}>
-    <div {...stylex.props(styles.loadingList)}>
-      <Skeleton height={22} width={64} />
-      <Skeleton height={32} radius={8} width={'100%'} />
-      {Array.from({ length: 7 }, (_, i) => (
-        <div key={i} {...stylex.props(styles.loadingRow)}>
-          <SkeletonAvatar shape={'square'} size={24} />
-          <SkeletonText fontSize={12} rows={2} width={['60%', '90%']} />
-        </div>
-      ))}
-    </div>
-    <div {...stylex.props(styles.loadingPage)}>
-      <div {...stylex.props(styles.loadingRow)}>
-        <SkeletonAvatar shape={'square'} size={40} />
-        <SkeletonText fontSize={20} rows={2} width={['40%', '25%']} />
-      </div>
-      <SkeletonText fontSize={17} rows={3} width={['15%', '100%', '70%']} />
-      <SkeletonText rows={6} width={['15%', '90%', '60%', '95%', '80%', '50%']} />
-    </div>
-  </div>
-));
-
-LoadingState.displayName = 'LoadingState';

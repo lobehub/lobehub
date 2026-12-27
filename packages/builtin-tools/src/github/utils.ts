@@ -1,5 +1,7 @@
 'use client';
 
+import { getRunCommandStdout } from '@lobechat/shared-tool-ui/run-command';
+
 export interface GithubRunCommandArgs {
   command?: string;
   description?: string;
@@ -7,7 +9,9 @@ export interface GithubRunCommandArgs {
 
 export interface GithubRunCommandState {
   exitCode?: number;
+  isBackground?: boolean;
   output?: string;
+  running?: boolean;
   stderr?: string;
   stdout?: string;
   success?: boolean;
@@ -60,5 +64,9 @@ export const tryParseJson = (value?: string): unknown | undefined => {
   }
 };
 
+/**
+ * The card renders `stderr` in its own section, so the output section reads
+ * `stdout` first; the legacy combined `output` would repeat that stderr.
+ */
 export const getGithubOutput = (state?: GithubRunCommandState, fallbackContent?: string): string =>
-  state?.output || state?.stdout || fallbackContent || '';
+  getRunCommandStdout(state, fallbackContent);

@@ -26,7 +26,7 @@ vi.mock(
   '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume',
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
-    resolveHeteroResume: () => ({ cwdChanged: false, resumeSessionId: 'sess-1' }),
+    resolveHeteroResumeWithCarryover: () => ({ cwdChanged: false, resumeSessionId: 'sess-1' }),
   }),
 );
 

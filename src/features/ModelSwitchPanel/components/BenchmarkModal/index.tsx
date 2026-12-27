@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { densityVars } from '@/styles/densityVars';
 
 import type { RatingDimensionKey } from '../ModelRatingRadar';
 import { RATING_DIMENSION_ORDER, RATING_SOURCE_NAMES } from '../ModelRatingRadar';
@@ -120,7 +121,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   rulesList: css`
     margin: 0;
-    padding-inline-start: 16px;
+    padding-inline-start: ${densityVars.cardPadding};
   `,
   rulesToggle: css`
     cursor: pointer;
@@ -277,7 +278,7 @@ const BenchmarkModalContent: FC<BenchmarkModalContentProps> = memo(({ modelId, p
       disabled={!canAdd}
       type={'button'}
     >
-      <Icon icon={PlusIcon} size={12} />
+      <Icon icon={PlusIcon} />
       {t('ModelSwitchPanel.detail.rating.modal.compare.add')}
     </button>
   );
@@ -296,7 +297,7 @@ const BenchmarkModalContent: FC<BenchmarkModalContentProps> = memo(({ modelId, p
                 role={'button'}
                 onClick={() => setSelectedIds((prev) => prev.filter((id) => id !== model.id))}
               >
-                <Icon icon={XIcon} size={12} />
+                <Icon icon={XIcon} />
               </span>
             )}
           </span>
@@ -430,9 +431,9 @@ const BenchmarkModalContent: FC<BenchmarkModalContentProps> = memo(({ modelId, p
           type={'button'}
           onClick={() => setRulesOpen((prev) => !prev)}
         >
-          <Icon icon={InfoIcon} size={12} />
+          <Icon icon={InfoIcon} />
           {t('ModelSwitchPanel.detail.rating.modal.rules.title')}
-          <Icon icon={rulesOpen ? ChevronUpIcon : ChevronDownIcon} size={12} />
+          <Icon icon={rulesOpen ? ChevronUpIcon : ChevronDownIcon} />
         </button>
         {rulesOpen && (
           <ul className={styles.rulesList}>

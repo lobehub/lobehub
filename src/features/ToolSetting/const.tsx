@@ -3,6 +3,8 @@ import { Icon } from '@lobehub/ui';
 import { Globe } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /**
  * Static display names for known web-browsing channel ids. Unknown ids fall
  * back to their raw id, so the picker keeps working when the server enables a
@@ -32,7 +34,7 @@ export const getChannelDisplayName = (id: string): string => CHANNEL_DISPLAY_NAM
  * Brand avatars for channels that ship an official icon in `@lobehub/icons`.
  * Channels without a brand icon render a generic globe glyph.
  */
-export const getChannelIcon = (id: string, size = 24): ReactNode => {
+export const getChannelIcon = (id: string, size = ICON_SIZE.xxl): ReactNode => {
   switch (id) {
     case 'bing': {
       return <Bing.Avatar size={size} />;

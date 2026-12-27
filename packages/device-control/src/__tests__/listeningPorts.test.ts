@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   classifyAddress,
+  isTopicRunner,
+  parseEnvironTopic,
   parseLsofCwd,
   parseLsofListen,
   parseNetstat,
   parseProcNetTcp,
+  parsePsTopics,
   parseTasklist,
   summarizeListeners,
 } from '../listeningPorts';
@@ -145,6 +148,7 @@ describe('summarizeListeners', () => {
         command: 'next-server',
         cwd: '/work/app',
         inProject: true,
+        inTopic: false,
         loopback: 'both',
         pid: 3,
         port: 3000,
@@ -153,11 +157,20 @@ describe('summarizeListeners', () => {
         command: 'node',
         cwd: '/work/app/packages/web',
         inProject: true,
+        inTopic: false,
         loopback: 'ipv6',
         pid: 1,
         port: 5173,
       },
-      { command: 'postgres', cwd: '/', inProject: false, loopback: 'both', pid: 2, port: 5432 },
+      {
+        command: 'postgres',
+        cwd: '/',
+        inProject: false,
+        inTopic: false,
+        loopback: 'both',
+        pid: 2,
+        port: 5432,
+      },
     ]);
   });
 
@@ -167,5 +180,64 @@ describe('summarizeListeners', () => {
       cwds: new Map([[5, '/work/app-old']]),
     });
     expect(ports[0].inProject).toBe(false);
+  });
+
+  it('puts the topic first, ahead of the project, wherever its process runs', () => {
+    const ports = summarizeListeners(entries, {
+      cwd: '/work/app',
+      cwds,
+      ownPid: 99,
+      topicId: 'tpc_a',
+      topics: new Map([
+        [2, 'tpc_a'],
+        [3, 'tpc_b'],
+      ]),
+    });
+
+    expect(ports.map(({ inProject, inTopic, port }) => ({ inProject, inTopic, port }))).toEqual([
+      { inProject: false, inTopic: true, port: 5432 },
+      { inProject: true, inTopic: false, port: 3000 },
+      { inProject: true, inTopic: false, port: 5173 },
+    ]);
+  });
+
+  it('marks nothing as the topic when no topic is asked for', () => {
+    const ports = summarizeListeners(entries, { cwds, topics: new Map([[2, 'tpc_a']]) });
+    expect(ports.every((port) => !port.inTopic)).toBe(true);
+  });
+});
+
+describe('topic detection', () => {
+  it('reads the topic from a /proc environ', () => {
+    expect(
+      parseEnvironTopic('PATH=/usr/bin\0LOBEHUB_TOPIC_ID=tpc_zi80MNMeDvAL\0HOME=/home/agent\0'),
+    ).toBe('tpc_zi80MNMeDvAL');
+    expect(parseEnvironTopic('PATH=/usr/bin\0NOT_LOBEHUB_TOPIC_ID=tpc_x\0')).toBeUndefined();
+    expect(parseEnvironTopic('LOBEHUB_TOPIC_ID=\0')).toBeUndefined();
+    expect(parseEnvironTopic('')).toBeUndefined();
+  });
+
+  it('recognizes the topic runner, not processes it starts', () => {
+    expect(
+      isTopicRunner(['/usr/local/bin/node', '/usr/local/bin/lh', 'hetero', 'exec', '--type', 'x']),
+    ).toBe(true);
+    expect(isTopicRunner(['node', 'vite', '--port', '5173'])).toBe(false);
+    expect(isTopicRunner(['lh', 'hetero'])).toBe(false);
+  });
+
+  it('reads topics from macOS `ps -E` rows', () => {
+    // Real `ps -E -ww -o pid=,command= -p` shape: arguments, then the environment.
+    const output = [
+      '74922 node -e setTimeout(()=>{},20000) LOBEHUB_TOPIC_ID=tpc_aaa SHELL=/bin/zsh XPC_FLAGS=0x0',
+      '74923 node -e setTimeout(()=>{},20000) SHELL=/bin/zsh XPC_FLAGS=0x0',
+      '  501 vite --port 5173 PWD=/work/app LOBEHUB_TOPIC_ID=tpc_bbb',
+      '  777 node X_LOBEHUB_TOPIC_ID=tpc_ccc',
+      '  888 node /usr/local/bin/lh hetero exec --type claude-code LOBEHUB_TOPIC_ID=tpc_aaa',
+    ].join('\n');
+
+    expect([...parsePsTopics(output)]).toEqual([
+      [74922, 'tpc_aaa'],
+      [501, 'tpc_bbb'],
+    ]);
   });
 });

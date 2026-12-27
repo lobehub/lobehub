@@ -124,8 +124,8 @@ describe('CanvasToolServiceImpl', () => {
 
   it('saves a referenced file into the canvas on create and update', async () => {
     const logo = new Uint8Array([137, 80, 78, 71]);
-    const resolveFileRefs: CanvasFileRefResolver = vi.fn(async (writes) => ({
-      contents: new Map(writes.map((write) => [write.fileRef, logo])),
+    const resolveFileRefs: CanvasFileRefResolver = vi.fn<CanvasFileRefResolver>(async (writes) => ({
+      contents: new Map<string, string | Uint8Array>(writes.map((write) => [write.fileRef, logo])),
       issues: [],
     }));
     const { service, storage, workModel } = setup({ resolveFileRefs });

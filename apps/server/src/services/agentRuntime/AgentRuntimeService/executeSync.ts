@@ -9,7 +9,11 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type ExecuteSyncDeps = Pick<
   AgentRuntimeServiceContext,
-  'completionLifecycle' | 'coordinator' | 'executeStep' | 'shouldContinueExecution'
+  | 'completionLifecycle'
+  | 'coordinator'
+  | 'executeStep'
+  | 'refreshMessagesFromDB'
+  | 'shouldContinueExecution'
 >;
 
 /**
@@ -111,6 +115,13 @@ export async function executeSync(
       log('[%s] Sync execution stopped: shouldContinue=false', operationId);
       break;
     }
+  }
+
+  // The last step may have continued, leaving its tool rows to a next step
+  // entry this loop's own `maxSteps` cut off (`messagesStale`, T-15307).
+  if (state.messagesStale) {
+    state.messages = await deps.refreshMessagesFromDB(state);
+    delete state.messagesStale;
   }
 
   if (stepIndex >= maxSteps) {

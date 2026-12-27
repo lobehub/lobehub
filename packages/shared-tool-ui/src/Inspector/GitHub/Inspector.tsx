@@ -1,113 +1,28 @@
 'use client';
 
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx } from '@lobehub/ui';
-import { GitBranch, Hash } from 'lucide-react';
+import * as stylex from '@stylexjs/stylex';
+import { GitBranch } from 'lucide-react';
 import { memo } from 'react';
 
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 import { parseGitHubToolName, staticGitHubLabelFor } from './labels';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  branchBadge: css`
-    display: inline-flex;
-    flex-shrink: 0;
-    gap: 4px;
-    align-items: center;
+const styles = stylex.create({
+  figure: { display: 'inline-flex', gap: '4px', alignItems: 'center', minWidth: '0' },
+  figureText: {
+    overflow: 'hidden',
+    maxWidth: '220px',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
-    min-width: 0;
-    margin-inline-start: 6px;
-    padding-block: 2px;
-    padding-inline: 8px;
-    border-radius: 999px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  branchBadgeText: css`
-    overflow: hidden;
-    max-width: 220px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  chip: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    align-items: stretch;
-
-    min-width: 0;
-    margin-inline-start: 6px;
-    border-radius: 999px;
-
-    font-size: 12px;
-    line-height: 18px;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  chipAction: css`
-    flex-shrink: 0;
-    padding-block: 2px;
-    padding-inline: 10px;
-    color: ${cssVar.colorText};
-  `,
-  chipDivider: css`
-    flex-shrink: 0;
-    align-self: stretch;
-    width: 1px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  chipIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextDescription};
-  `,
-  chipKey: css`
-    color: ${cssVar.colorTextDescription};
-  `,
-  chipValue: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    gap: 4px;
-    align-items: center;
-
-    min-width: 0;
-    padding-block: 2px;
-    padding-inline: 10px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    color: ${cssVar.colorText};
-  `,
-  chipValueText: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  icon: css`
-    flex-shrink: 0;
-    margin-inline-end: 6px;
-    color: ${cssVar.colorTextDescription};
-  `,
-  productPrefix: css`
-    flex-shrink: 0;
-
-    margin-inline-end: 2px;
-
-    font-size: 13px;
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
-
-const GitHubMark = memo<{ size?: number }>(({ size = 14 }) => (
+const GitHubMark = memo<{ size?: number | string }>(({ size = '1em' }) => (
   <svg
-    aria-hidden="true"
-    className={styles.icon}
+    aria-label="GitHub"
     height={size}
+    role="img"
     viewBox="0 0 98 96"
     width={size}
     xmlns="http://www.w3.org/2000/svg"
@@ -120,9 +35,15 @@ const GitHubMark = memo<{ size?: number }>(({ size = 14 }) => (
 ));
 GitHubMark.displayName = 'GitHubMark';
 
+const BranchFigure = memo<{ value: string }>(({ value }) => (
+  <span {...stylex.props(styles.figure)} title={value}>
+    <GitBranch size="1em" />
+    <span {...stylex.props(styles.figureText)}>{value}</span>
+  </span>
+));
+BranchFigure.displayName = 'GitHubBranchFigure';
+
 interface Chip {
-  iconType?: 'number';
-  key?: string;
   value: string;
 }
 
@@ -176,7 +97,7 @@ const pickBranch = (args: Record<string, unknown> | undefined): string | undefin
 
   const head = stringArg(args, 'head') || stringArg(args, 'head_ref');
   const base = stringArg(args, 'base') || stringArg(args, 'base_ref');
-  if (head && base) return `${head} -> ${base}`;
+  if (head && base) return `${head} → ${base}`;
 
   return head || base || stringArg(args, 'branch') || stringArg(args, 'ref');
 };
@@ -185,23 +106,23 @@ const pickPrimaryChip = (args: Record<string, unknown> | undefined): Chip | null
   if (!args) return null;
 
   const repo = pickRepo(args);
-  if (repo) return { key: 'repo', value: truncate(repo, 72) };
+  if (repo) return { value: truncate(repo, 72) };
 
   const number = pickNumber(args);
-  if (number) return { iconType: 'number', value: `#${number}` };
+  if (number) return { value: `#${number}` };
 
   const title = stringArg(args, 'title') || stringArg(args, 'subject');
   if (title) return { value: truncate(title, 72) };
 
   const query = stringArg(args, 'query') || stringArg(args, 'q');
-  if (query) return { key: 'query', value: truncate(query, 72) };
+  if (query) return { value: truncate(query, 72) };
 
   const path = stringArg(args, 'path') || stringArg(args, 'file_path');
-  if (path) return { key: 'path', value: truncate(path, 72) };
+  if (path) return { value: truncate(path, 72) };
 
-  for (const [key, value] of Object.entries(args)) {
+  for (const value of Object.values(args)) {
     if (typeof value === 'string' && value.length > 0) {
-      return { key, value: truncate(value, 72) };
+      return { value: truncate(value, 72) };
     }
   }
 
@@ -220,39 +141,13 @@ const GitHubInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
     const { branch, primary } = pickChip(effectiveArgs);
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <GitHubMark />
-        <span
-          className={cx(
-            styles.productPrefix,
-            (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-          )}
-        >
-          GitHub
-        </span>
-        <span className={styles.chip}>
-          <span className={styles.chipAction}>{label}</span>
-          {primary && (
-            <>
-              <span className={styles.chipDivider} />
-              <span className={styles.chipValue}>
-                {primary.iconType === 'number' ? (
-                  <Hash className={styles.chipIcon} size={12} />
-                ) : (
-                  primary.key && <span className={styles.chipKey}>{primary.key}:</span>
-                )}
-                <span className={styles.chipValueText}>{primary.value}</span>
-              </span>
-            </>
-          )}
-        </span>
-        {branch && (
-          <span className={styles.branchBadge} title={branch}>
-            <GitBranch className={styles.chipIcon} size={12} />
-            <span className={styles.branchBadgeText}>{branch}</span>
-          </span>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        icon={<GitHubMark />}
+        meta={branch && <BranchFigure value={branch} />}
+        subject={primary?.value}
+        title={label}
+      />
     );
   },
 );

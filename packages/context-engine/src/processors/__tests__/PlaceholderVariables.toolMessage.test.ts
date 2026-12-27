@@ -78,7 +78,7 @@ describe('PlaceholderVariablesProcessor — tool message substitution', () => {
       {
         role: 'tool',
         tool_call_id: 't1',
-        name: 'lobe-skills____activateSkill',
+        name: 'builtin-skills____activateSkill',
         content: 'agent={{agent_id}}',
       },
     ]);
@@ -129,7 +129,7 @@ describe('PlaceholderVariablesProcessor — tool message substitution', () => {
       {
         role: 'tool',
         tool_call_id: 't1',
-        name: 'lobe-skills____activateSkill',
+        name: 'builtin-skills____activateSkill',
         content: 'agent=[{{agent_id}}]',
       },
     ]);

@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 
 import { AgentModel } from '../../models/agent';
 import { ProjectModel, type ProjectModelOptions } from '../../models/project';
+import type { FileItem } from '../../schemas';
 import {
   acceptanceComments,
   agentDocuments,
@@ -24,6 +25,7 @@ import {
   workVersions,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import type { AgentStorageReleaseOptions } from '../agentStorageRelease';
 
 /**
  * Hands a project to another main agent. Retiring a dedicated coordinator moves
@@ -42,8 +44,15 @@ export class ProjectCoordinatorRepository {
   /**
    * The new main agent joins as a member. A dedicated coordinator passes its
    * history on and is deleted; a reusable predecessor stays a plain member.
+   *
+   * Returns the project and the files only the retired coordinator still held
+   * after the handover, whose stored objects the caller removes after commit.
    */
-  async replaceCoordinator(projectId: string, agentId: string) {
+  async replaceCoordinator(
+    projectId: string,
+    agentId: string,
+    options?: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'>,
+  ) {
     return this.db.transaction(async (trx) => {
       const tx = trx as LobeChatDatabase;
       const projectModel = new ProjectModel(tx, this.userId, this.workspaceId, this.options);
@@ -51,14 +60,18 @@ export class ProjectCoordinatorRepository {
       if (!assigned) return null;
 
       const { previousId, project } = assigned;
+      let releasedFiles: FileItem[] = [];
       if (
         previousId &&
         (await projectModel.isDedicatedCoordinator(previousId, { exceptProjectId: projectId }))
       ) {
         await this.transferHistory(tx, previousId, agentId);
-        await new AgentModel(tx, this.userId, this.workspaceId).delete(previousId);
+        ({ releasedFiles } = await new AgentModel(tx, this.userId, this.workspaceId).delete(
+          previousId,
+          options,
+        ));
       }
-      return project;
+      return { project, releasedFiles };
     });
   }
 

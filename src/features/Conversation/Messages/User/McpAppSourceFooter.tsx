@@ -18,8 +18,15 @@ export const McpAppSourceFooter = ({ source }: { source: MessageMcpAppSource }) 
   const appName = useToolStore(mcpAppNameSelector(source.identifier));
 
   return (
-    <Flexbox horizontal align={'center'} gap={4} justify={'flex-end'} paddingBlock={4}>
-      <Icon icon={AppWindowIcon} size={14} style={{ color: cssVar.colorTextQuaternary }} />
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={4}
+      justify={'flex-end'}
+      paddingBlock={4}
+      style={{ fontSize: 12 }}
+    >
+      <Icon icon={AppWindowIcon} style={{ color: cssVar.colorTextQuaternary }} />
       <Text style={{ fontSize: 12 }} type={'secondary'}>
         {t('mcpApp.message.source', { app: appName })}
       </Text>

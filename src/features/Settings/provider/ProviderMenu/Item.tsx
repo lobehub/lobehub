@@ -1,14 +1,10 @@
-import { BRANDING_PROVIDER } from '@lobechat/business-const';
-import { Avatar, Badge, Center } from '@lobehub/ui';
+import { Badge, Center } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useLocation } from 'react-router';
 
-import { ProductLogo } from '@/components/Branding/ProductLogo';
-import { ProviderIcon } from '@/components/LobeIcons';
-import { isCustomBranding } from '@/const/version';
+import { ProviderLogo } from '@/components/ProviderLogo';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { type AiProviderListItem } from '@/types/aiProvider';
-import { AiProviderSourceEnum } from '@/types/aiProvider';
 
 interface ProviderItemProps extends AiProviderListItem {
   onClick: (id: string) => void;
@@ -28,27 +24,7 @@ const ProviderItem = memo<ProviderItemProps>(
       return null;
     }, [location.pathname]);
 
-    const isCustom = source === AiProviderSourceEnum.Custom;
-    const providerIcon =
-      isCustom && logo ? (
-        <Avatar
-          alt={name || id}
-          avatar={logo}
-          shape={'square'}
-          size={22}
-          style={{ borderRadius: 4 }}
-        />
-      ) : isCustomBranding && id === BRANDING_PROVIDER ? (
-        <ProductLogo size={24} type={'flat'} />
-      ) : (
-        <ProviderIcon
-          provider={id}
-          shape={'square'}
-          size={22}
-          style={{ borderRadius: 4 }}
-          type={'avatar'}
-        />
-      );
+    const providerIcon = <ProviderLogo id={id} logo={logo} name={name} source={source} />;
 
     return (
       <NavItem

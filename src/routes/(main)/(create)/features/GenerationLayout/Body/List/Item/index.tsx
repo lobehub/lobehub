@@ -35,7 +35,11 @@ const TopicItem = memo<TopicItemProps>(({ topic, showMoreInfo, style }) => {
   const removeGenerationTopic = useStore((s) => s.removeGenerationTopic);
   const setGenerationTopicVisibility = useStore((s) => s.setGenerationTopicVisibility);
   const switchGenerationTopic = useStore((s) => s.switchGenerationTopic);
-  const activeTopicId = useStore((s) => s.activeGenerationTopicId);
+  // Subscribe to this row's own selected flag, not the raw active id: a topic
+  // switch must re-render only the previous and the next row. Re-rendering every
+  // row re-registers every grid tooltip with the shared TooltipGroup, which is
+  // O(N²) work while a tooltip is open (#24074).
+  const isActive = useStore((s) => s.activeGenerationTopicId === topic.id);
   const currentUserId = useUserStore(userProfileSelectors.userId);
 
   // Only the topic's creator sees visibility controls. Backend enforces the same
@@ -77,8 +81,6 @@ const TopicItem = memo<TopicItemProps>(({ topic, showMoreInfo, style }) => {
     }
   };
 
-  const isActive = activeTopicId === topic.id;
-
   const handleClick = () => {
     switchGenerationTopic(topic.id);
   };
@@ -110,7 +112,8 @@ const TopicItem = memo<TopicItemProps>(({ topic, showMoreInfo, style }) => {
     });
   };
 
-  const menuItems: DropdownItem[] = [
+  // Built when the context menu opens, not on every row render.
+  const getMenuItems = (): DropdownItem[] => [
     ...(canPublish
       ? [
           {
@@ -186,7 +189,7 @@ const TopicItem = memo<TopicItemProps>(({ topic, showMoreInfo, style }) => {
 
   return (
     <RenderItem
-      contextMenuItems={menuItems}
+      contextMenuItems={getMenuItems}
       isActive={isActive}
       isLoading={isLoading}
       isUpdating={isUpdating}

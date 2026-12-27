@@ -137,11 +137,12 @@ describe('canCreateDashboardFromPreview', () => {
 });
 
 describe('placementBoards', () => {
-  const home = [
+  type Board = { agentId: string | null; id: string; projectId: string | null };
+  const home: Board[] = [
     { agentId: null, id: 'h1', projectId: null },
     { agentId: null, id: 'h2', projectId: null },
   ];
-  const project = [
+  const project: Board[] = [
     { agentId: null, id: 'p1', projectId: 'prj' },
     { agentId: null, id: 'p2', projectId: 'prj' },
   ];

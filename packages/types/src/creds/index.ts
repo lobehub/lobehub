@@ -2,6 +2,16 @@
  * Credential Types for Market SDK Integration
  */
 
+/** Filter the scoped vault without mutating a shared cache or operation snapshot. */
+export const filterEnabledCredentials = <T extends { key: string }>(
+  credentials: T[],
+  disabledKeys?: readonly string[],
+): T[] => {
+  if (!disabledKeys?.length) return credentials;
+  const disabled = new Set(disabledKeys);
+  return credentials.filter(({ key }) => !disabled.has(key));
+};
+
 // ===== Credential Type =====
 
 export type CredType = 'kv-env' | 'kv-header' | 'oauth' | 'file';

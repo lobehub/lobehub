@@ -14,7 +14,9 @@ export default defineConfig({
     // runtime dependency and is imported lazily (see `src/device/terminal.ts`),
     // so only a process that actually opens a remote terminal resolves it —
     // the desktop-embedded CLI keeps working without it.
-    neverBundle: ['@lydell/node-pty'],
+    // `sharp` likewise loads a native binary and is not shipped at all: `lh emoji`
+    // imports it lazily and tells the user to install it (see `commands/emoji/fit.ts`).
+    neverBundle: ['@lydell/node-pty', 'sharp'],
   },
   entry: ['src/index.ts'],
   fixedExtension: false,
@@ -42,6 +44,8 @@ export default defineConfig({
     codeSplitting: false,
   },
   platform: 'node',
+  // Bundled CommonJS modules such as write-file-atomic use __filename.
+  shims: true,
   // Matches the `engines.node` floor: reading a compressed trace snapshot needs
   // `node:zlib` zstd, which lands in 22.15. Node 20 went EOL in April 2026.
   target: 'node22',

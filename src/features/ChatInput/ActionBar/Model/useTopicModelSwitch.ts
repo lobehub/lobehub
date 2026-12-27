@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import { useChatStore } from '@/store/chat';
 
+import { useAgentId } from '../../hooks/useAgentId';
 import { useTopicModel } from '../../hooks/useEffectiveModel';
 import { useTopicId } from '../../hooks/useTopicId';
 
@@ -25,6 +26,10 @@ interface UseTopicModelSwitchOptions {
  * topic, otherwise updates the agent (via `selectModel`, which honors workspace
  * member overrides). Never the global active topic: a page copilot beside a
  * chat has `topicId: null` and must neither show nor write the outer pin.
+ *
+ * A blank conversation that carries a model over from another topic
+ * (`pendingNewTopicModel`) switches that carried model, not the agent's: the
+ * user is choosing the model of this one conversation.
  */
 export const useTopicModelSwitch = ({
   canSelectModel,
@@ -33,8 +38,12 @@ export const useTopicModelSwitch = ({
   selectModel,
 }: UseTopicModelSwitchOptions) => {
   const topicId = useTopicId();
+  const agentId = useAgentId();
   const topicModel = useTopicModel();
-  const updateTopicModel = useChatStore((s) => s.updateTopicModel);
+  const [updateTopicModel, setPendingNewTopicModel] = useChatStore((s) => [
+    s.updateTopicModel,
+    s.setPendingNewTopicModel,
+  ]);
   const model = topicModel?.model ?? agentModel;
   const provider = topicModel?.model ? topicModel.provider : agentProvider;
 
@@ -43,9 +52,18 @@ export const useTopicModelSwitch = ({
       if (!canSelectModel) return;
 
       if (topicId) await updateTopicModel(topicId, params);
+      else if (topicModel) setPendingNewTopicModel({ agentId, ...params });
       else await selectModel(params);
     },
-    [canSelectModel, selectModel, topicId, updateTopicModel],
+    [
+      agentId,
+      canSelectModel,
+      selectModel,
+      setPendingNewTopicModel,
+      topicId,
+      topicModel,
+      updateTopicModel,
+    ],
   );
 
   return { model, provider, switchModel, topicId };

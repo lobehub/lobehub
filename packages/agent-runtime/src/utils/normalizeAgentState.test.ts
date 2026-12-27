@@ -267,14 +267,14 @@ describe('normalizeAgentState', () => {
       enableExpertise: false,
       expertise,
       securityBlacklist: { rules: [{ pattern: 'rm -rf', type: 'command' }] },
-      userInterventionConfig: { approvalMode: 'headless' },
+      userInterventionConfig: { approvalMode: 'manual', unattended: true },
     } as unknown as AgentState;
 
     const normalized = normalizeAgentState(state);
 
     expect(normalized.principal?.policy).toEqual({
       securityBlacklist: { rules: [{ pattern: 'rm -rf', type: 'command' }] },
-      userIntervention: { approvalMode: 'headless' },
+      userIntervention: { approvalMode: 'manual', unattended: true },
     });
     expect(normalized.world?.expertise).toBe(expertise);
     expect(normalized.world?.enableExpertise).toBe(false);

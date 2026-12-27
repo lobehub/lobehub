@@ -1,10 +1,19 @@
 import { ModelEmptyError } from '@lobechat/model-runtime';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { chatService } from '@/services/chat';
 
 import type { ChatStore } from '../../store';
 import { ClientLLMTransport } from './ClientLLMTransport';
+
+const createContentPolicyFailure = () => ({
+  error: {
+    message: 'The content may contain prohibited content. Please adjust it and try again.',
+    type: 'ProviderContentPolicyViolation',
+  },
+  events: [],
+  interrupted: false,
+});
 
 // A grounding-only completion streams no text into `content`, but carries
 // citation metadata and burns real output tokens. The stream (driven via
@@ -14,6 +23,8 @@ const grounding = { citations: ['https://example.com'] } as any;
 const usage = { cost: 5.980_015, totalOutputTokens: 25_220 } as any;
 
 let finishGrounding: unknown = grounding;
+let finishType = 'stop';
+let thinkingContent = '';
 
 vi.mock('@/services/chat', () => ({
   chatService: {
@@ -21,7 +32,7 @@ vi.mock('@/services/chat', () => ({
       await options.onFinish?.('', {
         grounding: finishGrounding,
         traceId: 'trace-1',
-        type: 'stop',
+        type: finishType,
         usage,
       });
     }),
@@ -47,7 +58,7 @@ vi.mock('../StreamingHandler', () => ({
       return '';
     }
     getThinkingContent() {
-      return '';
+      return thinkingContent;
     }
     getContentParts() {
       return [];
@@ -162,6 +173,35 @@ describe('ClientLLMTransport.runAttempt · empty-completion grounding guard', ()
   });
 });
 
+describe('ClientLLMTransport.runAttempt · output limit used up by thinking', () => {
+  beforeEach(() => {
+    finishGrounding = null;
+    finishType = 'max_tokens';
+  });
+
+  afterEach(() => {
+    finishType = 'stop';
+    thinkingContent = '';
+  });
+
+  it.each([
+    ['hidden', ''],
+    ['visible', 'Long visible thinking'],
+  ])('fails without a retry when the thinking is %s', async (_visibility, thinking) => {
+    thinkingContent = thinking;
+    const { transport } = createTransport();
+    const result = await transport.runAttempt(input);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatchObject({
+      diagnostics: expect.objectContaining({ finishReason: 'max_tokens' }),
+      errorType: 'ModelOutputLimitReached',
+    });
+    expect(transport.retryPolicy.classifyError(result.error).kind).toBe('stop');
+  });
+});
+
 describe('ClientLLMTransport.retryPolicy.onError · terminal operation teardown', () => {
   it('writes the message error and fails the running operation immediately', () => {
     const { store, transport } = createTransport();
@@ -210,14 +250,7 @@ describe('ClientLLMTransport.retryPolicy.onError · terminal operation teardown'
       scope: 'group',
     });
 
-    transport.retryPolicy.onError?.({
-      error: {
-        message: 'The content may contain prohibited content. Please adjust it and try again.',
-        type: 'ProviderContentPolicyViolation',
-      },
-      events: [],
-      interrupted: false,
-    });
+    transport.retryPolicy.onError?.(createContentPolicyFailure());
 
     expect(store.updateTopicStatus).toHaveBeenCalledWith({
       agentId: 'agent-1',
@@ -246,14 +279,7 @@ describe('ClientLLMTransport.retryPolicy.onError · terminal operation teardown'
     const { store, transport } = createTransport();
     store.operations['op-1'].status = 'cancelled';
 
-    transport.retryPolicy.onError?.({
-      error: {
-        message: 'The content may contain prohibited content. Please adjust it and try again.',
-        type: 'ProviderContentPolicyViolation',
-      },
-      events: [],
-      interrupted: false,
-    });
+    transport.retryPolicy.onError?.(createContentPolicyFailure());
 
     expect(store.internal_dispatchMessage).toHaveBeenCalled();
     expect(store.failOperation).not.toHaveBeenCalled();
@@ -263,14 +289,7 @@ describe('ClientLLMTransport.retryPolicy.onError · terminal operation teardown'
   it('does not reset topic status for nested sub-agent operations', () => {
     const { store, transport } = createTransport({ scope: 'sub_agent' });
 
-    transport.retryPolicy.onError?.({
-      error: {
-        message: 'The content may contain prohibited content. Please adjust it and try again.',
-        type: 'ProviderContentPolicyViolation',
-      },
-      events: [],
-      interrupted: false,
-    });
+    transport.retryPolicy.onError?.(createContentPolicyFailure());
 
     expect(store.failOperation).toHaveBeenCalled();
     expect(store.updateTopicStatus).not.toHaveBeenCalled();

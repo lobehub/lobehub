@@ -1,11 +1,9 @@
+import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
-import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
-import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
-import {
-  AgentOperationModel,
-  type RecordOperationStartParams,
-} from '@/database/models/agentOperation';
+import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
+import { recordShareRunResult } from '@/business/server/agent-share/runMetrics';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
@@ -13,13 +11,20 @@ import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorFo
 import {
   instantiateVerifyPlanOnStart,
   releaseUndeliveredRound,
-  runVerifyOnCompletion,
+  scheduleVerifyOnCompletion,
   settleFailedRepair,
 } from '@/server/services/verify';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
+import { isSuccessLikeCompletionReason } from '../completionReason';
 import { CriticalHookDeliveryError, hookDispatcher } from '../hooks';
-import { recoverLastAssistantContent, resolveErrorMessageId } from './assistantMessage';
+import { readVisitorRunOwner, visitorRunOwnerOf } from '../runOwner';
+import { settleRunResources } from '../settleRunResources';
+import {
+  markInterruptedTurn,
+  recoverLastAssistantContent,
+  resolveErrorMessageId,
+} from './assistantMessage';
 import { registerFileWorks } from './fileWorks';
 import {
   CriticalAgentInterventionPersistenceError,
@@ -27,9 +32,11 @@ import {
 } from './intervention';
 import { buildLifecycleEvent, extractErrorMessage } from './lifecycleEvent';
 import { extractOutboundAttachments, extractTextFromMessageContent } from './messageContent';
-import { persistCompletion } from './persistence';
+import { scheduleOperationClassification } from './operationAnalysis';
+import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
 import { recallUserOnCompletion } from './recall';
-import { emitSignalEvents, isAgentShareRun } from './signals';
+import { type OperationStartParams, reportRunMeterEnd, toRunMeterStart } from './runMeter';
+import { emitSignalEvents, isAgentShareRun, isVisitorRun } from './signals';
 import type {
   CompleteOperationOptions,
   CompletionLifecycleDeps,
@@ -38,6 +45,7 @@ import type {
   TopicRunSettledHandler,
 } from './types';
 
+export { isSuccessLikeCompletionReason } from '../completionReason';
 export { CriticalAgentInterventionPersistenceError } from './intervention';
 export {
   extractTextFromMessage,
@@ -45,7 +53,7 @@ export {
   findLastAssistantMessage,
   normalizeCompletionMessages,
 } from './messageContent';
-export { isAgentShareRun } from './signals';
+export { isAgentShareRun, isVisitorRun } from './signals';
 export type {
   CompleteOperationOptions,
   OperationCompletionInput,
@@ -54,23 +62,63 @@ export type {
 
 const log = debug('lobe-server:completion-lifecycle');
 
-/**
- * Terminal reasons this lifecycle treats as a successful completion: the run
- * produced a deliverable, even when it was stopped by a step/cost cap rather
- * than finishing naturally. `persistCompletion` stores all three with
- * status='done', and success-side effects (assistant-content recovery,
- * file-Work registration) must cover the capped reasons too — gating them on
- * `reason === 'done'` alone silently drops capped runs' artifacts.
- */
 /** Terminal reasons after which the topic's agent may be woken again. */
 const isTopicRunSettledReason = (reason: string) =>
   reason !== 'interrupted' && reason !== 'waiting_for_human' && reason !== 'waiting_for_async_tool';
 
-export const isSuccessLikeCompletionReason = (reason: string): boolean =>
-  reason === 'done' ||
-  reason === 'max_steps' ||
-  reason === 'cost_limit' ||
-  reason === 'tool_call_repeat_limit';
+/**
+ * Count a shared Agent run's terminal result, once: only the write that moved the row out of an
+ * in-flight status counts, so a replayed completion (a retried hook delivery, a repeated device
+ * finish) does not count the run again. The row's `trigger` identifies a share run on synthetic
+ * terminals (a device dispatch failure, an abandonment) whose state carries no share visitor.
+ *
+ * Only the visitor's own top-level run counts: a sub-agent or group member it spawns is part of
+ * that run, and counting it too would inflate both the total and the failure rate. A capped run
+ * (`max_steps` and the like) that stopped without a reply is a failure the visitor saw, typed
+ * by its cap.
+ */
+const recordShareRunCompletion = (
+  state: any,
+  reason: string,
+  event: {
+    attachments?: unknown[];
+    errorAttribution?: string;
+    errorType?: string;
+    lastAssistantContent?: string;
+  },
+  runOrigin: ReturnType<typeof buildLifecycleEvent>['origin'],
+  transition: CompletionTransition | undefined,
+) => {
+  if (!transition) return;
+  if (!isAgentShareRun(state) && transition.trigger !== RequestTrigger.AgentShare) return;
+  if (
+    transition.parentOperationId ||
+    runOrigin.lineage?.parentOperationId ||
+    runOrigin.lineage?.isSubAgent === true ||
+    runOrigin.lineage?.orchestrationRole === 'member'
+  )
+    return;
+  if (reason === 'done' || reason === 'interrupted') {
+    recordShareRunResult({ outcome: reason === 'done' ? 'success' : 'interrupted', stage: 'run' });
+    return;
+  }
+  if (isSuccessLikeCompletionReason(reason)) {
+    const replied = !!event.lastAssistantContent?.trim() || !!event.attachments?.length;
+    recordShareRunResult(
+      replied
+        ? { outcome: 'success', stage: 'run' }
+        : { errorType: reason, outcome: 'error', stage: 'run' },
+    );
+    return;
+  }
+  if (reason === 'error')
+    recordShareRunResult({
+      attribution: event.errorAttribution,
+      errorType: event.errorType,
+      outcome: 'error',
+      stage: 'run',
+    });
+};
 
 /**
  * Owns everything that happens once an operation reaches a terminal state:
@@ -82,6 +130,9 @@ export const isSuccessLikeCompletionReason = (reason: string): boolean =>
  * no-fallback webhook failures are rethrown after terminal persistence so a
  * queue execution can retry the control-flow handoff.
  */
+/** Above the p99 of planning a task run (41 s in production). */
+const VERIFY_PLAN_DISPATCH_WAIT_MS = 45_000;
+
 export class CompletionLifecycle {
   private readonly messageModel: MessageModel;
   private readonly agentOperationModel: AgentOperationModel;
@@ -93,6 +144,12 @@ export class CompletionLifecycle {
    * (instantiation is fire-and-forget at start and may not have settled yet).
    */
   private readonly verifyPlanInstantiations = new Map<string, Promise<void>>();
+  /**
+   * Agent Signal marker read from the operation tree `registerFileWorks`
+   * already loaded for this turn. `emitSignalEvents` consumes it so ordinary
+   * runs do not read the same operation row again.
+   */
+  private readonly loadedOperationAgentSignals = new Map<string, unknown>();
   private readonly onTopicRunSettled?: TopicRunSettledHandler;
 
   constructor(
@@ -142,8 +199,20 @@ export class CompletionLifecycle {
    * require durable state before dispatch. Other runtime paths may preserve
    * the historical non-blocking behavior by ignoring the result.
    */
-  async recordStart(params: RecordOperationStartParams): Promise<boolean> {
+  async recordStart(start: OperationStartParams): Promise<boolean> {
+    const { continuesOperationId: _, ...params } = start;
+    this.loadedOperationAgentSignals.delete(params.operationId);
     let persisted = true;
+    // Awaited so it lands before the first step can signal. It runs beside the
+    // row write, and an implementation bounds how long a slow one can hold it.
+    const meterStarted = startAgentRunMeter(
+      toRunMeterStart(start, { userId: this.userId, workspaceId: this.workspaceId }),
+    ).catch((error) => {
+      console.error('[CompletionLifecycle] startAgentRunMeter failed', {
+        error,
+        operationId: params.operationId,
+      });
+    });
     try {
       await this.agentOperationModel.recordStart(params);
     } catch (error) {
@@ -155,6 +224,7 @@ export class CompletionLifecycle {
         log('[%s] Failed to record operation start (non-fatal)', params.operationId);
       else log('[%s] Failed to record operation start (non-fatal): %O', params.operationId, error);
     }
+    await meterStarted;
 
     // Auto-instantiate the task's verify plan at run start so the completion gate
     // fires. Only for a top-level task operation — repair / verifier sub-agents
@@ -179,6 +249,32 @@ export class CompletionLifecycle {
   }
 
   /**
+   * Wait, within a bound, for the verify plan {@link recordStart} began. A
+   * dispatched run keeps working on another machine while this request ends, so
+   * work left in flight here can be dropped with the function. Waiting also
+   * means the builder can read its criteria from its first command.
+   *
+   * The bound only keeps a slow plan call from holding the dispatch: past it the
+   * run starts anyway and the finish path still creates the plan.
+   */
+  async waitForVerifyPlan(
+    operationId: string,
+    timeoutMs = VERIFY_PLAN_DISPATCH_WAIT_MS,
+  ): Promise<void> {
+    const instantiation = this.verifyPlanInstantiations.get(operationId);
+    if (!instantiation) return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      instantiation,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  /**
    * Persist terminal state to `agent_operations`. Fire-and-forget: a DB
    * outage must never block hook dispatch or the executor's terminal
    * cleanup path.
@@ -188,8 +284,16 @@ export class CompletionLifecycle {
     state: any,
     reason: string,
     settledAsAbandoned?: boolean,
-  ): Promise<boolean> {
-    return persistCompletion(this.deps(), operationId, state, reason, settledAsAbandoned);
+    terminalClaimed?: boolean,
+  ) {
+    return persistCompletion(
+      this.deps(),
+      operationId,
+      state,
+      reason,
+      settledAsAbandoned,
+      terminalClaimed,
+    );
   }
 
   /**
@@ -209,7 +313,16 @@ export class CompletionLifecycle {
    * events for attachment to the trace step. Fire-and-forget.
    */
   async emitSignalEvents(operationId: string, state: any, reason: string): Promise<SignalEvent[]> {
-    return emitSignalEvents(this.deps(), operationId, state, reason);
+    const hasLoadedSignal = this.loadedOperationAgentSignals.has(operationId);
+    const loadedAgentSignal = this.loadedOperationAgentSignals.get(operationId);
+    if (hasLoadedSignal) this.loadedOperationAgentSignals.delete(operationId);
+    return emitSignalEvents(
+      this.deps(),
+      operationId,
+      state,
+      reason,
+      hasLoadedSignal ? { agentSignal: loadedAgentSignal } : undefined,
+    );
   }
 
   /**
@@ -222,17 +335,24 @@ export class CompletionLifecycle {
     operationId: string,
     assistantMessageId: string | undefined,
     userId: string,
-  ): Promise<void> {
+  ): Promise<Awaited<ReturnType<VerifyRunModel['findByOperation']>> | null | undefined> {
     try {
-      const run = await new VerifyRunModel(this.serverDB, userId).findByOperation(operationId);
-      if (!run?.plan?.length) return;
+      const run = await new VerifyRunModel(this.serverDB, userId, this.workspaceId).findByOperation(
+        operationId,
+      );
+      if (!run?.plan?.length) return null;
 
       const op = await new AgentOperationModel(this.serverDB, userId).findById(operationId);
-      if (!op?.topicId) return;
+      if (!op?.topicId) return run;
 
       const messageModel = new MessageModel(this.serverDB, userId, undefined, undefined, {
         includeShareVisitor: this.includeShareVisitor,
       });
+      // One card per run. A producer that retries its terminal call (a
+      // heterogeneous `heteroFinish` the edge timed out) re-enters here for
+      // the same operation, and each pass used to stack another card.
+      if (await messageModel.findVerifyMessageByOperationId(operationId, op.topicId)) return run;
+
       await messageModel.create({
         agentId: op.agentId ?? undefined,
         content: '',
@@ -243,8 +363,10 @@ export class CompletionLifecycle {
         threadId: op.threadId ?? undefined,
         topicId: op.topicId,
       });
+      return run;
     } catch (error) {
       log('createVerifyMessage failed for op %s (non-fatal): %O', operationId, error);
+      return undefined;
     }
   }
 
@@ -266,7 +388,11 @@ export class CompletionLifecycle {
         { content: input.deliverable ?? '', role: 'assistant' },
       ],
       host: { hooks: input.serializedHooks },
-      metadata: { assistantMessageId: input.assistantMessageId },
+      metadata: {
+        assistantMessageId: input.assistantMessageId,
+        ...(input.worksRegistered && { _fileWorksRegistered: true }),
+      },
+      ...(input.shareVisitor && { principal: { actor: { shareVisitor: input.shareVisitor } } }),
       origin: {
         agentId: input.agentId,
         lineage: { orchestrationRole: input.orchestrationRole },
@@ -287,7 +413,17 @@ export class CompletionLifecycle {
    * `./fileWorks` for the marker and retry contract.
    */
   async registerFileWorks(operationId: string, state: any): Promise<void> {
-    return registerFileWorks(this.deps(), operationId, state);
+    return registerFileWorks(this.deps(), operationId, state, (tree) => {
+      const completing = tree.find((operation) => operation.id === operationId);
+      this.loadedOperationAgentSignals.set(operationId, completing?.metadata?.agentSignal);
+    });
+  }
+
+  // Feed the result back as `worksRegistered` so completeOperation's backstop skips a second scan.
+  async registerOperationWorks(input: OperationCompletionInput): Promise<boolean> {
+    const state = this.buildStateFromInput(input);
+    await this.registerFileWorks(input.operationId, state);
+    return (state.metadata as { _fileWorksRegistered?: boolean })._fileWorksRegistered === true;
   }
 
   /**
@@ -350,6 +486,7 @@ export class CompletionLifecycle {
         state,
         reason,
         options?.settledAsAbandoned,
+        options?.terminalClaimed,
       );
       if (completionAccepted === false) {
         log('[%s] Skipping hooks for an operation with a conflicting terminal owner', operationId);
@@ -363,25 +500,37 @@ export class CompletionLifecycle {
         await this.notifyPendingAgentIntervention(operationId, state);
       }
 
+      await reportRunMeterEnd(operationId, state, reason, {
+        lost: options?.settledAsAbandoned,
+        userId: runOrigin.userId || this.userId,
+      });
+
       if (isAsyncToolPark) return;
 
-      // The run tree no longer works, so its concurrency slot frees now rather
-      // than when the lease lapses. A run parked on a human decision frees it
-      // too; its continuation takes a slot of its own.
-      await releaseAgentRunSlot(runOrigin.userId || this.userId, operationId);
+      // Before the hooks, so a parent resumed by the bridge reads a closed thread.
+      await settleRunThread(this.deps(), operationId, state, reason);
 
-      // Charge or give back the per-run fee the run held at admission. A run
-      // parked on a human decision settles here too: its continuation is part
-      // of the same run and holds no fee of its own. A billing failure must
-      // not cost the user their completion hooks.
-      await settleAgentRunFee({
-        durationMs: event.duration,
-        operationId,
-        reason,
-        userId: runOrigin.userId || this.userId,
-      }).catch((error) => {
-        console.error('[CompletionLifecycle] settleAgentRunFee failed', { error, operationId });
-      });
+      // Every stop (before step 0, during a deferred init, mid-stream, during a
+      // tool call) marks the turn it interrupted; a run that finished is untouched.
+      if (reason === 'interrupted') {
+        await markInterruptedTurn(this.deps(), operationId, state, runOrigin);
+      }
+
+      // A step failure can arrive with just an error when the coordinator lost its state.
+      // Recover the admission scope without changing the executor used for the hooks below.
+      const visitor = state?.principal?.actor?.shareVisitor;
+      let owner = visitorRunOwnerOf(visitor) ?? options?.visitorRunOwner;
+      if (!visitor && !owner && !state?.origin?.userId) {
+        try {
+          const row = await this.agentOperationModel.findById(operationId);
+          owner = readVisitorRunOwner(row?.metadata);
+        } catch (error) {
+          log('[%s] Could not recover run owner: %O', operationId, error);
+        }
+      }
+      owner ??= { userId: runOrigin.userId || this.userId, workspaceId: this.workspaceId };
+      // A human park also settles: its continuation takes another slot but no second fee.
+      await settleRunResources(owner, operationId, reason, event.duration);
 
       // `lastAssistantContent` comes off the Redis-backed `state.messages`,
       // while the assistant message row is persisted through a separate
@@ -410,6 +559,9 @@ export class CompletionLifecycle {
         }
       }
 
+      // After content recovery: a capped run counts as a success only when it left a reply.
+      recordShareRunCompletion(state, reason, event, runOrigin, completionAccepted.transition);
+
       await hookDispatcher.dispatch(operationId, 'onComplete', event, state?.host?.hooks);
 
       // Recall the user when a run finishes with a deliverable while they may be
@@ -434,7 +586,7 @@ export class CompletionLifecycle {
         isSuccessLikeCompletionReason(reason) &&
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         void this.recallUserOnCompletion(operationId, event, runOrigin).catch((error) =>
           log('[%s] Completion notification failed (non-fatal): %O', operationId, error),
@@ -450,16 +602,38 @@ export class CompletionLifecycle {
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
         !runOrigin.signal &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         const onTopicRunSettled = this.onTopicRunSettled;
         after(() => onTopicRunSettled({ operationId, topicId: settledTopicId }));
       }
 
+      // Classify the user-facing turn. Same audience as the topic-settled hook above: root runs
+      // only, never sub-agent / member steps, Agent Signal background runs or share visitors.
+      if (
+        isSuccessLikeCompletionReason(reason) &&
+        !runOrigin.lineage?.parentOperationId &&
+        runOrigin.lineage?.isSubAgent !== true &&
+        runOrigin.lineage?.orchestrationRole !== 'member' &&
+        !runOrigin.signal &&
+        !isVisitorRun(state)
+      ) {
+        scheduleOperationClassification({
+          agentId: runOrigin.agentId || undefined,
+          db: this.serverDB,
+          operationId,
+          topicId: settledTopicId,
+          userId: runOrigin.userId || this.userId,
+          workspaceId: this.workspaceId,
+        });
+      }
+
       // Delivery checker: on a successful completion, run the confirmed verify
       // plan against the deliverable. Fire-and-forget and self-guarded — a run
       // without an opted-in plan is a no-op, and failures never affect the run.
-      if (reason === 'done') {
+      // A capped run delivered too, and its Task settles it as `done` and
+      // waits for this verify, so gating on `done` alone would strand it.
+      if (isSuccessLikeCompletionReason(reason)) {
         // The task's verify plan is instantiated fire-and-forget at run start; a
         // fast or no-op run can reach completion before it settles. Await the
         // in-flight instantiation (if any) so the gate sees the confirmed plan
@@ -476,20 +650,21 @@ export class CompletionLifecycle {
         // auto-repair can persist its failure feedback onto this card (the
         // VerifyMessageProcessor then surfaces it into the repair run's context).
         // Self-guarded — failures never affect the run.
-        await this.createVerifyMessage(
+        const verifyRun = await this.createVerifyMessage(
           operationId,
           metadata?.assistantMessageId,
           runOrigin.userId || this.userId,
         );
-        // `after`, not a bare `void`: judging is minutes of LLM calls and the
-        // step handler must not wait for it, but a detached promise has nobody
-        // keeping it scheduled — on the serverless path the instance is free to
-        // stop running it the moment this response returns. That is not merely a
-        // lost verification: entering `verifying` is a durable write, so a run
-        // cut off mid-judge stays `verifying` forever. `after` hands the work to
-        // the host as post-response work instead (no-op fallback off Next).
-        after(() =>
-          runVerifyOnCompletion(
+        // `null` means the run was read and had no plan, so the gate has
+        // nothing to judge; `undefined` means the card setup failed and the
+        // schedule should still perform its own read.
+        if (verifyRun !== null) {
+          // Judging is minutes of LLM calls and must not ride this request:
+          // entering `verifying` is a durable write, so a gate cut off with the
+          // request (proxy timeout, function limit) leaves the round claimed and
+          // never judged. The gate runs in its own QStash delivery instead, which
+          // also collapses a producer's retried completions into one gate.
+          await scheduleVerifyOnCompletion(
             this.serverDB,
             runOrigin.userId || this.userId,
             {
@@ -498,8 +673,8 @@ export class CompletionLifecycle {
               operationId,
             },
             this.workspaceId,
-          ),
-        );
+          );
+        }
       }
 
       if (reason === 'error' || reason === 'interrupted') {
@@ -576,6 +751,7 @@ export class CompletionLifecycle {
       }
       log('[%s] Hook dispatch error (non-fatal): %O', operationId, error);
     } finally {
+      this.loadedOperationAgentSignals.delete(operationId);
       // Keep hooks registered across an async-tool park so the eventual resume
       // (same operationId) can still fire onComplete/onError. Critical delivery
       // failures likewise keep them until the provider redelivery settles.

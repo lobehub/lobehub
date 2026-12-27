@@ -70,7 +70,7 @@ export const FoldedSection = ({ children, title }: { children: ReactNode; title:
         icon={open ? ChevronDownIcon : ChevronRightIcon}
         size={'small'}
         style={{ alignSelf: 'flex-start', paddingInline: 4 }}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => setOpen((value) => !value)}
       >
         <Text fontSize={12} type={'secondary'} weight={500}>

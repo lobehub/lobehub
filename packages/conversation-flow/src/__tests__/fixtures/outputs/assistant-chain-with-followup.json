@@ -42,6 +42,7 @@
       "children": [
         {
           "content": "Let me check the weather for you.",
+          "createdAt": 2000,
           "id": "msg-2",
           "tools": [
             {
@@ -52,6 +53,7 @@
               "arguments": "{\"location\":\"New York\"}",
               "result": {
                 "content": "{\"temperature\":\"72F\",\"condition\":\"sunny\"}",
+                "createdAt": 3000,
                 "id": "tool-1"
               },
               "result_msg_id": "tool-1"
@@ -60,6 +62,7 @@
         },
         {
           "content": "The weather in New York is 72F and sunny.",
+          "createdAt": 4000,
           "id": "msg-3"
         }
       ]

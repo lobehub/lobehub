@@ -1,13 +1,13 @@
 import { ModelProvider } from 'model-bank';
 
-import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
-import { createOpenAICompatibleRuntime } from '../../core/openaiCompatibleFactory';
+import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
+import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { resolveParameters } from '../../core/parameterResolver';
 import { QwenAIStream } from '../../core/streams';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import { createQwenImage } from './createImage';
 import { createQwenVideo } from './createVideo';
-import { isThinkingForcedQwenModel } from './modelId';
+import { isThinkingForcedQwenModel, supportsPreserveThinkingParam } from './modelId';
 
 export interface QwenModelCard {
   id: string;
@@ -120,7 +120,8 @@ export const params = {
                 : {
                     ...(reasoning_effort && { reasoning_effort }),
                   }),
-        ...(typeof preserveThinking === 'boolean' && { preserve_thinking: preserveThinking }),
+        ...(typeof preserveThinking === 'boolean' &&
+          supportsPreserveThinkingParam(model) && { preserve_thinking: preserveThinking }),
         frequency_penalty: undefined,
         messages,
         model,

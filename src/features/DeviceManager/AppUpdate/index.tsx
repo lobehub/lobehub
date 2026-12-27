@@ -33,28 +33,28 @@ export const AppUpdateAction = ({ update }: AppUpdateProps) => {
   switch (getAppUpdateAction(view)) {
     case 'check': {
       return (
-        <Button loading={requesting} size={'small'} type={'text'} onClick={check}>
+        <Button loading={requesting} size={'small'} variant={'ghost'} onClick={check}>
           {t('common:checkForUpdates')}
         </Button>
       );
     }
     case 'retry': {
       return (
-        <Button loading={refreshing} size={'small'} type={'text'} onClick={retry}>
+        <Button loading={refreshing} size={'small'} variant={'ghost'} onClick={retry}>
           {t('common:retry')}
         </Button>
       );
     }
     case 'checking': {
       return (
-        <Button loading size={'small'} type={'text'}>
+        <Button loading size={'small'} variant={'ghost'}>
           {t('common:checkForUpdates')}
         </Button>
       );
     }
     case 'downloading': {
       return (
-        <Button loading size={'small'} type={'text'}>
+        <Button loading size={'small'} variant={'ghost'}>
           {t('common:downloadingUpdate', {
             percent: view.kind === 'downloading' ? (view.progress ?? 0) : 0,
           })}
@@ -67,7 +67,7 @@ export const AppUpdateAction = ({ update }: AppUpdateProps) => {
           <Button
             loading={requesting}
             size={'small'}
-            type={'fill'}
+            variant={'secondary'}
             onClick={() => confirmInstall(view.targetVersion)}
           >
             {t('common:restartToUpdate')}
@@ -77,7 +77,7 @@ export const AppUpdateAction = ({ update }: AppUpdateProps) => {
     }
     case 'restarting': {
       return (
-        <Button loading size={'small'} type={'text'}>
+        <Button loading size={'small'} variant={'ghost'}>
           {t('devices.appUpdate.restarting')}
         </Button>
       );

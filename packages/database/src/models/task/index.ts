@@ -3,6 +3,7 @@ import type {
   NewTask,
   TaskActivityLogPayload,
   TaskActivityLogType,
+  TaskCredentialAllowance,
   TaskItem,
   TaskVerifyConfig,
   WorkspaceData,
@@ -42,11 +43,13 @@ import {
   normalizeTaskRefs,
   snapshotAutomation,
   taskActivityActor,
+  type TaskProtectedColumn,
   TRACKED_TASK_COLUMNS,
   withStaleReposCleared,
 } from './utils';
 
 export type { InterruptedRunningTopic, OrphanedRunningTopic } from './scheduling';
+export { TaskTreeProjectMoveError } from './tree';
 export { isTaskIdentifierUniqueViolation, taskActivityActor } from './utils';
 
 export class TaskModel {
@@ -66,7 +69,7 @@ export class TaskModel {
   // ========== CRUD ==========
 
   async create(
-    data: Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>,
+    data: Omit<NewTask, TaskProtectedColumn>,
     options: { maxRetries?: number } = {},
   ): Promise<TaskItem> {
     const createData = normalizeTaskRefs(data);
@@ -141,7 +144,7 @@ export class TaskModel {
 
   async update(
     id: string,
-    data: Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>>,
+    data: Partial<Omit<NewTask, TaskProtectedColumn>>,
   ): Promise<TaskItem | null> {
     if (Object.keys(data).length === 0) return this.findById(id);
 
@@ -260,7 +263,7 @@ export class TaskModel {
   async groupList(
     options: TaskListFilterOptions & {
       excludeStatuses?: string[];
-      groupBy?: 'agent' | 'assignee' | 'label' | 'member' | 'priority';
+      groupBy?: 'agent' | 'assignee' | 'label' | 'member' | 'priority' | 'project';
       groups?: Array<{
         key: string;
         limit?: number;
@@ -279,6 +282,7 @@ export class TaskModel {
       limit: number;
       offset: number;
       priority?: number;
+      projectId?: string | null;
       tasks: TaskItem[];
       total: number;
     }>
@@ -300,6 +304,18 @@ export class TaskModel {
 
   async findAllDescendants(rootTaskId: string): Promise<TaskItem[]> {
     return tree.findAllDescendants(this.ctx, rootTaskId);
+  }
+
+  async hasSubtaskOutsideProject(taskId: string, projectId: string | null): Promise<boolean> {
+    return tree.hasSubtaskOutsideProject(this.ctx, taskId, projectId);
+  }
+
+  /**
+   * File an unfiled root task and all its descendants under `projectId` at once.
+   * Throws `TaskTreeProjectMoveError` when the tree cannot move as a whole.
+   */
+  async moveUnfiledTreeToProject(rootId: string, projectId: string): Promise<TaskItem | null> {
+    return tree.moveUnfiledTreeToProject(this.ctx, rootId, projectId);
   }
 
   async getTaskTree(rootTaskId: string): Promise<TaskItem[]> {
@@ -338,6 +354,10 @@ export class TaskModel {
 
   async completeIfCompletionRequested(id: string, operationId: string): Promise<TaskItem | null> {
     return rows.completeIfCompletionRequested(this.ctx, id, operationId);
+  }
+
+  async cancelIfCancellationRequested(id: string, operationId: string): Promise<TaskItem | null> {
+    return rows.cancelIfCancellationRequested(this.ctx, id, operationId);
   }
 
   async withdrawCompletionRequest(id: string, operationId: string): Promise<boolean> {
@@ -381,6 +401,22 @@ export class TaskModel {
    */
   async updateTaskConfig(id: string, partial: Record<string, unknown>): Promise<TaskItem | null> {
     return config.rewriteConfig(this.ctx, id, (current) => merge(current, partial));
+  }
+
+  /**
+   * The only writer of `credential_allowance` (`null` clears it). Callers are
+   * responsible for the person check: see `task.setCredentialAllowance`.
+   */
+  async setCredentialAllowance(
+    id: string,
+    allowance: TaskCredentialAllowance | null,
+  ): Promise<TaskItem | null> {
+    const [task] = await this.db
+      .update(tasks)
+      .set({ credentialAllowance: allowance, updatedAt: new Date() })
+      .where(and(eq(tasks.id, id), taskOwnership(this.ctx)))
+      .returning();
+    return task ?? null;
   }
 
   // ========== Context (runtime state) ==========
@@ -489,6 +525,14 @@ export class TaskModel {
     return rows.updateHeartbeat(this.ctx, id);
   }
 
+  /**
+   * Heartbeat-timed-out `running` Tasks the caller can see. The scoped twin of
+   * the static {@link TaskModel.findStuckTasks}, for user-triggered sweeps.
+   */
+  async findOwnStuckTasks(): Promise<TaskItem[]> {
+    return scheduling.findStuckTasks(this.db, taskOwnership(this.ctx));
+  }
+
   static async getScheduledTasks(db: LobeChatDatabase): Promise<TaskItem[]> {
     return scheduling.getScheduledTasks(db);
   }
@@ -547,6 +591,10 @@ export class TaskModel {
 
   async removeDependency(taskId: string, dependsOnId: string): Promise<void> {
     return dependencies.removeDependency(this.ctx, taskId, dependsOnId);
+  }
+
+  async hasDependencyOutsideProject(taskId: string, projectId: string | null): Promise<boolean> {
+    return dependencies.hasDependencyOutsideProject(this.ctx, taskId, projectId);
   }
 
   async getDependencies(taskId: string) {
@@ -687,7 +735,7 @@ export class TaskModel {
    */
   async updateWithLog(
     id: string,
-    data: Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>>,
+    data: Partial<Omit<NewTask, TaskProtectedColumn>>,
     actor: { agentId?: string | null; userId?: string | null },
     options: {
       /**

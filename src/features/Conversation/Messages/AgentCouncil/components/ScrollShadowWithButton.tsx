@@ -81,7 +81,6 @@ const ScrollShadowWithButton = memo<FlexboxProps>(({ children, ...rest }) => {
           className={stylex.props(styles.button, styles.leftButton).className}
           icon={ChevronLeft}
           shape={'circle'}
-          type={'default'}
           onClick={() => handleScroll('left')}
         />
       )}
@@ -101,7 +100,6 @@ const ScrollShadowWithButton = memo<FlexboxProps>(({ children, ...rest }) => {
           className={stylex.props(styles.button, styles.rightButton).className}
           icon={ChevronRight}
           shape={'circle'}
-          type={'default'}
           onClick={() => handleScroll('right')}
         />
       )}

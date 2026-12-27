@@ -102,4 +102,14 @@ describe('useQueryRoute', () => {
 
     expect(result.current).toBe('/team/agent/agent-1/topics?foo=bar');
   });
+
+  it('renders a replace synchronously only when asked to', () => {
+    renderHook(() => {
+      useQueryRoute().replace('/example', { flushSync: true, query: {}, replace: true });
+      useQueryRoute().replace('/example', { query: {}, replace: true });
+    });
+
+    expect(navigateMock).toHaveBeenNthCalledWith(1, '/example', { flushSync: true, replace: true });
+    expect(navigateMock).toHaveBeenNthCalledWith(2, '/example', { replace: true });
+  });
 });

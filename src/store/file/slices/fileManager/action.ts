@@ -355,6 +355,7 @@ export class FileManageActionImpl {
         abortController,
         file: item.file,
         knowledgeBaseId: item.knowledgeBaseId,
+        ref: { type: 'library' },
         onStatusUpdate: dispatchDockFileList,
         parentId: item.parentId,
         uploadId: id,
@@ -509,6 +510,7 @@ export class FileManageActionImpl {
           abortController: uploadFileItem.abortController,
           file: uploadFileItem.file,
           knowledgeBaseId,
+          ref: { type: 'library' },
           onStatusUpdate: dispatchDockFileList,
           parentId,
           uploadId: uploadFileItem.id,
@@ -830,6 +832,7 @@ export class FileManageActionImpl {
             file,
             knowledgeBaseId,
             onStatusUpdate: dispatchDockFileList,
+            ref: { type: 'library' },
             parentId,
             uploadId: id,
           });

@@ -92,11 +92,7 @@ describe('file command', () => {
       await program.parseAsync(['node', 'test', 'file', 'list', '--json']);
 
       expect(consoleSpy).toHaveBeenCalledWith(
-        JSON.stringify(
-          [{ ...items[0], appUrl: 'https://app.lobehub.com/resource/file/f1' }],
-          null,
-          2,
-        ),
+        JSON.stringify([{ ...items[0], appUrl: 'https://lobehub.com/resource/file/f1' }], null, 2),
       );
     });
 
@@ -256,6 +252,24 @@ describe('file command', () => {
         expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('File created'));
       } finally {
         fetchSpy.mockRestore();
+        fs.rmSync(tmpFile, { force: true });
+      }
+    });
+
+    it('names the agent of the run it is called in', async () => {
+      vi.stubEnv('LOBEHUB_AGENT_ID', 'agt_run');
+      const tmpFile = path.join(os.tmpdir(), `lh-upload-run-${process.pid}.txt`);
+      fs.writeFileSync(tmpFile, 'hello');
+      mockTrpcClient.file.checkFileHash.mutate.mockResolvedValue({ isExist: true, url: 'files/x' });
+      mockTrpcClient.file.createFile.mutate.mockResolvedValue({ id: 'f-run' });
+
+      try {
+        await createProgram().parseAsync(['node', 'test', 'file', 'upload', tmpFile]);
+
+        expect(mockTrpcClient.file.createFile.mutate).toHaveBeenCalledWith(
+          expect.objectContaining({ conversationAgentId: 'agt_run', source: undefined }),
+        );
+      } finally {
         fs.rmSync(tmpFile, { force: true });
       }
     });

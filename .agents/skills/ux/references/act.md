@@ -171,10 +171,33 @@ primary button" check while failing the user.
 > (`SignInPasswordStep.tsx`). ✅ Make submit the full-width primary; demote "back" to a
 > quiet link / text button.
 
+The **opposite failure** is over-weakening an important action so it no longer reads as a
+button at all. Borderless and surface-free variants (`variant="ghost"`, deprecated
+`type="text"`, `variant="text"`, and `variant="link"`) belong to low-emphasis controls
+(Cancel, Close, View history, Show more). Never use them for a **blocking remediation**
+(full-quota recovery, missing payment method, error retry), a **commercial / plan** or
+**authorization** action, or the **sole CTA** on a card or non-clickable row. Give routine
+important actions a clear button surface (`variant="outline"` or `variant="secondary"`), and
+promote the direct unblock CTA to `variant="primary"` when a state is actively blocking
+(unless another `primary` button already owns that action bar; in a multi-cell overview where
+independent quotas can block simultaneously, each blocked cell may promote its own unblock
+CTA while non-blocking cells stay `outline` / `secondary`). Keep cell and row action
+buttons anchored consistently at a dedicated trailing slot — never appended right beside a
+muted field label, where borderless text reads as stray copy and mixes identity with action.
+
+> ❌ A quota grid cell renders **"Adjust seats"** as `type="text"` right beside the muted
+> label (looking like stray black text even at 100% full), while its sibling cell puts
+> **"Expand storage"** as a plain outlined button under a red blocking alert — inconsistent
+> placement and under-emphasized remediation. ✅ Separate passive label metadata (refresh
+> icon) from a unified trailing header action slot; render routine actions as `outline` and
+> promote full/blocking remediation actions to `primary`.
+
 **Checklist**
 
 - [ ] Exactly one primary button per surface. _(Certainty)_
 - [ ] The primary action is the visually dominant control; back / cancel / secondary never out-weighs it (size / fill / width) — verified on the rendered screen, not from `variant` alone. _(Certainty)_
+- [ ] Important actions (blocking remediation, retry, auth, commercial/plan, or a card/row's sole CTA) use a visible button surface (`outline` / `secondary`, promoted to `primary` when actively blocking) — never weakened to borderless `ghost` / `text` / `link`. _(Certainty・Meaningful)_
+- [ ] Sibling cell/row actions share one consistent trailing placement separated from field labels, not mixed inline beside labels or scattered below alerts. _(Natural・Certainty)_
 
 ## 3.3 Pin actions & status outside the scroll region・Certainty・Meaningful
 

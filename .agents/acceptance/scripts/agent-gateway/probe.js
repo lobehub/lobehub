@@ -132,7 +132,7 @@
           crawl: crawlMatches,
           sending: bodyTxt.includes('Sending message'),
           deeplyThinking: bodyTxt.includes('Deeply Thinking'),
-          deeplyThought: bodyTxt.includes('Deeply Thought'),
+          deeplyThought: bodyTxt.includes('Deeply thought'),
         },
       });
     } catch (e) {

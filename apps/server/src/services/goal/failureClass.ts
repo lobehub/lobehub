@@ -82,6 +82,11 @@ const ENVIRONMENT_DEVICE_CODES = [
   // The device did not answer, so whether the run started is unknown: a person
   // checks the device before anything is started again.
   'DEVICE_RESPONSE_TIMEOUT',
+  'MANAGED_DEVICE_CONCURRENCY_LIMIT',
+  'MANAGED_DEVICE_FUNDS_EXHAUSTED',
+  'MANAGED_DEVICE_RESPONSE_TIMEOUT',
+  'MANAGED_DEVICE_UNREACHABLE',
+  'MANAGED_DEVICE_WAKE_FAILED',
 ];
 const ENVIRONMENT_GATEWAY_CODES = ['DEVICE_GATEWAY_UNAUTHORIZED', 'GATEWAY_NOT_CONFIGURED'];
 
@@ -100,7 +105,7 @@ const TRANSIENT_PATTERNS = [
   /"error"\s*:\s*"TIMEOUT"/,
   /\boperation-not-running\b|\bstale-operation\b/,
   /\bFailed to persist tool_result\b/i,
-  /\b(?:RateLimitExceeded|ProviderServiceUnavailable|ProviderNetworkError|GatewayTimeout)\b/,
+  /\b(?:RateLimitExceeded|ProviderServiceUnavailable|ProviderNetworkError|ProviderStreamInterrupted|GatewayTimeout)\b/,
   /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|fetch failed|network error|socket hang up|service unavailable|bad gateway|gateway timeout|\boverloaded\b|\b50[234]\b/i,
 ];
 

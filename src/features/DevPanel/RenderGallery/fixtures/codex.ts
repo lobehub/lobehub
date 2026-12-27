@@ -85,6 +85,10 @@ export default defineFixtures({
       name: 'mcp_tool_call',
     },
     {
+      description: 'Preview Codex subagent rendering.',
+      name: 'collab_tool_call',
+    },
+    {
       description: 'Preview Codex todo list rendering.',
       name: 'todo_list',
     },
@@ -103,17 +107,32 @@ export default defineFixtures({
       },
       content: 'Completed error.',
     }),
-    command_execution: single({
-      args: { command: "/bin/zsh -lc 'bun run type-check'" },
-      content: 'Checked 1247 files in 2.3s\nNo type errors found.',
-      pluginState: {
-        exitCode: 0,
-        isBackground: false,
-        output: 'Checked 1247 files in 2.3s\nNo type errors found.',
-        stdout: 'Checked 1247 files in 2.3s\nNo type errors found.',
-        success: true,
+    // Current rows persist `stdout` alone; legacy rows also repeat it in `output`.
+    command_execution: variants([
+      {
+        args: { command: "/bin/zsh -lc 'bun run type-check'" },
+        content: 'Checked 1247 files in 2.3s\nNo type errors found.',
+        label: 'Default',
+        pluginState: {
+          exitCode: 0,
+          isBackground: false,
+          stdout: 'Checked 1247 files in 2.3s\nNo type errors found.',
+          success: true,
+        },
       },
-    }),
+      {
+        args: { command: "/bin/zsh -lc 'bun run type-check'" },
+        content: 'Checked 1247 files in 2.3s\nNo type errors found.',
+        label: 'Legacy output and stdout',
+        pluginState: {
+          exitCode: 0,
+          isBackground: false,
+          output: 'Checked 1247 files in 2.3s\nNo type errors found.',
+          stdout: 'Checked 1247 files in 2.3s\nNo type errors found.',
+          success: true,
+        },
+      },
+    ]),
     file_change: single({
       args: {
         changes: [
@@ -164,6 +183,21 @@ export default defineFixtures({
         diffText: `${addedFileDiff}\n${modifiedRegistryDiff}`,
         linesAdded: 113,
         linesDeleted: 0,
+      },
+    }),
+    collab_tool_call: single({
+      args: { prompt: 'Find every place that still reads the old setting.', tool: 'wait' },
+      pluginState: {
+        agents_states: {
+          'thread-1': {
+            message: 'Three files still read it:\n\n- `config.ts`\n- `boot.ts`\n- `cli.ts`',
+            status: 'completed',
+          },
+          'thread-2': { status: 'running' },
+        },
+        prompt: 'Find every place that still reads the old setting.',
+        receiver_thread_ids: ['thread-1', 'thread-2'],
+        tool: 'wait',
       },
     }),
     mcp_tool_call: variants([
@@ -247,6 +281,12 @@ export default defineFixtures({
         },
       },
     ]),
+    proposed_plan: single({
+      args: {},
+      content:
+        '## Unify the tool results\n\n1. Move the shared card into one package.\n2. Rebuild each result on it.\n3. Add a test that fails on a card of its own.',
+      pluginState: { plan: { completed: true } },
+    }),
     todo_list: single({
       args: {
         items: [

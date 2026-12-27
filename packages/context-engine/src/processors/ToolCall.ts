@@ -1,11 +1,14 @@
-import { sanitizeToolCallArguments } from '../utils/sanitizeToolCallArguments';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
-import type { MessageToolCall, PipelineContext, ProcessorOptions } from '../types';
+import type { Message, MessageToolCall, PipelineContext, ProcessorOptions } from '../types';
+import { sanitizeToolCallArguments } from '../utils/sanitizeToolCallArguments';
+import { toEpochMs } from '../utils/toEpochMs';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
+    /** Deferred results delivered as a later message because a turn already saw them pending. */
+    lateToolResults?: number;
     supportTools?: boolean;
     toolCallProcessed?: number;
     toolCallsConverted?: number;
@@ -58,12 +61,25 @@ export class ToolCallProcessor extends BaseProcessor {
     let toolCallsConverted = 0;
     let toolMessagesConverted = 0;
 
+    // Placeholder rows a later turn already sent, mapped to where their result goes.
+    const lateDeliveries = this.findLateDeliveries(clonedContext.messages);
+    const lateResults: { before?: number; message: Message }[] = [];
+
     // Process tool calls for each message
     for (let i = 0; i < clonedContext.messages.length; i++) {
       const message = clonedContext.messages[i];
 
       try {
-        const updatedMessage = await this.processMessage(message, supportTools);
+        const isLate = lateDeliveries.has(i);
+        const updatedMessage = isLate
+          ? this.processToolMessage(message, supportTools, true)
+          : await this.processMessage(message, supportTools);
+        if (isLate) {
+          lateResults.push({
+            before: lateDeliveries.get(i),
+            message: this.lateResultMessage(message),
+          });
+        }
 
         if (updatedMessage !== message) {
           processedCount++;
@@ -85,14 +101,25 @@ export class ToolCallProcessor extends BaseProcessor {
       }
     }
 
+    if (lateResults.length > 0) {
+      const ordered: Message[] = [];
+      for (const [index, message] of clonedContext.messages.entries()) {
+        for (const late of lateResults) if (late.before === index) ordered.push(late.message);
+        ordered.push(message);
+      }
+      for (const late of lateResults) if (late.before === undefined) ordered.push(late.message);
+      clonedContext.messages = ordered;
+    }
+
     // Update metadata
+    clonedContext.metadata.lateToolResults = lateResults.length;
     clonedContext.metadata.toolCallProcessed = processedCount;
     clonedContext.metadata.toolCallsConverted = toolCallsConverted;
     clonedContext.metadata.toolMessagesConverted = toolMessagesConverted;
     clonedContext.metadata.supportTools = supportTools;
 
     log(
-      `Tool call processing completed, processed ${processedCount} messages, converted ${toolCallsConverted} tool calls, ${toolMessagesConverted} tool messages`,
+      `Tool call processing completed, processed ${processedCount} messages, converted ${toolCallsConverted} tool calls, ${toolMessagesConverted} tool messages, ${lateResults.length} late results`,
     );
 
     return this.markAsExecuted(clonedContext);
@@ -108,7 +135,7 @@ export class ToolCallProcessor extends BaseProcessor {
       }
 
       case 'tool': {
-        return this.processToolMessage(message, supportTools);
+        return this.processToolMessage(message, supportTools, this.isPendingToolResult(message));
       }
 
       default: {
@@ -158,12 +185,10 @@ export class ToolCallProcessor extends BaseProcessor {
   }
 
   /**
-   * Process tool message
+   * Process tool message. `pending` renders the row as still running.
    */
-  private processToolMessage(message: any, supportTools: boolean): any {
-    const content = this.isPendingToolResult(message)
-      ? PENDING_TOOL_RESULT_CONTENT
-      : message.content;
+  private processToolMessage(message: any, supportTools: boolean, pending: boolean): any {
+    const content = pending ? PENDING_TOOL_RESULT_CONTENT : message.content;
 
     if (!supportTools) {
       // If tools not supported, convert tool message to user message
@@ -177,22 +202,92 @@ export class ToolCallProcessor extends BaseProcessor {
       };
     }
 
-    // Generate tool name
-    const toolName = message.plugin
-      ? this.config.genToolCallingName
-        ? this.config.genToolCallingName(
-            message.plugin.identifier,
-            message.plugin.apiName,
-            message.plugin.type,
-          )
-        : `${message.plugin.identifier}.${message.plugin.apiName}`
-      : undefined;
-
     return {
       ...message,
       content,
-      name: toolName,
+      name: this.toolNameOf(message),
       // Keep tool_call_id for association
+    };
+  }
+
+  private toolNameOf(message: any): string | undefined {
+    if (!message.plugin) return undefined;
+    return this.config.genToolCallingName
+      ? this.config.genToolCallingName(
+          message.plugin.identifier,
+          message.plugin.apiName,
+          message.plugin.type,
+        )
+      : `${message.plugin.identifier}.${message.plugin.apiName}`;
+  }
+
+  /**
+   * Deferred rows whose result was backfilled after a later turn had already
+   * run with the row pending, each mapped to the index its result is delivered
+   * before (undefined: the end).
+   *
+   * Every step of that turn sent {@link PENDING_TOOL_RESULT_CONTENT} in the
+   * row's place, and the provider cache holds it there. Rewriting the row in
+   * place re-sends everything after it uncached on the next step, so the row
+   * keeps its pending note and the result is delivered where it arrived: right
+   * after the last message created no later than `pluginState.finishedAt`
+   * (list order breaks ties). The step that first sees the result has it at
+   * its tail; every message created afterwards lands after it, so each request
+   * only appends — a user message sent after the result arrived included.
+   * Placement reads only persisted timestamps (the completion writes
+   * `finishedAt`; flattened assistant-group rows carry their own `createdAt`),
+   * so every later request reproduces it.
+   *
+   * Context injected at send time is skipped: its `createdAt` is the send time.
+   */
+  private findLateDeliveries(messages: Message[]): Map<number, number | undefined> {
+    const deliveries = new Map<number, number | undefined>();
+
+    for (const [index, message] of messages.entries()) {
+      if (message.role !== 'tool' || this.isPendingToolResult(message)) continue;
+      const finishedAt = toEpochMs(message.pluginState?.finishedAt);
+      if (finishedAt === undefined) continue;
+
+      let sentPending = false;
+      let lastArrivedBefore = index;
+      for (let next = index + 1; next < messages.length; next++) {
+        const later = messages[next];
+        if (
+          later.meta?.systemInjection === true ||
+          later.meta?.virtualLastUser === true ||
+          later.meta?.injectType !== undefined
+        ) {
+          continue;
+        }
+        const createdAt = toEpochMs(later.createdAt);
+        if (createdAt === undefined || createdAt > finishedAt) continue;
+        lastArrivedBefore = next;
+        if (later.role === 'user' && createdAt < finishedAt) sentPending = true;
+      }
+
+      const before = lastArrivedBefore + 1;
+      if (sentPending) deliveries.set(index, before < messages.length ? before : undefined);
+    }
+
+    return deliveries;
+  }
+
+  /** The late result of a deferred call, as a message after the turns that saw it pending. */
+  private lateResultMessage(message: any): Message {
+    const name = this.toolNameOf(message);
+    const open =
+      `<background_tool_result${name ? ` name="${name}"` : ''} tool_call_id="${message.tool_call_id}">\n` +
+      'This background call has finished; earlier messages showed it as still running. Its result:';
+    const close = '</background_tool_result>';
+
+    return {
+      content:
+        typeof message.content === 'string'
+          ? `${open}\n${message.content}\n${close}`
+          : [{ text: open, type: 'text' }, ...message.content, { text: close, type: 'text' }],
+      createdAt: message.pluginState?.finishedAt,
+      id: `${message.id}-late-result`,
+      role: 'user',
     };
   }
 

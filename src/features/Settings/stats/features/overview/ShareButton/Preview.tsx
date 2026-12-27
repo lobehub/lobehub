@@ -15,6 +15,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import UserAvatar from '@/features/User/UserAvatar';
 import { sx } from '@/styles/sx';
 
@@ -102,7 +103,7 @@ const Preview = memo(() => {
     <div {...sx(styles.preview, cx(lobeStaticStylish.noScrollbar, fallback.preview))}>
       <div {...sx(styles.background, backgroundImage)} id={'preview'}>
         <Center className={stylex.props(styles.container).className} gap={12} padding={24}>
-          <ProductLogo size={24} type={'text'} />
+          <ProductLogo size={ICON_SIZE.xxl} type={'text'} />
           <div {...stylex.props(styles.title)}>{t('stats.share.title')}</div>
           <Flexbox horizontal align={'center'}>
             <UserAvatar
@@ -123,7 +124,7 @@ const Preview = memo(() => {
                 zIndex: 1,
               }}
             >
-              <ProductLogo size={40} />
+              <ProductLogo size={ICON_DISPLAY_SIZE.md} />
             </Center>
           </Flexbox>
           <Flexbox gap={12} paddingBlock={12} width={'100%'}>

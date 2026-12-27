@@ -1,11 +1,11 @@
-import { analyticsEnv } from '@/envs/analytics';
 import { serializeForHtml } from '@/server/utils/serializeForHtml';
-import { type AnalyticsConfig } from '@/types/spaServerConfig';
 
 import {
   stylexDevRuntimeId,
   stylexProxiedDevCssModuleId,
 } from '../../../plugins/vite/stylexDevCss';
+
+export { buildAnalyticsConfig } from './analytics';
 
 // VITE_DEV_PORT is injected by scripts/devStartupSequence.mts with the actual
 // port of the Vite dev server it spawned; 9876 matches the standalone default.
@@ -92,86 +92,74 @@ export async function fetchViteDevTemplate(
   return rewriteViteAssetUrls(html, origin);
 }
 
-export function buildAnalyticsConfig(options: { desktop?: boolean } = {}): AnalyticsConfig {
-  const config: AnalyticsConfig = {};
+const BODY_CLOSE = '</body>';
 
-  if (analyticsEnv.ENABLE_GOOGLE_ANALYTICS && analyticsEnv.GOOGLE_ANALYTICS_MEASUREMENT_ID) {
-    config.google = { measurementId: analyticsEnv.GOOGLE_ANALYTICS_MEASUREMENT_ID };
-  }
+/**
+ * Streams the shell, holding only its closing tags until the user's bootstrap
+ * settles. The head (and its module preloads) leaves at once, so the bundle
+ * downloads while the server computes the bootstrap; module scripts run only
+ * after the document finishes parsing, so they always see it. The response
+ * carries this user's data: never cache it.
+ */
+const streamWithBootstrap = (html: string, bootstrap: Promise<unknown>): Response => {
+  const split = html.lastIndexOf(BODY_CLOSE);
+  const [head, tail] = split === -1 ? [html, ''] : [html.slice(0, split), html.slice(split)];
+  const encoder = new TextEncoder();
+  // A client that leaves before the bootstrap settles cancels the stream; the
+  // late write would throw from a detached promise and take the process down.
+  let cancelled = false;
 
-  if (analyticsEnv.ENABLED_PLAUSIBLE_ANALYTICS && analyticsEnv.PLAUSIBLE_DOMAIN) {
-    config.plausible = {
-      domain: analyticsEnv.PLAUSIBLE_DOMAIN,
-      scriptBaseUrl: analyticsEnv.PLAUSIBLE_SCRIPT_BASE_URL,
-    };
-  }
+  const body = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+    },
+    start(controller) {
+      controller.enqueue(encoder.encode(head));
+      void bootstrap.then((data) => {
+        if (cancelled) return;
+        if (data !== undefined) {
+          controller.enqueue(
+            encoder.encode(
+              `<script>window.__SPA_BOOTSTRAP__ = ${serializeForHtml(data)};</script>`,
+            ),
+          );
+        }
+        controller.enqueue(encoder.encode(tail));
+        controller.close();
+      });
+    },
+  });
 
-  if (analyticsEnv.ENABLED_UMAMI_ANALYTICS && analyticsEnv.UMAMI_WEBSITE_ID) {
-    config.umami = {
-      scriptUrl: analyticsEnv.UMAMI_SCRIPT_URL,
-      websiteId: analyticsEnv.UMAMI_WEBSITE_ID,
-    };
-  }
-
-  if (analyticsEnv.ENABLED_CLARITY_ANALYTICS && analyticsEnv.CLARITY_PROJECT_ID) {
-    config.clarity = { projectId: analyticsEnv.CLARITY_PROJECT_ID };
-  }
-
-  if (analyticsEnv.ENABLED_POSTHOG_ANALYTICS && analyticsEnv.POSTHOG_KEY) {
-    config.posthog = {
-      debug: analyticsEnv.DEBUG_POSTHOG_ANALYTICS,
-      host: analyticsEnv.POSTHOG_HOST,
-      key: analyticsEnv.POSTHOG_KEY,
-    };
-  }
-
-  if (analyticsEnv.ENABLED_X_ADS && analyticsEnv.X_ADS_PIXEL_ID) {
-    config.xAds = {
-      eventIds: {
-        login_or_signup_clicked: analyticsEnv.X_ADS_LOGIN_OR_SIGNUP_CLICKED_EVENT_ID,
-        main_page_view: analyticsEnv.X_ADS_MAIN_PAGE_VIEW_EVENT_ID,
-      },
-      pixelId: analyticsEnv.X_ADS_PIXEL_ID,
-      purchaseEventId: analyticsEnv.X_ADS_PURCHASE_EVENT_ID,
-    };
-  }
-
-  if (analyticsEnv.REACT_SCAN_MONITOR_API_KEY) {
-    config.reactScan = { apiKey: analyticsEnv.REACT_SCAN_MONITOR_API_KEY };
-  }
-
-  if (analyticsEnv.ENABLE_VERCEL_ANALYTICS) {
-    config.vercel = {
-      debug: analyticsEnv.DEBUG_VERCEL_ANALYTICS,
-      enabled: true,
-    };
-  }
-
-  if (
-    options.desktop &&
-    process.env.NEXT_PUBLIC_DESKTOP_PROJECT_ID &&
-    process.env.NEXT_PUBLIC_DESKTOP_UMAMI_BASE_URL
-  ) {
-    config.desktop = {
-      baseUrl: process.env.NEXT_PUBLIC_DESKTOP_UMAMI_BASE_URL,
-      projectId: process.env.NEXT_PUBLIC_DESKTOP_PROJECT_ID,
-    };
-  }
-
-  return config;
-}
+  return new Response(body, {
+    headers: {
+      'Cache-Control': 'private, no-store',
+      'content-type': 'text/html; charset=utf-8',
+    },
+  });
+};
 
 export function renderSpaHtml(
   template: string,
-  options: { seoMeta: string; serverConfig: unknown },
+  options: {
+    /**
+     * The signed-in user's bootstrap, injected as `window.__SPA_BOOTSTRAP__`.
+     * Must resolve (to `undefined` when there is none), never reject.
+     */
+    bootstrap?: Promise<unknown>;
+    seoMeta: string;
+    serverConfig: unknown;
+  },
 ): Response {
+  // Function replacers: a string replacement would expand `$&`, `$'` and `` $` `` in titles and config.
   let html = template.replace(
     SERVER_CONFIG_PLACEHOLDER,
-    `window.__SERVER_CONFIG__ = ${serializeForHtml(options.serverConfig)};`,
+    () => `window.__SERVER_CONFIG__ = ${serializeForHtml(options.serverConfig)};`,
   );
 
-  html = html.replace('<!--SEO_META-->', options.seoMeta);
+  html = html.replace('<!--SEO_META-->', () => options.seoMeta);
   html = html.replace('<!--ANALYTICS_SCRIPTS-->', '');
+
+  if (options.bootstrap) return streamWithBootstrap(html, options.bootstrap);
 
   return new Response(html, {
     headers: {

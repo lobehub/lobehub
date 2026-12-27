@@ -62,7 +62,7 @@ describe('useCloseOnNavigate', () => {
     const close = vi.fn();
     let mode: 'hidden' | 'visible' = 'visible';
     const activityWrapper = ({ children }: { children: ReactNode }) =>
-      wrapper({ children: createElement(Activity, { mode }, children) });
+      wrapper({ children: createElement(Activity, { children, mode }) });
     const { rerender, result } = renderHook(() => useCloseOnNavigate(true, close), {
       wrapper: activityWrapper,
     });

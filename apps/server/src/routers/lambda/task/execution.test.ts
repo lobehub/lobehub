@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { failStuckTasks } from '@/server/services/taskLifecycle/failStuckTasks';
+
 import { createTaskExecutionRouter } from './execution';
 
 const mocks = vi.hoisted(() => ({ runTask: vi.fn() }));
@@ -54,5 +56,35 @@ describe('task.run model override', () => {
     });
 
     expect(mocks.runTask).not.toHaveBeenCalled();
+  });
+});
+
+describe('task.watchdog', () => {
+  beforeEach(() => {
+    vi.mocked(failStuckTasks).mockReset();
+    vi.mocked(failStuckTasks).mockResolvedValue({ checked: 0, failed: [], failedTasks: [] });
+  });
+
+  it("sweeps only the caller's own tasks", async () => {
+    const caller = createTaskExecutionRouter().createCaller({
+      serverDB: 'db',
+      userId: 'user-1',
+    } as never);
+
+    await caller.watchdog();
+
+    expect(failStuckTasks).toHaveBeenCalledWith('db', { userId: 'user-1', workspaceId: undefined });
+  });
+
+  it('keeps the sweep inside the active workspace', async () => {
+    const caller = createTaskExecutionRouter().createCaller({
+      serverDB: 'db',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    } as never);
+
+    await caller.watchdog();
+
+    expect(failStuckTasks).toHaveBeenCalledWith('db', { userId: 'user-1', workspaceId: 'ws-1' });
   });
 });

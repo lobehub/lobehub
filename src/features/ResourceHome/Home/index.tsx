@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import NavHeader from '@/features/NavHeader';
 import AddButton from '@/features/ResourceManager/components/Header/AddButton';
 import { useHomeStore } from '@/store/home';
@@ -35,6 +36,7 @@ const styles = stylex.create({
 const ResourceHomeDashboard = memo(() => {
   const { t } = useTranslation('file');
   const [tab, setTab] = useState<DocsHomeTab>('recent');
+  const workspaceId = useActiveWorkspaceId();
   const refreshDocsHome = useHomeStore((s) => s.refreshDocsHome);
 
   return (
@@ -47,7 +49,8 @@ const ResourceHomeDashboard = memo(() => {
       <div {...stylex.props(styles.scroll)}>
         <Flexbox gap={28} {...stylex.props(styles.content)}>
           <QuickActions onCreated={() => void refreshDocsHome()} />
-          <HomeList tab={tab} onTabChange={setTab} />
+          {/* Creators belong to a workspace: a switch must not carry its filter over. */}
+          <HomeList key={workspaceId ?? 'personal'} tab={tab} onTabChange={setTab} />
         </Flexbox>
       </div>
     </Flexbox>

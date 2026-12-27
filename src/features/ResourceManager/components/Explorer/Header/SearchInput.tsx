@@ -6,10 +6,13 @@ import { SearchIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
+import { useHeaderActionSize } from '@/styles/density';
 
 const SearchInput = memo(() => {
   const { t } = useTranslation('components');
+  const headerActionSize = useHeaderActionSize(true);
   const [expanded, setExpanded] = useState(false);
   const [showIcon, setShowIcon] = useState(true);
   const [localQuery, setLocalQuery] = useState('');
@@ -69,14 +72,14 @@ const SearchInput = memo(() => {
       >
         <Input
           placeholder={t('FileManager.search.placeholder')}
-          prefix={<SearchIcon size={14} />}
+          prefix={<SearchIcon size={ICON_SIZE.sm} />}
           ref={inputRef}
           size="small"
           style={{ width: 200 }}
           value={localQuery}
           suffix={
             localQuery ? (
-              <XIcon size={14} style={{ cursor: 'pointer' }} onClick={handleCollapse} />
+              <XIcon size={ICON_SIZE.sm} style={{ cursor: 'pointer' }} onClick={handleCollapse} />
             ) : undefined
           }
           onBlur={handleBlur}
@@ -85,7 +88,12 @@ const SearchInput = memo(() => {
         />
       </div>
       {showIcon && (
-        <ActionIcon icon={SearchIcon} style={{ marginRight: 4 }} onClick={handleExpand} />
+        <ActionIcon
+          icon={SearchIcon}
+          size={headerActionSize}
+          style={{ marginRight: 4 }}
+          onClick={handleExpand}
+        />
       )}
     </>
   );

@@ -2,7 +2,7 @@ import type { Mock } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRuntimeHost } from '../transport';
-import type { AgentInstruction, AgentRuntimeContext } from '../types';
+import type { AgentInstruction, AgentRuntimeContext, AgentState } from '../types';
 import { callTool, callToolsBatch } from './tool';
 import { createState, createToolCall, createToolExecutorFixture } from './tool.testUtils';
 
@@ -164,6 +164,29 @@ describe('batch tool executors', () => {
     // The transport-persisted row is still just tool output hanging off the
     // calling assistant; the spine anchor stays that assistant.
     expect(result.nextContext?.payload).toMatchObject({ parentMessageId: 'assistant-msg-1' });
+  });
+
+  it('merges a batch result into a row the tool created, keeping the state it wrote', async () => {
+    runTool.mockResolvedValueOnce({
+      attempts: 1,
+      result: { content: 'Started in the background.', executionTime: 5, success: true },
+      toolMessageId: 'background-placeholder',
+    });
+    const instruction: Extract<AgentInstruction, { type: 'call_tools_batch' }> = {
+      payload: {
+        parentMessageId: 'assistant-msg-1',
+        toolsCalling: [createToolCall('background-call', 'lobe-agent')],
+      },
+      type: 'call_tools_batch',
+    };
+
+    await callToolsBatch(host)(instruction, createState());
+
+    expect(createToolMessage).not.toHaveBeenCalled();
+    expect(host.transports.messages.updateToolMessage).toHaveBeenCalledWith(
+      'background-placeholder',
+      expect.objectContaining({ pluginState: {}, replacePluginState: false }),
+    );
   });
 
   it('publishes and rethrows tool-message persist errors', async () => {
@@ -1000,5 +1023,42 @@ describe('batch tool executors', () => {
 
       expect(runTool.mock.calls[0][1].currentTodos).toBeUndefined();
     });
+  });
+
+  it('ends the run without scheduling a follow-up LLM step when a batch tool returns stop: true', async () => {
+    runTool.mockResolvedValueOnce({
+      attempts: 1,
+      result: {
+        content: 'Image generation failed: SubscriptionPlanLimit',
+        error: { message: 'One or more image generations failed.', type: 'ImageGenerationFailed' },
+        state: { generations: [] },
+        stop: true,
+        success: false,
+      },
+    });
+    runTool.mockResolvedValueOnce({
+      attempts: 1,
+      result: {
+        content: 'ok',
+        success: true,
+      },
+    });
+
+    const result = await callToolsBatch(host)(
+      {
+        payload: {
+          parentMessageId: 'assistant-msg-1',
+          toolsCalling: [
+            createToolCall('img-1', 'lobe-image-generation'),
+            createToolCall('img-2', 'lobe-image-generation'),
+          ],
+        },
+        type: 'call_tools_batch',
+      },
+      createState(),
+    );
+
+    expect(result.newState.status).toBe('done');
+    expect(result.nextContext).toBeUndefined();
   });
 });

@@ -15,9 +15,6 @@ import {
   reviewState,
 } from './harness';
 
-// The `im_layout` trial reads the server-config store; these tests cover the default layout.
-vi.mock('@/features/NavRail/useImLayout', () => ({ useImLayout: () => false }));
-
 // The first frame is what the cold start is about: the deferred follow-up pass
 // that gates the other panes has not run yet. Most cases assert the settled
 // state; the cold-mount case flips this to false.
@@ -81,7 +78,11 @@ describe('AgentWorkingSidebar — Files cold start', () => {
     projectFileActions.rememberFilesLocation('agent/agent', { directory: '/repo' });
 
     const { rerender } = render(<AgentWorkingSidebar />);
-    expect(filesProps.current).toEqual({ deviceId: undefined, workingDirectory: '/repo' });
+    expect(filesProps.current).toEqual({
+      deviceId: undefined,
+      sandboxEphemeral: false,
+      workingDirectory: '/repo',
+    });
 
     act(() => {
       // A hydrated list already counts as loaded but its `workingDirs` are

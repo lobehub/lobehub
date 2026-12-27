@@ -57,6 +57,19 @@ describe('githubInstall', () => {
     });
   });
 
+  it('sends a signed-out visitor to sign-in with a relative Location', async () => {
+    mocks.getSession.mockResolvedValue(null);
+
+    // A self-hosted standalone server behind a proxy sees its bind address in `request.url`.
+    const res = await app.request('http://0.0.0.0:3210/install?workspaceId=w1');
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(
+      `/signin?callbackUrl=${encodeURIComponent('/api/webhooks/github/install?workspaceId=w1')}`,
+    );
+    expect(mocks.issueState).not.toHaveBeenCalled();
+  });
+
   it('drops a cross-origin returnTo before it reaches the state', async () => {
     await install({ returnTo: 'https://evil.example/phish' });
     expect(mocks.issueState).toHaveBeenCalledWith(expect.objectContaining({ returnTo: undefined }));

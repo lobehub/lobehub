@@ -1,11 +1,11 @@
-import { isGoalArchiveBlocked } from '@lobechat/types';
 import { confirmModal, copyToClipboard, type DropdownItem, Icon, toast } from '@lobehub/ui';
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   CircleDashedIcon,
   CopyIcon,
-  LinkIcon,
+  HashIcon,
+  Link2Icon,
   PencilLineIcon,
   TrashIcon,
   Wand2Icon,
@@ -19,6 +19,7 @@ import { renderMenuCheck } from '@/features/AgentTasks/features/menuExtra';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { useGoalStore } from '@/store/goal';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { goalStatusToTaskStatus } from './goalPresentation';
 import {
@@ -28,6 +29,7 @@ import {
   toManualStatus,
 } from './goalStatusMenu';
 import { useConfirmDeleteGoal, useGoalRename, useGoalShareUrl } from './useGoalActions';
+import { useGoalArchiveToggle } from './useGoalArchiveToggle';
 
 interface UseGoalMenuItemsOptions {
   /** Absent for a goal with no responsible agent — e.g. one created from a project. */
@@ -36,6 +38,8 @@ interface UseGoalMenuItemsOptions {
   archivedAt?: Date | string | null;
   creatorUserId?: string | null;
   goalId: string;
+  /** Leaves the archive action out for a host that shows it on its own, like the detail header. */
+  omitArchive?: boolean;
   /** Replaces the default redirect to the goal list after a delete. */
   onDeleted?: () => void;
   /** Replaces the rename dialog, for a host that already edits the title in place. */
@@ -54,6 +58,7 @@ export const useGoalMenuItems = ({
   archivedAt,
   creatorUserId,
   goalId,
+  omitArchive,
   onDeleted,
   onRename,
   onStatusChanged,
@@ -72,27 +77,20 @@ export const useGoalMenuItems = ({
   const resumeGoal = useGoalStore((s) => s.resumeGoal);
   const startGoal = useGoalStore((s) => s.startGoal);
   const closeGoal = useGoalStore((s) => s.closeGoal);
-  const archiveGoal = useGoalStore((s) => s.archiveGoal);
   const transferItems = useGoalTransferMenuItem(goalId) as DropdownItem[] | null;
   const { autoRename, openRename } = useGoalRename(goalId);
   // The server lets a workspace goal be renamed only by its creator or an owner.
   const canRename = canEditTask && canClose;
 
   const current = toManualStatus(status);
-  const isArchived = !!archivedAt;
-  // Archived goals leave every list, so only a goal that is done with —
-  // completed or canceled — may be put away. Restoring is always fine.
-  const archiveBlocked = !isArchived && (!status || isGoalArchiveBlocked({ status }));
-
-  const toggleArchive = useCallback(async () => {
-    try {
-      await archiveGoal(goalId, !isArchived);
-      toast.success(t(isArchived ? 'goalList.unarchiveSuccess' : 'goalList.archiveSuccess'));
-      onStatusChanged?.();
-    } catch {
-      toast.error(t(isArchived ? 'goalList.unarchiveFailed' : 'goalList.archiveFailed'));
-    }
-  }, [archiveGoal, goalId, isArchived, onStatusChanged, t]);
+  const archive = useGoalArchiveToggle({
+    archivedAt,
+    creatorUserId,
+    goalId,
+    onArchived: onStatusChanged,
+    status,
+  });
+  const { isArchived } = archive;
 
   const changeStatus = useCallback(
     (next: ManualGoalStatus) => {
@@ -107,7 +105,15 @@ export const useGoalMenuItems = ({
         okButtonProps: { danger: next === 'canceled' },
         okText: t(`goalDetail.closeConfirm.${next}.ok`),
         onOk: async () => {
-          await closeGoal(goalId, next);
+          try {
+            await closeGoal(goalId, next);
+          } catch (error) {
+            // The server refuses while it cannot confirm a run has stopped. Say
+            // so instead of leaving the dialog sitting there; it has already
+            // paused the goal, so the list is refreshed either way.
+            console.error('[goal:close] failed to close goal', error);
+            toast.error(t('goalDetail.closeConfirm.failed'));
+          }
           onStatusChanged?.();
         },
         title: t(`goalDetail.closeConfirm.${next}.title`),
@@ -116,8 +122,36 @@ export const useGoalMenuItems = ({
     [closeGoal, current, goalId, onStatusChanged, pauseGoal, resumeGoal, startGoal, status, t],
   );
 
-  return useMemo<DropdownItem[]>(
-    () => [
+  return useMemo<DropdownItem[]>(() => {
+    const mobile = isMobileSurface();
+    const copyItems = [
+      {
+        icon: <Icon icon={HashIcon} />,
+        key: 'copyId',
+        label: mobile ? t('taskList.contextMenu.copyId') : t('taskList.contextMenu.copyMenu.id'),
+        onClick: async () => {
+          await copyToClipboard(goalId);
+          toast.success(t('taskList.contextMenu.copyIdSuccess'));
+        },
+        sfSymbol: 'number' as const,
+      },
+      {
+        disabled: !shareUrl,
+        icon: <Icon icon={Link2Icon} />,
+        key: 'copyLink',
+        label: mobile
+          ? t('taskList.contextMenu.copyLink')
+          : t('taskList.contextMenu.copyMenu.link'),
+        onClick: async () => {
+          if (!shareUrl) return;
+          await copyToClipboard(shareUrl);
+          toast.success(t('taskList.contextMenu.copyLinkSuccess'));
+        },
+        sfSymbol: 'link' as const,
+      },
+    ];
+
+    return [
       // The topic menu's pair, in the topic menu's order.
       {
         disabled: !canRename,
@@ -158,42 +192,29 @@ export const useGoalMenuItems = ({
         label: t('taskList.contextMenu.status'),
       },
       { type: 'divider' },
-      {
-        icon: <Icon icon={CopyIcon} />,
-        key: 'copyId',
-        label: t('taskList.contextMenu.copyId'),
-        onClick: async () => {
-          await copyToClipboard(goalId);
-          toast.success(t('taskList.contextMenu.copyIdSuccess'));
-        },
-      },
-      {
-        disabled: !shareUrl,
-        icon: <Icon icon={LinkIcon} />,
-        key: 'copyLink',
-        label: t('taskList.contextMenu.copyLink'),
-        onClick: async () => {
-          if (!shareUrl) return;
-          await copyToClipboard(shareUrl);
-          toast.success(t('taskList.contextMenu.copyLinkSuccess'));
-        },
-      },
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              icon: <Icon icon={CopyIcon} />,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+              sfSymbol: 'doc.on.doc' as const,
+            },
+          ]),
       ...(transferItems ?? []),
       { type: 'divider' },
-      ...(archivedAt === undefined
+      ...(omitArchive || archivedAt === undefined
         ? []
         : [
             {
-              desc: !canClose
-                ? t('goalList.archiveDenied')
-                : archiveBlocked
-                  ? t('goalList.archiveBlocked')
-                  : undefined,
-              disabled: !canClose || archiveBlocked,
+              desc: archive.deniedReason,
+              disabled: !!archive.deniedReason,
               icon: <Icon icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon} />,
               key: 'archive',
-              label: t(isArchived ? 'goalList.unarchive' : 'goalList.archive'),
-              onClick: toggleArchive,
+              label: archive.label,
+              onClick: archive.toggle,
             } satisfies DropdownItem,
           ]),
       {
@@ -204,29 +225,28 @@ export const useGoalMenuItems = ({
         label: t('delete', { ns: 'common' }),
         onClick: confirmDelete,
       },
-    ],
-    [
-      archiveBlocked,
-      archivedAt,
-      autoRename,
-      canClose,
-      canEditTask,
-      canRename,
-      changeStatus,
-      confirmDelete,
-      current,
-      goalId,
-      isArchived,
-      onRename,
-      openRename,
-      shareUrl,
-      status,
-      t,
-      title,
-      toggleArchive,
-      transferItems,
-    ],
-  );
+    ];
+  }, [
+    archive,
+    archivedAt,
+    autoRename,
+    canClose,
+    canEditTask,
+    canRename,
+    changeStatus,
+    confirmDelete,
+    current,
+    goalId,
+    isArchived,
+    omitArchive,
+    onRename,
+    openRename,
+    shareUrl,
+    status,
+    t,
+    title,
+    transferItems,
+  ]);
 };
 
 interface UseGoalItemMenuOptions {

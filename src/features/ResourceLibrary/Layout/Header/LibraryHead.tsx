@@ -19,7 +19,9 @@ import { useTranslation } from 'react-i18next';
 
 import BusinessKnowledgeBaseImportAction from '@/business/client/BusinessKnowledgeBaseImportAction';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import AgentAvatar from '@/components/AgentAvatar';
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDragActive } from '@/features/ResourceManager/DndContextWrapper';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -50,6 +52,9 @@ const Head = memo<{ id: string }>(({ id }) => {
   const navigate = useWorkspaceAwareNavigate();
   const activeWorkspaceId = useActiveWorkspaceId();
   const name = useKnowledgeBaseStore(knowledgeBaseSelectors.getKnowledgeBaseNameById(id));
+  const agent = useKnowledgeBaseStore(
+    (s) => knowledgeBaseSelectors.getKnowledgeBaseById(id)(s)?.agent,
+  );
   const [setMode, setLibraryId] = useResourceManagerStore((s) => [s.setMode, s.setLibraryId]);
   const isDragActive = useDragActive();
   const [isDropZoneActive, setIsDropZoneActive] = useState(false);
@@ -105,7 +110,7 @@ const Head = memo<{ id: string }>(({ id }) => {
         icon: (
           <Center className={styles.menuIcon} style={{ minWidth: 16 }} width={16}>
             <LibraryStatusIcon
-              size={14}
+              size={ICON_SIZE.sm}
               visibility={library.visibility}
               memberRestricted={
                 (library as typeof library & { memberRestricted?: boolean }).memberRestricted
@@ -146,11 +151,21 @@ const Head = memo<{ id: string }>(({ id }) => {
       onDrop={handleDrop}
     >
       <Center style={{ minWidth: 32 }} width={32}>
-        <LibraryStatusIcon
-          memberRestricted={activeLibrary?.memberRestricted}
-          size={18}
-          visibility={activeLibrary?.visibility}
-        />
+        {agent ? (
+          <AgentAvatar
+            agentId={agent.agentId}
+            avatar={agent.avatar}
+            background={agent.backgroundColor ?? undefined}
+            name={name}
+            size={24}
+          />
+        ) : (
+          <LibraryStatusIcon
+            memberRestricted={activeLibrary?.memberRestricted}
+            size={ICON_SIZE.lg}
+            visibility={activeLibrary?.visibility}
+          />
+        )}
       </Center>
       {!name ? (
         <Skeleton.Text width={80} />

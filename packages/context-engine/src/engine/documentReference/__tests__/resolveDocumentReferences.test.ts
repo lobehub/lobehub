@@ -90,7 +90,7 @@ describe('resolveDocumentReferences', () => {
     );
 
     expect(refs).toEqual([
-      { documentId: 'doc-1', title: 'Missing' },
+      { documentId: 'doc-1', notFound: true, title: 'Missing' },
       { documentId: 'doc-2', title: 'Broken' },
     ]);
   });

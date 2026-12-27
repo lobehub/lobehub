@@ -137,7 +137,7 @@ describe('useBranchList', () => {
 
   it('keeps the persisted list when the device cannot answer', async () => {
     await seed([branch('main', true), branch('feat/kept')]);
-    // The router rejects (BAD_GATEWAY) when the device could not answer.
+    // The router rejects (INTERNAL_SERVER_ERROR) when the device could not answer.
     vi.mocked(gitService.listGitBranches).mockRejectedValue(
       new Error('The device could not list branches.'),
     );
@@ -202,7 +202,7 @@ describe('useBranchList', () => {
 
   it('draws no worktree name from a persisted list the device has not confirmed', async () => {
     // A branch made since last session would be missing from this list, and a
-    // name drawn against it could collide (`refs/heads/wt` blocks `wt/…`).
+    // name drawn against it could collide (`refs/heads/lobehub` blocks `lobehub/…`).
     await seed([branch('main', true)]);
     vi.mocked(gitService.listGitBranches).mockImplementation(pending);
 

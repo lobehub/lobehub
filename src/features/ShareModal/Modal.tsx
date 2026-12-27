@@ -55,22 +55,22 @@ const ShareModalContent = memo(() => {
   const tabItems = useMemo(
     () => [
       {
-        icon: isMobile ? undefined : <Icon icon={ImageIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={ImageIcon} />,
         key: ShareTab.Screenshot,
         label: t('shareModal.format.image'),
       },
       {
-        icon: isMobile ? undefined : <Icon icon={FileTextIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={FileTextIcon} />,
         key: ShareTab.Text,
         label: t('shareModal.format.markdown'),
       },
       {
-        icon: isMobile ? undefined : <Icon icon={FileDownIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={FileDownIcon} />,
         key: ShareTab.PDF,
         label: t('shareModal.pdf'),
       },
       {
-        icon: isMobile ? undefined : <Icon icon={BracesIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={BracesIcon} />,
         key: ShareTab.JSON,
         label: 'JSON',
       },

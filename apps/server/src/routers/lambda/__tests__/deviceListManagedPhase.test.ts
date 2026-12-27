@@ -7,6 +7,7 @@ import { MANAGED_PHASES_TIMEOUT_MS } from '../device/registry';
 
 const mocks = vi.hoisted(() => ({
   isAvailable: vi.fn(),
+  listRuntimeInfo: vi.fn(),
   listStates: vi.fn(),
   queryDeviceList: vi.fn(),
   queryPersonal: vi.fn(),
@@ -30,8 +31,15 @@ vi.mock('@/server/services/deviceGateway', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   deviceGateway: { queryDeviceList: mocks.queryDeviceList },
 }));
+const providerMock = vi.hoisted(() => ({
+  includeRuntimeInfo: false,
+}));
+
 vi.mock('@/business/server/managedDevice', () => ({
   managedDeviceProvider: {
+    get listRuntimeInfo() {
+      return providerMock.includeRuntimeInfo ? mocks.listRuntimeInfo : undefined;
+    },
     isAvailable: mocks.isAvailable,
     listStates: mocks.listStates,
     wake: vi.fn(),
@@ -69,6 +77,7 @@ const phaseOf = (devices: { deviceId: string; managedPhase?: string }[], deviceI
 describe('device.listDevices managed device phases', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    providerMock.includeRuntimeInfo = false;
     mocks.isAvailable.mockResolvedValue(true);
     mocks.queryDeviceList.mockResolvedValue([]);
     mocks.querySharedWorkspaceDevices.mockResolvedValue([]);
@@ -155,5 +164,28 @@ describe('device.listDevices managed device phases', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('prefers listRuntimeInfo when provided and attaches managedSpec to managed rows only', async () => {
+    providerMock.includeRuntimeInfo = true;
+    mocks.queryPersonal.mockResolvedValue([
+      row('managed', MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE),
+      row('laptop', 'machine-id'),
+    ]);
+    mocks.listRuntimeInfo.mockResolvedValue({
+      laptop: { phase: 'running', spec: { cpuCores: 8, memoryGiB: 16, storageGiB: 80 } },
+      managed: { phase: 'suspended', spec: { cpuCores: 2, memoryGiB: 4, storageGiB: 20 } },
+    });
+
+    const devices = await personalCaller().listDevices();
+    const managed = devices.find((device) => device.deviceId === 'managed');
+    const laptop = devices.find((device) => device.deviceId === 'laptop');
+
+    expect(managed?.managedPhase).toBe('suspended');
+    expect(managed?.managedSpec).toEqual({ cpuCores: 2, memoryGiB: 4, storageGiB: 20 });
+    expect(laptop?.managedPhase).toBeUndefined();
+    expect(laptop?.managedSpec).toBeUndefined();
+    expect(mocks.listRuntimeInfo).toHaveBeenCalledTimes(1);
+    expect(mocks.listStates).not.toHaveBeenCalled();
   });
 });

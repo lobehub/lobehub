@@ -133,6 +133,11 @@ export const widgets = pgTable(
     index('widgets_agent_idx')
       .on(t.agentId, t.updatedAt)
       .where(sql`${t.agentId} IS NOT NULL AND ${t.isDeleted} IS NOT TRUE`),
+    // Lookup for the ON DELETE CASCADE when an agent is hard-deleted (recycle-bin
+    // purge). The index above skips soft-deleted rows, which the cascade must reach.
+    index('widgets_agent_id_idx')
+      .on(t.agentId)
+      .where(sql`${t.agentId} IS NOT NULL`),
     // Scheduler due query: live, published, scheduled widgets ordered by due time.
     index('widgets_due_idx')
       .on(t.nextRunAt)

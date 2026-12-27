@@ -1,8 +1,10 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { useEffect } from 'react';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { useSingleton } from '@/hooks/useSingleton';
+import { liveRefreshInterval, useRealtimeStatus, useRealtimeTopic } from '@/libs/realtime';
 import { useClientPollingSWR } from '@/libs/swr';
 import { inboxKeys } from '@/libs/swr/keys';
 import { desktopNotificationService } from '@/services/electron/desktopNotification';
@@ -22,6 +24,7 @@ import {
 export const MENTION_POLL_INTERVAL = 30_000;
 /** Page size: comfortably above the per-poll banner cap so a burst is still diffed whole. */
 const MENTION_PAGE_SIZE = MAX_MENTION_BANNERS_PER_POLL * 5;
+const NOTIFICATIONS_TOPIC = { kind: 'user', topic: REALTIME_USER_TOPICS.notifications } as const;
 
 /**
  * Raises an OS notification when another workspace member @-mentions the user.
@@ -42,17 +45,22 @@ export const useWorkspaceMentionNotifier = (): void => {
   // Per workspace, so switching away and back doesn't re-announce old mentions.
   const watermarkByWorkspace = useSingleton(() => new Map<string, MentionWatermark>());
 
-  const { data } = useClientPollingSWR<MentionNotificationRow[]>(
+  const realtime = useRealtimeStatus();
+
+  const { data, mutate } = useClientPollingSWR<MentionNotificationRow[]>(
     enabled ? inboxKeys.unreadMentions(workspaceId) : null,
     () =>
       notificationService.list({ category: 'mention', isRead: false, limit: MENTION_PAGE_SIZE }),
     {
       dedupingInterval: MENTION_POLL_INTERVAL / 2,
-      refreshInterval: MENTION_POLL_INTERVAL,
+      // While push is live a new mention arrives as an inbox notice; the poll is a safety net.
+      refreshInterval: liveRefreshInterval(realtime, MENTION_POLL_INTERVAL),
       // The banner matters most while the window is minimized or in the background.
       refreshWhenHidden: true,
     },
   );
+
+  useRealtimeTopic(enabled ? NOTIFICATIONS_TOPIC : null, () => mutate());
 
   useEffect(() => {
     if (!data || !workspaceId) return;

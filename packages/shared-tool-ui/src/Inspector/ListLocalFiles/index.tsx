@@ -1,12 +1,11 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FilePathDisplay } from '../../components/FilePathDisplay';
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 
 interface ListFilesArgs {
   directoryPath?: string;
@@ -21,37 +20,15 @@ export const createListLocalFilesInspector = (translationKey: string) => {
       const dirPath = args?.path || args?.directoryPath || partialArgs?.path || '';
       const resultCount = pluginState?.totalCount ?? pluginState?.files?.length ?? 0;
 
-      if (isArgumentsStreaming) {
-        if (!dirPath)
-          return (
-            <div className={inspectorTextStyles.root}>
-              <span className={shinyTextStyles.shinyText}>{t(translationKey as any)}</span>
-            </div>
-          );
-
-        return (
-          <div className={inspectorTextStyles.root}>
-            <span className={shinyTextStyles.shinyText} style={{ marginInlineEnd: 6 }}>
-              {t(translationKey as any)}:
-            </span>
-            <FilePathDisplay isDirectory filePath={dirPath} />
-          </div>
-        );
-      }
+      const active = isArgumentsStreaming || isLoading;
 
       return (
-        <div className={inspectorTextStyles.root}>
-          <span
-            className={cx(isLoading && shinyTextStyles.shinyText)}
-            style={{ marginInlineEnd: 6 }}
-          >
-            {t(translationKey as any)}:
-          </span>
-          <FilePathDisplay isDirectory filePath={dirPath} />
-          {!isLoading && resultCount > 0 && (
-            <span style={{ marginInlineStart: 4 }}>({resultCount})</span>
-          )}
-        </div>
+        <InspectorRow
+          active={active}
+          meta={!active && resultCount > 0 && t('builtins.inspector.items', { count: resultCount })}
+          subject={dirPath && <FilePathDisplay isDirectory filePath={dirPath} />}
+          title={t(translationKey as any)}
+        />
       );
     },
   );

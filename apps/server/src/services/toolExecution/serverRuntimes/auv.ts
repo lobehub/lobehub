@@ -89,6 +89,7 @@ export const auvRuntime: ServerRuntimeRegistration = {
                 deviceId: context.activeDeviceId!,
                 operationId: context.operationId,
                 userId: context.userId!,
+                visitor: context.agentShareVisitor,
                 workspaceId,
               },
               {
