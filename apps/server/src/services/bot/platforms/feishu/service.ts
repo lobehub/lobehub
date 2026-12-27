@@ -201,6 +201,36 @@ export const formatBitableCell = (value: unknown): string => {
 const escapeCell = (text: string) =>
   text.replaceAll('\\', '\\\\').replaceAll('\t', ' ').replaceAll('\n', '\\n');
 
+/**
+ * Render one Bitable table as a heading plus tab-separated rows. `total` is
+ * the record count the API reports, so the heading can say "N of M records".
+ */
+const formatBitableSection = (
+  table: { name?: string; tableId: string },
+  columns: string[],
+  rows: Record<string, unknown>[],
+  total?: number,
+): string => {
+  const lines = [columns.map(escapeCell).join('\t')];
+  for (const row of rows) {
+    lines.push(columns.map((name) => escapeCell(formatBitableCell(row[name]))).join('\t'));
+  }
+  const heading = `## ${table.name ?? table.tableId} (${rows.length}${
+    total !== undefined && total > rows.length ? ` of ${total}` : ''
+  } records)`;
+  return `${heading}\n${lines.join('\n')}`;
+};
+
+/** `?table=` / `?view=` from a `/base/` or wiki link, so both paths read one table. */
+const bitableSelectionFromUrl = (url?: string): { tableId?: string; viewId?: string } => {
+  if (!url) return {};
+  const query = new URL(url.trim()).searchParams;
+  return {
+    tableId: query.get('table') ?? undefined,
+    viewId: query.get('view') ?? undefined,
+  };
+};
+
 const explainDocumentReadError = (error: unknown): Error => {
   const message = error instanceof Error ? error.message : String(error);
   const code = Object.keys(DOCUMENT_READ_ERROR_HINTS).find((c) => message.includes(c));
@@ -340,11 +370,9 @@ export class FeishuMessageService implements MessageRuntimeService {
     if (kindHint) throw new Error(`Cannot read ${target.url ?? target.token}: ${kindHint}.`);
 
     if (target.kind === 'base') {
-      const query = params.url ? new URL(params.url.trim()).searchParams : undefined;
       return this.readBitable(target.token, {
-        tableId: query?.get('table') ?? undefined,
+        ...bitableSelectionFromUrl(params.url),
         url: target.url,
-        viewId: query?.get('view') ?? undefined,
       });
     }
 
@@ -359,7 +387,11 @@ export class FeishuMessageService implements MessageRuntimeService {
         );
       });
       if (node.objType === 'bitable' && node.objToken) {
-        return this.readBitable(node.objToken, { title: node.title, url: target.url });
+        return this.readBitable(node.objToken, {
+          ...bitableSelectionFromUrl(params.url),
+          title: node.title,
+          url: target.url,
+        });
       }
       if (node.objType !== 'docx' || !node.objToken) {
         throw new Error(
@@ -420,7 +452,7 @@ export class FeishuMessageService implements MessageRuntimeService {
       const rows: Record<string, unknown>[] = [];
       let pageToken: string | undefined;
       let total: number | undefined;
-      let rowsLength = 0;
+      let section = '';
       do {
         const page = await this.api
           .listBitableRecords(appToken, table.tableId, {
@@ -432,27 +464,32 @@ export class FeishuMessageService implements MessageRuntimeService {
             throw explainBitableReadError(error);
           });
         total ??= page.total;
+        pageToken = page.hasMore ? page.pageToken : undefined;
+
+        const rowsBefore = rows.length;
+        const columnsBefore = [...columns];
         for (const item of page.items) {
           for (const name of Object.keys(item.fields))
             if (!columns.includes(name)) columns.push(name);
           rows.push(item.fields);
-          rowsLength += JSON.stringify(item.fields).length;
         }
-        pageToken = page.hasMore ? page.pageToken : undefined;
-        if (length + rowsLength > MAX_FEISHU_DOCUMENT_CHARS) {
-          truncated = truncated || !!pageToken;
+
+        // Measure the budget on the text the model actually receives (TSV):
+        // rich-text cells serialize to far more JSON than they render to.
+        section = formatBitableSection(table, columns, rows, total);
+        if (length + section.length + 2 > MAX_FEISHU_DOCUMENT_CHARS) {
+          if (rowsBefore > 0) {
+            // This page's rows did not fit — drop them and keep what did.
+            rows.length = rowsBefore;
+            columns.length = 0;
+            columns.push(...columnsBefore);
+            section = formatBitableSection(table, columns, rows, total);
+          }
+          truncated = true;
           break;
         }
       } while (pageToken);
 
-      const lines = [columns.map(escapeCell).join('\t')];
-      for (const row of rows) {
-        lines.push(columns.map((name) => escapeCell(formatBitableCell(row[name]))).join('\t'));
-      }
-      const heading = `## ${table.name ?? table.tableId} (${rows.length}${
-        total !== undefined && total > rows.length ? ` of ${total}` : ''
-      } records)`;
-      const section = `${heading}\n${lines.join('\n')}`;
       sections.push(section);
       length += section.length + 2;
       if (length > MAX_FEISHU_DOCUMENT_CHARS) truncated = true;

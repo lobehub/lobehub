@@ -375,6 +375,25 @@ describe('FeishuMessageService.readDocument — Bitable', () => {
     expect(api.getBitableApp).toHaveBeenCalledWith('BaseTok');
   });
 
+  it('keeps the table and view selection when a wiki link wraps a base', async () => {
+    const api = {
+      ...baseApi(),
+      getWikiNode: vi
+        .fn()
+        .mockResolvedValue({ nodeToken: 'W', objToken: 'BaseTok', objType: 'bitable', title: 'T' }),
+    };
+    await makeDocService(api).readDocument({
+      platform: 'feishu',
+      url: 'https://x.feishu.cn/wiki/W?table=tblA&view=vewV',
+    });
+    expect(api.listBitableRecords).toHaveBeenCalledTimes(1);
+    expect(api.listBitableRecords).toHaveBeenCalledWith('BaseTok', 'tblA', {
+      pageSize: 500,
+      pageToken: undefined,
+      viewId: 'vewV',
+    });
+  });
+
   it.each([
     ['91403', '添加协作者'],
     ['1254302', '高级权限'],
@@ -393,6 +412,33 @@ describe('FeishuMessageService.readDocument — Bitable', () => {
         url: 'https://x.feishu.cn/base/BaseTok',
       }),
     ).rejects.toThrow(expected);
+  });
+
+  it('measures the budget on the rendered rows, not on raw rich-text JSON', async () => {
+    // Each cell is 30 rich-text segments: ~840 chars of JSON, 30 chars of TSV.
+    // 100 rows per page would look like 84k chars of JSON but render to 3k.
+    const richText = Array.from({ length: 30 }, () => ({ text: 'x', type: 'text' }));
+    const page = (token?: string) => ({
+      hasMore: !!token,
+      items: Array.from({ length: 100 }, (_, i) => ({
+        fields: { 备注: richText },
+        recordId: `r${i}`,
+      })),
+      pageToken: token,
+      total: 200,
+    });
+    const listBitableRecords = vi
+      .fn()
+      .mockResolvedValueOnce(page('p2'))
+      .mockResolvedValueOnce(page());
+    const api = { ...baseApi(), listBitableRecords };
+    const result = await makeDocService(api).readDocument({
+      platform: 'feishu',
+      url: 'https://x.feishu.cn/base/BaseTok?table=tblA',
+    });
+    expect(listBitableRecords).toHaveBeenCalledTimes(2);
+    expect(result.truncated).toBe(false);
+    expect(result.content).toContain('## 需求 (200 records)');
   });
 
   it('stops paging once the text budget is spent and marks the result truncated', async () => {
