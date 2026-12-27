@@ -1598,6 +1598,7 @@
   "identity.prefix.requiredHint": "Letters, numbers, dot, underscore and dash. A released address can be reopened with the same prefix for 30 days.",
   "identity.provision": "Open",
   "identity.provision.failed": "Could not open the address: {{reason}}",
+  "identity.provision.limitReached": "You already have the maximum number of mailboxes. Release one you no longer use, then try again.",
   "identity.provision.success": "Opened {{identifier}}",
   "identity.release": "Release",
   "identity.release.confirm": "Release",

@@ -1597,6 +1597,7 @@
   "identity.prefix.requiredHint": "可使用字母、数字、点、下划线和短横线；释放过的地址 30 天内重新填写前缀即可复用。",
   "identity.provision": "开通",
   "identity.provision.failed": "开通失败：{{reason}}",
+  "identity.provision.limitReached": "你的邮箱数量已达上限。先释放一个不再使用的邮箱，再试一次。",
   "identity.provision.success": "已开通 {{identifier}}",
   "identity.release": "释放",
   "identity.release.confirm": "释放",
