@@ -19,8 +19,9 @@ private final class RecordingInput: PointerKeyboard, @unchecked Sendable {
 /// The real DesktopPublisher. LOBEHUB_LOOPBACK_CONSENT=deny refuses the desktop, as the person at the
 /// Mac would; anything else allows it and issues a credential.
 func runDesktop(_ session: PublisherSession) -> ([String: Any]) -> Void {
-  let deny = ProcessInfo.processInfo.environment["LOBEHUB_LOOPBACK_CONSENT"] == "deny"
-  let publisher = DesktopPublisher(session: session, options: DesktopPublisherOptions(
+  let environment = ProcessInfo.processInfo.environment
+  let deny = environment["LOBEHUB_LOOPBACK_CONSENT"] == "deny"
+  var options = DesktopPublisherOptions(
     requestConsent: { viewerName, _ in
       emit(["event": ["type": "consent-asked", "viewerName": viewerName]])
       return deny ? ConsentAnswer(granted: false) : ConsentAnswer(granted: true, credential: "loopback-credential")
@@ -29,8 +30,23 @@ func runDesktop(_ session: PublisherSession) -> ([String: Any]) -> Void {
     onPublishing: { viewerName, source in
       emit(["event": ["kind": source?.kind ?? NSNull(), "name": source?.name ?? NSNull(), "type": "publishing",
                       "viewerName": viewerName]])
-    }))
+    })
+  // Never this Mac's own clipboard, Downloads or pointer: the test runs on someone's desktop.
+  options.pasteboard = MacPasteboard(name: environment["LOBEHUB_LOOPBACK_PASTEBOARD"] ?? "com.lobehub.stream.loopback.\(getpid())")
+  if let downloads = environment["LOBEHUB_LOOPBACK_DOWNLOADS"] { options.downloads = URL(fileURLWithPath: downloads) }
+  options.place = { files, point in
+    emit(["event": ["files": files.map(\.lastPathComponent), "type": "placed", "x": point.x, "y": point.y]])
+    return DropOutcome(dropped: true, app: "Recorder")
+  }
+  options.reveal = { file in emit(["event": ["file": file.lastPathComponent, "type": "revealed"]]) }
+  options.relayFileBytes = environment["LOBEHUB_LOOPBACK_RELAY_FILE_BYTES"].flatMap(Int.init)
+  let publisher = DesktopPublisher(session: session, options: options)
   keepAlive.append(publisher)
   emit(["event": ["screenRecording": ScreenCapture.hasScreenRecordingAccess, "type": "ready"]])
-  return { _ in }
+  // {"command": {"type": "copy", "text": …}}: something copied on the streamed Mac.
+  return { [pasteboard = options.pasteboard] command in
+    guard command["type"] as? String == "copy", let text = command["text"] as? String else { return }
+    try? pasteboard.write(ClipboardContent(bytes: Data(text.utf8), mime: .text))
+    emit(["event": ["type": "copied"]])
+  }
 }

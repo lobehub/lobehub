@@ -130,4 +130,25 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 - (void)close;
 @end
 
+/** A pasteboard: the Mac's clipboard (name nil), or a private named one. */
+@interface LHPasteboard : NSObject
+- (instancetype)initWithName:(nullable NSString *)name NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+/** An image (as PNG) or else text; nil when it holds neither. "mime" is image/png or text/plain. */
+- (nullable NSData *)readMime:(NSString *_Nullable *_Nonnull)mime NS_SWIFT_NAME(read(mime:));
+/** As read, but nil also for what must not be passed on without anyone asking (concealed, transient, files, Universal Clipboard). */
+- (nullable NSData *)readSyncableMime:(NSString *_Nullable *_Nonnull)mime NS_SWIFT_NAME(readSyncable(mime:));
+/** Grows with every change; reads no contents, so macOS never asks about it. */
+@property(nonatomic, readonly) NSInteger changeCount;
+/** Whether macOS lets this process read it without asking each time. */
+@property(nonatomic, readonly) BOOL readsSilently;
+/** NO for text that is not UTF-8 or an image that does not decode. */
+- (BOOL)writeData:(NSData *)data mime:(NSString *)mime currentHostOnly:(BOOL)currentHostOnly;
+@end
+
+@interface LHWindows (Point)
+/** The frontmost normal window under a global point, as a drop there would find it; nil over the desktop. */
++ (nullable LHWindowInfo *)windowAtPoint:(CGPoint)point NS_SWIFT_NAME(window(at:));
+@end
+
 NS_ASSUME_NONNULL_END

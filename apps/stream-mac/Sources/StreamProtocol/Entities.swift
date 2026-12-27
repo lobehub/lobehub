@@ -127,5 +127,6 @@ public struct StreamQuality: Codable, Equatable, Sendable, Validated {
 /// 0..1 of the streamed picture.
 public struct PictureRect: Codable, Equatable, Sendable, Validated {
   public var height, width, x, y: Double
+  public init(height: Double, width: Double, x: Double, y: Double) { self.height = height; self.width = width; self.x = x; self.y = y }
   var isValid: Bool { isUnit(height) && isUnit(width) && isUnit(x) && isUnit(y) }
 }

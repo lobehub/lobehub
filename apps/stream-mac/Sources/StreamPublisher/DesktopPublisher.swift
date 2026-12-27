@@ -25,6 +25,15 @@ public struct DesktopPublisherOptions: Sendable {
   public var onPublishing: (@Sendable (_ viewerName: String, _ source: PublishingSource?) -> Void)?
   /// Guides whoever sits at this Mac to a permission streaming lacks ("screen", "accessibility").
   public var onPermissionNeeded: (@Sendable (_ permission: String) -> Void)?
+  /// The clipboard of the desktop: the Mac's own, or a private one in tests.
+  public var pasteboard: MacPasteboard = MacPasteboard()
+  /// Where received files are saved.
+  public var downloads = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+  /// Drops saved files at a global point, as dragging them there would; nil keeps them in Downloads.
+  public var place: (@Sendable (_ files: [URL], _ point: CGPoint) async -> DropOutcome)?
+  public var reveal: @Sendable (URL) -> Void = { file in NSWorkspaceReveal(file) }
+  /// The plan's file limit while the session goes through the relay.
+  public var relayFileBytes: Int?
 
   public init(requestConsent: @escaping @Sendable (String, String?) async -> ConsentAnswer,
               openInput: @escaping @Sendable (Bool) -> PointerKeyboard? = { global in
@@ -74,6 +83,11 @@ public final class DesktopPublisher: @unchecked Sendable {
   private let audioGate = AudioGate()
   private lazy var cursor = CursorWatch(queue: queue) { [weak self] message in self?.session.sendControl(message) }
   private lazy var screenLock = ScreenLockGuard(queue: queue) { [weak self] message in self?.session.sendControl(message) }
+  /// What the clipboard and files queues may know of the control queue's state.
+  private let access = Access()
+  private let clipboardQueue = DispatchQueue(label: "lobehub.stream.clipboard")
+  private var clipboard: ClipboardServer!
+  private var files: FileReceiver!
 
   public init(session: PublisherSession, options: DesktopPublisherOptions) {
     self.session = session
@@ -82,6 +96,35 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.onInput = { [weak self] message in self?.queue.async { self?.applyInput(message) } }
     session.onStats = { [weak self] report in self?.queue.async { self?.onStats(report) } }
     session.onKeyframeRequest = { [weak self] in self?.queue.async { self?.active?.capture.requestKeyframe() } }
+
+    let access = access
+    let send: (ClipboardWire) -> Void = { [session] wire in session.sendClipboard(wire.data, binary: wire.binary) }
+    clipboard = ClipboardServer(
+      backend: { [pasteboard = options.pasteboard] in access.streamingDesktop ? pasteboard : nil },
+      send: send,
+      sync: PublisherClipboardSync(queue: clipboardQueue, allowed: { access.desktopAllowed && access.streamingDesktop },
+                                   pasteboard: options.pasteboard, send: send))
+    var placer: (@Sendable ([URL], (x: Double, y: Double)) async -> DropOutcome)?
+    if let place = options.place {
+      placer = { (files: [URL], point: (x: Double, y: Double)) async -> DropOutcome in
+        // Dropping moves this Mac's pointer: only for a viewer allowed to control its desktop.
+        guard access.desktopAllowed && access.canControl, let frame = access.frame() else { return DropOutcome(dropped: false) }
+        let global = InputBridge.windowPoint(frame, point.x, point.y)
+        return await place(files, CGPoint(x: global.x, y: global.y))
+      }
+    }
+    let relayFileBytes = options.relayFileBytes
+    files = FileReceiver(
+      directory: options.downloads,
+      allowed: { access.desktopAllowed && access.streamingDesktop },
+      maxBytes: { access.link == .relay ? relayFileBytes : nil },
+      place: placer,
+      reveal: options.reveal,
+      send: { [session] data in session.sendFiles(data) })
+    session.onClipboard = { [weak self] data, binary in
+      self?.clipboardQueue.async { self?.clipboard.onMessage(data, binary: binary) }
+    }
+    session.onFiles = { [weak self] data, binary in self?.files.onMessage(data, binary: binary) }
   }
 
   public func close() {
@@ -91,6 +134,8 @@ public final class DesktopPublisher: @unchecked Sendable {
       closeActive()
       screenLock.close()
     }
+    clipboardQueue.sync { clipboard.close() }
+    files.close()
   }
 
   // MARK: - Control
@@ -110,6 +155,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       audioChoice = choice.enabled
       applyAudio()
     case let .unlock(request): unlockScreen(request.password)
+    case let .dropHover(point): session.sendControl(.dropTarget(dropTarget(x: point.x, y: point.y)))
     default: break
     }
   }
@@ -136,6 +182,7 @@ public final class DesktopPublisher: @unchecked Sendable {
         self.session.sendControl(.consent(.init(state: answer.granted ? .granted : .denied)))
         if let issued = answer.credential { self.session.sendControl(.unattendedCredential(.init(credential: issued))) }
         self.desktopAllowed = answer.granted
+        self.access.update(desktopAllowed: answer.granted, active: self.active.map { ($0.source, $0.input != nil) }, link: self.link)
         // A newer selection superseded this one while the person at the Mac decided.
         guard current == self.generation else { return }
         if answer.granted {
@@ -164,6 +211,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     closeActive()
     do {
       active = try open(source)
+      access.update(desktopAllowed: desktopAllowed, active: active.map { ($0.source, $0.input != nil) }, link: link)
       announce(source)
       activateExtras(source)
     } catch let failure as SourceFailure {
@@ -289,6 +337,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   private func closeActive() {
     guard let current = active else { return }
     active = nil
+    access.update(desktopAllowed: desktopAllowed, active: nil, link: link)
     cursor.stop()
     audioGate.enabled = false
     current.watcher?.cancel()
@@ -359,6 +408,20 @@ public final class DesktopPublisher: @unchecked Sendable {
     default:
       InputBridge.apply(message, to: input, map: { ($0, $1) })
     }
+  }
+
+  /// Where files let go at a point (0..1) of the picture would land: the window on top there, or the
+  /// desktop; nothing is droppable for a viewer that may not control the desktop (files/placement.ts).
+  private func dropTarget(x: Double, y: Double) -> ControlMessage.DropTarget {
+    guard desktopAllowed, active?.input != nil, let frame = access.frame() else { return .init(droppable: false) }
+    let global = InputBridge.windowPoint(frame, x, y)
+    guard let window = LHWindows.window(at: CGPoint(x: global.x, y: global.y)) else { return .init(droppable: true) }
+    let clamp = { (value: Double) in Swift.min(1, Swift.max(0, value)) }
+    let left = clamp((window.frame.minX - frame.minX) / frame.width)
+    let top = clamp((window.frame.minY - frame.minY) / frame.height)
+    let rect = PictureRect(height: clamp((window.frame.maxY - frame.minY) / frame.height) - top,
+                           width: clamp((window.frame.maxX - frame.minX) / frame.width) - left, x: left, y: top)
+    return .init(app: window.app.isEmpty ? nil : window.app.prefix(utf16: 256), droppable: true, rect: rect)
   }
 
   /// Cursor, lock screen and sound follow the source that just opened.
@@ -432,4 +495,48 @@ private final class AudioGate: @unchecked Sendable {
     get { lock.withLock { value } }
     set { lock.withLock { value = newValue } }
   }
+}
+
+/// The control queue's state as the clipboard and files queues may read it.
+private final class Access: @unchecked Sendable {
+  private let lock = NSLock()
+  private var allowed = false
+  private var source: StreamSource?
+  private var control = false
+  private var currentLink: StreamLink?
+
+  func update(desktopAllowed: Bool, active: (StreamSource, Bool)?, link: StreamLink?) {
+    lock.withLock {
+      allowed = desktopAllowed
+      source = active?.0
+      control = active?.1 ?? false
+      currentLink = link
+    }
+  }
+
+  var desktopAllowed: Bool { lock.withLock { allowed } }
+  var canControl: Bool { lock.withLock { control } }
+  var link: StreamLink? { lock.withLock { currentLink } }
+  var streamingDesktop: Bool {
+    lock.withLock { source.map { $0.kind == .display || $0.kind == .window } ?? false }
+  }
+
+  /// Where what is streamed is now, in global points.
+  func frame() -> CGRect? {
+    switch lock.withLock({ source }) {
+    case .display: return ScreenCapture.mainDisplayFrame
+    case let .window(windowId):
+      var frame = CGRect.zero
+      return LHWindows.frameOfWindow(UInt32(windowId), frame: &frame, title: nil) ? frame : nil
+    default: return nil
+    }
+  }
+}
+
+/// Shows a saved file in Finder for the person at this Mac.
+private func NSWorkspaceReveal(_ file: URL) {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+  process.arguments = ["-R", file.path]
+  try? process.run()
 }

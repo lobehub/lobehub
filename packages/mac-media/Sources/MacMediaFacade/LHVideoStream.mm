@@ -5,6 +5,7 @@
 #import "Cursor.h"
 #import "DisplayInput.h"
 #import "OpusEncoder.h"
+#import "Pasteboard.h"
 #import "ScreenLock.h"
 #import "DisplaySource.h"
 #import "VideoEncoder.h"
@@ -230,4 +231,34 @@ static constexpr int kAudioBitrate = 64'000;
 }
 
 + (BOOL)focusWindow:(uint32_t)windowId { return FocusWindow(windowId); }
+@end
+
+@implementation LHPasteboard {
+  std::string _name;
+}
+- (instancetype)initWithName:(nullable NSString *)name {
+  if ((self = [super init])) _name = name ? std::string(name.UTF8String) : std::string();
+  return self;
+}
+static NSData *ReadWith(bool (*reader)(const std::string &, PasteboardContent *), const std::string &name, NSString **mime) {
+  PasteboardContent content;
+  if (!reader(name, &content)) return nil;
+  *mime = [NSString stringWithUTF8String:content.mime.c_str()];
+  return [NSData dataWithBytes:content.data.data() length:content.data.size()];
+}
+- (nullable NSData *)readMime:(NSString **)mime { return ReadWith(ReadPasteboard, _name, mime); }
+- (nullable NSData *)readSyncableMime:(NSString **)mime { return ReadWith(ReadSyncablePasteboard, _name, mime); }
+- (NSInteger)changeCount { return PasteboardChangeCount(_name); }
+- (BOOL)readsSilently { return PasteboardReadsSilently(_name); }
+- (BOOL)writeData:(NSData *)data mime:(NSString *)mime currentHostOnly:(BOOL)currentHostOnly {
+  return WritePasteboard(_name, std::string(mime.UTF8String), (const uint8_t *)data.bytes, data.length, currentHostOnly);
+}
+@end
+
+@implementation LHWindows (Point)
++ (nullable LHWindowInfo *)windowAtPoint:(CGPoint)point {
+  WindowInfo info;
+  if (!WindowAtPoint(point, &info)) return nil;
+  return [[LHWindowInfo alloc] initWithInfo:info];
+}
 @end

@@ -7,6 +7,7 @@ public enum ControlMessage: Equatable, Sendable {
     public var app: String?
     public var droppable: Bool
     public var rect: PictureRect?
+    public init(app: String? = nil, droppable: Bool, rect: PictureRect? = nil) { self.app = app; self.droppable = droppable; self.rect = rect }
   }
   public struct Hello: Codable, Equatable, Sendable {
     public struct Decoders: Codable, Equatable, Sendable { public var h264, hevc: Bool }
