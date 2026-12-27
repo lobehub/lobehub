@@ -158,6 +158,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider unavailable from the caller geographic region.',
   },
+  // 1009 and 1010 are run-dispatch codes.
+  [AgentRuntimeErrorType.UnsupportedClient]: {
+    code: AgentRuntimeErrorType.UnsupportedClient,
+    numericId: 1011,
+    category: 'auth',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Provider or relay only serves certain client apps (e.g. official coding CLIs).',
+  },
   // —— Cloud-only ——
 
   // ─── 2xxx Quota / Billing ─────────────────────────────────────────────
