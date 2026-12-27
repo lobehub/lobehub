@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { eq } from 'drizzle-orm';
 import OpenAI from 'openai';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -530,6 +531,21 @@ describe('/mcp tools', () => {
       keyword: 'nothing',
     });
     expect(filtered.data.agents).toEqual([]);
+  });
+
+  it('finds and reads an agent by the name the product shows, even with a blank title', async () => {
+    await serverDB.update(agents).set({ name: 'Alice', title: '' }).where(eq(agents.id, agentId));
+    const client = await connect(KEYS.full);
+
+    const found = await callJson(client, 'list_agents', { keyword: 'alice' });
+    expect(found.data.agents).toEqual([
+      expect.objectContaining({ id: agentId, name: 'Alice', title: '' }),
+    ]);
+    const agent = await callJson(client, 'get_agent', { agentId });
+    expect(agent.data).toMatchObject({ id: agentId, name: 'Alice', title: '' });
+
+    const { resources } = await client.listResources();
+    expect(resources.find(({ uri }) => uri === `lobehub://agents/${agentId}`)?.name).toBe('Alice');
   });
 
   it("does not read another user's agent", async () => {

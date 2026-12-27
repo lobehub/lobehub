@@ -87,7 +87,10 @@ export class AgentService extends BaseService {
       const personalCondition = sql`coalesce(${agents.metadata} -> 'personal' = 'true'::jsonb, false)`;
       const whereConditions = and(
         baseConditions,
-        keyword ? ilike(agents.title, `%${keyword}%`) : undefined,
+        // `name` is the label the product shows, `title` the fallback: match both.
+        keyword
+          ? or(ilike(agents.name, `%${keyword}%`), ilike(agents.title, `%${keyword}%`))
+          : undefined,
         personal === undefined ? undefined : personal ? personalCondition : not(personalCondition),
       );
 

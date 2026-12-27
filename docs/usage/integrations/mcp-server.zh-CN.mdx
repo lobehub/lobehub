@@ -94,7 +94,7 @@ claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
 
 | 工具                     | 作用                                        | 需要的 scope                  |
 | ---------------------- | ----------------------------------------- | -------------------------- |
-| `list_agents`          | 列出你可以运行的助理，可按标题关键词筛选                      | `agent:read`               |
+| `list_agents`          | 列出你可以运行的助理，可按名称或标题关键词筛选                   | `agent:read`               |
 | `get_agent`            | 读取一个助理的配置                                 | `agent:read`               |
 | `run_agent`            | 给助理发送消息并运行它；返回回复，仍在运行时返回运行 ID             | `run:write`、`model:invoke` |
 | `get_run`              | 查询 `run_agent` 启动的运行的状态和回复                | `run:read`                 |
