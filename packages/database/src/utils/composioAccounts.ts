@@ -133,6 +133,12 @@ export const mergeComposioConnection = (
   // Only a stored block names the account's own id: this one is a copy read
   // from the row earlier, and what the row holds now is newer.
   if (next.linkId) return stored;
+  // Every sign-in gets an account id of its own, so one that is settled never
+  // waits for it again: this copy was read before the sign-in finished.
+  const settled = readComposioAccounts(row).find(
+    (account) => account.connectedAccountId === next.connectedAccountId,
+  );
+  if (next.status === 'PENDING' && settled && settled.status !== 'PENDING') return stored;
   if (
     replaces &&
     !holdsComposioAccount(stored, replaces) &&
