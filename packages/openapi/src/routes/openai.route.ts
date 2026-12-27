@@ -19,8 +19,8 @@ import {
   normalizeResponsesRequest,
   SERVER_DEFAULT_MODEL_ALIAS,
 } from '../services/heterogeneous-direct.service';
-import { chatCompletionDoc, openAIModelDoc, openAIModelListDoc } from './model-gateway.docs';
 import { requireGatewayInvoke, requireGatewayList } from './model-gateway.middleware';
+import { chatCompletionDoc, openAIModelDoc, openAIModelListDoc } from './model-gateway.openapi';
 
 /**
  * OpenAI-compatible base URL: `/api/v1/openai/v1`. `chat/completions` and

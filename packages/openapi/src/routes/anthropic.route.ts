@@ -20,12 +20,12 @@ import {
   normalizeAnthropicRequest,
   SERVER_DEFAULT_MODEL_ALIAS,
 } from '../services/heterogeneous-direct.service';
+import { requireGatewayInvoke, requireGatewayList } from './model-gateway.middleware';
 import {
   anthropicMessageDoc,
   anthropicModelDoc,
   anthropicModelListDoc,
-} from './model-gateway.docs';
-import { requireGatewayInvoke, requireGatewayList } from './model-gateway.middleware';
+} from './model-gateway.openapi';
 
 /**
  * Anthropic-compatible base URL: `/api/v1/anthropic`. `/v1/messages` serves
