@@ -8,6 +8,7 @@ import AiHubMixProvider from './aihubmix';
 import AkashChatProvider from './akashchat';
 import AntGroupProvider from './antgroup';
 import AnthropicProvider from './anthropic';
+import Api429Provider from './api429';
 import AzureProvider from './azure';
 import AzureAIProvider from './azureai';
 import BaichuanProvider from './baichuan';
@@ -239,6 +240,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   StraicoProvider,
   LongCatProvider,
   MagpieProvider,
+  Api429Provider,
   StreamLakeProvider,
   AntGroupProvider,
 ];
@@ -334,6 +336,7 @@ export { default as AiHubMixProviderCard } from './aihubmix';
 export { default as AkashChatProviderCard } from './akashchat';
 export { default as AntGroupProviderCard } from './antgroup';
 export { default as AnthropicProviderCard } from './anthropic';
+export { default as Api429ProviderCard } from './api429';
 export { default as AzureProviderCard } from './azure';
 export { default as AzureAIProviderCard } from './azureai';
 export { default as BaichuanProviderCard } from './baichuan';

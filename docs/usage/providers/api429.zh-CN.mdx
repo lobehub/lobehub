@@ -1,0 +1,36 @@
+---
+title: 在 LobeHub 中使用 API429
+description: 在 LobeHub 中配置 API429，通过单一 OpenAI 兼容网关调用 Claude、GPT、Gemini、DeepSeek、Grok 等多服务商模型。
+tags:
+  - LobeHub
+  - API429
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 API429
+
+[API429](https://api429.com) 是一个兼容 OpenAI 的多模型 AI API 网关（`https://gateway.api429.com/v1`），支持通过单一 API 密钥调用 Claude、GPT、Gemini、DeepSeek、Grok 等模型，并提供透明的按 token 计费。实时模型目录与价格请参阅 [API429 模型目录](https://api429.com/en/models)。
+
+<Steps>
+  ### 步骤 1：创建 API429 API 密钥
+
+  - 登录 [client.api429.com](https://client.api429.com) 并创建 API 密钥。
+
+  ### 步骤 2：在 LobeHub 中配置 API429
+
+  - 打开 **设置 → AI 服务商**，选择 **API429**。
+  - 启用服务商并粘贴你的 API 密钥。
+  - **API 代理地址** 留空即可使用默认地址 `https://gateway.api429.com/v1`。
+  - 点击 **检查**，使用 `gemini-3.8-flash` 验证连通性。
+
+  ### 步骤 3：选择或获取模型
+
+  - 默认已内置精选对话模型。点击 **获取模型列表** 可从 `GET /v1/models` 同步完整模型目录。
+  - 在对话页面的模型选择器中选中 API429 模型即可开始对话。
+</Steps>
+
+## 请求模式与服务端配置
+
+- LobeHub 会通过服务端转发 API429 请求（`disableBrowserRequest: true`），避免浏览器直接发起请求。
+- 自部署实例可通过 `API429_API_KEY` 配置共享密钥，通过 `API429_PROXY_URL` 覆盖默认接口地址，或通过 `API429_MODEL_LIST` 自定义模型列表。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#api429)。
