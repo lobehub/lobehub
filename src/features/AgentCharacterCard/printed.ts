@@ -9,6 +9,7 @@ import { paper } from './paper.stylex';
 export const printed = stylex.createTheme(paper, {
   accent: '#cf5a1f',
   faint: 'rgb(34 38 42 / 38%)',
+  fill: 'rgb(34 38 42 / 9%)',
   heading: '#0f7b78',
   ink: '#22262a',
   line: '#22262a',
