@@ -1293,7 +1293,6 @@ table agent_skill_versions {
   manifest jsonb [not null, default: `{}`]
   resources jsonb [default: `{}`]
   zip_file_hash varchar(64)
-  summary text
   note text
   origin jsonb
   created_at "timestamp with time zone" [not null, default: `now()`]
@@ -4247,6 +4246,7 @@ table operation_analyses {
   category text
   secondary_category text
   intent text
+  labels jsonb
   model text
   provider text
   feedback_version text
@@ -4257,7 +4257,6 @@ table operation_analyses {
   reason text
   evidence jsonb
   fault text
-  labels jsonb
   metadata jsonb
   review jsonb
   accessed_at "timestamp with time zone" [not null, default: `now()`]

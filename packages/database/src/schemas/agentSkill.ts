@@ -193,12 +193,9 @@ export const agentSkillVersions = pgTable(
       onDelete: 'set null',
     }),
     /**
-     * What changed for the user, in plain words: the line the version history
-     * shows, e.g. "Closes an issue by itself once its fix is released". Null on
-     * versions written without one; the history then shows `note`.
+     * Why the version exists, for whoever changes the skill next. The version
+     * history shows `origin.summary`, and this only where there is none.
      */
-    summary: text('summary'),
-    /** Why the version exists, for whoever changes the skill next: technical, may name files. */
     note: text('note'),
     origin: jsonb('origin').$type<SkillVersionOrigin>(),
 

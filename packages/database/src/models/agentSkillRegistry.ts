@@ -52,7 +52,7 @@ export interface PublishVersionInput extends SkillPackage {
   /** Why this version exists, for whoever changes the skill next. */
   note?: string;
   origin?: SkillVersionOrigin;
-  /** What changed for the user, shown in the version history. */
+  /** What changed for the user, shown in the version history. Kept in `origin`. */
   summary?: string;
 }
 
@@ -147,8 +147,8 @@ export interface MoveToAgentParams {
 /** Version metadata without the package, for history lists. */
 export type SkillVersionSummary = Pick<
   AgentSkillVersionItem,
-  'createdAt' | 'id' | 'note' | 'origin' | 'skillId' | 'summary' | 'version' | 'zipFileHash'
->;
+  'createdAt' | 'id' | 'note' | 'origin' | 'skillId' | 'version' | 'zipFileHash'
+> & { summary: string | null };
 
 /**
  * The note or summary of a version revised several times inside one operation: every
@@ -159,6 +159,15 @@ const mergeVersionText = (existing?: string | null, incoming?: string): string |
   if (!existing) return next || null;
   if (!next || existing.includes(next)) return existing;
   return `${existing} · ${next}`;
+};
+
+/** The origin a version is stored with: a summary without one came from no agent or person. */
+const withSummary = (
+  origin?: SkillVersionOrigin | null,
+  summary?: string | null,
+): SkillVersionOrigin | null => {
+  if (!summary) return origin ?? null;
+  return { ...(origin ?? { kind: 'system' }), summary };
 };
 
 const isEntryOf = (entry: AgentPluginEntry, identifier: string) =>
@@ -401,7 +410,7 @@ export class AgentSkillRegistryModel {
     input: PublishVersionInput,
   ) => {
     const [published] = await tx
-      .select({ note: agentSkillVersions.note, summary: agentSkillVersions.summary })
+      .select({ note: agentSkillVersions.note, origin: agentSkillVersions.origin })
       .from(agentSkillVersions)
       .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)))
       .limit(1);
@@ -412,9 +421,11 @@ export class AgentSkillRegistryModel {
         content: input.content,
         manifest: input.manifest,
         note: mergeVersionText(published?.note, input.note),
-        origin: input.origin ?? null,
+        origin: withSummary(
+          input.origin,
+          mergeVersionText(published?.origin?.summary, input.summary),
+        ),
         resources: input.resources,
-        summary: mergeVersionText(published?.summary, input.summary),
         zipFileHash: input.zipFileHash ?? null,
       })
       .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)));
@@ -432,10 +443,9 @@ export class AgentSkillRegistryModel {
         content: input.content,
         manifest: input.manifest,
         note: input.note ?? null,
-        origin: input.origin ?? null,
+        origin: withSummary(input.origin, input.summary),
         resources: input.resources,
         skillId,
-        summary: input.summary ?? null,
         version,
         zipFileHash: input.zipFileHash ?? null,
       }),
@@ -773,7 +783,7 @@ export class AgentSkillRegistryModel {
         note: agentSkillVersions.note,
         origin: agentSkillVersions.origin,
         skillId: agentSkillVersions.skillId,
-        summary: agentSkillVersions.summary,
+        summary: sql<string | null>`${agentSkillVersions.origin} ->> 'summary'`,
         version: agentSkillVersions.version,
         zipFileHash: agentSkillVersions.zipFileHash,
       })

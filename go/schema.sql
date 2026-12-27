@@ -932,7 +932,6 @@ CREATE TABLE "agent_skill_versions" (
 	"manifest" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"resources" jsonb DEFAULT '{}'::jsonb,
 	"zip_file_hash" varchar(64),
-	"summary" text,
 	"note" text,
 	"origin" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
