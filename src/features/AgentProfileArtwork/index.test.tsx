@@ -58,7 +58,7 @@ describe('AgentProfileArtwork', () => {
           { children: [{ abilities: {}, id: 'gpt-image-2' }], id: 'openai', name: 'OpenAI' },
         ],
       } as never);
-      render(<AgentProfileArtwork {...props} background={background} defaultStyle="pixel" />);
+      render(<AgentProfileArtwork {...props} background={background} characterStyle="pixel" />);
     };
 
     beforeEach(() => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { type AgentArtworkStyle, DEFAULT_AGENT_ARTWORK_STYLE } from '@lobechat/prompts';
+import type { AgentArtworkStyle } from '@lobechat/prompts';
 import {
   ActionIcon,
   Button,
@@ -37,12 +37,15 @@ import { aiProviderSelectors } from '@/store/aiInfra/selectors';
 import { useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
 
-import { CoverGenerator, type CoverRequest } from './CoverGenerator';
+import { type CoverCharacter, CoverGenerator, type CoverRequest } from './CoverGenerator';
+import { CHARACTER_STYLE } from './coverStyles';
 import { avatarRemountKey, openFilePicker, resolveAgentBackground } from './utils';
 
 const MAX_ARTWORK_SIZE = 1024 * 1024;
 /** Long enough to look at the new cover before deciding. */
 const RESTORE_DURATION = 15_000;
+/** For an agent with neither a picture nor a preset to follow. */
+const FALLBACK_COVER_STYLE: AgentArtworkStyle = 'anime';
 
 const styles = createStaticStyles(({ css }) => ({
   avatar: css`
@@ -237,8 +240,8 @@ interface AgentProfileArtworkProps {
   canEdit: boolean;
   /** The colour of the printed card it opens; without one it is part of the page. */
   cardColor?: string;
-  /** The look of the character; a cover follows it until another one is picked. */
-  defaultStyle?: AgentArtworkStyle;
+  /** The preset the character was drawn with, when it is known. */
+  characterStyle?: AgentArtworkStyle;
   description?: string | null;
   /** How far in the avatar stands, to line up with the text below it. */
   inset?: string;
@@ -258,7 +261,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     background,
     canEdit,
     cardColor,
-    defaultStyle = DEFAULT_AGENT_ARTWORK_STYLE,
+    characterStyle,
     description,
     inset,
     locale,
@@ -286,9 +289,16 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     );
     const [picked, setPicked] = useState<Partial<CoverRequest>>({});
     const [generatorOpen, setGeneratorOpen] = useState(false);
+    const avatarSource = resolveArtworkReferenceSource(storedAvatar, appOrigin);
+    const characterImage =
+      avatarSource.imageUrl ?? resolveArtworkReferenceSource(characterSheet, appOrigin).imageUrl;
+    const character: CoverCharacter | undefined =
+      characterStyle || characterImage
+        ? { hasCard: !!characterSheet, image: characterImage, style: characterStyle }
+        : undefined;
     const coverRequest: CoverRequest = {
       direction: picked.direction ?? '',
-      style: picked.style ?? defaultStyle,
+      style: picked.style ?? (character ? CHARACTER_STYLE : FALLBACK_COVER_STYLE),
     };
     const generating = generation?.status === 'generating' ? generation.kind : null;
     const generationError = generation?.status === 'error' ? generation.kind : null;
@@ -337,12 +347,11 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
       [agentId, canEdit, cancelAgentArtworkGeneration, onBackgroundChange, t, uploadWithProgress],
     );
 
-    const generateCover = async ({ direction, style }: CoverRequest) => {
+    const generateCover = async ({ direction, style: pickedStyle }: CoverRequest) => {
       if (!canEdit || !canGenerate) return;
 
-      const avatarSource = resolveArtworkReferenceSource(storedAvatar, appOrigin);
-      const referenceImageUrl =
-        avatarSource.imageUrl ?? resolveArtworkReferenceSource(characterSheet, appOrigin).imageUrl;
+      const style =
+        pickedStyle === CHARACTER_STYLE ? (characterStyle ?? FALLBACK_COVER_STYLE) : pickedStyle;
 
       try {
         const cover = await generateAgentArtwork({
@@ -350,13 +359,14 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           backgroundIdentity: resolveArtworkReferenceSource(background, appOrigin).text,
           description,
           direction,
+          followReferenceStyle: pickedStyle === CHARACTER_STYLE && !characterStyle,
           id: agentId,
           kind: 'background',
           name,
-          referenceImageUrl,
+          referenceImageUrl: characterImage,
           style,
           // A cover belongs to its character; the samples of a style would take the avatar's place.
-          styleReferenceImageUrls: referenceImageUrl
+          styleReferenceImageUrls: characterImage
             ? undefined
             : styleReferencesForArtworkStyle(style, appOrigin),
           systemRole,
@@ -380,7 +390,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
 
     const renderCoverGenerator = (trigger: ReactElement) => (
       <CoverGenerator
-        cardStyle={defaultStyle}
+        character={character}
         hasCover={!!backgroundUrl}
         request={coverRequest}
         onChange={setPicked}

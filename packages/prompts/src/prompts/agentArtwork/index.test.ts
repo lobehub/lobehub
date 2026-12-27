@@ -34,7 +34,7 @@ describe('buildAgentArtworkPrompt', () => {
     });
 
     expect(prompt).toContain('<system_role>Find and synthesize reliable evidence.</system_role>');
-    expect(prompt).toContain('wide cinematic profile cover');
+    expect(prompt).toContain('wide profile cover');
   });
 
   it('preserves non-image avatar and background identity signals', () => {
@@ -155,6 +155,32 @@ describe('buildAgentArtworkPrompt', () => {
     }
   });
 
+  // Named once in the middle, every style came out as the same realistic painting.
+  it('names the style of a cover before and after the scenery', () => {
+    const prompt = buildAgentArtworkPrompt({ id: 'agent-1', kind: 'background', style: 'crochet' });
+    const [before, after] = prompt.split('It is shown as a banner');
+
+    expect(before).toContain('crocheted from chunky yarn');
+    expect(after).toContain('crocheted from chunky yarn');
+  });
+
+  it('draws a cover the way the avatar is drawn when its preset is not known', () => {
+    const cover = {
+      followReferenceStyle: true,
+      id: 'agent-1',
+      kind: 'background',
+      style: 'pixel',
+    } as const;
+    const prompt = buildAgentArtworkPrompt({
+      ...cover,
+      referenceImageUrl: 'https://example.com/avatar.png',
+    });
+
+    expect(prompt).toContain('same medium as the attached avatar');
+    expect(prompt).not.toContain('pixel art');
+    expect(buildAgentArtworkPrompt(cover)).toContain('pixel art');
+  });
+
   it('paints the place it is given on a cover, unless the user says what to paint', () => {
     const cover = {
       coverPlace: 'a birch forest in autumn',
@@ -221,7 +247,7 @@ describe('buildAgentArtworkPrompt', () => {
     });
 
     expect(avatar).toContain('hand-painted texture');
-    expect(background).toContain('hand-painted texture');
+    expect(background).toContain('broad visible brush strokes');
   });
 
   it('supports a full-body character composition', () => {

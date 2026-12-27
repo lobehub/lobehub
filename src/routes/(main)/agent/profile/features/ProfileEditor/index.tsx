@@ -89,7 +89,7 @@ const ProfileEditor = memo(() => {
           avatar={meta.avatar}
           background={meta.backgroundColor}
           canEdit={canEdit}
-          defaultStyle={resolveArtworkStyle(artworkStyle)}
+          characterStyle={resolveArtworkStyle(artworkStyle)}
           description={meta.description}
           key={agentId}
           locale={locale}

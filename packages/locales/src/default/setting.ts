@@ -1691,6 +1691,8 @@ export default {
   'settingAgent.artwork.avatar.image': 'AI avatar',
   'settingAgent.artwork.background.empty': 'Add a background to give this agent a visual identity',
   'settingAgent.artwork.background.emptyHint': 'Add a cover image',
+  'settingAgent.artwork.background.followAvatar': 'Same as the avatar',
+  'settingAgent.artwork.background.followCard': 'Same as the card',
   'settingAgent.artwork.background.generate': 'Generate background',
   'settingAgent.artwork.background.generateHint': 'Takes about a minute.',
   'settingAgent.artwork.background.generating': 'Creating a matching background…',

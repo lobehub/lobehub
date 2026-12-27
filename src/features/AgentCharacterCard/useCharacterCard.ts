@@ -47,7 +47,8 @@ export const useCharacterCard = () => {
 
   const failed = generation?.kind === 'sheet' && generation.status === 'error';
 
-  const style = resolveArtworkStyle(profile?.artworkStyle) ?? 'anime';
+  const knownStyle = resolveArtworkStyle(profile?.artworkStyle);
+  const style = knownStyle ?? 'anime';
 
   const save = (patch: Partial<AgentProfile>) => updateProfile(agentId, patch);
 
@@ -94,6 +95,7 @@ export const useCharacterCard = () => {
       await generateArtwork({
         backgroundIdentity: resolveArtworkReferenceSource(current.backgroundColor, appOrigin).text,
         description: current.description,
+        followReferenceStyle: !knownStyle,
         id: agentId,
         kind: 'background',
         name: current.name,
@@ -146,7 +148,7 @@ export const useCharacterCard = () => {
     save,
     saveMeta: updateMeta,
     storedAvatar,
-    style,
+    knownStyle,
     systemRole,
     upload,
     uploading,
