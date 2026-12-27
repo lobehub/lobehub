@@ -349,7 +349,7 @@ export const resolveModelParams = async (
   const { preserveThinkingOverride } = request.agent;
   const preserveThinkingConfigured =
     preserveThinkingOverride === undefined
-      ? resolvePreserveThinkingSetting(modelChatConfig?.preserveThinking, provider)
+      ? resolvePreserveThinkingSetting(modelChatConfig?.preserveThinking, { model, provider })
       : (preserveThinkingOverride ?? undefined);
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.

@@ -231,10 +231,10 @@ const modelReasoningPin = (id: string, provider: string) => (s: AIProviderStoreS
 /** The value a run uses: the saved choice, else the same default the server applies. */
 const isModelPreserveThinkingEnabled =
   (id: string, provider: string) => (s: AIProviderStoreState) =>
-    !!resolvePreserveThinkingSetting(
-      modelReasoningConfig(id, provider)(s)?.preserveThinking,
+    !!resolvePreserveThinkingSetting(modelReasoningConfig(id, provider)(s)?.preserveThinking, {
+      model: id,
       provider,
-    );
+    });
 
 /**
  * Whether the replica holds a saved config for this model (the key is kept
