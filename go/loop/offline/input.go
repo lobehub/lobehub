@@ -214,6 +214,9 @@ func (a *assets) load(key string) (provider.Asset, bool) {
 		return provider.Asset{Err: errors.New("the file is gone")}, true
 	}
 	asset := provider.Asset{Source: a.media(record.Get("source")), Sent: a.media(record.Get("sent"))}
+	if status, ok := record.Get("status").(float64); ok {
+		asset = provider.Asset{Err: fmt.Errorf("Failed to download file: HTTP %v", status)}
+	}
 	if record.Has("head") {
 		head := js.AsObject(record.Get("head"))
 		length, stated := head.Get("bytes").(float64)

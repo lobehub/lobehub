@@ -85,11 +85,15 @@ type modelStream struct {
 	index    int
 	tools    map[string]any
 	// usage is what the response reported so far, citations its sources.
-	usage         *js.Object
-	citations     []any
-	grounded      bool
-	reasoned      bool
-	lastTool      *responseTool
+	usage     *js.Object
+	citations []any
+	grounded  bool
+	reasoned  bool
+	lastTool  *responseTool
+	// thinkingBlocks are the ones a Claude reply opened, redacted ones included.
+	thinkingBlocks int
+	// refused are the parts of a response whose refusal arrived in deltas.
+	refused       map[string]bool
 	responseTools map[any]responseTool
 	// timed is false for vendors whose speed LobeHub does not measure by chunk.
 	enableStreaming                      bool

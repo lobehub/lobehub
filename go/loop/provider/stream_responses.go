@@ -72,9 +72,13 @@ func responseChunks(document any) []any {
 		switch get(output, "type") {
 		case "message":
 			parts, _ := js.AsArray(get(output, "content"))
-			for _, part := range parts {
-				if text := get(part, "text"); get(part, "type") == "output_text" && js.Truthy(text) {
+			for at, part := range parts {
+				switch text := get(part, "text"); {
+				case get(part, "type") == "output_text" && js.Truthy(text):
 					out = append(out, js.Obj("delta", text, "type", "response.output_text.delta"))
+				case get(part, "type") == "refusal":
+					out = append(out, js.Obj("content_index", float64(at), "item_id", get(output, "id"), "output_index", float64(i),
+						"refusal", get(part, "refusal"), "sequence_number", float64(i), "type", "response.refusal.done"))
 				}
 			}
 		case "reasoning":
@@ -132,6 +136,25 @@ func (s *modelStream) responsesEvents(chunk any) []Event {
 
 	case "response.output_text.delta":
 		return item("text", field("delta"))
+
+	case "response.refusal.delta", "response.refusal.done":
+		text := field("delta")
+		if kind == "response.refusal.done" {
+			text = field("refusal")
+		}
+		if !js.Truthy(text) {
+			return []Event{}
+		}
+		// The end repeats the whole refusal. It counts only for a part without deltas.
+		part := js.ToString(field("item_id")) + ":" + js.ToString(field("content_index"))
+		if kind == "response.refusal.done" && s.refused[part] {
+			return []Event{}
+		}
+		if s.refused == nil {
+			s.refused = map[string]bool{}
+		}
+		s.refused[part] = true
+		return item("text", text)
 
 	case "response.reasoning_summary_part.added":
 		if !s.reasoned {

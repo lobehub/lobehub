@@ -283,6 +283,7 @@ const makeCall = (index: number, models: readonly string[], routes: readonly any
     ...(chance(0.12) && { enabledSearch: true }),
     ...(chance(0.7) && { stream: chance(0.8) }),
     ...(chance(0.3) && { preserveThinking: chance(0.5) }),
+    ...(chance(0.3) && { dropMismatchedThinking: chance(0.8) }),
   };
   if (openAI)
     Object.assign(payload, {
@@ -600,6 +601,117 @@ if (api === 'thinking') {
   process.exit(0);
 }
 
+/** When Claude is asked to leave out earlier thinking that no longer matches, by header or in the body. */
+if (api === 'binding') {
+  const tool = { function: { name: 'weather', parameters: { properties: {}, type: 'object' } }, type: 'function' };
+  const reply = (model: string | null, provider: string | null, reasoning: unknown, content: unknown = 'Sun') => [
+    { content: 'Hi', role: 'user' }, { content, ...(model && { model }), ...(provider && { provider }), reasoning, role: 'assistant' },
+  ];
+  const signed = (thinking: string) => ({ content: thinking, signature: `sig-${thinking}` });
+  const history = [
+    { content: 'You help.', role: 'system' },
+    { content: 'Hi', role: 'user' },
+    { content: '', model: 'claude-sonnet-5-6', provider: 'anthropic', reasoning: signed('look'), role: 'assistant', tool_calls: [{ function: { arguments: '{}', name: 'weather' }, id: 'call_1', type: 'function' }] },
+    { content: 'Sunny', name: 'weather', role: 'tool', tool_call_id: 'call_1' },
+    // The user changed the model in between.
+    ...reply('gpt-5.6', 'openai', signed('openai')), ...reply('aws-claude-sonnet-5-5', 'newapi', signed('prefixed')), ...reply('Relay/AWS-Claude-Opus-4-8', 'newapi', signed('upper')),
+    ...reply('claude-3-5-sonnet-20241022', 'anthropic', signed('old')), ...reply(null, 'bedrock', signed('unnamed')), ...reply(null, 'lobehub', signed('routed')),
+    // Several thoughts in one reply, whose signature is withdrawn.
+    ...reply('claude-opus-5-6', 'anthropic', { content: 'one two', signature: '' }), ...reply('claude-opus-5-6', 'bedrock', undefined, [{ signature: '', thinking: 'one two', type: 'thinking' }, { text: 'Text', type: 'text' }]),
+    ...reply('gpt-5.6', 'openai', undefined, [{ signature: '', thinking: 'other', type: 'thinking' }, { signature: 'sig', thinking: 'other', type: 'thinking' }, { text: 'Text', type: 'text' }]),
+    ...reply('claude-opus-5-6', 'anthropic', undefined, [{ signature: 'sig', thinking: 'kept', type: 'thinking' }, { data: 'xx', type: 'redacted_thinking' }]),
+    ...reply('claude-opus-5-6', 'anthropic', undefined, [{ signature: '', thinking: 'alone', type: 'thinking' }]),
+    { content: 'Go on', role: 'user' },
+  ];
+  const brief = [{ content: 'Hi', role: 'user' }];
+  const THINKING = [undefined, { type: 'adaptive' }, { display: 'summarized', type: 'adaptive' }, { type: 'disabled' }, { budget_tokens: 2048, type: 'enabled' }];
+  // Never chosen, chosen, and refused.
+  const CHOICES = [{ dropMismatchedThinking: true, preserveThinking: true }, { preserveThinking: true }, { dropMismatchedThinking: true }, { preserveThinking: false }, { dropMismatchedThinking: false }];
+  const none = Object.fromEntries([...VENDOR_ENV.map((name) => [name, null]), ...Object.entries(MODULE_ENV)]);
+  const official = { baseURL: 'https://api.anthropic.com' };
+  const relay = { baseURL: 'https://relay.test/v1' };
+  const routes: [string, string, Record<string, unknown>, string[]][] = [
+    ['anthropic', 'lobehub', official, ['claude-sonnet-5-6', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-mythos-5-1', 'claude-opus-4-8', 'claude-haiku-4-5-20251001', 'claude-3-7-sonnet-20250219', 'aws-claude-sonnet-5-5']],
+    ['anthropic', 'anthropic', relay, ['claude-opus-5-6', 'claude-opus-4-5-20251101']],
+    ['bedrock', 'lobehub', {}, ['claude-sonnet-5-6', 'us.anthropic.claude-opus-5-5-v1:0', 'claude-opus-4-8', 'us.anthropic.claude-haiku-4-5-20251001-v1:0']],
+    ['bedrock', 'bedrock', {}, ['global.anthropic.claude-fable-5-1-v1:0']],
+    ['githubcopilot', 'githubcopilot', {}, ['claude-sonnet-5.6', 'claude-opus-4.8', 'claude-haiku-4.5', 'gpt-5.6', 'gpt-4.1']],
+  ];
+  for (const [apiType, provider, options, models] of routes)
+    for (const model of models)
+      for (const thinking of THINKING)
+        for (const choice of CHOICES) list({ payload: { messages: CHOICES.indexOf(choice) < 2 && THINKING.indexOf(thinking) % 3 === 0 ? history : brief, model, thinking, tools: [tool], ...choice }, route: { apiType, options, provider }, env: none });
+
+  // What changes `thinking` on the way decides as well.
+  const dropping = { dropMismatchedThinking: true, preserveThinking: true };
+  for (const [apiType, provider, options, models] of routes)
+    for (const model of models.slice(0, 3))
+      for (const more of [
+        { effort: 'none' }, { effort: 'high' }, { reasoning_effort: 'none' }, { reasoning_effort: 'xhigh' }, { effort: 'max', thinking: { type: 'disabled' } }, { max_tokens: 1000, thinking: { budget_tokens: 2048, type: 'enabled' } },
+        { tool_choice: 'required' }, { tool_choice: { function: { name: 'weather' }, type: 'function' } }, { stream: false }, { temperature: 0.5 }, { enabledContextCaching: false }, { thinking: { type: 'enabled' } }, { thinking: null },
+        { apiMode: 'chatCompletion' }, { apiMode: 'responses' },
+      ])
+        list({ payload: { messages: brief, model, tools: [tool], ...dropping, ...more }, route: { apiType, options, provider }, env: none });
+
+  // Beside the betas of the client, of the server and of tools that arrive on the way.
+  const { apiType, options, provider } = { apiType: 'anthropic', options: official, provider: 'lobehub' };
+  const BETAS = [undefined, 'inline-tools-2026-09-15, b', ' b ,thinking-binding-controls-2026-08-01, c'];
+  const added = { ...tool, function: { ...tool.function, name: 'search' } };
+  const activated = {
+    additions: [{ afterToolCallId: 'call_1', definitionRevisions: { search: stableDigest(added) }, names: ['search'] }],
+  };
+  for (const beta of BETAS)
+    for (const fromEnv of [null, 'beta-1, inline-tools-2026-09-15', 'thinking-binding-controls-2026-08-01,beta-1'])
+      for (const inline of [null, '1'])
+        for (const choice of [dropping, { preserveThinking: true }])
+          for (const thinking of [undefined, { type: 'disabled' }])
+            for (const [type, id, more] of [[apiType, provider, options], ['bedrock', 'lobehub', {}], ['githubcopilot', 'githubcopilot', {}]] as [string, string, any][])
+              list({
+                env: { ...none, ANTHROPIC_BETA_HEADERS: fromEnv, ANTHROPIC_ENABLE_INLINE_TOOLS: inline },
+                options: { toolActivationContext: activated },
+                payload: { messages: history.slice(0, 4), model: type === 'githubcopilot' ? 'claude-sonnet-5.6' : 'claude-sonnet-5-6', thinking, tools: [tool, added], ...choice },
+                route: { apiType: type, options: { ...more, ...(beta && { defaultHeaders: { 'Anthropic-Beta': beta } }) }, provider: id },
+              });
+
+  // The other ways to a model never send the choice itself.
+  for (const [apiType, model, options, more] of [
+    ['openai', 'claude-sonnet-5-6', relay, {}], ['openai', 'gpt-5.5', relay, { apiMode: 'responses' }], ['azureopenai', 'gpt-4o', { baseURL: 'https://r.openai.azure.com' }, {}],
+    ['azureopenai', 'gpt-5.5', { baseURL: 'https://r.openai.azure.com' }, { apiMode: 'responses' }], ['azure', 'DeepSeek-V3', { baseURL: 'https://r.test/models' }, {}],
+    ['cloudflare', '@cf/openai/gpt-oss-20b', { baseURLOrAccountID: '0123456789abcdef0123456789abcdef' }, {}], ['google', 'gemini-3-pro-preview', {}, {}], ['openrouter', 'anthropic/claude-sonnet-5.6', {}, {}], ['newapi', 'claude-sonnet-5-6', relay, {}],
+    ['newapi', 'aws-claude-sonnet-5-5', relay, {}], ['aihubmix', 'claude-sonnet-5-6', {}, {}], ['zenmux', 'anthropic/claude-sonnet-5.6', {}, {}], ['opencodezen', 'claude-sonnet-5-6', {}, {}], ['vercelaigateway', 'anthropic/claude-sonnet-5.6', {}, {}],
+    ['deepseek', 'deepseek-v4-pro', { baseURL: 'https://api.deepseek.com/anthropic', sdkType: 'anthropic' }, {}], ['minimax', 'MiniMax-M3', { baseURL: 'https://api.minimax.io/anthropic', sdkType: 'anthropic' }, {}], ['ollama', 'gpt-oss:20b', { baseURL: 'http://localhost:11434' }, {}],
+    ['huggingface', 'gpt-oss', relay, {}], ['volcengine', 'glm-5-2', relay, {}], ['qwen', 'qwen4-max', relay, {}], ['chatgpt', 'gpt-5.5', {}, {}], ['minimaxcodingplan', 'MiniMax-M3', {}, {}], ['kimicodingplan', 'k2p5', {}, {}],
+  ] as [string, string, any, any][])
+    for (const thinking of [undefined, { type: 'adaptive' }, { type: 'disabled' }])
+      list({ payload: { messages: history, model, thinking, tools: [tool], ...dropping, ...more }, options: { sessionId: '00000000-0000-4000-8000-000000000000' }, route: { apiType, options, provider: apiType }, env: none });
+  process.exit(0);
+}
+
+/** Which tools cannot be strict, where a tool is declared by the call that activated it. */
+if (api === 'strict') {
+  const names = { items: { type: 'string' }, type: 'array' };
+  const schemas: Record<string, unknown> = {
+    plain: { properties: { names }, type: 'object' }, unique: { properties: { names: { ...names, uniqueItems: true } }, type: 'object' }, off: { properties: { names: { ...names, uniqueItems: false } }, type: 'object' },
+    deep: { properties: { a: { items: { properties: { b: { ...names, uniqueItems: true } }, type: 'object' }, type: 'array' } }, type: 'object' }, argument: { properties: { uniqueItems: { type: 'boolean' } }, type: 'object' },
+    defined: { $defs: { x: { ...names, uniqueItems: true } }, properties: { a: { $ref: '#/$defs/x' } }, type: 'object' }, choice: { anyOf: [{ uniqueItems: true }], type: 'object' }, required: { dependentRequired: { a: ['b'] }, type: 'object' },
+  };
+  for (const [apiType, baseURL] of [['openai', 'https://api.openai.com/v1'], ['openai', 'https://relay.test/v1'], ['azureopenai', 'https://r.openai.azure.com']])
+    for (const anchoring of ['additional_tools', 'tool_search', undefined])
+      for (const [name, parameters] of Object.entries(schemas)) {
+        const added = { function: { description: 'x', name, parameters }, type: 'function' };
+        const messages = [
+          { content: 'Hi', role: 'user' }, { content: '', role: 'assistant', tool_calls: [{ function: { arguments: '{}', name: 'activate' }, id: 'call_1', type: 'function' }] },
+          { content: 'Activated', name: 'activate', role: 'tool', tool_call_id: 'call_1', toolsAdded: [name] }, { content: 'Go on', role: 'user' },
+        ];
+        list({
+          payload: { apiMode: 'responses', messages, model: 'gpt-5.6', tools: [{ function: { name: 'activate', parameters: { properties: {}, type: 'object' } }, type: 'function' }, added] },
+          route: { apiType, options: { baseURL, responsesToolAnchoring: anchoring }, provider: 'lobehub' },
+          env: { ...Object.fromEntries(VENDOR_ENV.map((key) => [key, null])), AZURE_OPENAI_RESPONSES_TOOL_ANCHORING: null, ...MODULE_ENV },
+        });
+      }
+  process.exit(0);
+}
+
 /** The request after the upstream could not load the images of the first one. */
 if (api === 'resends') {
   const [png, webp, large, none] = ['fcf53cae', 'f596f1b0', '657661af', 'e3b0c442'].map((start) => manifest.find(({ blob }) => blob.startsWith(start))!);
@@ -622,7 +734,7 @@ if (api === 'resends') {
   ];
   const stories = [history, history.slice(1, 3), [{ content: [picture(embedded)], role: 'user' }], [{ content: at('a.png'), role: 'user' }], [{ content: [picture('HTTPS://files.test/none.png')], role: 'user' }]];
   const refusals = [
-    `.messages[0].content[1]: Failed to download image from ${at('a.png')}`, 'Unable to download content from the provided URL before the timeout. Try again.',
+    `.messages[0].content[1]: Failed to download image from ${at('a.png')}`, 'Remote image URLs are not supported', 'Unable to download content from the provided URL before the timeout. Try again.',
     'Refused: send a safe HTTPS URL or a small data:image payload', 'Send a safe HTTPS URL\nor a small data:image payload', 'Invalid image data',
   ];
   const relay = 'https://relay.test/v1';
@@ -640,6 +752,29 @@ if (api === 'resends') {
               assets: { ...assets, 'HTTPS://files.test/none.png': { gone: true } }, options: { sessionId: '00000000-0000-4000-8000-000000000000' }, payload: { messages, model, ...more }, refusal, route: { apiType, options, provider },
               env: { ...Object.fromEntries(VENDOR_ENV.map((name) => [name, null])), ...MODULE_ENV, LLM_VISION_IMAGE_USE_BASE64: inlined },
             });
+  process.exit(0);
+}
+/** Files whose host answers with the page of an error. */
+if (api === 'pages') {
+  const [png, wav, mp4] = ['image/png', 'audio/wav', 'video/mp4'].map((type) => [...manifest, ...others].find(({ mimeType }) => mimeType === type)!);
+  const files: Record<string, any> = { audio_url: wav, image_url: png, video_url: mp4 };
+  for (const [apiType, provider, model, options, env] of [
+    ['anthropic', 'lobehub', 'claude-sonnet-4-5', {}, {}], ['anthropic', 'anthropic', 'claude-sonnet-5-6', {}, {}], ['bedrock', 'lobehub', 'claude-sonnet-4-5', { region: 'us-east-1' }, {}],
+    ['google', 'lobehub', 'gemini-2.5-pro', {}, {}], ['google', 'google', 'gemini-3-pro-preview', {}, {}], ['openai', 'lobehub', 'gpt-4o', {}, {}], ['openai', 'lobehub', 'gpt-4o', {}, { LLM_VISION_IMAGE_USE_BASE64: '1' }], ['openai', 'openai', 'gpt-4o-audio-preview', {}, {}],
+    ['moonshot', 'moonshot', 'kimi-k2.5', {}, {}], ['minimax', 'minimax', 'MiniMax-M2', {}, {}], ['zhipu', 'zhipu', 'glm-5v-turbo', {}, {}], ['qwen', 'qwen', 'qwen3-omni-flash', {}, {}], ['ollama', 'ollama', 'llava', { baseURL: 'http://127.0.0.1:11434' }, {}], ['openrouter', 'openrouter', 'google/gemini-2.5-pro', {}, {}],
+    ['githubcopilot', 'githubcopilot', 'gpt-4o', {}, {}], ['githubcopilot', 'githubcopilot', 'claude-sonnet-4.5', {}, {}], ['vertexai', 'lobehub', 'gemini-2.5-pro', { project: 'p', region: 'global' }, {}], ['azureopenai', 'lobehub', 'gpt-4o', { baseURL: 'https://r.openai.azure.com' }, { LLM_VISION_IMAGE_USE_BASE64: '1' }],
+    ['openai', 'openai', 'gpt-5.5', {}, { LLM_VISION_IMAGE_USE_BASE64: '1', LLM_VISION_VIDEO_USE_BASE64: '1' }], ['cloudflare', 'cloudflare', '@cf/meta/llama-3.2-11b-vision-instruct', { baseURLOrAccountID: 'account' }, {}], ['groq', 'groq', 'llava', {}, { LLM_VISION_VIDEO_USE_BASE64: '1' }],
+  ] as [string, string, string, any, any][])
+    for (const type of Object.keys(files))
+      for (const status of [undefined, 403, 404, 503]) {
+        // The runtime remembers the files it got.
+        const { blob, mimeType } = files[type], url = `https://files.test/${listed}`;
+        list({
+          assets: { [url]: { head: null, source: { blob, mimeType }, status } },
+          payload: { messages: [{ content: [{ text: 'Look', type: 'text' }, { type, [type]: { url } }], role: 'user' }], model }, route: { apiType, options, provider },
+          env: { ...Object.fromEntries(VENDOR_ENV.map((name) => [name, null])), LLM_VISION_IMAGE_USE_BASE64: null, LLM_VISION_VIDEO_USE_BASE64: null, ...MODULE_ENV, ...env },
+        });
+      }
   process.exit(0);
 }
 /** How a request says that a model must not think, by the model that gets it. */

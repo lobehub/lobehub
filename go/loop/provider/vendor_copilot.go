@@ -66,7 +66,7 @@ func (c *conversion) copilotRequest(payload *js.Object) (*Request, error) {
 			return nil, err
 		}
 		body := rest.Without(
-			"messages", "reasoning_effort", "tools", "reasoning", "max_tokens", "verbosity", "preserveThinking",
+			"messages", "reasoning_effort", "tools", "reasoning", "max_tokens", "verbosity", "dropMismatchedThinking", "preserveThinking",
 			"frequency_penalty", "presence_penalty", "top_p", "temperature", "apiMode",
 		)
 		if effort, reasoning := rest.Get("reasoning_effort"), rest.Get("reasoning"); js.Truthy(effort) || js.Truthy(reasoning) {
@@ -103,7 +103,7 @@ func (c *conversion) copilotRequest(payload *js.Object) (*Request, error) {
 	if !stream {
 		r.open = (*modelStream).openWholeCopilot
 	}
-	body := rest.Without("apiMode", "preserveThinking").Set("messages", messages).Set("model", model).Set("stream", stream)
+	body := rest.Without("apiMode", "dropMismatchedThinking", "preserveThinking").Set("messages", messages).Set("model", model).Set("stream", stream)
 	return c.copilotSend(OpenAIClient, "/chat/completions", headers, body, r), nil
 }
 
@@ -134,6 +134,8 @@ func (c *conversion) copilotSend(client Client, path string, headers headerSet, 
 
 func (c *conversion) copilotClaude(r *reading, rest *js.Object, model string, stream bool) (*Request, error) {
 	messages, _ := js.AsArray(rest.Get("messages"))
+	// GPT and Claude share this vendor, so a conversation can hold signatures Claude refuses.
+	messages = replayClaudeThinking(messages)
 	body, err := c.defaultMessagesPayload(rest.With(
 		"effort", resolveAnthropicEffort(model, rest.Get("effort"), rest.Get("reasoning_effort")),
 		"messages", withAcceptedToolUseIDs(messages, model, model), "model", model,
@@ -153,6 +155,9 @@ func (c *conversion) copilotClaude(r *reading, rest *js.Object, model string, st
 	headers.setAll(copilotEditor)
 	headers.set("anthropic-version", "2023-06-01")
 	headers.setAll(c.requestHeaders)
+	if js.Truthy(rest.Get("dropMismatchedThinking")) && dropMismatched(body) {
+		headers.set("anthropic-beta", c.withBetas("", betaHeader(c.requestHeaders), thinkingBindingBeta))
+	}
 	r.pricing = c.catalog().pricing("githubcopilot", model)
 	r.untimed, r.unreachable, r.open = false, unreachableMessages, (*modelStream).openMessages
 	return c.copilotSend(AnthropicClient, "/v1/messages", headers, body.Set("stream", stream).Set("metadata", metadata), r), nil

@@ -371,7 +371,7 @@ export class Cases {
     const child = (): Any => {
       const calls = this.chance(0.5) ? this.some(2, () => this.call(0), 1) : [];
       return {
-        ...this.answer(), id: this.id('msg'), ...this.opt(0.3, { createdAt: () => this.stamp(), metadata: () => this.pick([{ isMultimodal: true }, { isMultimodal: true }, { reactions: [{ emoji: '🎉' }] }]) }),
+        ...this.answer(), id: this.id('msg'), ...this.opt(0.4, { model: () => this.pick(['claude-opus-5-6', 'gpt-5.5', '', null]), provider: () => this.pick(['anthropic', 'openai', '', null]) }), ...this.opt(0.3, { createdAt: () => this.stamp(), metadata: () => this.pick([{ isMultimodal: true }, { isMultimodal: true }, { reactions: [{ emoji: '🎉' }] }]) }),
         ...(calls.length > 0 && { tools: calls.map(({ result, tool }) => ({ ...tool, ...(this.chance(0.85) && { result: { ...result, id: this.id('msg'), ...this.opt(0.3, { createdAt: () => this.stamp() }) } }) })) }),
       };
     };
@@ -610,7 +610,7 @@ export class Cases {
 
   /** What a run knows about its model, and the agent's settings for it. */
   modelRequest = (): [Any, Any] => {
-    const model = this.pick(['gpt-5.5', 'claude-opus-4-8', 'deepseek-v4-pro', 'deepseek/deepseek-flash', 'DeepSeek-Reasoner', 'kimi-k2.7-code', 'kimi-k2-code', 'moonshotai/kimi-k3', 'kimi-k2.6-code-x', 'gemini-3.5-flash', 'claude-fable-5-2', 'anthropic/claude-sonnet-5.6', 'claude-sonnet-5']);
+    const model = this.pick(['gpt-5.5', 'claude-opus-4-8', 'deepseek-v4-pro', 'deepseek/deepseek-flash', 'DeepSeek-Reasoner', 'kimi-k2.7-code', 'kimi-k2-code', 'moonshotai/kimi-k3', 'kimi-k2.6-code-x', 'gemini-3.5-flash', 'claude-fable-5-2', 'anthropic/claude-sonnet-5.6', 'claude-sonnet-5', 'claude-sonnet-5-6', 'aws-claude-opus-5-5', 'claude-haiku-5-5', 'gemini-3.1-flash-image', 'google/gemini-3-pro-image-preview']);
     const provider = this.pick(['openai', 'lobehub', 'moonshot', 'deepseek', 'meta', 'anthropic', 'my-provider']);
     const params = ['enableReasoning', 'reasoningBudgetToken', 'reasoningBudgetToken32k', 'reasoningBudgetToken80k', 'enableAdaptiveThinking', 'disableContextCaching', 'preserveThinking', 'textVerbosity', 'thinking', 'thinkingBudget', 'reasoningMode', 'urlContext', 'imageAspectRatio', 'imageAspectRatio2', 'imageResolution', 'imageResolution2'];
     const extend = () => this.pick<unknown>([[], null, params.filter(() => this.chance(0.3)), params.filter(() => this.chance(0.15)), ['preserveThinking']]);
@@ -626,7 +626,7 @@ export class Cases {
     const media = this.chance(0.4) ? abilities() : undefined;
     return [
       { agent: this.opt(0.7, { chatConfig: () => this.pick([chatConfig(), chatConfig(), null]), preserveThinkingOverride: () => this.pick([true, false, null, undefined]), subAgentChatConfigOverride: () => this.pick([picks(), null, null]) }), model, provider, ...this.opt(0.4, { searchDecision: () => this.opt(0.8, { enabledSearch: () => this.chance(0.7), useModelSearch: () => this.chance(0.7) }) }), ...(media ? { mediaCapabilities: media } : {}) },
-      { cards: this.some(3, card), model, provider, ...this.opt(0.6, { reasoningConfig: picks, userModelRow: () => this.opt(0.4, { abilities, displayName: () => this.pick(['Mine', null, '']), extendParams: extend, reasoningEffort: effort }) }) },
+      { cards: this.some(3, card), model, provider, ...this.opt(0.6, { reasoningConfig: () => ({ ...picks(), ...this.opt(0.4, { dropMismatchedThinking: () => this.pick([true, false, false, null]) }) }), userModelRow: () => this.opt(0.4, { abilities, displayName: () => this.pick(['Mine', null, '']), extendParams: extend, reasoningEffort: effort }) }) },
     ];
   };
 

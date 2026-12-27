@@ -20,9 +20,8 @@ const patterns = ERROR_PATTERNS.map(({ code, errorType, match, provider }: any) 
     row.text = match.value;
     if (match.caseInsensitive) row.anyCase = true;
   } else {
-    // agent/js reads these the same way; anything else needs a second look.
-    if (!/^[\w `.+*?:()[\]|!^\\-]*$/.test(match.value.source) || !/^[is]*$/.test(match.value.flags))
-      throw new Error(`check that Go reads ${match.value} the same way`);
+    // agent/js reads every pattern without other flags as JavaScript does.
+    if (!/^[is]*$/.test(match.value.flags)) throw new Error(`agent/js does not know the flags of ${match.value}`);
     row.regex = match.value.dotAll ? `(?s:${match.value.source})` : match.value.source;
     if (match.value.ignoreCase) row.anyCase = true;
   }

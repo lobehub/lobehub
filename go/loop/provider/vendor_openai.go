@@ -212,7 +212,7 @@ func (c *conversion) azureOpenAI(payload, plan *js.Object) (*Request, error) {
 
 func azurePayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	model := js.AsString(payload.Get("model"))
-	body := payload.Without("deploymentName", "enabledSearch", "model", "preserveThinking")
+	body := payload.Without("deploymentName", "enabledSearch", "model", "dropMismatchedThinking", "preserveThinking")
 	if isResponsesModel(model) || js.Truthy(payload.Get("enabledSearch")) {
 		return body.Set("apiMode", "responses"), nil
 	}
@@ -245,7 +245,7 @@ func azureResponsesPayload(c *conversion, payload *js.Object) *js.Object {
 	if verbosity := payload.Get("verbosity"); js.Truthy(verbosity) {
 		text = js.AsObject(text).Clone().Set("verbosity", verbosity)
 	}
-	body := payload.Without("deploymentName", "enabledSearch", "model", "preserveThinking", "tools", "verbosity").
+	body := payload.Without("deploymentName", "enabledSearch", "model", "dropMismatchedThinking", "preserveThinking", "tools", "verbosity").
 		Set("messages", azureMessages(payload, model)).Set("model", deployment(payload))
 	if !isAzureReasoningModel(model) {
 		return body.Set("text", text).Set("tools", tools)

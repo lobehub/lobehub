@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -362,5 +363,20 @@ func TestStopWhileLoading(t *testing.T) {
 	u, w, _ := library(t, func(http.ResponseWriter, *http.Request) { cancel() })
 	if _, err := u.Call(ctx, u.shown("anthropic", "claude-sonnet-4-5", "image_url", "https://files/a"), none); err != context.Canceled || len(w.said) != 0 {
 		t.Errorf("%v after %d requests", err, len(w.said))
+	}
+}
+
+// The upstream refused the address of an image. Whoever stops the turn while
+// the image is loaded instead does not pay for a second request.
+func TestStopBeforeResending(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	u, w, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) {
+		refuse(out, 400, "Failed to download image from https://files/a")
+	})
+	shelf := &world{answers: func(out http.ResponseWriter, _ *http.Request) { cancel(); _, _ = out.Write([]byte("RIFF file")) }}
+	u.web.media, u.web.mediaHead = shelf, shelf
+	_, err := u.Call(ctx, u.shown("openai", "gpt-4o", "image_url", "https://files/a"), none)
+	if !errors.Is(err, context.Canceled) || len(shelf.said) != 1 || len(w.said) != 1 {
+		t.Errorf("%v after %d downloads and %d requests", err, len(shelf.said), len(w.said))
 	}
 }

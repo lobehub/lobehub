@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lobehub/lobehub/go/agent/js"
 )
@@ -120,6 +122,33 @@ func TestInlineImagesLikeBuffer(t *testing.T) {
 		}
 		if len(assets.seen) != 1 || !bytes.Equal(assets.seen[0], picture) || !bytes.Contains(sent.Body, []byte(base64.StdEncoding.EncodeToString([]byte("smaller")))) {
 			t.Errorf("%s: %d bytes were read of %d", name, len(slices.Concat(assets.seen...)), len(picture))
+		}
+	}
+}
+
+// askedFor notes how long each download may take.
+type askedFor struct{ within []time.Duration }
+
+func (a *askedFor) Asset(_ string, need Need) (Asset, bool) {
+	a.within = append(a.within, need.Within)
+	return Asset{Err: errors.New("Failed to download file: HTTP 403")}, true
+}
+
+func (*askedFor) Inline(string, []byte) (Asset, bool) { return Asset{}, false }
+
+// A user already waits on the refused request, so a stalled host costs only its
+// own image. The first request waits for as long as it takes.
+func TestTimeForRefusedImages(t *testing.T) {
+	refused := mediaCall("openai", "gpt-4o", "image_url", &askedFor{})
+	refused.InlineImages = true
+	moonshot := mediaCall("moonshot", "kimi-k2.5", "image_url", &askedFor{})
+	for want, call := range map[string]*Call{"[15s]": refused, "[0s 15s]": moonshot} {
+		sent, err := Convert(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(call.Assets.(*askedFor).within); got != want || !bytes.Contains(sent.Body, []byte("[Image omitted: the image could not be downloaded]")) {
+			t.Errorf("downloads may take %s, want %s: %s", got, want, sent.Body)
 		}
 	}
 }

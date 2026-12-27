@@ -53,7 +53,11 @@ var miniMaxChat = &chatReader{
 			)}))
 		}
 		list := items(choices, "choices", "map")
-		out = append(out, chunk(mapped(list, answerChoice)))
+		// Unlike the shared conversion, this one leaves a refusal out.
+		out = append(out, chunk(mapped(list, func(choice any) any {
+			answer := answerChoice(choice).(*js.Object)
+			return answer.Set("delta", js.AsObject(answer.Get("delta")).Without("refusal"))
+		})))
 		if usage := get(data, "usage"); js.Truthy(usage) {
 			out = append(out, chunk([]any{}, "usage", usage))
 		}

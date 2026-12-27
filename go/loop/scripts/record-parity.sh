@@ -39,14 +39,14 @@ record() {
 }
 # Four at a time.
 running=0
-for api in ${PARITY_APIS:-efforts thinking resends anchoring anthropic bedrock cloudflare azure openai openai-flex azureopenai deepseek moonshot minimax zhipu qwen xai meta volcengine xiaomimimo google vertexai vendors gateways subscriptions opencode others}; do
+for api in ${PARITY_APIS:-efforts thinking binding strict resends pages anchoring anthropic bedrock cloudflare azure openai openai-flex azureopenai deepseek moonshot minimax zhipu qwen xai meta volcengine xiaomimimo google vertexai vendors gateways subscriptions opencode others}; do
   record "$api" &
   running=$((running + 1))
   if [ "$running" -eq 4 ]; then wait; running=0; fi
 done
 wait
 # How responses are read.
-for api in ${REPLY_SETS:-chat messages long-steps responses google azure bedrock long-steps-aws cloudflare vendors vendor-google vendor-messages vendor-responses ollama huggingface}; do
+for api in ${REPLY_SETS:-thoughts refusals chat messages long-steps responses google azure bedrock long-steps-aws cloudflare vendors vendor-google vendor-messages vendor-responses ollama huggingface}; do
   if [ "$out" != loop/offline/testdata ]; then
     tsx loop/scripts/generate-replies.mts "$api" "$seed" "$((count * 10))" > "$out/$api.replies.jsonl"
   fi

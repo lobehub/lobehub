@@ -166,10 +166,23 @@ func (s *modelStream) messagesEvents(chunk any) []Event {
 	return []Event{event("data", chunk)}
 }
 
+// withdrawn counts the thinking blocks of a Claude reply. It is stored with one
+// text and one signature, and Claude wants each block back as it was: from the
+// second one on the signature is taken back, and the reply is replayed without.
+func (s *modelStream) withdrawn(event func(string, any) Event) []Event {
+	if parseClaudeModel(withoutClaudePrefix(s.model)) == nil {
+		return nil
+	}
+	if s.thinkingBlocks++; s.thinkingBlocks < 2 {
+		return nil
+	}
+	return []Event{event("reasoning_signature", "")}
+}
+
 func (s *modelStream) messagesBlock(block any, event func(string, any) Event) []Event {
 	switch get(block, "type") {
 	case "redacted_thinking":
-		return []Event{event("flagged_reasoning_signature", get(block, "data"))}
+		return append([]Event{event("flagged_reasoning_signature", get(block, "data"))}, s.withdrawn(event)...)
 	case "text":
 		return []Event{event("data", get(block, "text"))}
 	case "server_tool_use", "tool_use":
@@ -180,6 +193,9 @@ func (s *modelStream) messagesBlock(block any, event func(string, any) Event) []
 		)})}
 	case "thinking":
 		text, signature := get(block, "thinking"), get(block, "signature")
+		if withdrawn := s.withdrawn(event); withdrawn != nil {
+			return append([]Event{event("reasoning", js.Coalesce(text, ""))}, withdrawn...)
+		}
 		if js.Truthy(signature) {
 			return []Event{event("reasoning", text), event("reasoning_signature", signature)}
 		}
@@ -204,6 +220,9 @@ func (s *modelStream) messagesDelta(delta any, event func(string, any) Event) []
 			"function", js.Obj("arguments", get(delta, "partial_json")), "index", index, "type", "function",
 		)})}
 	case "signature_delta":
+		if s.thinkingBlocks > 1 {
+			return []Event{event("reasoning_signature", "")}
+		}
 		return []Event{event("reasoning_signature", get(delta, "signature"))}
 	case "thinking_delta":
 		return []Event{event("reasoning", get(delta, "thinking"))}

@@ -353,6 +353,8 @@ func mapObjects(items []any, f func(*js.Object) *js.Object) []any {
 type headerSet []Header
 
 func (h *headerSet) set(name, value string) {
+	// Headers takes the space around a value away.
+	value = strings.Trim(value, "\t\n\r ")
 	for i := range *h {
 		if strings.EqualFold((*h)[i].Name, name) {
 			(*h)[i].Value = value

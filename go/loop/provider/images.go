@@ -107,6 +107,9 @@ type imageBudget struct {
 	// omitUnavailable puts a note in the place of an image that cannot be
 	// downloaded. Without it such an image ends the call.
 	omitUnavailable bool
+	// within is how long the download of one image may take, 0 for as long as
+	// it needs.
+	within time.Duration
 }
 
 const megabyte = 1024 * 1024
@@ -164,7 +167,7 @@ func ImageSize(raw []byte) (width, height int, ok bool) {
 	return config.Width, config.Height, err == nil
 }
 
-func (c *conversion) resolveImage(uri string) (*inlineImage, error) {
+func (c *conversion) resolveImage(uri string, budget imageBudget) (*inlineImage, error) {
 	var asset Asset
 	var found bool
 	var original inlineImage
@@ -182,7 +185,7 @@ func (c *conversion) resolveImage(uri string) (*inlineImage, error) {
 			return nil, undownloaded(errors.New("Fetch failed: Invalid URL"), DownloadLimit, "ProviderBizError")
 		}
 		if c.Assets != nil {
-			asset, found = c.Assets.Asset(uri, Need{Use: Picture, Limit: DownloadLimit})
+			asset, found = c.Assets.Asset(uri, Need{Use: Picture, Limit: DownloadLimit, Within: budget.within})
 		}
 		if asset.Err != nil {
 			return nil, undownloaded(asset.Err, DownloadLimit, "ProviderBizError")
@@ -212,11 +215,7 @@ func undownloaded(err error, limit int, kind string) error {
 	if errors.Is(err, ErrTooLarge) {
 		return tooLarge(limit)
 	}
-	message := err.Error()
-	if refined := RefineError(kind, message, "", "", js.Undefined); refined != "" {
-		kind = refined
-	}
-	return &RefusedError{Type: kind, Message: message}
+	return &RefusedError{Type: kind, Message: err.Error()}
 }
 
 const inputTooLarge = "InputFileTooLarge"
@@ -265,7 +264,7 @@ func (c *conversion) inlineImages(messages []any, budget imageBudget) ([]any, er
 		parts, _ := js.AsArray(js.AsObject(messages[ref.message]).Get("content"))
 		uri := js.AsString(js.AsObject(js.AsObject(parts[ref.part]).Get("image_url")).Get("url"))
 		var err error
-		if images[i], err = c.resolveImage(uri); err != nil {
+		if images[i], err = c.resolveImage(uri, budget); err != nil {
 			if !budget.omitUnavailable {
 				return nil, err
 			}

@@ -88,8 +88,9 @@ func copyTruthy(to, from object, keys ...string) {
 	}
 }
 
-// copyAnswer copies what the model produced besides text.
-func copyAnswer(to, from object) {
+// copyAnswer copies what the model produced besides text. One chain can span a
+// model switch: with ownSource an answer names the model it is of.
+func copyAnswer(to, from object, ownSource bool) {
 	if tools := list(from.Get("tools")); len(tools) > 0 {
 		calls := make([]any, len(tools))
 		for i, tool := range tools {
@@ -97,7 +98,11 @@ func copyAnswer(to, from object) {
 		}
 		to.Set("tools", calls)
 	}
-	copyTruthy(to, from, "reasoning", "error")
+	copyTruthy(to, from, "reasoning")
+	if ownSource {
+		copyTruthy(to, from, "model", "provider")
+	}
+	copyTruthy(to, from, "error")
 	if images := list(from.Get("imageList")); len(images) > 0 {
 		to.Set("imageList", from.Get("imageList"))
 	}
@@ -145,8 +150,13 @@ func flattenCouncils(s *state) *state {
 				answer := obj(item)
 				message := js.Obj("content", or(answer.Get("content"), ""), "createdAt", created, "id", answer.Get("id"),
 					"metadata", answer.Get("metadata"), "meta", meta, "role", "assistant", "updatedAt", updated)
-				copyTruthy(message, member, "agentId", "model", "provider")
-				copyAnswer(message, answer)
+				copyTruthy(message, member, "agentId")
+				for _, key := range []string{"model", "provider"} {
+					if value := js.Coalesce(answer.Get(key), member.Get(key)); js.Truthy(value) {
+						message.Set(key, value)
+					}
+				}
+				copyAnswer(message, answer, false)
 				out = append(out, place(message))
 				assistants++
 				for _, item := range list(answer.Get("tools")) {
@@ -182,7 +192,7 @@ func flattenGroups(s *state) *state {
 			child := obj(item)
 			message := js.Obj("content", or(child.Get("content"), ""), "createdAt", first(child.Get("createdAt"), group.Get("createdAt")),
 				"id", child.Get("id"), "metadata", child.Get("metadata"), "meta", group.Get("meta"), "role", "assistant", "updatedAt", group.Get("updatedAt"))
-			copyAnswer(message, child)
+			copyAnswer(message, child, true)
 			copyTruthy(message, group, "parentId", "threadId", "groupId", "agentId", "targetId", "topicId")
 			out = append(out, message)
 			assistants++

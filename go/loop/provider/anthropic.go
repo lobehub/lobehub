@@ -120,6 +120,14 @@ func (c *conversion) anthropicMessages(runtime messagesRuntime, payload, plan *j
 	if js.AsObject(body.Get("thinking")).Get("type") == "disabled" && IsAlwaysThinkingClaude(upstream) {
 		body.Delete("thinking")
 	}
+	// After everything that rewrites the thinking, so the field and its beta go together.
+	if js.Truthy(payload.Get("dropMismatchedThinking")) && dropMismatched(body) {
+		requested := beta
+		if requested == "" {
+			requested = betaHeader(c.requestHeaders)
+		}
+		headers.set("anthropic-beta", c.withBetas(betaHeader(configured), requested, thinkingBindingBeta))
+	}
 	metadata := js.Undefined
 	if c.Options.User != "" {
 		metadata = js.Obj("user_id", c.Options.User)
@@ -364,6 +372,12 @@ func (c *conversion) webSearchTool() *js.Object {
 	return tool
 }
 
+// withdrawnThinking is a block whose signature the stream could not keep.
+func withdrawnThinking(part any) bool {
+	p := js.AsObject(part)
+	return p.Get("type") == "thinking" && p.Get("signature") == ""
+}
+
 // replayClaudeThinking is normalizeClaudeThinkingHistoryMessages: Claude only
 // accepts signed thinking it produced itself.
 func replayClaudeThinking(messages []any) []any {
@@ -386,10 +400,13 @@ func replayClaudeThinking(messages []any) []any {
 		}
 		var fromClaude bool
 		if model := js.AsString(message.Get("model")); model != "" {
-			fromClaude = isThinkingWithToolClaude(model)
+			fromClaude = isThinkingWithToolClaude(withoutClaudePrefix(model))
 		} else {
 			provider := message.Get("provider")
 			fromClaude = provider == "anthropic" || provider == "bedrock"
+		}
+		if fromClaude && slices.ContainsFunc(content, withdrawnThinking) {
+			return message.With("content", filter(content, func(part any) bool { return !withdrawnThinking(part) }))
 		}
 		if !fromClaude && hasSigned {
 			kept := []any{}

@@ -168,6 +168,7 @@ const chatDelta = (): any => {
   if (kind < 0.98) return { tool_calls: pick<any>([{}, 5, 'ab', true, '', [null]]) };
   return undefined;
 };
+const refused = (delta: any) => (delta && chance(0.05) ? { ...delta, refusal: pick(['no', ' way', '', null]) } : delta);
 const chatChunk = (last: boolean): any => {
   const id = pick(['chatcmpl-1', 'chatcmpl-1', undefined]);
   const usage = some(last ? 0.5 : 0.03, openAIUsage);
@@ -181,7 +182,7 @@ const chatChunk = (last: boolean): any => {
     choices: [
       {
         index: 0,
-        delta: chatDelta(),
+        delta: refused(chatDelta()),
         finish_reason: last || chance(0.02) ? pick(['stop', 'stop', 'length', 'tool_calls', 'content_filter', 'network_error', 'sensitive']) : pick([null, undefined]),
         messages: some(0.02, () => [{ role: 'user' }, { annotations: list(2, link), role: 'assistant' }]),
       },
@@ -212,7 +213,7 @@ const chatMessage = (): any => ({
       index: 0,
       finish_reason: pick(['stop', 'length', 'tool_calls', 'content_filter']),
       message: {
-        content: pick([text(), text(), null, undefined]), role: 'assistant',
+        content: pick([text(), text(), null, undefined]), role: 'assistant', refusal: some(0.2, () => pick(['no', '', null])),
         reasoning_content: some(0.3, () => pick(['think', ''])),
         reasoning_details: some(0.2, () => list(2, () => ({ text: pick(['why', '', undefined]) }))),
         tool_calls: some(0.3, () => chance(0.1) ? pick<any>([{}, 5, 'ab', '', null, [null], [{ type: 'function' }], [{ function: { arguments: {} }, type: 'function' }]]) : list(2, (i) => ({ function: { arguments: '{"a":1}', name: 'run' }, id: `call_${i}`, type: 'function' }))),
@@ -331,6 +332,7 @@ const responsesStream = () => {
       else if (item.type === 'function_call') add('response.function_call_arguments.delta', { ...at, delta: pick(['{"a":', '1}', '']), ...(chance(0.05) && { output_index: 9 }) });
       else if (item.type === 'custom_tool_call') add('response.custom_tool_call_input.delta', { ...at, delta: pick(['ra', 'w', '']) });
       else if (chance(0.15)) add('response.output_text.annotation.added', { ...at, annotation: pick<any>([{ title: 'T', type: 'url_citation', url: 'https://a.test/1' }, {}, chance(0.2) ? undefined : { url: 'https://a.test/2' }]) });
+      else if (chance(0.1)) add(pick(['response.refusal.delta', 'response.refusal.done']), { ...at, content_index: pick([0, 0, 1]), delta: text(), refusal: text() });
       else add('response.output_text.delta', { ...at, delta: text() });
     }
     if (chance(0.95)) add('response.output_item.done', { item, output_index });
@@ -419,6 +421,16 @@ const awsHeader = (name: string, value: string) => {
   const text = Buffer.from(value);
   return Buffer.concat([Buffer.from([name.length]), Buffer.from(name), Buffer.from([7, text.length >> 8, text.length & 255]), text]);
 };
+const awsBytes = (head: Buffer, body: string, extra = 0) => {
+  const out = Buffer.alloc(16 + head.length + Buffer.byteLength(body));
+  out.writeUInt32BE(out.length, 0);
+  out.writeUInt32BE(head.length + extra, 4);
+  out.writeUInt32BE(crc32(out.subarray(0, 8)), 8);
+  head.copy(out, 12);
+  out.write(body, 12 + head.length);
+  out.writeUInt32BE(crc32(out.subarray(0, -4)), out.length - 4);
+  return out;
+};
 const awsFrame = (headers: Record<string, string>, body: string) => {
   if (chance(0.003)) headers = {};
   else if (chance(0.003)) headers = { ...headers, ':message-type': 'other' };
@@ -429,13 +441,7 @@ const awsFrame = (headers: Record<string, string>, body: string) => {
     ...Object.entries(headers).map(([name, value]) => awsHeader(name, value)),
     Buffer.from(odd.length > 0 ? [1, 120, ...odd] : []),
   ]);
-  const out = Buffer.alloc(16 + head.length + Buffer.byteLength(body));
-  out.writeUInt32BE(out.length, 0);
-  out.writeUInt32BE(head.length + (chance(0.003) ? pick([1, 9999]) : 0), 4);
-  out.writeUInt32BE(crc32(out.subarray(0, 8)), 8);
-  head.copy(out, 12);
-  out.write(body, 12 + head.length);
-  out.writeUInt32BE(crc32(out.subarray(0, -4)), out.length - 4);
+  const out = awsBytes(head, body, chance(0.003) ? pick([1, 9999]) : 0);
   if (chance(0.002)) out[pick([9, out.length - 1])] ^= 1;
   return out;
 };
@@ -444,6 +450,11 @@ const awsChunk = (data: string) =>
     { ':event-type': 'chunk', ':content-type': 'application/json', ':message-type': 'event' },
     JSON.stringify({ bytes: Buffer.from(data).toString('base64'), ...(chance(0.8) && { p: 'abcd' }) }),
   );
+/** One chunk, without the odd things of the others. */
+const awsPlain = (data: string) => {
+  const head = Buffer.concat(Object.entries({ ':event-type': 'chunk', ':content-type': 'application/json', ':message-type': 'event' }).map(([name, value]) => awsHeader(name, value)));
+  return awsBytes(head, JSON.stringify({ bytes: Buffer.from(data).toString('base64') }));
+};
 const awsOdd = () =>
   pick([
     () => awsFrame({ ':exception-type': pick(['throttlingException', 'modelStreamErrorException', 'validationException', 'internalServerException', 'serviceUnavailableException', 'modelTimeoutException']), ':message-type': 'exception', ':content-type': 'application/json' },
@@ -640,6 +651,114 @@ const SETS: Record<string, Set> = {
     stream: responsesStream,
   },
 };
+
+/** Replies that are written out one by one, to every way of reading them. */
+const listed: { ways: [string, string, any?, any?][]; write: (print: (whole: unknown, items: Frame[]) => void) => void }[] = [];
+if (api === 'thoughts')
+  listed.push({
+    ways: [['anthropic', 'claude-sonnet-5-6'], ['bedrock', 'claude-sonnet-5-6'], ['githubcopilot', 'claude-sonnet-4.6'], ['deepseek', 'deepseek-v4-pro', { sdkType: 'anthropic' }]],
+    write: (print) => {
+      // One letter a block: a thought, one without a signature, one signed at its start, a hidden one, text and a tool call.
+      for (const story of ['t', 'tt', 'txt', 'rt', 'tr', 'rr', 'rrt', 'trt', 'tct', 'ttt', 'ut', 'tu', 'uu', 'su', 'ts', 'ss', 'su', 'ux', 'tcx', 'xtxt', 'x']) {
+        const blocks: any[] = [...story].map((kind, i) => ({
+          c: { id: `toolu_${i}`, input: { a: i }, name: 'run', type: 'tool_use' }, r: { data: `aGlk${i}`, type: 'redacted_thinking' }, s: { signature: `c3Rh${i}`, thinking: `thought ${i}`, type: 'thinking' },
+          t: { signature: `c2ln${i}`, thinking: `thought ${i}`, type: 'thinking' }, u: { signature: '', thinking: `thought ${i}`, type: 'thinking' }, x: { text: `Text ${i}`, type: 'text' },
+        })[kind]);
+        const items: Frame[] = [];
+        const add = (data: any) => items.push({ data: JSON.stringify(data), event: data.type });
+        const usage = { input_tokens: 10, output_tokens: 20 };
+        const stop_reason = story.includes('c') ? 'tool_use' : 'end_turn';
+        add({ message: { content: [], id: 'msg_1', model: 'm', role: 'assistant', stop_reason: null, type: 'message', usage }, type: 'message_start' });
+        blocks.forEach((block, index) => {
+          const start = story[index] === 's' ? { ...block, thinking: '' } : { ...block, ...(block.type === 'thinking' && { signature: '', thinking: '' }), ...(block.type === 'text' && { text: '' }), ...(block.type === 'tool_use' && { input: {} }) };
+          add({ content_block: start, index, type: 'content_block_start' });
+          const deltas = { redacted_thinking: [], text: [{ text: block.text, type: 'text_delta' }], thinking: [{ thinking: block.thinking, type: 'thinking_delta' }, ...(story[index] === 't' ? [{ signature: block.signature, type: 'signature_delta' }] : [])], tool_use: [{ partial_json: JSON.stringify(block.input), type: 'input_json_delta' }] };
+          for (const delta of (deltas as any)[block.type]) add({ delta, index, type: 'content_block_delta' });
+          add({ index, type: 'content_block_stop' });
+        });
+        add({ delta: { stop_reason, stop_sequence: null }, type: 'message_delta', usage });
+        add({ type: 'message_stop' });
+        print({ content: blocks, id: 'msg_2', model: 'm', role: 'assistant', stop_reason, type: 'message', usage }, items);
+      }
+    },
+  });
+if (api === 'refusals') {
+  const usage = { completion_tokens: 2, prompt_tokens: 1, total_tokens: 3 };
+  listed.push({
+    ways: [
+      ['openai', 'gpt-4o'], ['azureopenai', 'gpt-4o', { baseURL: 'https://r.openai.azure.com' }], ['deepseek', 'deepseek-v4-pro'], ['qwen', 'qwen3-max'], ['zhipu', 'glm-5'], ['moonshot', 'kimi-k2.6'], ['minimax', 'MiniMax-M2.5'],
+      ['groq', 'openai/gpt-oss-120b'], ['openrouter', 'openai/gpt-4o'], ['githubcopilot', 'gpt-4.1'], ['newapi', 'gpt-4o', { baseURL: 'https://relay.test/v1' }], ['mistral', 'mistral-large-latest'], ['cerebras', 'gpt-oss-120b'], ['spark', '4.0Ultra'], ['perplexity', 'sonar-pro'],
+    ],
+    write: (print) => {
+      for (const deltas of [
+        [{ content: '', refusal: null, role: 'assistant' }, { refusal: 'I can' }, { refusal: 'not.' }, { refusal: '' }], [{ content: null, refusal: 'I cannot.', role: 'assistant' }], [{ content: 'Both', refusal: 'I cannot.' }], [{ content: 'Text ' }, { refusal: 'then no' }],
+        [{ reasoning_content: 'why' }, { refusal: 'no' }], [{ reasoning_content: 'why', refusal: 'no' }], [{ refusal: '<think>x</think>no' }], [{ refusal: 'no', tool_calls: [{ function: { arguments: '{}', name: 'run' }, id: 'call_1', index: 0, type: 'function' }] }], [{ refusal: 5 }], [{ content: [], refusal: 'no' }],
+      ] as any[][]) {
+        const chunk = (delta: unknown, finish_reason: string | null = null) => ({ data: JSON.stringify({ choices: [{ delta, finish_reason, index: 0 }], id: 'chatcmpl-1', model: 'm', object: 'chat.completion.chunk' }) });
+        const joined = (key: string) => (deltas.some((delta) => typeof delta[key] === 'string') ? deltas.map((delta) => (typeof delta[key] === 'string' ? delta[key] : '')).join('') : (deltas.at(-1)[key] ?? null));
+        print(
+          { choices: [{ finish_reason: 'stop', index: 0, message: { content: joined('content'), refusal: joined('refusal'), role: 'assistant', ...(joined('reasoning_content') && { reasoning_content: joined('reasoning_content') }), ...(deltas[0].tool_calls && { tool_calls: deltas[0].tool_calls }) } }], created: 1, id: 'chatcmpl-2', model: 'm', object: 'chat.completion', usage },
+          [...deltas.map((delta) => chunk(delta)), chunk({}, 'stop'), { data: JSON.stringify({ choices: [], id: 'chatcmpl-1', usage }) }, { data: '[DONE]' }],
+        );
+      }
+    },
+  }, {
+    ways: ([['openai', 'gpt-5.2'], ['azureopenai', 'gpt-5.2-pro', { baseURL: 'https://r.openai.azure.com' }], ['xai', 'grok-4'], ['githubcopilot', 'gpt-5.6'], ['chatgpt', 'gpt-5.5']] as [string, string, any?][]).map(([type, model, options]) => [type, model, options, { apiMode: 'responses' }]),
+    write: (print) => {
+      const text = (value: string) => ({ annotations: [], text: value, type: 'output_text' });
+      const no = (refusal: any) => ({ refusal, type: 'refusal' });
+      const usage = { input_tokens: 1, output_tokens: 2, total_tokens: 3 };
+      for (const { messages, only } of [
+        { messages: [[no('I cannot.')]] }, { messages: [[text('Text '), no('then no')]] }, { messages: [[no('no '), text('then text')]] }, { messages: [[no('one '), no('two')]] }, { messages: [[no('first')], [no('second')]] }, { messages: [[no('')]] }, { messages: [[no(undefined)]] },
+        // Relays may leave out either event.
+        { messages: [[no('only at the end')]], only: 'done' }, { messages: [[no('only on the way')]], only: 'delta' }, { messages: [[no('one '), no('two')], [no('three')]], only: 'done' }, { messages: [[no('one '), no('two')]], only: 'mixed' },
+      ] as { messages: any[][]; only?: string }[]) {
+        const output = messages.map((content, i) => ({ content, id: `msg_${i}`, role: 'assistant', status: 'completed', type: 'message' }));
+        const document = (items: any[], status: string) => responsesDocument(items, status, status === 'completed' && usage);
+        const items: Frame[] = [];
+        const add = (type: string, data: any) => items.push({ data: JSON.stringify({ sequence_number: items.length, type, ...data }), event: type });
+        add('response.created', { response: document([], 'in_progress') });
+        output.forEach((item, output_index) => {
+          add('response.output_item.added', { item: { ...item, content: [], status: 'in_progress' }, output_index });
+          item.content.forEach((part, content_index) => {
+            const at = { content_index, item_id: item.id, output_index };
+            add('response.content_part.added', { ...at, part: part.type === 'refusal' ? no('') : text('') });
+            if (part.type === 'refusal') {
+              const value = part.refusal ?? '';
+              if (only !== 'done' && !(only === 'mixed' && content_index > 0)) for (const delta of [value.slice(0, 3), value.slice(3)]) add('response.refusal.delta', { ...at, delta });
+              if (only !== 'delta') add('response.refusal.done', { ...at, refusal: part.refusal });
+            } else {
+              add('response.output_text.delta', { ...at, delta: part.text });
+              add('response.output_text.done', { ...at, text: part.text });
+            }
+            add('response.content_part.done', { ...at, part });
+          });
+          add('response.output_item.done', { item, output_index });
+        });
+        add('response.completed', { response: document(output, 'completed') });
+        print(document(output, 'completed'), items);
+      }
+    },
+  });
+}
+let written = 0;
+for (const { ways, write } of listed)
+  for (const [apiType, model, options = {}, payload] of ways)
+    write((whole, items) => {
+      for (const stream of apiType === 'bedrock' ? [true] : [true, false]) {
+        const answer = apiType === 'bedrock'
+          ? { body: Buffer.concat(items.map(({ data }) => awsPlain(data))).toString('base64'), encoding: 'base64' }
+          : stream
+            ? { body: items.map(({ data, event }) => `${event ? `event: ${event}\n` : ''}data: ${data}\n\n`).join(''), headers: { 'content-type': 'text/event-stream' } }
+            : { body: JSON.stringify(whole), headers: { 'content-type': 'application/json' } };
+        process.stdout.write(JSON.stringify({
+          v: 1, version: '2.3.11', op: `op_${written}`, seq: 0, step: 0, call: 1, name: `${api}-${written++}`,
+          payload: { messages: [{ content: 'hi', role: 'user' }], model, ...payload, stream }, route: { apiType, options, provider: apiType }, env: ENV,
+          ...(apiType === 'chatgpt' && { options: { sessionId: 'session' } }), reply: answer,
+        }) + '\n');
+      }
+    });
+if (listed.length > 0) process.exit(0);
 
 /** Sets of providers users connect with a key of their own, which have one name only. */
 const ownProvider = ['huggingface', 'ollama', 'vendors'].includes(api) || api.startsWith('vendor-');

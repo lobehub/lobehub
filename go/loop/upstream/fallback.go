@@ -79,7 +79,7 @@ func another(err error) bool {
 var decided = map[string]bool{
 	"ExceededContextWindow": false, "InvalidRequestFormat": false, "RequestBodyTooLarge": false, "InputFileTooLarge": false, "ModelOutputLimitReached": false,
 	"ProviderNoImageGenerated": false, "ProviderContentPolicyViolation": false,
-	"ExceededImageLimit": true, "RemoteMediaDownloadTimeout": true, "ProviderStreamInterrupted": true,
+	"ExceededImageLimit": true, "RemoteMediaDownloadFailed": true, "RemoteMediaDownloadTimeout": true, "ProviderStreamInterrupted": true,
 }
 
 var (

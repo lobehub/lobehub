@@ -136,15 +136,15 @@ func (m *media) picture(ctx context.Context, address string, need provider.Need)
 		}
 	}
 	if kept, ok := m.files.get("file " + address); ok {
-		return m.asSent(ctx, address, kept, true)
+		return m.asSent(ctx, address, kept)
 	}
 	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (provider.Asset, error) {
-		source, good, err := m.download(ctx, address, need)
+		source, err := m.download(ctx, address, need)
 		if err != nil {
 			return provider.Asset{}, err
 		}
-		asset := m.asSent(ctx, address, source, good)
-		if asset.Sent == nil && good {
+		asset := m.asSent(ctx, address, source)
+		if asset.Sent == nil {
 			m.files.put("file "+address, source, len(source.Data))
 		}
 		return asset, nil
@@ -153,15 +153,13 @@ func (m *media) picture(ctx context.Context, address string, need provider.Need)
 	return asset
 }
 
-func (m *media) asSent(ctx context.Context, address string, source *provider.Media, good bool) provider.Asset {
+func (m *media) asSent(ctx context.Context, address string, source *provider.Media) provider.Asset {
 	typed := provider.Media{MIME: provider.FileType(source.MIME, source.Data), Data: source.Data}
 	sent := m.fitted(ctx, typed)
 	if sent == nil {
 		return provider.Asset{Source: source}
 	}
-	if good {
-		m.made.put(address, contentKey(typed), 1)
-	}
+	m.made.put(address, contentKey(typed), 1)
 	return provider.Asset{Sent: sent}
 }
 
@@ -208,11 +206,12 @@ func (m *media) file(ctx context.Context, address string, need provider.Need) pr
 		return provider.Asset{Source: kept}
 	}
 	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (provider.Asset, error) {
-		source, good, err := m.download(ctx, address, need)
-		if good {
-			m.files.put(key, source, len(source.Data))
+		source, err := m.download(ctx, address, need)
+		if err != nil {
+			return provider.Asset{}, err
 		}
-		return provider.Asset{Source: source}, err
+		m.files.put(key, source, len(source.Data))
+		return provider.Asset{Source: source}, nil
 	})
 	asset.Err = err
 	return asset
@@ -221,10 +220,9 @@ func (m *media) file(ctx context.Context, address string, need provider.Need) pr
 // errTooSlow has the words of node-fetch for a download that ran out of time.
 var errTooSlow = errors.New("Fetch failed: The operation was aborted.")
 
-// download gets a file. Like TypeScript it asks for a good status and a type
-// only of a video. Without a good status it may be the page of an error, which is
-// no answer for the next call.
-func (m *media) download(ctx context.Context, address string, need provider.Need) (source *provider.Media, good bool, err error) {
+// download gets a file. Without a good status it would be the page of an error.
+// Like TypeScript it asks for a type only of a video.
+func (m *media) download(ctx context.Context, address string, need provider.Need) (*provider.Media, error) {
 	failed := func(err error) error { return fetchFailed(address, err) }
 	if need.Within > 0 {
 		limited, cancel := context.WithTimeoutCause(ctx, need.Within, errTooSlow)
@@ -239,28 +237,30 @@ func (m *media) download(ctx context.Context, address string, need provider.Need
 	}
 	answer, err := m.ask(ctx, http.MethodGet, address, m.web.media, m.agent)
 	if err != nil {
-		return nil, false, failed(err)
+		return nil, failed(err)
 	}
 	defer func() { _ = answer.Body.Close() }()
-	good = answer.StatusCode >= 200 && answer.StatusCode <= 299
 	video, kind := need.Use == provider.Video, answer.Header.Get("Content-Type")
-	if video && !good {
-		return nil, false, fmt.Errorf("Failed to fetch video: %s", answer.Status)
+	if answer.StatusCode < 200 || answer.StatusCode > 299 {
+		if video {
+			return nil, fmt.Errorf("Failed to fetch video: %s", answer.Status)
+		}
+		return nil, fmt.Errorf("Failed to download file: HTTP %d", answer.StatusCode)
 	}
 	if video && !strings.HasPrefix(kind, "video/") {
-		return nil, false, errors.New("URL does not point to a valid video file")
+		return nil, errors.New("URL does not point to a valid video file")
 	}
 	if answer.ContentLength > int64(need.Limit) {
-		return nil, false, provider.ErrTooLarge
+		return nil, provider.ErrTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(answer.Body, int64(need.Limit)+1))
 	if err != nil {
-		return nil, false, failed(err)
+		return nil, failed(err)
 	}
 	if len(data) > need.Limit {
-		return nil, false, provider.ErrTooLarge
+		return nil, provider.ErrTooLarge
 	}
-	return &provider.Media{MIME: kind, Data: data}, good, nil
+	return &provider.Media{MIME: kind, Data: data}, nil
 }
 
 // head asks whether a file is there for everyone. A failure is remembered for

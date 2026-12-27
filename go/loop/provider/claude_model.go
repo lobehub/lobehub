@@ -54,6 +54,26 @@ func parseClaudeModel(model string) *claudeModel {
 	return parsed
 }
 
+// withoutClaudePrefix is the id from "claude-" on, for relays that put their own
+// prefix first. Everything about replayed thinking goes through it.
+func withoutClaudePrefix(model string) string {
+	return model[max(0, strings.Index(js.ToLower(model), "claude-")):]
+}
+
+// IsPrefixCheckedClaude reports a model that checks whether replayed thinking
+// still fits the conversation before it.
+func IsPrefixCheckedClaude(model string) bool {
+	m := parseClaudeModel(withoutClaudePrefix(model))
+	if m == nil {
+		return false
+	}
+	since := 5
+	if m.in("fable", "mythos") {
+		since = 1
+	}
+	return m.major > 5 || m.major == 5 && max(m.minor, 0) >= since
+}
+
 func (m *claudeModel) in(families ...string) bool { return slices.Contains(families, m.family) }
 
 func isThinkingWithToolClaude(model string) bool {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,6 +167,11 @@ func (r *reading) refused(thrown *ModelError) (failure *Failure) {
 		failure = &Failure{Name: second.Name, Message: second.Message, Detail: js.Obj()}
 	}
 	failure.Status = thrown.status
-	failure.ImagesRefused = r.imageLinks && classify(thrown.Message) == "RemoteMediaDownloadTimeout"
+	failure.ImagesRefused = r.imageLinks && imagesRefused(thrown.Message)
 	return failure
+}
+
+// imagesRefused says whether a file behind an address could not be downloaded.
+func imagesRefused(message string) bool {
+	return slices.Contains([]string{"RemoteMediaDownloadFailed", "RemoteMediaDownloadTimeout"}, classify(message))
 }

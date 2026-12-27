@@ -58,7 +58,8 @@ type Completion struct {
 // add is what one event does to the completion.
 func (c *Completion) add(event Event) {
 	data := event.Data
-	if !js.Truthy(data) {
+	// An empty signature withdraws the one before it.
+	if !js.Truthy(data) && event.Type != "reasoning_signature" {
 		return
 	}
 	switch event.Type {

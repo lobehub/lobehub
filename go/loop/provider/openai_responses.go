@@ -73,7 +73,7 @@ func (c *conversion) openAIResponses(runtime openAIRuntime, payload, plan *js.Ob
 		return nil, err
 	}
 
-	body := rest.Without("apiMode", "frequency_penalty", "presence_penalty", "preserveThinking")
+	body := rest.Without("apiMode", "frequency_penalty", "presence_penalty", "dropMismatchedThinking", "preserveThinking")
 	reasoning, effort := handled.Get("reasoning"), handled.Get("reasoning_effort")
 	if js.Truthy(reasoning) || js.Truthy(effort) {
 		next := js.AsObject(reasoning).Clone()

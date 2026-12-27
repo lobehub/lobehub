@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"net/url"
@@ -118,7 +119,19 @@ func (c *conversion) wantsResponses(runtime openAIRuntime, payload *js.Object) b
 	return use && mode != "responses" || model != "" && (matchesAny(model, models) || also != nil && also.MatchString(model))
 }
 
+// openAI is chat of the OpenAI-compatible runtime. It treats a file it cannot
+// download itself like a refusal of the upstream, and leaves such images out.
 func (c *conversion) openAI(runtime openAIRuntime, payload, plan *js.Object) (*Request, error) {
+	request, err := c.sendChat(runtime, payload, plan)
+	var refused *RefusedError
+	if errors.As(err, &refused) && !c.InlineImages && imagesRefused(refused.Message) && hasRemoteImage(payload) {
+		c.InlineImages = true
+		return c.sendChat(runtime, payload, plan)
+	}
+	return request, err
+}
+
+func (c *conversion) sendChat(runtime openAIRuntime, payload, plan *js.Object) (*Request, error) {
 	base := js.Trim(js.AsString(c.option("baseURL")))
 	if base == "" || runtime.fixedBase {
 		base = runtime.baseURL
@@ -134,7 +147,8 @@ func (c *conversion) openAI(runtime openAIRuntime, payload, plan *js.Object) (*R
 	payload = payload.Without("responseMode")
 	if c.InlineImages {
 		budget := defaultImageBudget
-		budget.omitUnavailable = true
+		// The user is already waiting on a refused request.
+		budget.omitUnavailable, budget.within = true, 15*time.Second
 		history, _ := js.AsArray(payload.Get("messages"))
 		messages, err := c.inlineImages(history, budget)
 		if err != nil {
@@ -190,7 +204,7 @@ func (c *conversion) openAI(runtime openAIRuntime, payload, plan *js.Object) (*R
 	if runtime.custom != nil {
 		return runtime.custom(handled.With("model", c.requestModelValue(requested, model)), js.Trim(js.AsString(c.option("baseURL"))))
 	}
-	body := handled.Without("apiMode", "preserveThinking").Set("messages", messages)
+	body := handled.Without("apiMode", "dropMismatchedThinking", "preserveThinking").Set("messages", messages)
 	if !runtime.noUser {
 		body.Set("user", c.user())
 	}
@@ -584,6 +598,11 @@ var wholeFile = Need{Use: Content, Limit: DownloadLimit}
 // download returns nil without an error after noting the file as a missing input.
 func (c *conversion) download(uri string, need Need) (*Media, error) {
 	limit := need.Limit
+	// These runtimes name what the message tells.
+	failed := func(err error) error {
+		kind := "AgentRuntimeError"
+		return undownloaded(err, limit, cmp.Or(RefineError(kind, err.Error(), "", "", js.Undefined), kind))
+	}
 	switch scheme := urlScheme(uri); scheme {
 	case "http", "https":
 	case "data":
@@ -593,10 +612,10 @@ func (c *conversion) download(uri string, need Need) (*Media, error) {
 			}
 			return source, nil
 		}
-		return nil, undownloaded(errors.New("Fetch failed: malformed data: URI"), limit, "AgentRuntimeError")
+		return nil, failed(errors.New("Fetch failed: malformed data: URI"))
 	default:
 		message := "Fetch failed: node-fetch cannot load " + uri + ". URL scheme \"" + scheme + "\" is not supported."
-		return nil, undownloaded(errors.New(message), limit, "AgentRuntimeError")
+		return nil, failed(errors.New(message))
 	}
 	// The conversion runs again for a file it lacks. To ask for another form of
 	// it as well would load the file twice.
@@ -607,7 +626,7 @@ func (c *conversion) download(uri string, need Need) (*Media, error) {
 		asset, ok := c.Assets.Asset(uri, need)
 		switch {
 		case asset.Err != nil:
-			return nil, undownloaded(asset.Err, limit, "AgentRuntimeError")
+			return nil, failed(asset.Err)
 		case ok && asset.Source != nil && len(asset.Source.Data) > limit:
 			return nil, tooLarge(limit)
 		case ok && asset.Source != nil:

@@ -63,7 +63,11 @@ func ModelParams(request, facts *js.Object) *js.Object {
 	}
 	keep := agent.Get("preserveThinkingOverride")
 	if js.IsUndefined(keep) {
-		keep = saved.Get("preserveThinking")
+		// What the user saved, else on. LobeHub has no default for its own
+		// channels, which serve each model in their own way.
+		if keep = saved.Get("preserveThinking"); js.Nullish(keep) && vendor != "lobehub" {
+			keep = true
+		}
 	}
 	if !offered || js.Nullish(keep) {
 		keep = js.Undefined
@@ -95,14 +99,25 @@ func ModelParams(request, facts *js.Object) *js.Object {
 		payloadKeep = true
 	}
 
+	// Only replayed thinking can fail Claude's check. It is dropped until the
+	// user turns that off.
+	drops := offered && provider.IsPrefixCheckedClaude(model) && payloadKeep == true && saved.Get("dropMismatchedThinking") != false
+
 	var extended any = js.Undefined
 	if effective != nil {
 		extended = extendParams(model, effective, supported, list(resolutions), keep, effort)
 	}
+	if drops {
+		next := obj(extended)
+		if next == nil {
+			next = js.Obj()
+		}
+		extended = next.Set("dropMismatchedThinking", true)
+	}
 	if search := obj(request.Get("searchDecision")); js.Truthy(search.Get("enabledSearch")) && js.Truthy(search.Get("useModelSearch")) {
-		next := js.Obj()
-		if effective != nil {
-			next = obj(extended)
+		next := obj(extended)
+		if next == nil {
+			next = js.Obj()
 		}
 		extended = next.Set("enabledSearch", true)
 	}
@@ -157,8 +172,7 @@ func choosesReplay(model string, vendor any, row, card object) bool {
 	if abilities.Len() == 0 {
 		abilities = obj(card.Get("abilities"))
 	}
-	// Claude checks that its thinking still fits the history before it.
-	return vendor != "lobehub" && abilities.Get("reasoning") == true && !strings.Contains(name, "claude")
+	return vendor != "lobehub" && abilities.Get("reasoning") == true
 }
 
 func modelCapabilities(request, row, card, canonical object) object {
@@ -172,7 +186,8 @@ func modelCapabilities(request, row, card, canonical object) object {
 	}
 	return js.Obj(
 		"isCanUseAudio", first(media.Get("audio"), false),
-		"isCanUseFC", first(obj(card.Get("abilities")).Get("functionCall"), true),
+		// Gemini's image models take no tools, whatever a card says.
+		"isCanUseFC", !provider.IsGoogleImageModel(text(request.Get("model"))) && js.Truthy(first(obj(card.Get("abilities")).Get("functionCall"), true)),
 		"isCanUseVideo", first(media.Get("video"), false),
 		"isCanUseVision", first(media.Get("vision"), false),
 	)

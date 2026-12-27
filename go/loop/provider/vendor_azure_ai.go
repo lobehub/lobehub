@@ -45,7 +45,7 @@ func (c *conversion) azureAI(payload *js.Object) (*Request, error) {
 		choice = "auto"
 	}
 	body := js.Obj("messages", messages, "model", payload.Get("model")).
-		Assign(payload.Without("messages", "model", "temperature", "top_p", "apiMode", "preserveThinking")).
+		Assign(payload.Without("messages", "model", "temperature", "top_p", "apiMode", "dropMismatchedThinking", "preserveThinking")).
 		Set("stream", stream).Set("temperature", temperature).Set("tool_choice", choice).Set("top_p", topP)
 
 	target, err := azureAIAddress(base)

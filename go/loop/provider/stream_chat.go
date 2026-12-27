@@ -206,7 +206,11 @@ func answerChoice(choice any) any {
 			call.(*js.Object).Set("index", float64(i))
 		}
 	}
-	return js.Obj("delta", js.Obj("content", get(message, "content"), "role", get(message, "role"), "tool_calls", calls),
+	delta := js.Obj("content", get(message, "content"))
+	if refusal := get(message, "refusal"); js.Truthy(refusal) {
+		delta.Set("refusal", refusal)
+	}
+	return js.Obj("delta", delta.Set("role", get(message, "role")).Set("tool_calls", calls),
 		"finish_reason", nil, "index", get(choice, "index"), "logprobs", get(choice, "logprobs"))
 }
 
@@ -298,6 +302,10 @@ func (s *modelStream) chatEvents(chunk any, event func(string, any) Event) []Eve
 		return []Event{event("data", chunk)}
 	}
 	item := choices[0]
+	if delta := js.AsObject(maybe(item, "delta")); js.Truthy(delta.Get("refusal")) && !js.Truthy(delta.Get("content")) {
+		// A refusal has a field of its own. With content beside it, it is the same text.
+		item = js.AsObject(item).With("delta", delta.With("content", delta.Get("refusal")))
+	}
 	if js.Truthy(item) {
 		if calls, ok := js.AsArray(maybe(get(item, "delta"), "tool_calls")); ok && len(calls) > 0 {
 			if events := s.chatToolCalls(calls, event); events != nil {

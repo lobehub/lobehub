@@ -93,7 +93,7 @@ func normalizeTools(tools []any) []any {
 }
 
 var (
-	strictUnsupported = []string{"oneOf", "allOf", "not", "if", "then", "else", "dependentRequired", "dependentSchemas"}
+	strictUnsupported = []string{"oneOf", "allOf", "not", "if", "then", "else", "dependentRequired", "dependentSchemas", "uniqueItems"}
 	strictMaps        = []string{"$defs", "definitions", "dependentSchemas", "patternProperties", "properties"}
 	strictChildren    = []string{
 		"additionalItems", "additionalProperties", "allOf", "anyOf", "contains", "else", "if", "items", "not", "oneOf",

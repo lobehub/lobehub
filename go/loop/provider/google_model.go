@@ -114,6 +114,9 @@ func (m googleModel) omitsGenerationParams() bool {
 
 func (m googleModel) omitsSampling() bool { return m.family == "nanoBanana" && m.atLeast(2, 1) }
 
+// IsGoogleImageModel is isGoogleImageResponseModel.
+func IsGoogleImageModel(model string) bool { return parseGoogleModel(model).returnsImages() }
+
 func (m googleModel) returnsImages() bool {
 	switch {
 	case m.id == "gemini-2.0-flash-exp", m.family == "nanoBanana":

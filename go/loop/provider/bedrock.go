@@ -44,6 +44,11 @@ func (c *conversion) bedrock(payload *js.Object) (*Request, error) {
 	if parseClaudeModel(c.mappedModel(model)) != nil {
 		body = withLongStepCache(body)
 	}
+	if js.Truthy(payload.Get("dropMismatchedThinking")) && takesBinding(body.Get("thinking")) {
+		// Bedrock takes betas in the body, not as a header.
+		body.Set("anthropic_beta", []any{thinkingBindingBeta})
+		dropMismatched(body)
+	}
 	caching := payload.With("enabledContextCaching", js.IsUndefined(payload.Get("enabledContextCaching")) || js.Truthy(payload.Get("enabledContextCaching")))
 	r.pricing = c.catalog().pricing(c.Route.Provider, model)
 	r.cacheTTL = requestedCacheTTL(caching, body, true)
