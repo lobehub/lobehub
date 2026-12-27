@@ -68,17 +68,19 @@ describe('chat with an image the upstream cannot download', () => {
     expect(imageUrlToBase64).not.toHaveBeenCalled();
   });
 
-  it.each([UNREACHABLE, 'Pass the image as a safe HTTPS URL or a small data:image payload.'])(
-    'sends the image inline once the upstream refuses its URL: %s',
-    async (message) => {
-      create.mockRejectedValueOnce(upstreamError(message));
+  it.each([
+    UNREACHABLE,
+    'Pass the image as a safe HTTPS URL or a small data:image payload.',
+    'Remote image URLs are not supported. Send images inline as base64 data: URLs',
+    'Unable to download content from the provided URL before the timeout.',
+  ])('sends the image inline once the upstream refuses its URL: %s', async (message) => {
+    create.mockRejectedValueOnce(upstreamError(message));
 
-      await runtime.chat({ messages, model: 'm' });
+    await runtime.chat({ messages, model: 'm' });
 
-      expect(create).toHaveBeenCalledTimes(2);
-      expect(imagePart(1).image_url.url).toBe('data:image/png;base64,QUJD');
-    },
-  );
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(imagePart(1).image_url.url).toBe('data:image/png;base64,QUJD');
+  });
 
   it('does the same on the Responses API', async () => {
     create = vi
@@ -105,9 +107,24 @@ describe('chat with an image the upstream cannot download', () => {
     create.mockRejectedValue(upstreamError(UNREACHABLE));
 
     await expect(runtime.chat({ messages, model: 'm' })).rejects.toMatchObject({
-      errorType: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+      errorType: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
     });
     expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up on an image host that stalls, and on a request stopped meanwhile', async () => {
+    create.mockRejectedValue(upstreamError(UNREACHABLE));
+    const controller = new AbortController();
+    vi.mocked(imageUrlToBase64).mockImplementation(async (_url, options) => {
+      expect(options?.signal).toBeInstanceOf(AbortSignal);
+      controller.abort();
+      throw new Error('timeout');
+    });
+
+    await expect(
+      runtime.chat({ messages, model: 'm' }, { signal: controller.signal }),
+    ).rejects.toBeDefined();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('leaves other failures and stopped requests alone', async () => {

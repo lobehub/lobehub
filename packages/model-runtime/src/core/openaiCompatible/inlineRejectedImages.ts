@@ -4,6 +4,14 @@ import { matchErrorPattern } from '../../errors/match';
 import type { OpenAIChatMessage } from '../../types';
 import { inlineImagesWithinBudget } from '../contextBuilders/inlineImageBudget';
 
+/** The user is already waiting on a failed request, so a stalled image host must not hold it. */
+const DOWNLOAD_TIMEOUT_MS = 15_000;
+
+const URL_REJECTED_CODES = new Set<string | undefined>([
+  AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+  AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+]);
+
 const hasRemoteImage = (messages: OpenAIChatMessage[]) =>
   messages.some(
     ({ content }) =>
@@ -25,8 +33,10 @@ export const inlineRejectedImages = async (
 ): Promise<OpenAIChatMessage[] | undefined> => {
   const message = error instanceof Error ? error.message : undefined;
   if (!message || !hasRemoteImage(messages)) return;
-  if (matchErrorPattern({ message })?.code !== AgentRuntimeErrorType.RemoteMediaDownloadTimeout)
-    return;
+  if (!URL_REJECTED_CODES.has(matchErrorPattern({ message })?.code)) return;
 
-  return inlineImagesWithinBudget(messages, { omitUnavailable: true });
+  return inlineImagesWithinBudget(messages, {
+    downloadTimeoutMs: DOWNLOAD_TIMEOUT_MS,
+    omitUnavailable: true,
+  });
 };
