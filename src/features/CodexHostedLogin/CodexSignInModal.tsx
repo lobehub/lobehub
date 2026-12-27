@@ -59,7 +59,7 @@ const Content = () => {
               : t('codexLogin.modal.done')}
           </Text>
         </Flexbox>
-        <Button block variant={'primary'} onClick={close}>
+        <Button block size={'large'} variant={'primary'} onClick={close}>
           {t('codexLogin.modal.close')}
         </Button>
       </Flexbox>
@@ -69,7 +69,7 @@ const Content = () => {
     return (
       <Flexbox gap={20}>
         <Text>{t(`codexLogin.modal.error.${state.reason}`)}</Text>
-        <Button block variant={'primary'} onClick={() => void restart()}>
+        <Button block size={'large'} variant={'primary'} onClick={() => void restart()}>
           {t('codexLogin.modal.retry')}
         </Button>
       </Flexbox>
@@ -88,6 +88,8 @@ const Content = () => {
         block
         disabled={state.step !== 'code'}
         icon={ExternalLinkIcon}
+        size={'large'}
+        variant={'primary'}
         onClick={() => {
           if (state.step === 'code') window.open(state.verificationUri, '_blank', 'noopener');
         }}

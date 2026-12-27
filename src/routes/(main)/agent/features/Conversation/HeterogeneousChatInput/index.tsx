@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import { isHeteroSelectorAvailable, isManagedCloudDevice } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
@@ -357,7 +358,7 @@ const HeterogeneousChatInput = memo(() => {
     codexNotice && (
       <GuardBanner
         hint={t(`codexLogin.notice.${codexNotice}.desc`)}
-        icon={Codex.Color}
+        icon={<Codex.Avatar size={ICON_SIZE.xxl} />}
         title={t(`codexLogin.notice.${codexNotice}.title`)}
         action={
           codexNotice !== 'updateRequired' && (
