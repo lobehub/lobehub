@@ -2074,15 +2074,19 @@ export default {
   'settingAgent.speakingStyle.hint':
     'How it sounds when it talks to people. It changes the wording, not the work.',
   'settingAgent.speakingStyle.label': 'Speaking style',
-  'settingAgent.speakingStyle.lines.apply': 'Write into speaking style',
+  'settingAgent.speakingStyle.lines.apply': 'Set it up with these',
   'settingAgent.speakingStyle.lines.close': 'Close',
   'settingAgent.speakingStyle.lines.failed': 'No lines came back. Try again.',
   'settingAgent.speakingStyle.lines.generate': 'Suggest lines it would say',
   'settingAgent.speakingStyle.lines.pick':
-    'Pick up to {{count}} lines that sound right. It will talk like them.',
+    'Pick up to {{count}} lines that sound right. Its speaking style, working status and opening will all follow them.',
   'settingAgent.speakingStyle.lines.refresh': 'Show others',
+  'settingAgent.speakingStyle.lines.retry': 'Try again',
+  'settingAgent.speakingStyle.lines.settingUp': 'Writing its working status and opening to match…',
+  'settingAgent.speakingStyle.lines.setupFailed':
+    'The speaking style is saved, but the working status and opening did not come back.',
   'settingAgent.speakingStyle.lines.styleHeading': 'It sounds like this:',
-  'settingAgent.speakingStyle.lines.undo': 'Restore previous style',
+  'settingAgent.speakingStyle.lines.undo': 'Restore previous setup',
   'settingAgent.speakingStyle.placeholder':
     'How it types and what it often says, e.g. short, lowercase, no full stops. "wait, where is this number from"',
   'settingAgent.speakingStyle.tone': 'Speaking style',
