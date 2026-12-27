@@ -33,6 +33,7 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     var localNetworkTimer: DispatchWorkItem?
     var hasRelay = false
     var localNetworkBlocked = false
+    var relays: TurnRelays?
 
     init(id: String, peer: String, rtc: PublisherSession) {
       self.id = id; self.peer = peer; self.rtc = rtc
@@ -119,14 +120,18 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   }
 
   private func start(_ open: StreamSignalDelivery) {
-    let servers = RtcIceServers.from(open.iceServers ?? [])
+    // TURN over TLS and UDP behind loopback tunnels; libjuice cannot speak TLS itself.
+    let relays = TurnRelays.prepare(open.iceServers ?? [])
+    let servers = relays.servers
     guard let rtc = PublisherSession(iceServers: servers, bindAddress: bindAddress) else {
+      relays.close()
       log?("stream session \(open.sessionId): could not create a PeerConnection: \(PublisherSession.lastError)")
       send(StreamSignal(kind: "reject", payload: .object(["reason": .string("publisher_failed")]),
                         sessionId: open.sessionId, targetDeviceId: open.fromDeviceId))
       return
     }
     let session = Session(id: open.sessionId, peer: open.fromDeviceId, rtc: rtc)
+    session.relays = relays
     session.hasRelay = open.relayUnavailable != true && servers.contains { $0.kind != .stun }
     sessions[session.id] = session
     log?("stream session \(session.id): opened by \(session.peer), \(servers.count) ICE server(s)")
@@ -228,6 +233,7 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     session.connectTimer?.cancel()
     session.disconnectTimer?.cancel()
     session.localNetworkTimer?.cancel()
+    session.relays?.close()
     if notifyPeer { send(StreamSignal(kind: "close", sessionId: session.id, targetDeviceId: session.peer)) }
     log?("stream session \(session.id) ended: \(reason)")
     if session.viewerName != nil { onChange?() }
@@ -247,12 +253,22 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
 /// form, which keeps credentials out of URL parsing. libjuice skips TCP/TLS; the Electron publisher
 /// tunnels TURN over TLS through a loopback UDP port, which this one does not yet.
 public enum RtcIceServers {
+  /// What libjuice can use directly: no stuns:, no turns:.
   public static func from(_ servers: [IceServer]) -> [RtcIceServer] {
+    endpoints(servers).filter { $0.kind != .turnTls }
+  }
+
+  /// Every usable entry, turns: (TLS) included for TurnRelays to tunnel.
+  public static func endpoints(_ servers: [IceServer]) -> [RtcIceServer] {
     servers.flatMap { server in
       server.urls.compactMap { url -> RtcIceServer? in
         guard let match = url.wholeMatch(of: /(?i)(stuns?|turns?):([^:?]+)(?::(\d+))?(?:\?transport=(udp|tcp))?/) else { return nil }
         let scheme = match.1.lowercased()
-        if scheme == "stuns" || scheme == "turns" { return nil }
+        if scheme == "stuns" { return nil }
+        if scheme == "turns" {
+          return RtcIceServer(hostname: String(match.2), port: match.3.flatMap { UInt16($0) } ?? 5349, kind: .turnTls,
+                              username: server.username, password: server.credential)
+        }
         let port = match.3.flatMap { UInt16($0) } ?? 3478
         if scheme == "stun" { return RtcIceServer(hostname: String(match.2), port: port, kind: .stun) }
         return RtcIceServer(hostname: String(match.2), port: port, kind: match.4?.lowercased() == "tcp" ? .turnTcp : .turnUdp,

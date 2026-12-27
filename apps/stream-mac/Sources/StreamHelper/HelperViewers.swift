@@ -24,6 +24,7 @@ public final class HelperViewers: @unchecked Sendable {
     var state = "opening"
     var connectTimer: DispatchWorkItem?
     var disconnectTimer: DispatchWorkItem?
+    var relays: TurnRelays?
     init(id: String, peer: String, relayOnly: Bool) { self.id = id; self.peer = peer; self.relayOnly = relayOnly }
   }
 
@@ -130,7 +131,7 @@ public final class HelperViewers: @unchecked Sendable {
       guard session.viewer == nil else { return }
       start(session, message)
     case "offer", "answer", "candidate":
-      if let viewer = session.viewer { apply(message, to: viewer) } else { session.pending.append(message) }
+      if let viewer = session.viewer { apply(message, to: viewer, relayOnly: session.relayOnly) } else { session.pending.append(message) }
     case "close": finish(session, reason: "peer_closed", notifyPeer: false)
     case "reject": finish(session, reason: message.rejectReason ?? "rejected", notifyPeer: false)
     default: break
@@ -138,20 +139,27 @@ public final class HelperViewers: @unchecked Sendable {
   }
 
   private func start(_ session: Session, _ message: StreamSignalDelivery) {
-    var servers = RtcIceServers.from(message.iceServers ?? [])
+    // TURN over TLS and UDP behind loopback tunnels; libjuice cannot speak TLS itself.
+    let relays = TurnRelays.prepare(message.iceServers ?? [])
+    session.relays = relays
+    var servers = relays.servers
     if session.relayOnly { servers = servers.filter { $0.kind != .stun } }
     guard let viewer = ViewerSession(iceServers: servers, bindAddress: bindAddress) else {
       finish(session, reason: "viewer_failed", notifyPeer: true)
       return
     }
     session.viewer = viewer
+    let relayOnly = session.relayOnly
     log?("stream viewer \(session.id): \(servers.count) ICE server(s)\(message.relayUnavailable == true ? ", no relay" : "")")
     let id = session.id, peer = session.peer
+    // Relay only: neither end learns a direct address of the other, so the two can meet only via TURN.
     viewer.onLocalDescription = { [send] sdp, type in
+      let sdp = relayOnly ? RelayOnly.strip(sdp: sdp) : sdp
       send(StreamSignal(kind: type == "offer" ? "offer" : "answer", payload: .object(["sdp": .string(sdp), "type": .string(type)]),
                         sessionId: id, targetDeviceId: peer))
     }
     viewer.onLocalCandidate = { [send] candidate, mid in
+      if relayOnly, !RelayOnly.allows(candidate: candidate) { return }
       send(StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]), sessionId: id, targetDeviceId: peer))
     }
     viewer.onState = { [weak self] state in self?.queue.async { self?.stateChanged(id, state) } }
@@ -168,17 +176,20 @@ public final class HelperViewers: @unchecked Sendable {
     viewer.onControlOpen = { [weak self] in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "control-open").frame()) } }
     viewer.onClipboard = { [weak self] data, binary in self?.queue.async { self?.forward(id, .clipboard(binary: binary, data: data)) } }
     viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.forward(id, .files(binary: binary, data: data)) } }
-    for held in session.pending { apply(held, to: viewer) }
+    for held in session.pending { apply(held, to: viewer, relayOnly: relayOnly) }
     session.pending = []
     broadcast(session, state: "connecting")
   }
 
-  private func apply(_ message: StreamSignalDelivery, to viewer: ViewerSession) {
+  private func apply(_ message: StreamSignalDelivery, to viewer: ViewerSession, relayOnly: Bool) {
     switch message.kind {
     case "offer", "answer":
-      if let sdp = message.payload?["sdp"]?.string { viewer.setRemoteDescription(sdp: sdp, type: message.kind) }
+      if let sdp = message.payload?["sdp"]?.string {
+        viewer.setRemoteDescription(sdp: relayOnly ? RelayOnly.strip(sdp: sdp) : sdp, type: message.kind)
+      }
     case "candidate":
       if let candidate = message.payload?["candidate"]?.string, let mid = message.payload?["mid"]?.string {
+        if relayOnly, !RelayOnly.allows(candidate: candidate) { return }
         viewer.addRemoteCandidate(candidate, mid: mid)
       }
     default: break
@@ -232,6 +243,7 @@ public final class HelperViewers: @unchecked Sendable {
     idsLock.withLock { _ = ids.remove(session.id) }
     session.connectTimer?.cancel()
     session.disconnectTimer?.cancel()
+    session.relays?.close()
     if notifyPeer { send(StreamSignal(kind: "close", sessionId: session.id, targetDeviceId: session.peer)) }
     log?("stream viewer \(session.id) ended: \(reason)")
     broadcast(session, state: "ended", reason: reason)

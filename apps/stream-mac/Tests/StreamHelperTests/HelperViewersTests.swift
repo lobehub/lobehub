@@ -135,3 +135,55 @@ private final class Received: @unchecked Sendable {
   try await eventually { received.messages.contains { $0.state == "ended" && $0.reason == "busy" } }
   #expect(!viewers.owns(id))
 }
+
+/// A Swift publisher on loopback offering to a viewer opened with or without relay-only; what the
+/// viewer sent back and whether the two connected.
+private func negotiate(relayOnly: Bool) async throws -> (connected: Bool, sent: [String]) {
+  final class Box: @unchecked Sendable { let lock = NSLock(); var sessionId: String?; var sent: [String] = []; var connected = false }
+  let box = Box()
+  let publisher = try #require(PublisherSession(iceServers: [], bindAddress: "127.0.0.1"))
+  defer { publisher.close() }
+  let viewers = HelperViewers(send: { signal in
+    box.lock.withLock {
+      if signal.kind == "open" { box.sessionId = signal.sessionId }
+      let sdp = signal.payload?["sdp"]?.string, candidate = signal.payload?["candidate"]?.string
+      box.sent.append(contentsOf: (sdp ?? candidate ?? "").components(separatedBy: "\r\n").filter { $0.contains("candidate:") })
+    }
+    if signal.kind == "answer", let sdp = signal.payload?["sdp"]?.string { publisher.setRemoteDescription(sdp: sdp, type: "answer") }
+    if signal.kind == "candidate", let c = signal.payload?["candidate"]?.string, let mid = signal.payload?["mid"]?.string {
+      publisher.addRemoteCandidate(c, mid: mid)
+    }
+  })
+  viewers.bindAddress = "127.0.0.1"
+  defer { viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "relay-only")))
+  defer { app.close() }
+  app.start()
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air", relayOnly: relayOnly ? true : nil).frame())
+  try await eventually { box.lock.withLock { box.sessionId != nil } }
+  let id = box.lock.withLock { box.sessionId! }
+  @Sendable func deliver(_ kind: String, _ payload: [String: String]) {
+    var object: [String: Any] = ["kind": kind, "sessionId": id, "fromDeviceId": "air", "payload": payload]
+    if kind == "ice_servers" { object["iceServers"] = [[String: Any]](); object.removeValue(forKey: "payload") }
+    viewers.handle(try! JSONDecoder().decode(StreamSignalDelivery.self, from: JSONSerialization.data(withJSONObject: object)))
+  }
+  deliver("ice_servers", [:])
+  publisher.onLocalDescription = { sdp, type in deliver(type, ["sdp": sdp, "type": type]) }
+  publisher.onLocalCandidate = { candidate, mid in deliver("candidate", ["candidate": candidate, "mid": mid]) }
+  publisher.onState = { state in if state == "connected" { box.lock.withLock { box.connected = true } } }
+  publisher.start()
+  try? await eventually(4) { box.lock.withLock { box.connected } }
+  return box.lock.withLock { (box.connected, box.sent) }
+}
+
+@Test func relayOnlyLetsNoDirectAddressThroughEitherWay() async throws {
+  let direct = try await negotiate(relayOnly: false)
+  #expect(direct.connected) // the same two meet directly without it
+  #expect(direct.sent.contains { $0.contains("typ host") })
+  let relayed = try await negotiate(relayOnly: true)
+  #expect(!relayed.connected) // no TURN here, so they cannot meet at all
+  #expect(relayed.sent.isEmpty)
+}

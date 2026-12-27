@@ -51,6 +51,10 @@ public struct IceServer: Codable, Equatable, Sendable {
   public var username: String?
   public var credential: String?
 
+  public init(urls: [String], username: String? = nil, credential: String? = nil) {
+    self.urls = urls; self.username = username; self.credential = credential
+  }
+
   private enum Keys: String, CodingKey { case urls, username, credential }
 
   public init(from decoder: Decoder) throws {
