@@ -31,8 +31,8 @@ interface DesktopSignInNoticeProps {
 }
 
 /**
- * A desktop app's sign-in can be started by any page that opens this link, so the user is told to
- * go on only if they started it from the app themselves.
+ * The sign-in of a desktop app, or of a program on this computer, can be started by anyone who opens
+ * this link, so the user is told to go on only if they started it from the app themselves.
  */
 const DesktopSignInNotice = memo<DesktopSignInNoticeProps>(({ clientDisplayName }) => {
   const { t } = useTranslation('oauth');

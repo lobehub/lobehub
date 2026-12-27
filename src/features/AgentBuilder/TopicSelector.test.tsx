@@ -13,6 +13,14 @@ const useFetchTopics = vi.fn();
 // static DOM has no accessible name to query.
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  DropdownMenu: ({ children, items }: any) => (
+    <div>
+      {items.map((item: any) => (
+        <div key={item.key}>{item.label}</div>
+      ))}
+      {children}
+    </div>
+  ),
   ActionIcon: ({ disabled, onClick, title }: any) => (
     <button disabled={disabled} type="button" onClick={onClick}>
       {title}
@@ -47,9 +55,17 @@ vi.mock('@/store/chat', () => ({
     selector({
       activeTopicId: 'topic-1',
       switchTopic,
-      topics: [{ id: 'topic-1', title: 'First topic', updatedAt: new Date() }],
+      topics: [
+        { id: 'topic-1', title: 'First topic', updatedAt: new Date() },
+        { channelRun: {}, id: 'run-1', title: 'Channel run', updatedAt: new Date() },
+      ],
       useFetchTopics,
     }),
+}));
+
+vi.mock('@/store/serverConfig', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useServerConfigStore: (selector: any) => selector({}),
 }));
 
 vi.mock('@/store/chat/slices/topic/selectors', () => ({
@@ -70,5 +86,12 @@ describe('AgentBuilder TopicSelector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'actions.addNewTopic' }));
 
     expect(switchTopic).not.toHaveBeenCalled();
+  });
+
+  it('leaves out Channel runs, which share the list', () => {
+    render(<TopicSelector agentId="agent-builder" />);
+
+    expect(screen.getAllByText('First topic').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Channel run')).toBeNull();
   });
 });

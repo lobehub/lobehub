@@ -3026,7 +3026,6 @@ CREATE TABLE "operation_analyses" (
 	"category" text,
 	"secondary_category" text,
 	"intent" text,
-	"labels" jsonb,
 	"model" text,
 	"provider" text,
 	"feedback_version" text,
@@ -3037,6 +3036,7 @@ CREATE TABLE "operation_analyses" (
 	"reason" text,
 	"evidence" jsonb,
 	"fault" text,
+	"labels" jsonb,
 	"metadata" jsonb,
 	"review" jsonb,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -3763,6 +3763,7 @@ CREATE TABLE "tasks" (
 	"current_topic_id" text,
 	"context" jsonb DEFAULT '{}'::jsonb,
 	"config" jsonb DEFAULT '{}'::jsonb,
+	"credential_allowance" jsonb,
 	"error" text,
 	"visibility" text DEFAULT 'public' NOT NULL,
 	"started_at" timestamp with time zone,
@@ -7617,6 +7618,8 @@ CREATE INDEX "generations_user_id_idx" ON "generations" USING btree ("user_id");
 CREATE INDEX "generations_batch_id_idx" ON "generations" USING btree ("generation_batch_id");
 
 CREATE INDEX "generations_file_id_idx" ON "generations" USING btree ("file_id");
+
+CREATE INDEX "generations_async_task_id_idx" ON "generations" USING btree ("async_task_id") WHERE "generations"."async_task_id" is not null;
 
 CREATE INDEX "generations_workspace_id_idx" ON "generations" USING btree ("workspace_id");
 

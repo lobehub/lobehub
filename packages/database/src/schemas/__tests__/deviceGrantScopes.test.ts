@@ -136,17 +136,120 @@ describe('device_exec_grants scope', () => {
     expect(taken).toMatchObject({ id: second.id, scope: 'user' });
   });
 
-  it('never passes a narrower grant off as a person-wide one', async () => {
-    const { channel, coder } = fixture;
+  it('matches each scope only for the run, Channel, Agent or person it covers', async () => {
+    const { channel, coder, other } = fixture;
     await db.insert(deviceExecGrants).values([
-      { ...base, scope: 'once' },
+      { ...base, operationId: 'op-once', scope: 'once' },
       { ...base, operationId: 'op-1', scope: 'operation' },
       { ...base, agentId: coder.id, channelId: channel.id, scope: 'channel' },
+      { ...base, agentId: other.id, scope: 'agent' },
+    ]);
+    const model = new DeviceExecGrantModel(db, workspaceId);
+
+    // A person's own terminal (no operationId) sees none of the agent-scoped grants.
+    expect(await model.findActive('dev-1', granteeId)).toBeUndefined();
+    // An unrelated run sees nothing.
+    expect(await model.findActive('dev-1', granteeId, { operationId: 'op-other' })).toBeUndefined();
+    // Each narrow scope matches only its exact target.
+    expect((await model.findActive('dev-1', granteeId, { operationId: 'op-once' }))?.scope).toBe(
+      'once',
+    );
+    expect((await model.findActive('dev-1', granteeId, { operationId: 'op-1' }))?.scope).toBe(
+      'operation',
+    );
+    expect(
+      (
+        await model.findActive('dev-1', granteeId, {
+          agentId: coder.id,
+          channelId: channel.id,
+          operationId: 'op-2',
+        })
+      )?.scope,
+    ).toBe('channel');
+    expect(
+      await model.findActive('dev-1', granteeId, {
+        agentId: coder.id,
+        channelId: 'other-channel',
+        operationId: 'op-2',
+      }),
+    ).toBeUndefined();
+    expect(
+      (await model.findActive('dev-1', granteeId, { agentId: other.id, operationId: 'op-3' }))
+        ?.scope,
+    ).toBe('agent');
+
+    // All four active grants appear in listActive until spent or revoked.
+    expect(await model.listActive('dev-1')).toHaveLength(4);
+
+    // Acquiring a `once` grant spends it atomically so a second call is refused and it leaves listActive.
+    const [firstAcquire, secondAcquire] = await Promise.all([
+      model.acquireActive('dev-1', granteeId, { operationId: 'op-once' }),
+      model.acquireActive('dev-1', granteeId, { operationId: 'op-once' }),
+    ]);
+    const winners = [firstAcquire, secondAcquire].filter(Boolean);
+    expect(winners).toHaveLength(1);
+    expect(winners[0]?.singleUse).toBe(true);
+    expect(await model.findActive('dev-1', granteeId, { operationId: 'op-once' })).toBeUndefined();
+    expect(await model.listActive('dev-1')).toHaveLength(3);
+  });
+
+  it('prefers a reusable grant over burning an unspent once grant', async () => {
+    const { coder } = fixture;
+    await db.insert(deviceExecGrants).values([
+      { ...base, operationId: 'op-both', scope: 'once' },
       { ...base, agentId: coder.id, scope: 'agent' },
     ]);
     const model = new DeviceExecGrantModel(db, workspaceId);
-    expect(await model.findActive('dev-1', granteeId)).toBeUndefined();
-    expect(await model.listActive('dev-1')).toEqual([]);
+    const acquired = await model.acquireActive('dev-1', granteeId, {
+      agentId: coder.id,
+      operationId: 'op-both',
+    });
+    expect(acquired?.singleUse).toBe(false);
+    expect(acquired?.grant.scope).toBe('agent');
+    // The once grant is still unspent.
+    const onlyOnce = await model.findActive('dev-1', granteeId, { operationId: 'op-both' });
+    expect(onlyOnce?.scope).toBe('once');
+  });
+
+  it('approves scoped requests without revoking grants for other Agents', async () => {
+    const { channel, coder, other } = fixture;
+    const model = new DeviceExecGrantModel(db, workspaceId);
+
+    const { request: r1 } = await model.request({
+      deviceId: 'dev-1',
+      granteeId,
+      operationId: 'op-coder',
+    });
+    const { request: r2 } = await model.request({
+      deviceId: 'dev-1',
+      granteeId,
+      operationId: 'op-other',
+    });
+    expect(r1.id).not.toBe(r2.id);
+
+    const g1 = await model.decide({
+      decidedBy: ownerId,
+      decision: 'approve',
+      id: r1.id,
+      scope: 'channel',
+      target: { agentId: coder.id, channelId: channel.id, operationId: 'op-coder' },
+    });
+    const g2 = await model.decide({
+      decidedBy: ownerId,
+      decision: 'approve',
+      id: r2.id,
+      scope: 'agent',
+      target: { agentId: other.id, operationId: 'op-other' },
+    });
+    expect(g1).toMatchObject({ agentId: coder.id, channelId: channel.id, scope: 'channel' });
+    expect(g2).toMatchObject({ agentId: other.id, channelId: null, scope: 'agent' });
+    expect(await model.listActive('dev-1')).toHaveLength(2);
+
+    // Revoking one grant by id leaves the other active.
+    expect(await model.revokeById({ deviceId: 'dev-1', id: g1!.id, revokedBy: ownerId })).toBe(
+      true,
+    );
+    expect((await model.listActive('dev-1')).map((g) => g.id)).toEqual([g2!.id]);
   });
 
   it('keeps one open request per run, so two Agents of one person are answered apart', async () => {

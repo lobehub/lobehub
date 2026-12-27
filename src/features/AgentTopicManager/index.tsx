@@ -10,6 +10,7 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { useBusinessTopicSource } from '@/business/client/useBusinessTopicSource';
 import AsyncError from '@/components/AsyncError';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
 import { useChannelRunTopics } from '@/features/ChannelRunTopics/useChannelRunTopics';
@@ -25,14 +26,12 @@ import BulkActionBar from './BulkActionBar';
 import ChannelSection from './ChannelSection';
 import EmptyState from './EmptyState';
 import Header from './Header';
-import ShareVisitorSection from './ShareVisitorSection';
 import { useTopicsViewStore } from './store';
 import Toolbar from './Toolbar';
 import TopicGrid from './TopicGrid';
 import TopicListView from './TopicListView';
 import type { StatusFilter } from './types';
 import { parseTriggerParam, TOPICS_TRIGGER_PARAM } from './urlState';
-import { useShareVisitors } from './useShareVisitors';
 import {
   buildBotChannelOptions,
   getProjectFilterLabel,
@@ -41,13 +40,10 @@ import {
   matchesChannelRunTopicSearch,
   matchesChannelRunTopicStatus,
   matchesGroup,
-  matchesShareVisitorSearch,
-  matchesShareVisitorStatus,
   matchesStatus,
   matchesTimeRange,
   matchesTrigger,
   sortChannelRunTopicsBy,
-  sortShareVisitorsBy,
   sortTopics,
 } from './utils';
 
@@ -102,9 +98,9 @@ const AgentTopicManager = memo(() => {
     reset();
   }, [activeAgentId, reset]);
 
-  // A link that names a source (`?trigger=share` from the sidebar's Visitors section) picks only
-  // that source. Declared after the reset so it lands on top of it, then dropped from the URL so a
-  // later agent switch or reload keeps the page's own filters.
+  // A link that names a source (`?trigger=channel`) picks only that source. Declared after the
+  // reset so it lands on top of it, then dropped from the URL so a later agent switch or reload
+  // keeps the page's own filters.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedTrigger = parseTriggerParam(searchParams.get(TOPICS_TRIGGER_PARAM));
   useEffect(() => {
@@ -137,12 +133,18 @@ const AgentTopicManager = memo(() => {
   const channelsEnabled = useChannelsEnabled();
   const showChannels = channelsEnabled && triggers.includes('channel');
   const channelRunTopics = useChannelRunTopics(activeAgentId, showChannels);
-  const shareVisitors = useShareVisitors(
-    activeAgentId,
-    channelsEnabled && triggers.includes('share'),
-  );
 
   const trimmedSearch = search.trim();
+  const businessSource = useBusinessTopicSource({
+    agentId: activeAgentId,
+    channelsEnabled,
+    ownTopicsOnly: groupIds.length > 0 || botChannels.length > 0,
+    search: trimmedSearch,
+    sortBy,
+    status,
+    timeRange,
+    triggers,
+  });
   const { data: searchResults } = useSearchTopics(
     trimmedSearch.length > 0 ? trimmedSearch : undefined,
     { agentId: activeAgentId },
@@ -194,29 +196,12 @@ const AgentTopicManager = memo(() => {
     [channelRunTopicPool, status, sortBy],
   );
 
-  // Project and bot-platform filters describe topics only, as for Channel runs.
-  const shareVisitorPool = useMemo(
-    () =>
-      groupIds.length === 0 && botChannels.length === 0
-        ? shareVisitors.conversations.filter(
-            (conversation) =>
-              matchesShareVisitorSearch(conversation, trimmedSearch) &&
-              matchesTimeRange(conversation, timeRange),
-          )
-        : [],
-    [shareVisitors.conversations, groupIds, botChannels, trimmedSearch, timeRange],
-  );
-
-  const visibleShareVisitors = useMemo(
-    () => (matchesShareVisitorStatus(status) ? sortShareVisitorsBy(shareVisitorPool, sortBy) : []),
-    [shareVisitorPool, status, sortBy],
-  );
-
+  const countBusinessTopics = businessSource.countByStatus;
   const statusCounts = useMemo(() => {
     const count = (tab: StatusFilter) =>
       preStatusPool.filter((t) => matchesStatus(t, tab)).length +
       (matchesChannelRunTopicStatus(tab) ? channelRunTopicPool.length : 0) +
-      (matchesShareVisitorStatus(tab) ? shareVisitorPool.length : 0);
+      countBusinessTopics(tab);
     return {
       active: count('active'),
       all: count('all'),
@@ -226,7 +211,7 @@ const AgentTopicManager = memo(() => {
       completed: count('completed'),
       running: count('running'),
     };
-  }, [preStatusPool, channelRunTopicPool, shareVisitorPool]);
+  }, [preStatusPool, channelRunTopicPool, countBusinessTopics]);
 
   // Search results are flat — grouping by time confuses the relevance order
   // returned by the BM25 keyword search.
@@ -349,7 +334,7 @@ const AgentTopicManager = memo(() => {
               }}
             />
           ) : (isLoading && baseTopics.length === 0) ||
-            ((channelRunTopics.loading || shareVisitors.loading) && totalAfterFilter === 0) ? (
+            ((channelRunTopics.loading || businessSource.loading) && totalAfterFilter === 0) ? (
             <TopicsSkeleton chrome={'body'} />
           ) : channelRunTopics.error && totalAfterFilter === 0 ? (
             <AsyncError
@@ -357,17 +342,17 @@ const AgentTopicManager = memo(() => {
               variant={'block'}
               onRetry={channelRunTopics.retry}
             />
-          ) : shareVisitors.error &&
+          ) : businessSource.error &&
             totalAfterFilter === 0 &&
             visibleChannelRunTopics.length === 0 ? (
             <AsyncError
-              error={shareVisitors.error}
+              error={businessSource.error}
               variant={'block'}
-              onRetry={shareVisitors.retry}
+              onRetry={businessSource.retry}
             />
           ) : totalAfterFilter === 0 &&
             visibleChannelRunTopics.length === 0 &&
-            visibleShareVisitors.length === 0 ? (
+            businessSource.visibleCount === 0 ? (
             <EmptyState
               agentId={activeAgentId}
               hasFilters={hasActiveFilters}
@@ -388,14 +373,14 @@ const AgentTopicManager = memo(() => {
                   showGroupTitles={useGroups}
                 />
               )}
-              {shareVisitors.error ? (
+              {businessSource.error ? (
                 <AsyncError
-                  error={shareVisitors.error}
+                  error={businessSource.error}
                   variant={'inline'}
-                  onRetry={shareVisitors.retry}
+                  onRetry={businessSource.retry}
                 />
               ) : (
-                <ShareVisitorSection agentId={activeAgentId} conversations={visibleShareVisitors} />
+                businessSource.content
               )}
               {totalAfterFilter === 0 ? null : viewMode === 'card' ? (
                 <TopicGrid

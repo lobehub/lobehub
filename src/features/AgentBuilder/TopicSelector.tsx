@@ -40,11 +40,13 @@ const TopicSelector = memo<TopicSelectorProps>(({ agentId, disabled }) => {
   // Fetch topics for the agent builder
   useFetchAgentChatTopics(agentId);
 
-  const [activeTopicId, switchTopic, topics] = useChatStore((s) => [
+  const [activeTopicId, switchTopic, listedTopics] = useChatStore((s) => [
     s.activeTopicId,
     s.switchTopic,
     topicSelectors.getTopicsByAgentId(agentId)(s),
   ]);
+  // Channel runs share this list but belong to their Channel, not to this panel.
+  const topics = useMemo(() => listedTopics?.filter((topic) => !topic.channelRun), [listedTopics]);
 
   // Find active topic from the agent's topics list directly
   const activeTopic = useMemo(

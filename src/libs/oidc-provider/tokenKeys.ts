@@ -3,7 +3,9 @@ import type { JSONWebKeySet, JWK, JWK_RSA_Public, JWTPayload, JWTVerifyOptions }
 import {
   calculateJwkThumbprint,
   createLocalJWKSet,
+  decodeJwt,
   decodeProtectedHeader,
+  errors,
   importJWK,
   jwtVerify,
 } from 'jose';
@@ -48,13 +50,26 @@ export const getSigningKey = async () => {
   return { key: await importJWK(key, 'RS256'), kid: await keyId(key) };
 };
 
+/** Keys, and which of the tokens signed with them are valid. */
+interface VerificationKeys {
+  accepts: (payload: JWTPayload) => boolean;
+  /** Finds the key of a token by its id. */
+  find: ReturnType<typeof createLocalJWKSet>;
+  keys: JWK[];
+}
+
+const verificationKeys = (
+  keys: JWK[],
+  accepts: VerificationKeys['accepts'] = () => true,
+): VerificationKeys => ({ accepts, find: createLocalJWKSet({ keys }), keys });
+
 /** The public part of `JWKS_KEY`. Throws when the deployment has configured it wrongly. */
-export const getVerificationKeys = async () => {
+const getConfiguredKeys = async () => {
   try {
     const publicKeys = await Promise.all(configuredKeys().map(toPublicRsaKey));
     // A malformed key is a mistake of the deployment, not of the token.
     await Promise.all(publicKeys.map((key) => importJWK(key, 'RS256')));
-    return publicKeys;
+    return [verificationKeys(publicKeys)];
   } catch (error) {
     throw new Error(`JWKS_KEY public key retrieval failed: ${(error as Error).message}`, {
       cause: error,
@@ -62,22 +77,22 @@ export const getVerificationKeys = async () => {
   }
 };
 
-interface IssuedKeys {
-  /** The claims a token signed with these keys must have. */
-  accepts: (payload: JWTPayload) => boolean;
-  keys: JWK[];
-}
-
 const INTERNAL_ISSUER = 'urn:lobehub:internal';
 const REFRESH_MS = 10 * 60_000;
 const RETRY_MS = 15_000;
+/** Without any key no token can be checked, so the next attempt comes sooner. */
+const FIRST_RETRY_MS = 1000;
+/** Between two attempts of a server that waits for its first keys. */
+const WAIT_RETRY_MS = 5000;
 
-let served: IssuedKeys[] = [];
+let served: VerificationKeys[] = [];
 let loadedAt = -Infinity;
 let triedAt = -Infinity;
 let loading: Promise<void> | undefined;
 /** Why the last attempt failed, until one succeeds. */
 let failure: unknown;
+
+const hasKey = (keys: JWK[], kid?: string) => keys.some((it) => it.kid === kid);
 
 const loadServedKeys = async () => {
   const client = oidcServiceClient(TokenService);
@@ -87,54 +102,98 @@ const loadServedKeys = async () => {
     client.getLoginKeys({}),
   ]);
   const parse = (jwks: string) => (JSON.parse(jwks) as JSONWebKeySet).keys;
+  const internalKeys = parse(internal.jwks);
+  const issuers = login.issuers.map(({ issuer, jwks }) => ({ issuer, keys: parse(jwks) }));
   served = [
-    {
-      accepts: ({ iss, purpose }) => iss === INTERNAL_ISSUER && typeof purpose === 'string',
-      keys: parse(internal.jwks),
-    },
-    ...login.issuers.map(({ issuer, jwks }) => ({
-      accepts: ({ iss, purpose }: JWTPayload) => iss === issuer && purpose === undefined,
-      keys: parse(jwks),
-    })),
+    // What signs both logins and internal tokens is the key of the deployment (`JWKS_KEY` of the
+    // service), and good for every token. Some name no issuer. The service sees to it that this
+    // key is always in both lists.
+    verificationKeys(
+      internalKeys.filter(({ kid }) => issuers.some(({ keys }) => hasKey(keys, kid))),
+    ),
+    // Any other key belongs to one kind of token.
+    verificationKeys(
+      internalKeys,
+      ({ iss, purpose }) => iss === INTERNAL_ISSUER && typeof purpose === 'string',
+    ),
+    ...issuers.map(({ issuer, keys }) =>
+      verificationKeys(keys, ({ iss, purpose }) => iss === issuer && purpose === undefined),
+    ),
   ];
   loadedAt = Date.now();
 };
 
-const servedKeysFor = (kid: string) =>
-  served.filter(({ keys }) => keys.some((it) => it.kid === kid));
+const refreshServedKeys = () => {
+  const now = Date.now();
+  if (loading || now - triedAt < (served.length === 0 ? FIRST_RETRY_MS : RETRY_MS)) return;
+  triedAt = now;
+  loading = loadServedKeys()
+    .then(
+      () => {
+        failure = undefined;
+      },
+      (error) => {
+        failure = error;
+        console.error('[oidc] could not fetch the keys of the OIDC service:', error);
+      },
+    )
+    .finally(() => {
+      loading = undefined;
+    });
+};
 
 /**
- * Keys of the OIDC service that are not in `JWKS_KEY`. Each belongs to one kind of token, so a
- * token signed with one of them is refused as any other kind. They are kept, so tokens that are
- * already issued work while the service does not answer. The service does not start when one id
- * names two keys, here or there, so the id is enough to find a key.
+ * Resolves once this server can check tokens: it has keys of the OIDC service, or does not use one.
+ * Tries until it succeeds. The keys stay, so there is nothing to wait for later.
  */
-const findServedKeys = async (kid: string) => {
-  const known = servedKeysFor(kid);
-  const now = Date.now();
-  const due = known.length === 0 || now - loadedAt >= REFRESH_MS;
-  if (due && !loading && now - triedAt >= RETRY_MS) {
-    triedAt = now;
-    loading = loadServedKeys()
-      .then(
-        () => {
-          failure = undefined;
-        },
-        (error) => {
-          failure = error;
-          console.error('[oidc] could not fetch the keys of the OIDC service:', error);
-        },
-      )
-      .finally(() => {
-        loading = undefined;
-      });
+export const waitForVerificationKeys = async () => {
+  if (!authEnv.OIDC_SERVICE_URL) return;
+  for (;;) {
+    refreshServedKeys();
+    await loading;
+    if (served.some(({ keys }) => keys.length > 0)) return;
+    await new Promise((resolve) => setTimeout(resolve, WAIT_RETRY_MS));
   }
-  // A token with a known key does not wait for an unknown one, which anyone can send.
-  if (due) await loading;
-  const found = servedKeysFor(kid);
-  if (failure && found.length === 0) throw new TokenKeysUnavailableError({ cause: failure });
-  return found;
 };
+
+/** What a token says, before anything about it is checked. */
+const peek = (token: string): { kid?: string; payload: JWTPayload } => {
+  try {
+    return { kid: decodeProtectedHeader(token).kid, payload: decodeJwt(token) };
+  } catch {
+    // `verifyJwt` says what is wrong with the token.
+    return { payload: {} };
+  }
+};
+
+/**
+ * The keys of the OIDC service. They are kept, so tokens that are already issued work while the
+ * service does not answer. The service does not start when one id names two keys, so the id is
+ * enough to find a key.
+ */
+const getServedKeys = async (token: string) => {
+  const { kid, payload } = peek(token);
+  // A key that is good for something else does not count: while the service restarts with a new
+  // key, one of the two answers can still be without it.
+  const isKnown = () =>
+    served.some(({ accepts, keys }) => (kid ? hasKey(keys, kid) && accepts(payload) : keys.length));
+  if (isKnown()) {
+    // Nobody waits for the refresh.
+    if (Date.now() - loadedAt >= REFRESH_MS) refreshServedKeys();
+    return served;
+  }
+  refreshServedKeys();
+  await loading;
+  if (failure && !isKnown()) throw new TokenKeysUnavailableError({ cause: failure });
+  return served;
+};
+
+/**
+ * The keys to check a token with: those of the OIDC service in a deployment that has one, else
+ * `JWKS_KEY`. Throws when there are none, which is not the fault of the token.
+ */
+export const getVerificationKeys = async (token: string) =>
+  authEnv.OIDC_SERVICE_URL ? getServedKeys(token) : getConfiguredKeys();
 
 const isSignatureVerificationError = (error: unknown) =>
   typeof error === 'object' &&
@@ -145,32 +204,34 @@ const isSignatureVerificationError = (error: unknown) =>
 /** Checks the signature and the expiry. What the claims mean is up to the caller. */
 export const verifyJwt = async (
   token: string,
-  publicKeys: JWK_RSA_Public[],
+  verificationKeys: VerificationKeys[],
   options: JWTVerifyOptions = {},
 ) => {
   const checks: JWTVerifyOptions = { ...options, algorithms: ['RS256'] };
   const { kid } = decodeProtectedHeader(token);
 
   if (kid) {
-    if (authEnv.OIDC_SERVICE_URL && !publicKeys.some((key) => key.kid === kid)) {
-      for (const { accepts, keys } of await findServedKeys(kid)) {
-        const verified = await jwtVerify(token, createLocalJWKSet({ keys }), checks);
-        if (accepts(verified.payload)) return verified;
-      }
+    for (const { accepts, find, keys } of verificationKeys) {
+      if (!hasKey(keys, kid)) continue;
+      const verified = await jwtVerify(token, find, checks);
+      if (accepts(verified.payload)) return verified;
     }
-    return jwtVerify(token, createLocalJWKSet({ keys: publicKeys }), checks);
+    throw new errors.JWKSNoMatchingKey();
   }
 
   // Tokens issued before this rotation support landed did not include `kid`.
   // Try each retained key only for those in-flight tokens; newly issued tokens
   // keep the exact-key lookup above and avoid ambiguous JWKS selection.
   let signatureError: unknown;
-  for (const publicKey of publicKeys) {
-    try {
-      return await jwtVerify(token, await importJWK(publicKey, 'RS256'), checks);
-    } catch (error) {
-      if (!isSignatureVerificationError(error)) throw error;
-      signatureError = error;
+  for (const { accepts, keys } of verificationKeys) {
+    for (const key of keys) {
+      try {
+        const verified = await jwtVerify(token, await importJWK(key, 'RS256'), checks);
+        if (accepts(verified.payload)) return verified;
+      } catch (error) {
+        if (!isSignatureVerificationError(error)) throw error;
+        signatureError = error;
+      }
     }
   }
 

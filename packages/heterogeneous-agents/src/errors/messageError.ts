@@ -3,7 +3,7 @@ import { AgentRuntimeErrorType } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 
 import { isLocalHeterogeneousType } from '../config';
-import { classifyCliQuotaMessage } from './cliQuota';
+import { classifyCliQuotaMessage, parseCliQuotaIsoResetAt } from './cliQuota';
 import {
   formatHeteroErrorId,
   HETERO_ERROR_SPECS,
@@ -66,6 +66,7 @@ export const normalizeHeterogeneousMessageError = (
   // limit — `classifyCliQuotaMessage` requires explicit user-quota wording.
   const quota = kind ? undefined : classifyCliQuotaMessage(message);
   if (quota) kind = quota.kind;
+  const isoResetAt = quota?.kind === 'usage_limit' ? parseCliQuotaIsoResetAt(message) : undefined;
   kind ??=
     typeof body.code === 'string' && Object.hasOwn(GUIDE_KINDS, body.code)
       ? GUIDE_KINDS[body.code]
@@ -85,8 +86,14 @@ export const normalizeHeterogeneousMessageError = (
       // CLIs that only print prose carry no structured `rate_limit_info`;
       // naming the window it rejected lets the guide card say which limit
       // ran out instead of just "quota exhausted".
-      ...(quota?.rateLimitType && !isRecord(body.rateLimitInfo)
-        ? { rateLimitInfo: { rateLimitType: quota.rateLimitType, status: 'rejected' } }
+      ...((quota?.rateLimitType || isoResetAt) && !isRecord(body.rateLimitInfo)
+        ? {
+            rateLimitInfo: {
+              ...(quota?.rateLimitType ? { rateLimitType: quota.rateLimitType } : {}),
+              ...(isoResetAt ? { resetsAt: isoResetAt } : {}),
+              status: 'rejected',
+            },
+          }
         : {}),
     },
   };

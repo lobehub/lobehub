@@ -1,10 +1,9 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type { GetAvailableModelsParams, GetAvailableModelsState } from '../../../types';
 
@@ -29,36 +28,19 @@ export const GetAvailableModelsInspector = memo<
     return { displayModels, totalCount };
   }, [pluginState?.providers]);
 
-  // Initial streaming state
-  if (isArgumentsStreaming || isLoading) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.builtin-agent-builder.apiName.getAvailableModels')}
-        </span>
-        {providerId && (
-          <>
-            :<span className={highlightTextStyles.primary}>{providerId}</span>
-          </>
-        )}
-      </div>
-    );
-  }
+  const active = isArgumentsStreaming || isLoading;
 
-  // Loaded state with results
   return (
-    <div className={inspectorTextStyles.root}>
-      <span>{t('builtins.builtin-agent-builder.apiName.getAvailableModels')}:</span>
-      {modelInfo && (
-        <span className={highlightTextStyles.primary}>
-          {modelInfo.displayModels.join(' / ')}
-          {modelInfo.totalCount > 2 &&
-            t('builtins.builtin-agent-builder.inspector.modelsCount', {
-              count: modelInfo.totalCount,
-            })}
-        </span>
-      )}
-    </div>
+    <InspectorRow
+      active={active}
+      subject={active ? providerId : modelInfo?.displayModels.join(', ')}
+      title={t('builtins.builtin-agent-builder.apiName.getAvailableModels')}
+      meta={
+        !active &&
+        modelInfo &&
+        t('builtins.builtin-agent-builder.inspector.modelsCount', { count: modelInfo.totalCount })
+      }
+    />
   );
 });
 

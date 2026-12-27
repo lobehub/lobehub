@@ -3,6 +3,7 @@ import type {
   DataSyncConfig,
   ImessageBridgeConfig,
   NetworkProxySettings,
+  SkillSyncRecord,
   UpdateChannel,
   WindowsShellMode,
 } from '@lobechat/electron-client-ipc';
@@ -116,6 +117,13 @@ export interface ElectronMainStore {
    */
   remoteDebuggingEnabled: boolean;
   shortcuts: Record<string, string>;
+  /**
+   * Accounts (`<serverKey>#<userId>`) that keep this computer's skill folders in step with their
+   * library. Per account, so signing in as someone else never uploads or downloads on its own.
+   */
+  skillAutoSyncAccounts: string[];
+  /** What this computer synced for each of those accounts, newest first. */
+  skillSyncRecords: Record<string, { history: SkillSyncRecord[]; lastSyncedAt?: number }>;
   storagePath: string;
   /**
    * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without

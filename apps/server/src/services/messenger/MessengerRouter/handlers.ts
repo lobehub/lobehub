@@ -469,6 +469,7 @@ export async function dispatchToAgent(
           ? `messenger-${platform}-${link.tenantId}`
           : `messenger-${platform}`,
         authorUserId: message.author?.userId,
+        isDirectMessage: thread.isDM === true,
         operatorUserId: link.platformUserId,
         platform,
         platformThreadId: thread.id,

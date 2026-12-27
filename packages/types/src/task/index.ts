@@ -1,10 +1,12 @@
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
+import type { TaskCredentialAllowance } from './credential';
 import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
 import { readTaskChannelDelivery } from './delivery';
 import type { TaskLabelRef } from './label';
 
 export * from './archive';
+export * from './credential';
 export * from './delivery';
 export * from './execution';
 export * from './label';
@@ -419,6 +421,8 @@ export interface TaskItem {
   createdAt: Date;
   createdByAgentId: string | null;
   createdByUserId: string;
+  /** Saved credentials the Task's own ticks may use; key names only. See `TaskCredentialAllowance`. */
+  credentialAllowance?: TaskCredentialAllowance | null;
   currentTopicId: string | null;
   description: string | null;
   editorData: unknown;
@@ -525,6 +529,7 @@ export interface NewTask {
   createdAt?: Date;
   createdByAgentId?: string | null;
   createdByUserId: string;
+  credentialAllowance?: TaskCredentialAllowance | null;
   currentTopicId?: string | null;
   description?: string | null;
   editorData?: unknown;

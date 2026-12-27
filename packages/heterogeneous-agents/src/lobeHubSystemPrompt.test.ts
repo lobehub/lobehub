@@ -84,8 +84,10 @@ describe('buildHeterogeneousSystemPrompt', () => {
     }
     // A person takes over from their phone or laptop, not this machine's keyboard.
     expect(persistentTerminalPrompt).toContain('lh device exec -t');
-    // Secrets go into the session, never through the chat.
+    // Secrets go into the session, never through the chat; in a Channel, prefer a one-time secret card.
     expect(persistentTerminalPrompt).toContain('never ask them to paste a secret into the chat');
+    expect(persistentTerminalPrompt).toContain('lh device secret ask');
+    expect(persistentTerminalPrompt).toContain('lh device secret type <handle>');
   });
 
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
@@ -96,6 +98,14 @@ describe('buildHeterogeneousSystemPrompt', () => {
     expect(
       buildHeterogeneousSystemPrompt('claude-code', { builtinTools: 'none', systemRole: 'Role' }),
     ).toBe(`${lobeHubIdentityPrompt}\n\nRole`);
+  });
+
+  it('puts the speaking style after the role', () => {
+    const options = { builtinTools: 'none', speakingStyle: 'Style', systemRole: 'Role' } as const;
+    expect(buildHeterogeneousSystemPrompt('claude-code', options)).toBe(
+      `${lobeHubIdentityPrompt}\n\nRole\n\nStyle`,
+    );
+    expect(buildHeterogeneousSystemPrompt('codex', options)).toBeUndefined();
   });
 });
 

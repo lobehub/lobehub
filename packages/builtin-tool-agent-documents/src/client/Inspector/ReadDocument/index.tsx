@@ -1,14 +1,12 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import type { ReadDocumentArgs, ReadDocumentState } from '../../../types';
-import { formatDocumentId, inspectorChipStyles } from '../_styles';
+import { formatDocumentId } from '../formatDocumentId';
 
 export const ReadDocumentInspector = memo<
   BuiltinInspectorProps<ReadDocumentArgs, ReadDocumentState>
@@ -17,29 +15,13 @@ export const ReadDocumentInspector = memo<
 
   const id = args?.id || partialArgs?.id;
   const title = pluginState?.title;
-  const styles = inspectorChipStyles;
-
-  if (isArgumentsStreaming && !title && !id) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-agent-documents.apiName.readDocument')}
-        </span>
-      </div>
-    );
-  }
 
   return (
-    <div className={inspectorTextStyles.root} style={{ flexWrap: 'wrap', gap: 4 }}>
-      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-agent-documents.apiName.readDocument')}
-      </span>
-      {title ? (
-        <span className={styles.chip}>{title}</span>
-      ) : (
-        id && <span className={styles.idChip}>{formatDocumentId(id)}</span>
-      )}
-    </div>
+    <InspectorRow
+      active={isArgumentsStreaming || isLoading}
+      subject={title || formatDocumentId(id)}
+      title={t('builtins.lobe-agent-documents.apiName.readDocument')}
+    />
   );
 });
 

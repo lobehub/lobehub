@@ -14,7 +14,8 @@ service TokenService {
   // For the few tokens that have to stop working at once. Every other token is
   // verified locally with GetInternalKeys.
   rpc CheckToken(CheckTokenRequest) returns (CheckTokenResponse);
-  // Returns the public keys of internal tokens. Callers cache them.
+  // Returns the public keys of internal tokens. Callers cache them. A key that
+  // GetLoginKeys returns too is the deployment's own, which can sign any token.
   rpc GetInternalKeys(GetInternalKeysRequest) returns (GetInternalKeysResponse);
   // Returns the issuers of logins that are still valid, with their public keys.
   // A key belongs to its issuer only.

@@ -1,41 +1,15 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cssVar, cx, Flexbox, Text } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupSelectors } from '@/store/agentGroup/selectors';
-import { inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type { UpdateAgentPromptParams, UpdateAgentPromptState } from '../../../types';
-
-const styles = createStaticStyles(({ css, cssVar: cv }) => ({
-  agentName: css`
-    overflow: hidden;
-
-    max-width: 120px;
-
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  label: css`
-    flex-shrink: 0;
-    color: ${cv.colorTextSecondary};
-    white-space: nowrap;
-  `,
-  root: css`
-    overflow: hidden;
-    display: flex;
-    gap: 6px;
-    align-items: center;
-
-    min-width: 0;
-  `,
-}));
 
 export const UpdateAgentPromptInspector = memo<
   BuiltinInspectorProps<UpdateAgentPromptParams, UpdateAgentPromptState>
@@ -60,72 +34,32 @@ export const UpdateAgentPromptInspector = memo<
     return newLength - prevLength;
   }, [pluginState]);
 
-  // Initial streaming state
-  if (isArgumentsStreaming && !agentId) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.builtin-group-agent-builder.apiName.updateAgentPrompt')}
-        </span>
-      </div>
-    );
-  }
-
+  const active = isArgumentsStreaming || isLoading;
   const streamingLength = prompt?.length ?? 0;
-
-  const isSupervisor = agent?.isSupervisor ?? false;
-
-  // Use different i18n key for supervisor
-  const labelKey = isSupervisor
-    ? 'builtins.builtin-group-agent-builder.apiName.updateSupervisorPrompt'
-    : 'builtins.builtin-group-agent-builder.apiName.updateAgentPrompt';
+  // The supervisor is the group itself, so its row names no agent.
+  const target = agent?.isSupervisor ? undefined : agent;
 
   return (
-    <Flexbox horizontal align="center" className={styles.root} gap={6}>
-      <span
-        className={cx(
-          styles.label,
-          (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-        )}
-      >
-        {t(labelKey)}
-      </span>
-      {/* Only show avatar and title for non-supervisor agents */}
-      {agent && !isSupervisor && (
-        <>
-          <Avatar avatar={agent.avatar ?? undefined} size={18} title={agent.title ?? undefined} />
-          <Text
-            className={styles.agentName}
-            ellipsis={{
-              tooltipWhenOverflow: true,
-            }}
-          >
-            {agent.title}
-          </Text>
-        </>
+    <InspectorRow
+      active={active}
+      subject={target?.title}
+      meta={
+        active
+          ? streamingLength > 0 && t('builtins.inspector.chars', { count: streamingLength })
+          : !!lengthDiff &&
+            `${lengthDiff > 0 ? '+' : ''}${t('builtins.inspector.chars', { count: lengthDiff })}`
+      }
+      subjectIcon={
+        target && (
+          <Avatar avatar={target.avatar ?? undefined} size={16} title={target.title ?? undefined} />
+        )
+      }
+      title={t(
+        agent?.isSupervisor
+          ? 'builtins.builtin-group-agent-builder.apiName.updateSupervisorPrompt'
+          : 'builtins.builtin-group-agent-builder.apiName.updateAgentPrompt',
       )}
-      {/* Show length diff when completed */}
-      {!isLoading && !isArgumentsStreaming && lengthDiff !== null && (
-        <Text
-          code
-          noWrap
-          as="span"
-          color={lengthDiff >= 0 ? cssVar.colorSuccess : cssVar.colorError}
-          fontSize={12}
-        >
-          {lengthDiff >= 0 ? '+' : ''}
-          {lengthDiff}
-          {t('builtins.builtin-agent-builder.inspector.chars')}
-        </Text>
-      )}
-      {/* Show streaming length */}
-      {(isArgumentsStreaming || isLoading) && streamingLength > 0 && (
-        <Text code as="span" color={cssVar.colorTextDescription} fontSize={12}>
-          ({streamingLength}
-          {t('builtins.builtin-agent-builder.inspector.chars')})
-        </Text>
-      )}
-    </Flexbox>
+    />
   );
 });
 

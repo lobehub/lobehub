@@ -10,6 +10,7 @@ import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import DeviceStage from './DeviceStage';
 import FileTransfers from './FileTransfers';
+import { canvasPictureGeometry } from './pictureGeometry';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
@@ -79,6 +80,7 @@ const StreamViewer = memo<StreamViewerProps>(
       snapshot.body && snapshot.body.udid === snapshot.streaming ? snapshot.body.body : undefined;
 
     useEffect(() => viewer.attachCanvas(canvasRef.current!), [viewer]);
+    const [picture] = useState(() => canvasPictureGeometry(() => canvasRef.current));
     useRemoteCursor(canvasRef, snapshot);
 
     // Back to the picture after picking a source, so typing reaches the stream again. The picker's
@@ -172,6 +174,7 @@ const StreamViewer = memo<StreamViewerProps>(
           {!simulatorsOnly && (
             <FileTransfers
               deviceName={name}
+              picture={picture}
               snapshot={snapshot}
               viewer={viewer}
               onDropped={() => canvasRef.current?.focus()}

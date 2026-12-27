@@ -97,7 +97,8 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     showRecentTopicsEmpty && activeAgentId ? topicSelectors.currentTopics(s) : undefined,
   );
   const topRecentTopics = useMemo(
-    () => (recentTopics ?? []).slice(0, RECENT_TOPICS_LIMIT),
+    // Channel runs may be other people's, and often have no title to show here.
+    () => (recentTopics ?? []).filter((topic) => !topic.channelRun).slice(0, RECENT_TOPICS_LIMIT),
     [recentTopics],
   );
 

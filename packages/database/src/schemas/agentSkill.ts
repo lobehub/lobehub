@@ -84,7 +84,7 @@ export const agentSkills = pgTable(
     draftDocumentId: varchar('draft_document_id', { length: 255 }).references(() => documents.id, {
       onDelete: 'set null',
     }),
-    /** The upstream version this skill was forked from, when it was. */
+    /** The upstream version this skill was forked from, or the library skill it was moved from. */
     forkedFrom: jsonb('forked_from').$type<SkillForkSource>(),
 
     // Ownership
@@ -192,7 +192,10 @@ export const agentSkillVersions = pgTable(
     zipFileHash: varchar('zip_file_hash', { length: 64 }).references(() => globalFiles.hashId, {
       onDelete: 'set null',
     }),
-    /** Release note shown in the version history. */
+    /**
+     * Why the version exists, for whoever changes the skill next. The version
+     * history shows `origin.summary`, and this only where there is none.
+     */
     note: text('note'),
     origin: jsonb('origin').$type<SkillVersionOrigin>(),
 

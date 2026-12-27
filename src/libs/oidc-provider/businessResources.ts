@@ -10,6 +10,7 @@ import { API_V1_PATH } from './discovery-metadata';
 import { oidcIssuerOrigin } from './issuer';
 import { MCP_PATH, mcpResourceServer } from './mcpEndpoint';
 import { getOpenPlatformFlags, oauthTokenApiScopes, OIDC_SCOPES } from './openPlatform';
+import { isUrlClient } from './urlClients';
 
 export const API_AUDIENCE = 'urn:lobehub:chat';
 
@@ -28,19 +29,20 @@ const apiResourceServer = (): Record<string, BusinessResourceServer> => {
   return { [url]: { audience: url, paths: [API_V1_PATH] } };
 };
 
-const isMcpAddress = (indicator: string) =>
-  URL.canParse(indicator) && new URL(indicator).pathname === MCP_PATH;
+const isAddressOf = (path: string) => (indicator: string) =>
+  URL.canParse(indicator) && new URL(indicator).pathname === path;
 
 /**
  * The REST API, the MCP endpoint and the deployment's own resources, by resource indicator. Clients
- * know the MCP endpoint by one address, so one that a deployment names takes the place of the usual
- * one. `go/oidc/provider/builtin.go` has the same rule.
+ * know the first two by one address each, so one that a deployment names takes the place of the
+ * usual one. `go/oidc/provider/builtin.go` has the same rule.
  */
 const resourceServers = (): Record<string, BusinessResourceServer> => {
   const own = businessResourceServers();
+  const names = (path: string) => Object.keys(own).some(isAddressOf(path));
   return {
-    ...apiResourceServer(),
-    ...(!Object.keys(own).some(isMcpAddress) && mcpResourceServer()),
+    ...(!names(API_V1_PATH) && apiResourceServer()),
+    ...(!names(MCP_PATH) && mcpResourceServer()),
     ...own,
   };
 };
@@ -65,16 +67,11 @@ export const isApi = (indicator: string) =>
   indicator === API_AUDIENCE || (!!businessResourceFor(indicator) && !isOpened(indicator));
 
 /**
- * The origin under which the client that asked this host knows the REST API. A client only trusts
- * metadata of the address it has used. Hosts that are not registered get the deployment's own.
+ * The origin of the REST API. The issuer knows the API by this address only, so whoever asks at
+ * another host of the deployment is told this one, too.
  */
-export const apiOriginFor = (host: string): string => {
-  const known = Object.keys(resourceServers())
-    .filter((it) => URL.canParse(it))
-    .map((it) => new URL(it))
-    .find((it) => it.host === host && it.pathname === API_V1_PATH);
-  return known?.origin ?? oidcIssuerOrigin();
-};
+export const apiOrigin = (): string =>
+  new URL(Object.keys(resourceServers()).find(isAddressOf(API_V1_PATH))!).origin;
 
 /**
  * Whether a token with this audience may be used on this request. Tokens for a resource of its own
@@ -109,7 +106,8 @@ const scopesOf = ({ consentScopes, scope }: BusinessResourceServer): string[] =>
  * resources can do in any case. A scope of a resource that the request is not for says nothing,
  * unless every request can have it.
  *
- * All of the API is only named where the user could take the request for one about the MCP endpoint
+ * All of the API is named for a client that is identified by a URL, which nobody has registered. For
+ * any other one it is only named where the user could take the request for one about the MCP endpoint
  * alone: when it is for both, or for the API after a consent to the endpoint.
  */
 export const consentScopesFor = ({
@@ -131,7 +129,8 @@ export const consentScopesFor = ({
     clientId,
     scope: getOpenPlatformFlags().apiScopes ? scopes.join(' ') : undefined,
   });
-  if (indicators.some(isApi) && besidesMcp && isUnlimited) implied.push(WHOLE_API_CONSENT_SCOPE);
+  if (indicators.some(isApi) && (besidesMcp || isUrlClient(clientId)) && isUnlimited)
+    implied.push(WHOLE_API_CONSENT_SCOPE);
 
   const isGeneral = (it: string) => OIDC_SCOPES.has(it) || isOAuthApiScope(it);
   const elsewhere = new Set(

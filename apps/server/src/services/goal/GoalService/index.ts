@@ -88,6 +88,7 @@ import {
   pendingClarifications,
   pendingForIsland,
   requireGraph,
+  sourceTopic,
   status,
 } from './reads';
 import {
@@ -344,6 +345,8 @@ export class GoalService {
     setAcceptanceCriteria(this.context, ...args);
 
   graph = (...args: MethodArgs<typeof graph>) => graph(this.context, ...args);
+
+  sourceTopic = (...args: MethodArgs<typeof sourceTopic>) => sourceTopic(this.context, ...args);
 
   listEvents = (...args: MethodArgs<typeof listEvents>) => listEvents(this.context, ...args);
 

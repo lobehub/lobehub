@@ -176,6 +176,11 @@ func (r *request) consentPrompt() *openPrompt {
 	if r.desktop() && !answered && (r.result == nil || r.result.Login == nil) {
 		it.add("desktop_client_prompt", "interaction_required", "desktop clients require End-User interaction")
 	}
+	// Any program can take the name of a client that runs on the user's computer,
+	// and not every document says that its client does.
+	if r.client.Document && r.params.get("response_type") != "none" && !answered {
+		it.add("url_client_prompt", "interaction_required", "clients identified by a URL require End-User interaction")
+	}
 	return it
 }
 
@@ -270,8 +275,9 @@ func (r *request) pageFor(it *store.Interaction) string {
 		// client wants to be sure that the user is there, or names the user: it may
 		// be another one. A program on the user's computer or phone cannot be told
 		// apart from another one that pretends to be it, so there the user confirms.
+		// A client with a document always asks for a consent next, which does that.
 		page = "/oidc/session-sign-in/"
-		if r.wantsLoginTime() || r.params.has("id_token_hint") || r.desktop() || r.client.Native() {
+		if r.wantsLoginTime() || r.params.has("id_token_hint") || r.desktop() || r.client.Native() && !r.client.Document {
 			page = "/oidc/confirm-sign-in/"
 		}
 	}

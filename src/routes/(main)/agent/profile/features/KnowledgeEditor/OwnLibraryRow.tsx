@@ -1,6 +1,6 @@
 'use client';
 
-import { Icon, Spin, Text } from '@lobehub/ui';
+import { Button, Icon, Spin, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { ChevronRightIcon } from 'lucide-react';
 import { memo } from 'react';
@@ -9,8 +9,10 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { usableBackground } from '@/components/Avatar/fallback';
 import { ICON_SIZE } from '@/const/iconSize';
+import { buildDocumentRulesPath } from '@/features/AgentDocumentRules/navigation';
 import { useAgentLibrary, useOpenAgentLibrary } from '@/features/LibraryGallery/useAgentLibrary';
 import ItemRow from '@/features/ProfileEditor/ItemRow';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 
@@ -23,6 +25,7 @@ const OwnLibraryRow = memo<{ agentId: string }>(({ agentId }) => {
   const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId), isEqual);
   const { isReady, library } = useAgentLibrary(agentId);
   const { open, opening } = useOpenAgentLibrary();
+  const navigate = useWorkspaceAwareNavigate();
   const name = meta.title || t('docs.library.agentSpaces.untitled', { ns: 'file' });
 
   return (
@@ -30,7 +33,12 @@ const OwnLibraryRow = memo<{ agentId: string }>(({ agentId }) => {
       description={t('settingAgent.knowledgePage.own.desc')}
       title={t('settingAgent.knowledgePage.own.title', { name })}
       actions={
-        opening ? <Spin size={'small'} /> : <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} />
+        <>
+          <Button size={'small'} onClick={() => navigate(buildDocumentRulesPath(agentId))}>
+            {t('settingAgent.documentRules.title')}
+          </Button>
+          {opening ? <Spin size={'small'} /> : <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} />}
+        </>
       }
       icon={
         <AgentAvatar

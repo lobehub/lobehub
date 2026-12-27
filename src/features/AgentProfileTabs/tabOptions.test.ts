@@ -30,6 +30,7 @@ const labels = {
   'self-evolving': 'title',
   'share': 'share',
   'skills': 'tab.skills',
+  'speaking': 'settingAgent.speakingStyle.label',
   'statistics': 'usageStats.title',
   'tools': 'tab.tools',
   'webhook': 'tab.webhook',
@@ -77,6 +78,20 @@ describe('pages a deployment adds', () => {
 
     expect(groupAgentProfileTabOptions(options).map(({ key }) => key)).toEqual(['shape', 'setup']);
   });
+
+  it('puts one named like a built-in page in its place, listed once', () => {
+    const onOpen = () => {};
+    const share = { ...added, after: 'permission' as const, onOpen, value: 'share' as const };
+    const permission = { label: 'permission', value: 'permission' as const };
+    const options = addBusinessAgentProfileTabs(
+      [permission, { label: 'share', value: 'share' }],
+      [share],
+    );
+
+    expect(groupAgentProfileTabOptions(options)).toEqual([
+      { key: 'general', options: [permission, share] },
+    ]);
+  });
 });
 
 describe('getAgentProfileTab', () => {
@@ -95,7 +110,9 @@ describe('getAgentProfileTab', () => {
     ['/agent/agt_1/webhook', 'webhook'],
     ['/acme/agent/agt_1/inbox', 'inbox'],
     ['/acme/agent/agt_1/opening', 'opening'],
+    ['/acme/agent/agt_1/speaking', 'speaking'],
     ['/agent/agt_1/graph', 'graph'],
+    ['/acme/agent/agt_1/knowledge/documents', 'knowledge'],
     ['/acme/agent/agt_1/permission', 'permission'],
     ['/acme/agent/agt_1/automations', 'automations'],
     ['/agent/agt_1/self-evolving/new', 'self-evolving'],
@@ -621,7 +638,7 @@ describe('permission tab', () => {
   });
 });
 
-describe('opening and graph tabs', () => {
+describe('speaking style, opening and graph tabs', () => {
   const base = {
     labels,
     mailSupported: false,
@@ -630,7 +647,7 @@ describe('opening and graph tabs', () => {
     heterogeneous: false,
   };
 
-  it('lists opening under Shape and graph under its own Advanced section', () => {
+  it('lists speaking style and opening under Shape and graph under its own Advanced section', () => {
     const groups = groupAgentProfileTabOptions(
       buildAgentProfileTabOptions({
         ...base,
@@ -638,12 +655,13 @@ describe('opening and graph tabs', () => {
         canConfigure: true,
         graphSupported: true,
         openingSupported: true,
+        speakingSupported: true,
       }),
     );
     const tabsOf = (key: string) =>
       groups.find((group) => group.key === key)?.options.map((option) => option.value);
 
-    expect(tabsOf('shape')).toEqual(['instruction', 'knowledge', 'opening']);
+    expect(tabsOf('shape')).toEqual(['instruction', 'speaking', 'knowledge', 'opening']);
     expect(tabsOf('setup')).toEqual(['engine', 'environment', 'tools', 'skills', 'credentials']);
     expect(tabsOf('advanced')).toEqual(['graph']);
     expect(groups.map((group) => group.key)).toEqual([
@@ -682,6 +700,8 @@ describe('opening and graph tabs', () => {
   });
 
   it.each([
+    ['speaking', { canConfigure: false, speakingSupported: true }],
+    ['speaking', { canConfigure: true, speakingSupported: false }],
     ['opening', { canConfigure: false, openingSupported: true }],
     ['opening', { canConfigure: true, openingSupported: false }],
     ['graph', { canConfigure: false, graphSupported: true }],
@@ -692,9 +712,12 @@ describe('opening and graph tabs', () => {
     expect(options.map((option) => option.value)).not.toContain(tab);
   });
 
-  it.each(['opening', 'graph'] as const)('keeps %s on its own page when gated off', (active) => {
-    const options = buildAgentProfileTabOptions({ ...base, active, canConfigure: false });
+  it.each(['speaking', 'opening', 'graph'] as const)(
+    'keeps %s on its own page when gated off',
+    (active) => {
+      const options = buildAgentProfileTabOptions({ ...base, active, canConfigure: false });
 
-    expect(options.map((option) => option.value)).toContain(active);
-  });
+      expect(options.map((option) => option.value)).toContain(active);
+    },
+  );
 });

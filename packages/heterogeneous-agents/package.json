@@ -17,6 +17,7 @@
     "./codexAppServerParams": "./src/adapters/codex/appServer/params.ts",
     "./codexPlanMode": "./src/adapters/codex/planMode.ts",
     "./connectAgent": "./src/connectAgent.ts",
+    "./localSkillAgents": "./src/localSkillAgents.ts",
     "./models": "./src/models/index.ts",
     "./processFailure": "./src/spawn/classifyProcessFailure.ts",
     "./protocol": "./src/protocol/index.ts",

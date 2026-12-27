@@ -4,7 +4,6 @@ import debug from 'debug';
 import type { Configuration, CookiesSetOptions, KoaContextWithOIDC } from 'oidc-provider';
 import Provider, { errors } from 'oidc-provider';
 
-import { businessClientIdMetadataDocument } from '@/business/server/oidcResources';
 import { UserModel } from '@/database/models/user';
 import { reusableGrantId } from '@/libs/oidc-provider/grantReuse';
 import { getJWKS } from '@/libs/oidc-provider/jwt';
@@ -33,7 +32,6 @@ import { getOIDCCookieKeys } from './cookies';
 import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
-import { askConsentForOfflineAccess } from './offlineAccess';
 import {
   apiResourceScope,
   createExtraTokenClaims,
@@ -43,34 +41,10 @@ import {
   openPlatformScopes,
   stripOpenPlatformMetadata,
 } from './openPlatform';
+import { clientIdMetadataDocumentFeature } from './urlClients';
 import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
-
-/** CIMD, configured by the deployment; off in the open-source build. */
-type ClientIdMetadataDocumentFeature = NonNullable<
-  NonNullable<Configuration['features']>['clientIdMetadataDocument']
->;
-
-const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
-  const cimd = businessClientIdMetadataDocument();
-  if (!cimd) return { enabled: false };
-  return {
-    ack: 'draft-03',
-    allowClient: (ctx, client) => {
-      const allowed = cimd.allowClient({
-        clientId: client.clientId,
-        redirectUris: [...(client.redirectUris ?? [])],
-      });
-      // The only hook between loading such a client, which happens for every request, and the
-      // check of its scopes.
-      if (allowed) askConsentForOfflineAccess(ctx, client);
-      return allowed;
-    },
-    allowFetch: (_ctx, clientId) => cimd.allowFetch(clientId),
-    enabled: true,
-  };
-};
 
 export { API_AUDIENCE };
 

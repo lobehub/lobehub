@@ -6,6 +6,7 @@ import isEqual from 'fast-deep-equal';
 import type { NewAgentSkill } from '../schemas';
 import { agentSkills, agentSkillVersions } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { skillTitle, withCleanTitle } from '../utils/skillTitle';
 import { pruneSkillVersions } from '../utils/skillVersionRetention';
 import {
   buildWorkspacePayload,
@@ -50,6 +51,7 @@ const skillListColumns = {
   latestVersion: agentSkills.latestVersion,
   ownerAgentId: agentSkills.ownerAgentId,
   visibility: agentSkills.visibility,
+  title: skillTitle,
 };
 
 /** What a library write records on the version it publishes. */
@@ -235,7 +237,7 @@ export class AgentSkillModel {
       .where(this.scopeWhere())
       .orderBy(desc(agentSkills.updatedAt));
 
-    return { data, total: data.length };
+    return { data: data.map(withCleanTitle), total: data.length };
   };
 
   findByIds = async (ids: string[]): Promise<SkillItem[]> => {
@@ -255,7 +257,7 @@ export class AgentSkillModel {
       .where(and(eq(agentSkills.source, source), this.scopeWhere()))
       .orderBy(desc(agentSkills.updatedAt));
 
-    return { data, total: data.length };
+    return { data: data.map(withCleanTitle), total: data.length };
   };
 
   search = async (query: string): Promise<{ data: SkillListItem[]; total: number }> => {
@@ -270,7 +272,7 @@ export class AgentSkillModel {
       )
       .orderBy(desc(agentSkills.updatedAt));
 
-    return { data, total: data.length };
+    return { data: data.map(withCleanTitle), total: data.length };
   };
 
   // ========== Update ==========

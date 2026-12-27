@@ -199,6 +199,20 @@ export function displayPermissions(): DisplayPermissions;
 export function requestDisplayPermissions(): DisplayPermissions;
 
 export function mainDisplay(): MainDisplay;
+
+/** What a drop did: `app` owns the window that was under the point, when there was one. */
+export interface DropResult {
+  app?: string;
+  dropped: boolean;
+}
+
+/**
+ * Drops files at a global point (display points, origin at the main display's top left) as a mouse
+ * drag would, in a helper process that briefly moves the pointer. `dropped` is false when nothing
+ * there took them. Rejects when the drag could not run; posting the mouse events needs the same
+ * permission as remote control.
+ */
+export function dropFiles(files: string[], point: { x: number; y: number }): Promise<DropResult>;
 export function displayAsleep(): boolean;
 
 /** Whether the console session shows the lock screen. */
@@ -277,6 +291,15 @@ export function windowFrame(
 
 /** Raises the window and brings its app to the front. Needs Accessibility. */
 export function focusWindow(id: number): boolean;
+
+/**
+ * The window on top at a global point (display points), as a drop there would find it, or null
+ * over the desktop. Reads the window server's list, so it may be asked as often as a drag moves.
+ */
+export function windowAtPoint(
+  x: number,
+  y: number,
+): { app: string; frame: ScreenFrame; id: number } | null;
 
 export type ProcessAudioEvent =
   | { message: string; type: 'audio-error' }

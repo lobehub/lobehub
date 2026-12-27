@@ -1,11 +1,12 @@
 'use client';
 
 import { ActionIcon } from '@lobehub/ui';
-import { SearchIcon, SettingsIcon } from 'lucide-react';
+import { SearchIcon } from 'lucide-react';
 import { type PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import AgentSidebarHeaderAction from '@/business/client/features/AgentSidebarHeaderAction';
 import { useBackButtonProps } from '@/features/NavPanel/backOrigin';
 import SideBarHeaderLayout from '@/features/NavPanel/SideBarHeaderLayout';
 import { isMacDesktop } from '@/features/NavPanel/ToggleLeftPanelButton';
@@ -17,7 +18,6 @@ import { useChatStore } from '@/store/chat';
 import { useGlobalStore } from '@/store/global';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useHeaderActionSize } from '@/styles/density';
-import { isMobileSurface } from '@/utils/mobileSurface';
 
 import Agent from './Agent';
 import Nav from './Nav';
@@ -61,15 +61,7 @@ const HeaderInfo = (_props: PropsWithChildren) => {
                 onClick={() => toggleCommandMenu(true, { mode: 'search', typeFilter: 'topic' })}
               />
             )}
-            {showProfile && !isMobileSurface() && (
-              <ActionIcon
-                aria-label={t('tab.profile')}
-                icon={SettingsIcon}
-                size={headerActionSmallSize}
-                title={t('tab.profile')}
-                onClick={openProfile}
-              />
-            )}
+            {agentId && <AgentSidebarHeaderAction agentId={agentId} />}
           </>
         }
       />

@@ -71,6 +71,7 @@ const PUBLIC_METHODS = [
   'findOwnersByIds',
   'findOwnersOfWorktree',
   'findPendingOwnedWorktreeTopics',
+  'findReadableGuestRun',
   'findRecentByBotThread',
   'findRunInitiators',
   'findShareVisitorTopicIds',

@@ -18,6 +18,7 @@ import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentInboxModel } from '@/database/models/agentInbox';
+import { getRunIdentity } from '@/server/modules/AgentRuntime/runHistory';
 import {
   createRuntimeExecutors,
   type RuntimeExecutorContext,
@@ -377,6 +378,7 @@ export async function createAgentRuntime(
     messageModel: deps.messageModel,
     modelRuntimeConfig,
     operationId,
+    run: state && getRunIdentity(state),
     scheduleShellExpiry: deps.queueService
       ? async ({ delayMs, operationId: expiryOperationId, toolCallId, toolMessageId }) => {
           await deps.queueService!.scheduleMessage({

@@ -23,23 +23,11 @@ import EmptyNavItem from '@/features/NavPanel/components/EmptyNavItem';
 import { useNavItemMetrics } from '@/features/NavPanel/density';
 import { type ChatTopic, type GroupedTopic } from '@/types/topic';
 
-import TopicItem from '../List/Item';
 import { indicatorStyles, useCollapsedIndicators } from './ByProjectMode/CollapsedIndicators';
+import TopicRow from './TopicRow';
 
 export const renderSubGroupTopic = (topic: ChatTopic, suppressAgentAvatar?: boolean) => (
-  <TopicItem
-    fav={topic.favorite}
-    hasGoal={topic.hasGoal}
-    id={topic.id}
-    key={topic.id}
-    metadata={topic.metadata}
-    runStartedAt={topic.runStartedAt}
-    status={topic.status}
-    suppressAgentAvatar={suppressAgentAvatar}
-    title={topic.title}
-    trigger={topic.trigger}
-    userId={topic.userId}
-  />
+  <TopicRow key={topic.id} suppressAgentAvatar={suppressAgentAvatar} topic={topic} />
 );
 
 interface TopicSubGroupItemProps {

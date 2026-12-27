@@ -112,14 +112,16 @@ export const agentsRouter = router({
    */
   startAgentCliInstall: deviceProcedure.input(agentCliInput).mutation(async ({ ctx, input }) => {
     await assertDeviceOperable(ctx, input.deviceId, 'install an agent CLI');
-    const { grantId } = await assertDeviceExecAllowed(ctx, input.deviceId);
     if (!getHeterogeneousAgentRemoteInstall(input.agentType)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: `${input.agentType} cannot be installed remotely.`,
       });
     }
-    if (grantId && ctx.workspaceId) {
+    const { grantId, singleUse } = await assertDeviceExecAllowed(ctx, input.deviceId, {
+      consume: true,
+    });
+    if (grantId && !singleUse && ctx.workspaceId) {
       await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
     }
     return deviceGateway.startAgentCliJob({

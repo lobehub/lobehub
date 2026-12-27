@@ -119,6 +119,17 @@ describe('business resource tokens', () => {
     expect(consentScopesFor({ ...both, clientId: 'lcd_partner' })).not.toContain('api');
   });
 
+  // Nobody has looked at such a client before it asks, so the page has to say it.
+  it('name all of the API for a client that is identified by a URL', () => {
+    const client = { clientId: 'https://app.test/client.json', scopes: ['openid'] };
+    for (const resource of ['urn:lobehub:chat', 'https://app.example.com/api/v1'])
+      expect(consentScopesFor({ ...client, resource })).toEqual(['openid', 'api']);
+    expect(consentScopesFor({ ...client, resource: MCP })).not.toContain('api');
+    // This token reaches no more than the scope in it.
+    const narrow = { ...client, resource: 'urn:lobehub:chat', scopes: ['agent:read'] };
+    expect(consentScopesFor(narrow)).toEqual(['agent:read']);
+  });
+
   it('are not issued for the usual address once the deployment has given another one', () => {
     expect(businessResourceFor(MCP)).toBeDefined();
     expect(businessResourceFor('https://app.example.com/mcp')).toBeUndefined();

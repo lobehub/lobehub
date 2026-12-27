@@ -86,22 +86,31 @@ var apiScopes = []string{
 }
 
 // resources are the targets of access tokens. A deployment may add more, and
-// replace one that has the same id. Clients know the MCP endpoint by one address,
-// so one that a deployment names takes the place of the usual one.
+// replace one that has the same id. Clients know the API and the MCP endpoint by
+// one address each, so one that a deployment names takes the place of the usual
+// one.
 func resources(config Config, more map[string]business.Resource) map[string]business.Resource {
 	app := clients.Origin(config.Deployment.AppURL)
 	api, mcp := app+apiPath, app+mcpPath
-	out := map[string]business.Resource{APIAudience: {Audience: APIAudience}, api: {Audience: api}}
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(more)), isMCPAddress) {
+	out := map[string]business.Resource{APIAudience: {Audience: APIAudience}}
+	if addressOf(more, apiPath) == "" {
+		out[api] = business.Resource{Audience: api}
+	}
+	if addressOf(more, mcpPath) == "" {
 		out[mcp] = business.Resource{Audience: mcp, Scope: mcpScope}
 	}
 	maps.Copy(out, more)
 	return out
 }
 
-func isMCPAddress(id string) bool {
-	it, err := url.Parse(id)
-	return err == nil && it.Path == mcpPath
+// addressOf returns the first resource with this path in its address.
+func addressOf(resources map[string]business.Resource, path string) string {
+	for _, id := range slices.Sorted(maps.Keys(resources)) {
+		if it, err := url.Parse(id); err == nil && it.Path == path {
+			return id
+		}
+	}
+	return ""
 }
 
 func supportedScopes(flags Flags) []string {

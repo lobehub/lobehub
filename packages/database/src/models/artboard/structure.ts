@@ -1,3 +1,4 @@
+import type { FileAccessScope } from '@lobechat/types';
 import { and, asc, count, eq, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 
 import {
@@ -10,7 +11,7 @@ import {
   artboards,
 } from '../../schemas/artboard';
 import type { Transaction } from '../../type';
-import { accessibleArtboardIds, type ArtboardDatabase } from './index';
+import { accessibleArtboardIds, type ArtboardDatabase, type ArtboardScope } from './index';
 import { fail } from './structureError';
 import type {
   ArtboardBoardRow,
@@ -62,13 +63,21 @@ export class ArtboardStructureModel {
     private db: ArtboardDatabase,
     private userId: string,
     private workspaceId?: string,
+    private accessScope?: FileAccessScope,
   ) {}
 
-  withTransaction = (tx: Transaction) =>
-    new ArtboardStructureModel(tx, this.userId, this.workspaceId);
+  private get scope(): ArtboardScope {
+    return {
+      accessScope: this.accessScope,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    };
+  }
 
-  private accessible = () =>
-    accessibleArtboardIds(this.db, { userId: this.userId, workspaceId: this.workspaceId });
+  withTransaction = (tx: Transaction) =>
+    new ArtboardStructureModel(tx, this.userId, this.workspaceId, this.accessScope);
+
+  private accessible = () => accessibleArtboardIds(this.db, this.scope);
 
   private reachable = (table: ChildTable) => inArray(table.artboardId, this.accessible());
 
@@ -360,10 +369,7 @@ export class ArtboardStructureModel {
         .where(
           and(
             eq(artboardRounds.id, roundId),
-            inArray(
-              artboardRounds.artboardId,
-              accessibleArtboardIds(tx, { userId: this.userId, workspaceId: this.workspaceId }),
-            ),
+            inArray(artboardRounds.artboardId, accessibleArtboardIds(tx, this.scope)),
           ),
         )
         .for('update');
@@ -388,10 +394,7 @@ export class ArtboardStructureModel {
     });
 
   private roundsReachableIn = (tx: Transaction) =>
-    inArray(
-      artboardRounds.artboardId,
-      accessibleArtboardIds(tx, { userId: this.userId, workspaceId: this.workspaceId }),
-    );
+    inArray(artboardRounds.artboardId, accessibleArtboardIds(tx, this.scope));
 
   private settleRounds = async (
     tx: Transaction,

@@ -55,6 +55,7 @@ describe('SkillAuthoringRuntime', () => {
           files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
           name: 'weekly-report',
           note: 'first version',
+          summary: 'what changes for you',
         },
         context,
       );
@@ -66,6 +67,7 @@ describe('SkillAuthoringRuntime', () => {
         files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
         name: 'weekly-report',
         note: 'first version',
+        summary: 'what changes for you',
         origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
       });
       expect(result.success).toBe(true);
@@ -73,6 +75,7 @@ describe('SkillAuthoringRuntime', () => {
         'Created skill "weekly-report" (version 1, id: skill-1) with SKILL.md, scripts/collect.py.',
       );
       expect(result.state).toEqual({
+        agentId: 'agent-1',
         files: ['scripts/collect.py'],
         id: 'skill-1',
         name: 'weekly-report',
@@ -85,7 +88,7 @@ describe('SkillAuthoringRuntime', () => {
       const runtime = new SkillAuthoringRuntime(service);
 
       await runtime.createSkill(
-        { body: 'b', description: 'd', name: 'n', note: 'why' },
+        { body: 'b', description: 'd', name: 'n', note: 'why', summary: 'what changes for you' },
         { agentId: 'agent-1' },
       );
 
@@ -99,7 +102,12 @@ describe('SkillAuthoringRuntime', () => {
       const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.createSkill(
-        { body: '## Steps', description: '   ', note: 'first version' } as never,
+        {
+          body: '## Steps',
+          description: '   ',
+          note: 'first version',
+          summary: 'what changes for you',
+        } as never,
         context,
       );
 
@@ -115,7 +123,13 @@ describe('SkillAuthoringRuntime', () => {
       const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.createSkill(
-        { body: 'b', description: 'd', name: 42, note: 'why' } as never,
+        {
+          body: 'b',
+          description: 'd',
+          name: 42,
+          note: 'why',
+          summary: 'what changes for you',
+        } as never,
         context,
       );
 
@@ -129,7 +143,7 @@ describe('SkillAuthoringRuntime', () => {
       const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.createSkill(
-        { body: 'b', description: 'd', name: 'n', note: 'why' },
+        { body: 'b', description: 'd', name: 'n', note: 'why', summary: 'what changes for you' },
         {},
       );
 
@@ -152,7 +166,13 @@ describe('SkillAuthoringRuntime', () => {
       const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.createSkill(
-        { body: 'b', description: 'd', name: 'weekly-report', note: 'n' },
+        {
+          body: 'b',
+          description: 'd',
+          name: 'weekly-report',
+          note: 'n',
+          summary: 'what changes for you',
+        },
         context,
       );
 
@@ -187,10 +207,13 @@ describe('SkillAuthoringRuntime', () => {
       const runtime = new SkillAuthoringRuntime(service);
 
       const created = await runtime.createSkill(
-        { body: 'b', description: 'd', name: 'x', note: 'why' },
+        { body: 'b', description: 'd', name: 'x', note: 'why', summary: 'what changes for you' },
         context,
       );
-      const updated = await runtime.updateSkill({ body: 'b', name: 'x', note: 'why' }, context);
+      const updated = await runtime.updateSkill(
+        { body: 'b', name: 'x', note: 'why', summary: 'what changes for you' },
+        context,
+      );
 
       for (const result of [created, updated]) {
         expect(result.success).toBe(false);
@@ -302,6 +325,7 @@ describe('SkillAuthoringRuntime', () => {
           files: { remove: ['scripts/collect.py'] },
           name: 'weekly-report',
           note: 'drop collector',
+          summary: 'what changes for you',
         },
         context,
       );
@@ -312,12 +336,19 @@ describe('SkillAuthoringRuntime', () => {
         files: { remove: ['scripts/collect.py'] },
         name: 'weekly-report',
         note: 'drop collector',
+        summary: 'what changes for you',
         origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
       });
       expect(result.content).toBe(
         'Updated skill "weekly-report" to version 3; it now has SKILL.md only.',
       );
-      expect(result.state).toEqual({ files: [], id: 'skill-1', name: 'weekly-report', version: 3 });
+      expect(result.state).toEqual({
+        agentId: 'agent-1',
+        files: [],
+        id: 'skill-1',
+        name: 'weekly-report',
+        version: 3,
+      });
     });
 
     it('links the updated skill by name', async () => {
@@ -334,7 +365,7 @@ describe('SkillAuthoringRuntime', () => {
       const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.updateSkill(
-        { baseVersion: 2, name: 'weekly-report', note: 'n' },
+        { baseVersion: 2, name: 'weekly-report', note: 'n', summary: 'what changes for you' },
         context,
       );
 
@@ -354,7 +385,7 @@ describe('SkillAuthoringRuntime', () => {
 
       expect(result.success).toBe(false);
       expect(result.error.type).toBe('INVALID');
-      expect(result.content).toContain('Pass note');
+      expect(result.content).toContain('note: ');
       expect(service.createSkill).not.toHaveBeenCalled();
     });
 
@@ -366,7 +397,19 @@ describe('SkillAuthoringRuntime', () => {
 
       expect(result.success).toBe(false);
       expect(result.error.type).toBe('INVALID');
-      expect(result.content).toContain('Pass note');
+      expect(result.content).toContain('note: ');
+      expect(service.updateSkill).not.toHaveBeenCalled();
+    });
+
+    it('needs a summary: what the user reads in the version history', async () => {
+      const service = createService();
+      const runtime = new SkillAuthoringRuntime(service);
+
+      const result = await runtime.updateSkill({ body: 'b', name: 'x', note: 'why' }, context);
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('Pass summary: ');
+      expect(result.content).not.toContain('note: ');
       expect(service.updateSkill).not.toHaveBeenCalled();
     });
 

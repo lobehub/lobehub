@@ -183,7 +183,15 @@ export class ViewerBridge {
         break;
       }
       case 'file-send': {
-        this.files.add(message.id, message.path);
+        this.files.add(message.id, message.path, message.batch);
+        break;
+      }
+      case 'drop-hover': {
+        this.session.sendControl({ type: 'drop-hover', x: message.x, y: message.y });
+        break;
+      }
+      case 'file-place': {
+        this.files.place(message.batch, { x: message.x, y: message.y });
         break;
       }
       case 'file-cancel': {

@@ -1,8 +1,7 @@
 import { useToolRenderCapabilities } from '@lobechat/shared-tool-ui';
+import { ToolResult, ToolResultEmpty, ToolResultList } from '@lobechat/shared-tool-ui/tool-result';
 import type { ChatMessagePluginError } from '@lobechat/types';
-import { Block, Empty, Flexbox } from '@lobehub/ui';
-import { Skeleton } from '@lobehub/ui';
-import { SearchIcon } from 'lucide-react';
+import { Flexbox, Skeleton } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -32,18 +31,20 @@ const SearchFiles = memo<SearchFilesProps>(({ searchResults = [], messageId }) =
 
   if (searchResults.length === 0) {
     return (
-      <Block variant={'outlined'}>
-        <Empty description={t('search.emptyResult')} icon={SearchIcon} />
-      </Block>
+      <ToolResult>
+        <ToolResultEmpty>{t('search.emptyResult')}</ToolResultEmpty>
+      </ToolResult>
     );
   }
 
   return (
-    <Flexbox gap={2} style={{ maxHeight: 220, overflow: 'auto' }}>
-      {searchResults.map((item) => (
-        <FileItem key={item.path} {...item} />
-      ))}
-    </Flexbox>
+    <ToolResult>
+      <ToolResultList>
+        {searchResults.map((item) => (
+          <FileItem key={item.path} {...item} />
+        ))}
+      </ToolResultList>
+    </ToolResult>
   );
 });
 

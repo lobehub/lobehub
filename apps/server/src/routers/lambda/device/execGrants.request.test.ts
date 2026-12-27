@@ -66,19 +66,24 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
       );
     }
     async request(params: any) {
+      const opId = params.operationId ?? params.context?.operationId ?? null;
       const pending = [...grants.values()].find(
         (g) =>
           g.deviceId === params.deviceId &&
           g.granteeId === params.granteeId &&
-          g.status === 'pending',
+          g.status === 'pending' &&
+          (g.operationId ?? null) === opId,
       );
       if (pending) return { created: false, request: pending };
       const row = {
         ...params,
         expiresAt: null,
         id: `00000000-0000-4000-8000-00000000000${grants.size + 1}`,
+        lastUsedAt: null,
+        operationId: opId,
         requestedCommand: params.command ?? null,
         revokedAt: null,
+        scope: 'once',
         status: 'pending',
       };
       grants.set(row.id, row);
@@ -87,18 +92,38 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
     async findById(id: string) {
       return grants.get(id);
     }
-    async decide({ id, decision, expiresAt }: any) {
+    async decide({ id, decision, expiresAt, scope, target }: any) {
       const row = grants.get(id);
       if (!row || row.status !== 'pending') return undefined;
       Object.assign(
         row,
         decision === 'approve'
-          ? { expiresAt: expiresAt ?? null, status: 'approved' }
+          ? {
+              agentId: scope === 'agent' || scope === 'channel' ? (target?.agentId ?? null) : null,
+              channelId: scope === 'channel' ? (target?.channelId ?? null) : null,
+              expiresAt: expiresAt ?? null,
+              scope: scope ?? 'user',
+              status: 'approved',
+            }
           : { revokedAt: new Date(), status: 'rejected' },
       );
       return row;
     }
+    async revokeById({ id }: any) {
+      const row = grants.get(id);
+      if (!row || row.revokedAt) return false;
+      row.revokedAt = new Date();
+      return true;
+    }
   },
+  resolveExecCallerContext: async (_db: unknown, params: { operationId?: string | null }) =>
+    params.operationId
+      ? {
+          agentId: 'agt-1',
+          channelId: params.operationId === 'op-channel' ? 'chn-1' : undefined,
+          operationId: params.operationId,
+        }
+      : {},
 }));
 
 type Role = 'admin' | 'member' | 'owner' | 'viewer';
@@ -131,9 +156,35 @@ describe('device exec requests', () => {
       }),
     );
 
-    const again = await caller('member-a').requestDeviceExec({ deviceId: 'public-of-b' });
+    const again = await caller('member-a', 'member', {
+      oidcAuth: { operation_id: 'op-1' },
+    }).requestDeviceExec({ deviceId: 'public-of-b' });
     expect(again).toMatchObject({ requestId: (first as any).requestId });
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('approves with a scope and refuses scopes unavailable to the request', async () => {
+    const { requestId } = (await caller('member-a', 'member', {
+      oidcAuth: { operation_id: 'op-1' },
+    }).requestDeviceExec({ command: 'ls', deviceId: 'public-of-b' })) as { requestId: string };
+
+    // op-1 has no channelId, so channel scope is refused.
+    await expect(
+      caller('member-b').decideDeviceExec({
+        decision: 'approve',
+        deviceId: 'public-of-b',
+        requestId,
+        scope: 'channel',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    const decided = await caller('member-b').decideDeviceExec({
+      decision: 'approve',
+      deviceId: 'public-of-b',
+      requestId,
+      scope: 'operation',
+    });
+    expect(decided).toMatchObject({ id: requestId, scope: 'operation', status: 'approved' });
   });
 
   it('needs no request from a manager, and refuses a device the caller cannot operate', async () => {

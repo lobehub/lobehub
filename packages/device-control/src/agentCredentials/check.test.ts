@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -9,8 +9,11 @@ import { installAgentCredential } from './store';
 
 const TOKEN = 'sk-ant-oat01-secret-token-value';
 const ACCESS = 'codex-access-token-value';
+const AGY_ACCESS = 'ya29.antigravity-access-token-value';
+const AGY_REFRESH = '1//antigravity-refresh-token-value';
 const NOW = Date.parse('2026-06-01T00:00:00.000Z');
 
+let tempDir: string;
 let rootDir: string;
 
 const jsonResponse = (status: number, body: unknown) =>
@@ -26,11 +29,12 @@ const installClaude = (expiresAt = '2026-07-01T00:00:00.000Z') =>
   );
 
 beforeEach(async () => {
-  rootDir = await mkdtemp(path.join(os.tmpdir(), 'lh-agent-cred-check-'));
+  tempDir = await mkdtemp(path.join(os.tmpdir(), 'lh-agent-cred-check-'));
+  rootDir = path.join(tempDir, 'agent-credentials');
 });
 
 afterEach(async () => {
-  await rm(rootDir, { force: true, recursive: true });
+  await rm(tempDir, { force: true, recursive: true });
 });
 
 describe('checkAgentCredential', () => {
@@ -187,6 +191,145 @@ describe('checkAgentCredential', () => {
     expect(result.reason).not.toContain(expiredJwt);
   });
 
+  it('confirms an Antigravity login via Google userinfo with zero quota spent', async () => {
+    await installAgentCredential(
+      {
+        provider: 'antigravity',
+        secret: {
+          tokenJson: JSON.stringify({
+            auth_method: 'consumer',
+            id_token_email: 'user@example.com',
+            token: {
+              access_token: AGY_ACCESS,
+              expiry: '2026-07-01T00:00:00.000Z',
+              refresh_token: AGY_REFRESH,
+              token_type: 'Bearer',
+            },
+          }),
+          type: 'antigravity-oauth-token',
+        },
+      },
+      { homeDir: tempDir, rootDir },
+    );
+    const fetch = vi.fn(async () => jsonResponse(200, { email: 'user@example.com', sub: '123' }));
+
+    const result = await checkAgentCredential(
+      { provider: 'antigravity' },
+      { fetch, homeDir: tempDir, now: () => NOW, rootDir },
+    );
+
+    expect(result).toEqual({
+      checkedAt: '2026-06-01T00:00:00.000Z',
+      expiresAt: '2026-07-01T00:00:00.000Z',
+      installed: true,
+      ok: true,
+    });
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://www.googleapis.com/oauth2/v3/userinfo');
+    expect(init.method).toBe('GET');
+    expect(init.headers).toMatchObject({ Authorization: `Bearer ${AGY_ACCESS}` });
+  });
+
+  it('scrubs Antigravity tokens from a rejected probe', async () => {
+    await installAgentCredential(
+      {
+        provider: 'antigravity',
+        secret: {
+          tokenJson: JSON.stringify({
+            token: {
+              access_token: AGY_ACCESS,
+              expiry: '2026-07-01T00:00:00.000Z',
+              refresh_token: AGY_REFRESH,
+            },
+          }),
+          type: 'antigravity-oauth-token',
+        },
+      },
+      { homeDir: tempDir, rootDir },
+    );
+    const fetch = vi.fn(async () =>
+      jsonResponse(401, {
+        error: 'invalid_token',
+        error_description: `Bad access ${AGY_ACCESS} / refresh ${AGY_REFRESH}`,
+      }),
+    );
+
+    const result = await checkAgentCredential(
+      { provider: 'antigravity' },
+      { fetch, homeDir: tempDir, now: () => NOW, rootDir },
+    );
+
+    expect(result).toMatchObject({ installed: true, ok: false });
+    expect(result.reason).toContain('HTTP 401');
+    expect(result.reason).not.toContain(AGY_ACCESS);
+    expect(result.reason).not.toContain(AGY_REFRESH);
+    expect(result.reason).not.toContain('refresh token on its next run');
+  });
+
+  it('notes refresh recovery when an Antigravity access token is expired and has a refresh token', async () => {
+    await installAgentCredential(
+      {
+        provider: 'antigravity',
+        secret: {
+          tokenJson: JSON.stringify({
+            token: {
+              access_token: AGY_ACCESS,
+              expiry: '2026-05-31T23:59:00.000Z',
+              refresh_token: AGY_REFRESH,
+            },
+          }),
+          type: 'antigravity-oauth-token',
+        },
+      },
+      { homeDir: tempDir, rootDir },
+    );
+    const fetch = vi.fn(async () =>
+      jsonResponse(401, { error: 'invalid_token', error_description: 'Invalid Credentials' }),
+    );
+
+    const result = await checkAgentCredential(
+      { provider: 'antigravity' },
+      { fetch, homeDir: tempDir, now: () => NOW, rootDir },
+    );
+
+    expect(result).toMatchObject({ installed: true, ok: false });
+    expect(result.reason).toContain('HTTP 401');
+    expect(result.reason).toContain(
+      'The access token expired at 2026-05-31T23:59:00.000Z; Antigravity renews it from the stored refresh token on its next run, so this may recover.',
+    );
+    expect(result.reason).not.toContain(AGY_ACCESS);
+    expect(result.reason).not.toContain(AGY_REFRESH);
+  });
+
+  it('reports an unreadable Antigravity token file without calling the provider', async () => {
+    await installAgentCredential(
+      {
+        provider: 'antigravity',
+        secret: {
+          tokenJson: JSON.stringify({
+            token: { access_token: AGY_ACCESS, refresh_token: AGY_REFRESH },
+          }),
+          type: 'antigravity-oauth-token',
+        },
+      },
+      { homeDir: tempDir, rootDir },
+    );
+    await writeFile(
+      path.join(tempDir, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'),
+      '{broken',
+    );
+    const fetch = vi.fn();
+
+    const result = await checkAgentCredential(
+      { provider: 'antigravity' },
+      { fetch, homeDir: tempDir, now: () => NOW, rootDir },
+    );
+
+    expect(result).toMatchObject({ installed: true, ok: false });
+    expect(result.reason).toContain('unreadable');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('does not leak the token when the network call itself fails', async () => {
     await installClaude();
     const fetch = vi.fn(async () => {
@@ -236,7 +379,7 @@ describe('checkAgentCredential with a given secret', () => {
     const result = await checkAgentCredential(withSecret(), { fetch, now: () => NOW, rootDir });
 
     expect(result).toMatchObject({ installed: false, ok: true });
-    expect(await readdir(rootDir)).toEqual([]);
+    expect(await readdir(rootDir).catch(() => [])).toEqual([]);
   });
 
   it('rejects an expired secret without calling the provider', async () => {
@@ -274,6 +417,31 @@ describe('checkAgentCredential with a given secret', () => {
 
     expect(result).toMatchObject({ checkedProvidedSecret: true, installed: false, ok: false });
     expect(result.reason).toContain('not supported');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('answers ok: false for an Antigravity secret that is not installed', async () => {
+    const fetch = vi.fn();
+
+    const result = await checkAgentCredential(
+      {
+        provider: 'antigravity',
+        secret: {
+          tokenJson: JSON.stringify({
+            token: { access_token: AGY_ACCESS, refresh_token: AGY_REFRESH },
+          }),
+          type: 'antigravity-oauth-token',
+        },
+      },
+      { fetch, homeDir: tempDir, now: () => NOW, rootDir },
+    );
+
+    expect(result).toMatchObject({
+      checkedProvidedSecret: true,
+      installed: false,
+      ok: false,
+      reason: 'Checking an Antigravity credential that is not installed is not supported.',
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 

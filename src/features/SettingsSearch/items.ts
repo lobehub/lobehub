@@ -597,6 +597,15 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
         : {}),
     }),
   ),
+  // Memory
+  {
+    anchor: 'memory-nightly-review',
+    descKey: 'memory.nightlyReview.desc',
+    keywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
+    labelKey: 'memory.nightlyReview.title',
+    tab: SettingsTabs.Memory,
+    visible: (ctx) => ctx.enableBusinessFeatures,
+  },
   // Service Model
   {
     anchor: 'service-model-assignments',

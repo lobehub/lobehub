@@ -35,7 +35,7 @@ const ConnectorEventLabel = memo<ConnectorEventLabelProps>(
           size={size}
           sourceType={connector.sourceType}
         />
-        <Text ellipsis style={{ flex: 'none', maxWidth: '50%' }} weight={500}>
+        <Text ellipsis style={event ? { flex: 'none', maxWidth: '50%' } : undefined} weight={500}>
           {connector.name}
         </Text>
         {event && (

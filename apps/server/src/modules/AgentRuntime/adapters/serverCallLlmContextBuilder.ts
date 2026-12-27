@@ -6,6 +6,7 @@ import {
   selectExpertise,
 } from '@lobechat/agent-runtime';
 import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
+import { ChannelIdentifier } from '@lobechat/const';
 import {
   cacheEconomicsForProvider,
   contextReplayMessageIds,
@@ -31,6 +32,7 @@ import {
   type UIChatMessage,
 } from '@lobechat/types';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
 import {
   createServerContextFactProviders,
@@ -38,6 +40,7 @@ import {
 } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
   loadContextReplays,
@@ -50,6 +53,7 @@ import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRun
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
+import { channelProgressReminder } from './channelProgressReminder';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -129,8 +133,11 @@ const resolveAdditionalContexts = async (
 
 const withTail = (
   contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
-  tail: RuntimeAdditionalContextFragment | undefined,
-) => (tail ? [...(contexts ?? []), tail] : contexts);
+  ...tail: (RuntimeAdditionalContextFragment | undefined)[]
+) => {
+  const present = tail.filter((fragment) => fragment !== undefined);
+  return present.length > 0 ? [...(contexts ?? []), ...present] : contexts;
+};
 
 export const buildServerCallLlmContext = async ({
   contextReplay,
@@ -314,11 +321,29 @@ export const buildServerCallLlmContext = async ({
         workspaceId: ctx.workspaceId,
         agentId: agentId!,
         topicId,
-        includeShareVisitor: !!ctx.agentShareVisitor,
+        includeShareVisitor: true,
         isolatedVisitorUserId,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
+  // A file attached to the agent goes in whole, so it follows the rule of its document as well.
+  const attachedFileIds = (agentConfig.files ?? []).flatMap((file: { id?: string | null }) =>
+    file.id ? [file.id] : [],
+  );
+  const hiddenFileIds = new Set(
+    attachedFileIds.length > 0
+      ? await new AgentDocumentModel(
+          ctx.serverDB,
+          ctx.userId!,
+          ctx.workspaceId,
+          resolveConversationDocumentScope({
+            agentShareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+            botContext: ctx.botContext ?? state.principal?.actor?.bot,
+            topicId,
+          }),
+        ).listHiddenDocumentIds(attachedFileIds, agentId)
+      : [],
+  );
   const contextEngineInput = {
     ...(replayContext && {
       contextReplay: {
@@ -373,6 +398,13 @@ export const buildServerCallLlmContext = async ({
     additionalContexts: withTail(
       await resolveAdditionalContexts(operationId, state, llmPayload),
       sandboxOutcome.tail,
+      state.origin?.trigger === 'channel' && !state.origin.lineage?.isSubAgent && !state.forceFinish
+        ? channelProgressReminder({
+            manifest: resolved.promptManifestMap[ChannelIdentifier],
+            messages: messagesForContext,
+            startedAt: state.createdAt,
+          })
+        : undefined,
     ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     agentDocumentChanges: facts.agentDocumentChanges,
@@ -380,7 +412,11 @@ export const buildServerCallLlmContext = async ({
     revokedDocumentReads: facts.revokedDocumentReads,
     // Identity lives on the agent row, not in the prompt text — inject it so
     // the model introduces itself by the user-given name.
-    agentIdentity: { name: agentConfig.name ?? undefined, title: agentConfig.title ?? undefined },
+    agentIdentity: {
+      name: agentConfig.name ?? undefined,
+      speakingStyle: agentConfig.chatConfig?.speakingStyle,
+      title: agentConfig.title ?? undefined,
+    },
     // The agent's own accounts + inbox, as first-class state. This is what
     // replaces a resident mailbox tool: the model is told who it is and what
     // arrived instead of having to ask.
@@ -425,7 +461,7 @@ export const buildServerCallLlmContext = async ({
       fileContents: agentConfig.files
         ?.filter(
           (file: { enabled?: boolean | null; id?: string | null }) =>
-            file.enabled === true && !!file.id,
+            file.enabled === true && !!file.id && !hiddenFileIds.has(file.id),
         )
         .map(
           (file: {

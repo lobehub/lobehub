@@ -13,6 +13,7 @@ import {
   enablePoolMetrics,
   getRegisteredPools,
   type MeasurablePool,
+  observePools,
   POOL_ACQUIRE_TIMEOUT_MESSAGE,
   type QueryOutcome,
   registerPoolForMetrics,
@@ -250,8 +251,14 @@ describe('pool metrics async context', () => {
     const als = new AsyncLocalStorage<string>();
     const seen: (string | undefined)[] = [];
     enablePoolMetrics({
-      acquire: () => {},
+      acquire: () => seen.push(als.getStore()),
       query: () => seen.push(als.getStore()),
+    });
+    // A second listener hears the same, in the same context.
+    const heard: (string | undefined)[] = [];
+    observePools({
+      acquire: () => heard.push(als.getStore()),
+      query: () => heard.push(als.getStore()),
     });
 
     // A pool that hands its connection over, and a connection that answers, from other contexts:
@@ -292,6 +299,7 @@ describe('pool metrics async context', () => {
 
     // The caller's own callbacks keep the driver's context; only the checkout callback is bound.
     await expect(finished).resolves.toBe('socket');
-    expect(seen).toEqual(['agent-step']);
+    expect(seen).toEqual(['agent-step', 'agent-step']);
+    expect(heard).toEqual(seen);
   });
 });

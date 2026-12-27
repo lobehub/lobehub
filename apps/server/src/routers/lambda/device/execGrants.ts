@@ -7,31 +7,30 @@ import {
   notifyDeviceExecRequest,
 } from '@/business/server/deviceExecRequest';
 import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
-import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import { DeviceExecGrantModel, resolveExecCallerContext } from '@/database/models/deviceExecGrant';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import { users } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { canEditWorkspaceDevice } from '../deviceWorkspaceGuard';
-import { assertDeviceOperable } from './guards';
+import { assertDeviceOperable, operationIdOf } from './guards';
 import { deviceProcedure } from './procedures';
 
-/** The agent run behind the call, when its own token made it. */
-const operationIdOf = (ctx: unknown): string | undefined => {
-  const claim = (ctx as { oidcAuth?: { operation_id?: unknown } }).oidcAuth?.operation_id;
-  return typeof claim === 'string' && claim ? claim : undefined;
-};
+const deviceGrantScopeInput = z.enum(['once', 'operation', 'channel', 'agent', 'user']);
 
 /** What a request looks like to the member who made it. */
 const requestStatusOf = (row: {
   expiresAt: Date | null;
+  lastUsedAt: Date | null;
   revokedAt: Date | null;
+  scope: 'agent' | 'channel' | 'once' | 'operation' | 'user';
   status: 'approved' | 'pending' | 'rejected';
 }): 'approved' | 'expired' | 'pending' | 'rejected' | 'withdrawn' => {
   if (row.status === 'rejected') return 'rejected';
   if (row.revokedAt) return 'withdrawn';
   if (row.status === 'pending') return 'pending';
+  if (row.scope === 'once' && row.lastUsedAt) return 'expired';
   return row.expiresAt && row.expiresAt.getTime() <= Date.now() ? 'expired' : 'approved';
 };
 
@@ -107,19 +106,24 @@ export const execGrantsRouter = router({
       if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
 
       const model = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
+      const operationId = operationIdOf(ctx);
+      const callerContext = await resolveExecCallerContext(ctx.serverDB, {
+        operationId,
+        userId: ctx.userId,
+      });
       if (
         canEditWorkspaceDevice(workspaceRole, ctx.userId, row.userId, row) ||
-        (await model.findActive(input.deviceId, ctx.userId))
+        (await model.findActive(input.deviceId, ctx.userId, callerContext))
       ) {
         return { status: 'approved' as const };
       }
 
-      const operationId = operationIdOf(ctx);
       const { created, request } = await model.request({
         command: input.command,
         context: operationId ? { operationId } : null,
         deviceId: input.deviceId,
         granteeId: ctx.userId,
+        operationId,
       });
 
       const [enroller] = await ctx.serverDB
@@ -132,6 +136,8 @@ export const execGrantsRouter = router({
         const workspaceId = ctx.workspaceId;
         afterUnscoped(() =>
           notifyDeviceExecRequest({
+            agentId: callerContext.agentId,
+            channelId: callerContext.channelId,
             command: request.requestedCommand,
             deviceId: input.deviceId,
             deviceName: row.friendlyName || row.hostname || null,
@@ -166,7 +172,7 @@ export const execGrantsRouter = router({
       if (!row || row.granteeId !== ctx.userId || row.deviceId !== input.deviceId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Exec request not found.' });
       }
-      return { expiresAt: row.expiresAt, status: requestStatusOf(row) };
+      return { expiresAt: row.expiresAt, scope: row.scope, status: requestStatusOf(row) };
     }),
 
   /** Approve or reject a member's pending request to run commands on the device. */
@@ -175,10 +181,12 @@ export const execGrantsRouter = router({
       z.object({
         decision: z.enum(['approve', 'reject']),
         deviceId: deviceIdInput,
-        /** Approve only; absent = until revoked. */
+        /** Approve only; absent = until revoked (or until used/ended for `once` / `operation`). */
         expiresAt: z.coerce.date().optional(),
         note: z.string().max(500).optional(),
         requestId: z.string().uuid(),
+        /** Approve only; defaults to `'user'` for clients that predate scoped approvals. */
+        scope: deviceGrantScopeInput.optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -189,12 +197,43 @@ export const execGrantsRouter = router({
       if (!existing || existing.deviceId !== input.deviceId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Exec request not found.' });
       }
+
+      let target: Awaited<ReturnType<typeof resolveExecCallerContext>> | undefined;
+      if (input.decision === 'approve' && input.scope) {
+        const reqOperationId =
+          existing.operationId ?? existing.requestContext?.operationId ?? undefined;
+        target = await resolveExecCallerContext(ctx.serverDB, {
+          operationId: reqOperationId,
+          userId: existing.granteeId,
+        });
+        if (input.scope === 'operation' && !target.operationId) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'This request did not come from an agent run and cannot use operation scope.',
+          });
+        }
+        if ((input.scope === 'agent' || input.scope === 'channel') && !target.agentId) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'This request is not bound to an Agent and cannot use that scope.',
+          });
+        }
+        if (input.scope === 'channel' && !target.channelId) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'This request did not come from a Channel and cannot use channel scope.',
+          });
+        }
+      }
+
       const row = await ctx.execGrants.decide({
         decidedBy: ctx.userId,
         decision: input.decision,
         expiresAt: input.expiresAt,
         id: input.requestId,
         note: input.note,
+        scope: input.scope,
+        target,
       });
       if (!row) {
         throw new TRPCError({
@@ -204,7 +243,7 @@ export const execGrantsRouter = router({
       }
       const workspaceId = ctx.workspaceId!;
       afterUnscoped(() => notifyDeviceExecDecision({ requestId: row.id, workspaceId }));
-      return { expiresAt: row.expiresAt, id: row.id, status: row.status };
+      return { expiresAt: row.expiresAt, id: row.id, scope: row.scope, status: row.status };
     }),
 
   /** Allow a workspace member to run commands on a device, optionally until `expiresAt`. */
@@ -247,6 +286,8 @@ export const execGrantsRouter = router({
     .query(async ({ ctx, input }) => {
       const rows = await ctx.execGrants.listOpen(input.deviceId);
       return rows.map((r) => ({
+        agentId: r.agentId,
+        channelId: r.channelId,
         createdAt: r.createdAt,
         expiresAt: r.expiresAt,
         grantedBy: r.grantedBy,
@@ -254,20 +295,45 @@ export const execGrantsRouter = router({
         id: r.id,
         lastUsedAt: r.lastUsedAt,
         note: r.note,
+        operationId: r.operationId,
         requestedCommand: r.requestedCommand,
+        scope: r.scope,
         status: r.status,
       }));
     }),
 
   revokeDeviceExec: execGrantProcedure
-    .input(z.object({ deviceId: deviceIdInput, granteeId: z.string().min(1) }))
+    .input(
+      z
+        .object({
+          deviceId: deviceIdInput,
+          /** Revoke one specific grant or request; when omitted, revokes all open grants for `granteeId`. */
+          grantId: z.string().uuid().optional(),
+          granteeId: z.string().min(1).optional(),
+        })
+        .refine((v) => !!(v.grantId || v.granteeId), {
+          message: 'Either grantId or granteeId is required.',
+        }),
+    )
     .mutation(async ({ ctx, input }) => {
+      const workspaceId = ctx.workspaceId!;
+      if (input.grantId) {
+        const revoked = await ctx.execGrants.revokeById({
+          deviceId: input.deviceId,
+          id: input.grantId,
+          revokedBy: ctx.userId,
+        });
+        if (revoked) {
+          const requestId = input.grantId;
+          afterUnscoped(() => notifyDeviceExecDecision({ requestId, workspaceId }));
+        }
+        return { revoked };
+      }
       const closed = await ctx.execGrants.revokeOpen({
         deviceId: input.deviceId,
-        granteeId: input.granteeId,
+        granteeId: input.granteeId!,
         revokedBy: ctx.userId,
       });
-      const workspaceId = ctx.workspaceId!;
       for (const requestId of closed) {
         afterUnscoped(() => notifyDeviceExecDecision({ requestId, workspaceId }));
       }

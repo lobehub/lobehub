@@ -1,14 +1,13 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import type { UpdateLoadRuleArgs, UpdateLoadRuleState } from '../../../types';
-import { formatDocumentId, inspectorChipStyles } from '../_styles';
+import { formatDocumentId } from '../formatDocumentId';
+import { resolveInspectorLoadMode } from './loadMode';
 
 export const UpdateLoadRuleInspector = memo<
   BuiltinInspectorProps<UpdateLoadRuleArgs, UpdateLoadRuleState>
@@ -17,31 +16,21 @@ export const UpdateLoadRuleInspector = memo<
 
   const id = args?.id || partialArgs?.id;
   const ruleType = args?.rule?.rule || partialArgs?.rule?.rule || pluginState?.rule?.rule;
-  const styles = inspectorChipStyles;
-
-  if (isArgumentsStreaming && !id) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-agent-documents.apiName.updateLoadRule')}
-        </span>
-      </div>
-    );
-  }
+  const inFlight = isArgumentsStreaming || isLoading;
+  const loadMode = resolveInspectorLoadMode({ args, inFlight, partialArgs, pluginState });
 
   return (
-    <div className={inspectorTextStyles.root} style={{ flexWrap: 'wrap', gap: 4 }}>
-      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-agent-documents.apiName.updateLoadRule')}
-      </span>
-      {id && <span className={styles.idChip}>{formatDocumentId(id)}</span>}
-      {ruleType && (
-        <>
-          <span className={styles.separator}>·</span>
-          <span className={styles.subdued}>{ruleType}</span>
-        </>
-      )}
-    </div>
+    <InspectorRow
+      active={inFlight}
+      subject={formatDocumentId(id)}
+      title={t('builtins.lobe-agent-documents.apiName.updateLoadRule')}
+      meta={[
+        loadMode && t(`builtins.lobe-agent-documents.inspector.loadMode.${loadMode}`),
+        pluginState?.audience &&
+          t(`builtins.lobe-agent-documents.inspector.audience.${pluginState.audience}`),
+        ruleType,
+      ]}
+    />
   );
 });
 

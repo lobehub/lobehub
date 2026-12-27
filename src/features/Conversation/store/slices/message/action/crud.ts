@@ -87,11 +87,6 @@ export interface MessageCRUDAction {
    */
   deleteToolMessage: (id: string) => Promise<void>;
 
-  /**
-   * Remove a tool from an assistant message
-   */
-  removeToolFromMessage: (messageId: string, toolCallId: string) => Promise<void>;
-
   // ===== Update Content ===== //
   /**
    * Update message content with optimistic update
@@ -388,31 +383,6 @@ export const messageCRUDSlice: StateCreator<
 
     if (result?.success && result.messages) {
       replaceMessages(result.messages, { expectedContext: context });
-    }
-  },
-
-  removeToolFromMessage: async (messageId, toolCallId) => {
-    const { internal_dispatchMessage, replaceMessages, context } = get();
-
-    // Optimistic update
-    internal_dispatchMessage({
-      id: messageId,
-      tool_call_id: toolCallId,
-      type: 'deleteMessageTool',
-    });
-
-    // Get the updated tools for persistence
-    const message = dataSelectors.getDbMessageById(messageId)(get());
-    if (message) {
-      const result = await messageService.updateMessage(
-        messageId,
-        { tools: message.tools || [] },
-        context,
-      );
-
-      if (result?.success && result.messages) {
-        replaceMessages(result.messages, { expectedContext: context });
-      }
     }
   },
 

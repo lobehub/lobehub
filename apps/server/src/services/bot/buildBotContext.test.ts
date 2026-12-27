@@ -29,6 +29,16 @@ describe('buildBotContext', () => {
     expect(ctx.senderExternalUserId).toBe('sender-2');
   });
 
+  it('records a direct message and stays silent about everything else', () => {
+    const owner = { ...baseParams, authorUserId: 'user-1', operatorUserId: 'user-1' };
+
+    expect(buildBotContext({ ...owner, isDirectMessage: true }).isDirectMessage).toBe(true);
+    expect(buildBotContext({ ...owner, isDirectMessage: false })).not.toHaveProperty(
+      'isDirectMessage',
+    );
+    expect(buildBotContext(owner)).not.toHaveProperty('isDirectMessage');
+  });
+
   it('fails closed when operatorUserId is undefined (contract)', () => {
     const ctx = buildBotContext({
       ...baseParams,

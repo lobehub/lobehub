@@ -1,7 +1,8 @@
 'use client';
 
+import { ToolResult, ToolResultStatus } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Alert, Button, Text } from '@lobehub/ui';
+import { Button, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
@@ -69,12 +70,14 @@ export const GetImageGenerationStatusRender = memo<
 
   if (pluginError) {
     return (
-      <Alert
-        showIcon
-        description={getPluginErrorMessage(pluginError)}
-        title={t('builtins.lobe-image-generation.render.statusCheckFailed')}
-        type={'error'}
-      />
+      <ToolResult>
+        <ToolResultStatus
+          title={t('builtins.lobe-image-generation.render.statusCheckFailed')}
+          tone={'error'}
+        >
+          {getPluginErrorMessage(pluginError)}
+        </ToolResultStatus>
+      </ToolResult>
     );
   }
 

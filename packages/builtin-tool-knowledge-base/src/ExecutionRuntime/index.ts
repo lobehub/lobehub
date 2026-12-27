@@ -856,6 +856,15 @@ export class KnowledgeBaseExecutionRuntime {
         url: item.url,
       }));
 
+      // The service may drop files this conversation cannot use, so an empty page is not the end.
+      if (files.length === 0 && result.hasMore) {
+        return {
+          content: `No files to show on this page. More are available, use offset=${offset + limit} to continue.`,
+          state: { files: [], hasMore: true, total: 0 } satisfies ListFilesState,
+          success: true,
+        };
+      }
+
       if (files.length === 0) {
         const msg = category
           ? `No ${category} files found in your resource library.`

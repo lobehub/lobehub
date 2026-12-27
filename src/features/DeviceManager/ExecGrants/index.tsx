@@ -161,15 +161,15 @@ export const ExecGrantList = memo<{ deviceId: string }>(({ deviceId }) => {
   const { data, error, isLoading } = useExecGrants(deviceId);
   const lookup = useMemberLookup();
 
-  const revoke = (granteeId: string) => {
-    const { name } = lookup(granteeId);
+  const revoke = (grant: NonNullable<typeof data>[number], target: string) => {
+    const { name } = lookup(grant.granteeId);
     confirmModal({
-      content: t('devices.execGrants.revokeConfirmDesc', { name }),
+      content: t('devices.execGrants.revokeConfirmDesc', { target }),
       okButtonProps: { danger: true },
       okText: t('devices.execGrants.revoke'),
       onOk: async () => {
         try {
-          await deviceService.revokeExec({ deviceId, granteeId });
+          await deviceService.revokeExec({ deviceId, grantId: grant.id });
           await refreshExecGrants(deviceId);
         } catch (cause) {
           toast.error((cause as Error).message);
@@ -233,7 +233,13 @@ export const ExecGrantList = memo<{ deviceId: string }>(({ deviceId }) => {
             <PendingActions deviceId={deviceId} requestId={grant.id} />
           </Flexbox>
         );
+      const target = t(`devices.execGrants.target.${grant.scope}`, {
+        agent: grant.agentId,
+        channel: grant.channelId,
+        operation: grant.operationId ?? grant.id,
+      });
       const meta = [
+        target,
         grant.expiresAt
           ? t('devices.execGrants.expiresAt', { time: dayjs(grant.expiresAt).fromNow() })
           : t('devices.execGrants.noExpiry'),
@@ -268,7 +274,7 @@ export const ExecGrantList = memo<{ deviceId: string }>(({ deviceId }) => {
             icon={XIcon}
             size={'small'}
             title={t('devices.execGrants.revoke')}
-            onClick={() => revoke(grant.granteeId)}
+            onClick={() => revoke(grant, target)}
           />
         </Flexbox>
       );

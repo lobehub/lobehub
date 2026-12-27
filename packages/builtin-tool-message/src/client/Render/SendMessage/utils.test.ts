@@ -7,7 +7,6 @@ import {
   fileTypeLabel,
   imageThumbnailSrc,
   pairAttachmentFailures,
-  shortenId,
 } from './utils';
 
 const pdf: SendMessageAttachment = {
@@ -115,16 +114,6 @@ describe('imageThumbnailSrc', () => {
 
   it('has no thumbnail for non-images', () => {
     expect(imageThumbnailSrc(pdf)).toBeUndefined();
-  });
-});
-
-describe('shortenId', () => {
-  it('keeps both ends of a long id', () => {
-    expect(shortenId('oc_c07a6f73d01cba1b0bfd18c53b251871')).toBe('oc_c07a6…1871');
-  });
-
-  it('leaves short ids alone', () => {
-    expect(shortenId('C0123456')).toBe('C0123456');
   });
 });
 

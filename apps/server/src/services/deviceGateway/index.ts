@@ -11,6 +11,7 @@ import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
 import { redisService } from '@/server/services/redis';
+import { gatewaySecretHeaders } from '@/server/utils/gatewayHeaders';
 
 import * as agentCredentials from './agentCredentials';
 import * as agents from './agents';
@@ -23,6 +24,7 @@ import * as projectFileMutations from './projectFileMutations';
 import * as projectFiles from './projectFiles';
 import * as terminal from './terminal';
 import type { DeviceClientGetter, DeviceRpcArgs } from './types';
+import * as visitorFence from './visitorFence';
 import * as workspace from './workspace';
 
 const log = debug('lobe-server:device-gateway');
@@ -303,6 +305,18 @@ export class DeviceGateway {
 
   prepareSkillDirectory(...args: DeviceRpcArgs<typeof workspace.prepareSkillDirectory>) {
     return workspace.prepareSkillDirectory(this.clientGetter, ...args);
+  }
+
+  listVisitorDirectories(...args: DeviceRpcArgs<typeof visitorFence.listVisitorDirectories>) {
+    return visitorFence.listVisitorDirectories(this.clientGetter, ...args);
+  }
+
+  endVisitorSessions(...args: DeviceRpcArgs<typeof visitorFence.endVisitorSessions>) {
+    return visitorFence.endVisitorSessions(this.clientGetter, ...args);
+  }
+
+  removeVisitorDirectory(...args: DeviceRpcArgs<typeof visitorFence.removeVisitorDirectory>) {
+    return visitorFence.removeVisitorDirectory(this.clientGetter, ...args);
   }
 
   enrollWorkspace(...args: DeviceRpcArgs<typeof workspace.enrollWorkspace>) {
@@ -646,6 +660,7 @@ export class DeviceGateway {
     if (!this.client) {
       this.client = new GatewayHttpClient({
         gatewayUrl: url,
+        headers: gatewaySecretHeaders(),
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: token,
       });

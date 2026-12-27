@@ -1,14 +1,13 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import {
   createGlobLocalFilesInspector,
   createGrepContentInspector,
   createReadLocalFileInspector,
   createWriteLocalFileInspector,
 } from '@lobechat/shared-tool-ui/inspectors';
-import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo } from 'react';
 
 import { ClaudeCodeApiName } from '../../types';
@@ -20,7 +19,7 @@ const SharedReadInspector = createReadLocalFileInspector(ClaudeCodeApiName.Read)
 const SharedWriteInspector = createWriteLocalFileInspector(ClaudeCodeApiName.Write);
 const SharedGlobInspector = createGlobLocalFilesInspector(ClaudeCodeApiName.Glob);
 const SharedGrepInspector = createGrepContentInspector({
-  noResultsKey: 'No results',
+  noResultsKey: 'builtins.lobe-local-system.inspector.noResults',
   translationKey: ClaudeCodeApiName.Grep,
 });
 
@@ -94,14 +93,7 @@ const createSimpleHandInspector = (
     ({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
       const detail = pickDetail(args || partialArgs);
       const isRunning = isArgumentsStreaming || isLoading;
-      return (
-        <div className={inspectorTextStyles.root}>
-          <span className={cx(isRunning && shinyTextStyles.shinyText)}>
-            {detail ? `${label}: ` : label}
-          </span>
-          {detail && <code>{detail}</code>}
-        </div>
-      );
+      return <InspectorRow active={isRunning} code={true} subject={detail} title={label} />;
     },
   );
   Component.displayName = `ClaudeCodeHand${label.replaceAll(/\s+/g, '')}Inspector`;

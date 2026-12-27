@@ -26,7 +26,7 @@ vi.mock('@/server/services/queue/impls', () => ({ isQueueAgentRuntimeEnabled: ()
 vi.mock('@/libs/qstash', () => ({ OtelQstashClient: class {} }));
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
-    getAgentVisibility = async () => 'private';
+    getRunAgentAccess = async () => ({ answersSomeoneElse: false, visibility: 'private' });
   },
 }));
 vi.mock('../executorHelpers', () => ({

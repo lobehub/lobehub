@@ -418,13 +418,14 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
   });
 
   it('when the service is gone', async () => {
+    const accept = () => running.main.loginTokens.validateOIDCJWT(tokens.access_token);
+    await accept();
     await running.go.stop();
 
     expect(await refresh(browser, tokens.refresh_token)).toMatchObject(unavailable);
     expect(await browser.send(authorizeUrl())).toMatchObject(unavailable);
-    // Tokens are checked with the public keys that the main service has.
-    const accepted = await running.main.loginTokens.validateOIDCJWT(tokens.access_token);
-    expect(accepted).toMatchObject({ userId: 'user_a' });
+    // The main service has kept the public keys since the last time.
+    expect(await accept()).toMatchObject({ userId: 'user_a' });
   });
 
   it('and ends sessions without the service', async () => {

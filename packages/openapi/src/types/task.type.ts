@@ -289,6 +289,16 @@ export const TaskContextSchema = z
   .catchall(z.unknown())
   .meta({ id: 'TaskContext' });
 
+const TaskCredentialAllowanceSchema = z
+  .object({
+    agentId: z.string(),
+    allowedAt: z.string(),
+    allowedBy: z.string(),
+    contentHash: z.string(),
+    keys: z.array(z.string()),
+  })
+  .meta({ id: 'TaskCredentialAllowance' });
+
 const taskRowShape = {
   accessedAt: dateTimeSchema,
   archivedAt: dateTimeSchema.nullable(),
@@ -301,6 +311,8 @@ const taskRowShape = {
   createdAt: dateTimeSchema,
   createdByAgentId: z.string().nullable(),
   createdByUserId: z.string(),
+  /** Saved credentials the Task's own ticks may use, set only by its responsible person in LobeHub. */
+  credentialAllowance: TaskCredentialAllowanceSchema.nullable(),
   currentTopicId: z.string().nullable(),
   deletedAt: dateTimeSchema.nullable(),
   description: z.string().nullable(),

@@ -199,6 +199,17 @@ describe('DeviceExecGrantModel', () => {
       );
     });
 
+    it.each(['grant', 'decide'])('closes all pending runs on user-wide %s', async (action) => {
+      const params = { deviceId: 'dev-1', granteeId: member };
+      const { request } = await model.request({ ...params, operationId: 'run-a' });
+      await model.request({ ...params, operationId: 'run-b' });
+      if (action === 'grant') await model.grant({ ...params, grantedBy: owner });
+      else await model.decide({ decidedBy: owner, decision: 'approve', id: request.id });
+      expect(await model.listOpen(params.deviceId)).toEqual([
+        expect.objectContaining({ scope: 'user', status: 'approved' }),
+      ]);
+    });
+
     it('turns a pending request into the grant when a manager grants directly', async () => {
       const { request } = await model.request({ deviceId: 'dev-1', granteeId: member });
       const granted = await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member });

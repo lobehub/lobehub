@@ -127,14 +127,3 @@ export const scopeItemsFor = (
 
   return items;
 };
-
-/** The host the app sends the user back to, shown under the title; undefined for custom schemes. */
-export const redirectHostOf = (redirectUri?: string): string | undefined => {
-  if (!redirectUri) return undefined;
-  try {
-    const url = new URL(redirectUri);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.host : undefined;
-  } catch {
-    return undefined;
-  }
-};

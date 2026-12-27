@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import BackLink from '../BackLink';
 import MarketCard from '../MarketCard';
+import { useSkillsHost } from '../SkillsHost';
 import GithubAccessRecovery from './GithubAccessRecovery';
 import {
   canImportCandidate,
@@ -114,6 +115,7 @@ CandidateRow.displayName = 'MarketGithubCandidateRow';
 /** The skills one scan found, with the picks and the install button. */
 const ScanResult = memo<{ state: GithubSkillImportState }>(({ state }) => {
   const { t } = useTranslation('setting');
+  const host = useSkillsHost();
   const { candidates, install, loading, pending, results, scan, selected, setSelected, source } =
     state;
   const outcomes = new Map(results.map((item) => [item.path, item.status]));
@@ -122,6 +124,11 @@ const ScanResult = memo<{ state: GithubSkillImportState }>(({ state }) => {
   const updates = picked.filter((item) => item.status === 'update').length;
   const all = open.length > 0 && picked.length === open.length;
   const repo = source ? `${source.owner}/${source.repo}` : '';
+
+  const add = async () => {
+    const skills = await install(picked.map((item) => item.path));
+    if (skills.length > 0) await host?.onGithubImported(skills);
+  };
 
   if (!scan) return null;
   if (candidates.length === 0)
@@ -138,7 +145,7 @@ const ScanResult = memo<{ state: GithubSkillImportState }>(({ state }) => {
           {t('market.skills.github.found', { count: candidates.length, repo })}
         </Text>
         {open.length > 0 && (
-          <Flexbox horizontal align={'center'} gap={12}>
+          <Flexbox horizontal align={'center'} gap={12} wrap={'wrap'}>
             {open.length > 1 && (
               <Checkbox
                 checked={all}
@@ -149,11 +156,12 @@ const ScanResult = memo<{ state: GithubSkillImportState }>(({ state }) => {
                 {t('market.skills.github.selectAll')}
               </Checkbox>
             )}
+            {host?.githubTargets}
             <Button
               disabled={!picked.length}
               loading={pending === 'import' || pending === 'refresh'}
               variant={'primary'}
-              onClick={() => void install(picked.map((item) => item.path))}
+              onClick={() => void add()}
             >
               {updates === picked.length && updates > 0
                 ? t('market.skills.github.update', { count: updates })

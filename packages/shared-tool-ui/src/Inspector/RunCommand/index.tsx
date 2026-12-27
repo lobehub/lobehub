@@ -1,49 +1,14 @@
 'use client';
 
-import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { RunCommandState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Check, SquareChevronRight, X } from 'lucide-react';
 import { type ComponentType, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 import { getDeviceCommand } from '../../utils/deviceCommand';
-import { getRunCommandDisplayCommand } from '../../utils/runCommand';
+import { getCommandFailure, getRunCommandDisplayCommand } from '../../utils/runCommand';
 import { DeviceCommandInspector } from '../DeviceCommand';
-
-const styles = stylex.create({
-  chip: {
-    overflow: 'hidden',
-    display: 'inline-flex',
-    flexShrink: 1,
-    gap: '6px',
-    alignItems: 'center',
-    minWidth: '0',
-    marginInlineStart: '6px',
-    paddingBlock: '2px',
-    paddingInline: '10px',
-    borderRadius: '999px',
-    fontSize: '12px',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  command: {
-    overflow: 'hidden',
-    minWidth: '0',
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: '12px',
-    color: cssVar.colorText,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  leadingIcon: { flexShrink: 0, marginInlineEnd: '6px', color: cssVar.colorTextDescription },
-  statusIcon: { flexShrink: 0, marginInlineStart: '4px' },
-  terminalIcon: { flexShrink: 0, color: cssVar.colorTextDescription },
-});
 
 interface RunCommandArgs {
   background?: boolean;
@@ -57,11 +22,9 @@ export interface RunCommandInspectorProps extends BuiltinInspectorProps<
   RunCommandState
 > {
   /**
-   * Program brand icon (e.g. Node.js / Git / Python). When provided it leads the whole row —
-   * placed before the label — and the command chip drops its terminal glyph. When omitted, the
-   * default terminal glyph stays inside the command chip.
+   * Mark of the program that runs (e.g. Node.js / Git / Python). It leads the row.
    */
-  icon?: ComponentType<{ className?: string; size?: number }>;
+  icon?: ComponentType<{ className?: string; size?: number | string }>;
   /** i18n key for the API name label, e.g. 'builtins.lobe-local-system.apiName.runCommand' */
   translationKey: string;
 }
@@ -73,6 +36,7 @@ export const RunCommandInspector = memo<RunCommandInspectorProps>((props) => {
     isArgumentsStreaming,
     pluginState,
     isLoading,
+    result,
     translationKey,
     icon: BrandIcon,
   } = props;
@@ -84,67 +48,18 @@ export const RunCommandInspector = memo<RunCommandInspectorProps>((props) => {
   }
 
   const command = getRunCommandDisplayCommand(args?.command || partialArgs?.command);
-  const description = args?.description || partialArgs?.description || command;
-
-  // Brand icon leads the row (before the label); otherwise the terminal glyph sits in the chip.
-  const leading = BrandIcon ? (
-    <BrandIcon className={stylex.props(styles.leadingIcon).className} size={ICON_SIZE.sm} />
-  ) : null;
-  const chipIcon = BrandIcon ? null : (
-    <SquareChevronRight className={stylex.props(styles.terminalIcon).className} size="1em" />
-  );
-
-  if (isArgumentsStreaming) {
-    if (!description)
-      return (
-        <div className={inspectorTextStyles.root}>
-          {leading}
-          <span className={shinyTextStyles.shinyText}>{t(translationKey as any)}</span>
-        </div>
-      );
-
-    return (
-      <div className={inspectorTextStyles.root}>
-        {leading}
-        <span className={shinyTextStyles.shinyText}>{t(translationKey as any)}:</span>
-        <span {...stylex.props(styles.chip)}>
-          {chipIcon}
-          <span {...stylex.props(styles.command)}>{description}</span>
-        </span>
-      </div>
-    );
-  }
-
-  const isSuccess = pluginState?.success || pluginState?.exitCode === 0;
+  const description = args?.description || partialArgs?.description;
+  const active = isArgumentsStreaming || isLoading;
 
   return (
-    <div className={inspectorTextStyles.root}>
-      {leading}
-      <span className={cx(isLoading && shinyTextStyles.shinyText)}>
-        {t(translationKey as any)}:
-      </span>
-      {description && (
-        <span {...stylex.props(styles.chip)}>
-          {chipIcon}
-          <span {...stylex.props(styles.command)}>{description}</span>
-        </span>
-      )}
-      {isLoading ? null : pluginState?.success !== undefined ? (
-        isSuccess ? (
-          <Check
-            className={stylex.props(styles.statusIcon).className}
-            color={cssVar.colorSuccess}
-            size="1em"
-          />
-        ) : (
-          <X
-            className={stylex.props(styles.statusIcon).className}
-            color={cssVar.colorError}
-            size="1em"
-          />
-        )
-      ) : null}
-    </div>
+    <InspectorRow
+      active={active}
+      code={!description}
+      error={active ? undefined : getCommandFailure(pluginState, result?.error)}
+      icon={BrandIcon && <BrandIcon size="1em" />}
+      subject={description || command}
+      title={t(translationKey as any)}
+    />
   );
 });
 

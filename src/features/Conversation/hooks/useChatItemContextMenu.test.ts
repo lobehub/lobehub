@@ -105,8 +105,10 @@ vi.mock('../store', () => {
 });
 
 /** Right-clicks the message and returns the items the menu opened with. */
-const openMenu = (id: string, inner?: Element) => {
-  const { result } = renderHook(() => useChatItemContextMenu({ id, inPortalThread: false }));
+const openMenu = (id: string, inner?: Element, disableEditing?: boolean) => {
+  const { result } = renderHook(() =>
+    useChatItemContextMenu({ disableEditing, id, inPortalThread: false }),
+  );
 
   const target = document.createElement('div');
   target.className = MSG_CONTENT_CLASSNAME;
@@ -175,6 +177,20 @@ describe('useChatItemContextMenu share', () => {
 
     await vi.waitFor(() => expect(mocks.openShareMessageModal).toHaveBeenCalledTimes(1));
     expect(mocks.openShareMessageModal.mock.calls[0][0]).toBe(reply);
+  });
+});
+
+describe('useChatItemContextMenu read-only', () => {
+  it('offers nothing that would change the message', () => {
+    mocks.messages = { 'msg-1': { content: 'Hi there', id: 'msg-1', role: 'assistant' } };
+    const changes = (disableEditing: boolean) =>
+      openMenu('msg-1', undefined, disableEditing)
+        .map(({ key }) => key)
+        .filter((key) => ['del', 'edit', 'regenerate', 'share'].includes(key ?? ''));
+
+    expect(changes(false)).not.toEqual([]);
+    expect(changes(true)).toEqual([]);
+    expect(openMenu('msg-1', undefined, true).map(({ key }) => key)).toContain('copy');
   });
 });
 

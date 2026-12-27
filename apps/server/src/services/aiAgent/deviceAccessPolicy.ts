@@ -77,7 +77,7 @@ export type DeviceAccessReason =
  * support groups but lack a `userId` field (e.g. LINE today) MUST stay out
  * of this set — fix the schema first.
  */
-const PERSONAL_SCOPE_BOT_PLATFORMS = new Set<string>(['wechat']);
+export const PERSONAL_SCOPE_BOT_PLATFORMS = new Set<string>(['wechat']);
 
 export interface DeviceAccessPolicyInput {
   /** Undefined when the caller is a first-party UI (web / desktop / mobile). */

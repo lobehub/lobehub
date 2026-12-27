@@ -6,6 +6,7 @@
  *   handles and `nodejs_eventloop_lag_*`.
  * - `lobehub_eventloop_*`: event loop stalls, see `eventLoopStalls.ts`.
  * - `lobehub_http_*`: requests and streams in flight and request duration, see `httpRequests.ts`.
+ * - `http.slow_request` log lines: where the time of a slow request went, see `slowRequests.ts`.
  * - `lobehub_after_tasks_*`: after-response work waiting for its response, running, and failed.
  * - `lobehub_agent_*`: agent loop steps (phase durations, I/O per phase, TTFT), queue deliveries and
  *   step-lock heartbeats, fed by the agent loop observation, see `agentLoop.ts`.
@@ -17,11 +18,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 
+import { observePools } from '@/database/core/poolMetrics';
+
 import { afterTaskStats } from '../../../utils/requestScope';
 import { describeActiveAgentPhases, installAgentLoopMetrics } from './agentLoop';
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
 import { createRouteClassifier, createTrpcProcedureReader } from './routeLabel';
+import { createSlowRequestLog, DEFAULT_SLOW_REQUEST_MS } from './slowRequests';
 import { type StallStackWatchdog, startStallStackWatchdog } from './stallStackWatchdog';
 
 /** Up to 30 minutes: chat replies and agent runs stream for a long time. */
@@ -33,6 +37,8 @@ export interface ServerMetricsOptions {
   extend?: (registry: Registry) => void;
   /** Route templates for the `route` label; see `routeLabel.ts`. */
   routeTemplates: Iterable<string>;
+  /** Requests that take this long are logged (`slowRequests.ts`); 0 turns the log off. */
+  slowRequestMs?: number;
   /**
    * Blocked time after which a worker captures the main thread's stack once
    * (`stallStackWatchdog.ts`); 0 or unset leaves the watchdog off.
@@ -46,6 +52,7 @@ export interface ServerMetricsOptions {
 export const createServerMetrics = ({
   extend,
   routeTemplates,
+  slowRequestMs = DEFAULT_SLOW_REQUEST_MS,
   stallStackCaptureMs = 0,
   stallThresholdMs = DEFAULT_STALL_THRESHOLD_MS,
   trpcRouters,
@@ -62,10 +69,16 @@ export const createServerMetrics = ({
     name: 'lobehub_http_request_duration_seconds',
     registers,
   });
+  const slowRequests = createSlowRequestLog({
+    loopBlockedMs: () => stalls.blockedMs(),
+    thresholdMs: slowRequestMs,
+    warn,
+  });
   const http = createHttpRequestMetrics({
     classify: createRouteClassifier(routeTemplates, { trpcRouters }),
     observe: (labels, seconds) => duration.observe(labels, seconds),
     procedures: createTrpcProcedureReader({ trpcRouters }),
+    slowRequests,
   });
   const stalls = createEventLoopStalls({
     agentPhases: (sinceMs) => describeActiveAgentPhases(sinceMs),
@@ -74,7 +87,19 @@ export const createServerMetrics = ({
     warn,
   });
   stalls.start();
-  const uninstallAgentLoopMetrics = installAgentLoopMetrics(registers);
+  const uninstallAgentLoopMetrics = installAgentLoopMetrics(
+    registers,
+    // Statements come from the pools below, which also know the wait for a connection.
+    slowRequests.enabled
+      ? (resource, ms) => resource === 'redis' && slowRequests.record('redis', ms)
+      : undefined,
+  );
+  const stopObservingPools = slowRequests.enabled
+    ? observePools({
+        acquire: (_pool, _outcome, seconds) => slowRequests.record('dbWait', seconds * 1000),
+        query: (_pool, _outcome, seconds) => slowRequests.record('db', seconds * 1000),
+      })
+    : undefined;
   let stackWatchdog: StallStackWatchdog | undefined;
   if (stallStackCaptureMs > 0) {
     try {
@@ -185,6 +210,7 @@ export const createServerMetrics = ({
     stop() {
       stalls.stop();
       uninstallAgentLoopMetrics();
+      stopObservingPools?.();
       void stackWatchdog?.stop();
       registry.clear();
     },

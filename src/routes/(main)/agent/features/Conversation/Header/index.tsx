@@ -60,6 +60,9 @@ const headerStyles = createStaticStyles(({ css }) => ({
 
     ${FLOATING_HEADER_QUERY} {
       flex-grow: 0;
+
+      /* Keep the menu button clear of the rounded corners that clip it */
+      padding-inline-end: 4px;
       border-radius: ${cssVar.borderRadius};
     }
   `,

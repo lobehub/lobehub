@@ -27,14 +27,15 @@ import type {
   SubscriptionAccountRouting,
 } from '@lobechat/heterogeneous-agents/quota';
 import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDirectory';
-import type {
-  AgentRunCredential,
-  CodexCollaborationMode,
-  HeteroBrainExecTarget,
-  HeteroBuiltinTools,
-  HeteroCallerTool,
-  HeteroHandToolsMode,
-  HeteroPermissionMode,
+import {
+  type AgentRunCredential,
+  type CodexCollaborationMode,
+  DEVICE_AGENT_CREDENTIAL_PROVIDERS,
+  type HeteroBrainExecTarget,
+  type HeteroBuiltinTools,
+  type HeteroCallerTool,
+  type HeteroHandToolsMode,
+  type HeteroPermissionMode,
 } from '@lobechat/types';
 
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
@@ -85,9 +86,10 @@ export interface SpawnHeteroAgentRunParams {
   resumeFallbackSystemContext?: string;
   resumeSessionId?: string;
   /**
-   * Credential the server sent for this run only (Claude Code). It outranks
-   * an installed credential and account routing, reaches the child through
-   * its env alone, and is never logged or saved to the task registry.
+   * Credential the server sent for this run only (Claude Code, Codex,
+   * Antigravity). It outranks an installed credential and account routing,
+   * reaches the child through its env alone, and is never logged or saved to
+   * the task registry.
    */
   runCredential?: AgentRunCredential;
   /** See `AgentRunRequestMessage.runtimePrompt`. */
@@ -134,7 +136,7 @@ export function spawnHeteroAgentRun(
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
   // Only agents that accept an installed credential pay for the lookup.
-  if (params.agentType !== 'claude-code' && params.agentType !== 'codex') {
+  if (!(DEVICE_AGENT_CREDENTIAL_PROVIDERS as readonly string[]).includes(params.agentType)) {
     return spawnWithAccountRouting(params, logger);
   }
 

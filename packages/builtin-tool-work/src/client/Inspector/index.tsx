@@ -1,10 +1,8 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { cssVar, cx, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
-
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import {
   type CreateWorkArgs,
@@ -43,25 +41,17 @@ const WorkInspector = ({
   const imageCount = pending ? undefined : pluginState?.work?.imageCount;
 
   return (
-    <div className={cx(inspectorTextStyles.root, pending && shinyTextStyles.shinyText)}>
-      <span>{t(`builtins.builtin-work.apiName.${apiName}` as any)}</span>
-      {subject && <span className={highlightTextStyles.primary}>{subject}</span>}
-      {typeof imageCount === 'number' && !failed && (
-        <Text
-          as={'span'}
-          color={cssVar.colorTextSecondary}
-          fontSize={12}
-          style={{ marginInlineStart: 6 }}
-        >
-          {t('builtins.builtin-work.inspector.images', { count: imageCount })}
-        </Text>
-      )}
-      {failed && (
-        <Text as={'span'} color={cssVar.colorError} fontSize={12} style={{ marginInlineStart: 6 }}>
-          {t('builtins.builtin-work.inspector.failed')}
-        </Text>
-      )}
-    </div>
+    <InspectorRow
+      active={pending}
+      error={failed && t('builtins.builtin-work.inspector.failed')}
+      subject={subject}
+      title={t(`builtins.builtin-work.apiName.${apiName}` as any)}
+      meta={
+        typeof imageCount === 'number' &&
+        !failed &&
+        t('builtins.builtin-work.inspector.images', { count: imageCount })
+      }
+    />
   );
 };
 

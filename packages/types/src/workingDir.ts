@@ -201,6 +201,21 @@ export const getWorkingDirSessionPath = (
   return entry.sessionPath || entry.path;
 };
 
+/**
+ * `entry` without the worktree the app created for one topic ("New worktree"),
+ * i.e. just its source directory. Such a worktree belongs to that conversation
+ * alone; a directory remembered outside it (a device's recent list, an agent's
+ * per-device choice) must not hand it to the next topic. `sessionPath` marks one
+ * too: it is only ever written for a worktree the app created. A worktree a
+ * person selected carries neither and is kept.
+ */
+export const dropTopicWorktree = <T extends WorkingDirConfig>(entry: T): T => {
+  if (!entry.git?.autoCreated && !entry.sessionPath) return entry;
+  // The branch, PR and upstream in `git` describe that worktree, not the source.
+  const { git: _git, sessionPath: _sessionPath, ...source } = entry;
+  return source as T;
+};
+
 const gitLinkedPullRequestSchema = z.object({
   ciStatus: z.enum(['failure', 'pending', 'success', 'unknown']).optional(),
   headRefName: z.string().optional(),

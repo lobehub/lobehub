@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf16"
 
 	"github.com/go-jose/go-jose/v4"
 	"golang.org/x/sync/singleflight"
@@ -32,10 +34,23 @@ const (
 	documentMaxAge  = 24 * time.Hour
 	keySetMinAge    = time.Minute
 	cachedDocuments = 100
+	// documentIDLimit is what the database can keep.
+	documentIDLimit = 255
 )
 
+// invisibleLetters are letters and marks that show nothing.
+const invisibleLetters = "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0"
+
+// documentGrants are the grant types of a client with a document. Whoever has a
+// website can have one, and every other way to a token leaves out the redirect
+// to an address of the client, so a stranger could use its name.
+var documentGrants = []string{clients.GrantAuthorizationCode, clients.GrantRefreshToken}
+
 // documents loads clients that are identified by the URL of their metadata
-// (OAuth Client ID Metadata Document), and their keys.
+// (OAuth Client ID Metadata Document), and their keys. They may ask for all that
+// a registered client may ask for. But nobody has registered them here, so they
+// only sign in where the user sees who asks: see limit and consentPrompt.
+// src/libs/oidc-provider/urlClients.ts has the same rules.
 type documents struct {
 	rules  business.Documents
 	http   *http.Client
@@ -98,7 +113,7 @@ const documentFailed = "client_id metadata document fetch failed"
 func (d *documents) client(ctx context.Context, id string) (*clients.Client, error) {
 	client := d.cached(id)
 	if client == nil {
-		if !d.rules.AllowFetch(id) {
+		if len(id) > documentIDLimit || !d.rules.AllowFetch(id) {
 			return nil, refusedDocument("client_id metadata document fetch not allowed", "")
 		}
 		// Whoever waits for it as well should not lose it when this request ends.
@@ -144,6 +159,9 @@ func (d *documents) load(ctx context.Context, id string) (*clients.Client, error
 	if err != nil {
 		return nil, refusedDocument(err.Error(), "")
 	}
+	if err := d.limit(client); err != nil {
+		return nil, err
+	}
 
 	age := min(max(maxAge(header), documentMinAge), documentMaxAge)
 	d.mu.Lock()
@@ -166,6 +184,42 @@ func remember[T any](known map[string]T, id string, value T, until func(T) time.
 		}
 	}
 	delete(known, first)
+}
+
+// limit takes away what a stranger must not have. An answer with a token
+// in it needs no proof of the client (PKCE), and the page after a sign-out could
+// be anywhere, reached through a link to this service.
+func (d *documents) limit(client *clients.Client) error {
+	client.GrantTypes = slices.DeleteFunc(client.GrantTypes, func(it string) bool { return !slices.Contains(documentGrants, it) })
+	client.ResponseTypes = slices.DeleteFunc(client.ResponseTypes, func(it string) bool { return it != "code" })
+	client.PostLogoutRedirectURIs = nil
+	if len(client.ResponseTypes) == 0 {
+		return refusedDocument("client_id metadata document must allow the response type code", "")
+	}
+	if client.JWKSURI != "" { // elsewhere, a stranger would pick what this service loads
+		u := clients.ParseURL(client.JWKSURI)
+		if u == nil || clients.Origin(u) != clients.Origin(clients.ParseURL(client.ID)) {
+			return refusedDocument("client_id metadata document jwks_uri must be on the site of the client", "")
+		}
+	}
+	if client.Name != "" && !isPlainName(client.Name) {
+		return refusedDocument(fmt.Sprintf("client_name must have letters or digits, at most %d characters, and no invisible ones", maxClientName), "")
+	}
+	return nil
+}
+
+// isPlainName refuses a name that could hide the host below it on the consent
+// page: a long or an empty one, or one with line breaks or a changed direction
+// of writing.
+func isPlainName(name string) bool {
+	visible := false
+	for _, c := range name {
+		if unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || strings.ContainsRune(invisibleLetters, c) {
+			return false
+		}
+		visible = visible || unicode.IsLetter(c) || unicode.IsNumber(c)
+	}
+	return visible && len(utf16.Encode([]rune(name))) <= maxClientName
 }
 
 func checkDocument(id string, given clients.Metadata) error {

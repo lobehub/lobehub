@@ -30,6 +30,22 @@ describe('resolveAgentManagementManifest', () => {
     expect(systemPrompt).not.toContain('backgroundColor');
   });
 
+  // `title` was offered as the "display name", so renaming an agent replaced its role.
+  it('offers the name and the role as two fields', () => {
+    const parametersOf = (name: string) =>
+      AgentManagementManifest.api.find((a) => a.name === name)!.parameters as any;
+    const created = parametersOf(AgentManagementApiName.createAgent);
+    const updatedMeta = parametersOf(AgentManagementApiName.updateAgent).properties.meta;
+
+    for (const { properties } of [created, updatedMeta]) {
+      expect(properties.name.description).toContain('personal name');
+      expect(properties.title.description).toContain('role');
+      expect(properties.title.description).not.toMatch(/display name/i);
+    }
+    expect(created.required).toEqual(['title']);
+    expect(systemPrompt).toContain('`updateAgent` with `meta.name` for the name');
+  });
+
   // installPlugin(source: 'market') needs an identifier the model can only get
   // from a marketplace search; without one it guessed ids.
   it('pairs market installPlugin with searchMarketTools', () => {

@@ -8,10 +8,10 @@ import { useTranslation } from 'react-i18next';
 import { useSession } from '@/libs/better-auth/auth-client';
 import type { OidcClientMetadata } from '@/types/oidc';
 
+import { appHostOf } from './Consent/appHost';
 import ConsentAccount from './Consent/ConsentAccount';
 import ConsentActions from './Consent/ConsentActions';
 import ConsentHeader from './Consent/ConsentHeader';
-import { redirectHostOf } from './Consent/scopeItems';
 import DesktopSignInNotice from './DesktopSignInNotice';
 
 interface LoginConfirmProps {
@@ -38,7 +38,7 @@ const LoginConfirmClient = memo<LoginConfirmProps>(
       <Flexbox gap={20} style={{ paddingBlockStart: 8 }} width={'min(100%,400px)'}>
         <ConsentHeader
           clientDisplayName={clientDisplayName}
-          host={redirectHostOf(redirectUri)}
+          host={appHostOf(clientId, redirectUri)}
           isFirstParty={clientMetadata.isFirstParty}
           logoUrl={clientMetadata.logo}
           title={t('login.title', { clientName: clientDisplayName })}

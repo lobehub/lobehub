@@ -2738,7 +2738,7 @@ export type ModelReasoningConfigResult = {
 };
 
 export type ModelReasoningConfig = {
-    reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     reasoningMode?: 'standard' | 'pro';
 };
 
@@ -3855,6 +3855,7 @@ export type TaskListItem = {
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
+    credentialAllowance: TaskCredentialAllowance | null;
     currentTopicId: string | null;
     deletedAt: string | null;
     description: string | null;
@@ -3999,6 +4000,14 @@ export type TaskContext = {
     [key: string]: unknown;
 };
 
+export type TaskCredentialAllowance = {
+    agentId: string;
+    allowedAt: string;
+    allowedBy: string;
+    contentHash: string;
+    keys: Array<string>;
+};
+
 export type TaskLabelRef = {
     color?: string | null;
     id: string;
@@ -4018,6 +4027,7 @@ export type Task = {
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
+    credentialAllowance: TaskCredentialAllowance | null;
     currentTopicId: string | null;
     deletedAt: string | null;
     description: string | null;
@@ -24257,7 +24267,7 @@ export type PostApiV1RunsData = {
         /**
          * Reasoning effort for every model call of this run, one of the levels the run's model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. The run's model is `model` when given, else the one the conversation is pinned to, else the agent's. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to keep the model's reasoning settings.
          */
-        reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+        reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
         runtimePrompt?: 'default' | 'none';
         scheduledAt?: string;
         tools?: Array<RunFunctionTool>;
@@ -30889,7 +30899,7 @@ export type PostApiV1ObjectsGenerationsData = {
         /**
          * Reasoning effort, one of the levels the model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to send no effort: DeepSeek V4 structured output then runs without reasoning, since its thinking mode cannot be forced to call the schema tool.
          */
-        reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+        reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     };
     headers?: {
         /**

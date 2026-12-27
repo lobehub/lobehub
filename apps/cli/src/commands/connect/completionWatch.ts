@@ -15,6 +15,12 @@ type WireResult = ToolCallResponseMessage['result'];
 const COMPLETION_OBSERVATION_TIMEOUT_MS = 600_000;
 
 export interface CompletionReplyOptions {
+  /** Runs a tool where the watched command runs; this process by default. */
+  executeTool?: (
+    apiName: string,
+    argumentsJson: string,
+    timeout: number,
+  ) => ReturnType<typeof executeToolCall>;
   getReporter: () => CompletionReporter | null | undefined;
   getToolAuth: () => Parameters<typeof executeToolCall>[3];
   /** Marks the watch as running work; the returned function ends it. */
@@ -40,7 +46,14 @@ export interface CompletionReplyOptions {
 export const prepareCompletionReply = (
   request: ToolCallRequestMessage,
   result: WireResult,
-  { getReporter, getToolAuth, hold, logger }: CompletionReplyOptions,
+  {
+    getReporter,
+    getToolAuth,
+    executeTool = (apiName, argumentsJson, timeout) =>
+      executeToolCall(apiName, argumentsJson, timeout, getToolAuth()),
+    hold,
+    logger,
+  }: CompletionReplyOptions,
 ): WireResult => {
   const shellId = resolveWatchableShell(request, result);
   if (!shellId || !request.operationId || !request.completion) return result;
@@ -50,11 +63,10 @@ export const prepareCompletionReply = (
     getReporter,
     logger,
     observe: async () => {
-      const output = await executeToolCall(
+      const output = await executeTool(
         'getCommandOutput',
         JSON.stringify({ shell_id: shellId, timeout: COMPLETION_OBSERVATION_TIMEOUT_MS }),
         COMPLETION_OBSERVATION_TIMEOUT_MS,
-        getToolAuth(),
       );
       const running = (output.state as { running?: unknown } | undefined)?.running === true;
       const final: WireResult = { content: output.content, success: output.success };

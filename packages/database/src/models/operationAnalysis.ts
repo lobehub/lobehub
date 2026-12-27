@@ -72,6 +72,7 @@ export class OperationAnalysisModel {
       evidence: feedback.evidence,
       fault: feedback.fault,
       feedbackVersion: feedback.feedbackVersion,
+      labels: { feedback: feedback.labels },
       reason: feedback.reason,
       result: feedback.result,
       targetMessageId: feedback.targetMessageId,
@@ -84,7 +85,7 @@ export class OperationAnalysisModel {
     return this.upsert(target, {
       category: result.category,
       intent: result.intent ?? null,
-      labels: result.labels ?? null,
+      labels: { classification: result.labels ?? {} },
       // Feedback has no metadata of its own yet, so classification provenance owns the column.
       metadata: result.metadata ?? null,
       model: result.model,
@@ -240,7 +241,13 @@ export class OperationAnalysisModel {
       })
       .onConflictDoUpdate({
         // `review` is left out on purpose; only `setReview` writes it.
-        set: { ...scope, ...values, updatedAt: new Date() },
+        set: {
+          ...scope,
+          ...values,
+          // Both writers share the column: replace this writer's key, keep the other one.
+          labels: sql`coalesce(${operationAnalyses.labels}, '{}'::jsonb) || coalesce(excluded.labels, '{}'::jsonb)`,
+          updatedAt: new Date(),
+        },
         // Never touch another owner's row, whatever operation id the caller passed.
         setWhere: this.ownership(),
         target: operationAnalyses.operationId,

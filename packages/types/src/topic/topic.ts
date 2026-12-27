@@ -8,6 +8,7 @@ import type {
   HeterogeneousSpeedMode,
 } from '../agent/heteroSelectorCapabilities';
 import type { SerializedAgentHook } from '../agentHook';
+import type { ChannelRunTopicSource } from '../channelRunTopic';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
 import type { HeteroPermissionMode, HeteroPermissionModeFallback } from '../heteroPermissionMode';
@@ -19,6 +20,7 @@ import type { OwnedWorktree } from '../ownedWorktree';
 import type { OnboardingUnderstandingSession } from '../understanding';
 import type { OnboardingTaskRecommendationSession } from '../user/onboardingTasks';
 import type { TopicPullRequestsMeta } from '../work';
+import type { ChatTopicBotContext } from './botContext';
 import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
 
 export type ShareVisibility = 'private' | 'link';
@@ -91,60 +93,6 @@ export interface TopicUserMemoryExtractRunState {
 export interface ChatTopicWebhookContext {
   threadKey: string;
   webhookId: string;
-}
-
-export interface ChatTopicBotContext {
-  applicationId: string;
-  /**
-   * Whether the sender, not being the owner, sits in a channel whose members
-   * may all use the owner's devices (`settings.devicePolicy = 'channel'` +
-   * `settings.deviceChannelAllowFrom`). Absent means no channel grant.
-   */
-  isDeviceChannelGranted?: boolean;
-  /**
-   * Whether the conversation is outside the channels the owner limited device
-   * use to (`settings.deviceChannelPolicy = 'allowlist'` +
-   * `settings.deviceChannelAllowFrom`). Denies device access to everyone,
-   * the owner included. Absent means no channel restriction.
-   */
-  isDeviceChannelRestricted?: boolean;
-  /**
-   * Whether the sender, not being the owner, is on the owner's device list
-   * (`settings.devicePolicy = 'allowlist'` + `settings.deviceAllowFrom`).
-   * Computed with `isOwner` in `buildBotContext`; absent means not trusted.
-   */
-  isDeviceTrusted?: boolean;
-  /**
-   * Whether the message sender is the bot owner. Computed at the bot
-   * router/dispatcher entry point as
-   *   `senderExternalUserId === settings.userId`.
-   *
-   * Downstream policy (`resolveDeviceAccessPolicy`) consumes this directly
-   * and never recomputes — the routers own the owner-identity check.
-   *
-   * Fail-closed: if `settings.userId` is missing or the sender ID can't be
-   * resolved, this MUST be `false`. Never default to `true` "when in doubt".
-   */
-  isOwner: boolean;
-  /**
-   * Set when the run originated from the shared Messenger bot (Telegram global
-   * token, Slack per-workspace install, Discord global token). The value is
-   * the messenger installation key (`<platform>:<tenantId>` or
-   * `<platform>:singleton`) — `BotCallbackService` uses its presence as the
-   * deterministic switch to resolve credentials via the messenger install
-   * store instead of `agent_bot_providers`.
-   */
-  messengerInstallationKey?: string;
-  platform: string;
-  platformThreadId: string;
-  /**
-   * Platform-assigned ID of the actual sender of the inbound message
-   * (e.g. Discord/Slack `user.id`, Telegram `from.id`). Distinct from
-   * `applicationId` (the bot itself) — required so downstream code can tell
-   * "owner @ bot" apart from "external user @ bot" without re-reading
-   * platform-specific message shapes.
-   */
-  senderExternalUserId: string;
 }
 
 export interface OnboardingSessionSnapshot {
@@ -967,6 +915,8 @@ export const chatTopicStatusSchema = z.enum(TOPIC_STATUSES);
 export type ChatTopicStatus = z.infer<typeof chatTopicStatusSchema>;
 
 export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
+  /** Where and for whom a Channel run was asked; set on the Channel topics of an agent's list. */
+  channelRun?: ChannelRunTopicSource;
   completedAt?: Date | null;
   /** USD cost of the topic, rolled up from its messages and runs; set by detail queries. */
   cost?: number | null;
@@ -1085,62 +1035,6 @@ export interface CreateTopicParams {
   sessionId?: string | null;
   title: string;
   trigger?: string;
-}
-
-export interface QueryTopicParams {
-  agentId?: string | null;
-  current?: number;
-  /**
-   * Scope an `agentId` query to the builder conversations that configured one
-   * target — see `ChatTopicMetadata.editingGroupId`. Ignored without `agentId`.
-   */
-  editingAgentId?: string | null;
-  editingGroupId?: string | null;
-  /**
-   * Exclude topics by status (e.g. ['completed'])
-   */
-  excludeStatuses?: string[];
-  /**
-   * Exclude topics by trigger types (e.g. ['cron'])
-   * Ignored when includeTriggers is provided.
-   */
-  excludeTriggers?: string[];
-  /**
-   * Group ID to filter topics by
-   */
-  groupId?: string | null;
-  /**
-   * Include only topics whose trigger matches one of these values.
-   * Takes precedence over excludeTriggers when provided.
-   */
-  includeTriggers?: string[];
-  /**
-   * Whether this is an inbox agent query.
-   * When true, also includes legacy inbox topics (sessionId IS NULL AND groupId IS NULL AND agentId IS NULL)
-   */
-  isInbox?: boolean;
-  /**
-   * Only topics the caller created (`topics.userId`). Meaningful in a
-   * workspace, where the list otherwise shows every member's topics.
-   */
-  onlyMine?: boolean;
-  pageSize?: number;
-  /**
-   * Server-side ordering. Defaults to `updatedAt`. Use `status` to back the
-   * sidebar "group by status" mode so high-priority topics stay on page one.
-   */
-  sortBy?: TopicQuerySortBy;
-  /**
-   * Include only topics matching the given trigger types (positive filter)
-   */
-  triggers?: string[];
-  /**
-   * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
-   * `tokenUsage`). Only the per-agent Topics management page opts in —
-   * sidebar paths stay lean. `trigger` is returned either way.
-   */
-  withDetails?: boolean;
 }
 
 /**

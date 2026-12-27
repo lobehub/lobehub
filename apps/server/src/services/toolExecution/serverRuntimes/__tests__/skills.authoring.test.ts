@@ -221,6 +221,7 @@ describe('skillsRuntime skill authoring', () => {
       files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
       name: 'weekly-report',
       note: 'first version',
+      summary: 'what changes for you',
     });
 
     expect(SkillRegistryService).toHaveBeenCalledWith({}, 'user-1', 'ws-1');
@@ -235,10 +236,12 @@ describe('skillsRuntime skill authoring', () => {
       ],
       name: 'weekly-report',
       note: 'first version',
+      summary: 'what changes for you',
       origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
     });
     expect(result.success).toBe(true);
     expect(result.state).toEqual({
+      agentId: 'agent-1',
       files: ['scripts/collect.py'],
       id: 'skill-1',
       name: 'weekly-report',
@@ -292,6 +295,7 @@ describe('skillsRuntime skill authoring', () => {
       files: { remove: ['scripts/collect.py'] },
       id: 'skill-1',
       note: 'drop collector',
+      summary: 'what changes for you',
     });
 
     expect(registry.updateAgentSkill).toHaveBeenCalledWith({
@@ -301,10 +305,17 @@ describe('skillsRuntime skill authoring', () => {
       description: undefined,
       files: { remove: ['scripts/collect.py'] },
       note: 'drop collector',
+      summary: 'what changes for you',
       origin: { agentId: 'agent-1', kind: 'agent' },
       target: { id: 'skill-1', name: undefined },
     });
-    expect(result.state).toEqual({ files: [], id: 'skill-1', name: 'weekly-report', version: 4 });
+    expect(result.state).toEqual({
+      agentId: 'agent-1',
+      files: [],
+      id: 'skill-1',
+      name: 'weekly-report',
+      version: 4,
+    });
   });
 
   it('passes registry error codes through to the tool result', async () => {
@@ -318,6 +329,7 @@ describe('skillsRuntime skill authoring', () => {
       body: 'new',
       name: 'weekly-report',
       note: 'tighten the window',
+      summary: 'what changes for you',
     });
 
     expect(result.success).toBe(false);
@@ -336,6 +348,7 @@ describe('skillsRuntime skill authoring', () => {
       body: 'new',
       name: 'weekly-report',
       note: 'tighten the window',
+      summary: 'what changes for you',
     });
 
     expect(result.success).toBe(false);
@@ -354,7 +367,7 @@ describe('skillsRuntime skill authoring', () => {
 
     expect(result.success).toBe(false);
     expect(result.error.type).toBe('INVALID');
-    expect(result.content).toContain('Pass note');
+    expect(result.content).toContain('note: ');
     expect(registry.createAgentSkill).not.toHaveBeenCalled();
   });
 
@@ -365,7 +378,7 @@ describe('skillsRuntime skill authoring', () => {
 
     expect(result.success).toBe(false);
     expect(result.error.type).toBe('INVALID');
-    expect(result.content).toContain('Pass note');
+    expect(result.content).toContain('note: ');
     expect(registry.updateAgentSkill).not.toHaveBeenCalled();
   });
 

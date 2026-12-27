@@ -22,17 +22,17 @@ Authorization: Bearer <token>
 服务端根据令牌的形态判断其类型：
 
 - 符合 API Key 格式（`sk-lh-` 加 58 位小写字母和数字，较早创建的 Key 为 16 位）的令牌按 **API Key** 查找。Key 必须处于启用状态且未过期。
-- 其他令牌一律按 **OIDC 访问令牌** 校验（受众为 `urn:lobehub:chat` 或 `<origin>/api/v1` 的 RS256 JWT），由部署自身的 OIDC 提供方签发。自托管实例只有在配置了 `JWKS_KEY` 时才接受 OIDC 令牌。
+- 其他令牌一律按 **OIDC 访问令牌** 校验（受众为 `urn:lobehub:chat` 或 API 地址的 RS256 JWT），由部署自身的 OIDC 提供方签发。自托管实例只有在配置了 `JWKS_KEY` 时才接受 OIDC 令牌。
 
 不存在 `X-API-Key` 请求头。缺少令牌或令牌无效时返回 `401`，并附带一个说明去哪里认证的质询头：
 
 ```http
-WWW-Authenticate: Bearer realm="LobeHub API", resource_metadata="https://app.lobehub.com/.well-known/oauth-protected-resource/api/v1"
+WWW-Authenticate: Bearer realm="LobeHub API", resource_metadata="https://api.lobehub.com/.well-known/oauth-protected-resource/api/v1"
 ```
 
-该地址是 API 的 [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) 受保护资源元数据：资源（`<origin>/api/v1`）、它的授权服务器以及令牌的携带方式。授权服务器是 `<origin>/oidc`；如果部署为 OIDC 服务配置了独立域名，则是该域名，例如 LobeHub Cloud 的 `https://oidc.lobehub.com`。只有启用 OIDC 时才会列出授权服务器。各端点地址以它的 [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) 元数据为准：`https://oidc.lobehub.com/.well-known/oauth-authorization-server`，或者 `<origin>/oidc` 对应的 `<origin>/.well-known/oauth-authorization-server/oidc`。
+该地址是 API 的 [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) 受保护资源元数据：资源、它的授权服务器以及令牌的携带方式。授权服务器是 `<origin>/oidc`；如果部署为 OIDC 服务配置了独立域名，则是该域名，例如 LobeHub Cloud 的 `https://oidc.lobehub.com`。只有启用 OIDC 时才会列出授权服务器。各端点地址以它的 [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) 元数据为准：`https://oidc.lobehub.com/.well-known/oauth-authorization-server`，或者 `<origin>/oidc` 对应的 `<origin>/.well-known/oauth-authorization-server/oidc`。
 
-按这些文档自动发现登录方式的客户端，应发送读到的 `resource`，即 `<origin>/api/v1`。这样得到的令牌只能用于 `/api/v1`。
+按这些文档自动发现登录方式的客户端，应发送读到的 `resource`：LobeHub Cloud 上是 `https://api.lobehub.com/api/v1`，自托管实例上是 `<origin>/api/v1`。这样得到的令牌只能用于 `/api/v1`。在 LobeHub Cloud 上，请给这类客户端填写 `api.lobehub.com` 的地址：如果元数据里的地址与填写的不一致，客户端会拒绝登录。API Key 和受众为 `urn:lobehub:chat` 的令牌在 `app.lobehub.com` 上同样可用。
 
 ## 选择凭证
 
@@ -94,7 +94,7 @@ LobeHub 在 `<origin>/oidc` 运行 OpenID Connect 提供方。
      &state=<random state>
    ```
 
-   `resource=urn:lobehub:chat` 用于请求 `/api/v1` 接受的访问令牌，也可以写 API 的地址 `resource=<origin>/api/v1`。`offline_access` 配合 `prompt=consent` 会返回刷新令牌。
+   `resource=urn:lobehub:chat` 用于请求 `/api/v1` 接受的访问令牌，也可以写 API 的地址，例如 LobeHub Cloud 的 `resource=https://api.lobehub.com/api/v1`。`offline_access` 配合 `prompt=consent` 会返回刷新令牌。
 
 3. 登录后，LobeHub 携带 `code` 和 `state` 重定向到 `redirect_uri`。如果 `state` 不匹配，应拒绝该回调。
 

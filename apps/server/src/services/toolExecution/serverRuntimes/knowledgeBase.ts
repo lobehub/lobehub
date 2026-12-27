@@ -28,6 +28,11 @@ import {
 } from '@/server/services/knowledgeBaseAccess';
 
 import type { ToolExecutionContext } from '../types';
+import {
+  hidePrivateDocuments,
+  type KnowledgeServices,
+  resolvePrivateDocuments,
+} from './hidePrivateDocuments';
 import { type ServerRuntimeRegistration } from './types';
 
 /** The knowledge-base runtime for one run. The documents tool uses it to reach every library. */
@@ -126,8 +131,8 @@ export const createKnowledgeBaseRuntime = (
     }
   };
 
-  return new KnowledgeBaseExecutionRuntime(
-    {
+  const services: KnowledgeServices = {
+    rag: {
       getFileContents: (fileIds) =>
         searchService.getFileContents(fileIds, { resolveUsableKnowledgeBaseIds }),
       semanticSearchForChat: async ({ knowledgeIds, query, topK }) => {
@@ -152,7 +157,7 @@ export const createKnowledgeBaseRuntime = (
         };
       },
     },
-    {
+    knowledgeBase: {
       addFilesToKnowledgeBase: async (knowledgeBaseId, ids) => {
         await assertKnowledgeBaseBrowsable(accessCtx, knowledgeBaseId);
         // Same gate as the lambda route: only items the caller can already
@@ -271,7 +276,7 @@ export const createKnowledgeBaseRuntime = (
         await knowledgeBaseModel.deleteWithFiles(id);
       },
     },
-    {
+    document: {
       createDocument: async ({ content, fileType, knowledgeBaseId, parentId, title }) => {
         // Same Markdown write as `lh doc create`: real editor state, and no
         // body heading that repeats the title.
@@ -329,7 +334,7 @@ export const createKnowledgeBaseRuntime = (
         return { id: result.id };
       },
     },
-    {
+    file: {
       getFileItemById: async (id) => {
         const item = await fileModel.findById(id);
         if (!item) return undefined;
@@ -381,8 +386,14 @@ export const createKnowledgeBaseRuntime = (
         };
       },
     },
-    wording,
-  );
+  };
+
+  const privateDocuments = resolvePrivateDocuments(context);
+  const { document, file, knowledgeBase, rag } = privateDocuments
+    ? hidePrivateDocuments(services, privateDocuments)
+    : services;
+
+  return new KnowledgeBaseExecutionRuntime(rag, knowledgeBase, document, file, wording);
 };
 
 export const knowledgeBaseRuntime: ServerRuntimeRegistration = {

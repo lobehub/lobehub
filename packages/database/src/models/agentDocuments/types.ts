@@ -10,6 +10,7 @@ import type {
   DocumentLoadRules,
   PolicyLoad,
 } from '@lobechat/agent-templates';
+import type { AgentDocumentAudience } from '@lobechat/types';
 
 export {
   AgentAccess,
@@ -85,6 +86,8 @@ export interface AgentDocumentWithRules extends AgentDocument, AgentDocumentDeri
 
 /** A document-tree entry with its optional original uploaded file. */
 export interface AgentDocumentListItem extends AgentDocumentDerivedFields {
+  /** Conversations the document may be used in. */
+  audience: AgentDocumentAudience;
   /** When the backing document was created. */
   createdAt: Date;
   description: string | null;
@@ -100,7 +103,10 @@ export interface AgentDocumentListItem extends AgentDocumentDerivedFields {
   fileType: string;
   id: string;
   loadPosition: DocumentLoadPositionType | undefined;
+  /** Token cap of an `always` document; missing means the whole text. */
+  maxTokens: number | undefined;
   parentId: string | null;
+  policyLoad: PolicyLoad;
   sourceType: AgentDocumentSourceType;
   templateId: string | null;
   title: string;
@@ -165,6 +171,8 @@ export interface AgentDocumentContextPayload {
 }
 
 export interface ToolUpdateLoadRule {
+  /** Left out while a document becomes `always`, it falls back to `private`. */
+  audience?: AgentDocumentAudience;
   keywordMatchMode?: 'all' | 'any';
   keywords?: string[];
   maxDocuments?: number;

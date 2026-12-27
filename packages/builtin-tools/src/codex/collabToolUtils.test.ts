@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  formatCollabStatus,
   getCollabAgentEntries,
   getCollabPrompt,
   getCollabStatusTone,
@@ -87,12 +86,5 @@ describe('getCollabStatusTone', () => {
     expect(getCollabStatusTone('in_progress')).toBe('processing');
     expect(getCollabStatusTone('pending_init')).toBe('muted');
     expect(getCollabStatusTone()).toBe('muted');
-  });
-});
-
-describe('formatCollabStatus', () => {
-  it('humanizes snake_case statuses', () => {
-    expect(formatCollabStatus('pending_init')).toBe('pending init');
-    expect(formatCollabStatus()).toBe('');
   });
 });

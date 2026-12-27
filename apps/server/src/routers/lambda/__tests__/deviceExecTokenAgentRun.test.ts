@@ -56,11 +56,20 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
   DeviceExecGrantModel: class {
     async findActive(deviceId: string, granteeId: string) {
       return mocks.activeGrants.has(`${deviceId}:${granteeId}`)
-        ? { granteeId, id: `grant-${deviceId}-${granteeId}` }
+        ? { granteeId, id: `grant-${deviceId}-${granteeId}`, scope: 'user' }
+        : undefined;
+    }
+    async acquireActive(deviceId: string, granteeId: string) {
+      return mocks.activeGrants.has(`${deviceId}:${granteeId}`)
+        ? {
+            grant: { granteeId, id: `grant-${deviceId}-${granteeId}`, scope: 'user' },
+            singleUse: false,
+          }
         : undefined;
     }
     async touch() {}
   },
+  resolveExecCallerContext: async () => ({}),
 }));
 vi.mock('@/server/services/heterogeneousAgent/operationPrincipal', async (importOriginal) => ({
   ...(await importOriginal<typeof OperationPrincipal>()),

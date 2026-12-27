@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/lobehub/lobehub/go/business"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/oidc/keys"
+	"github.com/lobehub/lobehub/go/oidc/tokens"
 	"github.com/lobehub/lobehub/go/server"
 	"github.com/lobehub/lobehub/go/verify"
 )
@@ -97,6 +99,77 @@ func TestTokenService(t *testing.T) {
 	}
 }
 
+type rulesWithOnly struct {
+	business.RulePolicy
+	keys *keys.Set
+}
+
+func (r rulesWithOnly) Issuers() []business.Rules {
+	return []business.Rules{{Issuer: "https://id.test", Keys: r.keys}}
+}
+
+// The main service knows the deployment's own keys by their being good for both.
+func TestTheKeysOfTheDeploymentStayInBothLists(t *testing.T) {
+	config, err := configure(environment("postgres://unused"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := newKeys(t, "another")
+	logins := business.Default()
+	rules := logins.Rules
+	logins.Rules = func(d business.Deployment) (business.RulePolicy, error) {
+		policy, err := rules(d)
+		return rulesWithOnly{policy, other}, err
+	}
+	internal := business.Default()
+	internal.TokenTypes = func(_ business.Deployment, types map[string]business.TokenType) error {
+		for name, it := range types {
+			it.Issuer, it.Purpose, it.Keys = tokens.InternalIssuer, name, other
+			types[name] = it
+		}
+		return nil
+	}
+	for name, slots := range map[string]business.Slots{"logins": logins, "internal tokens": internal} {
+		if _, err := server.New(slots, config, nil); err == nil || !strings.Contains(err.Error(), "JWKS_KEY") {
+			t.Errorf("%s with other keys only: %v", name, err)
+		}
+	}
+
+	// And no other key is, or the main service would trust it for everything.
+	both := business.Default()
+	both.Rules = func(d business.Deployment) (business.RulePolicy, error) {
+		policy, err := rules(d)
+		return rulesWithKeys{policy, other}, err
+	}
+	both.TokenTypes = func(_ business.Deployment, types map[string]business.TokenType) error {
+		types["own"] = business.TokenType{
+			Issuer: tokens.InternalIssuer, Purpose: "own", Keys: other,
+			TTL: time.Minute, MaxTTL: time.Minute, Callers: []string{"lobehub"},
+		}
+		return nil
+	}
+	if _, err := server.New(both, config, nil); err == nil || !strings.Contains(err.Error(), "another") {
+		t.Errorf("one other key for both: %v", err)
+	}
+}
+
+func newKeys(t *testing.T, kid string) *keys.Set {
+	t.Helper()
+	private, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: private, KeyID: kid}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := keys.Parse(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
 type rulesWithKeys struct {
 	business.RulePolicy
 	keys *keys.Set
@@ -114,18 +187,7 @@ func TestAnotherIssuerNeedsKeysWithIDsOfTheirOwn(t *testing.T) {
 	}
 	id := config.Provider.Deployment.Keys.Public().Keys[0].KeyID
 	for kid, ok := range map[string]bool{"another": true, id: false} {
-		private, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: private, KeyID: kid}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		set, err := keys.Parse(string(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
+		set := newKeys(t, kid)
 		slots := business.Default()
 		rules := slots.Rules
 		slots.Rules = func(d business.Deployment) (business.RulePolicy, error) {

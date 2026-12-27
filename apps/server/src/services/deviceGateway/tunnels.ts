@@ -2,6 +2,7 @@ import { devicePrincipal, GatewayHttpClient } from '@lobechat/device-gateway-cli
 import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
+import { gatewaySecretHeaders } from '@/server/utils/gatewayHeaders';
 
 const log = debug('lobe-server:device-tunnels');
 
@@ -120,7 +121,11 @@ export class DeviceTunnelRegistry {
     if (!url || !token) return null;
 
     if (!this.client) {
-      this.client = new GatewayHttpClient({ gatewayUrl: url, serviceToken: token });
+      this.client = new GatewayHttpClient({
+        gatewayUrl: url,
+        headers: gatewaySecretHeaders(),
+        serviceToken: token,
+      });
     }
     return this.client;
   }

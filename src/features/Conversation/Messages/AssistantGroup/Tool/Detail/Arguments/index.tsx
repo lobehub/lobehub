@@ -1,4 +1,4 @@
-import { ActionIcon, cssVar, cx, Divider, Flexbox, Highlighter, Text } from '@lobehub/ui';
+import { ActionIcon, cssVar, cx, Flexbox, Highlighter, Text } from '@lobehub/ui';
 import { WrapText } from 'lucide-react';
 import { parse } from 'partial-json';
 import type { ReactNode } from 'react';
@@ -71,7 +71,7 @@ const Arguments = memo<ArgumentsProps>(
       }));
 
       contentNode = (
-        <Flexbox paddingBlock={4} paddingInline={16}>
+        <Flexbox paddingBlock={'0 8px'} paddingInline={12}>
           <Descriptions
             revealCopyOnHover
             bordered={false}
@@ -99,10 +99,12 @@ const Arguments = memo<ArgumentsProps>(
           align={'center'}
           gap={4}
           justify={'space-between'}
-          paddingBlock={8}
-          paddingInline={16}
+          paddingBlock={4}
+          paddingInline={12}
         >
-          <Text>{t('arguments.title')}</Text>
+          <Text fontSize={12} style={{ color: cssVar.colorTextTertiary }}>
+            {t('arguments.title')}
+          </Text>
           <Flexbox horizontal gap={4}>
             <ActionIcon
               active={wrap}
@@ -119,7 +121,6 @@ const Arguments = memo<ArgumentsProps>(
             {actions}
           </Flexbox>
         </Flexbox>
-        <Divider style={{ marginBlock: 0 }} />
         {contentNode}
       </>
     );

@@ -17,7 +17,7 @@ import {
   PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
-  Share2Icon,
+  SpeechIcon,
   UsersIcon,
   WebhookIcon,
   WrenchIcon,
@@ -29,11 +29,9 @@ import {
   AgentChannelDetailSkeleton,
   AgentChannelSkeleton,
 } from '@/components/Skeleton/AgentChannel';
-import AgentShareSkeleton from '@/components/Skeleton/AgentShare';
 import AgentStatisticsSkeleton from '@/components/Skeleton/AgentStatistics';
 import AgentConversationLayoutSkeleton from '@/components/Skeleton/Conversation/AgentLayout';
 import ConversationLayoutSkeleton from '@/components/Skeleton/Conversation/Layout';
-import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
 import SkillPageSkeleton from '@/components/Skeleton/SkillPage';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
@@ -46,6 +44,11 @@ const AgentDynamicMeta = lazy(() => import('@/features/RouteMeta/AgentDynamicMet
 const TopicsDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.TopicsDynamicMeta,
+  })),
+);
+const SpeakingDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.SpeakingDynamicMeta,
   })),
 );
 const OpeningDynamicMeta = lazy(() =>
@@ -118,11 +121,6 @@ const StatisticsDynamicMeta = lazy(() =>
     default: module.StatisticsDynamicMeta,
   })),
 );
-const ShareDynamicMeta = lazy(() =>
-  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
-    default: module.ShareDynamicMeta,
-  })),
-);
 const SelfLearningDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.SelfLearningDynamicMeta,
@@ -181,16 +179,6 @@ export const agentRouteMeta = routeMeta({
 export const agentChatDesktopRouteMeta = routeMeta({
   ...agentRouteMeta,
   Skeleton: AgentConversationLayoutSkeleton,
-});
-
-/** A share visitor's run topic, read-only beside the Agent sidebar. */
-export const agentShareVisitorTopicRouteMeta = routeMeta({
-  // Titled like the Topics page (`Topics · <agent>`): the visitor transcript is fetched by the
-  // page, and a background tab should not poll it just to name itself.
-  DynamicMeta: TopicsDynamicMeta,
-  icon: MessagesSquareIcon,
-  Skeleton: ReadOnlyConversationSkeleton,
-  titleKey: 'navigation.topics',
 });
 
 export const topicsRouteMeta = routeMeta({
@@ -318,18 +306,18 @@ export const agentStatisticsRouteMeta = routeMeta({
   titleKey: 'navigation.stats',
 });
 
-export const agentShareRouteMeta = routeMeta({
-  DynamicMeta: ShareDynamicMeta,
-  icon: Share2Icon,
-  Skeleton: AgentShareSkeleton,
-  titleKey: 'navigation.agentShare',
-});
-
 export const agentSelfLearningRouteMeta = routeMeta({
   DynamicMeta: SelfLearningDynamicMeta,
   icon: GraduationCapIcon,
   Skeleton: createSurfaceSkeleton('list'),
   titleKey: 'navigation.selfLearning',
+});
+
+export const agentSpeakingRouteMeta = routeMeta({
+  DynamicMeta: SpeakingDynamicMeta,
+  icon: SpeechIcon,
+  Skeleton: createSurfaceSkeleton('form'),
+  titleKey: 'navigation.speaking',
 });
 
 export const agentOpeningRouteMeta = routeMeta({

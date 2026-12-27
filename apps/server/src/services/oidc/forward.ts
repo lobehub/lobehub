@@ -3,9 +3,6 @@ import { getUserAuth } from '@lobechat/utils/server';
 import { requestedHost } from '@/libs/oidc-provider/http-adapter';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
-import { appsRefusedSince } from './appIssuer';
-
-const APPS_BEFORE_HEADER = 'x-lobe-oidc-apps-before';
 const CREDENTIAL_HEADER = 'x-lobe-oidc-credential';
 const ENTRY_HEADER = 'x-lobe-oidc-entry';
 const USER_HEADER = 'x-lobe-oidc-user';
@@ -64,9 +61,6 @@ const forwardedHeaders = async (req: RouteRequest, token: string) => {
       'x-forwarded-host': req.headers.get('x-forwarded-host') ?? '',
     }),
   );
-
-  const refusedSince = await appsRefusedSince();
-  if (refusedSince) headers.set(APPS_BEFORE_HEADER, refusedSince.toISOString());
 
   const cookie = req.headers.get('cookie');
   // API clients send no cookies, and need no lookup of who is signed in.

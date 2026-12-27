@@ -8,7 +8,7 @@ import {
   ManagedDeviceRegistrationConflictError,
   WorkspaceDevicePrivateConflictError,
 } from '@/database/models/device';
-import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import { DeviceExecGrantModel, resolveExecCallerContext } from '@/database/models/deviceExecGrant';
 
 import { canEditWorkspaceDevice, canOperateWorkspaceDevice } from '../deviceWorkspaceGuard';
 
@@ -109,25 +109,36 @@ export const assertDeviceOperable = async (
   }
 };
 
+/** The agent run behind the call, when its own signed token made it. */
+export const operationIdOf = (ctx: unknown): string | undefined => {
+  const claim = (ctx as { oidcAuth?: { operation_id?: unknown } }).oidcAuth?.operation_id;
+  return typeof claim === 'string' && claim ? claim : undefined;
+};
+
 /**
  * Gate running commands on a workspace device. Operating a device is open to
  * every member of a public one, but a command runs with the machine's own
  * privileges, so it needs more: the device's managers (its enroller, a
  * workspace owner) may always exec, anyone else needs an active grant from
- * `device_exec_grants`. Callers must already have passed `assertDeviceOperable`.
+ * `device_exec_grants` whose scope covers this caller (and run, when from one).
+ * Callers must already have passed `assertDeviceOperable`.
  *
- * Resolves the matching grant id, or `undefined` for a manager.
+ * Pass `{ consume: true }` when actually executing or minting a token, so a
+ * `once` grant is atomically spent and flagged `singleUse: true`. Read-only
+ * checks (like `isDeviceExecAllowed`) omit it and never spend a `once` grant.
  */
 export const assertDeviceExecAllowed = async (
   ctx: {
     deviceModel: DeviceModel;
+    oidcAuth?: unknown;
     serverDB: ConstructorParameters<typeof DeviceExecGrantModel>[0];
     userId: string;
     workspaceId?: string;
     workspaceRole?: WorkspaceRole;
   },
   deviceId: string,
-): Promise<{ grantId?: string }> => {
+  options?: { consume?: boolean },
+): Promise<{ grantId?: string; singleUse?: boolean }> => {
   if (!ctx.workspaceId) return {};
 
   const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
@@ -135,7 +146,24 @@ export const assertDeviceExecAllowed = async (
   if (canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row)) return {};
 
   const grants = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
-  const grant = await grants.findActive(deviceId, ctx.userId);
+  const callerContext = await resolveExecCallerContext(ctx.serverDB, {
+    operationId: operationIdOf(ctx),
+    userId: ctx.userId,
+  });
+
+  if (options?.consume) {
+    const acquired = await grants.acquireActive(deviceId, ctx.userId, callerContext);
+    if (!acquired) {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message:
+          'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
+      });
+    }
+    return { grantId: acquired.grant.id, singleUse: acquired.singleUse };
+  }
+
+  const grant = await grants.findActive(deviceId, ctx.userId, callerContext);
   if (!grant) {
     throw new TRPCError({
       code: 'FORBIDDEN',
@@ -143,18 +171,19 @@ export const assertDeviceExecAllowed = async (
         'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
     });
   }
-  return { grantId: grant.id };
+  return { grantId: grant.id, singleUse: grant.scope === 'once' };
 };
 
 /**
  * Whether the caller may run commands on the device, for a client that shows an
- * action only to those who can take it.
+ * action only to those who can take it. Read-only: never consumes a `once` grant.
  */
 export const isDeviceExecAllowed = async (
-  ...args: Parameters<typeof assertDeviceExecAllowed>
+  ctx: Parameters<typeof assertDeviceExecAllowed>[0],
+  deviceId: string,
 ): Promise<boolean> => {
   try {
-    await assertDeviceExecAllowed(...args);
+    await assertDeviceExecAllowed(ctx, deviceId, { consume: false });
     return true;
   } catch (error) {
     if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;

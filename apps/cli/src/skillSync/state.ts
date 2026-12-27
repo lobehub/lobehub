@@ -9,6 +9,8 @@ import writeFileAtomic from 'write-file-atomic';
 export interface SyncRecord {
   /** Other folders that held the same skill then, such as one per agent. They follow `dir`. */
   copies?: string[];
+  /** No agent here was to have it: nothing was downloaded, and an automatic run leaves it alone. */
+  declined?: boolean;
   /** The folder, with links resolved. */
   dir: string;
   /** `dir` was installed through a link from elsewhere, such as a project: never written to. */

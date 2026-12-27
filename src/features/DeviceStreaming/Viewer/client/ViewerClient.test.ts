@@ -365,6 +365,85 @@ describe('ViewerClient lock screen, cursor and files', () => {
     expect(files().map(({ id }) => id)).toEqual([a.id]);
   });
 
+  it('drops the files of one drop together where they were let go on the picture', async () => {
+    const files = () => client.getSnapshot().files;
+    client.sendFiles(
+      [
+        { name: 'a.txt', path: '/a.txt' },
+        { name: 'web.png', path: null },
+        { name: 'b.txt', path: '/b.txt' },
+      ],
+      { x: 0.25, y: 0.75 },
+    );
+    const [a, , b] = files();
+    await vi.waitFor(() =>
+      expect(sent.filter(({ type }) => type.startsWith('file-'))).toEqual([
+        { batch: 1, id: a.id, path: '/a.txt', type: 'file-send' },
+        { batch: 1, id: b.id, path: '/b.txt', type: 'file-send' },
+        { batch: 1, type: 'file-place', x: 0.25, y: 0.75 },
+      ]),
+    );
+    host.postMessage({
+      type: 'file',
+      update: { id: a.id, placedIn: 'Telegram', savedAs: 'a.txt', state: 'done' },
+    });
+    await vi.waitFor(() =>
+      expect(files()[0]).toEqual({
+        id: a.id,
+        name: 'a.txt',
+        placedIn: 'Telegram',
+        savedAs: 'a.txt',
+        state: 'done',
+      }),
+    );
+  });
+
+  it('asks the Mac what is under files dragged over the picture, at most every 100 ms', async () => {
+    vi.useFakeTimers();
+    try {
+      const hovers = () => sent.filter(({ type }) => type === 'drop-hover');
+      client.hoverDrop({ x: 0.1, y: 0.1 });
+      client.hoverDrop({ x: 0.2, y: 0.2 });
+      client.hoverDrop({ x: 0.3, y: 0.3 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hovers()).toEqual([{ type: 'drop-hover', x: 0.1, y: 0.1 }]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(hovers()).toEqual([
+        { type: 'drop-hover', x: 0.1, y: 0.1 },
+        { type: 'drop-hover', x: 0.3, y: 0.3 },
+      ]);
+      const target = {
+        app: 'Telegram',
+        droppable: true,
+        rect: { height: 0.5, width: 0.5, x: 0, y: 0 },
+        type: 'drop-target',
+      };
+      host.postMessage({ message: target, type: 'control' });
+      await vi.waitFor(() =>
+        expect(client.getSnapshot().dropTarget).toEqual({
+          app: 'Telegram',
+          droppable: true,
+          rect: { height: 0.5, width: 0.5, x: 0, y: 0 },
+        }),
+      );
+      client.hoverDrop(undefined);
+      expect(client.getSnapshot().dropTarget).toBeUndefined();
+      // An answer still on its way after the files left the picture is not shown.
+      host.postMessage({ message: target, type: 'control' });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(client.getSnapshot().dropTarget).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for no drop when none of the dropped things is a file here', async () => {
+    client.sendFiles([{ name: 'web.png', path: null }], { x: 0.5, y: 0.5 });
+    client.sendFiles([{ name: 'c.txt', path: '/c.txt' }]);
+    await vi.waitFor(() => expect(sent.some(({ type }) => type === 'file-send')).toBe(true));
+    expect(sent.filter(({ type }) => type === 'file-place')).toEqual([]);
+  });
+
   it('fails files still on their way when the view ends, and keeps the saved ones', async () => {
     client.sendFiles([
       { name: 'a.txt', path: '/a.txt' },

@@ -568,6 +568,21 @@ Napi::Value WindowFrameJs(const Napi::CallbackInfo &info) {
   return result;
 }
 
+// windowAtPoint(x, y): { id, app, frame } of the window on top at that global point, or null.
+Napi::Value WindowAtPointJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsNumber()) return env.Null();
+  WindowInfo window;
+  const CGPoint point = CGPointMake(info[0].As<Napi::Number>().DoubleValue(),
+                                    info[1].As<Napi::Number>().DoubleValue());
+  if (!WindowAtPoint(point, &window)) return env.Null();
+  Napi::Object result = Napi::Object::New(env);
+  result.Set("id", window.id);
+  result.Set("app", window.app);
+  result.Set("frame", FrameToJs(env, window.frame));
+  return result;
+}
+
 // focusWindow(id): whether the window was raised with its app brought to the front.
 Napi::Value FocusWindowJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
@@ -683,6 +698,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("listWindows", Napi::Function::New(env, ListWindowsJs));
   exports.Set("windowFrame", Napi::Function::New(env, WindowFrameJs));
+  exports.Set("windowAtPoint", Napi::Function::New(env, WindowAtPointJs));
   exports.Set("focusWindow", Napi::Function::New(env, FocusWindowJs));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
   exports.Set("requestDisplayPermissions", Napi::Function::New(env, RequestDisplayPermissions));

@@ -159,6 +159,13 @@ LobeHub 在部署时提供了一些额外的配置项，你可以使用环境变
 - 默认值：-
 - 示例：`https://device-gateway.example.com` 或 `http://your_server_ip:8788`
 
+### `GATEWAY_REQUEST_SECRET`
+
+- 类型：可选
+- 描述：服务端请求 Agent 网关、设备网关和消息网关时，会在 `x-lobe-gateway-secret` 请求头中带上这个值。网关前面的代理或 WAF 需要识别本服务端的请求时配置，例如让这些请求不受限流影响。它不能代替网关的服务令牌，请单独生成一个随机值。
+- 默认值：-
+- 示例：`openssl rand -hex 32` 的输出
+
 ### `EDGE_URL`
 
 - 类型：可选

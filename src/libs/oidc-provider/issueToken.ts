@@ -35,7 +35,7 @@ export const TOKEN_TYPES = {
     typ: 'at+jwt',
   },
   'cli-sandbox': { purpose: 'cli-sandbox' },
-  'device-exec': { purpose: DEVICE_EXEC_JWT_PURPOSE },
+  'device-exec': { id: true, purpose: DEVICE_EXEC_JWT_PURPOSE },
   'hetero-operation': {
     audience: 'urn:lobehub:hetero-operation',
     id: true,

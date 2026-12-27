@@ -1,19 +1,22 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import type {
   AgentRunAnthropicRelaySecret,
   AgentRunClaudeOAuthSecret,
   AgentRunCredential,
+  AgentRunGeminiRelaySecret,
   AgentRunOpenAIRelaySecret,
 } from '@lobechat/types';
 
-import { seedClaudeProfile, seedCodexProfile } from './profile';
+import { seedAntigravityProfile, seedClaudeProfile, seedCodexProfile } from './profile';
 import { AGENT_CREDENTIAL_RUN_DIR_ENV } from './runLease';
 import {
   agentCredentialRunDirFor,
   type AgentCredentialStoreOptions,
   isAgentCredentialExpired,
+  prepareAntigravityRelayGeminiDir,
   prepareClaudeCredentialConfigDir,
   prepareCodexRelayHome,
   readInstalledAgentCredential,
@@ -59,6 +62,26 @@ const claudeCredentialSpawnEnv = (token: string, claudeConfigDir: string) =>
  */
 const CODEX_CREDENTIAL_OVERRIDDEN_ENV = ['CODEX_API_KEY', 'OPENAI_API_KEY'] as const;
 
+/**
+ * Env vars that would authenticate Antigravity against a Gemini API key /
+ * custom endpoint or ADC instead of an installed OAuth login.
+ */
+export const ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV = [
+  'AGY_ADC_AUTH',
+  'GEMINI_API_KEY',
+  'GOOGLE_GEMINI_BASE_URL',
+] as const;
+
+/**
+ * Env vars that would conflict with `GEMINI_API_KEY` + `GOOGLE_GEMINI_BASE_URL`
+ * on a `gemini-relay` Antigravity run.
+ */
+const ANTIGRAVITY_RELAY_OVERRIDDEN_ENV = [
+  'AGY_ADC_AUTH',
+  'AGY_CLI_FORCE_FILE_TOKEN_STORAGE',
+  'GOOGLE_API_KEY',
+] as const;
+
 export type AgentCredentialSpawnEnv =
   /** No credential installed for this agent: spawn as before. */
   | { kind: 'none' }
@@ -70,8 +93,6 @@ export type AgentCredentialSpawnEnv =
 const NONE: AgentCredentialSpawnEnv = { kind: 'none' };
 
 export interface ResolveAgentCredentialSpawnEnvOptions extends AgentCredentialStoreOptions {
-  /** Home directory override for tests. */
-  homeDir?: string;
   /** Env the agent would inherit; locates the user's own config to seed from. */
   inheritedEnv?: Record<string, string | undefined>;
 }
@@ -89,7 +110,9 @@ export const resolveAgentCredentialSpawnEnv = async (
   agentType: string,
   options: ResolveAgentCredentialSpawnEnvOptions,
 ): Promise<AgentCredentialSpawnEnv> => {
-  if (agentType !== 'claude-code' && agentType !== 'codex') return NONE;
+  if (agentType !== 'claude-code' && agentType !== 'codex' && agentType !== 'antigravity') {
+    return NONE;
+  }
   // The common case is no credential at all: answer it without async I/O, so
   // a spawn on a device that never had one is not delayed by a file read.
   if (!existsSync(path.join(options.rootDir, agentType))) return NONE;
@@ -97,7 +120,8 @@ export const resolveAgentCredentialSpawnEnv = async (
   const credential = await readInstalledAgentCredential(agentType, options).catch(
     () => ({ status: 'invalid' }) as const,
   );
-  const label = agentType === 'claude-code' ? 'Claude Code' : 'Codex';
+  const label =
+    agentType === 'claude-code' ? 'Claude Code' : agentType === 'codex' ? 'Codex' : 'Antigravity';
   const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
   if (credential.status === 'missing') return NONE;
   if (credential.status === 'invalid') {
@@ -117,6 +141,19 @@ export const resolveAgentCredentialSpawnEnv = async (
     }
     await seedClaudeProfile(credential.claudeConfigDir, seed);
     return claudeCredentialSpawnEnv(credential.token, credential.claudeConfigDir);
+  }
+
+  if (credential.provider === 'antigravity') {
+    return {
+      env: {
+        // The run wrapper leases the login here, so replacing or removing it
+        // can stop runs that would otherwise write the old login back.
+        [AGENT_CREDENTIAL_RUN_DIR_ENV]: agentCredentialRunDirFor(options.rootDir, 'antigravity'),
+        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+      },
+      kind: 'spawn',
+      unsetEnv: [...ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV],
+    };
   }
 
   try {
@@ -178,6 +215,23 @@ const codexRelaySpawnEnv = (secret: AgentRunOpenAIRelaySecret, codexHome: string
     unsetEnv: [...CODEX_CREDENTIAL_OVERRIDDEN_ENV],
   }) satisfies AgentCredentialSpawnEnv;
 
+/**
+ * Spawn env for Antigravity on a Gemini relay credential: an isolated
+ * `--gemini-dir` (handed through `ANTIGRAVITY_RELAY_GEMINI_DIR_ENV` and
+ * stripped before spawning `agy`) whose `antigravity-cli/settings.json` pins
+ * `modelProvider: "gemini"`, plus `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL`.
+ */
+const antigravityRelaySpawnEnv = (secret: AgentRunGeminiRelaySecret, geminiDir: string) =>
+  ({
+    env: {
+      [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: geminiDir,
+      GEMINI_API_KEY: secret.token,
+      GOOGLE_GEMINI_BASE_URL: secret.baseUrl,
+    },
+    kind: 'spawn',
+    unsetEnv: [...ANTIGRAVITY_RELAY_OVERRIDDEN_ENV],
+  }) satisfies AgentCredentialSpawnEnv;
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 /**
@@ -202,10 +256,12 @@ const isRelayBaseUrl = (value: unknown): value is string => {
 type RunSecret =
   | { secret: AgentRunAnthropicRelaySecret; type: 'anthropic-relay' }
   | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' }
+  | { secret: AgentRunGeminiRelaySecret; type: 'gemini-relay' }
   | { secret: AgentRunOpenAIRelaySecret; type: 'openai-relay' };
 
 /** The agent type each run credential provider is for. */
 const RUN_CREDENTIAL_LABEL: Record<string, string> = {
+  'antigravity': 'Antigravity',
   'claude-code': 'Claude Code',
   'codex': 'Codex',
 };
@@ -228,6 +284,14 @@ const parseRunSecret = (
   }
   const token = secret.token.trim();
   const expiresAt = secret.expiresAt;
+  if (agentType === 'antigravity') {
+    return secret.type === 'gemini-relay' && isRelayBaseUrl(secret.baseUrl)
+      ? {
+          secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'gemini-relay' },
+          type: 'gemini-relay',
+        }
+      : undefined;
+  }
   if (agentType === 'codex') {
     return secret.type === 'openai-relay' && isRelayBaseUrl(secret.baseUrl)
       ? {
@@ -259,6 +323,8 @@ const parseRunSecret = (
  *   and the account credential stays on the server.
  * - `openai-relay`: Codex runs against the relay with a run token, through a
  *   provider defined in a `CODEX_HOME` kept for relay runs.
+ * - `gemini-relay`: Antigravity runs against the relay with a run token,
+ *   through an isolated `--gemini-dir` pinning `modelProvider: "gemini"`.
  *
  * `none` when the run carries no credential for its agent (then the caller
  * resolves the installed credential as before). Otherwise it outranks an
@@ -292,6 +358,19 @@ export const resolveRunCredentialSpawnEnv = async (
   }
 
   const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
+  if (parsed.type === 'gemini-relay') {
+    try {
+      const geminiDir = await prepareAntigravityRelayGeminiDir(options.rootDir);
+      await seedAntigravityProfile(geminiDir, seed);
+      return antigravityRelaySpawnEnv(parsed.secret, geminiDir);
+    } catch {
+      return {
+        kind: 'reject',
+        reason: 'Could not prepare the Antigravity profile for this run on this device.',
+      };
+    }
+  }
+
   if (parsed.type === 'openai-relay') {
     try {
       const codexHome = await prepareCodexRelayHome(options.rootDir, parsed.secret.baseUrl);

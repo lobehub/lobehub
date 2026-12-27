@@ -1,79 +1,36 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
+import { getCommandFailure } from '@lobechat/shared-tool-ui/run-command';
 import { type BuiltinInspectorProps } from '@lobechat/types';
-import { cx, Spin } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Check, X } from 'lucide-react';
+import { Spin } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import type { ExecScriptParams, ExecScriptState } from '../../../types';
 
-const styles = stylex.create({ statusIcon: { marginBlockEnd: '-2px', marginInlineStart: '4px' } });
-
 export const ExecScriptInspector = memo<BuiltinInspectorProps<ExecScriptParams, ExecScriptState>>(
-  ({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState }) => {
+  ({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState, result }) => {
     const { t } = useTranslation('plugin');
 
-    // Show description if available, otherwise show command
-    const description = args?.description || partialArgs?.description || args?.command || '';
+    const description = args?.description || partialArgs?.description;
 
-    if (isArgumentsStreaming) {
-      if (!description)
-        return (
-          <div className={inspectorTextStyles.root}>
-            <span className={shinyTextStyles.shinyText}>
-              {t('builtins.builtin-skills.apiName.execScript')}
-            </span>
-          </div>
-        );
-
-      return (
-        <div className={inspectorTextStyles.root}>
-          <span className={shinyTextStyles.shinyText}>
-            {t('builtins.builtin-skills.apiName.execScript')}:{' '}
-          </span>
-          <span className={highlightTextStyles.primary}>{description}</span>
-        </div>
-      );
-    }
-
-    const isSuccess = pluginState?.success;
+    const active = isArgumentsStreaming || isLoading;
     // A command that outlived the shell's observation window has no exitCode
     // yet and reports `success: true` for the model loop (still running ≠
-    // failed) — but the UI must not show a completed checkmark while the
-    // command is in fact still executing (pollable via shellId).
-    const isStillRunning = pluginState?.exitCode === undefined && !!pluginState?.shellId;
+    // failed). The leading tick only means the call was delivered, so the row
+    // keeps spinning while the command does (pollable via shellId).
+    const isStillRunning = !active && pluginState?.exitCode === undefined && !!pluginState?.shellId;
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span style={{ marginInlineStart: 2 }}>
-          <span className={cx(isLoading && shinyTextStyles.shinyText)}>
-            {t('builtins.builtin-skills.apiName.execScript')}:{' '}
-          </span>
-          {description && <span className={highlightTextStyles.primary}>{description}</span>}
-          {isLoading ? null : isStillRunning ? (
-            <Spin className={stylex.props(styles.statusIcon).className} size="small" />
-          ) : pluginState?.success !== undefined ? (
-            isSuccess ? (
-              <Check
-                className={stylex.props(styles.statusIcon).className}
-                color={cssVar.colorSuccess}
-                size="1em"
-              />
-            ) : (
-              <X
-                className={stylex.props(styles.statusIcon).className}
-                color={cssVar.colorError}
-                size="1em"
-              />
-            )
-          ) : null}
-        </span>
-      </div>
+      <InspectorRow
+        active={active}
+        code={!description}
+        error={active || isStillRunning ? undefined : getCommandFailure(pluginState, result?.error)}
+        meta={isStillRunning && <Spin size="small" />}
+        subject={description || args?.command}
+        title={t('builtins.builtin-skills.apiName.execScript')}
+      />
     );
   },
 );

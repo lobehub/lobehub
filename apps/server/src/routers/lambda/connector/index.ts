@@ -341,7 +341,7 @@ const connectorCoreRouter = router({
     )
     .query(async ({ ctx, input }) => {
       const connector = input?.id ? await ctx.connectorModel.findById(input.id) : undefined;
-      const { redirectUri } = await resolveConnectorOAuthIdentity({
+      const { redirectUri } = resolveConnectorOAuthIdentity({
         acceptsCallbackUrl: input?.acceptsCallbackUrl,
         existing: connector?.oidcConfig,
       });

@@ -11,8 +11,7 @@ export { LocalSystemInterventions } from './Intervention';
 export { LocalSystemStreamings } from './Streaming';
 
 // Placeholder components
-export { ListFiles as LocalSystemListFilesPlaceholder } from './Placeholder/ListFiles';
-export { default as LocalSystemSearchFilesPlaceholder } from './Placeholder/SearchFiles';
+export { FilesPlaceholder as LocalSystemFilesPlaceholder } from './Placeholder';
 
 // Re-export types and manifest for convenience
 export { LocalSystemManifest } from '../manifest';

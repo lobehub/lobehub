@@ -168,6 +168,12 @@ export interface QueryTopicParams {
    */
   groupId?: string | null;
   /**
+   * With `agentId`: also list the Agent's Channel run topics the caller may read
+   * (`readableChannelTopic`), paged, ordered and counted with the rest. Left out
+   * by default, since they hold other members' Channel content.
+   */
+  includeChannelTopics?: boolean;
+  /**
    * Include only topics whose trigger matches one of these values.
    * Takes precedence over excludeTriggers when provided.
    */

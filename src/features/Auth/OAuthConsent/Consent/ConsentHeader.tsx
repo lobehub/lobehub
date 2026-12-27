@@ -38,7 +38,7 @@ interface ConsentHeaderProps {
   clientDisplayName: string;
   /** A line under the title saying what the page asks; shown above the host. */
   description?: ReactNode;
-  /** Where the app sends the user back, e.g. `sheafing.com`. */
+  /** Where the app comes from, e.g. `sheafing.com`. */
   host?: string;
   isFirstParty?: boolean;
   logoUrl?: string;

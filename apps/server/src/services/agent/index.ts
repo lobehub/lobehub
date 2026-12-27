@@ -10,6 +10,7 @@ import {
   type LobeAgentConfig,
   parsePlatformAgentSlug,
   type PlatformAgentSummary,
+  SPEAKING_STYLE_MAX_LENGTH,
   toPlatformAgentSlug,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
@@ -527,6 +528,15 @@ export class AgentService {
       parsePlatformAgentSlug((await this.agentModel.getSlugAndModelById(agentId))?.slug)
     ) {
       value = stripPlatformAgentLockedFields(value);
+    }
+
+    // Agents write this themselves, and every reply and opening line carries it.
+    const speakingStyle = value.chatConfig?.speakingStyle;
+    if (speakingStyle && speakingStyle.length > SPEAKING_STYLE_MAX_LENGTH) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `speakingStyle is ${speakingStyle.length} characters long; the limit is ${SPEAKING_STYLE_MAX_LENGTH}.`,
+      });
     }
 
     // The prompt editor prefers editorData over systemRole, so a systemRole-only
