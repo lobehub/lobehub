@@ -61,23 +61,19 @@ export class TopicService extends BaseService {
   /**
    * The topics of one agent, matched as the app's own list matches them
    * (`TopicModel.query`): by `topics.agentId`, plus legacy rows that carry only
-   * the session this agent alone is linked to. Share visitors' and Channel run
-   * topics are left out there too. `undefined` when the caller has no such agent.
+   * the session this agent alone is linked to. `undefined` when the caller has no
+   * such agent.
    */
   private async buildAgentTopicsWhere(agentId: string) {
     try {
       const context = await resolveContext({ agentId }, this.db, this.userId, this.workspaceId);
       if (!context.agentId) return;
 
-      return and(
-        or(
-          eq(topics.agentId, context.agentId),
-          context.sessionId
-            ? and(isNull(topics.agentId), eq(topics.sessionId, context.sessionId))
-            : undefined,
-        ),
-        notShareVisitorTopic(),
-        notChannelTopic(),
+      return or(
+        eq(topics.agentId, context.agentId),
+        context.sessionId
+          ? and(isNull(topics.agentId), eq(topics.sessionId, context.sessionId))
+          : undefined,
       );
     } catch (error) {
       // Not an agent of this scope, or a group session's id.
@@ -87,7 +83,10 @@ export class TopicService extends BaseService {
   }
 
   /**
-   * Get topic list (supports filtering by agent/group)
+   * Get topic list (supports filtering by agent/group). Share visitors' and
+   * Channel run topics are left out whatever the filter, as `TopicModel.query`
+   * does by default. `includeTriggers: ['channel']` does not bring them back: who
+   * may read a Channel run depends on the Channel, which this list does not check.
    * @param request Query parameters
    * @param options How to read and filter the status; not part of the REST query
    * @returns Topic list
@@ -105,7 +104,7 @@ export class TopicService extends BaseService {
       }
 
       // Build query conditions
-      const conditions = [];
+      const conditions = [notShareVisitorTopic(), notChannelTopic()];
 
       // Add permission-related query conditions
       const permissionWhere = this.buildPermissionWhere(topics, permissionResult.condition);
@@ -129,7 +128,10 @@ export class TopicService extends BaseService {
       if (request.includeTriggers && request.includeTriggers.length > 0) {
         conditions.push(inArray(topics.trigger, request.includeTriggers));
       } else if (request.excludeTriggers && request.excludeTriggers.length > 0) {
-        conditions.push(notInArray(topics.trigger, request.excludeTriggers));
+        // `NOT IN` is never true for NULL: keep the topics without a trigger explicitly
+        conditions.push(
+          or(isNull(topics.trigger), notInArray(topics.trigger, request.excludeTriggers)),
+        );
       }
 
       if (statuses && statuses.length > 0) {
@@ -143,7 +145,7 @@ export class TopicService extends BaseService {
 
       // Unified query path with concurrent count/list
       const { limit, offset } = processPaginationConditions(request);
-      const whereExpr = conditions.length ? and(...conditions) : undefined;
+      const whereExpr = and(...conditions);
 
       // Build base list query
       const baseListQuery = this.db
