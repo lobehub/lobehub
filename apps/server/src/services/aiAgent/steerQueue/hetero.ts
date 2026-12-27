@@ -406,6 +406,7 @@ export const consumeHeteroSteer = async (
       agentSender: delivery.agentSender,
       sentAt: delivery.sentAt,
       steer: true,
+      steerOperationId: operationId,
       trigger: delivery.trigger ?? RequestTrigger.Chat,
     }),
     // Stamped like the run's own rows, so a cold replica recovers it as the spine.
