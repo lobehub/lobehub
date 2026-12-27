@@ -31,6 +31,7 @@ const seed = async (
   {
     minutesAgo = 0,
     outcome = 'wake' as const,
+    policies = [] as string[],
     reason = 'explicit-mention',
     scope = scopeKey,
     text = `text of ${externalId}`,
@@ -40,6 +41,8 @@ const seed = async (
     minutesAgo?: number;
     outcome?: 'defer' | 'skip' | 'wake';
     owner?: string;
+    /** Policies that gave a verdict. */
+    policies?: string[];
     reason?: string;
     scope?: string;
     text?: string;
@@ -62,6 +65,15 @@ const seed = async (
     pipelineVersion: 'bot-wake@3',
     scopeKey: scope,
     signalId: signal.id,
+    verdicts: policies.map((policyId) => ({
+      confidence: 1,
+      latencyMs: 0,
+      mode: 'shadow',
+      policyId,
+      reason: 'test',
+      verdict: 'deny',
+      version: 1,
+    })),
   }))!;
   await serverDB
     .update(signalDecisions)
@@ -124,6 +136,20 @@ describe('SignalDecisionModel scope reads', () => {
       expect(second.items.map((i) => i.text)).toEqual(['text of m2', 'text of m1']);
       expect(third.items.map((i) => i.text)).toEqual(['text of m0']);
       expect(third.nextCursor).toBeUndefined();
+    });
+
+    it('narrows to the decisions one policy gave a verdict on', async () => {
+      await seed('both', { minutesAgo: 3, policies: ['rules', 'on-trial'] });
+      await seed('rules-only', { minutesAgo: 2, policies: ['rules'] });
+      await seed('none', { minutesAgo: 1 });
+
+      const page = await new SignalDecisionModel(serverDB, userId).listByScope({
+        policyId: 'on-trial',
+        scopeKey,
+      });
+
+      expect(page.items.map((i) => i.text)).toEqual(['text of both']);
+      expect(page.total).toBe(1);
     });
 
     it('pages by offset and counts every match, not just the page', async () => {

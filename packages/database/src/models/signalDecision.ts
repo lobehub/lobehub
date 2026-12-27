@@ -60,6 +60,8 @@ export interface ListDecisionsByScopeParams {
   /** Rows to skip, for numbered pages; applied after the cursor when both are given. */
   offset?: number;
   outcome?: SignalDecisionOutcome;
+  /** Only decisions this policy gave a verdict on, whatever the verdict and its mode. */
+  policyId?: string;
   scopeKey: string;
   /** Lower bound on `created_at`; defaults to {@link SCOPE_READ_DEFAULT_DAYS} days ago. */
   since?: Date;
@@ -278,6 +280,10 @@ export class SignalDecisionModel {
     if (params.outcome) conditions.push(eq(signalDecisions.outcome, params.outcome));
     if (params.finalReasons?.length)
       conditions.push(inArray(signalDecisions.finalReason, [...params.finalReasons]));
+    if (params.policyId)
+      conditions.push(
+        sql`${signalDecisions.verdicts} @> ${JSON.stringify([{ policyId: params.policyId }])}::jsonb`,
+      );
     if (params.labeled) {
       // The source's latest label; `cleared` (or none) means it has no current opinion.
       const latest = sql`coalesce((select ${signalDecisionLabels.label} from ${signalDecisionLabels} where ${signalDecisionLabels.decisionId} = ${signalDecisions.id} and ${signalDecisionLabels.source} = ${params.labeled.by} order by ${signalDecisionLabels.createdAt} desc, ${signalDecisionLabels.id} desc limit 1), ${SIGNAL_DECISION_LABEL_CLEARED})`;
