@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AgentEmojiPacks } from '@/business/client/features/AgentEmojiPacks';
 import { openFilePicker } from '@/features/AgentProfileArtwork/utils';
+import AgentOpening from '@/features/AgentSetting/AgentOpening';
 import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -234,7 +235,10 @@ const AgentCharacterCard = memo(() => {
       />
       <WideScreenContainer gap={32}>
         <AgentEmojiPacks agentId={card.agentId} readOnly={readOnly} />
-        <AgentSpeaking />
+        <Flexbox>
+          <AgentSpeaking />
+          <AgentOpening />
+        </Flexbox>
       </WideScreenContainer>
       <input
         hidden

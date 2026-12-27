@@ -469,7 +469,6 @@ export default {
   'agentSkillTag': 'Agent skill',
   'agentTab.character': 'Character card',
   'agentTab.graph': 'Graph runtime',
-  'agentTab.opening': 'Opening settings',
   'agentTab.plugin': 'Tool settings',
   'agentTab.prompt': 'Agent profile',
   'agentTab.tts': 'Voice service',

@@ -300,7 +300,6 @@
   "agentSkillUpdate.unavailable": "暂时无法检查 GitHub",
   "agentTab.character": "角色卡",
   "agentTab.graph": "Graph 运行时",
-  "agentTab.opening": "开场设置",
   "agentTab.plugin": "工具设置",
   "agentTab.prompt": "助理档案",
   "agentTab.tts": "语音服务",
