@@ -15,6 +15,7 @@ import {
 } from '@/features/Conversation';
 import SkeletonList from '@/features/Conversation/components/SkeletonList';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
 import { type ComposerTarget, resolveThreadComposerTarget } from '@/features/Conversation/types';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
 import { useOperationState } from '@/hooks/useOperationState';
@@ -236,6 +237,13 @@ const ThreadChat = memo(() => {
     topicId: activeTopicId ?? undefined,
   });
 
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: threadAgentId,
+    conversationKey: chatKey,
+    enabled: composerTarget.writable,
+    topicId: activeTopicId ?? undefined,
+  });
+
   // Hooks to handle post-message-creation tasks for new thread
   const hooks: ConversationHooks = useMemo(
     () =>
@@ -262,8 +270,9 @@ const ThreadChat = memo(() => {
           },
         },
         chatFollowUpHooks,
+        nextMessageSuggestionHooks,
       ),
-    [chatFollowUpHooks, threadStartMessageId],
+    [chatFollowUpHooks, nextMessageSuggestionHooks, threadStartMessageId],
   );
 
   return (

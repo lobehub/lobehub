@@ -77,6 +77,8 @@ export type IFeatureFlagsState = {
    * that declare a `ui://` view render as plain results.
    */
   enableMcpApps: boolean | undefined;
+  /** Predicted next message in the empty input (`next_message_suggestion`). */
+  enableNextMessageSuggestion: boolean | undefined;
   /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */
   enableWebhook: boolean | undefined;
   /**

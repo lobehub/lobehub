@@ -3021,6 +3021,10 @@ When I am ___, I need ___
   'systemAgent.inputCompletion.modelDesc':
     'Suggests text while you type. When enabled, this model generates the suggestions.',
   'systemAgent.inputCompletion.title': 'Input suggestions',
+  'systemAgent.nextMessageSuggestion.label': 'Model',
+  'systemAgent.nextMessageSuggestion.modelDesc':
+    'When a reply finishes, suggests your next message in the empty input. Press Tab to fill it in. Each reply uses this model once more.',
+  'systemAgent.nextMessageSuggestion.title': 'Next message suggestion',
   'systemAgent.userMemoryEmbedding.label': 'Model',
   'systemAgent.userMemoryEmbedding.modelDesc':
     'Model used to embed memory content for retrieval. The context limit caps each embedding input.',

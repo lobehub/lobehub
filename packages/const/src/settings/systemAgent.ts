@@ -42,6 +42,14 @@ export const DEFAULT_INPUT_COMPLETION_SYSTEM_AGENT_ITEM: SystemAgentItem = {
   provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
 };
 
+// Default-on: it runs once per finished reply on the Flash model, never per
+// keystroke. The `next_message_suggestion` flag decides who has the feature.
+export const DEFAULT_NEXT_MESSAGE_SUGGESTION_SYSTEM_AGENT_ITEM: SystemAgentItem = {
+  enabled: true,
+  model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
+  provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
+};
+
 export const DEFAULT_FOLLOW_UP_ACTION_SYSTEM_AGENT_ITEM: SystemAgentItem = {
   enabled: false,
   model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
@@ -104,6 +112,7 @@ export const DEFAULT_SYSTEM_AGENT_CONFIG: UserServiceModelConfig = {
   goal: DEFAULT_SYSTEM_AGENT_ITEM,
   inputCompletion: DEFAULT_INPUT_COMPLETION_SYSTEM_AGENT_ITEM,
   memoryAnalysisAgentConfig: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
+  nextMessageSuggestion: DEFAULT_NEXT_MESSAGE_SUGGESTION_SYSTEM_AGENT_ITEM,
   onboardingTaskRecommender: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
   onboardingUnderstanding: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
   userMemoryEmbedding: DEFAULT_USER_MEMORY_EMBEDDING_SYSTEM_AGENT_ITEM,
@@ -136,6 +145,7 @@ export const SERVICE_MODEL_TIER_SLOTS: Record<ServiceModelTier, UserServiceModel
     'memoryAnalysisAgentConfig',
     'userMemoryPersonaWriter',
     'inputCompletion',
+    'nextMessageSuggestion',
     'followUpAction',
     'contextCompression',
   ],

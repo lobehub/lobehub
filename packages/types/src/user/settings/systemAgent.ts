@@ -40,6 +40,12 @@ export interface UserSystemAgentConfig {
   /** Model used to turn a persistent goal into its standing acceptance criteria. */
   goal: SystemAgentItem;
   inputCompletion: SystemAgentItem;
+  /**
+   * Predicts the user's next message once a reply finishes and shows it in the
+   * empty input. One call per finished reply, unlike `inputCompletion`, which
+   * continues a draft while the user types.
+   */
+  nextMessageSuggestion: SystemAgentItem;
   /** Model used to turn onboarding evidence into background-safe task recommendations. */
   onboardingTaskRecommender: SystemAgentItem;
   /** Model used to synthesize connector evidence into the onboarding understanding. */
@@ -98,6 +104,7 @@ export type UserServiceModelConfigKey = keyof UserServiceModelConfig;
  * `systemAgent`, which requires workspace settings permission there.
  */
 export const PERSONAL_SYSTEM_AGENT_KEYS = [
+  'nextMessageSuggestion',
   'followUpAction',
   'inputCompletion',
 ] as const satisfies readonly UserSystemAgentConfigKey[];

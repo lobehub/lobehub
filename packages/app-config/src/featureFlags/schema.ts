@@ -85,6 +85,13 @@ export const FeatureFlagsSchema = z.object({
   artboard: FeatureFlagValue.optional(),
 
   /**
+   * Next message suggestion: once a reply finishes, predict what the user sends
+   * next and show it in the empty input (Tab accepts). Off: no prediction is
+   * requested and its settings row is hidden. Array values are user ids.
+   */
+  next_message_suggestion: FeatureFlagValue.optional(),
+
+  /**
    * Inbound webhooks wake Agents: MCP Events subscriptions, generic webhooks (the Agent Profile
    * Webhook tab) and the Automations lists. Off: deliveries are still verified, stored and
    * acknowledged, but run nothing, and the subscription tools, the Webhook and Automations
@@ -226,6 +233,9 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // On in development only; production needs an explicit allowlist.
   artboard: isDev,
 
+  // On in development only; production starts with an internal allowlist.
+  next_message_suggestion: isDev,
+
   // Off until an admin publishes a user allowlist or flips it to true.
   mcp_apps: false,
   webhook: false,
@@ -283,6 +293,11 @@ export const mapFeatureFlagsEnvToState = (
     enableGatewayMuxMobile: ENABLE_BUSINESS_FEATURES,
     enableLlmRelay: evaluateFeatureFlag(config.agent_llm_relay, userId, 'agent_llm_relay'),
     enableArtboard: evaluateFeatureFlag(config.artboard, userId, 'artboard'),
+    enableNextMessageSuggestion: evaluateFeatureFlag(
+      config.next_message_suggestion,
+      userId,
+      'next_message_suggestion',
+    ),
     enableDeferredHeteroDispatch: evaluateFeatureFlag(
       config.agent_deferred_hetero_dispatch,
       userId,

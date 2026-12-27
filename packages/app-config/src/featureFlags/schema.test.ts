@@ -431,6 +431,16 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableArtboard).toBe(false);
   });
 
+  it('should keep next message suggestions off outside development and enable them per user', () => {
+    expect(
+      mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableNextMessageSuggestion,
+    ).toBe(false);
+
+    const config = { next_message_suggestion: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableNextMessageSuggestion).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableNextMessageSuggestion).toBe(false);
+  });
+
   it('should turn agent knowledge spaces on by default and still limit them per user', () => {
     expect(DEFAULT_FEATURE_FLAGS.agent_knowledge_space).toBe(true);
     expect(

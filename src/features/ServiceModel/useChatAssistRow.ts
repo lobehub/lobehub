@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { useSaveState } from '@/hooks/useSaveState';
 import { useUserStore } from '@/store/user';
-import { settingsSelectors } from '@/store/user/selectors';
+import { settingsSelectors, systemAgentSelectors } from '@/store/user/selectors';
 import type { PersonalSystemAgentKey } from '@/types/user/settings';
 
 /**
@@ -12,7 +12,13 @@ import type { PersonalSystemAgentKey } from '@/types/user/settings';
  * success over the other row's failure, or retry the wrong write.
  */
 export const useChatAssistRow = (itemKey: PersonalSystemAgentKey) => {
-  const value = useUserStore((s) => settingsSelectors.currentSystemAgent(s)[itemKey], isEqual);
+  const value = useUserStore(
+    (s) =>
+      itemKey === 'nextMessageSuggestion'
+        ? systemAgentSelectors.nextMessageSuggestion(s)
+        : settingsSelectors.currentSystemAgent(s)[itemKey],
+    isEqual,
+  );
   const updatePersonalSystemAgent = useUserStore((s) => s.updatePersonalSystemAgent);
   const [loading, setLoading] = useState(false);
   const saveState = useSaveState();

@@ -14,6 +14,7 @@ export interface SettingsSearchContext {
   enableBusinessFeatures: boolean;
   enableChannels: boolean;
   enableComposio: boolean;
+  enableNextMessageSuggestion: boolean;
   /** Whether the signed-in user has an email on their profile */
   hasEmail: boolean;
   hideDocs: boolean;
@@ -467,6 +468,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     keywords: ['image', 'preview', 'tool calls'],
     labelKey: 'settingChatAppearance.showImageReadPreview.title',
     tab: SettingsTabs.Conversation,
+  },
+  {
+    anchor: 'conversation-nextMessageSuggestion',
+    descKey: 'systemAgent.nextMessageSuggestion.modelDesc',
+    keywords: ['next message', 'predict', 'suggestion', 'tab'],
+    labelKey: 'systemAgent.nextMessageSuggestion.title',
+    tab: SettingsTabs.Conversation,
+    visible: (ctx) => ctx.enableNextMessageSuggestion && !ctx.isMobile,
   },
   {
     anchor: 'conversation-followUpAction',

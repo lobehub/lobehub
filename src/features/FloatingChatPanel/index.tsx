@@ -17,6 +17,7 @@ import {
   ConversationProvider,
 } from '@/features/Conversation';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
 import { type ConversationContext } from '@/features/Conversation/types';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
 import CopilotToolbar from '@/features/PageEditor/Copilot/Toolbar';
@@ -201,6 +202,11 @@ const FloatingChatPanel = memo<FloatingChatPanelProps>(
       conversationKey: chatKey,
       topicId,
     });
+    const nextMessageSuggestionHooks = useNextMessageSuggestion({
+      agentId,
+      conversationKey: chatKey,
+      topicId,
+    });
 
     const mergedHooks = useMemo<ConversationHooks>(
       () =>
@@ -215,8 +221,9 @@ const FloatingChatPanel = memo<FloatingChatPanelProps>(
             },
           },
           chatFollowUpHooks,
+          nextMessageSuggestionHooks,
         ),
-      [chatFollowUpHooks, expand, hooks, isEmbedded],
+      [chatFollowUpHooks, expand, hooks, isEmbedded, nextMessageSuggestionHooks],
     );
 
     const collapseAction = (

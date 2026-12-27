@@ -46,6 +46,7 @@ import { useChatInputResourceAccess } from '../hooks/useChatInputResourceAccess'
 import { useChatInputUploadKey } from '../hooks/useChatInputUpload';
 import { useEffectiveModel } from '../hooks/useEffectiveModel';
 import { useLargeFileLocalPath } from '../hooks/useLargeFileLocalPath';
+import { useNextMessageGhost } from '../hooks/useNextMessageGhost';
 import { useChatInputStore, useStoreApi } from '../store';
 import {
   INSERT_ACTION_TAG_COMMAND,
@@ -66,6 +67,7 @@ import {
   SKILL_PRECEDING_IDS,
 } from './mentionMenuSections';
 import { mentionPlainClassName } from './mentionStyle';
+import NextMessageGhost from './NextMessageGhost';
 import Placeholder, { type PlaceholderVariant } from './Placeholder';
 import { createChatInputRichPlugins } from './plugins';
 import { INSERT_REFER_TOPIC_COMMAND } from './ReferTopic';
@@ -148,6 +150,8 @@ const InputEditor = memo<{
     isComposingRef,
     scope: inputHistoryScope,
   });
+
+  const nextMessage = useNextMessageGhost({ editor, isComposingRef, isEmpty: state.isEmpty });
 
   // --- Category-based mention system ---
   const { categories, market } = useMentionCategories();
@@ -640,7 +644,11 @@ const InputEditor = memo<{
         type={'text'}
         variant={'chat'}
         placeholder={
-          ghostMarkdown === undefined ? (
+          ghostMarkdown !== undefined ? (
+            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
+          ) : nextMessage.text ? (
+            <NextMessageGhost text={nextMessage.text} />
+          ) : (
             (placeholder ?? (
               <Placeholder
                 heterogeneousName={heterogeneousName}
@@ -648,8 +656,6 @@ const InputEditor = memo<{
                 variant={placeholderVariant}
               />
             ))
-          ) : (
-            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
           )
         }
         style={{
@@ -668,6 +674,7 @@ const InputEditor = memo<{
         }}
         onCompositionStart={({ event }) => {
           compositionProps.onCompositionStart(event);
+          nextMessage.handleCompositionStart();
           // Clear autocomplete placeholder nodes before IME composition starts —
           // composing next to placeholder inline nodes freezes the editor.
           if (isAutoCompleteEnabled) {
@@ -691,6 +698,7 @@ const InputEditor = memo<{
         }}
         onKeyDown={({ event }) => {
           if (inputHistory.handleKeyDown(event)) return true;
+          if (nextMessage.handleKeyDown(event)) return true;
         }}
         onPressEnter={({ event: e }) => {
           // While the history popup is open, Enter confirms the highlighted entry
