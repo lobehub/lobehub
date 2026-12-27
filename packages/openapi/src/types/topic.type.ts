@@ -23,12 +23,30 @@ export interface TopicListQuery extends IPaginationQuery {
   isInbox?: boolean;
 }
 
+/**
+ * A query parameter that repeats: `?key=a&key=b` arrives as an array, a lone
+ * `?key=a` as a string. A string also splits on commas, as the other list
+ * filters of this API do.
+ */
+const triggerList = z
+  .preprocess(
+    (value) =>
+      typeof value === 'string'
+        ? value
+            .split(',')
+            .map((trigger) => trigger.trim())
+            .filter(Boolean)
+        : value,
+    z.array(z.string()),
+  )
+  .optional();
+
 export const TopicListQuerySchema = z
   .object({
     agentId: z.string().nullish(),
-    excludeTriggers: z.array(z.string()).optional(),
+    excludeTriggers: triggerList,
     groupId: z.string().nullish(),
-    includeTriggers: z.array(z.string()).optional(),
+    includeTriggers: triggerList,
     isInbox: z
       .string()
       .optional()

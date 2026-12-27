@@ -13,7 +13,7 @@ export interface AgentOwnDevice {
   deviceId: string;
   /**
    * Whether the agent may run in the cloud sandbox when its device cannot take
-   * the conversation (Claude Code, Codex). A device-only provider, or an agent
+   * the conversation (Claude Code). A device-only provider, or an agent
    * its author fixed to the device, stays on it.
    */
   sandboxFallback: boolean;
@@ -45,7 +45,7 @@ export const getAgentOwnDevice = (
 
 /**
  * Whether a started project conversation runs in the cloud sandbox because its
- * agent fell back from a device of its own (Claude Code, Codex): the server
+ * agent fell back from a device of its own (Claude Code): the server
  * marked it so on a run that found the device offline
  * (`metadata.projectSandboxFallback`), or it has no directory, never ran on a
  * machine, and the device is offline now — which is what that run will find.

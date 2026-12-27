@@ -16,6 +16,7 @@ const STRICT_UNSUPPORTED_KEYWORDS = [
   'else',
   'dependentRequired',
   'dependentSchemas',
+  'uniqueItems',
 ] as const;
 
 /** Keywords whose value is a map from names to subschemas. */
@@ -97,7 +98,8 @@ const isStrictUnsupportedParameters = (parameters: unknown): boolean =>
  * Responses function tools are strict unless `strict` says otherwise. When `strict` is
  * omitted, the top-level list quietly falls back to non-strict for a schema strict mode
  * cannot express, but an `additional_tools` item rejects the whole request instead
- * (`400 invalid_json_schema: oneOf constraints are not supported`) — and since the item is
+ * (`400 invalid_json_schema: oneOf constraints are not supported`, or
+ * `Unimplemented keys: ["uniqueItems"]`) — and since the item is
  * replayed with the history, every later turn of the conversation fails. Such a tool is
  * declared `strict: false` explicitly, the way Codex declares all of its tools: it was
  * already running non-strict at the top level, so only the item's validation changes.

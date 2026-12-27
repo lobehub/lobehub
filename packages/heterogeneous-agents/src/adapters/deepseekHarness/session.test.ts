@@ -56,6 +56,8 @@ process.stdin.on('data', (chunk) => {
       send({ id, result: { agentCapabilities: { sessionCapabilities }, authMethods: [], protocolVersion: 1 } });
     } else if (method === 'session/new') {
       send({ id, result: { configOptions: config, sessionId: 'dsh-new' } });
+    } else if (method === 'session/resume' && process.env.FAKE_RESUME_ERROR) {
+      send({ id, error: { code: -32602, message: process.env.FAKE_RESUME_ERROR } });
     } else if (method === 'session/resume') {
       send({ id, result: { configOptions: config } });
     } else if (method === 'session/set_config_option') {
@@ -202,6 +204,34 @@ describe('spawnDshAcpSession', () => {
     expect(requests[1].frame.params).toEqual({ cwd: dir, mcpServers: [], sessionId: 'dsh-prev' });
     expect(requests[2].frame.params.sessionId).toBe('dsh-prev');
     expect(handle.sessionId).toBe('dsh-prev');
+  });
+
+  it.each([
+    {
+      details: { kind: 'resume_thread_not_found', method: 'session/resume' },
+      message: 'Invalid params: session is not resumable: dsh-prev',
+      name: 'marks a lost session',
+    },
+    {
+      details: { method: 'session/resume' },
+      message: 'Invalid params: session is already active: dsh-prev',
+      name: 'does not mark a session another process holds',
+    },
+  ])('$name so the caller knows whether to start a new one', async ({ details, message }) => {
+    const { handle } = await start({
+      env: { FAKE_RESUME_ERROR: message },
+      resumeSessionId: 'dsh-prev',
+    });
+    const events: AgentStreamEvent[] = [];
+
+    await expect(
+      (async () => {
+        for await (const event of handle.prompt('hello')) events.push(event);
+      })(),
+    ).rejects.toThrow(message);
+
+    expect(events.find((event) => event.type === 'error')?.data).toMatchObject({ details });
+    expect(handle.sessionId).toBeUndefined();
   });
 
   it('refuses to resume on a runtime that cannot, instead of opening a blank session', async () => {

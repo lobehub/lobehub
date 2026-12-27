@@ -385,7 +385,7 @@ describe('HeterogeneousAgentService', () => {
       const persistenceHandler = {
         finish: vi.fn(async () => {}),
         ingest: vi.fn(async () => {
-          throw new StaleHeteroOperationError('stale old batch');
+          throw new StaleHeteroOperationError('stale old batch', 'op-new');
         }),
       } as unknown as HeterogeneousPersistenceHandler;
       const agentOperationModel = createFakeAgentOperationModel();
@@ -406,7 +406,7 @@ describe('HeterogeneousAgentService', () => {
       expect(manager.publishStreamEvent).not.toHaveBeenCalled();
       expect(agentOperationModel.recordHeteroIngestRejection).toHaveBeenCalledWith(
         'op-old',
-        expect.objectContaining({ reason: 'stale-operation' }),
+        expect.objectContaining({ reason: 'stale-operation', supersededBy: 'op-new' }),
       );
     });
   });

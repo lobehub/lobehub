@@ -337,12 +337,12 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
   // ROOT CAUSE (T-14984):
   // A project conversation the composer left without a directory because the
   // agent's own device was offline was routed to that device anyway.
-  /** @example A Codex agent's project conversation runs in the sandbox while its device is offline. */
+  /** @example A Claude Code agent's project conversation runs in the sandbox while its device is offline. */
   it('runs a project conversation in the sandbox when its own device is offline', async () => {
     Object.assign(heteroAgentConfig.agencyConfig, {
       boundDeviceId: 'device-1',
       executionTarget: 'device',
-      heterogeneousProvider: { type: 'codex' },
+      heterogeneousProvider: { type: 'claude-code' },
     });
     await service.execAgent({
       agentId: 'agent-1',
@@ -352,6 +352,24 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
     });
     expect(mockSpawnHeteroSandbox).toHaveBeenCalled();
     expect(mockDispatchAgentRun).not.toHaveBeenCalled();
+  });
+
+  /** @example The cloud sandbox cannot run Codex, so its project conversation never lands there. */
+  it('keeps a Codex project conversation out of the sandbox when its device is offline', async () => {
+    Object.assign(heteroAgentConfig.agencyConfig, {
+      boundDeviceId: 'device-1',
+      executionTarget: 'device',
+      heterogeneousProvider: { type: 'codex' },
+    });
+    await service
+      .execAgent({
+        agentId: 'agent-1',
+        appContext: { projectId: 'project-1' },
+        prompt: 'device is offline',
+        trigger: 'chat',
+      })
+      .catch(() => undefined);
+    expect(mockSpawnHeteroSandbox).not.toHaveBeenCalled();
   });
 
   /** @example A project channel's run without a picked device stays on the agent's own device. */
