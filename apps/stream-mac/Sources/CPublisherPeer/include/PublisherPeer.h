@@ -1,0 +1,89 @@
+#ifndef LOBEHUB_PUBLISHER_PEER_H
+#define LOBEHUB_PUBLISHER_PEER_H
+
+// The sending end of a stream, on libdatachannel's C++ API, behind a C interface for Swift. Mirrors
+// apps/desktop/src/main/modules/streaming/transport/publisherSession.ts (node-datachannel): the same
+// SDP, SSRCs, payload types, DataChannels and packetizer chain, so legacy viewers connect unchanged.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct lsp_publisher lsp_publisher;
+
+/** DataChannels the publisher opens, in creation order; the viewer finds them by label. */
+typedef enum {
+  LSP_CHANNEL_CLIPBOARD = 0,
+  LSP_CHANNEL_CONTROL = 1,
+  LSP_CHANNEL_FILES = 2,
+  LSP_CHANNEL_INPUT = 3,
+  LSP_CHANNEL_POINTER = 4,
+  LSP_CHANNEL_STATS = 5,
+  LSP_CHANNEL_COUNT = 6,
+} lsp_channel;
+
+typedef enum { LSP_CODEC_H264 = 0, LSP_CODEC_H265 = 1 } lsp_codec;
+
+typedef enum { LSP_ICE_STUN = 0, LSP_ICE_TURN_UDP = 1, LSP_ICE_TURN_TCP = 2, LSP_ICE_TURN_TLS = 3 } lsp_ice_kind;
+
+typedef struct {
+  const char *hostname;
+  uint16_t port;
+  lsp_ice_kind kind;
+  const char *username; /* TURN only */
+  const char *password; /* TURN only */
+} lsp_ice_server;
+
+/** Called on libdatachannel's threads; "user" is passed back unchanged. */
+typedef struct {
+  void *user;
+  void (*on_local_description)(void *user, const char *sdp, const char *type);
+  void (*on_local_candidate)(void *user, const char *candidate, const char *mid);
+  /** new, connecting, connected, disconnected, failed or closed. */
+  void (*on_state)(void *user, const char *state);
+  void (*on_channel_open)(void *user, lsp_channel channel);
+  void (*on_channel_message)(void *user, lsp_channel channel, const uint8_t *data, size_t size, bool binary);
+  /** The viewer sent a PLI or FIR. */
+  void (*on_keyframe_request)(void *user);
+} lsp_callbacks;
+
+/** "bind_address" may be NULL (every interface) or one local address, such as 127.0.0.1. */
+lsp_publisher *lsp_create(const lsp_ice_server *servers, int count, const char *bind_address, lsp_callbacks callbacks);
+/** Creates the offer; call once the callbacks' "user" is ready to be called. */
+int lsp_start(lsp_publisher *publisher);
+int lsp_set_remote_description(lsp_publisher *publisher, const char *sdp, const char *type);
+int lsp_add_remote_candidate(lsp_publisher *publisher, const char *candidate, const char *mid);
+/** Switches the packetizer; each codec keeps its SSRC and sequence numbers for the session. */
+void lsp_use_codec(lsp_publisher *publisher, lsp_codec codec);
+/** Paces video at a new rate; the packetizers are rebuilt over the same configs. */
+void lsp_set_pacing(lsp_publisher *publisher, double bits_per_second);
+/**
+ * One AVCC access unit (4-byte lengths) in "codec", parameter sets already prefixed. False when not
+ * sent: the track is not open, or the frame is in another codec than the one in use (an encoder
+ * still draining after a switch), which the other codec's packetizer would mangle.
+ */
+bool lsp_send_video(lsp_publisher *publisher, lsp_codec codec, const uint8_t *data, size_t size, int64_t capture_us);
+/** One 20 ms Opus packet. */
+bool lsp_send_audio(lsp_publisher *publisher, const uint8_t *data, size_t size, int64_t capture_us);
+bool lsp_send(lsp_publisher *publisher, lsp_channel channel, const uint8_t *data, size_t size, bool binary);
+bool lsp_channel_open(lsp_publisher *publisher, lsp_channel channel);
+bool lsp_video_open(lsp_publisher *publisher);
+/** The selected pair's candidate lines. Returns 0 once ICE has settled, -1 before. */
+int lsp_selected_pair(lsp_publisher *publisher, char *local, size_t local_size, char *remote, size_t remote_size);
+/** Sends libdatachannel's log at "level" (0 none … 6 verbose) to stderr. */
+void lsp_init_logger(int level);
+/** The last error message of a call that failed on this thread. */
+const char *lsp_last_error(void);
+void lsp_close(lsp_publisher *publisher);
+/** Closes and frees; no callback runs after it returns. */
+void lsp_destroy(lsp_publisher *publisher);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

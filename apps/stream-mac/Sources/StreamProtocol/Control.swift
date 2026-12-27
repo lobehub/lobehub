@@ -42,6 +42,9 @@ public enum ControlMessage: Equatable, Sendable {
     public var height: Int
     public var source: StreamSource
     public var width: Int
+    public init(codec: Codec, height: Int, source: StreamSource, width: Int) {
+      self.codec = codec; self.height = height; self.source = source; self.width = width
+    }
   }
   public struct DeviceBodyMessage: Codable, Equatable, Sendable {
     public var body: DeviceBody

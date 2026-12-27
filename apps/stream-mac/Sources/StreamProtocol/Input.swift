@@ -111,3 +111,38 @@ extension StreamProtocol {
   public static func parseInput(_ data: Data) -> InputMessage? { parse(InputMessage.self, data) }
   public static func parseStats(_ data: Data) -> StatsReport? { parse(StatsReport.self, data) }
 }
+
+extension InputMessage {
+  /// The sender's sequence number (`s`), which orders the input and pointer channels.
+  public var sequence: Int {
+    switch self {
+    case let .touch(p): p.s
+    case let .mouse(p): p.s
+    case let .mouseMove(p): p.s
+    case let .wheel(p): p.s
+    case let .key(p): p.s
+    case let .button(p): p.s
+    }
+  }
+
+  /// The wire discriminator (`t`).
+  public var kind: String {
+    switch self {
+    case .touch: "touch"
+    case .mouse: "mouse"
+    case .mouseMove: "mouse-move"
+    case .wheel: "wheel"
+    case .key: "key"
+    case .button: "button"
+    }
+  }
+
+  /// A pointer move: the only input that rides the lossy pointer channel.
+  public var isMove: Bool {
+    switch self {
+    case .mouseMove: true
+    case let .touch(p): p.phase == .move
+    default: false
+    }
+  }
+}
