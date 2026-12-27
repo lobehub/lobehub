@@ -664,6 +664,82 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       expect(requests[2].body).toContain(prompt);
     });
 
+    /** Somebody writes below this answer while a tool runs, and not to the run that is asked. */
+    const toOthers = async (below: string, metadata: object, inGroup = false) => {
+      const parent = (await rowsOf(db)).find(({ content }) => content === below)!;
+      await new MessageModel(db, userId).create({
+        content: 'NOT FOR YOU',
+        metadata,
+        parentId: parent.id,
+        role: 'user',
+        topicId,
+        ...(inGroup ? { groupId } : { agentId }),
+      } as never);
+    };
+    it.each([
+      ['a question of somebody else', {}],
+      ['a message to another run', { steer: true, steerOperationId: 'op_another' }],
+    ])('is not joined by %s', async (_, metadata) => {
+      const requests = await compare(
+        () => ({
+          ...unstored,
+          during: {
+            '1a': async () => {
+              await toOthers('S1', metadata);
+              await players.queue('STEER be brief');
+            },
+          },
+          // The previous engine stores what joins below whatever is shown, Go
+          // below the answer of the run.
+          read: async (db) => {
+            const { messages, ...tree } = await treeOf(db);
+            return {
+              ...tree,
+              messages: messages.map((row) => (row.steerRunOf ? { ...row, parent: '' } : row)),
+            };
+          },
+          script: { ALPHA: [...steps] },
+        }),
+        { ALPHA: 3 },
+      );
+      for (const { body } of requests) expect(body).not.toContain('NOT FOR YOU');
+      expect(requests[2].body).toContain('STEER be brief');
+    });
+
+    it('is not joined by what the user tells a member of the group', async () => {
+      const requests = await compare(
+        () => ({
+          ...inGroup,
+          during: {
+            a1: async () => {
+              const alpha = (await operationsOf(db)).find((run) => run.agentId === alphaId)!;
+              await toOthers('alpha one', { steer: true, steerOperationId: alpha.id }, true);
+            },
+          },
+          prepare: async (db) => {
+            await inGroup.prepare(db);
+            const row = { content: 'Q1', groupId, role: 'user', topicId };
+            await new MessageModel(db, userId).create(row as never);
+          },
+          script: {
+            ALPHA: [{ calls: [search('a1')], text: 'alpha one' }, { text: 'alpha says' }],
+            SUPERVISOR: [
+              { calls: [speak('s1', alphaId)], text: 'please speak' },
+              { calls: [search('2'), search('2b')], text: 'sup two' },
+              { text: 'supervisor done' },
+            ],
+          },
+          send: { ...inGroup.send, ...unstored.send },
+        }),
+        { ALPHA: 2, SUPERVISOR: 3 },
+      );
+      const asked = requests.filter(({ body }) => speakerOf(body) === 'SUPERVISOR');
+      for (const { body } of asked) {
+        expect(body).toContain(prompt);
+        expect(body).not.toContain('NOT FOR YOU');
+      }
+    });
+
     it('stays while the run waits for a sub-agent', async () => {
       const requests = await compare(
         () => ({
