@@ -30,6 +30,15 @@ export interface CredsWriteClient {
 }
 
 /**
+ * The fields the form shows, one per name. The tool's schema cannot demand unique
+ * names (OpenAI rejects `uniqueItems`), so a name the model repeats is dropped here.
+ */
+export const getCredsFieldNames = (
+  args: Pick<RequestCredsInputParams, 'fieldNames'> | undefined,
+): string[] =>
+  Array.isArray(args?.fieldNames) ? [...new Set(args.fieldNames.filter(Boolean))] : [];
+
+/**
  * Whether the user can save into the scope the agent reads. Personal
  * credentials are always the user's own; workspace credentials need the
  * workspace's credential-management permission, so a member without it gets
