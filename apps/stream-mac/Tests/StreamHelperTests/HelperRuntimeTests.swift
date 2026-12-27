@@ -12,7 +12,7 @@ private struct Harness {
   init(grace: TimeInterval = 120) throws {
     let exits = exits
     runtime = HelperRuntime(socketPath: path, helperVersion: "2.4.0", gateway: gateway, sessions: sessions,
-                            graceAfterAppLeaves: grace, exit: { exits.record($0) })
+                            graceAfterAppLeaves: grace, peers: .anyone, exit: { exits.record($0) })
     try runtime.start()
   }
 
@@ -36,11 +36,37 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
   #expect(welcome["pid"] as? Int32 == getpid())
 }
 
-@Test func hangsUpOnAnAppSpeakingAnotherProtocol() async throws {
+@Test func hangsUpOnAnAppSpeakingAnotherProtocolAndRetires() async throws {
   let h = try Harness()
   defer { h.runtime.shutdown() }
+  h.sessions.setLive([PublishingSession(id: "s1", source: nil, startedAt: 1, viewerName: "Air")])
   let app = try await h.attach(protocol: 99)
   try await eventually { app.isClosed }
+  // The app runs other code and will start a matching helper once this one is gone.
+  try await Task.sleep(for: .milliseconds(100))
+  #expect(h.exits.exited.isEmpty)
+  h.sessions.end(sessionId: "s1")
+  try await eventually { h.exits.exited == [0] }
+}
+
+@Test func tellsTheAppWhichPermissionToGuideTo() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let app = try await h.attach()
+  h.runtime.reportPermissionNeeded("accessibility")
+  try await eventually { app.received("permission-needed").first?["permission"] as? String == "accessibility" }
+}
+
+@Test func admitsOnlyAPeerSignedAsRequired() async throws {
+  let path = socketPath()
+  let runtime = HelperRuntime(socketPath: path, helperVersion: "2.4.0", gateway: FakeGatewayConnector(), sessions: FakeSessions(),
+                              peers: .team("ZZZZZZZZZZ"), exit: { _ in })
+  try runtime.start()
+  defer { runtime.shutdown() }
+  let app = try #require(AppClient(path: path))
+  app.send(#"{"type":"hello","appVersion":"2.4.0","protocol":\#(HelperProtocol.version)}"#)
+  try await eventually { app.isClosed }
+  #expect(app.received("welcome").isEmpty)
 }
 
 @Test func followsTheSignIn() async throws {

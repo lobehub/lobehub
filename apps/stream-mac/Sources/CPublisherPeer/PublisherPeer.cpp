@@ -298,10 +298,11 @@ int lsp_selected_pair(lsp_publisher *publisher, char *local, size_t localSize, c
   return 0;
 }
 
-void lsp_init_logger(int level) {
+void lsp_init_logger(int level, void (*on_line)(const char *message)) {
   // To stderr: stdout may carry the caller's own protocol.
-  rtc::InitLogger(rtc::LogLevel(level), [](rtc::LogLevel, std::string message) {
+  rtc::InitLogger(rtc::LogLevel(level), [on_line](rtc::LogLevel, std::string message) {
     std::fprintf(stderr, "rtc: %s\n", message.c_str());
+    if (on_line) on_line(message.c_str());
   });
 }
 

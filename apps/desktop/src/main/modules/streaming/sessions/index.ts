@@ -171,6 +171,8 @@ export class StreamingRuntime {
   private electronPublishing: PublishingSessionInfo[] = [];
   private nativePublishing: PublishingSessionInfo[] = [];
   private native?: NativeStreaming;
+  /** Tells the person at this Mac that macOS keeps streaming off the local network, and how to fix it. */
+  readonly notifyLocalNetworkDenied: () => void;
   readonly viewerKeyboard: ViewerKeyboard;
 
   constructor(private readonly app: App) {
@@ -180,7 +182,10 @@ export class StreamingRuntime {
 
     this.unattendedViewers = new UnattendedViewers({
       read: () => store.get('streamingUnattendedViewers', {}),
-      write: (value) => store.set('streamingUnattendedViewers', value),
+      write: (value) => {
+        store.set('streamingUnattendedViewers', value);
+        this.native?.viewersChanged();
+      },
     });
     const viewerCredentials = new ViewerCredentials(
       {
@@ -220,10 +225,10 @@ export class StreamingRuntime {
       },
     });
 
-    const notifyLocalNetworkDenied = createLocalNetworkNotice({
+    const notifyLocalNetworkDenied = (this.notifyLocalNetworkDenied = createLocalNetworkNotice({
       relaunch: () => relaunchApp(app),
       t: dialogT,
-    });
+    }));
 
     this.authorizeDesktop = createDesktopAuthorizer({
       ask: (viewerName) =>
@@ -292,7 +297,7 @@ export class StreamingRuntime {
    * guide over System Settings (on macOS 27.3 control lives in System & App Protection Override,
    * where the app has to be added by hand); where that cannot run, opens the pane alone.
    */
-  private async guidePermission(permission: GuidedPermission) {
+  async guidePermission(permission: GuidedPermission) {
     if (await this.app.permissionGuide.open(permission)) return;
     await shell.openExternal(getSettingsPaneUrl(permission));
   }

@@ -83,6 +83,11 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
     type: z.literal('publishing'),
   }),
   z.object({ type: z.literal('local-network-denied') }),
+  /** Publishing lacks a permission: guide the person at this Mac to it. */
+  z.object({
+    permission: z.enum(['accessibility', 'screen']),
+    type: z.literal('permission-needed'),
+  }),
 ]);
 export type HelperToApp = z.infer<typeof helperToAppSchema>;
 

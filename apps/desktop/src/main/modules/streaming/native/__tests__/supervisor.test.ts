@@ -36,6 +36,7 @@ let authorize: Mock<
   (id: string, name: string, credential?: string) => Promise<DesktopConsentResult>
 >;
 let onPublishing: Mock<(sessions: PublishingSessionInfo[]) => void>;
+let onPermissionNeeded: Mock<(permission: 'accessibility' | 'screen') => void>;
 
 const make = () =>
   new NativeHelperSupervisor({
@@ -44,6 +45,7 @@ const make = () =>
     connect,
     log: () => {},
     onLocalNetworkDenied: vi.fn(),
+    onPermissionNeeded,
     onPublishing,
     retryDelayMs: 100,
     spawn,
@@ -60,11 +62,28 @@ beforeEach(() => {
   spawn = vi.fn();
   authorize = vi.fn(async (): Promise<DesktopConsentResult> => ({ granted: true }));
   onPublishing = vi.fn();
+  onPermissionNeeded = vi.fn();
 });
 
 afterEach(() => vi.useRealTimers());
 
 describe('NativeHelperSupervisor', () => {
+  it('guides the person at this Mac to the permission the helper lacks', async () => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const supervisor = make();
+    supervisor.start();
+    await flush();
+    link.say({
+      helperVersion: 'core-2',
+      pid: 7,
+      protocol: NATIVE_HELPER_PROTOCOL,
+      type: 'welcome',
+    });
+    link.say({ permission: 'accessibility', type: 'permission-needed' });
+    expect(onPermissionNeeded).toHaveBeenCalledWith('accessibility');
+  });
+
   it('uses a helper that is already running', async () => {
     const link = fakeLink();
     connect.mockResolvedValueOnce(link);

@@ -30,6 +30,7 @@ export interface NativeStreamingDeps {
   env?: NodeJS.ProcessEnv;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
+  onPermissionNeeded: (permission: 'accessibility' | 'screen') => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   resourcesPath: string;
   spawn: (binary: string, options: { socket: string; version: string }) => void;
@@ -56,6 +57,7 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
     connect: () => connectJson<HelperToApp, AppToHelper>(socket),
     log: deps.log,
     onLocalNetworkDenied: deps.onLocalNetworkDenied,
+    onPermissionNeeded: deps.onPermissionNeeded,
     onPublishing: deps.onPublishing,
     spawn: () => deps.spawn(binary, { socket, version: deps.appVersion }),
   });
@@ -67,6 +69,8 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
         setGateway: (config) => supervisor.setGateway(config),
       }),
     supervisor,
+    /** The unattended viewers changed (one allowed or revoked): the helper decides alone without the app. */
+    viewersChanged: () => supervisor.setViewers(deps.viewers()),
   };
 };
 

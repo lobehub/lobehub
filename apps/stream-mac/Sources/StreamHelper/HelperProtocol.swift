@@ -94,9 +94,11 @@ public enum HelperToApp: Codable, Equatable, Sendable {
   case consentRequest(requestId: Int, viewerDeviceId: String, viewerName: String, credential: String?)
   case publishing([PublishingSession])
   case localNetworkDenied
+  /// `accessibility` or `screen`: the app guides the person at this Mac there.
+  case permissionNeeded(String)
 
   private enum Keys: String, CodingKey {
-    case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions
+    case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions, permission
   }
 
   public init(from decoder: Decoder) throws {
@@ -111,6 +113,7 @@ public enum HelperToApp: Codable, Equatable, Sendable {
                              viewerName: try c.decode(String.self, forKey: .viewerName), credential: try c.decodeIfPresent(String.self, forKey: .credential))
     case "publishing": self = .publishing(try c.decode([PublishingSession].self, forKey: .sessions))
     case "local-network-denied": self = .localNetworkDenied
+    case "permission-needed": self = .permissionNeeded(try c.decode(String.self, forKey: .permission))
     case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown \(other)")
     }
   }
@@ -128,6 +131,7 @@ public enum HelperToApp: Codable, Equatable, Sendable {
       try c.encodeIfPresent(credential, forKey: .credential)
     case let .publishing(sessions): try c.encode("publishing", forKey: .type); try c.encode(sessions, forKey: .sessions)
     case .localNetworkDenied: try c.encode("local-network-denied", forKey: .type)
+    case let .permissionNeeded(permission): try c.encode("permission-needed", forKey: .type); try c.encode(permission, forKey: .permission)
     }
   }
 }

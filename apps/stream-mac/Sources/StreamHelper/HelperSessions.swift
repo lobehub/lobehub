@@ -12,9 +12,11 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   public struct Timing: Sendable {
     public var connectTimeout: TimeInterval
     public var disconnectGrace: TimeInterval
-    public static let standard = Timing(connectTimeout: 30, disconnectGrace: 10)
-    public init(connectTimeout: TimeInterval, disconnectGrace: TimeInterval) {
-      self.connectTimeout = connectTimeout; self.disconnectGrace = disconnectGrace
+    /// How long a session macOS keeps off the local network may still connect another way.
+    public var localNetworkGrace: TimeInterval
+    public static let standard = Timing(connectTimeout: 30, disconnectGrace: 10, localNetworkGrace: 5)
+    public init(connectTimeout: TimeInterval, disconnectGrace: TimeInterval, localNetworkGrace: TimeInterval = 5) {
+      self.connectTimeout = connectTimeout; self.disconnectGrace = disconnectGrace; self.localNetworkGrace = localNetworkGrace
     }
   }
 
@@ -28,6 +30,9 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     var source: PublishingSession.Source?
     var connectTimer: DispatchWorkItem?
     var disconnectTimer: DispatchWorkItem?
+    var localNetworkTimer: DispatchWorkItem?
+    var hasRelay = false
+    var localNetworkBlocked = false
 
     init(id: String, peer: String, rtc: PublisherSession) {
       self.id = id; self.peer = peer; self.rtc = rtc
@@ -39,6 +44,10 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   /// Whether this viewer may see the desktop (the app asks, or knows the viewer).
   public var requestConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ credential: String?) async -> ConsentResult)?
   public var log: (@Sendable (String) -> Void)?
+  /// A session ended and its publisher and PeerConnection are closed.
+  public var onClosed: (@Sendable (String) -> Void)?
+  /// macOS refused this Mac's local network traffic and no relay could stand in.
+  public var onLocalNetworkDenied: (@Sendable () -> Void)?
   /// Keeps ICE on one local address (tests use 127.0.0.1); nil uses every interface.
   public var bindAddress: String?
 
@@ -67,12 +76,22 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
 
   public func handle(_ delivery: StreamSignalDelivery) { queue.async { self.onSignal(delivery) } }
 
+  /// One line of libdatachannel's log (warnings and up), which is where libjuice reports a refused send.
+  public func libraryLogged(_ line: String) {
+    // Local Network privacy refuses LAN sends with EHOSTUNREACH (65); ICE keeps checking regardless.
+    guard line.contains("Send failed, errno=65") else { return }
+    queue.async { self.localNetworkRefused() }
+  }
+
   public func end(sessionId: String) {
     queue.async { if let session = self.sessions[sessionId] { self.finish(session, reason: "disconnected_on_host", notifyPeer: true) } }
   }
 
+  /// Ends every session and returns once each publisher has closed (re-locking the Mac it unlocked,
+  /// letting go of held keys): the helper may exit right after.
   public func endAll(reason: String) {
-    queue.sync { for session in Array(sessions.values) { finish(session, reason: reason, notifyPeer: true) } }
+    let ended = queue.sync { Array(sessions.values).compactMap { finish($0, reason: reason, notifyPeer: true, closeLater: false) } }
+    for session in ended { close(session) }
   }
 
   // MARK: - On `queue`
@@ -108,6 +127,7 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       return
     }
     let session = Session(id: open.sessionId, peer: open.fromDeviceId, rtc: rtc)
+    session.hasRelay = open.relayUnavailable != true && servers.contains { $0.kind != .stun }
     sessions[session.id] = session
     log?("stream session \(session.id): opened by \(session.peer), \(servers.count) ICE server(s)")
 
@@ -158,6 +178,9 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     case "connected":
       session.connectTimer?.cancel()
       session.connectTimer = nil
+      session.localNetworkTimer?.cancel()
+      session.localNetworkTimer = nil
+      session.localNetworkBlocked = false
     case "disconnected":
       let grace = DispatchWorkItem { [weak self] in
         guard let self, let current = sessions[sessionId] else { return }
@@ -177,20 +200,46 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     onChange?()
   }
 
-  private func finish(_ session: Session, reason: String, notifyPeer: Bool) {
-    guard sessions.removeValue(forKey: session.id) != nil else { return }
+  /// The sessions still connecting with no relay to fall back on are rejected after a grace period
+  /// (one unreachable interface, a VPN route say, does not rule out a reflexive candidate).
+  private func localNetworkRefused() {
+    for session in sessions.values where session.connectTimer != nil && !session.hasRelay && !session.localNetworkBlocked {
+      session.localNetworkBlocked = true
+      log?("stream session \(session.id): macOS refused local network traffic")
+      let sessionId = session.id
+      let work = DispatchWorkItem { [weak self] in
+        guard let self, let current = sessions[sessionId], current.localNetworkBlocked else { return }
+        // A reject rather than a close, so the viewer knows which Mac to fix.
+        send(StreamSignal(kind: "reject", payload: .object(["reason": .string("peer_local_network_denied")]),
+                          sessionId: sessionId, targetDeviceId: current.peer))
+        finish(current, reason: "local_network_denied", notifyPeer: false)
+        onLocalNetworkDenied?()
+      }
+      session.localNetworkTimer = work
+      queue.asyncAfter(deadline: .now() + timing.localNetworkGrace, execute: work)
+    }
+  }
+
+  /// Removes the session and tells the peer, then closes it off this queue (closing waits on the
+  /// publisher's own queue); with `closeLater` false the caller closes the session it returns.
+  @discardableResult
+  private func finish(_ session: Session, reason: String, notifyPeer: Bool, closeLater: Bool = true) -> Session? {
+    guard sessions.removeValue(forKey: session.id) != nil else { return nil }
     session.connectTimer?.cancel()
     session.disconnectTimer?.cancel()
+    session.localNetworkTimer?.cancel()
     if notifyPeer { send(StreamSignal(kind: "close", sessionId: session.id, targetDeviceId: session.peer)) }
     log?("stream session \(session.id) ended: \(reason)")
-    let publisher = session.publisher
-    let rtc = session.rtc
-    // Closing waits on the publisher's own queue; not from inside a callback of this one.
-    DispatchQueue.global().async {
-      publisher?.close()
-      rtc.close()
-    }
     if session.viewerName != nil { onChange?() }
+    guard closeLater else { return session }
+    DispatchQueue.global().async { self.close(session) }
+    return session
+  }
+
+  private func close(_ session: Session) {
+    session.publisher?.close()
+    session.rtc.close()
+    onClosed?(session.id)
   }
 }
 

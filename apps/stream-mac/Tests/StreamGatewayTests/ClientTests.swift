@@ -84,6 +84,20 @@ private func client(_ gateway: FakeGateway, _ events: Events, timing: GatewayCli
   c.disconnect()
 }
 
+@Test func aRefreshedTokenAfterADisconnectByTheUserDoesNotReconnect() async throws {
+  let gateway = try FakeGateway()
+  defer { gateway.stop() }
+  let events = Events()
+  let c = client(gateway, events)
+  c.connect()
+  try await eventually { events.all.contains("status:connected") }
+  c.disconnect()
+  try await eventually { events.all.last == "status:disconnected" }
+  c.updateToken("token-2")
+  try await Task.sleep(for: .milliseconds(300))
+  #expect(gateway.connections.count == 1)
+}
+
 @Test func givesUpOnAuthFailureAndUsesARefreshedToken() async throws {
   let gateway = try FakeGateway()
   defer { gateway.stop() }
@@ -97,9 +111,9 @@ private func client(_ gateway: FakeGateway, _ events: Events, timing: GatewayCli
   try await Task.sleep(for: .milliseconds(300))
   #expect(gateway.connections.count == 1)
 
+  // The app refreshes the token: the helper is back without being told to connect.
   gateway.autoAuth = true
   c.updateToken("token-2")
-  c.connect()
   try await eventually { events.all.contains("status:connected") }
   #expect(gateway.connections.last?.received.first?["token"] as? String == "token-2")
   c.disconnect()

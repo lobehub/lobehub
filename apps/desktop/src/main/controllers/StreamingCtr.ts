@@ -59,7 +59,8 @@ export default class StreamingCtr extends ControllerModule {
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
       log: (message) => logger.info(message),
-      onLocalNetworkDenied: () => logger.warn('native streaming helper: local network denied'),
+      onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
+      onPermissionNeeded: (permission) => void this.streaming.guidePermission(permission),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
       resourcesPath: process.resourcesPath,
       spawn: (binary, options) =>

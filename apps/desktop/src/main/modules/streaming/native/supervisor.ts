@@ -23,6 +23,7 @@ export interface NativeHelperSupervisorDeps {
   connect: () => Promise<HelperLink | undefined>;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
+  onPermissionNeeded: (permission: 'accessibility' | 'screen') => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** How long to wait between connection attempts. */
   retryDelayMs?: number;
@@ -160,6 +161,10 @@ export class NativeHelperSupervisor {
       }
       case 'publishing': {
         this.deps.onPublishing(message.sessions);
+        return;
+      }
+      case 'permission-needed': {
+        this.deps.onPermissionNeeded(message.permission);
         return;
       }
       case 'local-network-denied': {

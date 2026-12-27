@@ -75,7 +75,9 @@ bool lsp_video_open(lsp_publisher *publisher);
 /** The selected pair's candidate lines. Returns 0 once ICE has settled, -1 before. */
 int lsp_selected_pair(lsp_publisher *publisher, char *local, size_t local_size, char *remote, size_t remote_size);
 /** Sends libdatachannel's log at "level" (0 none … 6 verbose) to stderr. */
-void lsp_init_logger(int level);
+/// libdatachannel's log at `level` and above, to stderr and, when set, to `on_line` too (from
+/// libdatachannel's threads).
+void lsp_init_logger(int level, void (*on_line)(const char *message));
 /** The last error message of a call that failed on this thread. */
 const char *lsp_last_error(void);
 void lsp_close(lsp_publisher *publisher);

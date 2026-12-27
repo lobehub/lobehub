@@ -22,7 +22,48 @@ private func open(_ session: String, from device: String = "air") -> StreamSigna
 
 private func make(timeout: TimeInterval = 30) -> (HelperSessions, Sent) {
   let sent = Sent()
-  return (HelperSessions(send: { sent.add($0) }, timing: .init(connectTimeout: timeout, disconnectGrace: 10)), sent)
+  return (HelperSessions(send: { sent.add($0) }, timing: .init(connectTimeout: timeout, disconnectGrace: 10, localNetworkGrace: 0.2)), sent)
+}
+
+private final class Names: @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [String] = []
+  func add(_ item: String) { lock.withLock { items.append(item) } }
+  var all: [String] { lock.withLock { items } }
+}
+
+@Test func endingEverythingClosesEachPublisherBeforeItReturns() async throws {
+  // The helper exits right after: a publisher closed later never re-locks the Mac or lets go of keys.
+  let (sessions, sent) = make()
+  let closed = Names()
+  sessions.onClosed = { closed.add($0) }
+  sessions.handle(open("s1"))
+  try await eventually { !sent.of("offer", "s1").isEmpty }
+  sessions.endAll(reason: "app_quit")
+  #expect(closed.all == ["s1"])
+}
+
+@Test func aSessionMacOSKeepsOffTheLocalNetworkIsRejectedSoTheViewerKnowsWhichMacToFix() async throws {
+  let (sessions, sent) = make()
+  let denied = Names()
+  sessions.onLocalNetworkDenied = { denied.add("denied") }
+  sessions.handle(open("s1"))
+  try await eventually { !sent.of("offer", "s1").isEmpty }
+  sessions.libraryLogged("juice: Send failed, errno=65")
+  try await eventually(3) { !sent.of("reject", "s1").isEmpty }
+  #expect(sent.of("reject", "s1").first?.payload?["reason"]?.string == "peer_local_network_denied")
+  #expect(denied.all == ["denied"])
+  #expect(sent.of("close", "s1").isEmpty)
+}
+
+@Test func aRefusedLocalSendDoesNotEndASessionThatCanStillUseTheRelay() async throws {
+  let (sessions, sent) = make()
+  defer { sessions.endAll(reason: "test") }
+  sessions.handle(delivery(#"{"kind":"open","sessionId":"s1","fromDeviceId":"air","iceServers":[{"urls":"turn:turn.example.com:3478?transport=udp","username":"u","credential":"p"}]}"#))
+  try await eventually { !sent.of("offer", "s1").isEmpty }
+  sessions.libraryLogged("juice: Send failed, errno=65")
+  try await Task.sleep(for: .milliseconds(500))
+  #expect(sent.of("reject", "s1").isEmpty)
 }
 
 @Test func anOpenAnswersWithAnOfferForThatViewer() async throws {

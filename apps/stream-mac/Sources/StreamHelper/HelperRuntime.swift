@@ -36,6 +36,7 @@ public final class HelperRuntime: @unchecked Sendable {
   private let sessions: SessionHost
   private let grace: TimeInterval
   private let exit: @Sendable (Int32) -> Void
+  private let peers: PeerCheck
 
   private var server: LineServer?
   private var app: LineLink?
@@ -52,12 +53,13 @@ public final class HelperRuntime: @unchecked Sendable {
   private var graceTimer: DispatchWorkItem?
 
   public init(socketPath: String, helperVersion: String, gateway: GatewayConnector, sessions: SessionHost,
-              graceAfterAppLeaves: TimeInterval = 120, exit: @escaping @Sendable (Int32) -> Void) {
+              graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone, exit: @escaping @Sendable (Int32) -> Void) {
     self.socketPath = socketPath
     self.helperVersion = helperVersion
     self.gateway = gateway
     self.sessions = sessions
     self.grace = graceAfterAppLeaves
+    self.peers = peers
     self.exit = exit
     gateway.onReady = { [weak self] ready in self?.queue.async { self?.gatewayReady(ready) } }
     sessions.onChange = { [weak self] in self?.queue.async { self?.sessionsChanged() } }
@@ -65,7 +67,7 @@ public final class HelperRuntime: @unchecked Sendable {
 
   public func start() throws {
     try queue.sync {
-      server = try LineServer(path: socketPath, queue: queue) { [weak self] link in self?.accept(link) }
+      server = try LineServer(path: socketPath, queue: queue, admit: { [peers] fd in peers.allows(socket: fd) }) { [weak self] link in self?.accept(link) }
       startGrace()
     }
   }
@@ -100,6 +102,11 @@ public final class HelperRuntime: @unchecked Sendable {
     }
   }
 
+  /// Has the app guide the person at this Mac to a permission publishing lacks.
+  public func reportPermissionNeeded(_ permission: String) {
+    queue.async { if let app = self.app { self.send(.permissionNeeded(permission), to: app) } }
+  }
+
   public func reportLocalNetworkDenied() { queue.async { if let app = self.app { self.send(.localNetworkDenied, to: app) } } }
 
   // MARK: - On `queue`
@@ -122,7 +129,12 @@ public final class HelperRuntime: @unchecked Sendable {
   private func handle(_ message: AppToHelper, from link: LineLink) {
     if case let .hello(_, version) = message {
       send(.welcome(helperVersion: helperVersion, pid: getpid(), protocol: HelperProtocol.version), to: link)
-      guard version == HelperProtocol.version else { link.close(); return }
+      guard version == HelperProtocol.version else {
+        // The app runs other code and starts a matching helper once this one is gone.
+        link.close()
+        retire()
+        return
+      }
       if let previous = app, previous !== link { previous.close() }
       app = link
       graceTimer?.cancel()
@@ -143,10 +155,13 @@ public final class HelperRuntime: @unchecked Sendable {
     case .stop:
       sessions.endAll(reason: "app_quit")
       finish()
-    case .retire:
-      retiring = true
-      if sessions.publishing.isEmpty { finish() }
+    case .retire: retire()
     }
+  }
+
+  private func retire() {
+    retiring = true
+    if sessions.publishing.isEmpty { finish() }
   }
 
   private func follow(_ next: HelperGatewayConfig?) {

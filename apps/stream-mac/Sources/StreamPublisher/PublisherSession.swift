@@ -75,8 +75,8 @@ public final class PublisherSession: @unchecked Sendable {
       PublisherSession.session(user)?.received(channel, bytes, binary: binary)
     }
     callbacks.on_keyframe_request = { user in PublisherSession.session(user)?.onKeyframeRequest?() }
+    // Every stored property is set, so deinit runs on this failure too and releases the box.
     guard let created = servers.withUnsafeBufferPointer({ lsp_create($0.baseAddress, Int32($0.count), bindAddress, callbacks) }) else {
-      self.box.release()
       return nil
     }
     peer = created
@@ -88,8 +88,18 @@ public final class PublisherSession: @unchecked Sendable {
     box.release()
   }
 
-  /// Sends libdatachannel's log to stderr: 0 none … 6 verbose.
-  public static func log(level: Int32) { lsp_init_logger(level) }
+  /// Sends libdatachannel's log to stderr: 0 none … 6 verbose; `onLine` also gets each line (once
+  /// per process: libdatachannel has one logger).
+  public static func log(level: Int32, onLine: (@Sendable (String) -> Void)? = nil) {
+    logListener.withLock { $0 = onLine }
+    lsp_init_logger(level, onLine == nil ? nil : { line in
+      guard let line else { return }
+      let text = String(cString: line)
+      PublisherSession.logListener.withLock { $0 }?(text)
+    })
+  }
+
+  private static let logListener = Locked<(@Sendable (String) -> Void)?>(nil)
 
   /// What the last failed call on this thread reported.
   public static var lastError: String { String(cString: lsp_last_error()) }

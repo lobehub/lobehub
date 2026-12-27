@@ -77,7 +77,9 @@ final class LineServer: @unchecked Sendable {
   private let path: String
   private var source: DispatchSourceRead?
 
-  init(path: String, queue: DispatchQueue, onLink: @escaping (LineLink) -> Void) throws {
+  /// `admit` decides on each accepted connection before it becomes a link.
+  init(path: String, queue: DispatchQueue, admit: @escaping (Int32) -> Bool = { _ in true },
+       onLink: @escaping (LineLink) -> Void) throws {
     self.path = path
     try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
     var fd = try Self.bind(path)
@@ -93,6 +95,7 @@ final class LineServer: @unchecked Sendable {
     source.setEventHandler {
       let client = accept(fd, nil, nil)
       guard client >= 0 else { return }
+      guard admit(client) else { Darwin.close(client); return }
       onLink(LineLink(fd: client, queue: queue))
     }
     source.setCancelHandler { Darwin.close(fd) }

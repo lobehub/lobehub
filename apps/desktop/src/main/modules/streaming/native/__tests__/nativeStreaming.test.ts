@@ -35,6 +35,7 @@ describe('createNativeStreaming', () => {
       env: { LOBEHUB_STREAM_HELPER: '/dev/helper' },
       log: vi.fn(),
       onLocalNetworkDenied: vi.fn(),
+      onPermissionNeeded: vi.fn(),
       onPublishing: vi.fn(),
       resourcesPath: '/Applications/LobeHub.app/Contents/Resources',
       spawn: vi.fn(),
@@ -66,6 +67,14 @@ describe('createNativeStreaming', () => {
     });
     expect(deps.authorize).toHaveBeenCalledWith('air', 'Air', undefined);
     expect(setViewers).toHaveBeenLastCalledWith({ air: { grantedAt: 1, hash: 'h', name: 'Air' } });
+  });
+
+  it('hands the helper the unattended viewers again when they change, so a revoked one is out', () => {
+    const { deps, native } = make();
+    const setViewers = vi.spyOn(native.supervisor, 'setViewers');
+    deps.viewers.mockReturnValue({});
+    native.viewersChanged();
+    expect(setViewers).toHaveBeenLastCalledWith({});
   });
 
   it('follows the personal connection sign-in', () => {

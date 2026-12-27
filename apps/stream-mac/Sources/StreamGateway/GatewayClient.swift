@@ -73,6 +73,8 @@ public final class GatewayClient: NSObject, URLSessionWebSocketDelegate, @unchec
   private var generation = 0
   private var closedGeneration = -1
   private var intentional = false
+  /// Down because the gateway refused the token: a refreshed one reconnects.
+  private var refusedAuth = false
   private var reconnectDelay: TimeInterval
   private var missedHeartbeats = 0
   private var heartbeat: DispatchSourceTimer?
@@ -88,6 +90,7 @@ public final class GatewayClient: NSObject, URLSessionWebSocketDelegate, @unchec
 
   public func connect() {
     queue.async {
+      self.refusedAuth = false
       self.intentional = false
       self.reconnectDelay = self.timing.initialReconnectDelay
       self.open()
@@ -96,6 +99,7 @@ public final class GatewayClient: NSObject, URLSessionWebSocketDelegate, @unchec
 
   public func disconnect() {
     queue.async {
+      self.refusedAuth = false
       self.intentional = true
       self.teardown()
       self.task?.cancel(with: .normalClosure, reason: nil)
@@ -105,8 +109,18 @@ public final class GatewayClient: NSObject, URLSessionWebSocketDelegate, @unchec
     }
   }
 
-  /// Used from the next auth on; LobeHub pushes a refreshed token here.
-  public func updateToken(_ token: String) { queue.async { self.config.token = token } }
+  /// Used from the next auth on; LobeHub pushes a refreshed token here. A connection the gateway
+  /// turned away (an expired or revoked token) comes back with it; one the caller closed does not.
+  public func updateToken(_ token: String) {
+    queue.async {
+      self.config.token = token
+      guard self.refusedAuth else { return }
+      self.refusedAuth = false
+      self.intentional = false
+      self.reconnectDelay = self.timing.initialReconnectDelay
+      self.open()
+    }
+  }
 
   public func sendStreamSignal(_ signal: StreamSignal) { queue.async { self.send(.streamSignal(signal)) } }
 
@@ -180,6 +194,7 @@ public final class GatewayClient: NSObject, URLSessionWebSocketDelegate, @unchec
     case let .authFailed(reason):
       onAuthFailed?(reason)
       intentional = true
+      refusedAuth = true
       teardown()
       task?.cancel(with: .normalClosure, reason: nil)
       task = nil
