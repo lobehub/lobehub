@@ -266,6 +266,11 @@ func (m *memory) Decide(_ context.Context, _ store.Turn, d store.Decision) error
 	return nil
 }
 
+// Summaries finds none: a recording has only its own turn.
+func (m *memory) Summaries(context.Context, store.Turn, []string) ([]store.Summary, error) {
+	return nil, nil
+}
+
 func (m *memory) OpenGroup(_ context.Context, _ store.Turn, g store.Group) error {
 	members := make([]any, len(g.MessageIDs))
 	for i, id := range g.MessageIDs {

@@ -24,8 +24,8 @@ func instructed(r *loopv1.StartRequest) *loopv1.StartRequest {
 	return r
 }
 
-// The request that follows the last step has the instruction for as long as
-// LobeHub goes on with the messages in memory, whichever worker sends it.
+// The request that follows the last step has the instruction, whichever worker
+// sends it and whatever was stored meanwhile.
 func TestAnInstructionThatIsNotStored(t *testing.T) {
 	const (
 		start = "system: Be brief.\nuser: hi"
@@ -44,24 +44,24 @@ func TestAnInstructionThatIsNotStored(t *testing.T) {
 			steps(w, one, one)
 			return instructed(w.request())
 		}, start + "\nuser: Compute." + step + step},
-		"a limit counts every message": {func(w *world) *loopv1.StartRequest {
+		"a limit counts answers and never leaves it out": {func(w *world) *loopv1.StartRequest {
 			steps(w, one, one)
 			r := instructed(w.request())
 			r.Context.MaterialsJson = strings.NewReplacer(
-				`"systemRole"`, `"enableHistoryCount":true,"systemRole"`, `"chatConfig":{}`, `"chatConfig":{"historyCount":3}`,
+				`"systemRole"`, `"enableHistoryCount":true,"systemRole"`, `"chatConfig":{}`, `"chatConfig":{"historyCount":0}`,
 			).Replace(r.Context.MaterialsJson)
 			return r
-		}, "system: Be brief." + step + step},
+		}, "system: Be brief.\nuser: Compute." + step + step},
 		"two tools at once": {func(w *world) *loopv1.StartRequest {
 			steps(w, two, one)
 			return instructed(w.request())
-		}, start + "\nassistant:  +2\ntool: x\ntool: x" + step},
+		}, start + "\nuser: Compute.\nassistant:  +2\ntool: x\ntool: x" + step},
 		"two tools at once, and a recording from before the rows were sent": {func(w *world) *loopv1.StartRequest {
 			steps(w, two, one)
 			r := instructed(w.request())
 			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"storedMessages"`, `"unknown"`, 1)
 			return r
-		}, start + "\nassistant:  +2\ntool: x\ntool: x" + step},
+		}, start + "\nuser: Compute.\nassistant:  +2\ntool: x\ntool: x" + step},
 		"the user writes": {func(w *world) *loopv1.StartRequest {
 			steps(w, one)
 			var once sync.Once
@@ -70,7 +70,7 @@ func TestAnInstructionThatIsNotStored(t *testing.T) {
 				return gives("x")(ctx, r, receive)
 			}
 			return instructed(w.request())
-		}, start + step + "\nuser: more"},
+		}, start + "\nuser: Compute." + step + "\nuser: more"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := survives(t, c.begin, func(*world) {}, "done", "done"); got != c.want {
@@ -80,7 +80,7 @@ func TestAnInstructionThatIsNotStored(t *testing.T) {
 	}
 }
 
-// A summary leaves the instruction at the end.
+// A summary takes the place of what it covers, and the instruction stays.
 func TestASummaryAndAnInstructionThatIsNotStored(t *testing.T) {
 	last := survives(t, func(w *world) *loopv1.StartRequest {
 		return instructed(w.long(byHistory(says("done"))))
@@ -114,14 +114,15 @@ func TestAMessageWithdrawnBesidesAnInstructionThatIsNotStored(t *testing.T) {
 }
 
 // A child can hand in its answer before the call says that it waits for one.
-// Something else went on with the turn then as well. A result that only lost its
-// connection comes the same way, but is one of the turn.
+// Something else went on with the turn then as well, and the instruction stays. A
+// result that only lost its connection comes the same way, but is one of the turn.
 func TestAnEarlyAnswerBesidesAnInstructionThatIsNotStored(t *testing.T) {
-	for signal, c := range map[string]struct{ calls, want string }{
-		"tool_result:child:op2": {`0`, "system: Be brief.\nuser: hi\nassistant:  +1\ntool: it says"},
-		"tool_result:group:d":   {`0`, "system: Be brief.\nuser: hi\nassistant:  +1\ntool: it says"},
-		"device_result:d":       {`0`, "system: Be brief.\nuser: hi\nassistant:  +1\ntool: it says"},
-		"tool_result:call":      {`1`, "system: Be brief.\nuser: hi\nuser: Compute.\nassistant:  +1\ntool: it says"},
+	const want = "system: Be brief.\nuser: hi\nuser: Compute.\nassistant:  +1\ntool: it says"
+	for signal, calls := range map[string]string{
+		"tool_result:child:op2": `0`,
+		"tool_result:group:d":   `0`,
+		"device_result:d":       `0`,
+		"tool_result:call":      `1`,
 	} {
 		t.Run(signal, func(t *testing.T) {
 			w := newWorld(t)
@@ -134,8 +135,8 @@ func TestAnEarlyAnswerBesidesAnInstructionThatIsNotStored(t *testing.T) {
 			w.start(instructed(w.request()))
 			w.engine()
 			w.finished("done", "done")
-			w.equal(w.sent(1), c.want)
-			w.is(c.calls, `SELECT tool_calls FROM agent_operations WHERE id = 'op'`)
+			w.equal(w.sent(1), want)
+			w.is(calls, `SELECT tool_calls FROM agent_operations WHERE id = 'op'`)
 		})
 	}
 }

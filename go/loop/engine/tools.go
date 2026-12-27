@@ -939,7 +939,11 @@ func (t *turn) finishCalls(s *step) {
 		}
 	}
 	if len(s.Runs) > 1 || slices.ContainsFunc(s.Runs, outside) {
-		t.reread()
+		ids := make([]string, len(s.Runs))
+		for i, r := range s.Runs {
+			ids[i] = r.Row
+		}
+		t.reread(ids...)
 	}
 	t.Round.Next = t.Round.Answer
 	if len(s.Runs) == 1 && !s.Together {

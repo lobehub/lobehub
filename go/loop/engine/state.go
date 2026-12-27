@@ -101,8 +101,8 @@ type state struct {
 	// Shown are the facts a request showed that change without a call.
 	Shown map[string]bool `json:"shown,omitempty"`
 
-	// Reread is set once the rows took the place of the messages in memory, see
-	// transcript.Memory.
+	// Reread is set once a decision made the turn forget the message that is not
+	// stored, see transcript.Memory.
 	Reread bool `json:"reread,omitempty"`
 
 	// Rows is the number of saved rows, Fixes of changes to older ones.
@@ -252,12 +252,41 @@ func (t *turn) remember(message object) {
 		}
 	}
 	at := t.memory.Put(message)
-	t.change.Set[fmt.Sprintf("%s%08d", memoryPrefix, at)] = js.Stringify(message)
+	t.change.Set[memoryPart(at)] = js.Stringify(message)
 }
 
-// reread goes on with the rows, where the previous engine read them again. What
-// was not stored is gone from then on.
-func (t *turn) reread() {
+// reread takes over what was stored since, where the previous engine read the
+// rows again. The messages with these IDs are only known from their rows.
+func (t *turn) reread(ids ...string) {
+	if t.memory == nil {
+		return
+	}
+	t.keepMemory(t.memory.Without(ids...).Merge(t.talk.Flat()))
+}
+
+// keepMemory replaces the messages in memory, and saves what changed.
+func (t *turn) keepMemory(next *transcript.Memory) {
+	before := t.memory
+	t.memory = next
+	if !slices.Equal(before.History, next.History) {
+		t.change.Set[historyPart] = js.Stringify(next.History)
+	}
+	for at, message := range next.Added {
+		if at >= len(before.Added) || before.Added[at] != message {
+			t.change.Set[memoryPart(at)] = js.Stringify(message)
+		}
+	}
+	for at := len(next.Added); at < len(before.Added); at++ {
+		delete(t.change.Set, memoryPart(at))
+		if t.claim.Parts[memoryPart(at)] != nil {
+			t.change.Delete = append(t.change.Delete, memoryPart(at))
+		}
+	}
+}
+
+// forget goes on with the rows, as the run did that the previous engine started
+// for a decision. What was not stored is gone from then on.
+func (t *turn) forget() {
 	if t.memory == nil {
 		return
 	}
@@ -277,6 +306,8 @@ func (t *turn) drop(prefixes ...string) {
 	}
 	maps.DeleteFunc(t.change.Set, func(part string, _ []byte) bool { return dropped(part) })
 }
+
+func memoryPart(i int) string { return fmt.Sprintf("%s%08d", memoryPrefix, i) }
 
 func rowPart(i int) string { return fmt.Sprintf("%s%08d", rowPrefix, i) }
 
@@ -457,7 +488,7 @@ func (t *turn) restoreTalk() error {
 	if t.memory != nil && slices.ContainsFunc(t.talk.Rows, func(row any) bool {
 		return obj(row).Get("role") == "assistant" && t.memory.Find(str(obj(row).Get("id"))) == nil
 	}) {
-		t.reread()
+		t.forget()
 	}
 	return nil
 }

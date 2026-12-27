@@ -156,7 +156,10 @@ func (t *turn) closing(kind string, more object) Part {
 		before := transcript.Transcript{Base: t.talk.Base, Rows: t.talk.Rows[:from]}
 		fields.Set("messagesBaseline", before.Messages())
 		if t.memory != nil && from == 0 {
-			fields.Set("messagesBaseline", t.memory.History)
+			fields.Set("messagesBaseline", slices.DeleteFunc(t.memory.Messages(), func(message any) bool {
+				id, own := obj(message).Get("id").(string)
+				return own && t.isOwnRow(id)
+			}))
 		}
 		s.Rows, s.Whole = len(t.talk.Rows), false
 	default:

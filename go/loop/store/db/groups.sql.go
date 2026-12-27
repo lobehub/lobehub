@@ -172,6 +172,51 @@ func (q *Queries) OpenGroup(ctx context.Context, arg OpenGroupParams) error {
 	return err
 }
 
+const readSummaries = `-- name: ReadSummaries :many
+SELECT g.id, g.content, g.metadata, array_agg(m.id ORDER BY m.created_at, m.id)::text[] AS message_ids
+FROM message_groups g JOIN messages m ON m.message_group_id = g.id
+WHERE m.topic_id = $1 AND m.id = ANY($2::text[]) AND g.type = 'compression'
+GROUP BY g.id
+ORDER BY min(m.created_at), g.id
+`
+
+type ReadSummariesParams struct {
+	TopicID *string
+	Ids     []string
+}
+
+type ReadSummariesRow struct {
+	ID         string
+	Content    *string
+	Metadata   []byte
+	MessageIds []string
+}
+
+func (q *Queries) ReadSummaries(ctx context.Context, arg ReadSummariesParams) ([]ReadSummariesRow, error) {
+	rows, err := q.db.Query(ctx, readSummaries, arg.TopicID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadSummariesRow
+	for rows.Next() {
+		var i ReadSummariesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Content,
+			&i.Metadata,
+			&i.MessageIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveGroup = `-- name: SaveGroup :execrows
 UPDATE message_groups SET content = $1, updated_at = now() WHERE id = $2
 `

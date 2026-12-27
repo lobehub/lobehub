@@ -164,7 +164,13 @@ func (t *turn) recall(start *loopv1.StartRequest) error {
 			}
 		}
 	}
-	return t.restoreTalk()
+	if err := t.restoreTalk(); err != nil {
+		return err
+	}
+	if t.memory != nil {
+		t.memory.Hidden = list(t.plan.materials.Get("hiddenMessageIds"))
+	}
+	return nil
 }
 
 // renew goes on with what a run started now would get. The previous engine
@@ -183,7 +189,18 @@ func (t *turn) renew(ctx context.Context, next *loopv1.Plan) error {
 		return err
 	}
 	t.activate()
+	t.overhear()
 	return nil
+}
+
+// overhear takes in what other members of the group said while the turn waited
+// for the decision.
+func (t *turn) overhear() {
+	for _, one := range list(t.plan.materials.Get("overheard")) {
+		if message := obj(obj(one).Get("message")); message != nil && !t.talk.Knows(message.Get("id")) {
+			t.put(transcript.JoinAfter(message, obj(one).Get("after")))
+		}
+	}
 }
 
 // activate restores the tools that were activated before the run.

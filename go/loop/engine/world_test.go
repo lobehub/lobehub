@@ -344,6 +344,11 @@ func (f *frail) Finish(ctx context.Context, t store.Turn, end store.End) (rev in
 	return rev, err
 }
 
+func (f *frail) Summaries(ctx context.Context, t store.Turn, ids []string) (found []store.Summary, err error) {
+	err = f.around(ctx, func() error { found, err = f.Store.Summaries(ctx, t, ids); return err })
+	return found, err
+}
+
 func (f *frail) OpenGroup(ctx context.Context, t store.Turn, g store.Group) error {
 	return f.around(ctx, func() error { return f.Store.OpenGroup(ctx, t, g) })
 }

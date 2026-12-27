@@ -30,6 +30,8 @@ type Store interface {
 	FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress, next *store.NewAnswer) error
 	AddUserMessages(ctx context.Context, t store.Turn, messages []store.UserMessage) error
 	Decide(ctx context.Context, t store.Turn, d store.Decision) error
+	// Summaries are those that messages with these IDs belong to.
+	Summaries(ctx context.Context, t store.Turn, ids []string) ([]store.Summary, error)
 	OpenGroup(ctx context.Context, t store.Turn, g store.Group) error
 	FinishGroup(ctx context.Context, t store.Turn, id, summary string, sources []string) error
 	DropGroup(ctx context.Context, t store.Turn, id string) error

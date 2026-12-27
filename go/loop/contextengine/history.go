@@ -118,7 +118,116 @@ func (x *historyIndex) startsGroup(m object) bool {
 	return false
 }
 
-// SliceMessages is getSlicedMessages: the last count items of the history.
+// unstoredPrompt is the message that drives a run and was never stored, or nil.
+func unstoredPrompt(messages []any) object {
+	for _, item := range messages {
+		if m := obj(item); role(m) == "user" && !js.Truthy(m.Get("id")) {
+			return m
+		}
+	}
+	return nil
+}
+
+// openTurn is an answer whose latest step called tools. The results and the
+// next step belong to it.
+type openTurn struct {
+	agent any
+	calls map[any]bool
+	group *set
+}
+
+// runGroups groups the list of a run whose prompt was never stored. Other runs
+// read their answers back as one message each. This one has every step by
+// itself, so an answer is put together here: a step that calls tools, the
+// results, and the steps that follow, up to the first one without calls or the
+// next other message.
+func (x *historyIndex) runGroups(messages []any) (groups []*set, err error) {
+	groupOf := map[string]*set{}
+	add := func(group *set, id string) {
+		group.add(id)
+		groupOf[id] = group
+	}
+	var turn *openTurn
+	for _, item := range messages {
+		m, id := obj(item), text(obj(item).Get("id"))
+		metadata := obj(m.Get("metadata"))
+		if groupOf[id] != nil {
+			turn = nil
+			continue
+		}
+		if role(m) == "assistant" && !js.Truthy(metadata.Get("compare")) {
+			// The answers of the run itself name no agent.
+			agent := m.Get("agentId")
+			if turn != nil && js.Truthy(turn.agent) && js.Truthy(agent) && turn.agent != agent {
+				turn = nil
+			}
+			next := &openTurn{agent: agent, calls: map[any]bool{}}
+			if turn == nil {
+				next.group = newSet()
+				groups = append(groups, next.group)
+			} else {
+				next.group, next.calls, next.agent = turn.group, turn.calls, js.Coalesce(turn.agent, agent)
+			}
+			add(next.group, id)
+			calls := list(m.Get("tools"))
+			if len(calls) == 0 {
+				calls = list(m.Get("tool_calls"))
+			}
+			for _, call := range calls {
+				next.calls[obj(call).Get("id")] = true
+			}
+			if turn = next; len(calls) == 0 {
+				turn = nil
+			}
+			continue
+		}
+		if role(m) == "tool" && !js.Truthy(metadata.Get("agentCouncil")) {
+			if call := m.Get("tool_call_id"); turn != nil && js.Truthy(call) && turn.calls[call] {
+				add(turn.group, id)
+				continue
+			}
+			// Rows that a tool of a group writes under its own result.
+			if parent := m.Get("parentId"); js.Truthy(parent) && role(x.byID[text(parent)]) == "tool" && groupOf[text(parent)] != nil {
+				add(groupOf[text(parent)], id)
+				continue
+			}
+		}
+		found, err := x.groupOf(m)
+		if err != nil {
+			return nil, err
+		}
+		group := newSet()
+		groups = append(groups, group)
+		for _, member := range found.order {
+			add(group, member)
+		}
+		turn = nil
+	}
+	return groups, nil
+}
+
+// storedGroups groups a list as it is read back from the database.
+func (x *historyIndex) storedGroups(messages []any) (groups []*set, err error) {
+	processed := map[string]bool{}
+	for _, item := range messages {
+		if processed[text(obj(item).Get("id"))] {
+			continue
+		}
+		group, err := x.groupOf(obj(item))
+		if err != nil {
+			return nil, err
+		}
+		groups = append(groups, group)
+		for _, member := range group.order {
+			processed[member] = true
+		}
+	}
+	return groups, nil
+}
+
+// SliceMessages is getSlicedMessages: the last count items of the history. A
+// prompt that was never stored cannot be read back, so it always stays. It
+// counts like any message of the user when the limit reaches it.
 func SliceMessages(messages []any, enabled bool, count any) ([]any, error) {
 	if !enabled || js.IsUndefined(count) {
 		return messages, nil
@@ -127,28 +236,34 @@ func SliceMessages(messages []any, enabled bool, count any) ([]any, error) {
 	if limit <= 0 {
 		return []any{}, nil
 	}
-	x := newHistoryIndex(messages)
-	groupOf, processed := map[string]*set{}, map[string]bool{}
-	for _, item := range messages {
-		id := text(obj(item).Get("id"))
-		if processed[id] {
-			continue
-		}
-		group, err := x.groupOf(obj(item))
-		if err != nil {
-			return nil, err
-		}
+	x, prompt := newHistoryIndex(messages), unstoredPrompt(messages)
+	group := x.storedGroups
+	if prompt != nil {
+		group = x.runGroups
+	}
+	groups, err := group(messages)
+	if err != nil {
+		return nil, err
+	}
+	groupOf := map[string]*set{}
+	for _, group := range groups {
 		for _, member := range group.order {
-			groupOf[member], processed[member] = group, true
+			groupOf[member] = group
 		}
 	}
-	chosen, selected := map[*set]bool{}, map[string]bool{}
+	chosen := map[*set]bool{}
 	for i := len(messages) - 1; i >= 0 && float64(len(chosen)) < limit; i-- {
 		if group := groupOf[text(obj(messages[i]).Get("id"))]; group != nil {
 			chosen[group] = true
-			for _, id := range group.order {
-				selected[id] = true
-			}
+		}
+	}
+	if prompt != nil {
+		chosen[groupOf[text(prompt.Get("id"))]] = true
+	}
+	selected := map[string]bool{}
+	for group := range chosen {
+		for _, id := range group.order {
+			selected[id] = true
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(messages), func(m any) bool { return !selected[text(obj(m).Get("id"))] }), nil

@@ -12,6 +12,7 @@ import (
 	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/loop/transcript"
 )
 
 // summary is a compression under way. Its messages belong to the group as
@@ -35,7 +36,11 @@ func (t *turn) compress(ctx context.Context) error {
 	t.openStep(modelStep)
 	messages := t.messages()
 	keep := rules.KeepRecentTokens(rules.CompressionThreshold(t.window(), messages))
-	plan := rules.PlanSummary(t.withFirstAnswer(messages), t.withFirstAnswer(t.rows()), threadOf(t), keep)
+	rows, _, err := t.unsummarized(ctx)
+	if err != nil {
+		return err
+	}
+	plan := rules.PlanSummary(t.withFirstAnswer(messages), t.withFirstAnswer(rows), threadOf(t), keep)
 	if plan != nil && plan.ParentID == t.Answer {
 		plan.ParentID = t.Parent
 	}
@@ -267,25 +272,96 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 		t.Usage, t.Cost = next.Usage, next.Cost
 		t.countProgress()
 	}
-	scope := t.plan.start.GetScope()
-	group := js.Obj("content", completion.Content, "id", s.ID, "metadata", js.Coalesce(objectOrNil(s.Metadata), nil), "threadId", threadOf(t), "topicId", scope.GetTopicId(), "updatedAt", t.nowText())
+	_, others, err := t.unsummarized(ctx)
+	if err != nil {
+		return err
+	}
+	group := t.groupOf(s.ID, completion.Content, objectOrNil(s.Metadata))
 	t.summed(s, way, completion.Usage)
+	base := t.talk
 	if t.memory != nil {
-		// The row of the answer that waits is among those it reads.
-		waiting := js.Obj("id", t.Answer, "role", "assistant", "content", "")
-		if t.Fresh {
-			waiting.Set("content", store.FirstAnswer)
+		next := t.memory
+		for _, other := range others {
+			next = next.Compress(other.group, other.covers, other.covers, t.rows())
+			base = transcript.Transcript{Base: base.Compress(other.group, other.covers, other.covers)}
 		}
-		t.memory = t.memory.Compress(group, s.Rows, s.Groups, append(t.rows(), waiting))
-		t.drop(memoryPrefix)
+		t.keepMemory(next.Compress(group, s.Rows, s.Groups, t.rows()))
+		// Beside a new base it is read from here, changed or not.
 		t.change.Set[historyPart] = js.Stringify(t.memory.History)
 	}
-	t.rebase(t.talk.Compress(group, s.Rows, s.Groups))
+	t.rebase(base.Compress(group, s.Rows, s.Groups))
 	t.Found = nil
 	t.write(write{Summarized: &summaryText{ID: s.ID, Text: completion.Content, Sources: texts(s.Groups)}})
 	t.change.Progress = true
 	t.show("compression_complete", js.Obj("messageGroupId", s.ID, "model", way.Model.ID, "provider", way.Model.Provider, "strategy", way.Strategy))
 	return t.compressed(ctx, orElse(s.Parent, t.Parent))
+}
+
+func (t *turn) groupOf(id, summary string, metadata any) object {
+	return js.Obj("content", summary, "id", id, "metadata", js.Coalesce(metadata, nil), "threadId", threadOf(t), "topicId", t.plan.start.GetScope().GetTopicId(), "updatedAt", t.nowText())
+}
+
+// foreign is a summary that another turn wrote, with the messages and older
+// summaries of this conversation it covers.
+type foreign struct {
+	group  object
+	covers []any
+}
+
+// unsummarized are the rows that no other turn has put into a summary, and the
+// summaries of the others. Members of a group that answer side by side share a
+// history, and each one goes on with it in memory. Any other turn is the only
+// one on its conversation.
+func (t *turn) unsummarized(ctx context.Context) (rows []any, others []foreign, err error) {
+	rows = t.rows()
+	if t.memory == nil {
+		return rows, nil, nil
+	}
+	// An older summary gave its messages to the one that replaced it.
+	stands, ids := map[string]any{}, []string{}
+	for _, row := range slices.Concat(t.messages(), rows) {
+		id, member := obj(row).Get("id"), str(obj(row).Get("id"))
+		if obj(row).Get("role") == "compressedGroup" {
+			member = str(obj(row).Get("lastMessageId"))
+		}
+		if member != "" && stands[member] == nil {
+			stands[member], ids = id, append(ids, member)
+		}
+	}
+	var found []store.Summary
+	err = t.insist(ctx, func(ctx context.Context) (err error) {
+		found, err = t.Store.Summaries(ctx, t.row, ids)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	taken := map[any]bool{}
+	for _, one := range found {
+		var metadata any
+		if len(one.Metadata) > 0 {
+			if metadata, err = js.Parse(string(one.Metadata)); err != nil {
+				return nil, nil, err
+			}
+		}
+		other := foreign{group: t.groupOf(one.ID, one.Content, metadata)}
+		for _, member := range one.MessageIDs {
+			if id := stands[member]; id != one.ID {
+				other.covers = append(other.covers, id)
+			}
+		}
+		if len(other.covers) == 0 || t.Summary != nil && one.ID == t.Summary.ID {
+			continue
+		}
+		for _, id := range other.covers {
+			taken[id] = true
+		}
+		// While it is not written, its messages stay.
+		if !one.Pending {
+			others = append(others, other)
+		}
+	}
+	return slices.DeleteFunc(rows, func(row any) bool { return taken[obj(row).Get("id")] }), others, nil
 }
 
 // compressed goes on with the request.

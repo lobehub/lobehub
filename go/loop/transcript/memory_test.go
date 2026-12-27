@@ -1,6 +1,10 @@
 package transcript
 
 import (
+	"bufio"
+	"compress/gzip"
+	"iter"
+	"os"
 	"testing"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -13,6 +17,36 @@ func parsed(t *testing.T, text string) []any {
 		t.Fatal(err)
 	}
 	return list(value)
+}
+
+// recorded are the lines of a file that a script in loop/scripts wrote.
+func recorded(t *testing.T, path string) iter.Seq[any] {
+	t.Helper()
+	return func(yield func(any) bool) {
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		unzipped, err := gzip.NewReader(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := bufio.NewScanner(unzipped)
+		lines.Buffer(nil, 64<<20)
+		for lines.Scan() {
+			value, err := js.Parse(string(lines.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !yield(value) {
+				return
+			}
+		}
+		if err := lines.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func shapes(messages []any) (out string) {
@@ -78,8 +112,51 @@ func TestMemoryOfAConversation(t *testing.T) {
 	if got := shapes(rows); got != "user:q assistant:a0 assistant:a1 tool:t1 " {
 		t.Fatal(got)
 	}
-	after := m.Compress(js.Obj("id", "g", "content", "they talked"), []any{"q", "a0"}, nil, rows)
-	if got := shapes(after.Messages()); got != "compressedGroup:g assistant:a1 tool:t1 user:- " {
+	m.Hidden = []any{"a0"}
+	if got := shapes(m.Rows(added)); got != "user:q assistant:a1 tool:t1 " {
 		t.Fatal(got)
+	}
+	after := m.Compress(js.Obj("id", "g", "content", "they talked"), []any{"q", "a0"}, nil, rows)
+	if got := shapes(after.History) + "| " + shapes(after.Added); got != "compressedGroup:g user:- | assistant:a1 tool:t1 " {
+		t.Fatal(got)
+	}
+	if got := shapes(after.Without("t1").Messages()); got != "compressedGroup:g user:- assistant:a1 " || len(after.Hidden) != 1 {
+		t.Fatal(got)
+	}
+}
+
+// LobeHub itself recorded what these calls return.
+func TestMemoryIsWhatLobeHubMakesOfIt(t *testing.T) {
+	counts := map[string]int{}
+	failed := 0
+	for line := range recorded(t, "testdata/memory.jsonl.gz") {
+		record := obj(line)
+		args, name := list(record.Get("args")), js.AsString(record.Get("helper"))
+		counts[name]++
+		before := string(js.Stringify(args))
+		m := (&Memory{History: list(args[0])}).with(list(args[0]))
+		var got any
+		switch name {
+		case "merge":
+			got = m.Merge(list(args[1])).Messages()
+		case "compress":
+			ids := []any{}
+			for _, message := range m.Compress(js.Obj("id", "summary"), list(args[1]), list(args[2]), Rows(list(args[0]))).Messages() {
+				ids = append(ids, js.Coalesce(id(message), nil))
+			}
+			got = ids
+		default:
+			t.Fatalf("unknown helper %s", name)
+		}
+		if a, b := string(js.Stringify(got)), string(js.Stringify(record.Get("out"))); a != b && failed < 5 {
+			failed++
+			t.Errorf("%s of %s\ngot  %s\nwant %s", name, before, a, b)
+		}
+		if string(js.Stringify(args)) != before {
+			t.Errorf("%s changed its arguments", name)
+		}
+	}
+	if len(counts) != 2 || counts["merge"] < 1000 {
+		t.Error(counts)
 	}
 }

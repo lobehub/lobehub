@@ -10,6 +10,13 @@ WHERE topic_id = @topic_id AND thread_id IS NOT DISTINCT FROM sqlc.narg(thread_i
   AND is_deleted IS NOT TRUE
 ORDER BY id FOR UPDATE;
 
+-- name: ReadSummaries :many
+SELECT g.id, g.content, g.metadata, array_agg(m.id ORDER BY m.created_at, m.id)::text[] AS message_ids
+FROM message_groups g JOIN messages m ON m.message_group_id = g.id
+WHERE m.topic_id = @topic_id AND m.id = ANY(@ids::text[]) AND g.type = 'compression'
+GROUP BY g.id
+ORDER BY min(m.created_at), g.id;
+
 -- name: OpenGroup :exec
 INSERT INTO message_groups (id, topic_id, user_id, workspace_id, type, content, description, metadata, created_at)
 VALUES (@id, @topic_id, @user_id, @workspace_id, 'compression', @content, @description, @metadata, @created_at)

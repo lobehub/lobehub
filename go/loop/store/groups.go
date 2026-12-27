@@ -27,6 +27,31 @@ type Group struct {
 	Metadata json.RawMessage
 }
 
+// Summary is one that is there already, with some of the messages it covers.
+type Summary struct {
+	ID, Content string
+	Metadata    json.RawMessage
+	MessageIDs  []string
+	// Pending means that it is not written yet.
+	Pending bool
+}
+
+// Summaries are those that messages with these IDs belong to.
+func (s *Store) Summaries(ctx context.Context, t Turn, ids []string) ([]Summary, error) {
+	rows, err := db.New(s.pool).ReadSummaries(ctx, db.ReadSummariesParams{TopicID: &t.TopicID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Summary, len(rows))
+	for i, r := range rows {
+		out[i] = Summary{ID: r.ID, Metadata: r.Metadata, MessageIDs: r.MessageIds, Pending: r.Content == nil || *r.Content == pendingSummary}
+		if r.Content != nil {
+			out[i].Content = *r.Content
+		}
+	}
+	return out, nil
+}
+
 // OpenGroup reserves the messages before the summary is requested, so that the
 // page shows what is being compressed.
 func (s *Store) OpenGroup(ctx context.Context, t Turn, g Group) error {

@@ -76,6 +76,12 @@ const helpers = async (cases: Cases, messages: Any[], snapshots: Any) => {
   await helper('messageIds', [some], contextReplayMessageIds);
   await helper('withReplays', [some, Object.fromEntries(Object.entries(snapshots).slice(-1))], withContextReplays);
   await helper('slice', [messages.slice(-8).map(({ children, content, metadata, ...rest }: Any) => rest), cases.chance(0.9), cases.pick([0, -1, 1, 2, 3, 5])], (list, enableHistoryCount, historyCount) => getSlicedMessages(list, { enableHistoryCount, historyCount }));
+  // A prompt that is not stored has rules of its own, for all that the run did since.
+  if (messages.some(({ id, role }) => role === 'user' && !id))
+    for (const historyCount of [1, 2, 3, 5, 8]) {
+      const list = messages.slice(-cases.pick([8, 14, 30]));
+      await helper('slice', [list.map(({ children, content, metadata, ...rest }: Any) => ({ ...rest, ...(metadata && { metadata: { compare: metadata.compare, agentCouncil: metadata.agentCouncil } }) })), true, historyCount], (list, enableHistoryCount, historyCount) => getSlicedMessages(list, { enableHistoryCount, historyCount }));
+    }
   for (let i = 0; i < 6; i++)
     await helper('skillRoutes', [`${cases.some(5, cases.address, 1).join(' ')} ${cases.pick(['', '', 'install'])}`], (given) => extractSkillImportRoutes(given).map((route: Any) => [route.method, route.url, route.identifier ?? route.type ?? '']));
   for (let i = 0; i < 5; i++) {

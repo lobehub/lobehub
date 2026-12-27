@@ -32,6 +32,36 @@ func Join(message *js.Object) *js.Object {
 	return js.Obj("id", message.Get("id"), "role", joined, "message", message)
 }
 
+// JoinAfter is Join for a message that was begun before the turn took it in. It
+// stands right after the message with this ID.
+func JoinAfter(message *js.Object, after any) *js.Object {
+	return Join(message).Set("after", after)
+}
+
+// Knows reports whether a message is in the conversation, by itself or joined.
+func (t *Transcript) Knows(messageID any) bool {
+	known := func(message any) bool { return id(message) == messageID }
+	return slices.ContainsFunc(t.Base, known) || slices.ContainsFunc(t.Rows, known)
+}
+
+// started is the history with the messages of others that stand in it, and the
+// other rows.
+func (t *Transcript) started() (history, rows []any) {
+	history = slices.Clone(t.Base)
+	rows = slices.DeleteFunc(slices.Clone(t.Rows), func(r any) bool {
+		row := obj(r)
+		if row.Get("role") != joined || !row.Has("after") {
+			return false
+		}
+		at := slices.IndexFunc(history, func(message any) bool { return id(message) == row.Get("after") })
+		if at >= 0 {
+			history = slices.Insert(history, at+1, row.Get("message"))
+		}
+		return at >= 0
+	})
+	return history, rows
+}
+
 // Shown are the rows with the messages of others as themselves.
 func Shown(rows []any) []any {
 	out := slices.Clone(rows)
@@ -118,20 +148,20 @@ func byStart(a, b any) int {
 
 // Messages is the whole conversation, answers with tools grouped.
 func (t *Transcript) Messages() []any {
-	out := slices.Clone(t.Base)
-	for from := 0; from < len(t.Rows); {
-		if obj(t.Rows[from]).Get("role") == "user" {
-			out = append(out, t.Rows[from])
+	out, rows := t.started()
+	for from := 0; from < len(rows); {
+		if obj(rows[from]).Get("role") == "user" {
+			out = append(out, rows[from])
 			from++
 			continue
 		}
 		to := from
-		for to < len(t.Rows) && obj(t.Rows[to]).Get("role") != "user" {
+		for to < len(rows) && obj(rows[to]).Get("role") != "user" {
 			to++
 		}
 		// Others answer after everything that the turn did in between.
 		var chain, others []any
-		for _, r := range t.Rows[from:to] {
+		for _, r := range rows[from:to] {
 			if obj(r).Get("role") == joined {
 				others = append(others, obj(r).Get("message"))
 			} else {
@@ -170,8 +200,9 @@ func (t *Transcript) Messages() []any {
 // Flat is the conversation as single rows, which is how it is stored. Older
 // summaries stay what they are.
 func (t *Transcript) Flat() []any {
-	out := flat([]any{}, t.Base)
-	for _, r := range t.Rows {
+	history, rows := t.started()
+	out := flat([]any{}, history)
+	for _, r := range rows {
 		if obj(r).Get("role") == joined {
 			out = flat(out, []any{obj(r).Get("message")})
 		} else {

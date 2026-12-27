@@ -47,9 +47,9 @@ func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) er
 	change := t.change
 	change.Set, change.Events, change.Delete = maps.Clone(change.Set), slices.Clip(change.Events), slices.Clip(change.Delete)
 
-	t.reread()
 	message, row := t.joined(batch)
 	t.put(row)
+	t.reread()
 	t.write(write{Users: []store.UserMessage{message}})
 	for _, steer := range batch {
 		t.change.Adopt = append(t.change.Adopt, steer.GetId())
@@ -144,7 +144,7 @@ func (t *turn) joined(batch []*loopv1.Steer) (store.UserMessage, object) {
 	slices.SortStableFunc(batch, func(a, b *loopv1.Steer) int { return int(a.GetSentAtMs() - b.GetSentAtMs()) })
 	last := batch[len(batch)-1]
 	metadata, _ := parseObject(last.GetMetadataJson(), "metadata of a message")
-	metadata.Set("sentAt", sentAt(last.GetSentAtMs(), last.GetTimeZone())).Set("steer", true)
+	metadata.Set("sentAt", sentAt(last.GetSentAtMs(), last.GetTimeZone())).Set("steer", true).Set("steerOperationId", t.id)
 	content, ids, queued := []string{}, []any{t.id, "steer"}, []any{}
 	for _, steer := range batch {
 		content = append(content, steer.GetText())

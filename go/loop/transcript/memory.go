@@ -9,18 +9,22 @@ import (
 // Memory is the conversation of a turn with a message that is not stored, such
 // as the instruction to a member of a group. LobeHub reads the rows again before
 // every step, which would lose that message. So it goes on with the messages it
-// has in memory: single ones, in the form the runtime makes them. That lasts
-// until something else makes it read the rows, and the message is gone then.
+// has in memory from start to end: single ones, in the form the runtime makes
+// them. Where it reads the rows during the turn, it only adds what it lacks.
 //
-// The rules and the context engine see the difference: a limit of the history
-// counts messages, where it otherwise counts an answer with all its steps as
-// one, and the answers and results of the turn have fewer fields.
+// The rules and the context engine see the difference: the answers and results
+// of the turn have fewer fields, and an answer keeps the names of tools the way
+// the model wrote them.
 type Memory struct {
-	// History is what the turn started with, or what a summary left. It has the
-	// message without an ID.
+	// History is what the turn started with, or what a summary left of it. It
+	// ends with the message that is not stored.
 	History []any
-	// Added are the answers and results of the turn since.
+	// Added are the answers and results of the turn since, and what the user
+	// wrote meanwhile.
 	Added []any
+	// Hidden are the IDs of messages in the history that the turn does not see
+	// when it reads the rows, such as those of members that still answer.
+	Hidden []any
 }
 
 // Unstored reports whether a conversation has a message that is not stored.
@@ -75,39 +79,103 @@ func (m *Memory) Find(messageID string) *js.Object {
 	return nil
 }
 
-// Rows are the messages as the database has them: those of the history and the
-// rows the turn added since.
+// Rows are the messages as the turn reads them from the database: those of the
+// history and the rows the turn added since.
 func (m *Memory) Rows(added []any) []any {
 	history := slices.DeleteFunc(Rows(m.History), func(row any) bool {
-		return slices.ContainsFunc(added, func(own any) bool { return id(own) == id(row) })
+		return slices.Contains(m.Hidden, id(row)) || slices.ContainsFunc(added, func(own any) bool { return id(own) == id(row) })
 	})
 	return append(history, Shown(added)...)
 }
 
-// Compress is the memory once a summary stands for some of the rows, see
-// Transcript.Compress. LobeHub reads the rows again for it. They stay single
-// ones, and the latest message of the user follows them if it is not stored.
-func (m *Memory) Compress(group *js.Object, taken, sources, rows []any) *Memory {
-	out, place := []any{}, 0
-	for _, row := range rows {
-		if slices.Contains(taken, id(row)) || slices.Contains(sources, id(row)) {
-			place = len(out)
-		} else {
-			out = append(out, row)
+// Merge is mergePersistedMessages: the memory after LobeHub read the rows of the
+// conversation, oldest first. After the message that is not stored come the
+// results of the calls of the turn as they are stored, and what the user wrote.
+// Everything else stays as it is, and what others wrote is left out.
+func (m *Memory) Merge(rows []any) *Memory {
+	messages := m.Messages()
+	prompt := lastPrompt(messages)
+	known, own := map[any]bool{}, map[any]bool{}
+	calls := map[[2]any]bool{}
+	for i, message := range messages {
+		if i <= prompt {
+			known[id(message)] = true
+			continue
+		}
+		own[id(message)] = true
+		if obj(message).Get("role") == "assistant" {
+			for _, call := range slices.Concat(list(obj(message).Get("tools")), list(obj(message).Get("tool_calls"))) {
+				calls[[2]any{id(message), id(call)}] = true
+			}
 		}
 	}
+	// Rows up to the last one of the history are older than the turn.
+	since := 0
+	for i, row := range rows {
+		if known[id(row)] {
+			since = i + 1
+		}
+	}
+	at := prompt // The newest message of the turn seen so far. A new one follows it.
+	for _, row := range rows[since:] {
+		role := obj(row).Get("role")
+		if own[id(row)] {
+			place := slices.IndexFunc(messages, func(message any) bool { return id(message) == id(row) })
+			if role == "tool" {
+				messages[place] = row
+			}
+			at = max(at, place)
+		} else if role == "user" || role == "tool" && calls[[2]any{obj(row).Get("parentId"), obj(row).Get("tool_call_id")}] {
+			at++
+			messages = slices.Insert(messages, at, row)
+		}
+	}
+	return m.with(messages)
+}
+
+// Without is the memory without messages that were added.
+func (m *Memory) Without(ids ...string) *Memory {
+	added := slices.DeleteFunc(slices.Clone(m.Added), func(message any) bool {
+		own, _ := id(message).(string)
+		return slices.Contains(ids, own)
+	})
+	return &Memory{History: m.History, Added: added, Hidden: m.Hidden}
+}
+
+// Compress is applyCompressionToMessages: the memory once a summary stands for
+// some of the rows and for older summaries, see Transcript.Compress. It takes
+// the place of the first one. Everything else stays where and as it was.
+func (m *Memory) Compress(group *js.Object, taken, sources, rows []any) *Memory {
+	var summary any
 	for _, message := range (&Transcript{Base: rows}).Compress(group, taken, sources) {
 		if id(message) == group.Get("id") {
-			out = slices.Insert(out, place, message)
+			summary = message
 		}
 	}
-	for _, message := range slices.Backward(m.History) {
-		if obj(message).Get("role") == "user" {
-			if unstored(message) {
-				out = append(out, message)
-			}
-			break
+	return m.with(replaced(m.Messages(), summary, func(message any) bool {
+		return slices.Contains(taken, id(message)) || slices.Contains(sources, id(message))
+	}))
+}
+
+// replaced has a summary in the place of the first message it covers, or in
+// front when it covers none that is there.
+func replaced(messages []any, summary any, covers func(message any) bool) []any {
+	place := max(0, slices.IndexFunc(messages, covers))
+	out := slices.DeleteFunc(slices.Clone(messages), covers)
+	return slices.Insert(out, place, summary)
+}
+
+func (m *Memory) with(messages []any) *Memory {
+	end := lastPrompt(messages) + 1
+	return &Memory{History: slices.Clip(messages[:end]), Added: slices.Clone(messages[end:]), Hidden: m.Hidden}
+}
+
+// lastPrompt is the place of the last message of a user that is not stored.
+func lastPrompt(messages []any) int {
+	for i, message := range slices.Backward(messages) {
+		if obj(message).Get("role") == "user" && unstored(message) {
+			return i
 		}
 	}
-	return &Memory{History: out}
+	return -1
 }
