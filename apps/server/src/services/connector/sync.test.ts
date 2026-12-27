@@ -659,13 +659,18 @@ describe('syncConnectorToolsById', () => {
       ]);
     });
 
-    it('finishes an install when another account needs to reconnect, dropping no tool', async () => {
-      const dead = account('lnk_b', 'b');
+    it.each([
+      ['a later account', ['lnk_a', 'lnk_dead']],
+      ['the earliest account', ['lnk_dead', 'lnk_a']],
+    ])('finishes an install when %s needs to reconnect, dropping no tool', async (_case, ids) => {
+      const dead = account('lnk_dead', 'b');
       Object.assign(dead.credentials, { refreshState: { status: 'reconnect_required' } });
       vi.mocked(mcpService.listRawTools).mockResolvedValue([
         { description: '', inputSchema: { type: 'object' }, name: 'search' },
       ]);
-      const { connectorModel, connectorToolModel, ctx } = setup([account('lnk_a', 'a'), dead]);
+      const { connectorLinkModel, connectorModel, connectorToolModel, ctx } = setup(
+        ids.map((id) => (id === dead.id ? dead : account(id, 'a'))),
+      );
 
       await expect(
         syncConnectorToolsById('c1', ctx, { pruneMissingAutoTools: true }),
@@ -677,6 +682,22 @@ describe('syncConnectorToolsById', () => {
         expect.objectContaining({ toolName: 'search' }),
       ]);
       expect(connectorModel.updateStatus).toHaveBeenCalledExactlyOnceWith('c1', 'connected');
+      expect(connectorLinkModel.updateStatus).toHaveBeenCalledExactlyOnceWith(
+        'c1',
+        'lnk_a',
+        'connected',
+      );
+    });
+
+    it('fails an install when no account can list', async () => {
+      vi.mocked(mcpService.listRawTools).mockRejectedValue(new Error('server down'));
+      const { connectorToolModel, ctx } = setup([account('lnk_a', 'a'), account('lnk_b', 'b')]);
+
+      await expect(
+        syncConnectorToolsById('c1', ctx, { pruneMissingAutoTools: true }),
+      ).rejects.toThrow('server down');
+      expect(connectorToolModel.replaceCatalog).not.toHaveBeenCalled();
+      expect(connectorToolModel.upsertMany).not.toHaveBeenCalled();
     });
 
     it('marks only the failing account when the connector has others', async () => {

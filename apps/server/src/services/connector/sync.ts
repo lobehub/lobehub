@@ -18,6 +18,7 @@ import {
   connectorMcpEndpoint,
   shouldConnectViaDevice,
 } from '@lobechat/utils/mcpEndpoint';
+import debug from 'debug';
 
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
 import type { ConnectorLinkModel, DecryptedConnectorLink } from '@/database/models/connectorLink';
@@ -36,6 +37,11 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import { getConnectorLinkModel, resolveConnectorAccount } from './links';
 import { connectorSessionOwner } from './sessionOwner';
+
+const log = debug('lobe-server:connector-sync');
+
+/** The kind of failure alone: an upstream message may carry account details. */
+const errorName = (error: unknown) => (error instanceof Error ? error.name : typeof error);
 
 /**
  * The connector has no MCP server to list tools from: neither a URL nor stdio
@@ -254,8 +260,8 @@ export interface ConnectorToolListOptions {
   /** Fetch fresh, complete listings for all linked accounts before publishing the connector catalog. */
   refreshCatalog?: boolean;
   /**
-   * With `refreshCatalog`, leave out an account other than the primary one that
-   * fails to list instead of failing, and report the listing as `partial`.
+   * With `refreshCatalog`, leave out an account that fails to list, and report
+   * the listing as `partial`. It still fails when no account lists.
    */
   skipFailingAccounts?: boolean;
 }
@@ -341,7 +347,7 @@ export const listConnectorToolSyncInputs = async (
           owner: connectorSessionOwner(resolved.connector, ctx),
           ...(options.refreshCatalog && { refreshCatalog: true }),
         }));
-      if (mcpEvents && resolved === account) {
+      if (mcpEvents && !events) {
         events = deviceTools
           ? { supported: false }
           : await mcpService.getEventsCapability(mcpParams, {
@@ -356,24 +362,36 @@ export const listConnectorToolSyncInputs = async (
       throw err;
     }
   };
-  let rawTools = await listAccount(account);
+  let rawTools: McpTool[];
+  let listed = account;
   let partial = false;
   if (options.refreshCatalog && account.accountCount > 1) {
-    // Process the primary account first: its schema wins when two accounts list the same name.
-    const byName = new Map(rawTools.map((tool) => [tool.name, tool]));
-    for (const id of account.linkIds) {
-      if (id === link?.id) continue;
+    // The primary account goes first: its schema wins when two accounts list the same name.
+    const byName = new Map<string, McpTool>();
+    const failures: unknown[] = [];
+    const order = [link?.id, ...account.linkIds.filter((id) => id !== link?.id)];
+    for (const [index, id] of order.entries()) {
       try {
-        const other = await resolveConnectorAccount(connector, ctx, id);
-        for (const tool of await listAccount(other)) {
-          if (!byName.has(tool.name)) byName.set(tool.name, tool);
-        }
+        const current = index === 0 ? account : await resolveConnectorAccount(connector, ctx, id);
+        const tools = await listAccount(current);
+        if (failures.length === index) listed = current;
+        for (const tool of tools) if (!byName.has(tool.name)) byName.set(tool.name, tool);
       } catch (error) {
         if (!options.skipFailingAccounts) throw error;
-        partial = true;
+        failures.push(error);
+        log(
+          'listing connector %s as account %s failed, skipped: %s',
+          connectorId,
+          id,
+          errorName(error),
+        );
       }
     }
+    if (failures.length === order.length) throw failures[0];
+    partial = failures.length > 0;
     rawTools = [...byName.values()];
+  } else {
+    rawTools = await listAccount(account);
   }
 
   // Only an install holds the marketplace's policy. Any other sync (the
@@ -426,7 +444,7 @@ export const listConnectorToolSyncInputs = async (
     };
   });
 
-  return { events, link, linkCount: account.accountCount, partial, syncInputs };
+  return { events, link: listed.link, linkCount: account.accountCount, partial, syncInputs };
 };
 
 /**
