@@ -16,7 +16,15 @@ class SearchService {
   }
 
   async webSearch(params: SearchQuery, options?: { signal?: AbortSignal }) {
-    return toolsClient.search.webSearch.mutate(params, { signal: options?.signal });
+    const { image, ...rest } = params;
+    if (image) {
+      return toolsClient.search.webSearchWithImage.mutate(
+        { ...rest, image },
+        { signal: options?.signal },
+      );
+    }
+
+    return toolsClient.search.webSearch.query(rest, { signal: options?.signal });
   }
 
   /**

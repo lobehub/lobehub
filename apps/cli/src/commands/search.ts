@@ -202,7 +202,7 @@ async function webSearch(
     input.searchCategories = options.categories.split(',').map((s) => s.trim());
   if (options.timeRange) input.searchTimeRange = options.timeRange;
 
-  const result = await toolsClient.search.webSearch.mutate(input);
+  const result = await toolsClient.search.webSearch.query(input);
   const res = result as any;
 
   if (options.json !== undefined) {

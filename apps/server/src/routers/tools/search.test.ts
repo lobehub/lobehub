@@ -199,11 +199,43 @@ describe('searchRouter', () => {
   });
 
   describe('webSearch', () => {
-    it('accepts an image input without an explicit query and validates region bounds', async () => {
+    it('keeps the legacy GET procedure and exposes image search as a POST mutation', () => {
+      const procedures = (searchRouter as any)._def.procedures;
+
+      expect(procedures.webSearch._def.type).toBe('query');
+      expect(procedures.webSearchWithImage._def.type).toBe('mutation');
+    });
+
+    it('serves plain text searches through the legacy GET procedure', async () => {
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = '';
+      (SearXNGClient as any).mockImplementation(function () {
+        return {
+          search: vi.fn().mockResolvedValue({
+            results: [
+              {
+                content: 'Test content',
+                title: 'Test Result',
+                url: 'https://example.com/result',
+              },
+            ],
+          }),
+        };
+      });
+      const caller = searchRouter.createCaller(mockContext as any);
+
+      const result = await caller.webSearch({ query: 'test query' });
+
+      expect(result).toMatchObject({
+        query: 'test query',
+        results: [expect.objectContaining({ title: 'Test Result' })],
+      });
+    });
+
+    it('accepts image input through the POST mutation and validates region bounds', async () => {
       vi.mocked(toolsEnv).SEARCH_PROVIDERS = '';
       const caller = searchRouter.createCaller(mockContext as any);
 
-      const result = await caller.webSearch({
+      const result = await caller.webSearchWithImage({
         image: {
           region: { x_max: 1, x_min: 0, y_max: 1, y_min: 0 },
           url: 'https://example.com/ref.png',
@@ -214,7 +246,7 @@ describe('searchRouter', () => {
       expect(result.errorDetail).toContain('ImageSearchNotSupported');
 
       await expect(
-        caller.webSearch({
+        caller.webSearchWithImage({
           image: { region: { x_min: 2 }, url: 'https://example.com/ref.png' },
         } as any),
       ).rejects.toThrow();

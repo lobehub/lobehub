@@ -1,4 +1,5 @@
 import { hasApiKeyScope, isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
+import type { SearchQuery } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -44,6 +45,18 @@ const searchImageSchema = z.object({
   url: z.string().optional(),
 });
 
+const webSearchInputSchema = z.object({
+  query: z.string(),
+  searchCategories: z.array(z.string()).optional(),
+  searchEngines: z.array(z.string()).optional(),
+  searchTimeRange: z.string().optional(),
+});
+
+const webSearchWithImageInputSchema = webSearchInputSchema.extend({
+  image: searchImageSchema,
+  query: z.string().optional(),
+});
+
 /**
  * Build a per-request search service seeded with the caller's ordered channel
  * preferences (search providers / crawler impls).
@@ -63,6 +76,11 @@ const createUserSearchService = async (userId: string) => {
     // No server database configured — fall back to the server default order.
   }
   return new SearchService({ userChannels });
+};
+
+const runWebSearch = async (userId: string, input: SearchQuery) => {
+  const searchService = await createUserSearchService(userId);
+  return searchService.webSearch(input);
 };
 
 export const searchRouter = router({
@@ -115,18 +133,18 @@ export const searchRouter = router({
       return await searchService.query(input.query, input.optionalParams);
     }),
 
-  webSearch: searchProcedure
-    .input(
-      z.object({
-        image: searchImageSchema.optional(),
-        query: z.string().optional(),
-        searchCategories: z.array(z.string()).optional(),
-        searchEngines: z.array(z.string()).optional(),
-        searchTimeRange: z.string().optional(),
-      }),
-    )
+  webSearch: searchProcedure.input(webSearchInputSchema).query(async ({ ctx, input }) => {
+    return runWebSearch(ctx.userId, input);
+  }),
+
+  /**
+   * Image searches may carry large base64 payloads, which do not fit in a GET
+   * URL. Keep the legacy GET `webSearch` contract intact and use POST only for
+   * requests that include a reference image.
+   */
+  webSearchWithImage: searchProcedure
+    .input(webSearchWithImageInputSchema)
     .mutation(async ({ ctx, input }) => {
-      const searchService = await createUserSearchService(ctx.userId);
-      return await searchService.webSearch({ ...input, query: input.query ?? '' });
+      return runWebSearch(ctx.userId, { ...input, query: input.query ?? '' });
     }),
 });

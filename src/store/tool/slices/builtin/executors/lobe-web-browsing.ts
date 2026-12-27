@@ -22,6 +22,7 @@ import {
   type BuiltinToolResult,
   type CrawlMultiPagesQuery,
   type CrawlSinglePageQuery,
+  type MessageMapScope,
   type SearchQuery,
 } from '@lobechat/types';
 import { BaseExecutor, SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
@@ -30,12 +31,36 @@ import { isDesktopLocalStaticServerUrl } from '@lobechat/utils/url';
 
 import { agentDocumentService } from '@/services/agentDocument';
 import { searchService } from '@/services/search';
-import { webBrowsingService } from '@/services/webBrowsing';
-import { useChatStore } from '@/store/chat';
-import { dbMessageSelectors } from '@/store/chat/selectors';
+import { type ReadRemoteImageResult, webBrowsingService } from '@/services/webBrowsing';
+import { getChatStoreState } from '@/store/chat';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 const FETCH_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+const unsupportedImageFormat = (mimeType: string) => {
+  const format = /^[\w.+-]+\/[\w.+-]+$/.test(mimeType) ? mimeType : 'unknown';
+  return `unsupported image format (${format}); only JPEG, PNG, WebP, and GIF are supported`;
+};
+
+const toFetchImageResult = (
+  sourceUrl: string,
+  result: Pick<ReadRemoteImageResult, 'base64' | 'error' | 'mimeType'>,
+): FetchImageResultItem => {
+  if (result.error) return { error: result.error, sourceUrl };
+  if (!result.base64 || !result.mimeType) {
+    return { error: 'image data is unavailable', sourceUrl };
+  }
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(result.mimeType)) {
+    return { error: unsupportedImageFormat(result.mimeType), sourceUrl };
+  }
+
+  return {
+    mediaType: result.mimeType,
+    sourceUrl,
+    url: `data:${result.mimeType};base64,${result.base64}`,
+  };
+};
 
 const describeFetchImageError = (error: unknown): string => {
   if (error instanceof RangeError) return 'image exceeds the 5 MB size limit';
@@ -43,43 +68,77 @@ const describeFetchImageError = (error: unknown): string => {
   return 'failed to fetch image';
 };
 
+const getConversationMessages = (ctx: BuiltinToolContext) => {
+  if (!ctx.agentId) return undefined;
+
+  const key = messageMapKey({
+    agentId: ctx.agentId,
+    documentId: ctx.documentId ?? undefined,
+    groupId: ctx.groupId,
+    scope: (ctx.scope ?? undefined) as MessageMapScope | undefined,
+    subAgentId: ctx.subAgentId,
+    threadId: ctx.threadId ?? undefined,
+    topicId: ctx.topicId,
+  });
+
+  return getChatStoreState().dbMessagesMap[key];
+};
+
 /** Fetch images in the client runtime and inline them as data URLs for the vision model. */
 const createClientResolveImages =
   (ctx: BuiltinToolContext): ResolveImages =>
   async (urls) => {
-    const results: FetchImageResultItem[] = [];
-
-    for (const url of urls) {
-      if (ctx.signal?.aborted) {
-        results.push({ error: 'image request was aborted', sourceUrl: url });
-        continue;
-      }
-
-      try {
-        const { base64, mimeType } = await imageUrlToBase64(url, {
-          maxBytes: FETCH_IMAGE_MAX_BYTES,
-        });
-
-        if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
-          const format = /^[\w.+-]+\/[\w.+-]+$/.test(mimeType) ? mimeType : 'unknown';
-          results.push({
-            error: `unsupported image format (${format}); only JPEG, PNG, WebP, and GIF are supported`,
-            sourceUrl: url,
-          });
-          continue;
-        }
-
-        results.push({
-          mediaType: mimeType,
-          sourceUrl: url,
-          url: `data:${mimeType};base64,${base64}`,
-        });
-      } catch (error) {
-        results.push({ error: describeFetchImageError(error), sourceUrl: url });
-      }
+    if (ctx.signal?.aborted) {
+      return urls.map((sourceUrl) => ({
+        error: 'image request was aborted',
+        sourceUrl,
+      }));
     }
 
-    return results;
+    const remoteUrls = urls.filter((url) => !isDesktopLocalStaticServerUrl(url));
+    const localUrls = urls.filter((url) => isDesktopLocalStaticServerUrl(url));
+
+    const [remoteResponse, localResults] = await Promise.all([
+      remoteUrls.length > 0
+        ? webBrowsingService.readRemoteImages(remoteUrls)
+        : Promise.resolve({ results: [] as ReadRemoteImageResult[] }),
+      Promise.all(
+        localUrls.map(async (sourceUrl): Promise<FetchImageResultItem> => {
+          try {
+            const { base64, mimeType } = await imageUrlToBase64(sourceUrl, {
+              maxBytes: FETCH_IMAGE_MAX_BYTES,
+            });
+
+            return toFetchImageResult(sourceUrl, { base64, mimeType });
+          } catch (error) {
+            return { error: describeFetchImageError(error), sourceUrl };
+          }
+        }),
+      ),
+    ]);
+
+    if (ctx.signal?.aborted) {
+      return urls.map((sourceUrl) => ({
+        error: 'image request was aborted',
+        sourceUrl,
+      }));
+    }
+
+    const remoteResults = new Map(
+      remoteResponse.results.map((result) => [result.url, result] as const),
+    );
+    const localResultsByUrl = new Map(
+      localResults.map((result) => [result.sourceUrl, result] as const),
+    );
+
+    return urls.map((sourceUrl) => {
+      const localResult = localResultsByUrl.get(sourceUrl);
+      if (localResult) return localResult;
+
+      const remoteResult = remoteResults.get(sourceUrl);
+      if (!remoteResult) return { error: 'no image returned', sourceUrl };
+      return toFetchImageResult(sourceUrl, remoteResult);
+    });
   };
 
 const createDocumentService = (ctx: BuiltinToolContext): WebBrowsingDocumentService => ({
@@ -128,7 +187,13 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
 
       const runtime = new WebBrowsingExecutionRuntime({
         resolveImageRef: async (ref) => {
-          const messages = dbMessageSelectors.activeDbMessages(useChatStore.getState());
+          const messages = getConversationMessages(ctx);
+          if (!messages || messages.length === 0) {
+            throw new Error(
+              "Image ref resolution requires this conversation's message cache in the current client runtime. Use a public image.url instead, or activate this conversation and retry.",
+            );
+          }
+
           const candidate = matchImageRef({
             currentMessageId: resolveCurrentUserMessageId(messages, ctx.messageId),
             messages,
