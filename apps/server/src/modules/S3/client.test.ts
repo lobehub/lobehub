@@ -1,9 +1,11 @@
 // @vitest-environment node
-import { createServer, type Server } from 'node:http';
+import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import type { S3Client } from '@aws-sdk/client-s3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createRequestHandler } from './client';
 import { S3 } from './index';
 
 vi.mock('@/envs/file', () => ({
@@ -19,11 +21,16 @@ describe('S3 connections', () => {
   let endpoint: string;
   /** Makes the server drop the connection of the first request for each path. */
   let dropFirstRequest: boolean;
+  let respond: RequestListener;
   let server: Server;
 
   beforeEach(async () => {
     connections = 0;
     dropFirstRequest = false;
+    respond = (_, response) => {
+      response.writeHead(200, { 'content-length': '5' });
+      response.end('hello');
+    };
     const seen = new Set<string | undefined>();
     server = createServer((request, response) => {
       if (dropFirstRequest && !seen.has(request.url)) {
@@ -31,8 +38,7 @@ describe('S3 connections', () => {
         request.socket.destroy();
         return;
       }
-      response.writeHead(200, { 'content-length': '5' });
-      response.end('hello');
+      respond(request, response);
     });
     server.on('connection', () => {
       connections += 1;
@@ -89,5 +95,40 @@ describe('S3 connections', () => {
     );
 
     expect(results.filter(({ status }) => status === 'rejected')).toHaveLength(0);
+  });
+
+  describe('stalled requests', () => {
+    const STALL_LIMIT_MS = 300;
+
+    const createS3WithShortLimit = () => {
+      const s3 = createS3();
+      const { config } = (s3 as unknown as { client: S3Client }).client;
+      config.requestHandler = createRequestHandler(STALL_LIMIT_MS);
+      return s3;
+    };
+
+    it('drops a request that gets no answer, so its place in the pool is freed', async () => {
+      const answer = respond;
+      let requests = 0;
+      respond = (request, response) => {
+        requests += 1;
+        if (requests > 1) answer(request, response);
+      };
+
+      await expect(createS3WithShortLimit().getFileContent('files/a.md')).resolves.toBe('hello');
+      expect(requests).toBe(2);
+    });
+
+    it('leaves a large upload alone, which has its own connection', async () => {
+      let requests = 0;
+      respond = (request, response) => {
+        requests += 1;
+        request.resume();
+        request.on('end', () => setTimeout(() => response.end(), STALL_LIMIT_MS * 4));
+      };
+
+      await createS3WithShortLimit().uploadBuffer('files/a.bin', Buffer.alloc(3 * 1024 * 1024));
+      expect(requests).toBe(1);
+    });
   });
 });

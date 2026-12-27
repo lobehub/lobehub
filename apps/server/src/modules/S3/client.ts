@@ -18,17 +18,45 @@ const AGENT_OPTIONS = {
   timeout: 60_000,
 };
 
-const REQUEST_HANDLER_OPTIONS = {
-  httpAgent: AGENT_OPTIONS,
-  httpsAgent: AGENT_OPTIONS,
-  // Drops a request that has moved no data for this long. Without it, stalled
-  // requests keep their place in the pool and can block every other caller.
-  // Do not add `connectionTimeout`: it also counts time spent waiting for a
-  // free connection, so it fails healthy requests when the pool is busy.
-  socketTimeout: 120_000,
+const POOL_OPTIONS = { httpAgent: AGENT_OPTIONS, httpsAgent: AGENT_OPTIONS };
+
+/**
+ * Drops a pooled request whose connection has been silent for this long.
+ * Without it, stalled requests keep their place in the pool and can block
+ * every other caller.
+ *
+ * Do not add `connectionTimeout`: it also counts time spent waiting for a free
+ * connection, so it fails healthy requests when the pool is busy.
+ */
+const STALLED_REQUEST_TIMEOUT_MS = 120_000;
+
+type RequestHandler = S3Client['config']['requestHandler'];
+
+/** The limit is a parameter so tests do not have to wait for the real one. */
+export const createRequestHandler = (
+  stalledRequestTimeout = STALLED_REQUEST_TIMEOUT_MS,
+): RequestHandler => {
+  const build = (socketTimeout?: number): RequestHandler =>
+    new S3Client({ requestHandler: { ...POOL_OPTIONS, socketTimeout } }).config.requestHandler;
+  const pooled = build(stalledRequestTimeout);
+  const uploads = build();
+
+  return {
+    destroy: () => {
+      pooled.destroy?.();
+      uploads.destroy?.();
+    },
+    // The SDK gives an upload of 2 MiB or more a connection of its own, so it
+    // cannot block the pool. It must not have the limit either: over HTTPS,
+    // Node reports a slow upload of one large buffer as silent while it is
+    // still sending.
+    handle: (request, options) =>
+      (request.headers.Expect === '100-continue' ? uploads : pooled).handle(request, options),
+    metadata: pooled.metadata,
+  };
 };
 
-let sharedRequestHandler: S3Client['config']['requestHandler'] | undefined;
+let sharedRequestHandler: RequestHandler | undefined;
 
 /**
  * A new client on the connection pool shared by the whole process.
@@ -47,6 +75,7 @@ export const createS3Client = ({
   region,
   secretAccessKey,
 }: S3ClientConfig): S3Client => {
+  sharedRequestHandler ??= createRequestHandler();
   const client = new S3Client({
     credentials: { accessKeyId, secretAccessKey },
     endpoint,
@@ -54,10 +83,9 @@ export const createS3Client = ({
     region,
     // refs: https://github.com/lobehub/lobe-chat/pull/5479
     requestChecksumCalculation: 'WHEN_REQUIRED',
-    requestHandler: sharedRequestHandler ?? REQUEST_HANDLER_OPTIONS,
+    requestHandler: sharedRequestHandler,
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
-  sharedRequestHandler ??= client.config.requestHandler;
   addContentMd5ToDeleteObjects(client);
   return client;
 };
