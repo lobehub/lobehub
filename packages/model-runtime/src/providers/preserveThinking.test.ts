@@ -8,9 +8,13 @@ import {
   serializeScopedSignature,
 } from '../utils/signatureScope';
 import { LobeAzureAI } from './azureai';
+import { LobeCerebrasAI } from './cerebras';
 import { LobeCloudflareAI } from './cloudflare';
+import { LobeGroq } from './groq';
 import { LobeMinimaxOpenAI } from './minimax';
 import { LobeMinimaxCodingPlanAI } from './minimaxCodingPlan';
+import { LobeMistralAI } from './mistral';
+import { LobeOllamaAI } from './ollama';
 import { LobeOpenAI } from './openai';
 import { isResponsesAPIModel } from './openai/modelId';
 import { LobeQwenAI } from './qwen';
@@ -146,6 +150,74 @@ describe('thinking models replay earlier reasoning', () => {
       );
       expect(chat).not.toHaveProperty('preserveThinking');
     });
+  });
+
+  describe.each([
+    ['cerebras', LobeCerebrasAI, [...thinkingModels('cerebras'), 'zai-glm-5.3-flash']],
+    ['groq', LobeGroq, thinkingModels('groq')],
+  ])('%s sends the reasoning text as `reasoning`', (_, Runtime, models) => {
+    it.each(models)('%s', async (model) => {
+      const { chat } = await captureRequest(
+        Runtime,
+        toolStepPayload(model, { content: 'I should check the weather' }, true),
+      );
+
+      expect(chat.messages[1]).toEqual({
+        content: '',
+        reasoning: 'I should check the weather',
+        role: 'assistant',
+        tool_calls: [expect.objectContaining({ id: 'call_1' })],
+      });
+    });
+
+    it('sends nothing without earlier reasoning', async () => {
+      const { chat } = await captureRequest(Runtime, toolStepPayload(models[0], undefined));
+
+      expect(chat.messages[1]).not.toHaveProperty('reasoning');
+      expect(chat.messages[1]).not.toHaveProperty('reasoning_content');
+    });
+  });
+
+  describe('mistral sends the reasoning text as a thinking part', () => {
+    const thinkingPart = {
+      thinking: [{ text: 'I should check the weather', type: 'text' }],
+      type: 'thinking',
+    };
+
+    it.each([
+      ['', []],
+      ['Checking', [{ text: 'Checking', type: 'text' }]],
+      [
+        [
+          { signature: 's', thinking: 'I should check the weather', type: 'thinking' },
+          { text: 'Checking', type: 'text' },
+        ],
+        [{ text: 'Checking', type: 'text' }],
+      ],
+    ])('content %j', async (content, rest) => {
+      const payload = toolStepPayload(
+        'mistral-medium-3.5',
+        { content: 'I should check the weather' },
+        true,
+      );
+      payload.messages[1].content = content;
+      const { chat } = await captureRequest(LobeMistralAI, payload);
+
+      expect(chat.messages[1].content).toEqual([thinkingPart, ...rest]);
+      expect(chat.messages[1]).not.toHaveProperty('reasoning');
+    });
+  });
+
+  it('ollama sends the reasoning text as `thinking`', async () => {
+    const runtime = new LobeOllamaAI({ baseURL: 'https://ollama.test' });
+    const chat = vi
+      .spyOn((runtime as any).client, 'chat')
+      .mockResolvedValue((async function* () {})() as never);
+    await runtime.chat(toolStepPayload('gpt-oss:20b', { content: 'I should check' }, true));
+
+    const { messages } = chat.mock.calls[0][0] as any;
+    expect(messages[1]).toEqual({ content: '', role: 'assistant', thinking: 'I should check' });
+    expect(messages[0]).toEqual({ content: 'What is the weather?', role: 'user' });
   });
 
   describe.each([
