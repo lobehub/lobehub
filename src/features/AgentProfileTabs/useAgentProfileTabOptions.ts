@@ -57,7 +57,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   const agentGraphSupported = useAgentGraphSupported();
   const graphSupported = agentGraphSupported && !isMobileSurface();
   const openingSupported = !isMobileSurface();
-  const speakingSupported = !isMobileSurface();
+  const characterSupported = !isMobileSurface();
   const permissionSupported = hasActiveWorkspace && !isMobileSurface();
   const deliveriesSupported = useAgentDeliveriesSupported(agentId) && !isMobileSurface();
 
@@ -73,6 +73,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         active,
         automationsSupported: webhookSupported,
         canConfigure,
+        characterSupported,
         deliveriesSupported,
         graphSupported,
         hosted: isHosted,
@@ -80,6 +81,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         labels: {
           'automations': t('tab.automations'),
           'channel': t('tab.integration'),
+          'character': t('agentTab.character', { ns: 'setting' }),
           'credentials': t('creds.agent.title', { ns: 'setting' }),
           'deliveries': t('tab.deliveries'),
           'engine': t('tab.engine'),
@@ -98,7 +100,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'self-evolving': t('title', { ns: 'selfLearning' }),
           'share': t('share', { ns: 'common' }),
           'skills': t('tab.skills'),
-          'speaking': t('settingAgent.speakingStyle.label', { ns: 'setting' }),
           'statistics': t('usageStats.title', { ns: 'spend' }),
           'tools': t('tab.tools'),
           'webhook': t('tab.webhook'),
@@ -108,7 +109,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         permissionSupported,
         selfLearningSupported,
         shareSupported: shareVisible === true && canManageShare,
-        speakingSupported,
         heterogeneous: isHeterogeneous,
         webhookSupported,
       }),
@@ -116,6 +116,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       active,
       canConfigure,
       canManageShare,
+      characterSupported,
       deliveriesSupported,
       graphSupported,
       instructionSupported,
@@ -126,7 +127,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       permissionSupported,
       selfLearningSupported,
       shareVisible,
-      speakingSupported,
       t,
       webhookSupported,
     ],
