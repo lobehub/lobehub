@@ -10,6 +10,22 @@ export const CHAT_TEXTAREA_HEIGHT_MOBILE = 108;
 export const CHAT_SIDEBAR_WIDTH = 280;
 export const CONVERSATION_MIN_WIDTH = 960;
 /**
+ * `DEFAULT_BLOCK_ANCHOR_PADDING` of `@lobehub/editor`: the side gutter the page
+ * body reserves for block handles. Copied instead of imported so route skeletons
+ * stay in the entry chunk without pulling in the editor (a test keeps it equal).
+ */
+export const PAGE_BLOCK_GUTTER = 54;
+/**
+ * Body width of a page: `@lobehub/editor` lays a document out as an article
+ * (16px body, the larger heading scale) from a 720px editor, as the 14px panel below.
+ */
+export const PAGE_ARTICLE_MEASURE = 720;
+/**
+ * Page reading column, shared by the editor and its skeleton: the article
+ * measure plus both block gutters and WideScreenContainer's 16px inline padding.
+ */
+export const PAGE_COLUMN_WIDTH = PAGE_ARTICLE_MEASURE + 2 * PAGE_BLOCK_GUTTER + 2 * 16;
+/**
  * Column width of the agent share settings page (`/agent/:aid/share`). Its
  * visitor-page tab sets an editor beside a live preview, and every tab plus the
  * route skeleton share this one width so the link card never shifts on a tab

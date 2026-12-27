@@ -86,9 +86,10 @@ export interface SpawnHeteroAgentRunParams {
   resumeFallbackSystemContext?: string;
   resumeSessionId?: string;
   /**
-   * Credential the server sent for this run only (Claude Code). It outranks
-   * an installed credential and account routing, reaches the child through
-   * its env alone, and is never logged or saved to the task registry.
+   * Credential the server sent for this run only (Claude Code, Codex,
+   * Antigravity). It outranks an installed credential and account routing,
+   * reaches the child through its env alone, and is never logged or saved to
+   * the task registry.
    */
   runCredential?: AgentRunCredential;
   /** See `AgentRunRequestMessage.runtimePrompt`. */

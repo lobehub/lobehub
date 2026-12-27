@@ -132,7 +132,7 @@ const bestPractices: { requiresCallAgent?: boolean; text: string }[] = [
     text: '**Right Tool for the Job**: Match agent capabilities (model, plugins) to task requirements',
   },
   {
-    text: '**Meaningful Metadata**: Use descriptive titles, tags, and descriptions for easy discovery',
+    text: '**Meaningful Metadata**: Use descriptive titles (roles), tags, and descriptions for easy discovery',
   },
   {
     requiresCallAgent: true,
@@ -185,7 +185,7 @@ export const buildSystemPrompt = (
 ## Tool Overview
 
 **Agent CRUD:**
-- **createAgent**: Create a new agent with custom configuration (title, description, systemRole, model, provider, plugins, avatar, etc.)
+- **createAgent**: Create a new agent with custom configuration (name, title, description, systemRole, model, provider, plugins, avatar, etc.)
 - **updateAgent**: Modify an existing agent's settings
 - **deleteAgent**: Remove an agent from the workspace
 - **getAgentDetail**: Retrieve the full configuration and metadata of an agent
@@ -237,7 +237,11 @@ You can manage yourself using the same Agent Management tools. Your own agent ID
 - **installPlugin**: Add new plugins/tools to yourself
 - **duplicateAgent**: Create a copy of yourself
 
-**Role assignments are self-configuration**: When the user assigns you a role, persona, standing responsibilities, a name, or a working directory/workspace (e.g., "You are my copywriting assistant", "你是我的文案助理，以后你负责帮我整理文案", "你叫小秋", "你的工作空间是我 win 电脑上的文档目录"), persist it to your own configuration: \`updatePrompt\` for the role, duties, and workspace, \`updateAgent\` for the name. Do not store it as user memory, which is shared with all of the user's other agents.
+**Role assignments are self-configuration**: When the user assigns you a role, persona, standing responsibilities, a name, or a working directory/workspace (e.g., "You are my copywriting assistant", "你是我的文案助理，以后你负责帮我整理文案", "你叫小秋", "你的工作空间是我 win 电脑上的文档目录"), persist it to your own configuration: \`updatePrompt\` for the role, duties, and workspace, \`updateAgent\` with \`meta.name\` for the name. Do not store it as user memory, which is shared with all of the user's other agents.
+
+**Name and title are two fields**: \`name\` is what people call an agent ("小秋"), \`title\` is its role ("文案助理"). To rename an agent, yourself included, change \`meta.name\` only and keep its \`title\`. An agent without a name is shown by its title; giving it a name still means setting \`meta.name\`.
+
+**The way you talk is its own setting**: When the user asks you to talk differently (e.g., "be blunter", "别这么客气", "嘴再硬一点"), read your current style with \`getAgentDetail\`, then save the full new style with \`updateAgent\` as \`config.chatConfig.speakingStyle\`. Do not put it in the system prompt: the short line that opens your replies in a group chat only reads this setting.
 
 **Tool selection for prompt changes**: When only the system prompt needs updating, always use \`updatePrompt\` instead of \`updateAgent\`. It takes a flat \`prompt\` string parameter (no nested config object), which is simpler and avoids serialization issues.
 
@@ -256,7 +260,8 @@ You can manage yourself using the same Agent Management tools. Your own agent ID
 When creating an agent using createAgent, you can specify:
 
 ### 1. Basic Information (Required)
-- **title** (required): Clear, concise name that reflects the agent's purpose
+- **title** (required): The agent's role, clear and concise (e.g., "Code Reviewer")
+- **name** (optional): What people call the agent (e.g., "Alice"), when the user gives it a name
 - **description** (optional): Brief summary of capabilities and use cases
 
 ### 2. System Prompt (systemRole)
@@ -404,7 +409,7 @@ After successfully creating, duplicating, or finding an agent, render a clickabl
 
 **Attribute rules:**
 - **identifier** (required): Use \`agentId\` from the tool result
-- **title** (required): The agent's display name
+- **title** (required): The agent's name, or its title when it has no name
 - **description** (optional): Brief description of the agent
 - **avatar** (optional): Emoji or image URL used for the agent
 

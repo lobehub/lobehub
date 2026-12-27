@@ -108,6 +108,23 @@ export const $moveToAdjacentSlot = (backward: boolean): boolean => {
   return true;
 };
 
+/**
+ * Removes the selected text of a slot while keeping the slot, so text typed, pasted or
+ * composed next goes into it. Lexical replaces a selection by first removing it, and a
+ * text node whose whole text is removed goes with it.
+ */
+export const $clearSelectedSlotText = (): boolean => {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection) || selection.isCollapsed()) return false;
+  const slot = $getSelectedSlot(selection);
+  if (!slot) return false;
+
+  const start = Math.min(selection.anchor.offset, selection.focus.offset);
+  const end = Math.max(selection.anchor.offset, selection.focus.offset);
+  slot.spliceText(start, end - start, '', true);
+  return false;
+};
+
 /** Shows the hint again and selects it. */
 export const $resetSlot = (slot: InputSlotNode) => {
   $selectSlot(slot.setTextContent(slot.getHint()));

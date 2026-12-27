@@ -25,6 +25,13 @@ vi.mock('../worktreeDetection', () => ({
   recordWorktreeExit: detectMocks.recordWorktreeExit,
 }));
 
+const lobeHubToolHook = vi.hoisted(() => vi.fn());
+
+vi.mock('../index', () => ({
+  getExecutor: (identifier: string) =>
+    identifier === 'builtin-skills' ? { onAfterCall: lobeHubToolHook } : undefined,
+}));
+
 const call = (over: Record<string, any> = {}) => ({
   apiName: 'Bash',
   identifier: 'claude-code',
@@ -35,6 +42,53 @@ const call = (over: Record<string, any> = {}) => ({
 });
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('LobeHub tools run through the lobehub_exec bridge', () => {
+  const bridged = {
+    api: 'updateSkill',
+    arguments: { name: 'weekly-report' },
+    identifier: 'builtin-skills',
+  };
+
+  it.each([
+    {
+      apiName: 'mcp__lobe_cc__lobehub_exec',
+      executor: claudeCodeExecutor,
+      params: bridged,
+    },
+    {
+      apiName: 'mcp_tool_call',
+      executor: codexExecutor,
+      params: { arguments: bridged, server: 'lobe_cc', tool: 'lobehub_exec' },
+    },
+  ])('hands $apiName to the hook of the tool it ran', async ({ apiName, executor, params }) => {
+    await executor.onAfterCall(call({ agentId: 'agent-1', apiName, params }));
+
+    expect(lobeHubToolHook).toHaveBeenCalledExactlyOnceWith({
+      agentId: 'agent-1',
+      apiName: 'updateSkill',
+      identifier: 'builtin-skills',
+      params: { name: 'weekly-report' },
+      result: { content: '', success: true },
+      topicId: 't1',
+    });
+  });
+
+  it('ignores other MCP calls and tools without a hook', async () => {
+    await claudeCodeExecutor.onAfterCall(
+      call({ apiName: 'mcp__lobe_cc__lobehub_search', params: { query: 'skill' } }),
+    );
+    await claudeCodeExecutor.onAfterCall(
+      call({
+        apiName: 'mcp__lobe_cc__lobehub_exec',
+        params: { ...bridged, identifier: 'unknown-tool' },
+      }),
+    );
+
+    expect(lobeHubToolHook).not.toHaveBeenCalled();
+    expect(detectMocks.recordGitCommandEffects).not.toHaveBeenCalled();
+  });
+});
 
 describe('heteroCli executors', () => {
   it('registers the CLI adapter identifiers and exposes no invokable APIs', () => {

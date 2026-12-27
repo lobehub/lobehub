@@ -4,13 +4,13 @@ import {
   mergePersistedMessages,
   omitToolWorkRegistration,
 } from '@lobechat/agent-runtime';
-import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
 import type { MessageRowCache } from '@/database/models/message';
 import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
+import { getRunIdentity, readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -210,6 +210,17 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
   return messages.map(omitToolWorkRegistration);
 }
 
+/** Flatten stored rows into the history this run's model reads. */
+const readRunMessages = (deps: MessagesDeps, state: AgentState, messages: UIChatMessage[]) => {
+  const { threadId, topicId } = state.origin ?? {};
+  return readRunHistory(messages, getRunIdentity(state), {
+    loadTree: topicId
+      ? () => deps.messageModel.queryTopicMessageTree({ threadId, topicId })
+      : undefined,
+    threadId,
+  });
+};
+
 /**
  * Reload the conversation messages from the database and flatten them for the
  * runtime. Used when resuming a parked op so the next LLM step sees tool
@@ -227,12 +238,11 @@ export async function refreshMessagesFromDB(
     return mergePersistedMessages(state.messages, dbMessages as AgentState['messages']);
   }
 
-  const { flatList } = parse(dbMessages, undefined, { threadId: state.origin?.threadId });
-  return flatList as AgentState['messages'];
+  return (await readRunMessages(deps, state, dbMessages)) as AgentState['messages'];
 }
 
 /**
- * Use conversation-flow to select the active final assistant leaf, then
+ * Use conversation-flow to select the run's final assistant leaf, then
  * recover that leaf from the original query result. FlatListBuilder moves
  * child metadata onto its display-only group/first child, so the parsed leaf
  * alone cannot reliably identify serialized multimodal content.
@@ -242,7 +252,7 @@ export async function resolveLastAssistantMessageFromDB(
   state: AgentState,
 ): Promise<unknown> {
   const dbMessages = await deps.queryMessagesFromDB(state);
-  const { flatList } = parse(dbMessages, undefined, { threadId: state.origin?.threadId });
+  const flatList = await readRunMessages(deps, state, dbMessages);
   const lastAssistant = findLastAssistantMessage(normalizeCompletionMessages(flatList));
   const lastAssistantId = typeof lastAssistant?.id === 'string' ? lastAssistant.id : undefined;
 
@@ -313,7 +323,7 @@ export async function queryStepEntryMessages(
     if (state.principal?.actor?.isolatedVisitorUserId) {
       messages = await queryIsolatedMessages(deps, state, rowCache);
       if (messages.length && !hasNonPersistedMessage(state.messages)) {
-        state.messages = parse(messages).flatList;
+        state.messages = await readRunHistory(messages, getRunIdentity(state));
         delete state.messagesStale;
       }
       return { messages, uiMessages: messages };
@@ -385,7 +395,7 @@ export async function queryStepEntryMessages(
                 : fileService!.getFileAccessUrl(file),
             )
           : messages;
-        const { flatList } = parse(resolved, undefined, { threadId: state.origin?.threadId });
+        const flatList = await readRunMessages(deps, state, resolved);
         if (flatList.length > 0) {
           state.messages = flatList as AgentState['messages'];
           delete state.messagesStale;

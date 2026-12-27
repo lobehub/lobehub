@@ -52,7 +52,7 @@ const TargetPicker = ({ targets }: { targets: InstallTargets }) => {
         </div>
       }
     >
-      <Button>
+      <Button variant={'secondary'}>
         <Flexbox horizontal align={'center'} gap={8}>
           <Text type={'secondary'}>{t('skillCenter.install.for')}</Text>
           {targets.count > 0 ? (

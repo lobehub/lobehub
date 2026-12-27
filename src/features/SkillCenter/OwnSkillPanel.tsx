@@ -84,7 +84,12 @@ const OwnSkillPanel = ({ assistant, onClose, onPromote, skill }: OwnSkillPanelPr
             )}
           </Flexbox>
           {assistant.mine && (
-            <Button size={'small'} style={{ flex: 'none' }} onClick={onPromote}>
+            <Button
+              size={'small'}
+              style={{ flex: 'none' }}
+              variant={'secondary'}
+              onClick={onPromote}
+            >
               {t('chat:agentOwnedSkill.action.promote')}
             </Button>
           )}

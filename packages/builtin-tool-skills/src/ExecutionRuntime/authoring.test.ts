@@ -73,6 +73,7 @@ describe('SkillAuthoringRuntime', () => {
         'Created skill "weekly-report" (version 1, id: skill-1) with SKILL.md, scripts/collect.py.',
       );
       expect(result.state).toEqual({
+        agentId: 'agent-1',
         files: ['scripts/collect.py'],
         id: 'skill-1',
         name: 'weekly-report',
@@ -317,7 +318,13 @@ describe('SkillAuthoringRuntime', () => {
       expect(result.content).toBe(
         'Updated skill "weekly-report" to version 3; it now has SKILL.md only.',
       );
-      expect(result.state).toEqual({ files: [], id: 'skill-1', name: 'weekly-report', version: 3 });
+      expect(result.state).toEqual({
+        agentId: 'agent-1',
+        files: [],
+        id: 'skill-1',
+        name: 'weekly-report',
+        version: 3,
+      });
     });
 
     it('links the updated skill by name', async () => {

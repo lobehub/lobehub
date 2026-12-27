@@ -1,3 +1,6 @@
+import { getHTTPStatusCodeFromError } from '@trpc/server/http';
+
+import { mapMarketError } from '@/server/routers/lambda/market/marketError';
 import { MarketService } from '@/server/services/market';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
@@ -40,6 +43,17 @@ const notFound = (reason: string) =>
     { status: 404 },
   );
 
+/** Answer with the status Market gave (404, 429, …), under the same rules as the tRPC routers. */
+const marketFailure = (error: string, cause: unknown) =>
+  Response.json(
+    {
+      error,
+      message: cause instanceof Error ? cause.message : 'Unknown error',
+      status: 'error',
+    },
+    { status: getHTTPStatusCodeFromError(mapMarketError(cause, error)) },
+  );
+
 const handleAgent = async (req: RouteRequest, segments: string[]) => {
   const marketService = await MarketService.createFromRequest(req);
   const market = marketService.market;
@@ -59,14 +73,7 @@ const handleAgent = async (req: RouteRequest, segments: string[]) => {
       return Response.json(response);
     } catch (error) {
       console.error('[Market] Failed to create agent:', error);
-      return Response.json(
-        {
-          error: 'create_agent_failed',
-          message: error instanceof Error ? error.message : 'Unknown error',
-          status: 'error',
-        },
-        { status: 500 },
-      );
+      return marketFailure('create_agent_failed', error);
     }
   }
 
@@ -88,14 +95,7 @@ const handleAgent = async (req: RouteRequest, segments: string[]) => {
       return Response.json(response);
     } catch (error) {
       console.error('[Market] Failed to get own agents:', error);
-      return Response.json(
-        {
-          error: 'get_own_agents_failed',
-          message: error instanceof Error ? error.message : 'Unknown error',
-          status: 'error',
-        },
-        { status: 500 },
-      );
+      return marketFailure('get_own_agents_failed', error);
     }
   }
 
@@ -121,14 +121,7 @@ const handleAgent = async (req: RouteRequest, segments: string[]) => {
       return Response.json(response);
     } catch (error) {
       console.error('[Market] Failed to create agent version:', error);
-      return Response.json(
-        {
-          error: 'create_agent_version_failed',
-          message: error instanceof Error ? error.message : 'Unknown error',
-          status: 'error',
-        },
-        { status: 500 },
-      );
+      return marketFailure('create_agent_version_failed', error);
     }
   }
 
@@ -162,14 +155,7 @@ const handleAgent = async (req: RouteRequest, segments: string[]) => {
       return Response.json(response ?? { success: true });
     } catch (error) {
       console.error(`[Market] Failed to ${statusAction} agent:`, error);
-      return Response.json(
-        {
-          error: `${statusAction}_agent_failed`,
-          message: error instanceof Error ? error.message : 'Unknown error',
-          status: 'error',
-        },
-        { status: 500 },
-      );
+      return marketFailure(`${statusAction}_agent_failed`, error);
     }
   }
 
@@ -181,14 +167,7 @@ const handleAgent = async (req: RouteRequest, segments: string[]) => {
       return Response.json(response);
     } catch (error) {
       console.error('[Market] Failed to get agent detail:', error);
-      return Response.json(
-        {
-          error: 'get_agent_detail_failed',
-          message: error instanceof Error ? error.message : 'Unknown error',
-          status: 'error',
-        },
-        { status: 500 },
-      );
+      return marketFailure('get_agent_detail_failed', error);
     }
   }
 

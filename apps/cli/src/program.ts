@@ -86,6 +86,14 @@ export function createProgram() {
       process.stdout.write(JSON.stringify(result));
     });
 
+  program
+    .command('visitor-worker', { hidden: true })
+    .description('Internal command: serve one share visitor behind the visitor fence')
+    .action(async () => {
+      const { runVisitorWorker } = await import('./device/visitorFence/worker');
+      await runVisitorWorker();
+    });
+
   registerLoginCommand(program);
   registerLogoutCommand(program);
   registerCompletionCommand(program);

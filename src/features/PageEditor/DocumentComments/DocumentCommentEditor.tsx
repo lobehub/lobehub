@@ -110,6 +110,7 @@ const DocumentCommentEditor = memo<DocumentCommentEditorProps>(
           getPopupContainer={getPopupContainer}
           mentionOption={mentionOption}
           placeholder={placeholder}
+          variant={'chat'}
           contentStyle={{
             minHeight: compact ? 24 : 44,
             // On top of ChatInput's own 8px/12px body padding: keep content —

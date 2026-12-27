@@ -63,6 +63,7 @@ const PickerRow = ({ added, card, onAdd, uploads }: PickerRowProps) => {
           size={'small'}
           style={{ flex: 'none' }}
           title={settled ? undefined : t('skillCenter.picker.settleFirst')}
+          variant={'secondary'}
           onClick={() => void add()}
         >
           {t(uploads ? 'skillCenter.picker.uploadAndAdd' : 'skillCenter.picker.add')}

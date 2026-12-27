@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   executeTool: vi.fn(),
   getAgentToolPolicy: vi.fn(),
   getAgentVisibility: vi.fn(),
+  getRunAgentAccess: vi.fn(),
   queryByConnector: vi.fn(),
   resolveByIdentifiers: vi.fn(),
   resolveRunSettings: vi.fn(),
@@ -129,6 +130,11 @@ vi.mock('@/database/models/agent', () => ({
     existsById = async () => true;
     getAgentToolPolicy = mocks.getAgentToolPolicy;
     getAgentVisibility = mocks.getAgentVisibility;
+    getRunAgentAccess = async () =>
+      (await mocks.getRunAgentAccess()) ?? {
+        answersSomeoneElse: false,
+        visibility: await mocks.getAgentVisibility(),
+      };
   },
 }));
 vi.mock('@/database/models/connector', () => ({
@@ -223,6 +229,22 @@ describe('HeteroToolBridge', () => {
     expect(mocks.executeTool).toHaveBeenCalledWith(
       expect.objectContaining({ identifier: 'builtin-knowledge-base', source: 'builtin' }),
       expect.objectContaining({ agentId: 'agt_1', agentVisibility: 'public' }),
+    );
+  });
+
+  it('tells tools when a private agent answers someone else', async () => {
+    mocks.getRunAgentAccess.mockResolvedValueOnce({
+      answersSomeoneElse: true,
+      visibility: 'public',
+    });
+    await bridge().exec({
+      api: 'search',
+      arguments: { q: 'x' },
+      identifier: 'builtin-knowledge-base',
+    });
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentVisibility: 'public', answersSomeoneElse: true }),
     );
   });
 

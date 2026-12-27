@@ -102,6 +102,7 @@ const skillRegistryErrorToTRPCCode = (
     case 'NOT_FOUND': {
       return 'NOT_FOUND';
     }
+    case 'IN_USE':
     case 'NAME_TAKEN':
     case 'STALE': {
       return 'CONFLICT';
@@ -233,6 +234,19 @@ const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
 const agentOwnedSkillWriteProcedure = agentOwnedSkillProcedure.use(
   withScopedPermission('agent:update'),
 );
+
+/**
+ * A library skill the caller may take out of the library: in a workspace, one
+ * they added or, for an owner, any — the rule for deleting it.
+ */
+const libraryToAgentProcedure = agentOwnedSkillWriteProcedure
+  .input(z.object({ agentId: z.string(), id: z.string() }))
+  .use(async ({ ctx, input, next }) => {
+    const librarySkill = await ctx.skillModel.findById(input.id);
+    if (!librarySkill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
+    assertWorkspaceRowManageable(ctx, librarySkill.userId, 'skill');
+    return next({ ctx: { librarySkill } });
+  });
 
 const skillResourceProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
@@ -415,9 +429,34 @@ export const agentSkillsRouter = router({
     }
   }),
 
+  /** What keeps a library skill from becoming one agent's own; null when nothing does. */
+  checkMoveToAgentOwned: libraryToAgentProcedure.query(async ({ ctx, input }) => {
+    try {
+      return (
+        (await ctx.skillRegistryService.checkMoveToAgent(input.agentId, ctx.librarySkill)) ?? null
+      );
+    } catch (error) {
+      return handleSkillRegistryError(error);
+    }
+  }),
+
   /**
-   * Moves an agent's own skill into the library; the agent keeps it through a
-   * binding. Visibility is ignored in personal mode, so it is stored private.
+   * Makes a library skill one agent's own, the reverse of `promoteAgentOwned`:
+   * its files and history stay, and it leaves the library. CONFLICT while
+   * another agent uses it or the agent has a skill of that name.
+   */
+  moveToAgentOwned: libraryToAgentProcedure.mutation(async ({ ctx, input }) => {
+    try {
+      const skill = await ctx.skillRegistryService.moveSkillToAgent(input.agentId, input.id);
+      return { id: skill.id, identifier: skill.identifier, name: skill.name };
+    } catch (error) {
+      return handleSkillRegistryError(error);
+    }
+  }),
+
+  /**
+   * Moves an agent's own skill into the library, turned on for that agent.
+   * Visibility is ignored in personal mode, so it is stored private.
    */
   promoteAgentOwned: agentOwnedSkillWriteProcedure
     .input(

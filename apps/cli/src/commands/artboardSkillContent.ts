@@ -28,7 +28,7 @@ Run \`lh man artboard\` for the exact flags and \`lh artboard ops\` for the shap
 
 - a page cannot fetch or open network connections; https images, fonts, styles and scripts load;
 - to change a screen, write its file again: every board showing it updates and comments on it are marked outdated;
-- \`lh artboard file list <id>\`, \`lh artboard file read <id> <path>\` and \`lh artboard file delete <id> <path>\` list, print and remove files; a board whose file is removed stays and shows the page again once it is written;
+- \`lh artboard file list <id>\`, \`lh artboard file read <id> <path>\` and \`lh artboard file delete <id> <path>\` list, print and remove files, and \`file read <id> <path> --output <file>\` saves one locally, images included; a board whose file is removed stays and shows the page again once it is written;
 - a screenshot of the current product can be an image board: write it under \`shots/\` and point a board at it.
 
 A board of type "decision" needs no source.

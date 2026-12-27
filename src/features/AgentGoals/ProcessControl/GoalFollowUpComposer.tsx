@@ -168,6 +168,7 @@ const GoalFollowUpComposer = memo<GoalFollowUpComposerProps>(({ hidden, onSend }
             floatingToolbar={false}
             placeholder={t('goalProcess.result.followUp.placeholder')}
             style={{ paddingBlock: 0 }}
+            variant={'chat'}
             onContentChange={handleContentChange}
             onPressEnter={({ event }) => {
               if (shouldSendOnEnter(event)) {

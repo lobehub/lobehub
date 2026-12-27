@@ -494,7 +494,7 @@ export class MessageConversationQueries extends MessageScope {
   ): Promise<TopicMessagesByCursorResult> => {
     // Same visitor gate as `query`: a creator's read of an agent-share visitor
     // topic fails closed, and a verified creator topic skips the per-row check.
-    if ((await this.resolveTopicVisitorScope(topicId)) === 'visitor') {
+    if (!this.includeShareVisitor && (await this.resolveTopicVisitorScope(topicId)) === 'visitor') {
       return { hasMore: false, messages: [], nextCursor: null };
     }
 

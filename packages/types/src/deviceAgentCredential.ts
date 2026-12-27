@@ -72,6 +72,23 @@ export interface AgentRunOpenAIRelaySecret {
 }
 
 /**
+ * A Gemini-compatible relay for one Antigravity run: the CLI sends its model
+ * requests to `baseUrl` with `token` (`GOOGLE_GEMINI_BASE_URL` /
+ * `GEMINI_API_KEY`) through an isolated `--gemini-dir` pinned to
+ * `modelProvider: "gemini"`, and the relay authenticates upstream with a
+ * credential the device never holds. `token` only works through that relay
+ * and only while the run lasts.
+ */
+export interface AgentRunGeminiRelaySecret {
+  /** Relay origin (and optional path prefix) Antigravity CLI uses as `GOOGLE_GEMINI_BASE_URL`. */
+  baseUrl: string;
+  /** ISO date the run token stops working; once it passes the device refuses the run. */
+  expiresAt: string;
+  token: string;
+  type: 'gemini-relay';
+}
+
+/**
  * A credential the server hands one agent run instead of installing it on the
  * device. The device uses it for that run only: it is never written to disk,
  * logged, or echoed back, and it outranks an installed credential and Claude
@@ -81,7 +98,8 @@ export interface AgentRunOpenAIRelaySecret {
  */
 export type AgentRunCredential =
   | { provider: 'claude-code'; secret: AgentRunCredentialSecret }
-  | { provider: 'codex'; secret: AgentRunOpenAIRelaySecret };
+  | { provider: 'codex'; secret: AgentRunOpenAIRelaySecret }
+  | { provider: 'antigravity'; secret: AgentRunGeminiRelaySecret };
 
 export interface InstallAgentCredentialParams {
   provider: DeviceAgentCredentialProvider;

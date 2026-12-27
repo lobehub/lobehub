@@ -3,6 +3,7 @@ import {
   buildHeterogeneousSystemPrompt,
 } from '@lobechat/heterogeneous-agents';
 import type { ManagedDeviceWakeFailureReason } from '@lobechat/observability-otel/modules/managed-device-wake';
+import { speakingStylePrompt } from '@lobechat/prompts';
 import type {
   DeviceClient,
   ExecAgentResult,
@@ -358,6 +359,7 @@ export const dispatchBrainHandRun = async (
     ? deviceHeteroParams.systemPrompt
     : buildHeterogeneousSystemPrompt(heteroType, {
         ...(brainExec ? { brainExec } : { handTools: heteroHand.mode }),
+        speakingStyle: speakingStylePrompt(agentConfig.chatConfig?.speakingStyle),
         systemRole: agentConfig.systemRole,
       });
   // For providers that do not take an appended system prompt (e.g. Codex, AGY),

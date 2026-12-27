@@ -25,6 +25,7 @@ export type BuiltinAgentProfileTab =
   | 'self-evolving'
   | 'share'
   | 'skills'
+  | 'speaking'
   | 'statistics'
   | 'tools'
   | 'webhook';
@@ -37,6 +38,8 @@ export interface AgentProfileTabOption {
   /** Only added pages bring their own; the sidebar knows the built-in ones. */
   icon?: LucideIcon;
   label: string;
+  /** For an entry that leads out of the profile group; it replaces opening the page beside the rest. */
+  onOpen?: () => void;
   value: AgentProfileTab;
 }
 
@@ -52,7 +55,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const PROFILE_SEGMENTS = [
-  'profile|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
+  'profile|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|speaking|opening|graph|inbox',
   'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
   'deliveries|statistics|permission|share',
   ...businessAgentProfileTabs,
@@ -99,6 +102,7 @@ export const buildAgentProfileTabOptions = ({
   permissionSupported = false,
   selfLearningSupported,
   shareSupported,
+  speakingSupported = false,
   heterogeneous,
   webhookSupported = false,
 }: {
@@ -128,6 +132,8 @@ export const buildAgentProfileTabOptions = ({
   permissionSupported?: boolean;
   selfLearningSupported: boolean;
   shareSupported: boolean;
+  /** This surface lists the speaking style page; mobile has its own settings screen. */
+  speakingSupported?: boolean;
   /**
    * Heterogeneous agents (Claude Code, Codex, …) bring their own tools and skills, so the tools,
    * skills and knowledge pages have nothing to configure for them.
@@ -151,6 +157,7 @@ export const buildAgentProfileTabOptions = ({
   const showTools = (canConfigure && !heterogeneous) || active === 'tools';
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
   const showCredentials = (canConfigure && !heterogeneous) || active === 'credentials';
+  const showSpeaking = (canConfigure && speakingSupported) || active === 'speaking';
   const showOpening = (canConfigure && openingSupported) || active === 'opening';
   const showGraph = (canConfigure && graphSupported) || active === 'graph';
   // A hosted agent already lives on its own platform, with its own presence there: LobeHub reaches
@@ -179,6 +186,7 @@ export const buildAgentProfileTabOptions = ({
   return [
     showProfile ? { label: labels.profile, value: 'profile' as const } : null,
     showInstruction ? { label: labels.instruction, value: 'instruction' as const } : null,
+    showSpeaking ? { label: labels.speaking, value: 'speaking' as const } : null,
     showKnowledge ? { label: labels.knowledge, value: 'knowledge' as const } : null,
     showOpening ? { label: labels.opening, value: 'opening' as const } : null,
     showEngine ? { label: labels.engine, value: 'engine' as const } : null,
@@ -200,12 +208,17 @@ export const buildAgentProfileTabOptions = ({
   ].filter((option) => !!option);
 };
 
-/** Lists each added page right after the built-in one it names, or last when that one is hidden. */
+/**
+ * Lists each added page right after the built-in one it names, or last when that one is hidden. One
+ * named like a built-in page takes that page's place.
+ */
 export const addBusinessAgentProfileTabs = (
   options: AgentProfileTabOption[],
   added: BusinessAgentProfileTabItem[],
 ): AgentProfileTabOption[] =>
   added.reduce<AgentProfileTabOption[]>((list, tab) => {
+    if (list.some(({ value }) => value === tab.value))
+      return list.map((option) => (option.value === tab.value ? tab : option));
     const position = list.findIndex(({ value }) => value === tab.after);
     if (position < 0) return [...list, tab];
     return [...list.slice(0, position + 1), tab, ...list.slice(position + 1)];
@@ -216,7 +229,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
   tabs: BuiltinAgentProfileTab[];
 }[] = [
   { key: 'profile', tabs: ['profile'] },
-  { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
+  { key: 'shape', tabs: ['instruction', 'speaking', 'knowledge', 'opening'] },
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills', 'credentials'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
@@ -228,7 +241,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
  * Sidebar sections for the visible tabs; a section with nothing to open is left out.
  *
  * `flat` lists every tab in one untitled section, for an agent with too few pages for headings to
- * help (a hosted agent: profile, opening, engine and its inbox).
+ * help (a hosted agent: profile, speaking style, opening, engine and its inbox).
  */
 export const groupAgentProfileTabOptions = (
   options: AgentProfileTabOption[],
@@ -239,7 +252,7 @@ export const groupAgentProfileTabOptions = (
   return AGENT_PROFILE_TAB_GROUPS.map(({ key, tabs }) => ({
     key,
     options: tabs.flatMap((tab) =>
-      options.filter((option) => option.value === tab || option.after === tab),
+      options.filter((option) => (option.after ? option.after === tab : option.value === tab)),
     ),
   })).filter((group) => group.options.length > 0);
 };

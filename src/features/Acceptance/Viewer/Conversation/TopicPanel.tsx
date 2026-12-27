@@ -5,7 +5,7 @@ import { PanelRightClose } from 'lucide-react';
 import { lazy, memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Avatar from '@/components/Avatar';
+import AgentAvatar from '@/components/AgentAvatar';
 
 import DeferredFallback from '../DeferredFallback';
 import type { OriginTopicPanelProps } from './originConversation';
@@ -40,8 +40,9 @@ const TopicPanel = memo<OriginTopicPanelProps>(
           paddingInline={12}
           style={{ borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`, flexShrink: 0 }}
         >
-          <Avatar
-            avatar={agentAvatar ?? undefined}
+          <AgentAvatar
+            agentId={agentId}
+            avatar={agentAvatar}
             background={agentBackgroundColor ?? undefined}
             size={20}
           />

@@ -1,3 +1,4 @@
+export { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '../adapters/antigravity/launch';
 export { buildClaudeCodeEntrypointEnv } from '../adapters/claudeCode/entrypoint';
 export {
   DEVICE_AGENT_ENV_INTERNAL_KEYS,

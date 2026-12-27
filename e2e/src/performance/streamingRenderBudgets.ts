@@ -90,8 +90,9 @@ const LOCAL: Record<StreamingScenario, StreamingBudget> = {
 
 /**
  * GitHub-hosted `ubuntu-latest` runners. Render counts and heap growth match
- * local, so they reuse the local ceilings. Durations and frame gaps allow about
- * 2.5 times the first CI receipt (PR #22968, 1 run, p50):
+ * local, so they reuse the local ceilings, except for `bigstream` (see below).
+ * Durations and frame gaps allow about 2.5 times the first CI receipt
+ * (PR #22968, 1 run, p50):
  *
  * | scenario   | sidebar  | conversation | messages   | frame gap | heap   |
  * | ---------- | -------- | ------------ | ---------- | --------- | ------ |
@@ -100,6 +101,19 @@ const LOCAL: Record<StreamingScenario, StreamingBudget> = {
  * | richreply  | 27× 43ms | 203× 615ms   | 154× 464ms | 533ms     | 13.1MB |
  * | background | 17× 9ms  | 8× 13ms      | 5× 2ms     | 17ms      | 2.3MB  |
  *
+ * `bigstream` render counts vary between runs: the mock streams on a wall
+ * clock, so a page that keeps up folds fewer late chunks into one commit and
+ * renders more often while spending less time. CI runs from 2026-12-08 to
+ * 2026-12-26, p50:
+ *
+ * |      | runs | messages           | conversation |
+ * | ---- | ---- | ------------------ | ------------ |
+ * | low  | 27   | 275–317× 302–434ms | 339–384×     |
+ * | high | 5    | 338–343× 266–307ms | 403–409×     |
+ *
+ * Runs built on the same canary commit land in either row, so the render ceilings
+ * sit about 20% above the high one.
+ *
  * Receipts are uploaded as the `render-budget` artifact of the
  * `Render Budget` job.
  */
@@ -107,13 +121,17 @@ const withCiTiming = (
   scenario: StreamingScenario,
   maxFrameGapMs: number,
   durations: Record<RenderRegion, number>,
+  renders: Partial<Record<RenderRegion, number>> = {},
 ): StreamingBudget => ({
   ...LOCAL[scenario],
   maxFrameGapMs,
   regions: Object.fromEntries(
     RENDER_REGIONS.map((region) => [
       region,
-      { actualDurationMs: durations[region], renders: LOCAL[scenario].regions[region].renders },
+      {
+        actualDurationMs: durations[region],
+        renders: renders[region] ?? LOCAL[scenario].regions[region].renders,
+      },
     ]),
   ) as StreamingBudget['regions'],
 });
@@ -121,7 +139,12 @@ const withCiTiming = (
 const CI: Record<StreamingScenario, StreamingBudget> = {
   // The frame gap stays at the local ceiling: an idle page paints every frame on both.
   background: withCiTiming('background', 100, { conversation: 34, messages: 6, sidebar: 22 }),
-  bigstream: withCiTiming('bigstream', 540, { conversation: 1600, messages: 1100, sidebar: 120 }),
+  bigstream: withCiTiming(
+    'bigstream',
+    540,
+    { conversation: 1600, messages: 1100, sidebar: 120 },
+    { conversation: 490, messages: 410 },
+  ),
   richreply: withCiTiming('richreply', 1330, {
     conversation: 1540,
     messages: 1160,

@@ -11,8 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { StaticBoardProvider } from '@/features/Artboard/BoardContext';
 import { ReadonlyCapabilities } from '@/features/Artboard/Canvas/ReadonlyCapabilities';
 import { useAgentRunningInTopic } from '@/features/Artboard/data/agentRunning';
-import { useArtboard } from '@/features/Artboard/data/useArtboard';
-import { useArtboardFeature } from '@/features/Artboard/useArtboardFeature';
+import { useArtboard, useCanReadArtboards } from '@/features/Artboard/data/useArtboard';
 import { EmptyThumb, Thumb } from '@/features/Artboard/Verify/Thumb';
 import { sx } from '@/styles/sx';
 
@@ -106,11 +105,11 @@ interface ArtboardWorkCardProps {
 const ArtboardWorkCard = memo<ArtboardWorkCardProps>(
   ({ actions, className, fallback, item, onOpen, title, usage }) => {
     const { t } = useTranslation('project');
-    const { enabled } = useArtboardFeature();
+    const canRead = useCanReadArtboards();
     const { data, error } = useArtboard(item.resourceId ?? undefined);
     const agentRunning = useAgentRunningInTopic(data?.artboard.topicId ?? null);
 
-    if (!enabled || !item.resourceId || (error && !data)) return fallback;
+    if (!canRead || !item.resourceId || (error && !data)) return fallback;
 
     const summary = data && summarizeArtboard(data.artboard.content);
     // Nothing drawn yet: an empty strip would say less than the plain card.
