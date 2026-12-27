@@ -3,6 +3,7 @@ import {
   buildAgentArtworkPrompt,
   buildCharacterSheetPrompt,
   characterStyleDirectionOf,
+  pickCoverPlace,
 } from '@lobechat/prompts';
 import type { AgentProfile } from '@lobechat/types';
 import { omitBy } from 'es-toolkit/compat';
@@ -146,7 +147,8 @@ export class AgentArtworkActionImpl {
   generateAgentArtwork = (input: GenerateAgentArtworkInput): Promise<string | undefined> =>
     this.#runGeneration(input.id, input.kind, async (job) => {
       const url = await generateArtworkImage({
-        buildPrompt: (references) => buildAgentArtworkPrompt({ ...input, ...references }),
+        buildPrompt: (references) =>
+          buildAgentArtworkPrompt({ coverPlace: pickCoverPlace(), ...input, ...references }),
         composition: input.composition,
         kind: input.kind,
         onGenerationCreated: (generationId) => {

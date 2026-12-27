@@ -8,6 +8,7 @@ import { toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { resolveAgentBackground } from '@/features/AgentProfileArtwork';
 import { useStore } from '@/features/AgentSetting/store';
 import { styleReferencesForArtworkStyle } from '@/features/ArtworkStudio';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
@@ -42,9 +43,12 @@ export const useCharacterCard = () => {
   const storedAvatar = useAgentStore(agentSelectors.getAgentStoredAvatarById(agentId));
   const generation = useAgentStore(agentArtworkSelectors.generationByAgentId(agentId));
   const cancelGeneration = useAgentStore((s) => s.cancelAgentArtworkGeneration);
+  const generateArtwork = useAgentStore((s) => s.generateAgentArtwork);
   const generateCard = useAgentStore((s) => s.generateAgentCharacterCard);
   const withOpening = !useAgentStore(builtinAgentSelectors.isInboxAgent);
   const withStyle = useAgentStore(agentByIdSelectors.isAgentSystemRoleAppliedById(agentId));
+  const systemRole = useAgentStore(agentByIdSelectors.getAgentSystemRoleById(agentId));
+  const updateMeta = useAgentStore((s) => s.updateAgentMetaById);
   const updateProfile = useAgentStore((s) => s.updateAgentProfileById);
   const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
   const canGenerate = useAiInfraStore(
@@ -54,10 +58,11 @@ export const useCharacterCard = () => {
 
   const failed = generation?.kind === 'sheet' && generation.status === 'error';
 
+  const style = resolveStyle(profile?.artworkStyle);
+
   const save = (patch: Partial<AgentProfile>) => updateProfile(agentId, patch);
 
   const generate = async () => {
-    const style = resolveStyle(profile?.artworkStyle);
     // The most complete picture of the character wins: whole figure, then avatar, then the image
     // the user once asked the artwork to follow.
     const referenceImageUrl = [
@@ -68,14 +73,16 @@ export const useCharacterCard = () => {
       .map((source) => resolveArtworkReferenceSource(source, appOrigin).imageUrl)
       .find(Boolean);
 
+    const styleReferenceImageUrls = styleReferencesForArtworkStyle(style, appOrigin);
+    let sheet: string | undefined;
     try {
-      await generateCard({
+      sheet = await generateCard({
         id: agentId,
         locale: globalHelpers.getCurrentLanguage(),
         onVoiceFailed: () => toast.error(t('characterCard.voiceFailed')),
         referenceImageUrl,
         style,
-        styleReferenceImageUrls: styleReferencesForArtworkStyle(style, appOrigin),
+        styleReferenceImageUrls,
         voice: {
           heading: t('settingAgent.speakingStyle.lines.styleHeading'),
           withOpening,
@@ -87,6 +94,25 @@ export const useCharacterCard = () => {
       if (!profile?.characterSheet) return;
       toast.error(t('settingAgent.artwork.generateFailed'));
       await cancelGeneration(agentId);
+    }
+
+    // No sheet: it failed or was cancelled.
+    if (!sheet || resolveAgentBackground(meta.backgroundColor)) return;
+    try {
+      await generateArtwork({
+        backgroundIdentity: resolveArtworkReferenceSource(meta.backgroundColor, appOrigin).text,
+        description: meta.description,
+        id: agentId,
+        kind: 'background',
+        name: meta.name,
+        // The cover belongs to the character that was just drawn.
+        referenceImageUrl: referenceImageUrl ?? sheet,
+        style,
+        systemRole,
+        title: meta.title,
+      });
+    } catch {
+      // The cover shows the failure itself, with a way to try again.
     }
   };
 
@@ -116,6 +142,8 @@ export const useCharacterCard = () => {
     /** An avatar or a cover is being generated: only one runs per agent. */
     busy: generation?.status === 'generating',
     canGenerate,
+    /** The cover shows its progress or its failure. */
+    coverActive: generation?.kind === 'background',
     cancel: () => void cancelGeneration(agentId),
     failed,
     generate,
@@ -124,6 +152,10 @@ export const useCharacterCard = () => {
     profile,
     readOnly: !!disabled,
     save,
+    saveMeta: updateMeta,
+    storedAvatar,
+    style,
+    systemRole,
     upload,
     uploading,
     writing: !!generation?.writing,

@@ -74,8 +74,8 @@ describe('buildAgentArtworkPrompt', () => {
     });
 
     expect(prompt).toContain('attached existing avatar as the visual source of truth');
-    expect(prompt).toContain('dominant color palette');
-    expect(prompt).toContain('Do not enlarge, repeat, or place the avatar itself in the cover');
+    expect(prompt).toContain('Take only its color palette');
+    expect(prompt).toContain('The character in it does not appear in the cover');
   });
 
   it('coordinates an avatar with an attached background reference', () => {
@@ -144,6 +144,29 @@ describe('buildAgentArtworkPrompt', () => {
     expect(prompt).not.toContain('big lively glossy eyes');
   });
 
+  it('paints an empty place on covers, whatever the style asks of a character', () => {
+    for (const style of AGENT_ARTWORK_STYLES) {
+      const prompt = buildAgentArtworkPrompt({ id: 'agent-1', kind: 'background', style });
+
+      expect(prompt).toContain('The place is empty: no people');
+      expect(prompt).not.toContain('character archetype');
+      expect(prompt).not.toContain('solid-color background');
+    }
+  });
+
+  it('paints the place it is given on a cover, unless the user says what to paint', () => {
+    const cover = {
+      coverPlace: 'a birch forest in autumn',
+      id: 'agent-1',
+      kind: 'background',
+    } as const;
+
+    expect(buildAgentArtworkPrompt(cover)).toContain('Paint this place: a birch forest in autumn.');
+    const directed = buildAgentArtworkPrompt({ ...cover, direction: 'deep sea' });
+    expect(directed).not.toContain('birch forest');
+    expect(directed).toContain('The user asked for this specifically: deep sea');
+  });
+
   it('describes attached style references and fences off subjects and proportions', () => {
     const prompt = buildAgentArtworkPrompt({
       id: 'agent-1',
@@ -185,7 +208,7 @@ describe('buildAgentArtworkPrompt', () => {
     expect(new Set(prompts).size).toBe(AGENT_ARTWORK_STYLES.length);
     expect(prompts.find((p) => p.includes('Japanese anime'))).toBeTruthy();
     expect(prompts.find((p) => p.includes('minimalist hand-drawn line art'))).toBeTruthy();
-    expect(prompts.find((p) => p.includes('64 x 64 pixel grid'))).toBeTruthy();
+    expect(prompts.find((p) => p.includes('pixel art landscape'))).toBeTruthy();
   });
 
   it('applies the chosen style to both avatar and background prompts', () => {

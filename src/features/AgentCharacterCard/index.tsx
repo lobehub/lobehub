@@ -10,11 +10,14 @@ import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AgentEmojiPacks } from '@/business/client/features/AgentEmojiPacks';
+import { AgentProfileArtwork, resolveAgentBackground } from '@/features/AgentProfileArtwork';
 import { openFilePicker } from '@/features/AgentProfileArtwork/utils';
 import AgentOpening from '@/features/AgentSetting/AgentOpening';
 import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
+import { useGlobalStore } from '@/store/global';
+import { globalGeneralSelectors } from '@/store/global/selectors';
 import { useHeaderActionSize } from '@/styles/density';
 
 import { sheetSize } from './layout.stylex';
@@ -33,6 +36,13 @@ const TOOLBAR_ON_PAPER = {
   '--lobe-color-text': '#22262a',
   '--lobe-color-text-secondary': '#4d5a5c',
   '--lobe-color-text-tertiary': '#4d5a5c',
+} as CSSProperties;
+/** Over a cover, which is dimmed at its top. */
+const TOOLBAR_ON_COVER = {
+  '--lobe-color-fill-secondary': 'rgb(255 255 255 / 20%)',
+  '--lobe-color-text': '#fff',
+  '--lobe-color-text-secondary': '#fff',
+  '--lobe-color-text-tertiary': '#fff',
 } as CSSProperties;
 /** The bar lies over the name and lets clicks through to it, except on its own buttons. */
 const TOOLBAR_SLOTS = {
@@ -85,6 +95,7 @@ const AgentCharacterCard = memo(() => {
   const card = useCharacterCard();
   const { meta, profile, readOnly } = card;
   const actionSize = useHeaderActionSize(true);
+  const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const sheet = card.generating ? undefined : profile?.characterSheet;
@@ -200,17 +211,48 @@ const AgentCharacterCard = memo(() => {
       </div>
     ) : null;
 
+  const hasCover = !!resolveAgentBackground(meta.backgroundColor);
+  // The avatar and the cover are what others meet first, so they open the page.
+  const artwork =
+    readOnly && !hasCover ? null : (
+      <AgentProfileArtwork
+        agentId={card.agentId}
+        avatar={meta.avatar}
+        background={meta.backgroundColor}
+        canEdit={!readOnly}
+        cardColor={sheet && paperColor}
+        defaultStyle={card.style}
+        description={meta.description}
+        inset={'var(--card-text-inset, 0px)'}
+        locale={locale}
+        name={meta.name}
+        storedAvatar={card.storedAvatar}
+        systemRole={card.systemRole}
+        title={meta.title}
+        onAvatarChange={(avatar) => void card.saveMeta(card.agentId, { avatar })}
+        onBackgroundChange={(backgroundColor) =>
+          void card.saveMeta(card.agentId, { backgroundColor })
+        }
+      />
+    );
+  const toolbarOnCover = !!sheet && (hasCover || card.coverActive);
+  // A cover that is being drawn, or failed, is a panel in the colours of the app.
+  const toolbarStyle =
+    !sheet || card.coverActive ? undefined : hasCover ? TOOLBAR_ON_COVER : TOOLBAR_ON_PAPER;
+
   return (
     <Flexbox gap={32}>
       <Poster
+        artwork={artwork}
         meta={meta}
         paperColor={sheet && paperColor}
         picture={picture}
         profile={profile}
         readOnly={readOnly}
+        toolbarOnCover={toolbarOnCover}
         toolbar={
           <NavHeader
-            style={sheet ? TOOLBAR_ON_PAPER : undefined}
+            style={toolbarStyle}
             styles={TOOLBAR_SLOTS}
             right={
               sheet ? (

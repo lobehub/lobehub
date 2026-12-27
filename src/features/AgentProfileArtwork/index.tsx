@@ -11,6 +11,7 @@ import {
   Center,
   createStaticStyles,
   cssVar,
+  cx,
   type DropdownItem,
   DropdownMenu,
   Flexbox,
@@ -88,13 +89,44 @@ const styles = createStaticStyles(({ css }) => ({
 
     transition: height ${cssVar.motionDurationMid};
   `,
+  /* Full width at the top of a printed card, whose text column may be narrower than it. */
+  cardBackground: css`
+    width: 100%;
+    height: 200px;
+    margin-inline: 0;
+  `,
+  cardEmptyBackground: css`
+    height: 120px;
+    background-color: rgb(34 38 42 / 5%);
+  `,
+  /* The page's own buttons lie over the top of the cover. */
+  cardBackgroundActions: css`
+    inset-block: auto 12px;
+  `,
+  /* The paper is pale in every theme. */
+  cardEmptyActions: css`
+    --lobe-color-bg-container: rgb(255 255 255 / 60%);
+    --lobe-color-border: rgb(34 38 42 / 18%);
+    --lobe-color-text: #22262a;
+    --lobe-color-text-secondary: #4d5a5c;
+
+    opacity: 1;
+  `,
+  cardScrim: css`
+    background: linear-gradient(to bottom, rgb(0 0 0 / 32%), transparent 40%);
+  `,
   backgroundActions: css`
     position: absolute;
     z-index: 2;
     inset-block-start: 12px;
     inset-inline-end: 12px;
 
+    padding: 2px;
+    border-radius: ${cssVar.borderRadius};
+
+    /* Any picture may lie behind them. */
     opacity: 0;
+    background: ${cssVar.colorBgElevated};
 
     transition: opacity ${cssVar.motionDurationFast};
 
@@ -197,7 +229,13 @@ interface AgentProfileArtworkProps {
   avatar?: string | null;
   background?: string | null;
   canEdit: boolean;
+  /** The colour of the printed card it opens; without one it is part of the page. */
+  cardColor?: string;
+  /** The look generated artwork starts with. */
+  defaultStyle?: AgentArtworkStyle;
   description?: string | null;
+  /** How far in the avatar stands, to line up with the text below it. */
+  inset?: string;
   locale: string;
   name?: string | null;
   onAvatarChange: (avatar: string | null) => void;
@@ -213,7 +251,10 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     agentId,
     background,
     canEdit,
+    cardColor,
+    defaultStyle = DEFAULT_AGENT_ARTWORK_STYLE,
     description,
+    inset,
     locale,
     name,
     storedAvatar,
@@ -235,13 +276,12 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     const backgroundInputRef = useRef<HTMLInputElement>(null);
     const backgroundInputId = useId();
     const [backgroundUploading, setBackgroundUploading] = useState(false);
-    const [artworkStyle, setArtworkStyle] = useState<AgentArtworkStyle>(
-      DEFAULT_AGENT_ARTWORK_STYLE,
-    );
+    const [artworkStyle, setArtworkStyle] = useState<AgentArtworkStyle>(defaultStyle);
     const generating = generation?.status === 'generating' ? generation.kind : null;
     const generationError = generation?.status === 'error' ? generation.kind : null;
     const backgroundGenerationActive = generation?.kind === 'background';
     const backgroundUrl = resolveAgentBackground(background);
+    const isEmpty = !backgroundUrl && !backgroundGenerationActive;
 
     const openBackgroundFilePicker = useCallback(() => {
       const input = backgroundInputRef.current;
@@ -297,7 +337,11 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             referenceImageUrl:
               kind === 'background' ? avatarSource.imageUrl : backgroundSource.imageUrl,
             style,
-            styleReferenceImageUrls: styleReferencesForArtworkStyle(style, appOrigin),
+            // A cover belongs to its avatar; the samples of a style would take the avatar's place.
+            styleReferenceImageUrls:
+              kind === 'background' && avatarSource.imageUrl
+                ? undefined
+                : styleReferencesForArtworkStyle(style, appOrigin),
             systemRole,
             title,
           });
@@ -386,10 +430,17 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     return (
       <div style={{ paddingBlockEnd: 36, position: 'relative' }}>
         <div
-          className={`${styles.background} ${!backgroundUrl && !backgroundGenerationActive ? styles.compactBackground : ''} agent-background`}
           style={{ backgroundImage: backgroundUrl ? `url(${backgroundUrl})` : undefined }}
+          className={cx(
+            'agent-background',
+            styles.background,
+            cardColor && styles.cardBackground,
+            isEmpty && (cardColor ? styles.cardEmptyBackground : styles.compactBackground),
+          )}
         >
-          {backgroundUrl ? <div className={styles.scrim} /> : null}
+          {backgroundUrl ? (
+            <div className={cx(styles.scrim, cardColor && styles.cardScrim)} />
+          ) : null}
           {generating === 'background' ? (
             <Center className={styles.generationFeedback}>
               <Flexbox align={'center'} gap={10}>
@@ -426,8 +477,10 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
               </Flexbox>
             </Center>
           ) : null}
-          {!backgroundUrl && canEdit && !backgroundGenerationActive ? (
-            <Center className={styles.emptyBackgroundActions}>
+          {isEmpty && canEdit ? (
+            <Center
+              className={cx(styles.emptyBackgroundActions, cardColor && styles.cardEmptyActions)}
+            >
               <Flexbox align={'center'} gap={8}>
                 <Text className={styles.emptyBackgroundHint}>
                   {t('settingAgent.artwork.background.emptyHint')}
@@ -467,13 +520,12 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           {canEdit && !backgroundGenerationActive ? (
             <Flexbox
               horizontal
-              className={styles.backgroundActions}
-              gap={4}
+              className={cx(styles.backgroundActions, cardColor && styles.cardBackgroundActions)}
+              gap={2}
               style={{ display: backgroundUrl ? undefined : 'none' }}
             >
               <Tooltip title={t('settingAgent.artwork.background.upload')}>
                 <ActionIcon
-                  glass
                   icon={UploadIcon}
                   loading={backgroundUploading}
                   onClick={openBackgroundFilePicker}
@@ -481,13 +533,16 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
               </Tooltip>
               <Tooltip title={t('more', { ns: 'common' })}>
                 <DropdownMenu items={() => buildBackgroundMenuItems()}>
-                  <ActionIcon glass icon={MoreHorizontal} loading={generating === 'background'} />
+                  <ActionIcon icon={MoreHorizontal} loading={generating === 'background'} />
                 </DropdownMenu>
               </Tooltip>
             </Flexbox>
           ) : null}
         </div>
-        <div className={`${styles.avatar} agent-avatar-entry`}>
+        <div
+          className={cx('agent-avatar-entry', styles.avatar)}
+          style={{ background: cardColor, borderColor: cardColor, insetInlineStart: inset }}
+        >
           {/* Uploading an image lives in the studio, so the picker keeps the
               character tab (first, and where it opens), emoji and the studio
               launcher tab. */}
