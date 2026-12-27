@@ -377,16 +377,6 @@ func (t *turn) currentTool(call object) string {
 	return rules.CurrentTool(obj(t.plan.input().Get("renamedTools")), identifier)
 }
 
-// source is the kind of tool that runs the call. The model writes it into the
-// name of the tool. It must not turn a connector into the built-in tool of the
-// same name: the approval followed the rules of the connector.
-func (t *turn) source(call object) string {
-	if t.manifest(call).Get("type") == "mcp" {
-		return "mcp"
-	}
-	return str(call.Get("type"))
-}
-
 func (t *turn) executor(call object) string {
 	if tool := t.plan.known[t.currentTool(call)]; tool != nil && tool.GetExecutor() != "" {
 		return tool.GetExecutor()
@@ -440,7 +430,7 @@ func (t *turn) toolRequest(s *step, i int) *loopv1.ExecuteToolRequest {
 	return &loopv1.ExecuteToolRequest{
 		DispatchId: r.Action, TurnId: t.id, Scope: t.plan.start.GetScope(), StepIndex: uint32(max(0, t.Step-1)),
 		AssistantMessageId: t.Round.Answer, ToolMessageId: r.Row, ToolCallId: js.String(call.Get("id")),
-		Identifier: identifier, ApiName: js.String(call.Get("apiName")), ArgumentsJson: argumentsText(call), Source: t.source(call),
+		Identifier: identifier, ApiName: js.String(call.Get("apiName")), ArgumentsJson: argumentsText(call), Source: str(call.Get("type")),
 		ManifestJson: manifest, DeadlineMs: r.Deadline, RuntimeJson: string(js.Stringify(runtime)),
 		Continuation: r.Continuation, AnswerJson: r.Answer, Epoch: t.claim.Epoch,
 	}

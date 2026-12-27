@@ -547,10 +547,17 @@ func boxed(calls []*js.Object) (out []any) {
 }
 
 // named are the calls of a reply as calls of real tools.
+// named are the calls of real tools that a reply makes. The model writes the
+// kind of a tool into its name. It must not turn a connector into the built-in
+// tool of the same name: the approval follows the rules of the connector.
 func named(names rules.ToolNames, calls []*js.Object, p *prompt, executors object) (out []any) {
-	for _, call := range names.Resolve(boxed(calls), p.offer.Prompt, append([]string{}, p.offer.Names()...)) {
-		id := str(obj(call).Get("identifier"))
-		out = append(out, obj(call).With("executor", executors.Get(id), "source", p.offer.Sources.Get(id)))
+	for _, item := range names.Resolve(boxed(calls), p.offer.Prompt, append([]string{}, p.offer.Names()...)) {
+		call := obj(item)
+		id := str(call.Get("identifier"))
+		if obj(p.offer.Prompt.Get(id)).Get("type") == "mcp" {
+			call = call.With("type", "mcp")
+		}
+		out = append(out, call.With("executor", executors.Get(id), "source", p.offer.Sources.Get(id)))
 	}
 	return out
 }
