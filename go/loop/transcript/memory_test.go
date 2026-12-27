@@ -107,20 +107,12 @@ func TestMemoryOfAConversation(t *testing.T) {
 	if got := shapes(m.Messages()); got != "user:q assistant:a0 user:- assistant:a1 tool:t1 " {
 		t.Fatal(got)
 	}
-	added := parsed(t, `[{"id":"a1","role":"assistant"},{"id":"t1","role":"tool"}]`)
-	rows := m.Rows(added)
-	if got := shapes(rows); got != "user:q assistant:a0 assistant:a1 tool:t1 " {
-		t.Fatal(got)
-	}
-	m.Hidden = []any{"a0"}
-	if got := shapes(m.Rows(added)); got != "user:q assistant:a1 tool:t1 " {
-		t.Fatal(got)
-	}
+	rows := parsed(t, `[{"id":"q","role":"user"},{"id":"a0","role":"assistant"},{"id":"a1","role":"assistant"},{"id":"t1","role":"tool"}]`)
 	after := m.Compress(js.Obj("id", "g", "content", "they talked"), []any{"q", "a0"}, nil, rows)
 	if got := shapes(after.History) + "| " + shapes(after.Added); got != "compressedGroup:g user:- | assistant:a1 tool:t1 " {
 		t.Fatal(got)
 	}
-	if got := shapes(after.Without("t1").Messages()); got != "compressedGroup:g user:- assistant:a1 " || len(after.Hidden) != 1 {
+	if got := shapes(after.Without("t1").Messages()); got != "compressedGroup:g user:- assistant:a1 " {
 		t.Fatal(got)
 	}
 }

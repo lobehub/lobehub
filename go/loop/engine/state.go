@@ -233,12 +233,7 @@ func (t *turn) messages() []any {
 }
 
 // rows are the messages of the conversation as the database has them.
-func (t *turn) rows() []any {
-	if t.memory != nil {
-		return t.memory.Rows(t.talk.Rows)
-	}
-	return t.talk.Flat()
-}
+func (t *turn) rows() []any { return t.talk.Flat() }
 
 // remember keeps a message in the form the previous engine had it in memory. It
 // matters only while a message of the conversation is not stored.

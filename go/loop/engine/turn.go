@@ -167,9 +167,6 @@ func (t *turn) recall(start *loopv1.StartRequest) error {
 	if err := t.restoreTalk(); err != nil {
 		return err
 	}
-	if t.memory != nil {
-		t.memory.Hidden = list(t.plan.materials.Get("hiddenMessageIds"))
-	}
 	return nil
 }
 

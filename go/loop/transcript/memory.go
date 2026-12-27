@@ -22,9 +22,6 @@ type Memory struct {
 	// Added are the answers and results of the turn since, and what the user
 	// wrote meanwhile.
 	Added []any
-	// Hidden are the IDs of messages in the history that the turn does not see
-	// when it reads the rows, such as those of members that still answer.
-	Hidden []any
 }
 
 // Unstored reports whether a conversation has a message that is not stored.
@@ -79,15 +76,6 @@ func (m *Memory) Find(messageID string) *js.Object {
 	return nil
 }
 
-// Rows are the messages as the turn reads them from the database: those of the
-// history and the rows the turn added since.
-func (m *Memory) Rows(added []any) []any {
-	history := slices.DeleteFunc(Rows(m.History), func(row any) bool {
-		return slices.Contains(m.Hidden, id(row)) || slices.ContainsFunc(added, func(own any) bool { return id(own) == id(row) })
-	})
-	return append(history, Shown(added)...)
-}
-
 // Merge is mergePersistedMessages: the memory after LobeHub read the rows of the
 // conversation, oldest first. After the message that is not stored come the
 // results of the calls of the turn as they are stored, and what the user wrote.
@@ -139,7 +127,7 @@ func (m *Memory) Without(ids ...string) *Memory {
 		own, _ := id(message).(string)
 		return slices.Contains(ids, own)
 	})
-	return &Memory{History: m.History, Added: added, Hidden: m.Hidden}
+	return &Memory{History: m.History, Added: added}
 }
 
 // Compress is applyCompressionToMessages: the memory once a summary stands for
@@ -167,7 +155,7 @@ func replaced(messages []any, summary any, covers func(message any) bool) []any 
 
 func (m *Memory) with(messages []any) *Memory {
 	end := lastPrompt(messages) + 1
-	return &Memory{History: slices.Clip(messages[:end]), Added: slices.Clone(messages[end:]), Hidden: m.Hidden}
+	return &Memory{History: slices.Clip(messages[:end]), Added: slices.Clone(messages[end:])}
 }
 
 // lastPrompt is the place of the last message of a user that is not stored.
