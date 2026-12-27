@@ -1,4 +1,5 @@
 import { BRANDING_PROVIDER } from '@lobechat/business-const/branding';
+import { isClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import { isDeepSeekThinkingEligibleModel } from '@lobechat/model-runtime/providers/deepseek/modelId';
 import { isKimiAlwaysPreserveThinkingModel } from '@lobechat/model-runtime/providers/moonshot/modelId';
 import { ModelProvider } from 'model-bank/modelProvider';
@@ -16,9 +17,6 @@ export const isPreserveThinkingAlwaysOn = (model: string, provider: string): boo
   // opaque continuation state must survive history building and tool loops
   // independently of the user's visible-thinking preference.
   provider === ModelProvider.Meta;
-
-/** Relays prefix the id freely (`aws-claude-…`), so any mention counts. */
-const isClaudeModel = (model: string) => /claude/i.test(model);
 
 export interface PreserveThinkingModelFacts {
   extendParams?: readonly string[] | null;
