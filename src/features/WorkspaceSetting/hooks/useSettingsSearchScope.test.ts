@@ -17,6 +17,7 @@ const memberGroups: WorkspaceSettingCategoryGroup[] = [
       { icon: null, key: WorkspaceSettingsTabs.Conversation, label: 'Conversation' },
     ],
     key: WorkspaceSettingsGroupKey.Account,
+    scope: 'account',
     title: 'Account',
   },
   {
@@ -26,6 +27,7 @@ const memberGroups: WorkspaceSettingCategoryGroup[] = [
       { icon: null, key: WorkspaceSettingsTabs.Notification, label: 'Notifications' },
     ],
     key: WorkspaceSettingsGroupKey.General,
+    scope: 'space',
     title: 'Workspace',
   },
 ];
@@ -38,6 +40,7 @@ const adminGroups: WorkspaceSettingCategoryGroup[] = [
       { icon: null, key: WorkspaceSettingsTabs.ServiceModel, label: 'Service Model' },
     ],
     key: WorkspaceSettingsGroupKey.Agent,
+    scope: 'space',
     title: 'Agent',
   },
 ];
@@ -94,15 +97,20 @@ describe('workspace settings search scope', () => {
     );
   });
 
-  it('sends balance searches to the workspace Credits page, not Usage', () => {
+  it('sends balance searches to Usage when it holds the balance', () => {
     const billingGroups: WorkspaceSettingCategoryGroup[] = [
       ...adminGroups,
       {
         items: [
-          { icon: null, key: WorkspaceSettingsTabs.Usage, label: 'Usage' },
-          { icon: null, key: WorkspaceSettingsTabs.Credits, label: 'Credits' },
+          {
+            icon: null,
+            key: WorkspaceSettingsTabs.Usage,
+            label: 'Usage & balance',
+            mergedTabs: [WorkspaceSettingsTabs.Credits],
+          },
         ],
         key: WorkspaceSettingsGroupKey.Subscription,
+        scope: 'space',
         title: 'Subscription',
       },
     ];
@@ -110,10 +118,25 @@ describe('workspace settings search scope', () => {
     for (const query of ['balance', 'recharge', 'top up']) {
       const urls = search(query, billingGroups).map((result) => result.url);
 
-      expect(urls).toContain('/acme/settings/credits');
-      // Only the personal Usage page holds the balance
-      expect(urls).not.toContain('/acme/settings/usage');
+      expect(urls).toContain('/acme/settings/usage');
+      expect(urls).not.toContain('/acme/settings/credits');
     }
+  });
+
+  it('keeps balance searches off a members-only Usage page', () => {
+    const memberUsageGroups: WorkspaceSettingCategoryGroup[] = [
+      ...memberGroups,
+      {
+        items: [{ icon: null, key: WorkspaceSettingsTabs.Usage, label: 'Usage' }],
+        key: WorkspaceSettingsGroupKey.Subscription,
+        scope: 'space',
+        title: 'Subscription',
+      },
+    ];
+
+    expect(search('balance', memberUsageGroups).map((result) => result.url)).not.toContain(
+      '/acme/settings/usage',
+    );
   });
 
   it('deep-links rows of a personal-only account tab into its personal page', () => {

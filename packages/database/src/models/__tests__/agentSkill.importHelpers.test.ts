@@ -138,7 +138,7 @@ describe('AgentSkillModel findGitHubInstalls', () => {
       content: '# content',
       description: identifier,
       identifier,
-      manifest: {},
+      manifest: { description: identifier, name: identifier },
       name: identifier,
       source: 'user',
       ...extra,

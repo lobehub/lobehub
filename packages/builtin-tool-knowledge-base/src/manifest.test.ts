@@ -33,4 +33,12 @@ describe('KnowledgeBaseManifest', () => {
     expect(update?.description).toContain('Provide at least one of title, content or parentId');
     expect(update?.description).toContain('createDocument only creates new documents');
   });
+
+  it('always asks before deleting a library, and before nothing else', () => {
+    const asking = KnowledgeBaseManifest.api
+      .filter((api) => api.humanIntervention)
+      .map((api) => [api.name, api.humanIntervention]);
+
+    expect(asking).toEqual([[KnowledgeBaseApiName.deleteKnowledgeBase, 'always']]);
+  });
 });

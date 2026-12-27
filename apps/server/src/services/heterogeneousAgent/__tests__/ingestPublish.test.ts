@@ -51,7 +51,7 @@ const createService = (
     filterUnpublishedEvents: vi.fn((_operationId: string, events: AgentStreamEvent[]) => events),
     finish: vi.fn(async () => undefined),
     ingest: vi.fn(ingest),
-    markEventPublished: vi.fn(),
+    markEventPublished: vi.fn<(_operationId: string, event: AgentStreamEvent) => void>(),
     publishData: vi.fn((_operationId: string, e: AgentStreamEvent) => ({ ...e.data, wire: true })),
   };
   const service = new HeterogeneousAgentService({} as any, 'user-1', {
@@ -151,9 +151,7 @@ describe('heteroIngest publishing', () => {
 
     await expect(ingestBatch()).rejects.toThrow('XADD of event 1 failed');
 
-    const latched = persistenceHandler.markEventPublished.mock.calls.map(
-      ([, e]: [string, AgentStreamEvent]) => e.type,
-    );
+    const latched = persistenceHandler.markEventPublished.mock.calls.map(([, e]) => e.type);
     expect(latched).toEqual(['agent_runtime_end', 'stream_start', 'step_complete']);
   });
 

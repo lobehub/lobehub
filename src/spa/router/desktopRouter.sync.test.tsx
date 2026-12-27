@@ -29,10 +29,15 @@ import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import TasksSkeleton from '@/components/Skeleton/Tasks';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
 import TaskDetailSkeleton from '@/features/AgentTasks/AgentTaskDetail/TaskDetailSkeleton';
+import ArtboardPageSkeleton from '@/features/Artboard/Library/PageSkeleton';
 import DevicesPageSkeleton from '@/features/DeviceManager/Skeleton';
 import { WORKSPACE_SETTINGS_TABS } from '@/features/Workspace/workspaceAwarePath';
 import AppShellSkeleton from '@/spa/BootShell/AppShellSkeleton';
-import { LegacyCommunityRedirect, LegacyPathRedirect } from '@/spa/router/legacyPathRedirect';
+import {
+  LegacyCommunityRedirect,
+  LegacyMemoryRedirect,
+  LegacyPathRedirect,
+} from '@/spa/router/legacyPathRedirect';
 import { createTabRouter } from '@/spa/router/tabRouter';
 import { resolveRouteSkeleton } from '@/spa/router/useRouteSkeleton';
 
@@ -131,7 +136,6 @@ describe('desktop router shared definition', () => {
         '/agent/agent-1/channel',
         '/agent/agent-1/channel/slack',
         '/agent/agent-1/statistics',
-        '/agent/agent-1/share',
         '/group/group-1/profile',
       ]) {
         const matches = matchRoutes(createMainAreaRoutes(createMainAreaChildren), pathname);
@@ -302,16 +306,54 @@ describe('desktop router shared definition', () => {
       expect(paths).toContain('settings');
       expect(paths).not.toContain(':workspaceSlug');
       expect(paths).toContain('memory');
-      expect(matches?.at(-1)?.route.index).toBe(true);
       expect(matches?.at(-1)?.route.handle).toMatchObject({ settingsTab: 'memory' });
     },
   );
 
-  it.each(mainAreaVariants)('%s mounts the memory pages under settings', (_, factory) => {
-    for (const section of ['overview', 'identities', 'preferences', 'contexts', 'activities']) {
-      const matches = matchRoutes(createMainAreaRoutes(factory), `/settings/memory/${section}`);
-      expect(matches?.map((match) => match.route.path)).toContain('settings');
-      expect(matches?.at(-1)?.route.path).toBe(section);
+  it.each(mainAreaVariants)(
+    '%s forwards the memory sections settings used to list to /memory',
+    (_, factory) => {
+      for (const [section, to] of [
+        ['overview', '/memory'],
+        ['identities', '/memory/identities'],
+        ['preferences', '/memory/preferences'],
+        ['contexts', '/memory/contexts'],
+        ['activities', '/memory/activities'],
+        ['rules', '/memory/rules'],
+      ]) {
+        const matches = matchRoutes(createMainAreaRoutes(factory), `/settings/memory/${section}`);
+        const element = matches?.at(-1)?.route.element as ReactElement<{ to?: string }>;
+        expect(element.type).toBe(LegacyMemoryRedirect);
+        expect(element.props.to).toBe(to);
+      }
+    },
+  );
+
+  it.each(mainAreaVariants)(
+    '%s mounts the memory pages at /memory, in a space too',
+    (_, factory) => {
+      for (const prefix of ['', '/acme']) {
+        const home = matchRoutes(createMainAreaRoutes(factory), `${prefix}/memory`);
+        expect(home?.map((match) => match.route.path)).toContain('memory');
+        expect(home?.at(-1)?.route.index).toBe(true);
+
+        for (const section of ['identities', 'preferences', 'contexts', 'activities', 'rules']) {
+          const matches = matchRoutes(createMainAreaRoutes(factory), `${prefix}/memory/${section}`);
+          expect(matches?.map((match) => match.route.path)).not.toContain('settings');
+          expect(matches?.at(-1)?.route.path).toBe(section);
+        }
+      }
+    },
+  );
+
+  it.each(mainAreaVariants)('%s opens the skills landing at the bare /skills', (_, factory) => {
+    for (const prefix of ['', '/acme']) {
+      const index = matchRoutes(createMainAreaRoutes(factory), `${prefix}/skills`);
+      expect(index?.map((match) => match.route.path)).toContain('skills');
+      expect(index?.at(-1)?.route.index).toBe(true);
+
+      const detail = matchRoutes(createMainAreaRoutes(factory), `${prefix}/skills/skill-1`);
+      expect(detail?.at(-1)?.route.path).toBe(':id');
     }
   });
 
@@ -560,6 +602,7 @@ describe('desktop router shared definition', () => {
       ['/resource/drive/images', ResourceCategorySkeleton],
       ['/resource/works', ResourceCategorySkeleton],
       ['/resource/library', ResourceCategorySkeleton],
+      ['/artboards/artboard-1', ArtboardPageSkeleton],
     ] as const) {
       const matches = matchRoutes(getRoutes(pathname), pathname);
       expect(

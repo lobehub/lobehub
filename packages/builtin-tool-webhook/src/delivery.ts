@@ -1,6 +1,6 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
 
-export const WebhookDeliveryIdentifier = 'lobe-webhook-delivery';
+export const WebhookDeliveryIdentifier = 'builtin-webhook-delivery';
 
 export const WebhookDeliveryApiName = {
   deliverToRoute: 'deliverToRoute',

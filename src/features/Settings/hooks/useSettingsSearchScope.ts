@@ -9,8 +9,8 @@ import { SettingsTabs } from '@/store/global/initialState';
 
 /**
  * Personal Usage holds the balance (`/settings/credits` redirects into it), so
- * it answers the balance keywords as well. Workspace settings keep a separate
- * Credits page and do not merge them.
+ * it answers the balance keywords as well. Workspace settings mark the same
+ * merge on their Usage item.
  */
 const MERGED_TABS: Partial<Record<string, readonly SettingsSearchTab[]>> = {
   [SettingsTabs.Usage]: [SettingsTabs.Credits],

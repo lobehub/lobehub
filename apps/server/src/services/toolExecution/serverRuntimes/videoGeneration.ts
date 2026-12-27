@@ -1,7 +1,7 @@
 import type { VideoGenerationModelSummary } from '@lobechat/builtin-tool-video-generation';
 import { VideoGenerationIdentifier } from '@lobechat/builtin-tool-video-generation';
 import { VideoGenerationExecutionRuntime } from '@lobechat/builtin-tool-video-generation/executionRuntime';
-import type { AiProviderModelListItem, VideoModelParamsSchema } from 'model-bank';
+import type { AiFullModelCard, VideoModelParamsSchema } from 'model-bank';
 
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
 import { aiProviderRouter } from '@/server/routers/lambda/aiProvider';
@@ -10,10 +10,10 @@ import { generationTopicRouter } from '@/server/routers/lambda/generationTopic';
 import { videoRouter } from '@/server/routers/lambda/video';
 import { runWithScheduledWorkScope } from '@/server/utils/scheduleAfterResponse';
 
-import { buildToolSpendOrigin } from './spendOrigin';
+import { generationToolContext, listVisitorGenerationModels } from './generationTool';
 import { type ServerRuntimeRegistration } from './types';
 
-const normalizeModel = (model: AiProviderModelListItem): VideoGenerationModelSummary => ({
+const normalizeModel = (model: AiFullModelCard): VideoGenerationModelSummary => ({
   description: model.description,
   displayName: model.displayName,
   id: model.id,
@@ -28,27 +28,16 @@ export const videoGenerationRuntime: ServerRuntimeRegistration = {
       throw new Error('userId is required for Video Generation tool execution');
     }
 
-    const callerContext = {
-      clientIp: context.clientIp,
-      spendOrigin: buildToolSpendOrigin(context),
-      userId: context.userId,
-      workspaceId: context.workspaceId,
-    };
-    const aiModelCaller = aiModelRouter.createCaller(callerContext);
-    const aiProviderCaller = aiProviderRouter.createCaller(callerContext);
+    const { callerContext, visibility, visitor } = generationToolContext(context, 'video');
+    const aiModelCaller = visitor ? undefined : aiModelRouter.createCaller(callerContext);
+    const aiProviderCaller = visitor ? undefined : aiProviderRouter.createCaller(callerContext);
     const generationCaller = generationRouter.createCaller(callerContext);
     const generationTopicCaller = generationTopicRouter.createCaller(callerContext);
     const videoCaller = videoRouter.createCaller(callerContext);
 
     return new VideoGenerationExecutionRuntime({
       createGenerationTopic: (type, title) =>
-        generationTopicCaller.createTopic({
-          title,
-          type,
-          ...(context.agentVisibility === 'private' || context.agentVisibility === 'public'
-            ? { visibility: context.agentVisibility }
-            : {}),
-        }),
+        generationTopicCaller.createTopic({ title, type, ...visibility }),
       /**
        * `generateVideo` waits for this generation inside the same request by polling its status.
        * Outside a scheduled-work scope (e.g. the default local queue runtime), `after()` defers
@@ -67,6 +56,14 @@ export const videoGenerationRuntime: ServerRuntimeRegistration = {
       },
       getVideoModelLatencies: (models) => videoCaller.getModelLatencies({ models }),
       listVideoModels: async ({ provider, limit }) => {
+        if (visitor)
+          return listVisitorGenerationModels(
+            visitor.visitorUserId,
+            'video',
+            { provider, limit },
+            normalizeModel,
+          );
+        if (!aiProviderCaller || !aiModelCaller) throw new Error('Missing model caller');
         const runtimeState = await aiProviderCaller.getAiProviderRuntimeState({});
         const enabledProviders = provider
           ? runtimeState.enabledVideoAiProviders.filter((item) => item.id === provider)

@@ -1,5 +1,5 @@
 import { cssVar, Icon } from '@lobehub/ui';
-import { CircleAlert, Stamp } from 'lucide-react';
+import { CircleAlert, CircleMinus, Stamp } from 'lucide-react';
 import { memo } from 'react';
 
 import { EXECUTION_STATUS_VISUALS, type ExecutionStatusVisual } from '@/components/ExecutionStatus';
@@ -14,6 +14,7 @@ type TopicRunStatus =
   | 'pending'
   | 'quota_limited'
   | 'running'
+  | 'skipped'
   | 'timeout'
   | 'transient_failed';
 
@@ -29,6 +30,8 @@ const STATIC_META: Record<Exclude<TopicRunStatus, 'running'>, ExecutionStatusVis
   pending: EXECUTION_STATUS_VISUALS.backlog,
   // A usage limit or a transport fault: retried on a schedule, not failed.
   quota_limited: { color: cssVar.colorWarning, icon: CircleAlert },
+  // A recurring run that found nothing to do: a clean finish, kept quiet.
+  skipped: { color: cssVar.colorTextQuaternary, icon: CircleMinus },
   timeout: { color: cssVar.colorWarning, icon: CircleAlert },
   transient_failed: { color: cssVar.colorWarning, icon: CircleAlert },
 };

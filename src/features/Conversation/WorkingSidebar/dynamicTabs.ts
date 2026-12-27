@@ -1,6 +1,7 @@
 import type { IconProps } from '@lobehub/ui';
 import type { ReactNode } from 'react';
 
+import { BROWSER_MAIN_TAB_ID, browserTabSessionId } from '@/services/electron/browserTabs';
 import { ARTBOARD_TAB_PREFIX, CANVAS_TAB_PREFIX } from '@/store/global/initialState';
 
 export interface SidebarTabDescriptor {
@@ -37,6 +38,7 @@ export const isDynamicTab = (tab: string) =>
   isBrowserTab(tab) || isWorkTab(tab) || isMcpAppTab(tab);
 
 export const browserSessionIdOfTab = (baseSessionId: string, tab: string) =>
-  tab === BROWSER_TAB_KEY
-    ? baseSessionId
-    : `${baseSessionId}:tab:${tab.slice(BROWSER_TAB_PREFIX.length)}`;
+  browserTabSessionId(
+    baseSessionId,
+    tab === BROWSER_TAB_KEY ? BROWSER_MAIN_TAB_ID : tab.slice(BROWSER_TAB_PREFIX.length),
+  );

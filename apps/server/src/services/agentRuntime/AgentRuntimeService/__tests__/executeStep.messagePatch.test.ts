@@ -100,7 +100,7 @@ const context = {
   payload: { isFirstMessage: false, message: { content: 'test' }, sessionId: OPERATION_ID },
   phase: 'user_input',
   session: { messageCount: 1, sessionId: OPERATION_ID, status: 'running', stepCount: 1 },
-} as AgentExecutionParams['context'];
+} as NonNullable<AgentExecutionParams['context']>;
 
 const row = (id: string, content: string, role: UIChatMessage['role'] = 'user') =>
   ({ content, createdAt: 1, id, role, updatedAt: 1 }) as UIChatMessage;

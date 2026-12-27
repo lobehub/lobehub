@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { PuzzleIcon } from 'lucide-react';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  addBusinessAgentProfileTabs,
   type AgentProfileTab,
   buildAgentProfileTabOptions,
   buildAgentProfileTabPath,
@@ -8,9 +10,13 @@ import {
   groupAgentProfileTabOptions,
 } from './tabOptions';
 
+vi.mock('@/business/client/agentProfileTabs', () => ({ businessAgentProfileTabs: ['added'] }));
+
 const labels = {
   'automations': 'tab.automations',
   'channel': 'tab.integration',
+  'character': 'agentTab.character',
+  'credentials': 'creds.agent.title',
   'deliveries': 'tab.deliveries',
   'engine': 'tab.engine',
   'environment': 'tab.environment',
@@ -19,7 +25,6 @@ const labels = {
   'instruction': 'tab.instruction',
   'knowledge': 'tab.knowledge',
   'mail': 'tab.mail',
-  'opening': 'agentTab.opening',
   'permission': 'permission.page.entry',
   'profile': 'tab.profile',
   'self-evolving': 'title',
@@ -33,6 +38,63 @@ const labels = {
 describe('buildAgentProfileTabPath', () => {
   it('builds the sub-route of the agent', () => {
     expect(buildAgentProfileTabPath('agt_1', 'statistics')).toBe('/agent/agt_1/statistics');
+  });
+});
+
+describe('pages a deployment adds', () => {
+  const added = {
+    after: 'knowledge' as const,
+    icon: PuzzleIcon,
+    label: 'Added',
+    value: 'added' as never,
+  };
+  const knowledge = { label: 'tab.knowledge', value: 'knowledge' as const };
+  const instruction = { label: 'tab.instruction', value: 'instruction' as const };
+  const engine = { label: 'tab.engine', value: 'engine' as const };
+
+  it('recognises their URLs as part of the profile group', () => {
+    expect(getAgentProfileTab('/acme/agent/agt_1/added')).toBe('added');
+    expect(getAgentProfileTab('/agent/agt_1/added/other')).toBeUndefined();
+  });
+
+  it('lists one after the page it names, in the same section', () => {
+    const options = addBusinessAgentProfileTabs([instruction, knowledge, engine], [added]);
+
+    expect(options.map(({ value }) => value)).toEqual([
+      'instruction',
+      'knowledge',
+      'added',
+      'engine',
+    ]);
+    expect(
+      groupAgentProfileTabOptions(options).map(({ key, options }) => [
+        key,
+        options.map(({ value }) => value),
+      ]),
+    ).toEqual([
+      ['shape', ['instruction', 'knowledge', 'added']],
+      ['setup', ['engine']],
+    ]);
+  });
+
+  it('keeps one whose neighbour is hidden', () => {
+    const options = addBusinessAgentProfileTabs([engine], [added]);
+
+    expect(groupAgentProfileTabOptions(options).map(({ key }) => key)).toEqual(['shape', 'setup']);
+  });
+
+  it('puts one named like a built-in page in its place, listed once', () => {
+    const onOpen = () => {};
+    const share = { ...added, after: 'permission' as const, onOpen, value: 'share' as const };
+    const permission = { label: 'permission', value: 'permission' as const };
+    const options = addBusinessAgentProfileTabs(
+      [permission, { label: 'share', value: 'share' }],
+      [share],
+    );
+
+    expect(groupAgentProfileTabOptions(options)).toEqual([
+      { key: 'general', options: [permission, share] },
+    ]);
   });
 });
 
@@ -51,8 +113,9 @@ describe('getAgentProfileTab', () => {
     ['/acme/agent/agt_1/deliveries', 'deliveries'],
     ['/agent/agt_1/webhook', 'webhook'],
     ['/acme/agent/agt_1/inbox', 'inbox'],
-    ['/acme/agent/agt_1/opening', 'opening'],
+    ['/acme/agent/agt_1/character', 'character'],
     ['/agent/agt_1/graph', 'graph'],
+    ['/acme/agent/agt_1/knowledge/documents', 'knowledge'],
     ['/acme/agent/agt_1/permission', 'permission'],
     ['/acme/agent/agt_1/automations', 'automations'],
     ['/agent/agt_1/self-evolving/new', 'self-evolving'],
@@ -92,6 +155,7 @@ describe('buildAgentProfileTabOptions', () => {
       'environment',
       'tools',
       'skills',
+      'credentials',
       'channel',
       'statistics',
       'share',
@@ -117,6 +181,7 @@ describe('buildAgentProfileTabOptions', () => {
       'environment',
       'tools',
       'skills',
+      'credentials',
       'channel',
       'statistics',
     ]);
@@ -183,6 +248,7 @@ describe('buildAgentProfileTabOptions', () => {
       'environment',
       'tools',
       'skills',
+      'credentials',
       'mail',
       'channel',
       'statistics',
@@ -374,6 +440,8 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
     ['/acme/agent/agt_1/tools', 'tools'],
     ['/agent/agt_1/instruction', 'instruction'],
     ['/agent/agt_1/skills', 'skills'],
+    ['/agent/agt_1/credentials', 'credentials'],
+    ['/acme/agent/agt_1/credentials/', 'credentials'],
     ['/agent/agt_1/knowledge', 'knowledge'],
   ])('maps %s to its tab', (pathname, tab) => {
     expect(getAgentProfileTab(pathname)).toBe(tab);
@@ -397,6 +465,7 @@ describe('groupAgentProfileTabOptions', () => {
           'environment',
           'tools',
           'skills',
+          'credentials',
           'inbox',
           'mail',
           'channel',
@@ -411,7 +480,7 @@ describe('groupAgentProfileTabOptions', () => {
     expect(groups.map((group) => [group.key, group.options.map((item) => item.value)])).toEqual([
       ['profile', ['profile']],
       ['shape', ['instruction', 'knowledge']],
-      ['setup', ['engine', 'environment', 'tools', 'skills']],
+      ['setup', ['engine', 'environment', 'tools', 'skills', 'credentials']],
       ['connections', ['inbox', 'mail', 'channel']],
       ['growth', ['self-evolving', 'deliveries', 'statistics']],
       ['general', ['share']],
@@ -420,12 +489,12 @@ describe('groupAgentProfileTabOptions', () => {
 
   it('lists every tab in one untitled section when flat', () => {
     const groups = groupAgentProfileTabOptions(
-      (['profile', 'opening', 'engine', 'inbox'] as const).map(option),
+      (['profile', 'character', 'engine', 'inbox'] as const).map(option),
       { flat: true },
     );
 
     expect(groups.map((group) => [group.key, group.options.map((item) => item.value)])).toEqual([
-      ['general', ['profile', 'opening', 'engine', 'inbox']],
+      ['general', ['profile', 'character', 'engine', 'inbox']],
     ]);
     expect(groupAgentProfileTabOptions([], { flat: true })).toEqual([]);
   });
@@ -572,7 +641,7 @@ describe('permission tab', () => {
   });
 });
 
-describe('opening and graph tabs', () => {
+describe('character card and graph tabs', () => {
   const base = {
     labels,
     mailSupported: false,
@@ -581,21 +650,36 @@ describe('opening and graph tabs', () => {
     heterogeneous: false,
   };
 
-  it('lists opening under Shape and graph under its own Advanced section', () => {
+  it('puts the character card first under Shape', () => {
     const groups = groupAgentProfileTabOptions(
       buildAgentProfileTabOptions({
         ...base,
         active: 'profile',
         canConfigure: true,
+        characterSupported: true,
+      }),
+    );
+
+    expect(
+      groups.find((group) => group.key === 'shape')?.options.map((option) => option.value),
+    ).toEqual(['character', 'instruction', 'knowledge']);
+  });
+
+  it('lists the character card under Shape and graph under its own Advanced section', () => {
+    const groups = groupAgentProfileTabOptions(
+      buildAgentProfileTabOptions({
+        ...base,
+        active: 'profile',
+        canConfigure: true,
+        characterSupported: true,
         graphSupported: true,
-        openingSupported: true,
       }),
     );
     const tabsOf = (key: string) =>
       groups.find((group) => group.key === key)?.options.map((option) => option.value);
 
-    expect(tabsOf('shape')).toEqual(['instruction', 'knowledge', 'opening']);
-    expect(tabsOf('setup')).toEqual(['engine', 'environment', 'tools', 'skills']);
+    expect(tabsOf('shape')).toEqual(['character', 'instruction', 'knowledge']);
+    expect(tabsOf('setup')).toEqual(['engine', 'environment', 'tools', 'skills', 'credentials']);
     expect(tabsOf('advanced')).toEqual(['graph']);
     expect(groups.map((group) => group.key)).toEqual([
       'profile',
@@ -613,28 +697,27 @@ describe('opening and graph tabs', () => {
         ...base,
         active: 'profile',
         canConfigure: true,
-        openingSupported: true,
       }),
     );
 
     expect(groups.map((group) => group.key)).not.toContain('advanced');
   });
 
-  it('keeps opening for a heterogeneous agent', () => {
+  it('keeps the character card for a heterogeneous agent', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'profile',
       canConfigure: true,
+      characterSupported: true,
       heterogeneous: true,
-      openingSupported: true,
     });
 
-    expect(options.map((option) => option.value)).toContain('opening');
+    expect(options.map((option) => option.value)).toContain('character');
   });
 
   it.each([
-    ['opening', { canConfigure: false, openingSupported: true }],
-    ['opening', { canConfigure: true, openingSupported: false }],
+    ['character', { canConfigure: false, characterSupported: true }],
+    ['character', { canConfigure: true, characterSupported: false }],
     ['graph', { canConfigure: false, graphSupported: true }],
     ['graph', { canConfigure: true, graphSupported: false }],
   ] as const)('leaves %s out when its gate is closed', (tab, gate) => {
@@ -643,7 +726,7 @@ describe('opening and graph tabs', () => {
     expect(options.map((option) => option.value)).not.toContain(tab);
   });
 
-  it.each(['opening', 'graph'] as const)('keeps %s on its own page when gated off', (active) => {
+  it.each(['character', 'graph'] as const)('keeps %s on its own page when gated off', (active) => {
     const options = buildAgentProfileTabOptions({ ...base, active, canConfigure: false });
 
     expect(options.map((option) => option.value)).toContain(active);

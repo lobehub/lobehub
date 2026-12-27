@@ -49,6 +49,7 @@ export const resolveAutomationPauseCause = ({
 }: RunFailureClassification): TaskAutomationPauseCause | undefined => {
   if (!errorCode) return undefined;
   if (INSUFFICIENT_BUDGET_ERROR_TYPES.has(errorCode)) return 'insufficientBudget';
+  if (errorCode === ChatErrorType.PlanModelNotIncluded) return 'paidModelRequired';
   if (errorCode === String(ChatErrorType.Forbidden) && errorCategory === 'quota')
     return 'paidModelRequired';
   return undefined;

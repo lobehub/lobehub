@@ -64,6 +64,35 @@ describe('resolveTurnScopedPluginIds artboard', () => {
 });
 
 describe('collectSelectedToolIds', () => {
+  it('selects the credentials tool for a turn that attached a vault credential', () => {
+    const history = [
+      {
+        content: 'push it <credential key="github" name="GitHub" />',
+        editorData: {
+          root: {
+            children: [
+              {
+                children: [
+                  {
+                    actionCategory: 'credential',
+                    actionLabel: 'GitHub',
+                    actionType: 'github',
+                    type: 'action-tag',
+                  },
+                ],
+                type: 'paragraph',
+              },
+            ],
+            type: 'root',
+          },
+        },
+        role: 'user',
+      },
+    ];
+
+    expect(collectSelectedToolIds(history)).toEqual(['lobe-creds']);
+  });
+
   it('keeps tools earlier user turns selected and merges the current turn selection', () => {
     const history = [
       { metadata: { selectedToolIds: ['xmind'] }, role: 'user' },

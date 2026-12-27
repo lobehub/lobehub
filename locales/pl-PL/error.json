@@ -82,7 +82,6 @@
   "response.520": "Przepraszamy, wystąpił nieoczekiwany błąd serwera. Pracujemy nad jego rozwiązaniem. Spróbuj ponownie później.",
   "response.522": "Przepraszamy, połączenie z serwerem wygasło. Może to być spowodowane niestabilnym połączeniem lub chwilową niedostępnością serwera. Spróbuj ponownie później.",
   "response.524": "Przepraszamy, serwer przekroczył czas oczekiwania na odpowiedź. Spróbuj ponownie później.",
-  "response.AccountPoolUnavailable": "Żadne konto w puli kont nie może teraz obsłużyć tego uruchomienia. Sprawdź pulę i spróbuj ponownie.",
   "response.CreateMessageError": "Przepraszamy, nie udało się wysłać wiadomości. Skopiuj treść i spróbuj ponownie. Wiadomość nie zostanie zachowana po odświeżeniu strony.",
   "response.DeviceGatewayNotConfigured": "Nie można połączyć się z urządzeniem dla tego agenta. Podłącz urządzenie lub skonfiguruj bramę urządzenia na serwerze, a następnie spróbuj ponownie.",
   "response.DeviceRejected": "Urządzenie odmówiło rozpoczęcia tego uruchomienia.",

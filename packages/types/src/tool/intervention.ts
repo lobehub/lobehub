@@ -138,8 +138,9 @@ export interface UserInterventionConfig {
    * - auto-run: Automatically approve all tools without user consent
    * - allow-list: Only approve tools in the allow list
    * - manual: Use tool's own humanIntervention config (default)
-   * - headless: Fully automated mode for async tasks - all tools execute automatically,
-   *             security blacklist tools are skipped (not blocked)
+   * - headless: Fully automated mode for async tasks - tools execute automatically,
+   *             except calls matching the security blacklist, which return a blocked
+   *             result instead of running
    */
   approvalMode: 'auto-run' | 'allow-list' | 'manual' | 'headless';
   /** Return a blocked tool result when approval is needed and nobody can respond. */
@@ -167,6 +168,7 @@ export type ToolInterventionPresentation = {
 
 const ASK_USER_QUESTION_IDENTIFIERS = new Set([
   'antigravity',
+  'builtin-user-interaction',
   'claude-code',
   'codex',
   'copilot',

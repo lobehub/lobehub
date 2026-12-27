@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Incorrect email or password",
   "codes.INVALID_PASSWORD": "Invalid password format",
   "codes.INVALID_TOKEN": "Token is invalid or has expired",
+  "codes.PASSKEY_NOT_FOUND": "This passkey was removed from your account. Sign in another way, then add a new one in Settings.",
   "codes.PASSWORD_TOO_LONG": "Password is too long",
   "codes.PASSWORD_TOO_SHORT": "Password is too short",
   "codes.PROVIDER_NOT_FOUND": "Identity provider configuration not found",

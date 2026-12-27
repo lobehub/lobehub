@@ -37,6 +37,14 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
     }
   }, []);
 
+  const rememberAuthProvider = (provider: string) => {
+    try {
+      localStorage.setItem(LAST_AUTH_PROVIDER_KEY, provider);
+    } catch {
+      // Ignore localStorage errors (e.g., quota exceeded, private mode)
+    }
+  };
+
   const handleSocialSignIn = async (provider: string) => {
     setSocialLoading(provider);
     setSocialErrorProvider(null);
@@ -52,11 +60,7 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
         return;
       }
 
-      try {
-        localStorage.setItem(LAST_AUTH_PROVIDER_KEY, provider);
-      } catch {
-        // Ignore localStorage errors (e.g., quota exceeded, private mode)
-      }
+      rememberAuthProvider(provider);
 
       const callbackUrl = searchParams.get('callbackUrl') || '/';
       // First-time OAuth users are signups — land them on onboarding first
@@ -96,6 +100,7 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
     handleSocialSignIn,
     lastAuthProvider,
     oAuthSSOProviders: sortedProviders,
+    rememberAuthProvider,
     serverConfigInit: enableBusinessFeatures ? true : serverConfigInit,
     socialErrorProvider,
     socialLoading,

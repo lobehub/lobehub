@@ -3,7 +3,7 @@
 import { defineFixtures, single } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-knowledge-base',
+  identifier: 'builtin-knowledge-base',
   fixtures: {
     readKnowledge: single({
       pluginState: {

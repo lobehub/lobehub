@@ -17,7 +17,7 @@ import type {
 
 import { ArtboardServiceError, guardArtboard, requireRowId, requireText } from './errors';
 import { sourceHashKey } from './opInputs';
-import { isThreadUnread, toCommentThreadView, toCommentView } from './view';
+import { type CommentAuthors, isThreadUnread, toCommentThreadView, toCommentView } from './view';
 
 export interface ArtboardCommentInput {
   anchor?: ArtboardCommentAnchor | null;
@@ -60,14 +60,18 @@ export class ArtboardCommentService {
     return { ...structure, hashes };
   }
 
-  private view(structure: BoardSnapshot) {
+  private view(structure: BoardSnapshot, authors?: CommentAuthors) {
     const shown = new Map(structure.boards.map((b) => [b.id, sourceHashKey(b, structure.hashes)]));
     return (thread: ArtboardCommentThread): ArtboardCommentThreadView => {
       const recorded = thread.root.metadata?.sourceHash;
       const { boardId } = thread.root;
       const stale = !!recorded && !!boardId && shown.get(boardId) !== recorded;
-      return toCommentThreadView(thread, stale);
+      return toCommentThreadView(thread, stale, authors);
     };
+  }
+
+  private authorsOf(threads: ArtboardCommentThread[]) {
+    return this.deps.comments.authorsOf(threads.flatMap(({ replies, root }) => [root, ...replies]));
   }
 
   private awaitingSubmit(structure: ArtboardStructure) {
@@ -93,7 +97,8 @@ export class ArtboardCommentService {
 
   async list(id: string): Promise<ArtboardCommentThreadView[]> {
     const structure = await this.structureOf(id);
-    return (await this.deps.comments.listThreads(id)).map(this.view(structure));
+    const threads = await this.deps.comments.listThreads(id);
+    return threads.map(this.view(structure, await this.authorsOf(threads)));
   }
 
   async countUndelivered(id: string): Promise<number> {
@@ -144,7 +149,11 @@ export class ArtboardCommentService {
         pageId: input.pageId ?? board?.pageId ?? group?.pageId ?? structure.pages[0].id,
       }),
     );
-    return toCommentThreadView({ replies: [], root }, false);
+    return toCommentThreadView(
+      { replies: [], root },
+      false,
+      await this.authorsOf([{ replies: [], root }]),
+    );
   }
 
   ask(id: string, input: ArtboardQuestionInput) {
@@ -166,7 +175,7 @@ export class ArtboardCommentService {
         content: input.content,
       }),
     );
-    return toCommentView(reply);
+    return toCommentView(reply, await this.deps.comments.authorsOf([reply]));
   }
 
   async settle(commentId: string, resolved: boolean) {

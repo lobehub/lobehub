@@ -429,6 +429,30 @@ describe('server-side steer queue in the step loop', () => {
       },
     );
 
+    it('resets per-reply tool call budget counters when a steer follow-up joins', async () => {
+      const deps = createDeps({ messageId: 'msg-steer' });
+
+      const { currentState } = await prepareStepInput(deps, {
+        agentState: stateOf({
+          messages: toolMessages,
+          status: 'running',
+          toolCallRepeatGuard: {
+            apiCalls: { '["lobe-web-browsing","search"]': 7 },
+            counts: {},
+            overBudgetRounds: 1,
+          },
+        } as any),
+        params: {
+          context: { payload: { parentMessageId: 'msg-tool' }, phase: 'tool_result' },
+          operationId: 'op-1',
+          stepIndex: 2,
+        } as any,
+        stepEntryMessages: undefined as any,
+      });
+
+      expect(currentState.toolCallRepeatGuard).toBeUndefined();
+    });
+
     it('keeps the decision point when nothing joined', async () => {
       const deps = createDeps(undefined);
 

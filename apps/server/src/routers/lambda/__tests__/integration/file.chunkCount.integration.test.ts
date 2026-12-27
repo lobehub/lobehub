@@ -13,6 +13,7 @@ import type { LobeChatDatabase } from '@/database/type';
 
 import { getKnowledgeItemStatusMap } from '../../file/procedures';
 import { queriesRouter } from '../../file/queries';
+import { knowledgeRouter } from '../../knowledge';
 
 const boundary = vi.hoisted(() => ({ db: undefined as LobeChatDatabase | undefined }));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: () => boundary.db }));
@@ -27,7 +28,9 @@ const physicalFileId = 'file_chunk_status_mirrored';
 const logicalItemId = 'docs_chunk_status_mirrored';
 const rawFileId = 'file_chunk_status_raw';
 const emptyFileId = 'file_chunk_status_empty';
+const zeroChunkFileId = 'file_chunk_status_zero';
 const chunkTaskId = '11111111-1111-4111-8111-111111111111';
+const zeroChunkTaskId = '66666666-6666-4666-8666-666666666666';
 const embeddingTaskId = '22222222-2222-4222-8222-222222222222';
 const embeddingError = { name: 'EmbeddingError', message: 'Embedding provider unavailable' };
 let client: ReturnType<typeof createPGlite>;
@@ -40,6 +43,7 @@ beforeAll(async () => {
   await db.insert(schema.users).values({ id: userId });
   await db.insert(schema.asyncTasks).values([
     { id: chunkTaskId, userId, type: AsyncTaskType.Chunking, status: AsyncTaskStatus.Success },
+    { id: zeroChunkTaskId, userId, type: AsyncTaskType.Chunking, status: AsyncTaskStatus.Success },
     {
       id: embeddingTaskId,
       userId,
@@ -53,6 +57,7 @@ beforeAll(async () => {
       { id: physicalFileId, chunkTaskId, embeddingTaskId },
       { id: rawFileId },
       { id: emptyFileId },
+      { id: zeroChunkFileId, chunkTaskId: zeroChunkTaskId },
     ].map((file) => ({
       ...file,
       userId,
@@ -137,6 +142,30 @@ describe('knowledge item physical chunk counts', () => {
       embeddingStatus: null,
       finishEmbedding: false,
     });
+  });
+
+  // https://github.com/lobehub/lobehub/issues/18051
+  it('reports zero, not unknown, for a file whose chunking finished without chunks', async () => {
+    const [file] = await new FileModel(db, userId).findByIds([zeroChunkFileId]);
+    const statusMap = await getKnowledgeItemStatusMap(context(), [file]);
+    expect(statusMap.get(zeroChunkFileId)).toMatchObject({
+      chunkCount: 0,
+      chunkingStatus: AsyncTaskStatus.Success,
+    });
+  });
+
+  // https://github.com/lobehub/lobehub/issues/18051
+  it('counts the backing file chunks for a derived page in the legacy knowledge list', async () => {
+    const rows = await knowledgeRouter.createCaller({ userId } as never).getKnowledgeItems({});
+    expect(rows.find((row) => row.id === logicalItemId)).toMatchObject({
+      chunkCount: 1,
+      chunkingStatus: AsyncTaskStatus.Success,
+      embeddingStatus: AsyncTaskStatus.Error,
+      fileId: physicalFileId,
+    });
+    expect(rows.find((row) => row.id === rawFileId)?.chunkCount).toBe(2);
+    expect(rows.find((row) => row.id === emptyFileId)?.chunkCount).toBeNull();
+    expect(rows.find((row) => row.id === zeroChunkFileId)?.chunkCount).toBe(0);
   });
 
   it.each([undefined, null])('uses the original file id when fileId is %s', async (fileId) => {

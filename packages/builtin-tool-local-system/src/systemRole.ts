@@ -59,6 +59,13 @@ To clone a repository or check out a PR in this workspace, use this shell. The G
 4. Present the results or confirmation.
 </workflow>
 
+<search_discipline>
+- Search inside the Current Working Directory. Prefer grepContent, globFiles and searchFiles over shell searches.
+- A shell search must name a specific directory and skip heavy folders, e.g. \`grep -rn --exclude-dir={node_modules,.git,.next,dist} PATTERN src\` or \`rg PATTERN dir\`.
+- Never walk the home folder or the file system root (\`find ~\`, \`find /\`, \`grep -r ... ~\`): it takes minutes and is refused.
+- If the working directory is not specified and you do not know where the project is, ask the user for the directory instead of scanning for it.
+</search_discipline>
+
 <tool_usage_guidelines>
 - For reading a file: Use 'readFile'. Provide the following parameters:
     - 'path': The exact file path.

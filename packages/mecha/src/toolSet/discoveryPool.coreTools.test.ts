@@ -47,7 +47,10 @@ const firstRequestFunctions = (overrides: Partial<ToolRuleRequest> = {}) => {
       .generateToolsDetailed({
         model: 'gpt-4',
         provider: 'openai',
-        ...initialToolSelection(request.agent.plugins, request.agent.chatConfig),
+        ...initialToolSelection(
+          request.agent.plugins ? [...request.agent.plugins] : undefined,
+          request.agent.chatConfig,
+        ),
       })
       .tools?.map((tool) => tool.function.name) ?? []
   );
@@ -57,15 +60,19 @@ describe('first-call core tools', () => {
   it('can read a local file and page a large attachment without an activation turn', () => {
     const functions = firstRequestFunctions();
     expect(functions).toContain('lobe-local-system____readFile');
-    expect(functions).toContain('lobe-attachments____readAttachment');
+    expect(functions).toContain('builtin-attachments____readAttachment');
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(true);
+    expect(functions.some((name) => name.startsWith('lobe-user-memory____'))).toBe(false);
+    expect(functions).not.toContain('lobe-cloud-sandbox____executeCode');
+  });
+
+  it('can search a linked knowledge base without an activation turn', () => {
+    expect(firstRequestFunctions()).toContain('builtin-knowledge-base____searchKnowledgeBase');
     expect(
-      functions.some(
-        (name) =>
-          name.startsWith('lobe-knowledge-base____') || name.startsWith('lobe-user-memory____'),
+      firstRequestFunctions({ hasEnabledKnowledgeBases: false }).some((name) =>
+        name.startsWith('builtin-knowledge-base____'),
       ),
     ).toBe(false);
-    expect(functions).not.toContain('lobe-cloud-sandbox____executeCode');
   });
 
   it('can execute in the selected sandbox without predeclaring a local executor', () => {
@@ -81,17 +88,16 @@ describe('first-call core tools', () => {
       disabledPluginIds: ['lobe-web-browsing'],
     });
     expect(functions).not.toContain('lobe-local-system____readFile');
-    expect(functions).not.toContain('lobe-attachments____readAttachment');
+    expect(functions).not.toContain('builtin-attachments____readAttachment');
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(false);
   });
 
-  it('keeps Chat on its existing whitelist and does not add execution tools', () => {
+  it('normalizes legacy enableAgentMode=false configs to Agent mode core tools', () => {
     const functions = firstRequestFunctions({
       agent: { chatConfig: { enableAgentMode: false }, plugins: [] },
     });
-    expect(functions).toContain('lobe-attachments____readAttachment');
-    expect(functions.some((name) => name.startsWith('lobe-knowledge-base____'))).toBe(true);
-    expect(functions).not.toContain('lobe-local-system____readFile');
+    expect(functions).toContain('builtin-attachments____readAttachment');
+    expect(functions).toContain('lobe-local-system____readFile');
   });
 
   it('does not widen an explicitly custom toolset', () => {
@@ -100,6 +106,6 @@ describe('first-call core tools', () => {
     });
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(true);
     expect(functions).not.toContain('lobe-local-system____readFile');
-    expect(functions).not.toContain('lobe-attachments____readAttachment');
+    expect(functions).not.toContain('builtin-attachments____readAttachment');
   });
 });

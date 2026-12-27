@@ -31,7 +31,7 @@ fall back to another backend when the selected provider is unavailable.
   `FTS_SEARCH_PROVIDER=pg_like` or `elasticsearch` before starting LobeHub. While the provider is
   `pg_search`, including when it is unset, the database migration step stops with an error naming
   the fix if the extension or any LobeHub BM25 index is missing, so the Docker container does not
-  start and a Vercel build fails.
+  start.
 </Callout>
 
 ## Choose a backend
@@ -96,9 +96,9 @@ service-free `pg_like` backend first.
 Neon stopped offering `pg_search` to new projects on March 19, 2026. Retirement timelines for
 existing projects follow the notice Neon sends for that project. LobeHub users who receive such a
 notice should use
-[Migrate from pg_search on Neon](/docs/self-hosting/advanced/neon-pg-search-migration) to choose
+[Migrate from pg\_search on Neon](/docs/self-hosting/advanced/neon-pg-search-migration) to choose
 `pg_like` or Elasticsearch. Check Neon's
-[current pg_search notice](https://neon.com/docs/extensions/pg_search) before acting.
+[current pg\_search notice](https://neon.com/docs/extensions/pg_search) before acting.
 
 There are two supported ways to run Elasticsearch. Both use the same backfill and incremental
 sync commands and the same `ES_INDEX_NAMESPACE`; they differ only in how LobeHub reaches the
@@ -132,7 +132,7 @@ BM25 setup on a database that does not provide the extension. When the database 
 `pg_search` objects, Elasticsearch takes over search traffic after the backfill, and the objects can
 be removed later with the supported cleanup command.
 
-See [Migrate from pg_search on Neon](/docs/self-hosting/advanced/neon-pg-search-migration) for
+See [Migrate from pg\_search on Neon](/docs/self-hosting/advanced/neon-pg-search-migration) for
 guidance on choosing a backend and starting the migration.
 
 ## How Elasticsearch synchronization works

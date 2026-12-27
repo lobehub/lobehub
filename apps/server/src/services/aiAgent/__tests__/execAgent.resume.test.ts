@@ -229,6 +229,7 @@ describe('AiAgentService.execAgent - resume mode', () => {
         sessionId: 'session-1',
         threadId: 'thread-1',
         topicId: 'topic-1',
+        viewModelPluginState: true,
       },
       expect.any(Object),
     );

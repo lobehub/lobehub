@@ -61,7 +61,7 @@ describe('resolveCompressionCacheSignal', () => {
     const messages = [
       { role: 'user' },
       {
-        // Group rows keep the first member's time but the latest member's promptCache.
+        // Group rows keep the first member's time and the last recorded promptCache.
         createdAt: NOW - 3_600_000,
         metadata: { promptCache: { requestStartedAt: NOW - 120_000, ttlSeconds: 300 } },
         model: 'claude-opus',
@@ -86,6 +86,68 @@ describe('resolveCompressionCacheSignal', () => {
         provider: 'anthropic',
       }).warm,
     ).toBe(true);
+  });
+
+  it.each([
+    ['assistantGroup', 'claude-sonnet-4-6', 'anthropic', false],
+    ['supervisor', 'claude-haiku-4-5', 'bedrock', false],
+    ['assistantGroup', 'claude-haiku-4-5', 'anthropic', true],
+  ] as const)(
+    'attributes a folded %s cache to its last recorded step on %s via %s',
+    (role, model, provider, firstStillWarm) => {
+      const first = { model: 'claude-haiku-4-5', provider: 'anthropic' };
+      const metadata = { promptCache: { requestStartedAt: NOW - 900_000, ttlSeconds: 3600 } };
+      const messages = [
+        {
+          ...first,
+          children: [
+            {
+              ...first,
+              metadata: { promptCache: { requestStartedAt: NOW - 960_000, ttlSeconds: 300 } },
+            },
+            { metadata, model, provider },
+            { createdAt: NOW - 60_000 },
+            { council: [{ ...first }], id: 'council' },
+          ],
+          metadata,
+          role,
+        },
+      ];
+
+      expect(resolveCompressionCacheSignal({ ...first, messages, now: NOW }).warm).toBe(
+        firstStillWarm,
+      );
+      expect(resolveCompressionCacheSignal({ messages, model, now: NOW, provider })).toEqual({
+        gapMs: 900_000,
+        ttlMs: 3_600_000,
+        warm: true,
+      });
+    },
+  );
+
+  it('keeps group attribution when folded steps have no cache records', () => {
+    const messages = [
+      {
+        children: [{ createdAt: NOW - 30_000, model: 'other', provider: 'openai' }],
+        metadata: { promptCache: { requestStartedAt: NOW - 600_000, ttlSeconds: 3600 } },
+        model: 'deepseek-chat',
+        provider: 'deepseek',
+        role: 'assistantGroup',
+      },
+    ];
+
+    expect(
+      resolveCompressionCacheSignal({
+        messages,
+        model: 'deepseek-chat',
+        now: NOW,
+        provider: 'deepseek',
+      }),
+    ).toEqual({
+      gapMs: 600_000,
+      ttlMs: 3_600_000,
+      warm: true,
+    });
   });
 
   it('is cold when the latest turn was answered by another model or provider', () => {

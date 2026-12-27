@@ -845,68 +845,71 @@ export class AiProviderActionImpl {
     value: UpdateAiProviderConfigParams,
   ): Promise<void> => {
     this.#get().internal_toggleAiProviderConfigUpdating(id, true);
-    await aiProviderService.updateAiProviderConfig(id, value);
+    try {
+      await aiProviderService.updateAiProviderConfig(id, value);
 
-    // Immediately update local state for instant UI feedback. This is a
-    // transient overlay on the memory-only detail view and on the projected
-    // runtime config: `refreshAiProviderDetail` revalidates both right after,
-    // and the fresh server value (which the engine folds in) replaces it.
-    this.#set(
-      (state) => {
-        const currentRuntimeConfig = state.aiProviderRuntimeConfig[id];
-        const currentDetailConfig = state.aiProviderDetailMap[id];
+      // Immediately update local state for instant UI feedback. This is a
+      // transient overlay on the memory-only detail view and on the projected
+      // runtime config: `refreshAiProviderDetail` revalidates both right after,
+      // and the fresh server value (which the engine folds in) replaces it.
+      this.#set(
+        (state) => {
+          const currentRuntimeConfig = state.aiProviderRuntimeConfig[id];
+          const currentDetailConfig = state.aiProviderDetailMap[id];
 
-        const updates: Partial<typeof currentRuntimeConfig> = {};
-        const detailUpdates: Partial<typeof currentDetailConfig> = {};
+          const updates: Partial<typeof currentRuntimeConfig> = {};
+          const detailUpdates: Partial<typeof currentDetailConfig> = {};
 
-        // Update fetchOnClient if changed
-        if (typeof value.fetchOnClient !== 'undefined') {
-          // Convert null to undefined to match the interface definition
-          const fetchOnClientValue = value.fetchOnClient === null ? undefined : value.fetchOnClient;
-          updates.fetchOnClient = fetchOnClientValue;
-          detailUpdates.fetchOnClient = fetchOnClientValue;
-        }
+          // Update fetchOnClient if changed
+          if (typeof value.fetchOnClient !== 'undefined') {
+            // Convert null to undefined to match the interface definition
+            const fetchOnClientValue =
+              value.fetchOnClient === null ? undefined : value.fetchOnClient;
+            updates.fetchOnClient = fetchOnClientValue;
+            detailUpdates.fetchOnClient = fetchOnClientValue;
+          }
 
-        // Update config.enableResponseApi if changed
-        if (value.config?.enableResponseApi !== undefined && currentRuntimeConfig?.config) {
-          updates.config = {
-            ...currentRuntimeConfig.config,
-            enableResponseApi: value.config.enableResponseApi,
+          // Update config.enableResponseApi if changed
+          if (value.config?.enableResponseApi !== undefined && currentRuntimeConfig?.config) {
+            updates.config = {
+              ...currentRuntimeConfig.config,
+              enableResponseApi: value.config.enableResponseApi,
+            };
+          }
+
+          return {
+            // Update detail map for form display
+            aiProviderDetailMap:
+              currentDetailConfig && Object.keys(detailUpdates).length > 0
+                ? {
+                    ...state.aiProviderDetailMap,
+                    [id]: {
+                      ...currentDetailConfig,
+                      ...detailUpdates,
+                    },
+                  }
+                : state.aiProviderDetailMap,
+            // Update runtime config for selectors
+            aiProviderRuntimeConfig:
+              currentRuntimeConfig && Object.keys(updates).length > 0
+                ? {
+                    ...state.aiProviderRuntimeConfig,
+                    [id]: {
+                      ...currentRuntimeConfig,
+                      ...updates,
+                    },
+                  }
+                : state.aiProviderRuntimeConfig,
           };
-        }
+        },
+        false,
+        'updateAiProviderConfig/syncChanges',
+      );
 
-        return {
-          // Update detail map for form display
-          aiProviderDetailMap:
-            currentDetailConfig && Object.keys(detailUpdates).length > 0
-              ? {
-                  ...state.aiProviderDetailMap,
-                  [id]: {
-                    ...currentDetailConfig,
-                    ...detailUpdates,
-                  },
-                }
-              : state.aiProviderDetailMap,
-          // Update runtime config for selectors
-          aiProviderRuntimeConfig:
-            currentRuntimeConfig && Object.keys(updates).length > 0
-              ? {
-                  ...state.aiProviderRuntimeConfig,
-                  [id]: {
-                    ...currentRuntimeConfig,
-                    ...updates,
-                  },
-                }
-              : state.aiProviderRuntimeConfig,
-        };
-      },
-      false,
-      'updateAiProviderConfig/syncChanges',
-    );
-
-    await this.#get().refreshAiProviderDetail();
-
-    this.#get().internal_toggleAiProviderConfigUpdating(id, false);
+      await this.#get().refreshAiProviderDetail();
+    } finally {
+      this.#get().internal_toggleAiProviderConfigUpdating(id, false);
+    }
   };
 
   updateAiProviderSort = async (items: AiProviderSortMap[]): Promise<void> => {

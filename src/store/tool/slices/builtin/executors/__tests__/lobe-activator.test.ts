@@ -82,7 +82,7 @@ describe('lobe-activator executor discovery allowlist', () => {
   it('only activates tools in the operation snapshot, including a contextual attachment reader', async () => {
     mockGetState.mockReturnValue({
       builtinTools: [
-        makeBuiltinTool('lobe-attachments', false),
+        makeBuiltinTool('builtin-attachments', false),
         makeBuiltinTool('lobe-user-memory'),
       ],
       installedPlugins: [],
@@ -90,12 +90,12 @@ describe('lobe-activator executor discovery allowlist', () => {
     mockAvailableToolsForDiscovery.mockReturnValue([{ identifier: 'lobe-user-memory' }]);
     const result = await activatorExecutor.invoke(
       'activateTools',
-      { identifiers: ['lobe-user-memory', 'lobe-attachments'], reason: 'Read an attachment' },
-      { messageId: 'msg', stepContext: { discoverableToolIds: ['lobe-attachments'] } },
+      { identifiers: ['lobe-user-memory', 'builtin-attachments'], reason: 'Read an attachment' },
+      { messageId: 'msg', stepContext: { discoverableToolIds: ['builtin-attachments'] } },
     );
-    expect(result.state?.activatedTools?.map((item) => item.identifier)).toEqual([
-      'lobe-attachments',
-    ]);
+    expect(
+      result.state?.activatedTools?.map((item: { identifier: string }) => item.identifier),
+    ).toEqual(['builtin-attachments']);
   });
 
   it('should reject all identifiers when none are discoverable', async () => {

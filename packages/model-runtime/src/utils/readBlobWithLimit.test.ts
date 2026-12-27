@@ -1,6 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { reportLargeAllocation } from '@lobechat/const/largeAllocation';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readBlobWithLimit, RemoteBinaryTooLargeError } from './readBlobWithLimit';
+
+vi.mock('@lobechat/const/largeAllocation', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  reportLargeAllocation: vi.fn(() => false),
+}));
+
+afterEach(() => {
+  vi.mocked(reportLargeAllocation).mockClear();
+});
 
 const streamOf = (chunks: Uint8Array[], onCancel?: () => void) =>
   new ReadableStream<Uint8Array>({
@@ -122,5 +132,43 @@ describe('readBlobWithLimit', () => {
     });
 
     await expect(readBlobWithLimit(new Response(body), 10)).rejects.toThrow('connection reset');
+  });
+
+  describe('large-allocation log', () => {
+    it('reports the received size under the caller op', async () => {
+      await readBlobWithLimit(new Response(new Uint8Array(4)), 10, 'imageUrlToBase64');
+
+      expect(reportLargeAllocation).toHaveBeenCalledWith({
+        bytes: 4,
+        limitBytes: 10,
+        op: 'imageUrlToBase64',
+      });
+    });
+
+    it('reports a refusal on the declared size', async () => {
+      const response = new Response(new Uint8Array(1), { headers: { 'content-length': '50' } });
+
+      await expect(readBlobWithLimit(response, 10, 'videoUrlToBase64')).rejects.toThrow(
+        RemoteBinaryTooLargeError,
+      );
+      expect(reportLargeAllocation).toHaveBeenCalledWith({
+        bytes: 50,
+        limitBytes: 10,
+        op: 'videoUrlToBase64',
+        rejected: true,
+      });
+    });
+
+    it('reports a refusal of a streamed body without content-length', async () => {
+      const response = new Response(streamOf([new Uint8Array(6), new Uint8Array(6)]));
+
+      await expect(readBlobWithLimit(response, 10)).rejects.toThrow(RangeError);
+      expect(reportLargeAllocation).toHaveBeenCalledWith({
+        bytes: 12,
+        limitBytes: 10,
+        op: 'readBlobWithLimit',
+        rejected: true,
+      });
+    });
   });
 });

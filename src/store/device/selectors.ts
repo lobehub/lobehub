@@ -1,4 +1,5 @@
 import {
+  DEVICE_STREAMING_METADATA_KEY,
   DEVICE_TERMINAL_METADATA_KEY,
   type DeviceListItem,
   type DeviceMetricSeries,
@@ -75,6 +76,18 @@ export const canHostTerminal = (device: DeviceListItem): boolean => {
 };
 
 /**
+ * Whether another desktop of this account can stream the device's screen now: a personal
+ * device (streaming never crosses accounts or workspaces) that is online through a desktop that
+ * reported it publishes streams. Whether the viewer is a desktop, and not that very device, is the
+ * caller's to check.
+ */
+export const canHostStream = (device: DeviceListItem): boolean =>
+  device.scope === 'personal' &&
+  device.online &&
+  device.metadata?.[DEVICE_STREAMING_METADATA_KEY] === '1' &&
+  (device.channels ?? []).some((channel) => getChannelKind(channel.channel) === 'desktop');
+
+/**
  * Whether any device can host a terminal.
  *
  * A boolean, not the filtered list: zustand compares selector results with
@@ -87,6 +100,19 @@ const getDeviceById =
   (deviceId: string | undefined) =>
   (s: DeviceState): DeviceListItem | undefined =>
     deviceId ? deviceList(s).find((d) => d.deviceId === deviceId) : undefined;
+
+/**
+ * Whether the server has confirmed this device is offline. Returns `false` when
+ * `deviceId` is omitted (local IPC), not yet in the store, or hydrated from
+ * persistence with unknown presence (`onlineUnknown: true`), so remote RPCs are
+ * only paused when we know for sure the device is unreachable.
+ */
+const isDeviceKnownOffline =
+  (deviceId: string | undefined) =>
+  (s: DeviceState): boolean => {
+    const device = getDeviceById(deviceId)(s);
+    return !!device && !device.online && !device.onlineUnknown;
+  };
 
 /** A device's user-configured default working directory (per-device fallback cwd). */
 const getDeviceDefaultCwd =
@@ -111,6 +137,7 @@ export const deviceSelectors = {
   getDeviceWorkingDirs,
   getMetricSeries,
   hasTerminalTarget,
+  isDeviceKnownOffline,
   isDeviceListConfirmed,
   isDeviceListLoaded,
   soleOwnDeviceId,

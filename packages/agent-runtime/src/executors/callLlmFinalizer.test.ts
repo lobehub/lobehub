@@ -901,6 +901,29 @@ describe('callLlmFinalizer', () => {
     );
   });
 
+  it.each([undefined, 'client'] as const)(
+    'persists the write estimate only for server replies (execution site %s)',
+    async (executionSite) => {
+      const messages = createMessageTransport();
+
+      await finalizeCallLlmTurn({
+        assistantMessageId: 'assistant-final',
+        events: [],
+        host: createHost(messages),
+        model: 'claude-sonnet',
+        output: createOutput({ executionSite, promptCacheEstimate: '1h' }),
+        provider: 'anthropic',
+        shouldReplayAssistantReasoning: false,
+        state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
+      });
+
+      const metadata = vi.mocked(messages.update).mock.calls[0][1].metadata;
+      if (executionSite === 'client') expect(metadata).not.toHaveProperty('promptCacheEstimate');
+      else expect(metadata).toHaveProperty('promptCacheEstimate', '1h');
+      expect(metadata).not.toHaveProperty('promptCache');
+    },
+  );
+
   it('persists partial interrupted output and skips empty interruptions', async () => {
     const messages = createMessageTransport();
     const host = createHost(messages);

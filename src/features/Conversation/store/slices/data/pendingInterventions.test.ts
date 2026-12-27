@@ -182,6 +182,12 @@ describe('canApproveInterventionBatch', () => {
       toolMessageId: `message-${index}`,
     }) as any;
 
+  it('refuses a batch holding a card with edited arguments', () => {
+    const batch = [pending('lobe-agent', 'createPlan', 1), pending('filesystem', 'writeFile', 2)];
+    expect(canApproveInterventionBatch(batch, { 'message-2': { path: 'edited' } })).toBe(false);
+    expect(canApproveInterventionBatch(batch, { 'message-9': { path: 'edited' } })).toBe(true);
+  });
+
   it('allows a multi-item batch only when every member is binary', () => {
     expect(
       canApproveInterventionBatch([

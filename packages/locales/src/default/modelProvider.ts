@@ -258,6 +258,12 @@ export default {
   'providerModels.item.modelConfig.azureDeployName.placeholder':
     'Please enter the model deployment name in Azure',
   'providerModels.item.modelConfig.azureDeployName.title': 'Model deployment name',
+  'providerModels.item.modelConfig.contextCachingTTL.auto': 'Auto',
+  'providerModels.item.modelConfig.contextCachingTTL.extra':
+    'When prompt caching is on, Auto usually uses 5 minutes and may choose 1 hour for long tasks with tools. One-hour cache writes cost more. If the actual model or route does not support 1 hour, this setting will not extend the cache.',
+  'providerModels.item.modelConfig.contextCachingTTL.fiveMinutes': '5 minutes',
+  'providerModels.item.modelConfig.contextCachingTTL.oneHour': '1 hour',
+  'providerModels.item.modelConfig.contextCachingTTL.title': 'Prompt cache duration',
   'providerModels.item.modelConfig.deployName.extra':
     'This field will be used as the model ID when sending requests',
   'providerModels.item.modelConfig.deployName.placeholder':
@@ -266,10 +272,12 @@ export default {
   'providerModels.item.modelConfig.displayName.placeholder':
     'Please enter the display name of the model, e.g., ChatGPT, GPT-4, etc.',
   'providerModels.item.modelConfig.displayName.title': 'Model display name',
+  'providerModels.item.modelConfig.dropMismatchedThinking.extra':
+    "When earlier context changes, let Claude drop the thinking it can no longer verify instead of failing the request. The endpoint must support the thinking-binding-controls-2026-08-01 beta; turn this off if it doesn't.",
+  'providerModels.item.modelConfig.dropMismatchedThinking.title':
+    'Automatically drop mismatched thinking',
   'providerModels.item.modelConfig.extendParams.extra':
     'Choose extended parameters supported by the model. Hover an option to preview controls. Incorrect configs may cause request failures.',
-  'providerModels.item.modelConfig.extendParams.options.contextCachingTTL.hint':
-    'For Claude models; keeps the prompt cache warm across longer pauses at a higher write cost.',
   'providerModels.item.modelConfig.extendParams.options.disableContextCaching.hint':
     'For Claude models; can lower cost and speed up responses.',
   'providerModels.item.modelConfig.extendParams.options.enableAdaptiveThinking.hint':
@@ -284,8 +292,6 @@ export default {
     'For Gemini 3 image generation models; controls resolution of generated images.',
   'providerModels.item.modelConfig.extendParams.options.imageResolution2.hint':
     'For Gemini 3.1 Flash Image models; controls resolution of generated images (supports 512px).',
-  'providerModels.item.modelConfig.extendParams.options.preserveThinking.hint':
-    'For Qwen3.6 Plus, GLM-5 and GLM-4.7; sends historical assistant reasoning back to model context (preserve_thinking / clear_thinking=false).',
   'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken.hint':
     'For Claude, Qwen3 and similar; controls token budget for reasoning.',
   'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken32k.hint':
@@ -323,16 +329,22 @@ export default {
     "This setting enables the model's image generation capability only. The actual performance depends entirely on the model itself. Please test the model to determine if it supports image generation.",
   'providerModels.item.modelConfig.imageOutput.title': 'Supports image generation',
   'providerModels.item.modelConfig.modalTitle': 'Custom model configuration',
+  'providerModels.item.modelConfig.preserveThinking.extra':
+    'Send earlier reasoning back to the model as context, if its API accepts it. May use more tokens. Applies to all your agents and topics that use this model.',
+  'providerModels.item.modelConfig.preserveThinking.title': 'Preserve historical thinking',
   'providerModels.item.modelConfig.reasoning.extra':
     "This configuration will enable the model's deep thinking capabilities, and the specific effects depend entirely on the model itself. Please test whether this model has usable deep thinking abilities.",
   'providerModels.item.modelConfig.reasoning.title': 'Support deep thinking',
-  'providerModels.item.modelConfig.reasoningEffort.controlsThinking':
-    'Effort also switches thinking: Off disables thinking, any other level enables it',
-  'providerModels.item.modelConfig.reasoningEffort.default': 'Default',
-  'providerModels.item.modelConfig.reasoningEffort.defaultPlaceholder':
-    'Not set: uses the same model from other providers, else the middle level',
+  'providerModels.item.modelConfig.reasoningEffort.controlsThinking.extra':
+    'Off disables thinking. Any other level enables it.',
+  'providerModels.item.modelConfig.reasoningEffort.controlsThinking.title':
+    'Effort also switches thinking',
+  'providerModels.item.modelConfig.reasoningEffort.default.extra':
+    'Sent when the user has not picked a level. If not set, uses the default of the same model from other providers, else the middle level.',
+  'providerModels.item.modelConfig.reasoningEffort.default.placeholder': 'Not set',
+  'providerModels.item.modelConfig.reasoningEffort.default.title': 'Default effort',
   'providerModels.item.modelConfig.reasoningEffort.extra':
-    'Select the effort levels this model accepts. The default is sent when the user has not picked one. Leave all unchecked to inherit the levels of the same model from other providers; without any, the model has no effort control.',
+    'Select the levels this model accepts. With none selected, it follows the same model from other providers. If they declare none either, the effort control is hidden.',
   'providerModels.item.modelConfig.reasoningEffort.title': 'Reasoning effort',
   'providerModels.item.modelConfig.search.extra':
     "This setting enables the model's built-in web search capability. Whether the built-in search engine is supported depends on the model itself. Please test the model to verify the availability of this feature.",

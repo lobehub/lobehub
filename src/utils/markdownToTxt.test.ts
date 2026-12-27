@@ -30,7 +30,6 @@ describe('markdownToTxt', () => {
 
     it('should remove images', () => {
       const result = markdownToTxt('![alt text](image.jpg)');
-      // remove-markdown library behavior may vary, but image should be removed or simplified
       expect(result).not.toContain('![');
       expect(result).not.toContain('](');
     });
@@ -149,7 +148,6 @@ describe('markdownToTxt', () => {
   describe('error handling', () => {
     it('should fallback to original markdown on parsing errors', () => {
       // The try-catch in markdownToTxt should handle any errors gracefully
-      // Since we can't easily force remove-markdown to fail, we test valid input
       const markdown = 'Valid markdown';
       const result = markdownToTxt(markdown);
       expect(result).toBe('Valid markdown');
@@ -222,6 +220,28 @@ npm install package
       expect(result).toContain('fetchData()');
       expect(result).toContain('url');
       expect(result).toContain('string');
+    });
+  });
+
+  describe('brackets that are not link syntax', () => {
+    it('keeps brackets inside inline code next to a real link', () => {
+      expect(
+        markdownToTxt(
+          '标题里的 `[eas skip]` 已经去掉，[#585](https://github.com/lobehub-biz/lobehub-mobile/pull/585) 现在可以合并。',
+        ),
+      ).toBe('标题里的 [eas skip] 已经去掉，#585 现在可以合并。');
+    });
+
+    it('keeps plain-text brackets and underscores', () => {
+      expect(markdownToTxt('see [draft] and [docs](https://x.com) for snake_case_name')).toBe(
+        'see [draft] and docs for snake_case_name',
+      );
+    });
+
+    it('flattens quotes, tables, html and reference links', () => {
+      expect(markdownToTxt('> quote\n> more')).toBe('quote\nmore');
+      expect(markdownToTxt('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('a | b\n1 | 2');
+      expect(markdownToTxt('<b>hi</b> ~~old~~ [ref][1]\n\n[1]: https://x.com')).toBe('hi old ref');
     });
   });
 

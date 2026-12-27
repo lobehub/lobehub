@@ -60,6 +60,32 @@ describe('videoGenerationRuntime', () => {
     });
   });
 
+  it('pins video calls to the visitor workspace and refuses non-managed providers', () => {
+    const ids = { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' };
+    const create = (provider: string) =>
+      videoGenerationRuntime.factory({
+        agentShareVisitor: { ...ids, visitorScope: { provider, workspaceId: 'ws' } },
+        toolManifestMap: {},
+        topicId: 'topic',
+        userId: 'creator',
+        workspaceId: 'creator-ws',
+      });
+    expect(() => create('custom')).toThrow('scope');
+    expect(callerMocks.video).not.toHaveBeenCalled();
+    create('lobehub');
+    const context = {
+      generationShareScope: { topicId: 'topic', type: 'video' },
+      spendOrigin: { trigger: 'agent_share', visitorShare: { ...ids, workspaceId: 'ws' } },
+      userId: 'visitor',
+      workspaceId: 'ws',
+    };
+    expect(callerMocks.video).toHaveBeenCalledWith(context);
+    expect(callerMocks.generation).toHaveBeenCalledWith(context);
+    expect(callerMocks.generationTopic).toHaveBeenCalledWith(context);
+    expect(callerMocks.aiModel).not.toHaveBeenCalled();
+    expect(callerMocks.aiProvider).not.toHaveBeenCalled();
+  });
+
   it('passes the request and workspace scope to every router caller', () => {
     videoGenerationRuntime.factory({
       clientIp: '203.0.113.7',
@@ -85,7 +111,7 @@ describe('videoGenerationRuntime', () => {
       agentShareVisitor: {
         agentId: 'agent-1',
         allowReadMemory: true,
-        toolGrants: [{ identifier: 'lobe-video-generation' }],
+        toolGrants: [{ identifier: 'builtin-video-generation' }],
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
       },

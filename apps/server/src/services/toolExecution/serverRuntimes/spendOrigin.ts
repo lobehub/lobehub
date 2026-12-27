@@ -1,4 +1,4 @@
-import { RequestTrigger, type SpendOrigin, toAgentShareVisitorIds } from '@lobechat/types';
+import { RequestTrigger, shareSpendOrigin, type SpendOrigin } from '@lobechat/types';
 
 import { type ToolExecutionContext } from '../types';
 
@@ -9,9 +9,7 @@ type SpendOriginContext = Pick<ToolExecutionContext, 'agentShareVisitor' | 'bill
  * generation, memory embeddings, multimodal analysis), matching what the
  * run's LLM calls carry:
  *
- * - A share-visitor run executes under the shared agent's CREATOR, so its
- *   spend is indistinguishable from the creator's own usage unless the share
- *   is stamped on the charge. Projected ids only — never spread
+ * - A share run follows the same funding scope as the model call. Never spread
  *   `context.agentShareVisitor`, which also carries the run's tool/memory
  *   permissions.
  * - Any other agent run carries its root agent, so the spend counts toward the
@@ -20,7 +18,7 @@ type SpendOriginContext = Pick<ToolExecutionContext, 'agentShareVisitor' | 'bill
 export const buildToolSpendOrigin = (context: SpendOriginContext): SpendOrigin | undefined => {
   if (context.agentShareVisitor) {
     return {
-      agentShare: toAgentShareVisitorIds(context.agentShareVisitor),
+      ...shareSpendOrigin(context.agentShareVisitor),
       trigger: RequestTrigger.AgentShare,
     };
   }

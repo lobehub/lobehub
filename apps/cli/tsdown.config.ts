@@ -44,6 +44,8 @@ export default defineConfig({
     codeSplitting: false,
   },
   platform: 'node',
+  // Bundled CommonJS modules such as write-file-atomic use __filename.
+  shims: true,
   // Matches the `engines.node` floor: reading a compressed trace snapshot needs
   // `node:zlib` zstd, which lands in 22.15. Node 20 went EOL in April 2026.
   target: 'node22',

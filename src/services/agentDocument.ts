@@ -1,5 +1,7 @@
 import type { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
+import type { AgentDocumentToolLoadMode } from '@lobechat/builtin-tool-agent-documents';
 import { type AgentContextDocument } from '@lobechat/context-engine';
+import type { AgentDocumentAudience } from '@lobechat/types';
 
 import { revalidateReplica } from '@/libs/replica';
 import { lambdaClient, withLlmRelay } from '@/libs/trpc/client';
@@ -150,6 +152,10 @@ class AgentDocumentService {
 
   listRevokedDocumentReads = async (params: { agentId: string; documentIds: string[] }) => {
     return lambdaClient.agentDocument.listRevokedDocumentReads.query(params);
+  };
+
+  explainMissingDocument = async (params: { agentId: string; id: string }) => {
+    return lambdaClient.agentDocument.explainMissingDocument.query(params);
   };
 
   readDocument = async (params: {
@@ -329,6 +335,8 @@ class AgentDocumentService {
     agentId: string;
     parentId?: string | null;
     title: string;
+    /** Set by the agent's own tool call; a user's click in the tree leaves it out. */
+    trigger?: 'tool';
   }) => {
     const result = await lambdaClient.agentDocument.createFolder.mutate(params);
     await revalidateAgentDocuments(params.agentId);
@@ -352,9 +360,11 @@ class AgentDocumentService {
     agentId: string;
     id: string;
     rule: {
+      audience?: AgentDocumentAudience;
       keywordMatchMode?: 'all' | 'any';
       keywords?: string[];
       maxTokens?: number;
+      mode?: AgentDocumentToolLoadMode;
       policyLoadFormat?: DocumentLoadFormat;
       priority?: number;
       regexp?: string;

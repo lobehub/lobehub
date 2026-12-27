@@ -328,11 +328,11 @@ describe('ConnectorDetail', () => {
       mocks.toolState.connectors[0] = {
         authorizedByName: 'Avery',
         id: 'connector-1',
-        identifier: 'lobe-calculator',
+        identifier: 'builtin-calculator',
         name: 'Calculator',
         sourceType: ConnectorSourceType.builtin,
       };
-      mocks.toolState.uninstalledBuiltinTools = installed ? [] : ['lobe-calculator'];
+      mocks.toolState.uninstalledBuiltinTools = installed ? [] : ['builtin-calculator'];
       render(<ConnectorDetail connectorId="connector-1" />);
       expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
       expect(

@@ -119,7 +119,7 @@ describe('TrashService inbound webhook hooks', () => {
         .select()
         .from(trashItems)
         .where(eq(trashItems.resourceId, topicId));
-      observedCommit = topic.isDeleted && !!registry;
+      observedCommit = !!topic.isDeleted && !!registry;
       return {};
     });
     const roots = await service.trashTopics([topicId]);

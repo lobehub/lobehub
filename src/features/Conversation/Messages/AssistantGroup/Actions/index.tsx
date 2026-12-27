@@ -12,11 +12,6 @@ import {
 
 const DEFAULT_BAR_WITH_TOOLS: MessageActionSlot[] = ['delAndRegenerate', 'copy'];
 const DEFAULT_BAR: MessageActionSlot[] = ['edit', 'copy'];
-// Ids for tracing sit one level down, as in the single assistant message menu.
-const ADVANCED_GROUP: MessageActionSlot = {
-  children: ['copyMessageId', 'copyOperationId'],
-  key: 'advanced',
-};
 const DEFAULT_MENU: MessageActionSlot[] = [
   'edit',
   'copy',
@@ -28,8 +23,6 @@ const DEFAULT_MENU: MessageActionSlot[] = [
   'share',
   'select',
   'divider',
-  ADVANCED_GROUP,
-  'divider',
   'regenerate',
   'del',
 ];
@@ -39,15 +32,7 @@ const DEFAULT_MENU: MessageActionSlot[] = [
 // shared and multi-selected/forwarded as one aggregated assistant reply. The
 // forward serializer keeps child text while excluding child tool payloads.
 const NO_TEXT_BLOCK_BAR: MessageActionSlot[] = ['delAndRegenerate'];
-const NO_TEXT_BLOCK_MENU: MessageActionSlot[] = [
-  'comments',
-  'share',
-  'select',
-  'divider',
-  'del',
-  'divider',
-  ADVANCED_GROUP,
-];
+const NO_TEXT_BLOCK_MENU: MessageActionSlot[] = ['comments', 'share', 'select', 'divider', 'del'];
 
 interface GroupActionsProps {
   actionsConfig?: MessageActionsConfig;

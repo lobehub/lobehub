@@ -39,6 +39,8 @@ export const WORKSPACE_MIRRORED_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   'skills',
   'task',
   'tasks',
+  // A topic opened beside the Home sidebar.
+  'topic',
   'video',
 ]);
 

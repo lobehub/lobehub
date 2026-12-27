@@ -96,7 +96,7 @@ describe('heteroTraceLog failures', () => {
     const realEval = redis.eval.getMockImplementation()!;
     redis.eval.mockImplementation(async (script, ...rest) => {
       const reply = await realEval(script, ...rest);
-      if (!script.includes("'LRANGE'")) return reply;
+      if (!script.includes("'LRANGE'") || !Array.isArray(reply)) return reply;
       return [...reply.slice(0, -1), '4'];
     });
 
@@ -111,7 +111,9 @@ describe('heteroTraceLog failures', () => {
     const realEval = redis.eval.getMockImplementation()!;
     redis.eval.mockImplementation(async (script, ...rest) => {
       const reply = await realEval(script, ...rest);
-      return script.includes("'LRANGE'") ? [...reply.slice(0, -1), '0'] : reply;
+      return script.includes("'LRANGE'") && Array.isArray(reply)
+        ? [...reply.slice(0, -1), '0']
+        : reply;
     });
 
     await expect(heteroTraceLog.read('op-short')).rejects.toThrow('changed while it was read');

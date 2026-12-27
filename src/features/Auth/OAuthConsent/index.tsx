@@ -32,6 +32,7 @@ const renderError = (error: unknown): ReactNode => {
       return (
         <ClientError
           error={{
+            kind: 'expired',
             messageKey: 'consent.error.sessionInvalid.message',
             titleKey: 'consent.error.sessionInvalid.title',
           }}
@@ -70,7 +71,14 @@ const InteractionContent = memo(() => {
   if (isLoading || !data) return <InteractionDetailsSkeleton />;
 
   if (data.prompt === 'login')
-    return <Login clientId={data.clientId} clientMetadata={data.clientMetadata} uid={data.uid} />;
+    return (
+      <Login
+        clientId={data.clientId}
+        clientMetadata={data.clientMetadata}
+        redirectUri={data.redirectUri}
+        uid={data.uid}
+      />
+    );
 
   return (
     <Consent
@@ -80,6 +88,7 @@ const InteractionContent = memo(() => {
       clientMetadata={data.clientMetadata}
       redirectUri={data.redirectUri}
       scopes={data.scopes}
+      signInConfirmed={data.signInConfirmed}
       uid={data.uid}
     />
   );

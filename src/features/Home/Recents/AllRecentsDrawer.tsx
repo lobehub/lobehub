@@ -65,9 +65,17 @@ const AllRecentsDrawer = memo<AllRecentsDrawerProps>(({ open, onClose }) => {
             style={{ paddingBlock: pagePaddingBlockEnd }}
           />
         ) : (
-          filteredItems.map((item) => {
+          filteredItems.map((item, index) => {
             const itemRef = `${item.type}:${item.id}` as const;
-            return <ConnectedItem itemRef={itemRef} key={itemRef} queryKey={queryKey} />;
+            return (
+              <ConnectedItem
+                itemRef={itemRef}
+                key={itemRef}
+                position={index + 1}
+                queryKey={queryKey}
+                source={searchKeyword.trim() ? 'drawer_search' : 'drawer'}
+              />
+            );
           })
         )}
       </Flexbox>

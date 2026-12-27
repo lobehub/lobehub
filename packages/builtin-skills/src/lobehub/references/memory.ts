@@ -1,6 +1,6 @@
 const content = `# lh memory - User Memory Management
 
-Manage user memories across five categories: identity, activity, context, experience, preference.
+Manage user memories across four categories: identity, activity, context, preference.
 
 ## Subcommands
 
@@ -17,7 +17,6 @@ Manage user memories across five categories: identity, activity, context, experi
 - **identity** - Who the user is (role, relationships, descriptions)
 - **activity** - What the user does (events, actions, habits)
 - **context** - Situational context (environment, constraints)
-- **experience** - Past experiences and learnings
 - **preference** - User preferences and settings
 
 ## Tips

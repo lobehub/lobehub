@@ -32,6 +32,119 @@ beforeEach(() => {
 
 describe('AiInfraRepos', () => {
   describe('getAiProviderModelList', () => {
+    it('identifies workspace overrides separately from inherited catalog fields', async () => {
+      const workspace = new AiInfraRepos(serverDB, userId, mockProviderConfigs, 'team');
+      const models: AiProviderModelListItem[] = [
+        { enabled: false, id: 'team-model', source: 'custom', type: 'chat' },
+        { enabled: true, id: 'gpt-4', source: 'remote', type: 'chat' },
+        {
+          abilities: { vision: false },
+          contextWindowTokens: 200_000,
+          displayName: 'Shared Claude',
+          enabled: true,
+          id: 'claude-sonnet-4-6',
+          settings: { extendParams: ['urlContext'], searchImpl: 'tool' },
+          type: 'chat',
+        },
+      ];
+      for (const target of [workspace, repo]) {
+        vi.spyOn(target.aiModelModel, 'getModelListByProviderId').mockResolvedValue(models);
+        vi.spyOn(target as any, 'fetchBuiltinModels').mockResolvedValue([
+          { id: 'gpt-4', type: 'chat' },
+          {
+            abilities: { functionCall: true, vision: true },
+            contextWindowTokens: 1_000_000,
+            displayName: 'Claude',
+            id: 'claude-sonnet-4-6',
+            settings: {
+              extendParams: ['disableContextCaching'],
+              reasoningEffort: { levels: ['high'] },
+            },
+            type: 'chat',
+          },
+        ]);
+      }
+
+      const [custom, catalog, shared] = await workspace.getAiProviderModelList('anthropic');
+      expect(custom.workspaceOverrides).toContain('displayName');
+      expect(catalog).not.toHaveProperty('workspaceOverrides');
+      expect(shared.workspaceOverrides).toStrictEqual([
+        'abilities',
+        'contextWindowTokens',
+        'displayName',
+        'extendParams',
+      ]);
+      expect(shared.workspaceAbilities).toEqual({ vision: false });
+      const personal = await repo.getAiProviderModelList('anthropic');
+      const unrelated = await workspace.getAiProviderModelList('azure');
+      for (const model of [...personal, ...unrelated]) {
+        expect(model).not.toHaveProperty('workspaceOverrides');
+        expect(model).not.toHaveProperty('workspaceAbilities');
+        expect(model).not.toHaveProperty('workspaceCache');
+      }
+    });
+
+    it('marks conflicting workspace rows even when the visible model inherits every field', async () => {
+      const team = new AiInfraRepos(serverDB, userId, mockProviderConfigs, 'team');
+      const card = {
+        contextWindowTokens: 1_000_000,
+        enabled: true,
+        id: 'claude-opus-5-6',
+        type: 'chat',
+      } as const;
+      const stale = {
+        ...card,
+        contextWindowTokens: 200_000,
+        isOwn: true,
+        settings: { contextCachingTTL: '5m' as const },
+      };
+      const inherited = { enabled: true, id: card.id, type: card.type };
+      vi.spyOn(team as any, 'fetchBuiltinModels').mockResolvedValue([card]);
+      const rows = vi.spyOn(team.aiModelModel, 'getModelListByProviderId');
+      rows
+        .mockResolvedValueOnce([stale, inherited])
+        .mockResolvedValueOnce([inherited, stale])
+        .mockResolvedValueOnce([stale])
+        .mockResolvedValueOnce([
+          { ...inherited, isOwn: true },
+          { ...stale, isOwn: false },
+        ]);
+
+      const [first] = await team.getAiProviderModelList('anthropic');
+      expect(first.workspaceHasMultipleRows).toBe(true);
+      expect(first.workspaceOverrides).toBeUndefined();
+      expect(first.workspaceCache).toEqual({ contextCachingTTL: '5m', hasDefinition: true });
+      expect(first.settings?.contextCachingTTL).toBeUndefined();
+      expect(first).not.toHaveProperty('isOwn');
+      const [second] = await team.getAiProviderModelList('anthropic');
+      expect(second.workspaceHasMultipleRows).toBe(true);
+      expect(second.workspaceOverrides).toEqual(['contextWindowTokens', 'contextCachingTTL']);
+      expect(second.workspaceCache).toEqual(first.workspaceCache);
+      expect(second).not.toHaveProperty('isOwn');
+      const [single] = await team.getAiProviderModelList('anthropic');
+      expect(single).not.toHaveProperty('workspaceHasMultipleRows');
+      const [toggle] = await team.getAiProviderModelList('anthropic');
+      expect(toggle.workspaceCache).toEqual({ hasDefinition: false });
+      expect(toggle.settings?.contextCachingTTL).toBe('5m');
+    });
+
+    it.each(['custom', 'remote', 'builtin'] as const)(
+      'recognizes a bare %s workspace row by source',
+      async (source) => {
+        const team = new AiInfraRepos(serverDB, userId, mockProviderConfigs, 'team');
+        const card = { enabled: true, id: 'claude-opus-5-6', type: 'chat' } as const;
+        vi.spyOn(team as any, 'fetchBuiltinModels').mockResolvedValue([card]);
+        vi.spyOn(team.aiModelModel, 'getModelListByProviderId').mockResolvedValue([
+          { ...card, isOwn: true, source },
+          { ...card, displayName: 'Shared name', isOwn: false },
+        ]);
+        const [model] = await team.getAiProviderModelList('anthropic');
+
+        expect(model.workspaceCache?.hasDefinition).toBe(source !== 'builtin');
+        expect(model.displayName).toBe('Shared name');
+      },
+    );
+
     it('should merge builtin and user models', async () => {
       const providerId = 'openai';
       const mockUserModels = [

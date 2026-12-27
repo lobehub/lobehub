@@ -34,22 +34,22 @@ describe('pendingSandboxSelection', () => {
     const listener = vi.fn();
     const unsubscribe = subscribePendingSandboxSelection(listener);
 
-    setPendingSandboxSelection('agent-1', { mode: 'persistent' });
+    setPendingSandboxSelection('agent-1', { workingDirectory: '.' });
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(getPendingSandboxSelection('agent-1')).toEqual({ mode: 'persistent' });
+    expect(getPendingSandboxSelection('agent-1')).toEqual({ workingDirectory: '.' });
 
     consumePendingSandboxSelection('agent-1');
     expect(listener).toHaveBeenCalledTimes(2);
     expect(getPendingSandboxSelection('agent-1')).toBeUndefined();
 
     unsubscribe();
-    setPendingSandboxSelection('agent-1', { mode: 'ephemeral' });
+    setPendingSandboxSelection('agent-1', {});
     expect(listener).toHaveBeenCalledTimes(2);
     consumePendingSandboxSelection('agent-1');
   });
 
   it('returns a stable value between writes, as useSyncExternalStore requires', () => {
-    setPendingSandboxSelection('agent-2', { instanceId: 'i', mode: 'persistent' });
+    setPendingSandboxSelection('agent-2', { instanceId: 'i' });
     expect(getPendingSandboxSelection('agent-2')).toBe(getPendingSandboxSelection('agent-2'));
     consumePendingSandboxSelection('agent-2');
   });
@@ -59,7 +59,6 @@ describe('pendingSandboxSelection', () => {
       toSandboxTopicMetadata({
         drive: 'personal',
         environmentId: 'env_1',
-        mode: 'persistent',
         workingDirectory: 'app',
       }),
     ).toMatchObject({

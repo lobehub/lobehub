@@ -23,6 +23,8 @@ import type {
 export const CLAUDE_LOGIN_REPORT_INTERVAL_MS = 15 * 60_000;
 
 export interface ClaudeLoginSample {
+  /** Custom `CLAUDE_CONFIG_DIR` on this device, or `null` for the default `~/.claude` profile. */
+  configDir?: string | null;
   identity: QuotaAccountIdentity & { externalAccountId: string };
   /** Empty when the usage call failed or could not be tied to this login. */
   readings: QuotaLimitReading[];
@@ -39,6 +41,7 @@ export interface ClaudeLoginReporterOptions {
   /** `agentQuota.ingestSnapshot` in the target's scope. */
   ingestSnapshot: (
     input: {
+      configDir?: string | null;
       deviceId: string;
       identity: QuotaAccountIdentity;
       provider: 'claude-code';
@@ -176,14 +179,20 @@ export class ClaudeLoginReporter {
     const cursors = this.published.get(key) ?? new Map<string, number>();
     const next = new Map<string, number>();
     try {
-      for (const { identity, readings } of samples) {
+      for (const { configDir, identity, readings } of samples) {
         const accountId = identity.externalAccountId;
         const seen = cursors.get(accountId);
         const fresh = readings.filter((reading) => seen === undefined || reading.capturedAt > seen);
         // A login seen before with nothing new to add is covered by the sync below.
         if (seen === undefined || fresh.length > 0) {
           await this.options.ingestSnapshot(
-            { deviceId, identity, provider: 'claude-code', readings: fresh },
+            {
+              ...(configDir !== undefined && { configDir }),
+              deviceId,
+              identity,
+              provider: 'claude-code',
+              readings: fresh,
+            },
             workspaceId,
           );
         }
@@ -235,6 +244,7 @@ export const sampleClaudeLogins = async ({
       if (!identity.externalAccountId) return null;
       const readings = live?.status === 'ok' && live.identity !== null ? (live.readings ?? []) : [];
       return {
+        configDir: login.configDir,
         identity: { ...identity, externalAccountId: identity.externalAccountId },
         readings: readings.map((reading) => ({ ...reading, scopeKey: reading.scopeKey ?? '' })),
       };

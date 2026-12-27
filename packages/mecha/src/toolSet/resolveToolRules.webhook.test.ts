@@ -14,7 +14,7 @@ import { resolveToolRules } from './resolveToolRules';
 import type { ToolRuleRequest } from './types';
 
 // The tool's own identifier; mecha does not depend on the tool package.
-const WEBHOOK = 'lobe-webhook';
+const WEBHOOK = 'builtin-webhook';
 const CHANNEL = 'lobe-channel';
 
 /** The tool facts a server run assembles, with the `webhook` flag as the user resolves it. */

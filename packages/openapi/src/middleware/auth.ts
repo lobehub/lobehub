@@ -6,8 +6,15 @@ import { HTTPException } from 'hono/http-exception';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { ApiKeyModel } from '@/database/models/apiKey';
 import { authEnv } from '@/envs/auth';
-import { assertOIDCUserActive } from '@/libs/oidc-provider/access-control';
+import { assertOIDCUserActive, revocableIssuedAt } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
+import { MCP_PATH } from '@/libs/oidc-provider/mcpEndpoint';
+import {
+  findClientOwner,
+  getOpenPlatformFlags,
+  oauthTokenApiScopes,
+} from '@/libs/oidc-provider/openPlatform';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import { validateApiKeyFormat } from '@/utils/apiKey';
 import { extractBearerToken } from '@/utils/server/auth';
 
@@ -16,12 +23,10 @@ const log = debug('lobe-hono:auth-middleware');
 
 const AGENT_INBOX_PATH = '/api/v1/agent/inbox';
 
-/** A deployment's MCP endpoint may serve the same inbox to the same key (Cloud's `/mcp`). */
-const MCP_PATH = '/mcp';
-
 const isUnder = (pathname: string, base: string) =>
   pathname === base || pathname.startsWith(`${base}/`);
 
+/** The MCP endpoint may serve the same inbox to the same key (`businessMcpExtension`). */
 const isAgentInboxPath = (pathname: string) =>
   isUnder(pathname, AGENT_INBOX_PATH) || isUnder(pathname, MCP_PATH);
 
@@ -52,6 +57,10 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
   let apiKeyWorkspaceId: string | null | undefined;
   // capability scopes of the API key (`null` = full-access key)
   let apiKeyScopes: string[] | null = null;
+  // API scopes an OAuth token is narrowed to (`undefined` = not narrowed)
+  let oauthScopes: string[] | undefined;
+  // workspace a client_credentials token is bound to (`null` = personal)
+  let oauthClientWorkspaceId: string | null = null;
 
   // Try Bearer token authentication - check format first to determine type
   if (bearerToken) {
@@ -120,22 +129,53 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
 
       try {
         // Use direct JWT validation instead of OIDCService
+        // This transport enforces API scopes, so it is the one place scoped
+        // and machine tokens are accepted.
         const tokenInfo = await validateOIDCJWT(bearerToken, {
+          allowClientCredentials: getOpenPlatformFlags().clientCredentials,
+          allowScopedTokens: true,
           pathname: new URL(c.req.url).pathname,
+          verifier: 'openapi',
         });
         if (tokenInfo.tokenData?.purpose === 'hetero-operation') {
           throw new Error('Operation tokens are only accepted by heterogeneous model endpoints');
         }
         const db = await getServerDB();
-        await assertOIDCUserActive(db, tokenInfo.userId);
+        await assertOIDCUserActive(db, tokenInfo.userId, {
+          issuedAt: revocableIssuedAt(tokenInfo.tokenData),
+        });
+
+        const { clientCredentials, workspaceId } = tokenInfo.tokenData;
+        if (clientCredentials) {
+          // A machine token outlives nothing it was minted from: a client that
+          // was disabled, deleted or moved since then stops working at once.
+          const owner = tokenInfo.clientId
+            ? await findClientOwner(db, tokenInfo.clientId as string)
+            : undefined;
+          if (
+            !owner ||
+            owner.userId !== tokenInfo.userId ||
+            (owner.workspaceId ?? null) !== (workspaceId ?? null)
+          ) {
+            throw new Error('The OAuth client of this token is no longer active');
+          }
+          oauthClientWorkspaceId = owner.workspaceId ?? null;
+        }
 
         userId = tokenInfo.userId;
-        authType = 'oidc';
+        authType = clientCredentials ? 'oauth_client' : 'oidc';
         authData = tokenInfo.tokenData;
+        oauthScopes = oauthTokenApiScopes({
+          clientCredentials,
+          clientId: tokenInfo.clientId as string | undefined,
+          scope: tokenInfo.tokenData.scope as string | undefined,
+        });
 
         log('OIDC authentication successful, userId: %s', userId);
       } catch (error) {
         log('OIDC authentication failed: %O', error);
+        if (error instanceof TokenKeysUnavailableError)
+          throw new HTTPException(503, { cause: error, message: 'Try again later' });
       }
     } else {
       log('Bearer token provided but does not match API Key format and OIDC is not enabled');
@@ -148,9 +188,18 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
     c.set('authType', authType);
     c.set('authData', authData);
     c.set('authorizationHeader', authorizationHeader);
-    c.set('apiKeyWorkspaceId', authType === 'apikey' ? (apiKeyWorkspaceId ?? null) : undefined);
-    // `undefined` = not API-key auth; `null` = full-access key
-    c.set('apiKeyScopes', authType === 'apikey' ? apiKeyScopes : undefined);
+    // Credentials bound to one workspace (API keys, client_credentials tokens)
+    c.set(
+      'apiKeyWorkspaceId',
+      authType === 'apikey'
+        ? (apiKeyWorkspaceId ?? null)
+        : authType === 'oauth_client'
+          ? oauthClientWorkspaceId
+          : undefined,
+    );
+    // `undefined` = not narrowed by scopes; `null` = full-access key; a list
+    // narrows a restricted API key or an OAuth token to those scopes
+    c.set('apiKeyScopes', authType === 'apikey' ? apiKeyScopes : oauthScopes);
 
     log('Authentication successful - userId: %s, authType: %s', userId, authType);
   } else {

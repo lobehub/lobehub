@@ -25,6 +25,7 @@ const styles = stylex.create({
 });
 
 export interface OpenBindAgentModalOptions {
+  deviceEnrollerId?: string;
   deviceId: string;
   deviceName?: string | null;
   deviceVisibility?: DeviceVisibility;
@@ -33,6 +34,7 @@ export interface OpenBindAgentModalOptions {
 }
 
 const BindAgentModalContent = ({
+  deviceEnrollerId,
   deviceId,
   deviceName,
   deviceVisibility,
@@ -52,11 +54,14 @@ const BindAgentModalContent = ({
         </Text>
         <BindAgentSection
           hideLabel
+          deviceEnrollerId={deviceEnrollerId}
           deviceId={deviceId}
+          deviceName={deviceName || deviceId}
           deviceVisibility={deviceVisibility}
           excludeAgentIds={excludeAgentIds}
           scope={scope}
           onBound={() => close()}
+          onLeave={() => close()}
         />
       </Flexbox>
       <Flexbox horizontal justify={'flex-end'} {...stylex.props(styles.footer)}>

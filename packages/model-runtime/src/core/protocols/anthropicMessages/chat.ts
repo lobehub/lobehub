@@ -3,7 +3,10 @@ import type { Stream } from '@anthropic-ai/sdk/streaming';
 import debug from 'debug';
 
 import { stripUnsupportedClaudeAssistantPrefill } from '../../../providers/anthropic/claudePrefill';
-import { isAlwaysThinkingClaudeModel } from '../../../providers/anthropic/modelId';
+import {
+  isAlwaysThinkingClaudeModel,
+  isContextCachingModel,
+} from '../../../providers/anthropic/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import { respondJsonAfterStream } from '../../../utils/consumeStream';
 import { debugPayload, debugStream } from '../../../utils/debugStream';
@@ -17,6 +20,7 @@ import {
   anchorToolsInToolResults,
   readChannelToolResultAnchoring,
 } from '../../toolResultAnchoring';
+import { withAnthropicBeta } from './betaHeaders';
 import {
   initializeAnthropicDiagnostics,
   observeAnthropicStream,
@@ -26,6 +30,8 @@ import {
 import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
+import { resolveDropMismatchedThinking, THINKING_BINDING_BETA } from './thinkingBinding';
+import { withAcceptedToolUseIds } from './toolUseId';
 
 export const chatViaMessages = async (
   runtime: AnthropicCompatibleRuntimeContext,
@@ -54,9 +60,21 @@ export const chatViaMessages = async (
       ? await anchorToolsInToolResults(payload, options.toolActivationPlan)
       : payload;
   const build = (input: ChatStreamPayload) => handlePayload(input, runtime._options);
-  const { body: postPayload, headers } = await prepareAnthropicToolChanges(
+  const { model: requestModel } = runtime.withMappedRequestModel(
+    { model: payload.model },
+    payload.model,
+  );
+  // Pin unsupported mappings to 5m so long-step detection cannot promote them again.
+  const useDefaultTTL =
+    anchored.contextCachingTTL === '1h' &&
+    (!requestModel.startsWith('claude-') || !isContextCachingModel(requestModel));
+  const { body: postPayload, headers: toolChangeHeaders } = await prepareAnthropicToolChanges(
     runtime,
-    anchored,
+    {
+      ...anchored,
+      ...(useDefaultTTL && { contextCachingTTL: '5m' as const }),
+      messages: withAcceptedToolUseIds(anchored.messages, payload.model, requestModel),
+    },
     options,
     build,
   );
@@ -84,6 +102,16 @@ export const chatViaMessages = async (
     isAlwaysThinkingClaudeModel(requestPayload.model)
   ) {
     delete (requestPayload as { thinking?: unknown }).thinking;
+  }
+
+  // After every guard that rewrites `thinking`, so the field and its beta always go together.
+  let headers = toolChangeHeaders;
+  const droppingThinking = payload.dropMismatchedThinking
+    ? resolveDropMismatchedThinking(requestPayload.thinking)
+    : undefined;
+  if (droppingThinking) {
+    (requestPayload as { thinking?: unknown }).thinking = droppingThinking;
+    headers = withAnthropicBeta(THINKING_BINDING_BETA, headers, runtime._options.defaultHeaders);
   }
 
   const shouldDebugChatCompletion = factory.debug?.chatCompletion?.() ?? false;
@@ -122,7 +150,11 @@ export const chatViaMessages = async (
   });
 
   const pricing = await getModelPricing(payload.model, runtime.id, options?.pricingContext);
-  const pricingOptions = await factory.chatCompletion?.getPricingOptions?.(payload, postPayload);
+  // Keep the logical model for pricing, but inspect the breakpoints left after prefill removal.
+  const pricingOptions = await factory.chatCompletion?.getPricingOptions?.(payload, {
+    ...postPayload,
+    messages: requestPayload.messages,
+  });
   const streamOptions = {
     callbacks: options?.callback,
     payload: {

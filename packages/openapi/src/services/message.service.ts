@@ -1,3 +1,4 @@
+import { omitServerOwnedMessageMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, asc, count, desc, eq, ilike, inArray, isNull } from 'drizzle-orm';
 
@@ -518,7 +519,7 @@ export class MessageService extends BaseService {
           content: messageData.content,
           favorite: messageData.favorite ?? false,
           id: idGenerator('messages'),
-          metadata: messageData.metadata,
+          metadata: omitServerOwnedMessageMetadata(messageData.metadata),
           model: messageData.model,
           observationId: messageData.observationId,
           parentId: messageData.parentId,

@@ -15,7 +15,7 @@
   "desktop.showApp.title": "Show/Hide main window",
   "editMessage.desc": "Enter edit mode by holding Alt and double-clicking the message",
   "editMessage.title": "Edit message",
-  "findInTopic.desc": "Search every message of the current topic in the right panel, or find text on the open task page",
+  "findInTopic.desc": "Search every message of the current topic in a floating find bar, or find text on the open task page",
   "findInTopic.title": "Find in topic or task",
   "navigateToChat.desc": "Switch to the chat tab and enter Lobe AI",
   "navigateToChat.title": "Switch to default chat",

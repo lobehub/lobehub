@@ -97,7 +97,7 @@ describe('useNotificationList', () => {
 
   it('keeps a row read from another view off the unread view', async () => {
     await seedUnreadView([row('read-elsewhere', true), row('n1', false)]);
-    vi.spyOn(notificationService, 'list').mockImplementation(() => new Promise(() => {}));
+    vi.spyOn(notificationService, 'list').mockImplementation(() => new Promise(() => {}) as never);
 
     const { result } = renderHook(() => useNotificationList({ isRead: false }), { wrapper });
 

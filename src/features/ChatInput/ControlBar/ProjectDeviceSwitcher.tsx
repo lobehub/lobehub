@@ -36,6 +36,7 @@ import {
 } from '@/store/projectWorkingDirectory';
 
 import DeviceDetailPopover from './DeviceDetailPopover';
+import { useDevicePickerOpen } from './devicePickerOpen';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import OptionRow from './OptionRow';
 import {
@@ -136,7 +137,7 @@ const ProjectDeviceSwitcher = ({
 }: ProjectDeviceSwitcherProps) => {
   const { t } = useTranslation(['chat', 'device']);
   const navigate = useWorkspaceAwareNavigate();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useDevicePickerOpen();
   const [showOffline, setShowOffline] = useState(false);
   const currentMachine = useCurrentMachine();
   const { canUseResource } = useChatInputResourceAccess();

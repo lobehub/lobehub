@@ -3,6 +3,7 @@ import {
   evalCaseVersionOf,
   type EvalRunChatConfig,
   type EvalRunModelParams,
+  normalizeBuiltinToolIdentifier,
 } from '@lobechat/types';
 
 import { LOBE_BENCH_KIND } from '@/store/eval/kinds';
@@ -364,7 +365,10 @@ export const getCaseConnectors = (testCase: CaseLike): string[] => {
   const environment = testCase.content?.environment;
   const services = environment?.mock?.services ?? Object.keys(environment?.toolForwarding ?? {});
   return services.filter(
-    (id) => !['lobe-creds', 'lobe-skill-store', 'builtin-skills', 'lobe-skills'].includes(id),
+    (id) =>
+      !['lobe-creds', 'builtin-skill-store', 'builtin-skills'].includes(
+        normalizeBuiltinToolIdentifier(id),
+      ),
   );
 };
 

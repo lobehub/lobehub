@@ -60,14 +60,14 @@ describe('Doubao Speech credentials', () => {
   it('initializes from the user API key or the legacy credentials', () => {
     const withKey = initModelRuntimeWithUserPayload(ModelProvider.DoubaoSpeech, {
       apiKey: 'user-key',
-    })['_runtime'];
+    })['_runtime'] as LobeDoubaoSpeechAI;
     expect(withKey).toBeInstanceOf(LobeDoubaoSpeechAI);
     expect(withKey['credentials']).toMatchObject({ apiKey: 'user-key' });
 
     const legacy = initModelRuntimeWithUserPayload(ModelProvider.DoubaoSpeech, {
       doubaoSpeechAccessToken: 'token',
       doubaoSpeechAppId: 'app',
-    })['_runtime'];
+    })['_runtime'] as LobeDoubaoSpeechAI;
     expect(legacy['credentials']).toMatchObject({ accessToken: 'token', appId: 'app' });
     expect(legacy['credentials'].apiKey).toBeFalsy();
   });
@@ -75,7 +75,9 @@ describe('Doubao Speech credentials', () => {
   it('falls back to DOUBAOSPEECH_API_KEY and DOUBAOSPEECH_PROXY_URL without user credentials', () => {
     vi.stubEnv('DOUBAOSPEECH_PROXY_URL', 'https://proxy.example.com/api/v3');
 
-    const runtime = initModelRuntimeWithUserPayload(ModelProvider.DoubaoSpeech, {})['_runtime'];
+    const runtime = initModelRuntimeWithUserPayload(ModelProvider.DoubaoSpeech, {})[
+      '_runtime'
+    ] as LobeDoubaoSpeechAI;
     expect(runtime['credentials']).toMatchObject({ apiKey: 'server-doubao-key' });
     expect(runtime.baseURL).toBe('https://proxy.example.com');
   });

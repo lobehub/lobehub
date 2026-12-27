@@ -7,11 +7,8 @@ import type { Stream } from 'openai/streaming';
 
 import type { ChatStreamCallbacks } from '../../types';
 import { convertOpenAIUsage } from '../usageConverters';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from './events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from './events';
+import { fuseStages } from './fuse';
 import type {
   ChatPayloadForTransformStream,
   StreamContext,
@@ -19,11 +16,7 @@ import type {
   StreamProtocolToolCallChunk,
   StreamToolCallChunkData,
 } from './protocol';
-import {
-  convertIterableToStream,
-  createTokenSpeedCalculator,
-  generateToolCallId,
-} from './protocol';
+import { convertIterableToStream, generateToolCallId, tokenSpeedStage } from './protocol';
 import { setOpenAIChatCompletionUsageMissingDiagnostics } from './usageMissingDiagnostics';
 
 export const transformQwenStream = (
@@ -214,15 +207,16 @@ export const QwenAIStream = (
   const transformWithPayload = (chunk: OpenAI.ChatCompletionChunk, streamContext: StreamContext) =>
     transformQwenStream(chunk, streamContext, payload);
 
-  return readableStream
-    .pipeThrough(
-      createTokenSpeedCalculator(transformWithPayload, {
+  return readableStream.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      tokenSpeedStage(transformWithPayload, {
         enableStreaming,
         inputStartAt,
         streamStack: streamContext,
       }),
-    )
-    .pipeThrough(createModelEventTransformer((c) => c, streamContext))
-    .pipeThrough(createEventCallbacksTransformer(callbacks, { streamStack: streamContext }))
-    .pipeThrough(createSSEEncoder());
+      modelEventStage((c) => c, streamContext),
+      eventCallbacksStage(callbacks, { streamStack: streamContext }),
+      sseEncoderStage(),
+    ]),
+  );
 };

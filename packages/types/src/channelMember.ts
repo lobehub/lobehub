@@ -53,8 +53,15 @@ export interface ChannelPublicMember {
   nickname?: string | null;
   role: ChannelMemberRole | null;
   status: ChannelMemberStatus;
+  /** Timed out until this ISO time, or `'permanent'`; see `ChannelMemberMetadata.timeoutUntil`. */
+  timeoutUntil?: string | null;
   userAvatar: string | null;
   userId: string | null;
   userName: string | null;
   username: string | null;
+  /**
+   * Agent members only: the Agent's own word for working (`chatConfig.workingStatusText`), shown
+   * in place of the default working state; null when it sets none.
+   */
+  workingStatusText?: string | null;
 }

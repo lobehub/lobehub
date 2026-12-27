@@ -13,9 +13,9 @@ import type { TopicMetadataPatch, TopicUpdateOptions } from './types';
 export const resolveConversationMode = async (
   ctx: TopicModelContext,
   id: string,
-  fallback: ConversationMode,
+  _fallback: ConversationMode,
 ): Promise<ConversationMode> =>
-  ctx.db.transaction(async (tx) => {
+  ctx.db.transaction(async (tx): Promise<ConversationMode> => {
     const scope = and(eq(topics.id, id), ctx.ownership());
     const [topic] = await tx
       .select({ metadata: topics.metadata })
@@ -23,24 +23,26 @@ export const resolveConversationMode = async (
       .where(scope)
       .for('update');
     if (!topic) throw new Error('Conversation topic is unavailable');
-    if (topic.metadata?.conversationMode) return topic.metadata.conversationMode;
+    if (topic.metadata?.conversationMode === 'agent') return 'agent';
+    if (topic.metadata?.conversationMode === 'chat') {
+      await tx
+        .update(topics)
+        .set({ metadata: { ...topic.metadata, conversationMode: 'agent' } })
+        .where(scope);
+      return 'agent';
+    }
     const [firstUser] = await tx
-      .select({ metadata: messages.metadata })
+      .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.topicId, id), eq(messages.role, 'user'), ctx.messageOwnership()))
       .orderBy(messages.createdAt, messages.id)
       .limit(1);
-    if (!firstUser) return fallback;
-    // `messages.metadata` is an untyped jsonb column; name the one field read
-    // here instead of relying on its inferred type, which the parallel type
-    // checker does not resolve the same way every run.
-    const metadata = firstUser.metadata as { conversationMode?: ConversationMode } | null;
-    const mode = metadata?.conversationMode ?? fallback;
+    if (!firstUser) return 'agent';
     await tx
       .update(topics)
-      .set({ metadata: { ...topic.metadata, conversationMode: mode } })
+      .set({ metadata: { ...topic.metadata, conversationMode: 'agent' } })
       .where(scope);
-    return mode;
+    return 'agent';
   });
 
 /**

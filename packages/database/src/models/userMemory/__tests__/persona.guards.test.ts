@@ -1,9 +1,10 @@
 // @vitest-environment node
+import { USER_MEMORY_PERSONA_FILE_TYPE } from '@lobechat/const';
 import { inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { userPersonaDocuments, users } from '../../../schemas';
+import { documentHistories, documents, userPersonaDocuments, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { UserPersonaModel } from '../persona';
 
@@ -66,15 +67,89 @@ describe('UserPersonaModel guards', () => {
     expect(await new UserPersonaModel(serverDB, otherUserId).getLatestDocument()).toBeUndefined();
   });
 
-  it('lists default-profile versions of the user with the default limit', async () => {
+  it('lists default-profile versions of the user from document_histories only', async () => {
     const model = new UserPersonaModel(serverDB, userId);
-    await model.upsertPersona({ persona: 'v1', snapshot: 'v1' });
-    await model.upsertPersona({ persona: 'v2', snapshot: 'v2' });
-    await model.upsertPersona({ persona: 'work', profile: 'work', snapshot: 'work' });
-    await new UserPersonaModel(serverDB, otherUserId).upsertPersona({
-      persona: 'theirs',
-      snapshot: 'theirs',
+    const makeEditorData = (text: string) => ({
+      root: {
+        children: [{ children: [{ text, type: 'text' }], type: 'paragraph' }],
+        type: 'root',
+      },
     });
+    const makeDoc = async (id: string, ownerId: string, profile: string) => {
+      const [doc] = await serverDB
+        .insert(documents)
+        .values({
+          content: `${profile} current`,
+          fileType: USER_MEMORY_PERSONA_FILE_TYPE,
+          id,
+          source: `user-memory:persona:${profile}`,
+          sourceType: 'agent',
+          title: 'Persona',
+          totalCharCount: 10,
+          totalLineCount: 1,
+          userId: ownerId,
+          visibility: 'private',
+          workspaceId: null,
+        })
+        .returning();
+      return doc!;
+    };
+
+    const defaultDoc = await makeDoc('doc_guard_default', userId, 'default');
+    const workDoc = await makeDoc('doc_guard_work', userId, 'work');
+    const otherDoc = await makeDoc('doc_guard_other', otherUserId, 'default');
+
+    await model.upsertPersona({
+      documentId: defaultDoc.id,
+      persona: 'v3',
+      recordLegacyHistory: false,
+    });
+    await model.upsertPersona({
+      documentId: workDoc.id,
+      persona: 'work',
+      profile: 'work',
+      recordLegacyHistory: false,
+    });
+    await new UserPersonaModel(serverDB, otherUserId).upsertPersona({
+      documentId: otherDoc.id,
+      persona: 'theirs',
+      recordLegacyHistory: false,
+    });
+
+    await serverDB.insert(documentHistories).values([
+      {
+        documentId: defaultDoc.id,
+        editorData: makeEditorData('v1'),
+        id: 'dh_guard_1',
+        saveSource: 'llm_call',
+        savedAt: new Date('2026-12-20T00:00:00.000Z'),
+        userId,
+      },
+      {
+        documentId: defaultDoc.id,
+        editorData: makeEditorData('v2'),
+        id: 'dh_guard_2',
+        saveSource: 'llm_call',
+        savedAt: new Date('2026-12-21T00:00:00.000Z'),
+        userId,
+      },
+      {
+        documentId: workDoc.id,
+        editorData: makeEditorData('work'),
+        id: 'dh_guard_work',
+        saveSource: 'llm_call',
+        savedAt: new Date('2026-12-21T00:00:00.000Z'),
+        userId,
+      },
+      {
+        documentId: otherDoc.id,
+        editorData: makeEditorData('theirs'),
+        id: 'dh_guard_other',
+        saveSource: 'llm_call',
+        savedAt: new Date('2026-12-21T00:00:00.000Z'),
+        userId: otherUserId,
+      },
+    ]);
 
     const versions = await model.listVersions();
 

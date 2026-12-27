@@ -339,4 +339,33 @@ describe('active conversation projection', () => {
       expect(useAgentStore.getState().activeAgentId).toBeUndefined();
     });
   });
+
+  it('projects a standalone topic route onto the agent the topic belongs to', () => {
+    projectActiveConversationCoordinate(
+      resolveActiveConversationCoordinate({
+        params: { topicId: 'tpc_1' },
+        topicAgentId: 'agent-new',
+        url: '/topic/tpc_1',
+      }),
+    );
+
+    expect(useAgentStore.getState().activeAgentId).toBe('agent-new');
+    expect(useChatStore.getState()).toMatchObject({
+      activeAgentId: 'agent-new',
+      activeThreadId: null,
+      activeTopicId: 'tpc_1',
+    });
+  });
+
+  it('selects a standalone topic without clearing the agent while the owner is unknown', () => {
+    projectActiveConversationCoordinate(
+      resolveActiveConversationCoordinate({ params: { topicId: 'tpc_1' }, url: '/topic/tpc_1' }),
+    );
+
+    expect(useAgentStore.getState().activeAgentId).toBe('agent-old');
+    expect(useChatStore.getState()).toMatchObject({
+      activeAgentId: 'agent-old',
+      activeTopicId: 'tpc_1',
+    });
+  });
 });

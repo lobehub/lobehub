@@ -1,4 +1,4 @@
-import { AGENT_CHAT_TOPIC_URL, AGENT_CHAT_URL } from '@lobechat/const';
+import { TOPIC_AGENT_QUERY, TOPIC_DRAFT_URL, TOPIC_URL } from '@lobechat/const';
 import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +21,7 @@ import { useHomeStore } from '@/store/home';
 import { appendEditorDocument } from '@/utils/appendEditorDocument';
 
 import { useResolvedHomeAgentId } from '../AgentSelect/useResolvedHomeAgentId';
+import { markHomeComposerHandoff } from '../composerHandoff';
 import { HOME_UPLOAD_CONTEXT_KEY } from './constants';
 
 /**
@@ -241,13 +242,25 @@ export const useSend = () => {
                 });
               },
               onTopicCreated: (topicId) => {
-                router.replace(AGENT_CHAT_TOPIC_URL(selectedAgentId, topicId, false));
+                // Same route as the draft, so the conversation stays mounted. The agent
+                // rides along until the topic detail loads and can name it itself.
+                // Synchronous: right after this the send empties the blank conversation
+                // into the new topic, and a transition would paint that empty draft
+                // (the agent's welcome) for a few frames between Home and the messages.
+                router.replace(TOPIC_URL(topicId), {
+                  flushSync: true,
+                  query: { [TOPIC_AGENT_QUERY]: selectedAgentId },
+                  replace: true,
+                });
               },
               pageSelections,
             });
 
             submitted = true;
-            router.push(AGENT_CHAT_URL(selectedAgentId, false));
+            // Open the conversation in place, beside the Home sidebar, rather than
+            // leaving for the agent's own page; the composer slides down into it.
+            markHomeComposerHandoff();
+            router.push(TOPIC_DRAFT_URL(selectedAgentId), { replace: true });
           }
         }
       } catch (error) {

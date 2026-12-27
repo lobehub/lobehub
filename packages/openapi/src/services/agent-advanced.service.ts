@@ -275,9 +275,9 @@ export class AgentAdvancedService extends BaseService {
   // ==================== Transfer ====================
 
   /**
-   * `viaApiKey`: an API key is bound to one scope (a personal key to the
-   * personal space, a workspace key to its workspace — see the workspace
-   * middleware). A move to another workspace or to the personal space would
+   * `viaApiKey`: an API key or an OAuth app's client_credentials token is
+   * bound to one scope (a personal one to the personal space, a workspace one
+   * to its workspace — see the workspace middleware). A move to another workspace or to the personal space would
    * write outside that binding, which the procedure cannot see because it
    * only checks the user's own rights in the target. Keys may therefore only
    * hand an agent to another member of their own workspace.
@@ -291,7 +291,7 @@ export class AgentAdvancedService extends BaseService {
       throw new ApiException(
         403,
         'forbidden',
-        'An API key cannot move an agent out of the scope it is bound to; use targetMemberId to hand it to another member of this workspace, or move it in the product',
+        'An API key or OAuth app token cannot move an agent out of the scope it is bound to; use targetMemberId to hand it to another member of this workspace, or move it in the product',
       );
     }
     await this.assertAgentVisible(agentId);

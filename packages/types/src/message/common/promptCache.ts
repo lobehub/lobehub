@@ -11,6 +11,8 @@ import { z } from 'zod';
  * still miss the cache earlier when it lands on another upstream account.
  */
 export interface MessagePromptCache {
+  /** The turn used the 1h rewrite estimate before automatic lifetime selection. */
+  explicitOneHour?: boolean;
   /** Epoch milliseconds at which the request was sent to the provider. */
   requestStartedAt: number;
   /** Cache lifetime the request asked for, in seconds (300 for `5m`, 3600 for `1h`). */
@@ -18,6 +20,7 @@ export interface MessagePromptCache {
 }
 
 export const MessagePromptCacheSchema = z.object({
+  explicitOneHour: z.boolean().optional(),
   requestStartedAt: z.number(),
   ttlSeconds: z.number(),
 });

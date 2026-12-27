@@ -2,6 +2,7 @@ import type { AgentRuntime, AgentRuntimeContext } from '@lobechat/agent-runtime'
 import { getLlmCallCount } from '@lobechat/agent-runtime';
 import debug from 'debug';
 
+import type { MessageRowCache } from '@/database/models/message';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
 
 import { isSuccessLikeCompletionReason } from '../../CompletionLifecycle';
@@ -77,7 +78,9 @@ export async function runAndReconcileStep(
   // classify here so the raw error doesn't reach Redis state, the
   // success-path trace finalize, or `persistCompletion`'s JSONB write.
   if (stepResult.newState.error) {
-    stepResult.newState.error = formatErrorForState(stepResult.newState.error);
+    stepResult.newState.error = formatErrorForState(stepResult.newState.error, {
+      configuredProvider: stepResult.newState.modelRuntimeConfig?.provider,
+    });
   }
   logToolCallPc(operationId, stepIndex, 'post.runtime_step_returned', () => ({
     errorCategory: stepResult.newState.error?.category ?? null,
@@ -87,14 +90,8 @@ export async function runAndReconcileStep(
   }));
 
   // Check if the operation was interrupted while the step was executing
-  // (e.g., user clicked abort during a long LLM call). Prefer the tiny
-  // sentinel, then check the persisted status: some stops (share-run gate,
-  // client LLM wait, intervention) persist `status: 'interrupted'` without
-  // the sentinel. Only the status is read, not the whole state blob.
-  const sentinelInterrupted = await deps.coordinator.isInterrupted(operationId);
-  const wasInterrupted = sentinelInterrupted
-    ? true
-    : (await deps.coordinator.loadAgentStatus(operationId)) === 'interrupted';
+  // (e.g., user clicked abort during a long LLM call).
+  const wasInterrupted = await deps.coordinator.isStopped(operationId);
   logToolCallPc(operationId, stepIndex, 'post.latest_state_loaded', () => ({
     interrupted: wasInterrupted,
   }));
@@ -172,6 +169,7 @@ export async function saveAndPublishStep(
     assertOwnership,
     deferMessagePatch,
     gatewayMessagePatchEnabled,
+    messageRowCache,
     operationId,
     startAt,
     stepIndex,
@@ -186,6 +184,8 @@ export async function saveAndPublishStep(
      */
     deferMessagePatch: boolean;
     gatewayMessagePatchEnabled: boolean;
+    /** See `AgentExecutionParams.messageRowCache`. */
+    messageRowCache?: MessageRowCache;
     operationId: string;
     startAt: number;
     stepIndex: number;
@@ -260,6 +260,7 @@ export async function saveAndPublishStep(
       // Read like the entry read it is diffed against: without group members
       // and without the tool payload keys the projection drops.
       const settledUiMessages = await deps.queryUiMessages(stepResult.newState, {
+        rowCache: messageRowCache,
         skipCompressedMembers: true,
         skipWorks: shouldContinue,
         viewModelPluginState: true,

@@ -56,6 +56,14 @@ describe('builtin executor registry', () => {
     // First test to load every builtin executor; the cold import alone can pass 5s on CI.
   }, 30_000);
 
+  it('runs calculator calls persisted under the pre-rename identifier', async () => {
+    await registerBuiltinToolExecutors();
+
+    for (const identifier of ['builtin-calculator', 'lobe-calculator']) {
+      await expect(hasExecutor(identifier, 'calculate')).resolves.toBe(true);
+    }
+  }, 30_000);
+
   it('runs skills calls, authoring included, under the current and the pre-rename identifier', async () => {
     await registerBuiltinToolExecutors();
 

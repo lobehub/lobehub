@@ -1,6 +1,9 @@
 import { DEFAULT_SECURITY_BLACKLIST, InterventionChecker } from '@lobechat/agent-runtime';
 import type { HumanInterventionConfig } from '@lobechat/types';
-import { classifyToolInterventionPresentation } from '@lobechat/types';
+import {
+  classifyToolInterventionPresentation,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 
 export type ApprovalChoice = 'approve' | 'approve-remember' | 'reject';
 
@@ -119,7 +122,10 @@ export const approveChoiceLabelKeys = ({
   identifier: string;
 }) => {
   const [toolKey, shared] = APPROVE_LABEL_KEY[choice];
-  return { shared, tool: `builtins.${identifier}.${toolKey}.${apiName}` };
+  return {
+    shared,
+    tool: `builtins.${normalizeBuiltinToolIdentifier(identifier)}.${toolKey}.${apiName}`,
+  };
 };
 
 /** The dynamic audit type of an intervention config, when it has one. */

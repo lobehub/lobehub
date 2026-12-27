@@ -3,12 +3,13 @@ import {
   AgentRuntime,
   findInMessages,
   GeneralChatAgent,
+  getRunIdentity,
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
 import {
-  AGENT_ACCOUNT_OUTBOUND_AUDIT,
-  createAgentAccountOutboundAudit,
-} from '@lobechat/builtin-tool-agent-account';
+  AGENT_EMAIL_OUTBOUND_AUDIT,
+  createAgentEmailOutboundAudit,
+} from '@lobechat/builtin-tool-agent-email';
 import { DASHBOARD_DRY_RUN_AUDIT } from '@lobechat/builtin-tool-dashboard';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { dynamicInterventionAudits } from '@lobechat/builtin-tools/dynamicInterventionAudits';
@@ -146,8 +147,10 @@ async function expireLocalDeferredShell(
           })
         ).content,
       controlCompletedToolResult: (input) => deps.controlCompletedToolResult(input),
+      // The state loaded above is the parked one: it names this call's row.
+      findParkedToolMessageId: async (_operationId, callId) =>
+        state.pendingToolMessageIds?.[callId],
       messageModel: deps.messageModel,
-      serverDB: deps.serverDB,
       tryResumeParentFromAsyncTool: (params, resumeOptions) =>
         deps.tryResumeParentFromAsyncTool(params, resumeOptions),
     },
@@ -242,6 +245,29 @@ const holdsMailFromOutside = async (
 };
 
 /**
+ * The run's context window: the one the user set on their own model row (custom
+ * models exist only there), then the model card's. Undefined when neither names
+ * one, which leaves the default to the token counter.
+ */
+const resolveContextWindowTokens = async (
+  config: AgentState['modelRuntimeConfig'],
+): Promise<number | undefined> => {
+  if (!config?.model || !config.provider) return undefined;
+
+  const facts = config.modelFacts;
+  if (facts?.model === config.model && facts.provider === config.provider) {
+    const userWindow = facts.userModelRow?.contextWindowTokens;
+    if (userWindow && userWindow > 0) return userWindow;
+  }
+
+  return getModelPropertyWithFallback<number | undefined>(
+    config.model,
+    'contextWindowTokens',
+    config.provider,
+  );
+};
+
+/**
  * Create Agent Runtime instance
  */
 export async function createAgentRuntime(
@@ -275,14 +301,7 @@ export async function createAgentRuntime(
 ) {
   const state = agentState as AgentState | undefined;
   const modelRuntimeConfig = state?.modelRuntimeConfig;
-  const contextWindowTokens =
-    modelRuntimeConfig?.model && modelRuntimeConfig?.provider
-      ? await getModelPropertyWithFallback<number | undefined>(
-          modelRuntimeConfig.model,
-          'contextWindowTokens',
-          modelRuntimeConfig.provider,
-        )
-      : undefined;
+  const contextWindowTokens = await resolveContextWindowTokens(modelRuntimeConfig);
 
   const world = state?.world;
   const origin = state?.origin;
@@ -300,7 +319,7 @@ export async function createAgentRuntime(
       ...dynamicInterventionAudits,
       // A run that may be acting on mail from outside answers to whoever wrote
       // it: every send it makes waits for the owner's approval.
-      [AGENT_ACCOUNT_OUTBOUND_AUDIT]: createAgentAccountOutboundAudit({
+      [AGENT_EMAIL_OUTBOUND_AUDIT]: createAgentEmailOutboundAudit({
         holdEverySend: () => holdsMailFromOutside(deps.serverDB, origin),
       }),
       [DASHBOARD_DRY_RUN_AUDIT]: createWidgetDryRunAudit(
@@ -370,10 +389,12 @@ export async function createAgentRuntime(
     onGroupMemberResult: (params) => deps.completeGroupMemberBarrier(params),
     hookDispatcher,
     isInterrupted: deps.coordinator.isInterrupted.bind(deps.coordinator),
+    isolatedVisitorUserId: principal?.actor?.isolatedVisitorUserId,
     loadAgentState: deps.coordinator.loadAgentState.bind(deps.coordinator),
     messageModel: deps.messageModel,
     modelRuntimeConfig,
     operationId,
+    run: state && getRunIdentity(state),
     scheduleShellExpiry: deps.queueService
       ? async ({ delayMs, operationId: expiryOperationId, toolCallId, toolMessageId }) => {
           await deps.queueService!.scheduleMessage({

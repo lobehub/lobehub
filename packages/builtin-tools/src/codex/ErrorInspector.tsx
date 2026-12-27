@@ -1,8 +1,8 @@
 'use client';
 
-import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx, Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { AlertTriangle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,26 +13,6 @@ export interface CodexErrorArgs {
   type?: string;
 }
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  icon: css`
-    flex: none;
-    color: ${cssVar.colorWarning};
-  `,
-  message: css`
-    overflow: hidden;
-
-    min-width: 0;
-
-    color: ${cssVar.colorWarningText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  root: css`
-    gap: 6px;
-    align-items: center;
-  `,
-}));
-
 const ErrorInspector = memo<BuiltinInspectorProps<CodexErrorArgs>>(
   ({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
     const { t } = useTranslation('plugin');
@@ -42,20 +22,11 @@ const ErrorInspector = memo<BuiltinInspectorProps<CodexErrorArgs>>(
     });
 
     return (
-      <div
-        className={cx(inspectorTextStyles.root, styles.root)}
-        data-testid="codex-error-inspector"
-      >
-        <Icon className={styles.icon} icon={AlertTriangle} />
-        <span
-          className={cx(
-            styles.message,
-            (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-          )}
-        >
-          {message || fallback}
-        </span>
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        icon={<AlertTriangle color={cssVar.colorWarning} size="1em" />}
+        title={message || fallback}
+      />
     );
   },
 );

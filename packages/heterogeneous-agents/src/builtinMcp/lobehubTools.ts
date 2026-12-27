@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
+import { LOBEHUB_EXEC_TOOL_NAME, LOBEHUB_SEARCH_TOOL_NAME } from './constants';
 import type { McpExtraTool, McpToolResult } from './LobeBuiltinMcpServer';
+import type { ToolImageInput } from './toolImages';
+import { loadToolImages } from './toolImages';
 
-export const LOBEHUB_SEARCH_TOOL_NAME = 'lobehub_search';
-export const LOBEHUB_EXEC_TOOL_NAME = 'lobehub_exec';
+export { LOBEHUB_EXEC_TOOL_NAME, LOBEHUB_SEARCH_TOOL_NAME } from './constants';
 
 export interface LobeHubToolCategory {
   apiCount: number;
@@ -29,6 +31,8 @@ export type LobeHubToolSearchResult =
 export interface LobeHubToolExecResult {
   content: string;
   error?: { message: string; type?: string };
+  /** Pictures of the result; inline base64 or URLs the producer downloads for the agent. */
+  images?: ToolImageInput[];
   success: boolean;
 }
 
@@ -147,7 +151,11 @@ export const buildLobeHubMcpTools = (port: LobeHubToolPort): McpExtraTool[] => [
           : {};
       try {
         const result = await port.exec(operationId, { api, arguments: toolArgs, identifier });
-        if (result.success) return text(result.content || '(no output)');
+        if (result.success) {
+          const answer = text(result.content || '(no output)');
+          if (result.images?.length) answer.content.push(...(await loadToolImages(result.images)));
+          return answer;
+        }
         return text(result.content || result.error?.message || 'The tool call failed.', true);
       } catch (error) {
         return text(`LobeHub tool call failed: ${errorMessage(error)}`, true);

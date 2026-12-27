@@ -106,6 +106,18 @@ const stripOptimistic = (resource: ResourceItem): ResourceItem => {
   return rest;
 };
 
+/**
+ * Apply an update's response to a list row. It comes from the single-item
+ * endpoints, which leave out fields only the lists carry (who made the row, its
+ * knowledge bases); an update changes none of those, so the row keeps them.
+ */
+const confirmRow = (row: ResourceItem, confirmed: ResourceItem): ResourceItem => ({
+  ...stripOptimistic(row),
+  ...(Object.fromEntries(
+    Object.entries(stripOptimistic(confirmed)).filter(([, value]) => value !== undefined),
+  ) as ResourceItem),
+});
+
 /** The `ResourceSyncResult` plus the SWR-era aliases the explorer consumes. */
 export interface ResourceListSyncResult extends ReplicaSyncResult {
   /** Nothing painted yet and a fetch is on its way (the list/masonry skeletons). */
@@ -781,7 +793,7 @@ export class ResourceActionImpl {
     try {
       result = (await resourceService.updateResource(id, updates)) as ResourceItem;
       this.#commitListOptimistic(token, 'updateResource', (data) =>
-        this.#patchRow(data, id, () => result),
+        this.#patchRow(data, id, (row) => confirmRow(row, result)),
       );
     } catch (error) {
       token?.rollback();
@@ -792,8 +804,7 @@ export class ResourceActionImpl {
     // under another sort, view mode or filter, which a later (or offline) visit
     // would paint with the old name: apply the confirmed row to every loaded
     // and persisted variant.
-    const confirmed = stripOptimistic(result);
-    this.#resourceList.updateEntity<ResourceItem>(id, () => confirmed);
+    this.#resourceList.updateEntity<ResourceItem>(id, (row) => confirmRow(row, result));
   };
 
   moveResource = async (id: string, parentId: string | null): Promise<void> => {

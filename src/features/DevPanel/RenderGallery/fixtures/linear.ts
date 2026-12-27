@@ -1,13 +1,52 @@
 'use client';
 
-import { defineFixtures, single } from './_helpers';
+import { defineFixtures, single, variants } from './_helpers';
+
+const issues = [
+  {
+    assignee: 'Lin',
+    description:
+      'The price is cut off on small screens.\n\n1. Open the pricing page on a phone\n2. Scroll to the third plan',
+    id: 'WEB-128',
+    links: [
+      { title: 'Fix the price column', url: 'https://github.com/lobehub/lobehub/pull/16430' },
+    ],
+    priority: { name: 'High', value: 2 },
+    project: 'Website',
+    status: 'In Review',
+    team: 'Web',
+    title: 'Pricing table overflows on phones',
+    updatedAt: '2026-12-25T09:00:00.000Z',
+    url: 'https://linear.app/example/issue/WEB-128',
+  },
+  {
+    id: 'WEB-131',
+    status: 'Todo',
+    team: 'Web',
+    title: 'Footer links open in the same tab',
+    updatedAt: '2026-12-24T09:00:00.000Z',
+    url: 'https://linear.app/example/issue/WEB-131',
+  },
+];
 
 // list_teams returns a flat collection of entities whose only metadata is
 // createdAt / updatedAt — the canonical case for the compact inline meta row.
 export default defineFixtures({
   identifier: 'linear',
-  apiList: [{ description: 'List all teams in the workspace', name: 'list_teams' }],
+  apiList: [
+    { description: 'Read one issue', name: 'get_issue' },
+    { description: 'List issues in the workspace', name: 'list_issues' },
+    { description: 'List all teams in the workspace', name: 'list_teams' },
+  ],
   fixtures: {
+    get_issue: single({
+      args: { id: 'WEB-128' },
+      content: JSON.stringify(issues[0]),
+    }),
+    list_issues: variants([
+      { args: {}, content: JSON.stringify({ issues }), label: 'Issues' },
+      { args: {}, content: JSON.stringify({ issues: [] }), label: 'None' },
+    ]),
     list_teams: single({
       args: {},
       content: JSON.stringify({

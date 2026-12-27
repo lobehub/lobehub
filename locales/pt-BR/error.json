@@ -82,7 +82,6 @@
   "response.520": "Pedimos desculpas, o servidor encontrou um problema inesperado. Tente novamente mais tarde; estamos trabalhando para resolver.",
   "response.522": "Pedimos desculpas, a conexão com o servidor expirou. Isso pode ser causado por instabilidade na rede. Tente novamente mais tarde.",
   "response.524": "Pedimos desculpas, o servidor demorou para responder. Tente novamente mais tarde.",
-  "response.AccountPoolUnavailable": "Nenhuma conta no pool de contas pode assumir esta execução agora. Verifique o pool e tente novamente.",
   "response.CreateMessageError": "Desculpe, a mensagem não pôde ser enviada. Copie o conteúdo e tente novamente. A mensagem será perdida ao atualizar a página.",
   "response.DeviceGatewayNotConfigured": "Não foi possível acessar um dispositivo de execução para este agente. Conecte um dispositivo ou configure o gateway de dispositivos no servidor e tente novamente.",
   "response.DeviceRejected": "O dispositivo recusou iniciar esta execução.",

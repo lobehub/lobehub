@@ -2,7 +2,7 @@
 name: acceptance
 license: Apache-2.0
 metadata:
-  version: "0.11.0"
+  version: "0.11.2"
 description: >
   Verify delivery outcomes on the real product, capture inspected evidence,
   and deliver an acceptance report with the lh CLI: published to LobeHub when
@@ -39,7 +39,7 @@ directory).
 | Completed acceptance rendered locally (`report.html`) and still covers the delivery                                                  | Reuse its report and coverage. When the user now wants others to review it, publish the existing rounds with `lh acceptance publish <acceptanceDir>` — [Local reports](#local-reports-when-not-signed-in); never re-run cases to share them.                                                              |
 | Completed acceptance report and evidence exist locally and still cover the delivery                                                  | Inspect coverage and artifacts, then upload that report using [report.md](references/report.md). Preserve the original execution provenance; no product rerun, new plan, or repeated completed checker review is needed merely for upload.                                                                  |
 | The delivery was already exercised on the real product earlier in this session (observations and raw artifacts exist, no report yet) | Do not rerun, re-plan, or open a checker stage. Write `plan[]` and `cases[]` from the observations already made, attach the original artifacts (logs, command output, captures) with their original provenance, disclose any required medium that was never captured instead of recapturing it, and ingest. |
-| Product behavior lacks valid evidence, or relevant behavior changed after verification                                               | Execute only the missing or affected outcomes, retain unaffected evidence with its original provenance, and publish according to the round rules below.                                                                                                                                                     |
+| Product behavior lacks valid evidence, or relevant behavior changed after verification                                               | Execute only the missing or affected outcomes; omit unaffected checks from the new round's `plan[]` and `cases[]` so the acceptance page keeps their earlier-round evidence and provenance automatically, and publish according to the round rules below. |
 
 Evidence is reusable when its criteria cover the requested behavior, its artifacts
 are available and support the observations, and subsequent code, dependency,
@@ -80,8 +80,11 @@ The primary resolves findings and tells the runner when execution or publication
 may proceed. There is no per-case approval loop or repeated full review after fixes.
 
 Follow-up rounds have no independent checker gate. Assign new artifact inspection
-to one capable owner and re-run only affected cases; before recapturing a visual
-case, write its fixture data into the round's review notes
+to one capable owner, re-run only new or affected cases, and omit unaffected
+checks from the new round's `plan[]` and `cases[]`
+([round rules](#rounds-are-immutable--repair-means-a-new-round)); before
+recapturing a visual case, write its fixture data into the round's review notes, and reuse the test
+data identifiers earlier rounds recorded there
 ([report.md](references/report.md#workflow)). If delegation is unavailable,
 use one bounded execution context and disclose missing independent review.
 If model selection is unavailable, record the actual or inherited model rather
@@ -253,14 +256,29 @@ A published round is a permanent record. **Never re-submit into a round after
 changing the code** — publish the re-verification as the next round and let the
 acceptance page show the progression.
 
-Before a repair round, read the aggregate with
-`lh acceptance view <acceptanceId | type:id | acceptanceDir> --json`. Omit checks whose latest
-`userReview.action` is `accept`; address non-stale rejects under their exact
-stable ids; when a check semantically replaces another, declare
-`supersedes: ['old-id']` and repeat the full lineage in every later round that
-reuses the successor id. Pass `--acceptance <acceptanceId>` so the round joins
-the same history; a local round joins it by being written in the same
-acceptance directory.
+Before a follow-up or repair round, read the aggregate with
+`lh acceptance view <acceptanceId | type:id | acceptanceDir> --json`. Address
+non-stale rejects and any affected checks under their exact stable ids; when a
+check semantically replaces another, declare `supersedes: ['old-id']` and repeat
+the full lineage in every later round that reuses the successor id. Pass
+`--acceptance <acceptanceId>` so the round joins the same history; a local round
+joins it by being written in the same acceptance directory.
+
+**Delta-only follow-up rounds:** put **only checks added or re-verified in this
+round** into `plan[]` and `cases[]`. **Omit every unaffected check from both
+`plan[]` and `cases[]`, whether or not its latest `userReview.action` is
+`accept`** (including when `userReview` is `null` and feedback came only in
+chat). Leaving an unaffected check in `plan[]` without a case renders it as
+**未执行** in that round; omitting it from both lets the acceptance page keep
+its earlier-round evidence and original provenance in the aggregate "All rounds"
+view while the "Round N" view shows only this round's changes.
+
+**Never carry over earlier-round results:** do not copy prior screenshots or
+text into the new round's `assets/` or re-upload them as fresh outcomes (for
+example, prefixed with `[reused from round N]` or `[复用第 N 轮]`). The **only**
+file a follow-up round may reuse from an earlier round is an unchanged `before`
+baseline image inside a `before`/`after` comparison pair for a check actually
+re-verified in this round, paired with freshly captured `after` evidence.
 
 ## Rules you will be tempted to skip
 
@@ -274,6 +292,7 @@ excuse below was made in a real round.
 | "The black frame is probably display sleep / a permission"                                             | Measure first: pixel brightness, the permission bit, an A/B with one variable toggled. Publish "confirmed by X" or "suspected", never a guess. |
 | "Let me ask how they want it run" / "I'll click Sign in and you authorize" / "too small to screenshot" | Environment mechanics are yours: full isolated run, auth by direct injection (never an interactive login — it hijacks the user's browser), a screenshot for every user-facing change. Ask only about the product decision. |
 | "One more config edit and the env will boot" / "I'll mock it" / "I'll drive the rest myself"           | Timebox. Inventory running instances, probe for the real capability before mocking (a mock that records nothing is not in the path), re-delegate a dead subagent's remaining steps. Search the project layer (`.agents/acceptance/`, including `references/`) for the exact error before asking; if it has no fix, revert experiments and ask for the missing prerequisite. |
+| "The user doubts this verdict, so it must be wrong"                                                    | Re-check the case against its recorded expectation basis and evidence first. Change the verdict only on new evidence or a wrong basis, and name which; otherwise explain the verdict from that basis. |
 | "The fix is in and tests pass — verified"                                                              | Reproduce the failure's precondition first, then verify with it held. A run that cannot fail proves nothing; "reproduces sometimes" means an unnamed precondition. When the mocked seam is the suspect, drop the mock. |
 
 ## Pick the surface by the user-visible outcome

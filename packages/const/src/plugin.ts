@@ -37,6 +37,8 @@ export const SCM_EVENT_TAG = 'scmEvent';
 /** One goal manager planning turn: why it started, what changed since the last one, and the standing contract. */
 export const GOAL_TURN_TAG = 'goalTurn';
 export const TOOL_TAG = 'tool';
+/** A saved vault credential attached to a user message by reference: `<credential key name />`. */
+export const CREDENTIAL_TAG = 'credential';
 export const USER_FEEDBACK_TAG = 'user_feedback';
 // https://regex101.com/r/TwzTkf/2
 export const ARTIFACT_TAG_REGEX = /<lobeArtifact\b[^>]*>(?<content>[\S\s]*?)(?:<\/lobeArtifact>|$)/;

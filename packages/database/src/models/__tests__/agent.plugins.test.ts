@@ -44,6 +44,16 @@ describe('AgentModel.listPluginModes', () => {
     ]);
   });
 
+  it('lists every explicit mode of the caller’s agents at once', async () => {
+    await insertAgent('a-mixed', ['web', { identifier: 'pptx', mode: 'disabled' }]);
+    await insertAgent('a-none', []);
+    await insertAgent('a-other', ['pptx'], { userId: otherUserId });
+
+    expect(await new AgentModel(serverDB, userId).listAllPluginModes()).toEqual([
+      { agentId: 'a-mixed', modes: { pptx: 'disabled', web: 'pinned' } },
+    ]);
+  });
+
   it('skips other users, virtual and heterogeneous agents', async () => {
     await insertAgent('a-other', ['pptx'], { userId: otherUserId });
     await insertAgent('a-virtual', ['pptx'], { virtual: true });

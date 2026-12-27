@@ -493,7 +493,7 @@ describe('CoalescingBatchIngester', () => {
     ]);
   });
 
-  it('drain rethrows once retries are exhausted so the CLI can finish(result: error)', async () => {
+  it('drain rethrows once uploads have stalled so the CLI can finish(result: error)', async () => {
     const ingest = vi.fn(async () => {
       throw new Error('server down');
     });
@@ -502,26 +502,26 @@ describe('CoalescingBatchIngester', () => {
     ingester.push(toolEvent(1));
     const drained = ingester.drain();
     const assertion = expect(drained).rejects.toThrow('server down');
-    // Back-off schedule: 500 + 1000 + 2000 + 4000 + 8000 ms.
-    await vi.advanceTimersByTimeAsync(20_000);
+    // Back-off schedule: 500 + 1000 + 2000 + 4000 + 8000 ms per round, rounds
+    // 30 s apart, until the five-minute stall timeout.
+    await vi.advanceTimersByTimeAsync(7 * 60_000);
     await assertion;
-
-    expect(ingest).toHaveBeenCalledTimes(6); // initial + 5 retries
   });
 
-  it('preserves snapshots and ordered events when the server recovers after the retry window', async () => {
+  it('preserves snapshots and ordered events when the server recovers after a failed round', async () => {
     const ingest = vi.fn<IngestSink['ingest']>().mockRejectedValue(new Error('server down'));
     const ingester = new CoalescingBatchIngester({ finish: vi.fn(), ingest });
     ingester.push(toolEvent(1));
-    const assertion = expect(ingester.drain()).rejects.toThrow('server down');
     await vi.advanceTimersByTimeAsync(20_000);
-    await assertion;
+    expect(ingest).toHaveBeenCalledTimes(6);
 
     ingest.mockResolvedValue(undefined);
     ingester.push(textEvent('Recovered '));
     ingester.push(textEvent('response'));
     ingester.push(toolEvent(2));
-    await ingester.drain();
+    const drained = ingester.drain();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await drained;
 
     const recovered = ingest.mock.calls.at(-1)![0];
     expect(recovered.map((event) => event.type)).toEqual([
@@ -536,6 +536,42 @@ describe('CoalescingBatchIngester', () => {
       snapshotSeq: 1,
     });
     expect(recovered[2].data?.toolCallId).toBe('tc-2');
+  });
+
+  describe('heartbeat', () => {
+    const heartbeatEvent = () => makeEvent('step_complete', { phase: 'operation_heartbeat' });
+
+    it('rides the queue while uploads go through', async () => {
+      const { batches, sink } = createSink();
+      const ingester = new CoalescingBatchIngester(sink);
+
+      ingester.push(toolEvent(1));
+      ingester.heartbeat(heartbeatEvent());
+      await ingester.drain();
+
+      expect(batches).toHaveLength(1);
+      expect(batches[0].map((event) => event.type)).toEqual(['tool_start', 'step_complete']);
+    });
+
+    it('goes in a request of its own while the head batch keeps failing', async () => {
+      // Queued, the heartbeat waited behind a batch the edge kept refusing, and
+      // the server declared the run dead after an hour without one.
+      const ingest = vi.fn<IngestSink['ingest']>(async (events) => {
+        if (events.some((event) => event.type === 'tool_start')) throw new Error('HTTP 403');
+        return { accepted: true };
+      });
+      const ingester = new CoalescingBatchIngester({ finish: vi.fn(), ingest });
+
+      ingester.push(toolEvent(1));
+      await vi.advanceTimersByTimeAsync(20_000);
+      const before = ingest.mock.calls.length;
+
+      ingester.heartbeat(heartbeatEvent());
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(ingest).toHaveBeenCalledTimes(before + 1);
+      expect(ingest.mock.calls.at(-1)![0].map((event) => event.type)).toEqual(['step_complete']);
+    });
   });
 
   describe('text-splice snapshots', () => {

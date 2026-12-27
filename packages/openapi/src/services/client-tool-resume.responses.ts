@@ -9,6 +9,7 @@ import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
+import { endRunMeter, signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { STOPPED_TOOL_CONTENT } from '@/server/services/aiAgent/helpers/agentFactory';
 
 import type { FunctionCallOutputItem, OutputItem } from '../types/responses.type';
@@ -279,7 +280,11 @@ export const resumeParkedClientTools = async ({
   const resumed = await agentRuntimeService.tryResumeParentFromAsyncTool({
     parentOperationId: operationId,
   });
-  return resumed ? { callIds, operationId } : { callIds, held: true, operationId };
+  if (resumed) return { callIds, operationId };
+  // The caller has done its part; the run now waits only on work of its own.
+  if (callerCalls.length < pending.length)
+    await signalRunMeter({ operationId, state: 'delegating', userId: operation.userId });
+  return { callIds, held: true, operationId };
 };
 
 export const stopParkedClientTools = async ({
@@ -330,6 +335,7 @@ export const stopParkedClientTools = async ({
     completionReason: 'interrupted',
     status: 'interrupted',
   });
+  await endRunMeter({ operationId, reason: 'interrupted', userId: operation.userId });
   return { callIds: callerCalls.map((tool) => tool.id) };
 };
 

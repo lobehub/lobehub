@@ -1,12 +1,18 @@
 import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { builtinTools } from '@lobechat/builtin-tools';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import { assertToolDispatchPolicy } from '@lobechat/mecha';
 import type { ContextReplayExecutionBinding } from '@lobechat/types';
-import { getOptedInPluginIds, resolveAgentAgencyConfig } from '@lobechat/types';
+import {
+  getOptedInPluginIds,
+  normalizeBuiltinToolIdentifier,
+  resolveAgentAgencyConfig,
+} from '@lobechat/types';
 
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
+import type { TopicItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertCanUseConversationTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import {
@@ -17,7 +23,18 @@ import {
 interface ToolPolicyContext {
   agentId: string;
   db: LobeChatDatabase;
+  /**
+   * Set by a server run checking its own topic, which was authorized when the run started. A run
+   * that answers someone else as the agent's owner works on a topic tagged with the asker, which
+   * the owner's own reads leave out. A client's check never sets it.
+   */
   includeShareVisitor?: boolean;
+  isolatedVisitorUserId?: string;
+  /**
+   * Shared topic read already made in this request with the same user,
+   * workspace and share-visitor scope as this policy check.
+   */
+  topic?: () => Promise<TopicItem | undefined>;
   topicId?: string;
   userId: string;
   workspaceId?: string;
@@ -28,12 +45,23 @@ const loadPolicy = async (input: ToolPolicyContext) => {
   const [policy, topic] = await Promise.all([
     new AgentModel(input.db, input.userId, input.workspaceId).getAgentToolPolicy(input.agentId),
     input.topicId
-      ? new TopicModel(input.db, input.userId, input.workspaceId, undefined, {
-          includeShareVisitor: input.includeShareVisitor,
-        }).findById(input.topicId)
+      ? input.topic
+        ? input.topic()
+        : new TopicModel(input.db, input.userId, input.workspaceId, undefined, {
+            includeShareVisitor: input.includeShareVisitor || !!input.isolatedVisitorUserId,
+          }).findById(input.topicId)
       : undefined,
   ]);
   if (!policy || (input.topicId && !topic)) throw new Error('Conversation is no longer available');
+  if (
+    input.isolatedVisitorUserId &&
+    (topic?.senderId !== input.isolatedVisitorUserId ||
+      topic.agentId !== input.agentId ||
+      policy.userId !== input.userId ||
+      policy.workspaceId ||
+      input.workspaceId)
+  )
+    throw new Error('Conversation is no longer available');
   const workspaceId = policy.workspaceId ?? input.workspaceId;
   const [overrides, canManage] = await Promise.all([
     loadWorkspaceMemberOverrides(input, input.agentId),
@@ -70,15 +98,36 @@ const withBuiltinRuntimePlugins = (policy: { plugins?: unknown; slug?: string | 
   return [...stored, ...declared];
 };
 
+/**
+ * The APIs a builtin tool still has. The documents tool carries more of them in a run where it also
+ * covers the knowledge bases, so its static manifest alone would refuse those calls. Which of the
+ * two the run got was decided when it was assembled; this only asks whether the API exists.
+ */
+const findCurrentManifest = (identifier: string): LobeToolManifest | undefined => {
+  const tool = builtinTools.find(
+    (item) => item.identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
+  const merged = tool?.resolveManifest?.({ libraryToolsMerged: true });
+  if (!tool || !merged) return tool?.manifest as LobeToolManifest | undefined;
+  return { ...tool.manifest, api: [...tool.manifest.api, ...merged.api] } as LobeToolManifest;
+};
+
 export const assertCurrentToolDispatch = async (
   input: ToolPolicyContext & {
     apiName: string;
+    credentialKeys?: string[];
     expectedBinding?: ContextReplayExecutionBinding;
     expectedDeviceId?: string;
     grantedToolIds?: string[];
     identifier: string;
   },
 ) => {
+  // A stale or malformed call must not inherit the owner's broader tool policy.
+  if (
+    input.isolatedVisitorUserId &&
+    (input.identifier !== ChannelIdentifier || input.apiName !== ChannelApiName.postMessage)
+  )
+    throw new Error('This tool is unavailable to this visitor');
   const loaded = await loadPolicy(input);
   const { policy, topic } = loaded;
   assertToolDispatchPolicy({
@@ -90,7 +139,7 @@ export const assertCurrentToolDispatch = async (
     // Device and environment changes are judged against the binding this run
     // started under (`expectedBinding`), never against the run's routed device.
     currentBinding: bindingOf(loaded),
-    manifest: builtinTools.find((tool) => tool.identifier === input.identifier)?.manifest,
+    manifest: findCurrentManifest(input.identifier),
   });
 };
 

@@ -20,6 +20,7 @@ const META_TRIGGER_SEGMENTS = [
   'packages/locales/src/default/',
   'pnpm-lock.yaml',
   'tsconfig.json',
+  '.github/workflows/verify-share.yml',
 ];
 const BUNDLED_LOCALE = /locales\/[^/]+\/(?:chat|error|pageShare)\.json$/;
 
@@ -28,13 +29,23 @@ const META_TRIGGERS = [
   (file) => BUNDLED_LOCALE.test(file),
 ];
 
-const emit = (shouldBuild, reason, hits = []) => {
+// The share graph spans the whole conversation stack, so most PRs reach it.
+// Those only get the compile/size guard; a preview is uploaded when the app
+// itself or its build tooling changed, or when the PR asks for one by label.
+const PREVIEW_TRIGGER_SEGMENTS = [
+  'apps/share/',
+  'plugins/vite/',
+  '.github/workflows/verify-share.yml',
+];
+const isPreviewTrigger = (file) =>
+  PREVIEW_TRIGGER_SEGMENTS.some((segment) => file.includes(segment));
+
+const emit = ({ build, preview }, reason, hits = []) => {
   console.log(reason);
   for (const hit of hits) console.log(`  ${hit}`);
-  console.log(`should_build=${shouldBuild}`);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `should_build=${shouldBuild}\n`);
-  }
+  const output = `should_build=${build}\nshould_preview=${preview}\n`;
+  process.stdout.write(output);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
 };
 
 const args = process.argv.slice(2);
@@ -45,7 +56,7 @@ if (args[0] === '--files') {
 } else {
   const [base, head = 'HEAD'] = args;
   if (!base) {
-    emit(true, 'no base commit provided — building');
+    emit({ build: true, preview: false }, 'no base commit provided — building');
     process.exit(0);
   }
   try {
@@ -56,16 +67,18 @@ if (args[0] === '--files') {
       .split('\n')
       .filter(Boolean);
   } catch {
-    emit(true, `base commit ${base} not resolvable — building`);
+    emit({ build: true, preview: false }, `base commit ${base} not resolvable — building`);
     process.exit(0);
   }
 }
+
+const preview = changed.some(isPreviewTrigger);
 
 let manifestText;
 try {
   manifestText = readFileSync(manifestPath, 'utf8');
 } catch {
-  emit(true, `manifest ${manifestPath} not available — building`);
+  emit({ build: true, preview }, `manifest ${manifestPath} not available — building`);
   process.exit(0);
 }
 
@@ -75,7 +88,7 @@ const hits = changed.filter(
 );
 
 emit(
-  hits.length > 0,
+  { build: hits.length > 0, preview },
   hits.length > 0
     ? `${hits.length} share build input(s) changed:`
     : `no share build inputs among ${changed.length} changed file(s)`,

@@ -5,6 +5,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { CLAUDE_CODE_TOKEN_CRED_KEY } from '@/helpers/claudeCodeTokenCred';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { spawnHeteroSandbox } from '@/server/services/heterogeneousAgent/sandboxRunner';
+import { HeteroSandboxSpawnError } from '@/server/services/heterogeneousAgent/sandboxSpawnError';
 
 import {
   getHeterogeneousAgentTitle,
@@ -12,6 +13,7 @@ import {
 } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
 import type { PreparedHeteroRun } from './prepare';
+import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch } from './utils';
 
@@ -110,6 +112,19 @@ const readMissingCredential = (heteroType: string, detail: string): string | und
   return name && SANDBOX_AGENT_CREDENTIALS[heteroType]?.includes(name) ? name : undefined;
 };
 
+/** Codes are identifiers; anything else is free-form text, which stays on the message row. */
+const ERROR_CODE = /^[\w.:-]{1,64}$/;
+
+/** Why the sandbox service refused the spawn, in fields safe to keep on the operation's error. */
+const readSpawnFailure = (err: unknown): { errorCode?: string; httpStatus?: number } => {
+  if (!(err instanceof HeteroSandboxSpawnError)) return {};
+  const { code, status } = err;
+  return {
+    ...(code && ERROR_CODE.test(code) && { errorCode: code }),
+    ...(status && { httpStatus: status }),
+  };
+};
+
 /**
  * Spawn a local CLI hetero agent in the cloud sandbox. The spawn is
  * fire-and-forget; its failure is settled in the background unless the run
@@ -124,6 +139,7 @@ export const spawnInCloudSandbox = async (
   params: {
     /** The sender may not use the agent's device, which is why this run landed here. */
     deviceAccessDenied?: boolean;
+    disabledCredentialKeys?: string[];
     heteroType: HeteroDispatchInput['heteroType'];
     prepared: PreparedHeteroRun;
   },
@@ -142,6 +158,18 @@ export const spawnInCloudSandbox = async (
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
   }
 
+  // The provider injects its required login credential automatically.
+  // Refuse the launch before that happens if the agent opted out.
+  if (
+    SANDBOX_AGENT_CREDENTIALS[heteroType]?.some((key) =>
+      params.disabledCredentialKeys?.includes(key),
+    )
+  ) {
+    const message =
+      'The required cloud sandbox credential is disabled for this agent. Enable it in the agent’s Credentials settings to continue.';
+    return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
+  }
+
   // Cloud sandbox path — only for sandbox-provisioned local CLI agents.
   // Remote agents (openclaw / hermes) always require a bound device.
   // The entitlement rides on the trust token; without it the execution
@@ -157,7 +185,12 @@ export const spawnInCloudSandbox = async (
   // Mint a user-scoped `cli-sandbox` token instead (still `sub: userId`,
   // ownership-gated on heteroIngest/heteroFinish) with a run-length TTL
   // so it outlives a multi-hour run.
-  const sandboxJwt = await signUserJWT(deps.userId, '4h');
+  // Keep the sandbox's user routes. Its Channel grant is bound to this one
+  // operation and issued under the very same policy as a device run.
+  const sandboxJwt = prepared.channelPost
+    ? await signUserJWT(deps.userId, '4h', { channelPostOperationId: operationId })
+    : await signUserJWT(deps.userId, '4h');
+  const scheduledAt = new Date();
   spawnHeteroSandbox({
     ...heteroParams,
     agentType: heteroType as 'claude-code' | 'codex',
@@ -190,6 +223,10 @@ export const spawnInCloudSandbox = async (
     // ran — see `hasHeteroRunStarted`.
     if (await hasHeteroRunStarted(deps, { operationId, topicId })) return;
 
+    const reason = readSpawnFailure(err);
+    // Always logged, without the free-form text: `log` is silent in production.
+    console.error('[hetero:sandbox-spawn]', { agentType: heteroType, operationId, ...reason });
+
     const detail = err instanceof Error ? err.message : String(err);
     const missingCredential = readMissingCredential(heteroType, detail);
     await finalizeHeteroDispatchError(deps, {
@@ -199,6 +236,7 @@ export const spawnInCloudSandbox = async (
       dispatch: {
         agentType: heteroType,
         ...(deviceAccessDenied && { deviceAccessDenied }),
+        ...reason,
         ...(missingCredential && { missingCredential }),
         stage: 'sandbox_spawn',
       },
@@ -207,6 +245,7 @@ export const spawnInCloudSandbox = async (
       topicId,
     }).catch((finalizeErr) => log('execAgent: sandbox-failure finalize failed: %O', finalizeErr));
   });
+  await recordRunAccount(deps, operationId, buildRunAccountRecord({ sandbox: true, scheduledAt }));
 
   return undefined;
 };

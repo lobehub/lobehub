@@ -198,7 +198,6 @@ export type MemorySearchEffort = 'high' | 'low' | 'medium';
 export interface MemorySearchTopK {
   activities: number;
   contexts: number;
-  experiences: number;
   identities: number;
   preferences: number;
 }
@@ -243,7 +242,6 @@ export const resolveMemorySearchTopK = (
   return {
     activities: Math.min(params.topK?.activities ?? limit.activities, limit.activities),
     contexts: Math.min(params.topK?.contexts ?? contextLimit, contextLimit),
-    experiences: Math.min(params.topK?.experiences ?? limit.experiences, limit.experiences),
     identities: Math.min(params.topK?.identities ?? identityLimit, identityLimit),
     preferences: Math.min(params.topK?.preferences ?? limit.preferences, limit.preferences),
   };

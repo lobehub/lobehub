@@ -19,6 +19,7 @@ import type {
   InstructionExecutor,
 } from '../types';
 import { findCompressionCutIndex } from '../utils/compressionCutPoint';
+import { applyCompressionToMessages, hasNonPersistedMessage } from '../utils/messagePersistence';
 
 type CompressContextPayload = Extract<AgentInstruction, { type: 'compress_context' }>['payload'];
 
@@ -203,6 +204,12 @@ export const compressContext =
   async (instruction, state) => {
     const { payload } = instruction as Extract<AgentInstruction, { type: 'compress_context' }>;
     const { messages, currentTokenCount, keepRecentTokens = 0 } = payload;
+    // The caller names the assistant this turn continues from. Every skip
+    // below must return it: dropping it persisted the next step with a NULL
+    // parent, and the reader then rendered each step as its own one-step
+    // group instead of one folded turn.
+    const instructionParentId =
+      payload.parentMessageId ?? messages.findLast((message) => message.role === 'assistant')?.id;
     const { operation, transports } = host;
     const { operationId, stepIndex, userId } = operation;
     const events: AgentEvent[] = [];
@@ -256,7 +263,7 @@ export const compressContext =
     });
 
     if (!topicId || !agentId || !compression || !llm) {
-      return skippedResult();
+      return skippedResult(instructionParentId);
     }
 
     dispatchLifecycle(
@@ -273,6 +280,7 @@ export const compressContext =
     );
 
     let createdGroupId: string | undefined;
+    const startedAt = Date.now();
 
     try {
       const visibleIds = new Set(contextReplayMessageIds(messages));
@@ -331,7 +339,7 @@ export const compressContext =
         (messageIds.length === 0 && sourceGroupIds.length === 0) ||
         messagesToCompress.length === 0
       ) {
-        return skippedResult();
+        return skippedResult(instructionParentId);
       }
 
       const latestAssistantMessage = dbMessages.findLast((message) => message.role === 'assistant');
@@ -500,7 +508,16 @@ export const compressContext =
         compressedMessages.splice(firstTailIndex, 0, summary);
       }
 
-      newState.messages = compressedMessages;
+      // A run holding a message that is not in the database keeps its own list:
+      // the one built here comes from stored rows, which lack that message's place.
+      newState.messages = hasNonPersistedMessage(state.messages)
+        ? applyCompressionToMessages(
+            state.messages,
+            compressedMessages,
+            { messageGroupId: compressionResult.messageGroupId, messageIds, sourceGroupIds },
+            await transports.messages.queryMessageGroupIds?.({ threadId, topicId }),
+          )
+        : compressedMessages;
       // Mid-run agent files live only in the tool result that found them, and
       // the summary may have replaced it. Forget them so the next file tool in
       // those directories shows them again; the start-of-run ones are in the
@@ -520,8 +537,12 @@ export const compressContext =
         if (cost) newState.cost = cost;
       }
 
+      const durationMs = Date.now() - startedAt;
+      newState.usage = UsageCounter.accumulateCompression(newState.usage, durationMs);
+
       events.push({
         ...(payload.cache && { cache: payload.cache }),
+        durationMs,
         ...(fallbackFrom.length > 0 && { fallbackFrom }),
         groupId: compressionResult.messageGroupId,
         model: summaryAttempt.model,
@@ -538,7 +559,7 @@ export const compressContext =
         {
           groupId: compressionResult.messageGroupId,
           keptRecentMessages: keptTailIds.size,
-          messagesAfter: compressedMessages.length,
+          messagesAfter: newState.messages.length,
           messagesBefore: messagesToCompress.length,
           operationId,
           stepIndex,
@@ -557,7 +578,7 @@ export const compressContext =
             parentMessageId,
           }),
           session: {
-            messageCount: compressedMessages.length,
+            messageCount: newState.messages.length,
             sessionId: operationId,
             status: 'running' as const,
             stepCount: state.stepCount + 1,
@@ -594,8 +615,10 @@ export const compressContext =
         state.host?.hooks,
       );
 
-      events.push({ error, type: 'compression_error' });
+      const durationMs = Date.now() - startedAt;
+      newState.usage = UsageCounter.accumulateCompression(newState.usage, durationMs);
+      events.push({ durationMs, error, type: 'compression_error' });
 
-      return skippedResult();
+      return skippedResult(instructionParentId);
     }
   };

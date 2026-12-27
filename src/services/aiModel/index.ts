@@ -1,5 +1,5 @@
 import {
-  type AiModelReasoningConfig,
+  type AiModelChatConfig,
   type AiModelSortMap,
   type AiModelType,
   type AiProviderModelListItem,
@@ -46,14 +46,14 @@ export class AiModelService {
   getAiModelReasoningConfig = async (
     id: string,
     providerId: string,
-  ): Promise<AiModelReasoningConfig | undefined> => {
+  ): Promise<AiModelChatConfig | undefined> => {
     return lambdaClient.aiModel.getAiModelReasoningConfig.query({ id, providerId });
   };
 
   updateAiModelReasoningConfig = async (
     id: string,
     providerId: string,
-    value: AiModelReasoningConfig,
+    value: AiModelChatConfig,
   ) => {
     return lambdaClient.aiModel.updateAiModelReasoningConfig.mutate({ id, providerId, value });
   };

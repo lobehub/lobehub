@@ -97,6 +97,6 @@ describe('dropTextlessAutocaptureClick', () => {
   });
 
   it('passes a null event through', () => {
-    expect(dropTextlessAutocaptureClick(null)).toBeNull();
+    expect(dropTextlessAutocaptureClick(null as unknown as Event)).toBeNull();
   });
 });

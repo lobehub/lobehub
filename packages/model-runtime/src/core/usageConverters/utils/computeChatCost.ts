@@ -1,4 +1,5 @@
 import type { ModelTokensUsage } from '@lobechat/types';
+import { weighCacheWriteTokens } from '@lobechat/utils/pricing';
 import debug from 'debug';
 import type {
   FixedPricingUnit,
@@ -456,6 +457,42 @@ const resolveQuantity = (
 };
 
 /**
+ * Splits cache writes between the TTL prices a lookup card quotes. Everything else, including
+ * writes whose split is unknown, is priced as one quantity with the caller's params.
+ */
+const resolveLookupPortions = (
+  unit: LookupPricingUnit,
+  quantity: number,
+  usage: ModelTokensUsage,
+  options: ComputeChatCostOptions | undefined,
+): { options: ComputeChatCostOptions | undefined; quantity: number }[] => {
+  const oneHourTokens = usage.inputWriteCacheTokens1h;
+  if (
+    unit.name !== 'textInput_cacheWrite' ||
+    oneHourTokens === undefined ||
+    !unit.lookup.pricingParams.includes('ttl')
+  ) {
+    return [{ options, quantity }];
+  }
+
+  // A card may quote the default TTL alone.
+  if (!('1h' in unit.lookup.prices)) {
+    const lookupParams = { ...options?.lookupParams, ttl: DEFAULT_CACHE_TTL };
+    return [{ options: { ...options, lookupParams }, quantity: weighCacheWriteTokens(usage) }];
+  }
+
+  return [
+    { quantity: quantity - oneHourTokens, ttl: DEFAULT_CACHE_TTL },
+    { quantity: oneHourTokens, ttl: '1h' },
+  ]
+    .filter((portion) => portion.quantity > 0)
+    .map(({ quantity, ttl }) => ({
+      options: { ...options, lookupParams: { ...options?.lookupParams, ttl } },
+      quantity,
+    }));
+};
+
+/**
  * 1. Keep raw credits for each item (may be decimal)
  * 2. Round up uniformly at the totals stage to prevent cost undercounting
  */
@@ -500,12 +537,16 @@ export const computeChatCost = (
     const quantity = resolveQuantity(unit, usage, resolverContext);
     if (quantity === undefined) continue;
 
+    // Only lookup cards can quote a 1h cache-write price; the others quote the 5m one.
+    const pricedQuantity =
+      unit.name === 'textInput_cacheWrite' ? weighCacheWriteTokens(usage) : quantity;
+
     if (unit.strategy === 'fixed') {
       if (unit.unit !== 'millionTokens' && unit.unit !== 'millionCharacters')
         throw new Error(`Unsupported chat pricing unit: ${unit.unit}`);
 
       const fixedUnit = unit as FixedPricingUnit;
-      const rawCredits = computeFixedCredits(fixedUnit, quantity);
+      const rawCredits = computeFixedCredits(fixedUnit, pricedQuantity);
       const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
       breakdown.push({
         cost: creditsToUSD(usdCredits),
@@ -524,7 +565,7 @@ export const computeChatCost = (
       const tierQuantity = usage.totalInputTokens ?? usage.inputTextTokens;
       const { credits: rawCredits, segments } = computeTieredCredits(
         tieredUnit,
-        quantity,
+        pricedQuantity,
         tierQuantity,
       );
       const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
@@ -541,76 +582,25 @@ export const computeChatCost = (
 
     if (unit.strategy === 'lookup') {
       const lookupUnit = unit as LookupPricingUnit;
+      for (const portion of resolveLookupPortions(lookupUnit, quantity, usage, options)) {
+        const {
+          credits: rawCredits,
+          key,
+          issues: lookupIssue,
+        } = computeLookupCredits(lookupUnit, portion.quantity, usage, portion.options);
 
-      // Providers can report per-TTL cache-write splits (Anthropic
-      // `usage.cache_creation`): server tools add automatic 5m writes even when
-      // the request's own cache_control uses a 1h TTL, so the reported split
-      // takes precedence over the request-level ttl lookup param. Each bucket
-      // goes through the regular lookup contract with only `ttl` overridden, so
-      // cards with additional pricingParams keep resolving.
-      if (unit.name === 'textInput_cacheWrite') {
-        const ttlSplits: Array<['5m' | '1h' | undefined, number]> = [];
-        if (typeof usage.inputWriteCacheTokens5m === 'number' && usage.inputWriteCacheTokens5m > 0)
-          ttlSplits.push(['5m', usage.inputWriteCacheTokens5m]);
-        if (typeof usage.inputWriteCacheTokens1h === 'number' && usage.inputWriteCacheTokens1h > 0)
-          ttlSplits.push(['1h', usage.inputWriteCacheTokens1h]);
+        if (lookupIssue) issues.push(lookupIssue);
 
-        // A cumulative message_delta can update the total without sending a new split.
-        // Use the request rate for extra writes, or for the entire corrected total if lower.
-        const splitQuantity = ttlSplits.reduce((sum, [, tokens]) => sum + tokens, 0);
-        if (splitQuantity > 0 && splitQuantity <= quantity) {
-          if (splitQuantity < quantity) ttlSplits.push([undefined, quantity - splitQuantity]);
-
-          let rawCredits = 0;
-          const segments: Array<{ credits: number; quantity: number; rate: number }> = [];
-
-          for (const [ttl, tokens] of ttlSplits) {
-            const bucketOptions = ttl
-              ? { ...options, lookupParams: { ...options?.lookupParams, ttl } }
-              : options;
-            const bucket = computeLookupCredits(lookupUnit, tokens, usage, bucketOptions);
-            if (bucket.issues) {
-              issues.push(bucket.issues);
-              continue;
-            }
-            rawCredits += bucket.credits;
-            segments.push({
-              credits: bucket.credits,
-              quantity: tokens,
-              rate: bucket.credits / tokens,
-            });
-          }
-
-          const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
-          breakdown.push({
-            cost: creditsToUSD(usdCredits),
-            credits: usdCredits,
-            quantity,
-            currency,
-            segments,
-            unit,
-          });
-          continue;
-        }
+        const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
+        breakdown.push({
+          cost: creditsToUSD(usdCredits),
+          credits: usdCredits,
+          lookupKey: key,
+          quantity: portion.quantity,
+          currency,
+          unit,
+        });
       }
-
-      const {
-        credits: rawCredits,
-        key,
-        issues: lookupIssue,
-      } = computeLookupCredits(lookupUnit, quantity, usage, options);
-
-      if (lookupIssue) issues.push(lookupIssue);
-
-      const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
-      breakdown.push({
-        cost: creditsToUSD(usdCredits),
-        credits: usdCredits,
-        lookupKey: key,
-        quantity,
-        currency,
-        unit,
-      });
       continue;
     }
 

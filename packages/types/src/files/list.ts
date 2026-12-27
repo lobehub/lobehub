@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { AsyncTaskStatus, FileParsingTask } from '../asyncTask';
+import type { FileRefType } from './index';
 
 export interface KnowledgeItemStatus extends FileParsingTask {
   id: string;
@@ -11,6 +12,31 @@ export interface FileUploader {
   fullName?: string | null;
   id: string;
   username?: string | null;
+}
+
+/** The agent that made a resource. */
+export interface ResourceCreatorAgent {
+  avatar?: string | null;
+  backgroundColor?: string | null;
+  id: string;
+  /** The label it is shown by; `null` once the agent is deleted or not visible to the caller. */
+  name: string | null;
+}
+
+/** Who made something in a listing, for the creator column filters. */
+export interface ResourceCreators {
+  agents: ResourceCreatorAgent[];
+  users: FileUploader[];
+}
+
+/**
+ * Narrowing by creator. A row always belongs to a user; it also has an agent
+ * when an agent made it on that user's behalf.
+ */
+export interface ResourceCreatorFilter {
+  /** An agent id, or `null` for what users made themselves. Absent: any. */
+  creatorAgentId?: string | null;
+  creatorUserId?: string;
 }
 
 export interface FileListItem {
@@ -27,6 +53,8 @@ export interface FileListItem {
    */
   contentPreview?: string | null;
   createdAt: Date;
+  /** The agent that made the row on the user's behalf; `null` when the user made it. */
+  creatorAgent?: ResourceCreatorAgent | null;
   editorData?: Record<string, any> | null;
   embeddingError: any | null;
   embeddingStatus?: AsyncTaskStatus | null;
@@ -47,6 +75,10 @@ export interface FileListItem {
    * Parent folder ID (for folder hierarchy)
    */
   parentId?: string | null;
+  /** Location from the library root. Only with `includePath`, and absent at the root. */
+  path?: string;
+  /** What the file belongs to; `null` or absent is library material. */
+  refType?: FileRefType | null;
   size: number;
   slug?: string | null;
   sourceType: string;
@@ -93,10 +125,16 @@ const MAX_RESOURCE_LIST_PAGE_SIZE = 100;
 
 export const QueryFileListSchema = z.object({
   category: z.string().optional(),
+  /** An agent id, or `null` for what users made themselves. */
+  creatorAgentId: z.string().nullable().optional(),
+  /** Rows of one workspace member. */
+  creatorUserId: z.string().optional(),
   /** Keep pages out of the listing: the drive lists uploaded files and their folders. */
   filesOnly: z.boolean().optional(),
   /** Return a bounded server-generated plain-text preview for preview surfaces. */
   includeContentPreview: z.boolean().optional(),
+  /** Report where each item sits (`path`), for callers that show no folder tree. */
+  includePath: z.boolean().optional(),
   knowledgeBaseId: z.string().optional(),
   limit: z.number().int().positive().max(MAX_RESOURCE_LIST_PAGE_SIZE).default(50),
   offset: z.number().int().min(0).default(0),
@@ -121,10 +159,11 @@ export const QueryFileListSchema = z.object({
 
 export type QueryFileListSchemaType = z.infer<typeof QueryFileListSchema>;
 
-export interface QueryFileListParams {
+export interface QueryFileListParams extends ResourceCreatorFilter {
   category?: string;
   filesOnly?: boolean;
   includeContentPreview?: boolean;
+  includePath?: boolean;
   knowledgeBaseId?: string;
   limit?: number;
   offset?: number;

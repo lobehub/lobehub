@@ -9,6 +9,7 @@ const EFFORT_LABEL_KEYS = {
   low: 'heteroAgent.modelSelector.reasoning.low',
   max: 'heteroAgent.modelSelector.reasoning.max',
   medium: 'heteroAgent.modelSelector.reasoning.medium',
+  none: 'heteroAgent.modelSelector.reasoning.none',
   ultra: 'heteroAgent.modelSelector.reasoning.ultra',
   xhigh: 'heteroAgent.modelSelector.reasoning.xhigh',
 } as const satisfies Record<HeterogeneousReasoningEffort, string>;
@@ -70,7 +71,8 @@ export const getModelLabel = (model: string, defaultLabel: string) => {
 /**
  * The two halves of the composer chip: the model (ellipsised when long) and
  * the reasoning effort (never truncated). Collapses to a single "Default
- * config" label when nothing is overridden.
+ * model" label when nothing is overridden so users can tell where to pick a
+ * model.
  */
 export interface TriggerLabel {
   secondaryText?: string;
@@ -78,7 +80,6 @@ export interface TriggerLabel {
 }
 
 export const getTriggerLabel = ({
-  defaultConfigLabel,
   defaultModelLabel,
   defaultReasoningLabel,
   effort,
@@ -86,7 +87,6 @@ export const getTriggerLabel = ({
   model,
   modelLabel,
 }: {
-  defaultConfigLabel: string;
   defaultModelLabel: string;
   defaultReasoningLabel: string;
   effort?: HeterogeneousReasoningEffort;
@@ -97,10 +97,10 @@ export const getTriggerLabel = ({
   const isDefaultModel = model === HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const resolvedModelLabel = isDefaultModel ? defaultModelLabel : modelLabel;
 
-  if (!effort) return { text: isDefaultModel ? defaultConfigLabel : resolvedModelLabel };
+  if (!effort) return { text: resolvedModelLabel };
 
   const isDefaultEffort = effort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
-  if (isDefaultModel && isDefaultEffort) return { text: defaultConfigLabel };
+  if (isDefaultModel && isDefaultEffort) return { text: defaultModelLabel };
 
   return {
     secondaryText: isDefaultEffort ? defaultReasoningLabel : effortLabel,

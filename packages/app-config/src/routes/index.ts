@@ -108,7 +108,7 @@ export const NAVIGATION_ROUTES: NavigationRoute[] = [
     electronKey: 'navigation.memory',
     icon: BrainCircuit,
     id: 'memory',
-    keywords: ['identities', 'contexts', 'preferences', 'experiences'],
+    keywords: ['identities', 'contexts', 'preferences'],
     keywordsKey: 'cmdk.keywords.memory',
     path: '/memory',
     pathPrefix: '/memory',

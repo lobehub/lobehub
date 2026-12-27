@@ -28,7 +28,7 @@ vi.mock('@/store/aiInfra/slices/aiModel/selectors', () => ({
   aiModelSelectors: {
     isModelHasReasoningControls: () => (s: typeof aiInfra.state) => s.reasoningParams,
     isModelReasoningConfigLoaded: () => (s: typeof aiInfra.state) => s.loaded,
-    modelReasoningConfig: () => (s: typeof aiInfra.state) => s.reasoningConfig,
+    modelReasoningPin: () => (s: typeof aiInfra.state) => s.reasoningConfig,
   },
 }));
 
@@ -237,7 +237,7 @@ describe('snapshotAgentReasoning', () => {
       reasoningConfig: { reasoningEffort: 'high' },
     });
 
-    aiInfra.state = { loaded: true, reasoningConfig: undefined, reasoningParams: true };
+    aiInfra.state = { loaded: true, reasoningConfig: {}, reasoningParams: true };
     expect(await snapshotAgentReasoning(id, modelSnapshot)).toEqual({ reasoningConfig: {} });
   });
 

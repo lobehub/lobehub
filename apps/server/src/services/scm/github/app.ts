@@ -48,6 +48,20 @@ export const buildGitHubInstallUrl = (state: string): string | null => {
   return url.toString();
 };
 
+/**
+ * Where to send a user to authorize the App when GitHub returned them
+ * without a `code` (the Setup URL, or a repository change on an existing
+ * installation). Coming back through the Callback URL with a code is what
+ * lets the callback ask GitHub which installations this person can see.
+ */
+export const buildGitHubAuthorizeUrl = (state: string): string | null => {
+  if (!scmEnv.GITHUB_APP_CLIENT_ID) return null;
+  const url = new URL('https://github.com/login/oauth/authorize');
+  url.searchParams.set('client_id', scmEnv.GITHUB_APP_CLIENT_ID);
+  url.searchParams.set('state', state);
+  return url.toString();
+};
+
 export interface GitHubUserAuthorization {
   accessToken: string;
   expiresAt?: string;

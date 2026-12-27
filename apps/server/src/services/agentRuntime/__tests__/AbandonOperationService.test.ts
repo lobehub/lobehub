@@ -944,7 +944,7 @@ describe('AbandonOperationService', () => {
     expect(synth.events?.[0]?.type).toBe('error');
 
     // Partial cleaned up
-    expect(store.removePartial).toHaveBeenCalledWith('op_x');
+    expect(store.removePartial).toHaveBeenCalledWith('op_x', []);
 
     // Assistant message updated
     expect(messageUpdateMock).toHaveBeenCalledWith('msg_assist_1', {

@@ -44,7 +44,6 @@ describe('activation instructions in the outgoing Responses request', () => {
       const dynamicTool = fn('sample____read');
       const { messages } = await new MessagesEngine({
         capabilities: { isCanUseFC: () => true },
-        enableSystemDate: false,
         model,
         provider: 'openai',
         systemRole: 'Agent',

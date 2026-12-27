@@ -69,7 +69,6 @@ const expectWellFormed = (messages: any[]) => {
 describe('MessagesEngine golden payloads', () => {
   it('plain chat: system role + short history', async () => {
     const params: MessagesEngineParams = {
-      enableSystemDate: false,
       messages: [
         msg({ content: '推荐一个 mac 上的 redis 客户端', id: 'u1', role: 'user' }),
         msg({ content: '可以试试 Medis。', id: 'a1', role: 'assistant' }),
@@ -89,7 +88,6 @@ describe('MessagesEngine golden payloads', () => {
 
   it('tool round-trip: assistant tool_calls + tool result survive assembly intact', async () => {
     const params: MessagesEngineParams = {
-      enableSystemDate: false,
       messages: [
         msg({ content: '查一下项目里有多少 TODO', id: 'u1', role: 'user' }),
         msg({
@@ -132,7 +130,6 @@ describe('MessagesEngine golden payloads', () => {
 
   it('system prompt assembly stays inside its token budget', async () => {
     const params: MessagesEngineParams = {
-      enableSystemDate: false,
       knowledge: {
         fileContents: [
           { content: 'Redis is an in-memory data store.', fileId: 'f1', filename: 'redis.md' },
@@ -169,7 +166,6 @@ describe('MessagesEngine golden payloads', () => {
 
     const params: MessagesEngineParams = {
       enableHistoryCount: true,
-      enableSystemDate: false,
       historyCount: 4,
       messages: history,
       model: 'gpt-4',

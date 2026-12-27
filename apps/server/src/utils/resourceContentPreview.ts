@@ -1,6 +1,8 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 import matter from 'gray-matter';
 
+import { safeMatterOptions } from './safeMatterOptions';
+
 const DOCUMENT_PREVIEW_LENGTH = 400;
 const WEBPAGE_PREVIEW_LENGTH = 240;
 
@@ -12,7 +14,7 @@ interface CreateResourceContentPreviewOptions {
 
 const stripMetadataFrontmatter = (content: string) => {
   try {
-    const parsed = matter(content);
+    const parsed = matter(content, safeMatterOptions);
     const data = parsed.data;
     return data && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length > 0
       ? parsed.content

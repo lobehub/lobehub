@@ -16,6 +16,8 @@ import type { MarketService } from '@/server/services/market';
 import { createSandboxService } from '@/server/services/sandbox';
 import type { SandboxSessionConfig } from '@/server/services/sandbox/session';
 
+import { HeteroSandboxSpawnError } from './sandboxSpawnError';
+
 const log = debug('lobe-server:hetero-sandbox-runner');
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
@@ -50,6 +52,8 @@ export interface SandboxRunParams {
   /** Full system context used only by the automatic retry without native resume. */
   resumeFallbackSystemContext?: string;
   resumeSessionId?: string;
+  /** No `lh` guide in the prompt, and `lh` loads no guide skill. */
+  runtimePrompt?: 'none';
   /**
    * Where this run keeps its files — the topic's persistence preferences as
    * `resolveSandboxSessionConfig` resolved them. Absent means the throwaway
@@ -223,6 +227,7 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     permissionMode: params.permissionMode,
     prompt,
     resumeFallbackSystemContext: params.resumeFallbackSystemContext,
+    runtimePrompt: params.runtimePrompt,
     systemContext: params.systemContext,
     systemPrompt: params.systemPrompt,
   });
@@ -280,7 +285,5 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     timeout: 600_000,
   });
 
-  if (!result.success) {
-    throw new Error(result.error?.message || 'Failed to spawn heterogeneous sandbox');
-  }
+  if (!result.success) throw new HeteroSandboxSpawnError(result.error);
 }

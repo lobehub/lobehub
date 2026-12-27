@@ -19,6 +19,7 @@ import {
   scenarioTestLookup,
   stylelintApplies,
 } from './routing';
+import { mergeOwnFiles } from './sizeGate';
 import type { RepoMount } from './types';
 import { compactVitestOutput } from './vitest';
 
@@ -264,6 +265,30 @@ describe('checkFileSizes', () => {
         async () => undefined,
       ),
     ).resolves.toEqual({ advisories: [], errors: [] });
+  });
+});
+
+describe('mergeOwnFiles', () => {
+  const staged = ['src/Resolved.ts', 'src/FromBase.ts', 'src/Mine.ts'];
+
+  it('drops files staged exactly as a merged parent has them', () => {
+    expect(mergeOwnFiles(staged, [['src/Resolved.ts', 'src/Mine.ts', 'src/Other.ts']])).toEqual([
+      'src/Resolved.ts',
+      'src/Mine.ts',
+    ]);
+  });
+
+  it('keeps only files that differ from every parent of an octopus merge', () => {
+    expect(
+      mergeOwnFiles(staged, [
+        ['src/Resolved.ts', 'src/Mine.ts'],
+        ['src/Resolved.ts', 'src/FromBase.ts'],
+      ]),
+    ).toEqual(['src/Resolved.ts']);
+  });
+
+  it('keeps every staged file outside a merge', () => {
+    expect(mergeOwnFiles(staged, [])).toEqual(staged);
   });
 });
 

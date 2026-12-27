@@ -10,12 +10,7 @@ import { systemPromptText as joinSystemPrompts } from '../../../utils/systemProm
 import { forcedToolChoiceInstruction, isForcedToolChoice } from '../../../utils/toolChoice';
 import { resolveModelSamplingParameters } from '../../parameterResolver';
 import { type ComputeChatCostOptions } from '../../usageConverters/utils/computeChatCost';
-import {
-  buildAnthropicMessages,
-  buildAnthropicTools,
-  buildCacheControl,
-  buildSearchTool,
-} from './messages';
+import { buildAnthropicMessages, buildAnthropicTools, buildSearchTool } from './messages';
 import { resolveCacheTTL } from './resolveCacheTTL';
 import { resolveMaxTokens } from './resolveMaxTokens';
 import { resolveClaudeThinkingConfig } from './resolveThinkingConfig';
@@ -43,12 +38,10 @@ export const buildDefaultAnthropicPayload = async (
     tool_choice,
     thinking,
     effort,
-    contextCachingTTL,
     enabledContextCaching = true,
     enabledSearch,
   } = payload;
 
-  const cacheTTL = enabledContextCaching ? contextCachingTTL : undefined;
   const { anthropic: anthropicModels } = await import('model-bank');
 
   const resolvedMaxTokens = await resolveMaxTokens({
@@ -87,7 +80,7 @@ export const buildDefaultAnthropicPayload = async (
   const systemPrompts = systemPromptText
     ? ([
         {
-          cache_control: enabledContextCaching ? buildCacheControl(cacheTTL) : undefined,
+          cache_control: enabledContextCaching ? { type: 'ephemeral' } : undefined,
           text: systemPromptText,
           type: 'text',
         },
@@ -96,10 +89,10 @@ export const buildDefaultAnthropicPayload = async (
 
   const postMessages = stripUnsupportedClaudeAssistantPrefill(
     model,
-    await buildAnthropicMessages(userMessages, { cacheTTL, enabledContextCaching }),
+    await buildAnthropicMessages(userMessages, { enabledContextCaching }),
   );
 
-  let postTools = buildAnthropicTools(tools, { cacheTTL, enabledContextCaching }) as
+  let postTools = buildAnthropicTools(tools, { enabledContextCaching }) as
     AnthropicTools[] | undefined;
 
   if (enabledSearch) {

@@ -2,7 +2,6 @@ import type {
   SearchMemoryParams,
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryIdentityWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
 } from '@lobechat/types';
@@ -13,8 +12,7 @@ export interface Bm25MatchFieldGroup {
   keyColumn: AnyColumn;
 }
 
-export type SearchLayerKey =
-  'activities' | 'contexts' | 'experiences' | 'identities' | 'preferences';
+export type SearchLayerKey = 'activities' | 'contexts' | 'identities' | 'preferences';
 
 export interface HybridSearchLayerMeta {
   hasMore: boolean;
@@ -48,7 +46,6 @@ export interface RankedSearchCandidate<T> {
 export interface UserMemoryHybridSearchAggregatedResult {
   activities: UserMemoryActivityWithoutVectors[];
   contexts: UserMemoryContextWithoutVectors[];
-  experiences: UserMemoryExperienceWithoutVectors[];
   identities: UserMemoryIdentityWithoutVectors[];
   meta: {
     appliedFilters: Omit<SearchMemoryParams, 'effort' | 'topK'>;

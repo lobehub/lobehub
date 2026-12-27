@@ -3,14 +3,17 @@ import { type ChatModelCard } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 import OpenAI from 'openai';
 
-import {
-  buildDefaultAnthropicPayload,
-  resolveDefaultAnthropicPricingOptions,
-} from '../../core/anthropicCompatible';
+import { buildDefaultAnthropicPayload } from '../../core/anthropicCompatible';
 import { type LobeRuntimeAI } from '../../core/BaseAI';
 import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
 import { transformResponseAPIToStream } from '../../core/openaiCompatible';
+import { withAnthropicBeta } from '../../core/protocols/anthropicMessages/betaHeaders';
 import { AnthropicStream } from '../../core/protocols/anthropicMessages/stream';
+import {
+  resolveDropMismatchedThinking,
+  THINKING_BINDING_BETA,
+} from '../../core/protocols/anthropicMessages/thinkingBinding';
+import { withAcceptedToolUseIds } from '../../core/protocols/anthropicMessages/toolUseId';
 import { convertOpenAIMessages } from '../../core/protocols/openaiChatCompletions/messages';
 import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from '../../core/protocols/openaiResponses/inputs';
@@ -27,6 +30,7 @@ import {
   type SignatureScopeKind,
 } from '../../utils/signatureScope';
 import { assertToolLimits } from '../../utils/validateToolLimits';
+import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
 import { resolveAnthropicEffort } from '../anthropic/modelId';
 import { isResponsesAPIModel } from '../openai/modelId';
 
@@ -234,10 +238,23 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           ...(rest as ChatStreamPayload),
           // The Messages API reads only `effort`; map the unified `reasoning_effort` like the Anthropic adapter.
           effort: resolveAnthropicEffort(model, rest.effort, rest.reasoning_effort),
+          // GPT and Claude share this provider, so a topic can hold signatures Claude refuses.
+          messages: withAcceptedToolUseIds(
+            normalizeClaudeThinkingHistoryMessages((rest as ChatStreamPayload).messages),
+            model,
+            model,
+          ),
           model,
         });
 
-        const finalPayload = { ...anthropicPayload, stream: shouldStream };
+        const droppingThinking = payload.dropMismatchedThinking
+          ? resolveDropMismatchedThinking(anthropicPayload.thinking)
+          : undefined;
+        const finalPayload = {
+          ...anthropicPayload,
+          ...(droppingThinking && { thinking: droppingThinking }),
+          stream: shouldStream,
+        };
 
         if (debugParams.chatCompletion()) {
           debugPayload(finalPayload);
@@ -249,7 +266,9 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
             metadata: options?.user ? { user_id: options.user } : undefined,
           },
           {
-            headers: options?.requestHeaders,
+            headers: droppingThinking
+              ? withAnthropicBeta(THINKING_BINDING_BETA, options?.requestHeaders)
+              : options?.requestHeaders,
             signal: options?.signal,
           },
         );
@@ -277,10 +296,6 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
             payload: {
               model,
               pricing,
-              pricingOptions: resolveDefaultAnthropicPricingOptions(
-                rest as ChatStreamPayload,
-                anthropicPayload,
-              ),
               provider: ModelProvider.GithubCopilot,
             },
           }),
@@ -310,6 +325,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           reasoning,
           max_tokens,
           verbosity,
+          dropMismatchedThinking: _dmt,
           preserveThinking: _pt,
           frequency_penalty: _frequencyPenalty,
           presence_penalty: _presencePenalty,
@@ -402,7 +418,12 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
         );
       }
 
-      const { apiMode: _, preserveThinking: _pt, ...cleanedRest } = rest as any;
+      const {
+        apiMode: _,
+        dropMismatchedThinking: _dmt,
+        preserveThinking: _pt,
+        ...cleanedRest
+      } = rest as any;
       const thoughtSignatureScope = await this.getSignatureScope(
         model,
         'thought_signature',

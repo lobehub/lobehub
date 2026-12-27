@@ -271,6 +271,14 @@ export const prepareContextReplay = async (
       : []
     : visibleMessages;
   if (reset)
+    replay.onHistoryReset?.({
+      invalidatedSnapshots: historical.filter((snapshot) => snapshot.invalidated).length,
+      keptMessages: messages.length,
+      requested: !!replay.resetHistory,
+      revokedSourceIds: [...revoked],
+      totalMessages: params.messages.length,
+    });
+  if (reset)
     for (const message of messages) {
       for (const key of ['fileList', 'imageList', 'audioList', 'videoList'] as const) {
         if (message[key])

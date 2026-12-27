@@ -45,7 +45,8 @@ export function buildStepPresentation(
 
   let content: string | undefined;
   let reasoning: string | undefined;
-  let toolsCalling: Array<{ apiName: string; arguments?: string; identifier: string }> | undefined;
+  let toolsCalling:
+    Array<{ apiName: string; arguments?: string; id?: string; identifier: string }> | undefined;
   let toolsResult:
     | Array<{
         apiName: string;
@@ -101,13 +102,14 @@ export function buildStepPresentation(
 
       // Use parsed ChatToolPayload from payload (has identifier + apiName).
       const payloadToolsCalling = (stepResult.nextContext?.payload as any)?.toolsCalling as
-        Array<{ apiName: string; arguments: string; identifier: string }> | undefined;
+        Array<{ apiName: string; arguments: string; id?: string; identifier: string }> | undefined;
       const hasToolCalls = Array.isArray(payloadToolsCalling) && payloadToolsCalling.length > 0;
 
       if (hasToolCalls) {
         toolsCalling = payloadToolsCalling.map((tc) => ({
           apiName: tc.apiName,
           arguments: tc.arguments,
+          ...(tc.id && { id: tc.id }),
           identifier: tc.identifier,
         }));
       }

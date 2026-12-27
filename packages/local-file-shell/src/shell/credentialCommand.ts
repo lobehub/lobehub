@@ -17,6 +17,8 @@ interface CredentialCommand {
 interface CredentialCommandResult {
   error?: string;
   exitCode?: number;
+  /** Fixed code from the supervisor; see `ManagedCredentialCommandResult` in device-control. */
+  reason?: string;
   stderr?: string;
   stdout?: string;
   success: boolean;
@@ -81,7 +83,8 @@ export async function runCredentialCommand(
         },
       });
       release = plan.release;
-      if (!plan.sandboxed || !plan.capability.networkIsolation) return failed();
+      if (!plan.sandboxed || !plan.capability.networkIsolation)
+        return { ...failed(), reason: 'isolation' };
       launch = plan;
     }
     // A slow sandbox initialization must not start a command after its caller timed out.

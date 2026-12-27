@@ -133,7 +133,7 @@ const scheduleSlottedSweep = (
  * it cannot resume, it prefers re-queueing the next step from Redis state over
  * reporting a death, and it only abandons once its redrive budget is spent.
  *
- * Its only entry point is the Vercel cron `/api/agent/reap-operations`, and the
+ * Its only entry point is the cron `/api/agent/reap-operations`, and the
  * project that deploys this server has **no `crons` entry** for that route — so
  * in production the sweep exists but is never invoked. That is not a cosmetic
  * gap. A run whose step-to-step handoff dies leaves its durable row `running`

@@ -21,6 +21,7 @@ import {
 } from '../../utils/agentKnowledgeMounts';
 import { rehomeAgentLabelsForRecipient } from '../../utils/agentLabelsOwnership';
 import { rehomeAgentQuotaBindingsForRecipient } from '../../utils/agentQuotaBindings';
+import { rehomeAgentSpacesForRecipient } from '../../utils/agentSpaceOwnership';
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../agentCopyJob';
 import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../agentTransferJob';
 import { type AgentModelContext } from './context';
@@ -201,6 +202,15 @@ export const transferAgentOwnership = async (
       .set({ assigneeAgentId: null, updatedAt: tasks.updatedAt })
       .where(and(eq(tasks.assigneeAgentId, agentId), ne(tasks.createdByUserId, toUserId)));
   }
+
+  // The agent's own space follows it first: still owned by the previous
+  // member, a private space would count as inaccessible below and lose its
+  // mount, splitting the agent's documents across two spaces.
+  await rehomeAgentSpacesForRecipient(trx, {
+    agentIds: [agentId],
+    fromUserId,
+    recipientId: toUserId,
+  });
 
   // Knowledge mounts whose KB / file the recipient cannot access (private to
   // another member) would survive as dead links: the knowledge runtime

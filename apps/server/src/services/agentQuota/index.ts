@@ -21,7 +21,8 @@ import {
   windowSecondsForKind,
   windowsToCalibrationIntervals,
 } from '@lobechat/heterogeneous-agents/quota';
-import type { QuotaAgentAvailability } from '@lobechat/types';
+import type { QuotaAgentAvailability, RunAccountHeadroom, RunAccountSkip } from '@lobechat/types';
+import debug from 'debug';
 import pMap from 'p-map';
 
 import type { AccountIdentityInput, SafeAccount } from '@/database/models/agentQuota';
@@ -46,6 +47,8 @@ import {
 
 import { claudeModelPrice, codexModelPrice } from './pricing';
 import { resolveDeviceRowId } from './resolveDeviceRowId';
+
+const log = debug('lobe-server:agent-quota');
 
 const readQuotaWindowMetadata = (raw: Record<string, unknown> | null) => ({
   ...(typeof raw?.windowMinutes === 'number' &&
@@ -127,6 +130,22 @@ interface RoutableAccount {
   routed: ClaudeCodeRoutedAccount;
 }
 
+export interface DeviceRunPlan {
+  accountIds: string[];
+  headroom?: RunAccountHeadroom;
+  routing: ClaudeCodeAccountRouting | null;
+  skipped: RunAccountSkip[];
+}
+
+const headroomOf = (load?: AccountLoad): RunAccountHeadroom | undefined => {
+  if (!load) return;
+  const headroom: RunAccountHeadroom = {
+    ...(load.sessionUtil !== undefined && { session: Math.max(0, 100 - load.sessionUtil) }),
+    ...(load.weeklyUtil !== undefined && { weekly: Math.max(0, 100 - load.weeklyUtil) }),
+  };
+  return Object.keys(headroom).length > 0 ? headroom : undefined;
+};
+
 /** The accounts a device run may use, before quota is weighed; see `planDeviceAccounts`. */
 type DeviceAccountPlan =
   | { mode: 'pinned'; pin: RoutableAccount }
@@ -172,6 +191,8 @@ export class AgentQuotaService {
    * caller can wire bindings / show it in the switcher.
    */
   ingestSnapshot = async (params: {
+    /** Custom CLI profile dir (e.g. `CLAUDE_CONFIG_DIR`) on `deviceId`; `null` = default profile. */
+    configDir?: string | null;
     credentialRef?: QuotaAccountCredentialRef;
     deviceId?: string;
     extraUsage?: KimiCodeExtraUsage | null;
@@ -189,13 +210,28 @@ export class AgentQuotaService {
     if (!account) return undefined;
     // A sample read on a device proves the account is signed in there.
     if (params.deviceId) await this.logins.record(account.id, params.deviceId);
-    // The wallet is not a limit reading, so it can't ride the snapshots table —
-    // keep the latest sample on the account row or the persisted view loses the
-    // Extra Usage section between live samples.
+    // The wallet and per-device profile dir are not limit readings, so keep
+    // them on the account row's metadata without a schema migration.
+    const nextMetadata: Record<string, unknown> = { ...account.metadata };
+    let metadataChanged = false;
     if (params.extraUsage !== undefined) {
-      await this.accounts.update(account.id, {
-        metadata: { ...account.metadata, extraUsage: params.extraUsage },
-      });
+      nextMetadata.extraUsage = params.extraUsage;
+      metadataChanged = true;
+    }
+    if (params.deviceId && params.configDir !== undefined) {
+      const prevDirs =
+        account.metadata?.deviceConfigDirs &&
+        typeof account.metadata.deviceConfigDirs === 'object' &&
+        !Array.isArray(account.metadata.deviceConfigDirs)
+          ? (account.metadata.deviceConfigDirs as Record<string, string | null>)
+          : {};
+      if (prevDirs[params.deviceId] !== params.configDir) {
+        nextMetadata.deviceConfigDirs = { ...prevDirs, [params.deviceId]: params.configDir };
+        metadataChanged = true;
+      }
+    }
+    if (metadataChanged) {
+      await this.accounts.update(account.id, { metadata: nextMetadata });
     }
     const readings = await this.dropStoredReadings(account.id, params.readings);
     await this.ingestReadings(account.id, readings, params.deviceId);
@@ -381,19 +417,30 @@ export class AgentQuotaService {
       reasoningTokens: params.usage.reasoning ?? null,
     };
 
+    const links = {
+      agentId: params.agentId ?? null,
+      messageId: params.messageId ?? null,
+      operationId: params.operationId ?? null,
+      topicId: params.topicId ?? null,
+    };
+
     try {
-      await this.ledger.append({
-        ...row,
-        agentId: params.agentId ?? null,
-        messageId: params.messageId ?? null,
-        operationId: params.operationId ?? null,
-        topicId: params.topicId ?? null,
-      });
+      // The client races the message batcher, and a linked row may since be
+      // deleted: `append` stores a link whose target is missing as NULL instead
+      // of failing the insert on its foreign key.
+      const [inserted] = await this.ledger.append({ ...row, ...links });
+      const dropped = inserted
+        ? (Object.keys(links) as (keyof typeof links)[]).filter(
+            (key) => links[key] && !inserted[key],
+          )
+        : [];
+      if (dropped.length > 0) {
+        log('recordUsage %s: stored without missing %s', externalEventId, dropped.join(', '));
+      }
     } catch {
-      // The provenance links are FK-checked and the client races the message
-      // batcher (or the row may since be deleted). The spend record itself is
-      // the valuable part — land it without the links (the message id survives
-      // inside externalEventId) rather than silently losing the turn.
+      // A linked row deleted between that check and the insert. The spend
+      // record itself is the valuable part — land it without the links (the
+      // message id survives inside externalEventId) rather than lose the turn.
       await this.ledger.append(row);
     }
   };
@@ -497,9 +544,9 @@ export class AgentQuotaService {
           const buckets = await this.listLatestReadings(accountId);
           const scopedWeeklyUtil: Record<string, number> = {};
           const scopedWeeklyResetsAt: Record<string, number | null> = {};
-          let sessionUtil = 0;
+          let sessionUtil: number | undefined;
           let sessionResetsAt: number | null = null;
-          let weeklyUtil = 0;
+          let weeklyUtil: number | undefined;
           let weeklyResetsAt: number | null = null;
           let rateLimitedUntil: number | null = null;
 
@@ -518,7 +565,10 @@ export class AgentQuotaService {
             } else if (isScopedWeeklyLimit(b)) {
               scopedWeeklyUtil[b.scopeKey] = utilization;
               scopedWeeklyResetsAt[b.scopeKey] = b.resetsAt ?? null;
-            } else if (isWeeklyAllLimit(b) && utilization >= weeklyUtil) {
+            } else if (
+              isWeeklyAllLimit(b) &&
+              (weeklyUtil === undefined || utilization >= weeklyUtil)
+            ) {
               // The fullest weekly window decides when the account frees up.
               weeklyUtil = utilization;
               weeklyResetsAt = b.resetsAt ?? null;
@@ -667,22 +717,51 @@ export class AgentQuotaService {
   planDeviceRouting = async (
     agentId: string,
     options: Pick<SelectAccountOptions, 'deviceId' | 'modelScope' | 'now' | 'provider'> = {},
-  ): Promise<ClaudeCodeAccountRouting | null> => {
+  ): Promise<ClaudeCodeAccountRouting | null> =>
+    (await this.planDeviceRun(agentId, options))?.routing ?? null;
+
+  planDeviceRun = async (
+    agentId: string,
+    options: Pick<SelectAccountOptions, 'deviceId' | 'modelScope' | 'now' | 'provider'> = {},
+  ): Promise<DeviceRunPlan | null> => {
     const plan = await this.planDeviceAccounts(agentId, options);
     if (!plan) return null;
-    if (plan.mode === 'pinned') return { candidates: [plan.pin.routed], mode: 'pinned' };
-
     const now = options.now ?? Date.now();
-    const loads = await this.poolLoads(plan.pool, now);
-    const routedById = new Map(plan.pool.map(({ account }) => [account.id, account.routed]));
-    const candidates = rankAccounts(loads, { modelScope: options.modelScope, now }).flatMap(
-      (load) => routedById.get(load.accountId) ?? [],
-    );
-    const elsewhere = plan.pinnedElsewhere?.routed;
-    if (elsewhere && !candidates.some((c) => c.externalAccountId === elsewhere.externalAccountId))
-      candidates.unshift(elsewhere);
+    if (plan.mode === 'pinned') {
+      const [load] = await this.resolveAccountLoads([plan.pin.id], now);
+      const headroom = headroomOf(load);
+      return {
+        accountIds: [plan.pin.id],
+        ...(headroom && { headroom }),
+        routing: { candidates: [plan.pin.routed], mode: 'pinned' },
+        skipped: [],
+      };
+    }
 
-    return candidates.length > 0 ? { candidates, mode: 'balanced' } : null;
+    const loads = await this.poolLoads(plan.pool, now);
+    const accountById = new Map(plan.pool.map(({ account }) => [account.id, account]));
+    const ranked = rankAccounts(loads, { modelScope: options.modelScope, now });
+    const accounts = ranked.flatMap((load) => accountById.get(load.accountId) ?? []);
+    const elsewhere = plan.pinnedElsewhere;
+    if (
+      elsewhere &&
+      !accounts.some((a) => a.routed.externalAccountId === elsewhere.routed.externalAccountId)
+    )
+      accounts.unshift(elsewhere);
+
+    const rankedIds = new Set(ranked.map((load) => load.accountId));
+    const skipped: RunAccountSkip[] = plan.pool
+      .filter(({ account }) => !rankedIds.has(account.id))
+      .map(({ account }) => ({ accountId: account.id, reason: 'exhausted' }));
+
+    return {
+      accountIds: accounts.map((a) => a.id),
+      routing:
+        accounts.length > 0
+          ? { candidates: accounts.map((a) => a.routed), mode: 'balanced' }
+          : null,
+      skipped,
+    };
   };
 
   /**

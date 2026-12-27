@@ -24,17 +24,13 @@ const testState = vi.hoisted(() => ({
   aiState: {
     extendParams: ['enableReasoning'],
   } as TestAiState,
-  formItems: vi.fn(),
   setValues: vi.fn(),
   updateAgentChatConfig: vi.fn(),
 }));
 
 vi.mock('@lobehub/ui/form', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  Form: ({ items }: { items: unknown }) => {
-    testState.formItems(items);
-    return <div data-testid="controls-form" />;
-  },
+  Form: () => <div data-testid="controls-form" />,
   useForm: () => ({ setValues: testState.setValues }),
   useWatch: vi.fn(() => undefined),
 }));
@@ -90,19 +86,6 @@ describe('ControlsForm', () => {
     };
   });
 
-  it.each([true, false])('disables cache duration when caching is disabled: %s', (disabled) => {
-    testState.agentState.config = { disableContextCaching: disabled };
-    testState.aiState.extendParams = ['contextCachingTTL', 'disableContextCaching'];
-    render(<ControlsForm model="claude-sonnet-5" provider="anthropic" />);
-
-    const items = testState.formItems.mock.lastCall?.[0] as
-      | Array<{ children?: { props: { disabled?: boolean } }; name: string }>
-      | undefined;
-    const ttl = items?.find((item) => item.name === 'contextCachingTTL');
-    expect(ttl).toBeDefined();
-    expect(Boolean(ttl?.children?.props.disabled)).toBe(disabled);
-  });
-
   it('should sync legacy thinking values into mounted form without persisting them', () => {
     testState.agentState.config = {
       thinking: 'disabled',
@@ -129,6 +112,39 @@ describe('ControlsForm', () => {
       thinking: 'enabled',
     });
     expect(testState.updateAgentChatConfig).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['claude-fable-5-2', {}, true],
+    ['claude-fable-5-2', { enableReasoning: false }, false],
+    ['claude-sonnet-5', {}, undefined],
+  ])('should show the reasoning switch of %s with %o as %s', (model, config, expected) => {
+    testState.agentState.config = config;
+
+    render(<ControlsForm model={model} provider="anthropic" />);
+
+    expect(testState.setValues.mock.lastCall?.[0].enableReasoning).toBe(expected);
+    expect(testState.updateAgentChatConfig).not.toHaveBeenCalled();
+  });
+
+  // The switch has to match the request: an adaptive opt-out hides the reasoning text only when
+  // the model declares that switch, and an explicit reasoning choice wins over it.
+  it.each([
+    [['enableReasoning', 'enableAdaptiveThinking'], { enableAdaptiveThinking: false }, false],
+    [['enableReasoning', 'enableAdaptiveThinking'], { enableAdaptiveThinking: true }, true],
+    [['enableReasoning'], { enableAdaptiveThinking: false }, true],
+    [
+      ['enableReasoning', 'enableAdaptiveThinking'],
+      { enableAdaptiveThinking: false, enableReasoning: true },
+      true,
+    ],
+  ])('should show the reasoning switch for params %o with %o as %s', (params, config, expected) => {
+    testState.agentState.config = config;
+    testState.aiState.extendParams = params;
+
+    render(<ControlsForm model="claude-fable-5-2" provider="anthropic" />);
+
+    expect(testState.setValues.mock.lastCall?.[0].enableReasoning).toBe(expected);
   });
 
   it('should show model adaptive thinking default without persisting it', () => {

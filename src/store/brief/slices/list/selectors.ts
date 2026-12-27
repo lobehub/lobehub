@@ -20,9 +20,19 @@ const hasBriefs = (s: BriefStore): boolean => briefs(s).length > 0;
 /** Whether the feed has a confirmed value (hydrated from storage or fetched) for the active scope. */
 const isBriefsInit = (s: BriefStore): boolean => s.briefListMap[BRIEF_LIST_KEY] !== undefined;
 
+/** Whether something in this conversation waits for the user's decision. */
+const hasOpenDecision =
+  (topicId: string | undefined) =>
+  (s: BriefStore): boolean =>
+    !!topicId &&
+    briefs(s).some(
+      (brief) => brief.topicId === topicId && brief.type === 'decision' && !brief.resolvedAt,
+    );
+
 export const briefListSelectors = {
   briefs,
   hasBriefs,
+  hasOpenDecision,
   isBriefsInit,
 };
 

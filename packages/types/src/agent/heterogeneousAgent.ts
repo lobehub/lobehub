@@ -13,6 +13,34 @@ export interface HeterogeneousAgentAuthDescriptor {
 export interface HeterogeneousAgentInstallDescriptor {
   commands: readonly string[];
   docsUrl: string;
+  /**
+   * What a device runs to install the CLI when someone asks for it remotely.
+   * Omit until the vendor's installer has been seen to finish without a
+   * terminal and without root; the device then only shows `commands`.
+   */
+  remote?: {
+    /** One of `commands`. Runs in `bash`. */
+    command: string;
+    /** Node `os.platform()` values the command works on. */
+    platforms: readonly string[];
+  };
+}
+
+/**
+ * How an installed CLI moves to its newest release. Agents without one show
+ * their version but never offer an update.
+ */
+export interface HeterogeneousAgentUpdateDescriptor {
+  /** Terminal commands that update an existing install, one per install method. */
+  commands: readonly string[];
+  /** npm package whose `latest` dist-tag names the newest release. */
+  npmPackage: string;
+  /**
+   * Arguments that make the CLI update itself (`claude update`), so a device
+   * can update it remotely. Omit when the CLI has no self-updater; the device
+   * card then only shows `commands`.
+   */
+  selfUpdateArgs?: readonly string[];
 }
 
 /**
@@ -38,6 +66,7 @@ export interface LocalHeterogeneousAgentDescriptor {
   resume: { supported: boolean };
   title: string;
   type: string;
+  update?: HeterogeneousAgentUpdateDescriptor;
 }
 
 const COMMON_AUTH_REQUIRED_PATTERNS = [
@@ -68,8 +97,12 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
     defaultTopicGroupMode: 'byProject',
     iconId: 'Antigravity',
     install: {
-      commands: [],
+      commands: ['curl -fsSL https://antigravity.google/cli/install.sh | bash'],
       docsUrl: 'https://antigravity.google/docs/cli/install/',
+      remote: {
+        command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+        platforms: ['darwin', 'linux'],
+      },
     },
     kind: 'local-cli',
     menuKey: 'newAntigravityAgent',
@@ -124,6 +157,10 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
         'brew install --cask claude-code',
       ],
       docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup',
+      remote: {
+        command: 'curl -fsSL https://claude.ai/install.sh | bash',
+        platforms: ['darwin', 'linux'],
+      },
     },
     kind: 'local-cli',
     menuKey: 'newClaudeCodeAgent',
@@ -131,6 +168,11 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
     resume: { supported: true },
     title: 'Claude Code',
     type: 'claude-code',
+    update: {
+      commands: ['claude update', 'brew upgrade --cask claude-code'],
+      npmPackage: '@anthropic-ai/claude-code',
+      selfUpdateArgs: ['update'],
+    },
   },
   {
     auth: {
@@ -219,7 +261,15 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
     auth: {
       docsUrl: 'https://cursor.com/docs/cli/installation',
       errorMessage: 'Cursor could not authenticate. Run `agent login`, then retry.',
-      patterns: [...COMMON_AUTH_REQUIRED_PATTERNS, 'authentication required', 'not logged in'],
+      patterns: [
+        ...COMMON_AUTH_REQUIRED_PATTERNS,
+        'authentication required',
+        'not logged in',
+        // Cursor ACP reports a sign-in it could not complete as invalid params, not as -32000.
+        'failed to open browser for login',
+        'ACP request failed \\(authenticate\\)',
+        'ACP request timed out: authenticate',
+      ],
       signInCommand: 'agent login',
     },
     defaultCommand: 'agent',

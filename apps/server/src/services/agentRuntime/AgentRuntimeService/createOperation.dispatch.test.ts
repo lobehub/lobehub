@@ -10,6 +10,13 @@ import { type OperationCreationParams } from '../types';
 import { createOperation, type CreateOperationDeps } from './createOperation';
 import { executeStep, type ExecuteStepDeps } from './executeStep';
 
+const meter = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  signalAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  startAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => meter);
+
 const params = {
   agentConfig: {},
   appContext: {},
@@ -30,6 +37,7 @@ const setup = () => {
     coordinator: { createAgentOperation: vi.fn(), saveAgentState: vi.fn() },
     queueService: { scheduleMessage: vi.fn().mockRejectedValue(failure) },
     resolveLlmExecutor: vi.fn(),
+    userId: 'test-user',
   } as unknown as CreateOperationDeps;
   return { deps, failure, recordDispatchFailure };
 };
@@ -124,6 +132,11 @@ describe('operation dispatch failure', () => {
     const { deps, failure, recordDispatchFailure } = setup();
     await expect(createOperation(deps, params)).rejects.toBe(failure);
     expect(recordDispatchFailure).toHaveBeenCalledWith(params.operationId, failure.message);
+    expect(meter.finishAgentRunMeter).toHaveBeenCalledWith({
+      operationId: params.operationId,
+      reason: 'error',
+      userId: 'test-user',
+    });
   });
 
   it('awaits the durable failure write before rejecting', async () => {

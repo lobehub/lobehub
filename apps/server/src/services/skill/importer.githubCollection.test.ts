@@ -385,7 +385,7 @@ describe('GitHub skill collection import', () => {
     expect((await importer.checkGitHubUpdates())[skill.id]).toEqual({ status: 'limited' });
   });
 
-  it('reports GitHub and package failures of an update or a branch choice as import errors', async () => {
+  it('reports GitHub failures of an update or a branch choice as import errors and keeps package errors typed', async () => {
     const pinned = await importer.importFromGitHub({
       gitUrl: repo + '/tree/' + commit + '/' + review,
     });
@@ -420,9 +420,10 @@ describe('GitHub skill collection import', () => {
         zipSync({ ['repo-new/' + sibling + '/SKILL.md']: strToU8('---\nname: nope\n---') }),
       ),
     );
+    // An invalid upstream SKILL.md stays a manifest error so the router answers 422, not 500.
     await expect(importer.applyGitHubUpdate(update)).rejects.toMatchObject({
-      code: 'DOWNLOAD_FAILED',
-      name: 'SkillImportError',
+      message: /description: /,
+      name: 'SkillManifestError',
     });
     expect((await model.findById(tracked.skill.id))?.zipFileHash).toEqual(
       tracked.skill.zipFileHash,

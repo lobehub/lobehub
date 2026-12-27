@@ -1,21 +1,41 @@
 import type { ExecAgentResult } from '@lobechat/types';
-import { resolveExternalAgentId } from '@lobechat/types';
+import { ChatErrorType, resolveExternalAgentId } from '@lobechat/types';
 import debug from 'debug';
 
+import { DeviceModel } from '@/database/models/device';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 
-import {
-  humanizeHeteroDispatchError,
-  resolveHeteroDispatchErrorType,
-} from '../../helpers/heteroErrors';
+import { signalRunMeter } from '../../../agentRuntime/runMeterReport';
+import { resolveDeviceDispatchError } from '../../helpers/deviceDispatchError';
 import type { ExecRunContext } from '../../types';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch } from './utils';
 
 const log = debug('lobe-server:ai-agent-service');
+
+/**
+ * The registry row of the device a dispatch failed on, read only to name the failure: `null` when
+ * the device has none, `undefined` when the read failed, which must not mask the dispatch error.
+ */
+const findDispatchDevice = async (
+  db: HeteroDispatchDeps['db'],
+  { deviceId, userId, workspaceId }: { deviceId: string; userId: string; workspaceId?: string },
+) => {
+  try {
+    const model = new DeviceModel(db, userId, workspaceId);
+    return (
+      (workspaceId ? await model.findWorkspaceDeviceById(deviceId) : undefined) ??
+      (await model.findByDeviceId(deviceId)) ??
+      null
+    );
+  } catch (error) {
+    log('execAgent: device lookup for a failed dispatch failed: %O', error);
+    return undefined;
+  }
+};
 
 /**
  * External agents (openclaw / hermes / registered ones) communicate back via
@@ -75,6 +95,7 @@ export const dispatchToPlatformDevice = async (
           deviceAccessReason === 'bot-channel-restricted'
             ? 'Running agents on a bound device is not allowed in this channel.'
             : 'This sender is not allowed to run agents on a bound device.',
+        errorType: ChatErrorType.DeviceAccessDenied,
         message: 'Device access denied',
       },
       { error: 'Device access denied', message: 'Remote hetero agent requires device access' },
@@ -87,6 +108,7 @@ export const dispatchToPlatformDevice = async (
       run,
       {
         detail: 'No local or connected device is available for this agent.',
+        errorType: ChatErrorType.DeviceNotBound,
         message: 'No execution device for external agent',
       },
       {
@@ -185,6 +207,17 @@ export const dispatchToPlatformDevice = async (
       deps,
       run,
       {
+        ...resolveDeviceDispatchError({
+          device: authorizationError
+            ? null
+            : await findDispatchDevice(deps.db, {
+                deviceId: remoteDeviceId,
+                userId: remoteDeviceUserId,
+                workspaceId: remoteDeviceWorkspaceId,
+              }),
+          isShareVisitor: deps.includeShareVisitor,
+          raw: result.error,
+        }),
         detail: result.error ?? 'Device dispatch failed',
         deviceRoute: remoteDeviceId
           ? {
@@ -194,8 +227,6 @@ export const dispatchToPlatformDevice = async (
             }
           : undefined,
         errorData: result.errorData,
-        errorType: resolveHeteroDispatchErrorType(result.error),
-        message: humanizeHeteroDispatchError(result.error),
       },
       {
         error: result.error,
@@ -205,5 +236,8 @@ export const dispatchToPlatformDevice = async (
     );
   }
 
+  // The device accepted the task and starts on it. Some of these agents report
+  // nothing until they are done, so this is what tells their work from queueing.
+  await signalRunMeter({ operationId, state: 'working', userId: deps.userId });
   return undefined;
 };

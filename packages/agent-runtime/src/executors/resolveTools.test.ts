@@ -164,6 +164,17 @@ describe('resolveTools executors', () => {
     expect(result.newState.messages).toContainEqual(
       expect.objectContaining({ id: 'tool-msg-1', role: 'tool' }),
     );
+    expect(result.newState.usage.tools).toMatchObject({
+      byTool: [
+        {
+          calls: 1,
+          errors: 1,
+          name: 'web-search/search',
+          totalTimeMs: 0,
+        },
+      ],
+      totalCalls: 1,
+    });
   });
 
   it('writes the per-call blocked content when one is given for the call id', async () => {

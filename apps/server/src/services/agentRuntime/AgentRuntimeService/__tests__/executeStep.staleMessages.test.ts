@@ -17,6 +17,7 @@ const runStepEndingIn = async (status: AgentState['status'], interrupted = false
   const deps = {
     coordinator: {
       isInterrupted: vi.fn().mockResolvedValue(interrupted),
+      isStopped: vi.fn().mockResolvedValue(interrupted),
       loadAgentStatus: vi.fn().mockResolvedValue(undefined),
     },
     parkForClientLlm: vi.fn().mockResolvedValue(undefined),

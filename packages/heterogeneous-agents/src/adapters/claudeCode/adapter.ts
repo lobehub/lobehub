@@ -38,7 +38,7 @@
 
 import { getHeterogeneousAgentConfigOrThrow } from '../../config';
 import {
-  classifyCliQuotaMessage,
+  classifyCliQuotaRejection,
   CLI_SERVER_THROTTLE_PATTERNS,
   CLI_USER_RATE_LIMIT_PATTERNS,
 } from '../../errors/cliQuota';
@@ -59,6 +59,7 @@ import type {
   UsageData,
 } from '../../types';
 import { ClaudeCodeBackgroundTasks } from './backgroundTasks';
+import { ClaudeCodeStreamedOutput, isProgressUpdate } from './streamedOutput';
 import { ClaudeCodeTaskSignals } from './taskSignals';
 
 /**
@@ -889,7 +890,7 @@ const getRateLimitTerminalError = (
   // waiting for a reset never clears it, so it is a distinct taxonomy kind.
   // A `rate_limit_info`-only rejection (no quota wording in the text) is a
   // plan window by definition — that structured event only ever reports one.
-  const kind: HeteroErrorKind = classifyCliQuotaMessage(rawMessage)?.kind ?? 'usage_limit';
+  const { kind, rateLimitInfo: quotaInfo } = classifyCliQuotaRejection(rawMessage, rateLimitInfo);
 
   return {
     agentType,
@@ -898,7 +899,7 @@ const getRateLimitTerminalError = (
     details: { kind },
     error: rawMessage,
     message: rawMessage,
-    rateLimitInfo,
+    rateLimitInfo: quotaInfo,
     stderr: rawMessage,
   };
 };
@@ -1075,10 +1076,7 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
    * itself carries no text; cleared at end of run.
    */
   private lastApiErrorText?: string;
-  /** Cumulative text streamed via partial-message deltas, keyed by message.id. */
-  private streamedTextByMessageId = new Map<string, string>();
-  /** Cumulative thinking streamed via partial-message deltas, keyed by message.id. */
-  private streamedThinkingByMessageId = new Map<string, string>();
+  private readonly streamedOutput = new ClaudeCodeStreamedOutput();
   /**
    * Cumulative tool_use blocks per message.id. CC streams each tool_use in
    * its OWN assistant event, and the handler's in-memory assistant.tools
@@ -1385,7 +1383,7 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
     const reasoningParts: string[] = [];
     const newToolCalls: ToolCallPayload[] = [];
 
-    for (const block of content) {
+    for (const [index, block] of content.entries()) {
       switch (block.type) {
         case 'text': {
           if (block.text) {
@@ -1396,7 +1394,8 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
           break;
         }
         case 'thinking': {
-          if (block.thinking) reasoningParts.push(block.thinking);
+          const parts = isProgressUpdate(raw, index) ? textParts : reasoningParts;
+          if (block.thinking) parts.push(block.thinking);
           break;
         }
         case 'tool_use': {
@@ -1476,37 +1475,11 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
       this.currentTurnHadToolUse = true;
     }
 
-    // Under `--include-partial-messages`, CC may emit deltas first and then a
-    // final full assistant block for the SAME message.id. If the full block is
-    // longer than the streamed deltas, emit only the missing suffix so the
-    // persisted content does not lose the tail of the message.
-    const textCompletion = this.getTrailingCompletion(
-      messageId,
-      textParts.join(''),
-      this.streamedTextByMessageId,
-    );
-    const thinkingCompletion = this.getTrailingCompletion(
-      messageId,
-      reasoningParts.join(''),
-      this.streamedThinkingByMessageId,
-    );
-    // Emit reasoning before text so the gateway event handler starts the
-    // reasoning operation first — matching Claude's natural output order
-    // (thinking → response). Without this, batch-mode runs (CLI / sandbox
-    // without --include-partial-messages) emit text first, causing the
-    // brain icon to appear below the already-rendered text content.
-    if (thinkingCompletion) {
-      events.push(this.makeChunkEvent({ chunkType: 'reasoning', reasoning: thinkingCompletion }));
-    }
-    if (textCompletion) {
-      events.push(this.makeChunkEvent({ chunkType: 'text', content: textCompletion }));
-    }
-    if (messageId) {
-      this.clearStreamedBuffers(messageId, {
-        thinking: reasoningParts.length > 0,
-        text: textParts.length > 0,
-      });
-    }
+    const output = this.streamedOutput.readBlocks(messageId, {
+      reasoning: reasoningParts.join(''),
+      text: textParts.join(''),
+    });
+    events.push(...output.map((chunk) => this.makeChunkEvent(chunk)));
     events.push(...this.emitToolChunk(newToolCalls, messageId));
 
     // BATCH mode (no `--include-partial-messages`, e.g. older producers or
@@ -1623,7 +1596,7 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
     const textParts: string[] = [];
     const reasoningParts: string[] = [];
     const newToolCalls: ToolCallPayload[] = [];
-    for (const block of content) {
+    for (const [index, block] of content.entries()) {
       switch (block.type) {
         case 'text': {
           if (block.text) {
@@ -1634,7 +1607,8 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
           break;
         }
         case 'thinking': {
-          if (block.thinking) reasoningParts.push(block.thinking);
+          const parts = isProgressUpdate(raw, index) ? textParts : reasoningParts;
+          if (block.thinking) parts.push(block.thinking);
           break;
         }
         case 'tool_use': {
@@ -2133,8 +2107,7 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
 
     this.pendingRateLimitInfo = undefined;
     this.lastApiErrorText = undefined;
-    this.streamedTextByMessageId.clear();
-    this.streamedThinkingByMessageId.clear();
+    this.streamedOutput.clear();
     // Drop any unconsumed task-completion lineage so the next LLM run doesn't
     // inherit it; the next turn follows no tool_result of this one either.
     this.taskSignals.clearPendingCompletion();
@@ -2179,28 +2152,8 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
         return this.openMainMessage(msgId, event.message?.model);
       }
       case 'content_block_delta': {
-        const delta = event.delta;
-        if (!delta) return [];
-        const msgId = this.currentStreamEventMessageId;
-        if (delta.type === 'text_delta' && delta.text) {
-          if (msgId) {
-            this.streamedTextByMessageId.set(
-              msgId,
-              `${this.streamedTextByMessageId.get(msgId) ?? ''}${delta.text}`,
-            );
-          }
-          return [this.makeChunkEvent({ chunkType: 'text', content: delta.text })];
-        }
-        if (delta.type === 'thinking_delta' && delta.thinking) {
-          if (msgId) {
-            this.streamedThinkingByMessageId.set(
-              msgId,
-              `${this.streamedThinkingByMessageId.get(msgId) ?? ''}${delta.thinking}`,
-            );
-          }
-          return [this.makeChunkEvent({ chunkType: 'reasoning', reasoning: delta.thinking })];
-        }
-        return [];
+        const chunk = this.streamedOutput.readDelta(raw, this.currentStreamEventMessageId);
+        return chunk ? [this.makeChunkEvent(chunk)] : [];
       }
       case 'message_delta': {
         // Authoritative per-turn usage. CC echoes stale message_start usage on
@@ -2339,32 +2292,6 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
         sessionId: this.sessionId,
       }),
     ];
-  }
-
-  private getTrailingCompletion(
-    messageId: string | undefined,
-    fullContent: string,
-    streamedByMessageId: Map<string, string>,
-  ): string | undefined {
-    if (!fullContent) return;
-    if (!messageId) return fullContent;
-
-    const streamed = streamedByMessageId.get(messageId);
-    if (!streamed) return fullContent;
-    if (fullContent === streamed) return;
-
-    if (fullContent.startsWith(streamed)) {
-      const suffix = fullContent.slice(streamed.length);
-      return suffix || undefined;
-    }
-  }
-
-  private clearStreamedBuffers(
-    messageId: string,
-    modes: { text?: boolean; thinking?: boolean },
-  ): void {
-    if (modes.text) this.streamedTextByMessageId.delete(messageId);
-    if (modes.thinking) this.streamedThinkingByMessageId.delete(messageId);
   }
 
   // ─── Event factories ───

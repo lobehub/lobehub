@@ -31,6 +31,7 @@ import { hasNonPersistedMessage } from '../utils/messagePersistence';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
 import { settleAbortedToolRows } from './abortedToolRows';
 import { persistActivatedTools } from './persistActivatedTools';
+import { rereadMessages } from './rereadMessages';
 import { resetUnresolvedToolFeedback } from './resolveTools';
 import {
   createToolMessage,
@@ -571,7 +572,7 @@ export const callTool =
       }
       const newState = structuredClone(state);
       if (execution.resultPersisted) {
-        newState.messages = await host.transports.messages.query({
+        newState.messages = await rereadMessages(host, state, {
           agentId: runContext.agentId,
           groupId: runContext.groupId,
           threadId: runContext.threadId,
@@ -1098,12 +1099,20 @@ export const callToolsBatch =
     // sub-agent) with placeholder rows already written, and cancelling them is
     // a separate concern from settling calls that will never run.
     const pendingTools = aborted ? deferredTools : [...deferredTools, ...clientTools];
+    const shouldStop =
+      pendingTools.length === 0 &&
+      toolResults.some((item) => {
+        const stateType = item.data?.state?.type as string | undefined;
+        const isLegacyAgentInvocation =
+          stateType === 'execSubAgent' || stateType === 'execSubAgents';
+        return Boolean(item.data?.stop && !isLegacyAgentInvocation);
+      });
 
     // A host that rebuilds `state.messages` from the DB at every step entry
     // discards this read before the next `call_llm` uses it: about 12% of
     // production full-row message reads (T-15307). Skip it and leave the host
     // to refresh the list if the step stops here instead (`messagesStale`).
-    // Keep it when this batch already ends the step (abort, pause) or the host
+    // Keep it when this batch already ends the step (abort, pause, stop) or the host
     // will not rehydrate this working set.
     const skipRead =
       host.transports.messages.rehydratesAtStepEntry === true &&
@@ -1111,12 +1120,15 @@ export const callToolsBatch =
       !!state.origin?.topicId &&
       !hasNonPersistedMessage(state.messages) &&
       !aborted &&
+      !shouldStop &&
       toSettle.length === 0 &&
       pendingTools.length === 0;
     if (skipRead) {
       newState.messagesStale = true;
     } else {
-      newState.messages = await host.transports.messages.query(
+      newState.messages = await rereadMessages(
+        host,
+        state,
         {
           agentId: state.origin?.agentId,
           groupId: state.origin?.groupId,
@@ -1143,6 +1155,11 @@ export const callToolsBatch =
         events: [...events, ...paused.events],
         newState: paused.newState,
       };
+    }
+
+    if (shouldStop) {
+      newState.status = 'done';
+      return { events, newState };
     }
 
     return {

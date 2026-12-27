@@ -7,9 +7,8 @@ import { OIDC_DISCOVERY_PATH, OIDC_ISSUER_PATH } from './routes';
  *
  * RFC 9728 places a resource's metadata at the well-known prefix inserted before the
  * resource path, and its `resource` must equal that resource URL; RFC 8414 does the
- * same for the authorization server, whose issuer is `<origin>/oidc`. The resource's
- * document lives on the deployment's own origin (APP_URL), next to the API; the issuer may
- * live on another origin (`OIDC_ISSUER_ORIGIN`), so the resource names it explicitly.
+ * same for the authorization server, whose issuer is `<origin>/oidc`. Both live
+ * on the deployment's own origin (APP_URL).
  */
 export const API_V1_PATH = '/api/v1';
 

@@ -5,6 +5,7 @@ import {
   InvokeModelWithResponseStreamCommand,
 } from '@aws-sdk/client-bedrock-runtime';
 import { ModelProvider } from 'model-bank';
+import { supportsBedrockOneHourCache } from 'model-bank/aiModel';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
 import { resolveModelSamplingParameters } from '../../core/parameterResolver';
@@ -14,14 +15,19 @@ import {
   emitAnthropicGenerateObjectUsage,
   parseAnthropicGenerateObjectResponse,
 } from '../../core/protocols/anthropicMessages/generateObject';
+import { withLongStepCacheTTL } from '../../core/protocols/anthropicMessages/longStepCacheTTL';
 import {
   buildAnthropicMessages,
   buildAnthropicTools,
-  buildCacheControl,
 } from '../../core/protocols/anthropicMessages/messages';
 import { resolveCacheTTL } from '../../core/protocols/anthropicMessages/resolveCacheTTL';
 import { resolveMaxTokens } from '../../core/protocols/anthropicMessages/resolveMaxTokens';
 import { resolveClaudeThinkingConfig } from '../../core/protocols/anthropicMessages/resolveThinkingConfig';
+import {
+  resolveDropMismatchedThinking,
+  THINKING_BINDING_BETA,
+} from '../../core/protocols/anthropicMessages/thinkingBinding';
+import { withAcceptedToolUseIds } from '../../core/protocols/anthropicMessages/toolUseId';
 import {
   finalizeProviderResponse,
   initializeProviderDiagnostics,
@@ -52,7 +58,11 @@ import { StreamingResponse } from '../../utils/response';
 import { systemPromptText as joinSystemPrompts } from '../../utils/systemPromptText';
 import { stripUnsupportedClaudeAssistantPrefill } from '../anthropic/claudePrefill';
 import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
-import { rejectsDisabledThinkingAtEffort, resolveAnthropicEffort } from '../anthropic/modelId';
+import {
+  parseClaudeModelId,
+  rejectsDisabledThinkingAtEffort,
+  resolveAnthropicEffort,
+} from '../anthropic/modelId';
 import { recordBedrockResponseEvent } from './providerDiagnostics';
 
 /**
@@ -284,7 +294,6 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     options?: ChatMethodOptions,
   ): Promise<Response> => {
     const {
-      contextCachingTTL,
       enabledContextCaching = true,
       max_tokens,
       messages,
@@ -313,7 +322,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     const systemPrompts = !!systemPromptText
       ? ([
           {
-            cache_control: enabledContextCaching ? buildCacheControl(contextCachingTTL) : undefined,
+            cache_control: enabledContextCaching ? { type: 'ephemeral' } : undefined,
             text: systemPromptText,
             type: 'text',
           },
@@ -321,7 +330,6 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       : undefined;
 
     const postTools = buildAnthropicTools(tools, {
-      cacheTTL: contextCachingTTL,
       enabledContextCaching,
     });
 
@@ -330,11 +338,10 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     // which would otherwise skip the strip and 400 on a trailing assistant turn.
     const postMessages = stripUnsupportedClaudeAssistantPrefill(
       this.resolveModelId(model),
-      await buildAnthropicMessages(user_messages, {
-        cacheTTL: contextCachingTTL,
-        enabledContextCaching,
-        imageBudget: BEDROCK_INLINE_IMAGE_BUDGET,
-      }),
+      await buildAnthropicMessages(
+        withAcceptedToolUseIds(user_messages, model, this.resolveModelId(model)),
+        { enabledContextCaching, imageBudget: BEDROCK_INLINE_IMAGE_BUDGET },
+      ),
     );
 
     const anthropicBase = {
@@ -384,17 +391,40 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       };
     }
 
+    // Keep automatic long-step detection. Explicit requests can also target older Claude
+    // versions, so check Bedrock's support for the model ID actually sent.
+    const modelId = this.resolveModelId(model);
+    const allowOneHour =
+      payload.contextCachingTTL === undefined
+        ? !!parseClaudeModelId(modelId)
+        : supportsBedrockOneHourCache(modelId);
+    if (allowOneHour) {
+      anthropicPayload = withLongStepCacheTTL(anthropicPayload, payload.contextCachingTTL);
+    }
+
+    // Bedrock takes betas in the body, not as a header.
+    const droppingThinking = payload.dropMismatchedThinking
+      ? resolveDropMismatchedThinking(resolvedThinking)
+      : undefined;
+    const requestBody = droppingThinking
+      ? {
+          ...anthropicPayload,
+          anthropic_beta: [THINKING_BINDING_BETA],
+          thinking: droppingThinking,
+        }
+      : anthropicPayload;
+
     const command = new InvokeModelWithResponseStreamCommand({
       accept: 'application/json',
-      body: JSON.stringify(anthropicPayload),
+      body: JSON.stringify(requestBody),
       contentType: 'application/json',
-      modelId: this.resolveModelId(model),
+      modelId,
     });
     const providerResponseDiagnostics = initializeProviderDiagnostics({
       apiMode: 'bedrock_claude_messages',
       diagnostics: options?.diagnostics,
       endpoint: `bedrock:${this.region}`,
-      payload: anthropicPayload,
+      payload: requestBody,
       sentAt: Date.now(),
     });
 
@@ -421,7 +451,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       }
 
       const pricing = await getModelPricing(payload.model, this.id, options?.pricingContext);
-      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicBase, {
+      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicPayload, {
         anthropicCache: true,
       });
       const pricingOptions = cacheTTL ? { lookupParams: { ttl: cacheTTL } } : undefined;

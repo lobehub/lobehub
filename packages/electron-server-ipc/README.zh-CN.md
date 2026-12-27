@@ -4,7 +4,7 @@ LobeHub 的 Electron 应用与服务端之间的 IPC（进程间通信）模块�
 
 ## 📝 简介
 
-`@lobechat/electron-server-ipc` 是 LobeHub 桌面应用的核心组件，负责处理 Electron 主进程与 nextjs 服务端之间的通信。它提供了一套简单而健壮的 API，用于在不同进程间传递数据和执行远程方法调用。
+`@lobechat/electron-server-ipc` 是 LobeHub 桌面应用的核心组件，负责处理 Electron 主进程与 LobeHub 服务端之间的通信。它提供了一套简单而健壮的 API，用于在不同进程间传递数据和执行远程方法调用。
 
 ## 🛠️ 核心功能
 
@@ -37,7 +37,7 @@ server.start();
 
 ### IPC 客户端 (ElectronIpcClient)
 
-负责连接到服务端并发送请求，通常在服务端（如 Next.js 服务）中使用：
+负责连接到服务端并发送请求，通常在需要调用 Electron 主进程的服务端进程中使用：
 
 ```typescript
 import { ElectronIPCMethods, ElectronIpcClient } from '@lobechat/electron-server-ipc';

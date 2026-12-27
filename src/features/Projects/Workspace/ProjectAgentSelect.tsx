@@ -1,6 +1,5 @@
 'use client';
 
-import { agentDisplayName } from '@lobechat/types';
 import { Block, Button, Flexbox, Popover, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -10,9 +9,8 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
-import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
 
+import { useProjectAgentMeta } from '../useProjectAgentMeta';
 import type { ProjectComposerAgent } from './projectComposerAgents';
 
 const styles = stylex.create({
@@ -49,25 +47,13 @@ const styles = stylex.create({
   },
 });
 
-/** A main agent without a member row (the LobeAI fallback) reads its meta from the agent store. */
-const useAgentMeta = (agent: ProjectComposerAgent) => {
-  const stored = useAgentStore(agentSelectors.getAgentMetaById(agent.id));
-  const { t } = useTranslation('common');
-  const source = agent.title || agent.name || agent.avatar ? agent : stored;
-  return {
-    avatar: typeof source?.avatar === 'string' ? source.avatar : undefined,
-    background: source?.backgroundColor || undefined,
-    name: agentDisplayName(source, t('defaultAgent')),
-  };
-};
-
 const AgentRow = memo<{
   active: boolean;
   agent: ProjectComposerAgent;
   onSelect: (id: string) => void;
 }>(({ active, agent, onSelect }) => {
   const { t } = useTranslation('project');
-  const meta = useAgentMeta(agent);
+  const meta = useProjectAgentMeta(agent);
   return (
     <Block
       clickable
@@ -114,7 +100,7 @@ const ProjectAgentSelect = memo<ProjectAgentSelectProps>(
     const { t } = useTranslation('project');
     const [open, setOpen] = useState(false);
     const selected = agents.find((agent) => agent.id === value) ?? agents[0];
-    const meta = useAgentMeta(selected);
+    const meta = useProjectAgentMeta(selected);
 
     return (
       <Popover

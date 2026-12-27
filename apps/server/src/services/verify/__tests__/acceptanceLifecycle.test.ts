@@ -417,7 +417,7 @@ describe('Verify acceptance lifecycle', () => {
     expect(stateAtStart).toEqual([true, true]);
     expect(mocks.agentExec).toHaveBeenCalledWith(
       expect.objectContaining({
-        additionalPluginIds: ['lobe-acceptance-evidence'],
+        additionalPluginIds: ['builtin-acceptance-evidence'],
         taskId: 'task-1',
       }),
     );

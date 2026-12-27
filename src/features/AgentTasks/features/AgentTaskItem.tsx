@@ -132,7 +132,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
   const titleRow = (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
       <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
-      <TaskStatusTag status={status} taskIdentifier={task.id} />
+      <TaskStatusTag scheduled={!!task.automationMode} status={status} taskIdentifier={task.id} />
       {privacyBadge}
       {archivedBadge}
       {hasName ? (
@@ -209,7 +209,11 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
             {assigneeNode}
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-            <TaskStatusTag status={status} taskIdentifier={task.id} />
+            <TaskStatusTag
+              scheduled={!!task.automationMode}
+              status={status}
+              taskIdentifier={task.id}
+            />
             <Text ellipsis style={{ minWidth: 0 }} weight={500}>
               {hasName ? task.name : task.identifier}
             </Text>

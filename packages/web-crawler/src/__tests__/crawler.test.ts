@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Crawler } from '../crawler';
-import { BlockedPageError, HTTPStatusError, PageNotFoundError } from '../utils/errorType';
+import {
+  BlockedPageError,
+  CrawlerNotConfiguredError,
+  HTTPStatusError,
+  NetworkConnectionError,
+  PageNotFoundError,
+} from '../utils/errorType';
 
 // Move mocks outside of test cases to avoid hoisting issues
 vi.mock('../crawImpl', () => ({
@@ -22,7 +28,7 @@ vi.mock('../utils/appUrlRules', () => ({
 
 describe('Crawler', () => {
   beforeEach(async () => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     // Reset applyUrlRules to default (no impls override)
     const { applyUrlRules } = await import('../utils/appUrlRules');
     vi.mocked(applyUrlRules).mockReturnValue({
@@ -101,6 +107,53 @@ describe('Crawler', () => {
       originalUrl: 'https://example.com',
       transformedUrl: undefined,
     });
+  });
+
+  it('keeps what an earlier impl found out when a later one is not configured', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.naive).mockRejectedValue(new NetworkConnectionError());
+    vi.mocked(crawlImpls.browserless).mockRejectedValue(
+      new CrawlerNotConfiguredError('browserless'),
+    );
+
+    const result = await crawler.crawl({
+      impls: ['naive', 'browserless'],
+      url: 'https://no-such-host.example',
+    });
+
+    expect(result).toMatchObject({
+      crawler: 'naive',
+      data: { errorType: 'NetworkConnectionError' },
+    });
+  });
+
+  it('keeps the page failure when Search1API requires payment', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.naive).mockRejectedValue(new NetworkConnectionError());
+    vi.mocked(crawlImpls.search1api).mockRejectedValue(new HTTPStatusError('billing details', 402));
+
+    const result = await crawler.crawl({
+      impls: ['naive', 'search1api'],
+      url: 'https://no-such-host.example',
+    });
+
+    expect(result).toMatchObject({
+      crawler: 'naive',
+      data: { errorType: 'NetworkConnectionError' },
+    });
+  });
+
+  it('does not expose payment details when Search1API is the only provider', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.search1api).mockRejectedValue(new HTTPStatusError('billing details', 402));
+
+    const result = await crawler.crawl({ impls: ['search1api'], url: 'https://example.com' });
+
+    expect(result.data).toMatchObject({
+      errorMessage: 'The page reading service is unavailable. Try another source.',
+      retryable: false,
+    });
+    expect(JSON.stringify(result)).not.toContain('billing details');
   });
 
   it('should handle transformed urls', async () => {

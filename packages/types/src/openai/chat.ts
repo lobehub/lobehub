@@ -109,10 +109,13 @@ export interface OpenAIChatMessage {
  * @title Chat Stream Payload
  */
 export interface ChatStreamPayload {
+  /** Explicit prompt cache lifetime for Anthropic or Bedrock. */
+  contextCachingTTL?: '5m' | '1h';
   /**
    * Provider deployment name
    */
   deploymentName?: string;
+  dropMismatchedThinking?: boolean;
   /**
    * Whether search is enabled
    */

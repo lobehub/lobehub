@@ -126,6 +126,7 @@ export const createBrowserContextFactProviders = ({
       historySummary: topic.historySummary,
       id: topic.id,
       senderId: stored.senderId ?? shareVisitor?.visitorUserId,
+      summarizedAt: topic.metadata?.autoSummary?.summarizedAt,
       title: topic.title,
     };
   },
@@ -292,6 +293,7 @@ export const createBrowserContextFactProviders = ({
     });
     return msgs.map((m) => ({
       content: typeof m.content === 'string' ? m.content : '',
+      createdAt: m.createdAt,
       role: m.role,
     }));
   },

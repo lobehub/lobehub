@@ -31,7 +31,10 @@ export const useLogoUpload = () => {
 
     setUploading(true);
     try {
-      const result = await uploadWithProgress({ file });
+      const result = await uploadWithProgress({
+        file,
+        ref: { kind: 'oauth_app', type: 'avatar' },
+      });
       if (!result?.url) {
         setError(t('oauthApp.form.logo.uploadFailed'));
         return;

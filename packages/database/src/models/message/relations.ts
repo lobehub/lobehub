@@ -1,6 +1,7 @@
 import type { TaskDetail, ThreadStatus, WorkAccessScope, WorkSummaryItem } from '@lobechat/types';
 import { logTimingSink as logTiming, runTimedSinkStage as runTimedStage } from '@lobechat/utils';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { unionAll } from 'drizzle-orm/pg-core';
 import pMap from 'p-map';
 
 import {
@@ -14,6 +15,7 @@ import {
   threads,
 } from '../../schemas';
 import { notFileBackedPlaceholder } from '../../utils/fileBackedPlaceholder';
+import { visitorOwnsFile } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { WorkModel } from '../work';
 import type { FileDocumentsMap, MessageRelatedFile } from './attachments';
@@ -45,6 +47,11 @@ interface MessageQueryRelation {
   userQuery: string | null;
 }
 
+interface MessageKnowledgeRelations {
+  chunksList: MessageChunkRelation[];
+  messageQueriesList: MessageQueryRelation[];
+}
+
 interface MessageThreadRelation {
   metadata: unknown;
   sourceMessageId: string | null;
@@ -58,11 +65,50 @@ interface MessageFileRelations {
   relatedFileList: MessageRelatedFile[];
 }
 
+// UNION ALL binds each id twice. Keep ordinary pages on the indexed IN path
+// and reserve headroom for ownership parameters under Postgres's 65,535 limit.
+const knowledgeMessageFilter = (
+  column: typeof messageQueries.messageId | typeof messageQueryChunks.messageId,
+  ids: string[],
+) =>
+  ids.length <= 32_000
+    ? inArray(column, ids)
+    : sql`${column} IN (SELECT json_array_elements_text(${JSON.stringify(ids)}::json))`;
+
 export class MessageRelationQueries extends MessageScope {
+  private buildMessageChunkRelationsQuery = (messageIds: string[]) =>
+    this.db
+      .select({
+        fileId: sql<string>`${files.id}`.as('file_id'),
+        fileType: sql<string | null>`${files.fileType}`.as('file_type'),
+        fileUrl: sql<string | null>`${files.url}`.as('file_url'),
+        filename: sql<string | null>`${files.name}`.as('filename'),
+        id: sql<string | null>`${chunks.id}`.as('chunk_id'),
+        messageId: sql<string | null>`${messageQueryChunks.messageId}`.as('message_id'),
+        similarity: sql<string | null>`${messageQueryChunks.similarity}`.as('similarity'),
+        text: sql<string | null>`${chunks.text}`.as('text'),
+      })
+      .from(messageQueryChunks)
+      .leftJoin(chunks, eq(chunks.id, messageQueryChunks.chunkId))
+      .leftJoin(fileChunks, eq(fileChunks.chunkId, chunks.id))
+      // Guard the referenced file like queryMessageFileRelations: in a
+      // shared conversation, RAG reference chunks of a file its owner
+      // switched back to private must not leak filename/url/text to other
+      // members. The inner join drops those chunk rows entirely.
+      .innerJoin(
+        files,
+        and(
+          eq(fileChunks.fileId, files.id),
+          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
+        ),
+      )
+      .where(knowledgeMessageFilter(messageQueryChunks.messageId, messageIds));
+
   queryMessageFileRelations = async (
     messageIds: string[],
     postProcessUrl: QueryMessagesOptions['postProcessUrl'],
     timing?: ModelTimingContext,
+    attachmentOwner?: QueryMessagesOptions['attachmentOwner'],
   ): Promise<MessageFileRelations> => {
     if (messageIds.length === 0) return { documentsMap: {}, relatedFileList: [] };
 
@@ -91,7 +137,12 @@ export class MessageRelationQueries extends MessageScope {
             files,
             and(
               eq(files.id, messagesFiles.fileId),
-              buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
+              attachmentOwner
+                ? visitorOwnsFile(attachmentOwner)
+                : buildWorkspaceWhere(
+                    { userId: this.userId, workspaceId: this.workspaceId },
+                    files,
+                  ),
             ),
           )
           .where(inArray(messagesFiles.messageId, messageIds)),
@@ -160,33 +211,7 @@ export class MessageRelationQueries extends MessageScope {
     const chunksList = await runTimedStage(
       timing,
       'db.message.queryWithWhere.chunks.select',
-      () =>
-        this.db
-          .select({
-            fileId: files.id,
-            fileType: files.fileType,
-            fileUrl: files.url,
-            filename: files.name,
-            id: chunks.id,
-            messageId: messageQueryChunks.messageId,
-            similarity: messageQueryChunks.similarity,
-            text: chunks.text,
-          })
-          .from(messageQueryChunks)
-          .leftJoin(chunks, eq(chunks.id, messageQueryChunks.chunkId))
-          .leftJoin(fileChunks, eq(fileChunks.chunkId, chunks.id))
-          // Guard the referenced file like queryMessageFileRelations: in a
-          // shared conversation, RAG reference chunks of a file its owner
-          // switched back to private must not leak filename/url/text to other
-          // members. The inner join drops those chunk rows entirely.
-          .innerJoin(
-            files,
-            and(
-              eq(fileChunks.fileId, files.id),
-              buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
-            ),
-          )
-          .where(inArray(messageQueryChunks.messageId, messageIds)),
+      () => this.buildMessageChunkRelationsQuery(messageIds),
       { messageCount: messageIds.length },
     );
     logTiming(timing, 'db.message.queryWithWhere.chunks.select:rows', {
@@ -194,6 +219,89 @@ export class MessageRelationQueries extends MessageScope {
     });
 
     return chunksList;
+  };
+
+  queryMessageKnowledgeRelations = async (
+    messageIds: string[],
+    timing?: ModelTimingContext,
+  ): Promise<MessageKnowledgeRelations> => {
+    if (messageIds.length === 0) return { chunksList: [], messageQueriesList: [] };
+
+    const chunkRelationsSource =
+      this.buildMessageChunkRelationsQuery(messageIds).as('message_chunk_relations');
+    const chunkRelations = this.db
+      .select({
+        fileId: sql<string | null>`${chunkRelationsSource.fileId}`.as('file_id'),
+        filename: chunkRelationsSource.filename,
+        fileType: chunkRelationsSource.fileType,
+        fileUrl: chunkRelationsSource.fileUrl,
+        id: chunkRelationsSource.id,
+        messageId: chunkRelationsSource.messageId,
+        relationType: sql<'chunk' | 'query'>`'chunk'::text`.as('relation_type'),
+        rewriteQuery: sql<string | null>`NULL::text`.as('rewrite_query'),
+        similarity: chunkRelationsSource.similarity,
+        text: chunkRelationsSource.text,
+        userQuery: sql<string | null>`NULL::text`.as('user_query'),
+      })
+      .from(chunkRelationsSource);
+
+    const queryRelations = this.db
+      .select({
+        fileId: sql<string | null>`NULL::text`.as('file_id'),
+        filename: sql<string | null>`NULL::text`.as('filename'),
+        fileType: sql<string | null>`NULL::text`.as('file_type'),
+        fileUrl: sql<string | null>`NULL::text`.as('file_url'),
+        id: messageQueries.id,
+        messageId: messageQueries.messageId,
+        relationType: sql<'chunk' | 'query'>`'query'::text`.as('relation_type'),
+        rewriteQuery: messageQueries.rewriteQuery,
+        similarity: sql<string | null>`NULL::numeric`.as('similarity'),
+        text: sql<string | null>`NULL::text`.as('text'),
+        userQuery: messageQueries.userQuery,
+      })
+      .from(messageQueries)
+      .where(knowledgeMessageFilter(messageQueries.messageId, messageIds));
+
+    // Query metadata and retrieved chunks are independent relations. UNION ALL
+    // keeps both branches intact while saving one database round trip on every
+    // message-page read, including the common case where both branches are empty.
+    const relationRows = await runTimedStage(
+      timing,
+      'db.message.queryWithWhere.knowledgeRelations.select',
+      () => unionAll(chunkRelations, queryRelations),
+      { messageCount: messageIds.length },
+    );
+
+    const chunksList: MessageChunkRelation[] = [];
+    const messageQueriesList: MessageQueryRelation[] = [];
+    for (const relation of relationRows) {
+      if (relation.relationType === 'query') {
+        messageQueriesList.push({
+          id: relation.id!,
+          messageId: relation.messageId!,
+          rewriteQuery: relation.rewriteQuery,
+          userQuery: relation.userQuery,
+        });
+      } else {
+        chunksList.push({
+          fileId: relation.fileId!,
+          filename: relation.filename,
+          fileType: relation.fileType,
+          fileUrl: relation.fileUrl,
+          id: relation.id,
+          messageId: relation.messageId,
+          similarity: relation.similarity,
+          text: relation.text,
+        });
+      }
+    }
+    logTiming(timing, 'db.message.queryWithWhere.knowledgeRelations.select:rows', {
+      chunkCount: chunksList.length,
+      messageQueryCount: messageQueriesList.length,
+      rowCount: relationRows.length,
+    });
+
+    return { chunksList, messageQueriesList };
   };
 
   /**
@@ -246,34 +354,6 @@ export class MessageRelationQueries extends MessageScope {
       messageCount: Object.values(worksByMessageId).filter((works) => works.length > 0).length,
     });
     return worksByMessageId;
-  };
-
-  queryMessageQueryRelations = async (
-    messageIds: string[],
-    timing?: ModelTimingContext,
-  ): Promise<MessageQueryRelation[]> => {
-    if (messageIds.length === 0) return [];
-
-    const messageQueriesList = await runTimedStage(
-      timing,
-      'db.message.queryWithWhere.messageQueries.select',
-      () =>
-        this.db
-          .select({
-            id: messageQueries.id,
-            messageId: messageQueries.messageId,
-            rewriteQuery: messageQueries.rewriteQuery,
-            userQuery: messageQueries.userQuery,
-          })
-          .from(messageQueries)
-          .where(inArray(messageQueries.messageId, messageIds)),
-      { messageCount: messageIds.length },
-    );
-    logTiming(timing, 'db.message.queryWithWhere.messageQueries.select:rows', {
-      rowCount: messageQueriesList.length,
-    });
-
-    return messageQueriesList;
   };
 
   queryMessageThreadRelations = async (

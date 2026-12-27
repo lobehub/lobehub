@@ -20,7 +20,7 @@ const STARTUP_RETRY_MS = 500;
 /**
  * Whether a local heterogeneous run can take a message mid-run: Claude Code
  * (SDK input stream, or a CLI whose input stays open), Codex over app-server
- * (`turn/steer`) and Pi (`steer`). The others — ACP agents, one-shot CLIs,
+ * (`turn/steer`), Pi (`steer`), and Antigravity or Devin over ACP. Other ACP agents, one-shot CLIs,
  * Codex `exec` — send it once the run ends.
  */
 export const supportsLocalSteer = (
@@ -29,6 +29,7 @@ export const supportsLocalSteer = (
 ): boolean =>
   agentType === 'antigravity' ||
   agentType === 'claude-code' ||
+  agentType === 'devin' ||
   agentType === 'pi' ||
   (agentType === 'codex' && !!options.codexAppServer);
 
@@ -39,6 +40,7 @@ export interface SteerConfirmation {
 }
 
 export interface LocalSteerOptions {
+  canWithdraw?: boolean;
   context: ConversationContext;
   /** Queue key the run's follow-ups wait under. */
   contextKey: string;
@@ -96,6 +98,11 @@ interface PendingSteer {
  * write itself failed with an unknown outcome it stays in the tray, marked,
  * and is never sent again on its own.
  */
+const withdrawers = new Map<string, () => Promise<boolean>>();
+
+export const withdrawLocalSteer = (messageId: string): Promise<boolean> =>
+  withdrawers.get(messageId)?.() ?? Promise.resolve(false);
+
 export const createLocalSteer = (options: LocalSteerOptions) => {
   const { context, contextKey, get, ipcSessionId, operationId } = options;
   let pending: PendingSteer | undefined;
@@ -209,6 +216,10 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     if (status === 'accepted') {
       steer.state = 'written';
       log('[%s] Steered %d messages as %s', operationId, taken.length, steer.messageId);
+      if (options.canWithdraw) {
+        withdrawers.set(steer.messageId, () => withdraw(steer));
+        get().updateQueuedMessage(contextKey, steer.messageId, { localSteerWithdrawable: true });
+      }
       return false;
     }
     // Refused: the session takes no input now, so it and the rest wait for the
@@ -222,6 +233,20 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
 
   const schedule = () => {
     pump().catch((error) => console.error('[localSteer] steer failed:', error));
+  };
+
+  const withdraw = async (steer: PendingSteer): Promise<boolean> => {
+    if (pending !== steer || steer.state !== 'written') return false;
+    const { status } = await heterogeneousAgentService.cancelSteer({
+      messageId: steer.messageId,
+      sessionId: ipcSessionId,
+    });
+    if (status !== 'cancelled' || pending !== steer) return false;
+    pending = undefined;
+    withdrawers.delete(steer.messageId);
+    get().removeQueuedMessage(contextKey, steer.messageId);
+    schedule();
+    return true;
   };
 
   const unsubscribe = options.subscribe(schedule);
@@ -242,6 +267,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     if (!matches) return false;
 
     pending = undefined;
+    withdrawers.delete(steer.messageId);
     const message = {
       agentId: context.agentId,
       content: steer.content,
@@ -284,6 +310,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     unsubscribe();
     const steer = pending;
     pending = undefined;
+    if (steer) withdrawers.delete(steer.messageId);
     if (steer?.state === 'written') giveBack(steer);
     // Still being written: it may have reached the agent, so it is never sent
     // again on its own unless the write comes back refused.
@@ -335,6 +362,7 @@ export const startLocalSteer = (
   get().updateOperationMetadata(operationId, { liveSteer: true });
   return createLocalSteer({
     ...options,
+    canWithdraw: options.agentType === 'claude-code',
     subscribe: (listener) =>
       useChatStore.subscribe((state, prev) => {
         if (state.queuedMessages[contextKey] !== prev.queuedMessages[contextKey]) listener();

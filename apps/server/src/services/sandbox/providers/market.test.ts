@@ -98,6 +98,30 @@ describe('MarketSandboxProvider', () => {
     });
   });
 
+  it.each([
+    [
+      'an answered request',
+      Object.assign(new Error('Gateway Timeout'), { name: 'MarketAPIError', status: 504 }),
+      { message: 'Gateway Timeout', name: 'MarketAPIError', status: 504 },
+    ],
+    [
+      'a dropped connection',
+      Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }),
+      { code: 'ECONNRESET', message: 'fetch failed', name: 'TypeError' },
+    ],
+  ])('reports why the request itself failed: %s', async (_, failure, error) => {
+    const marketService = {
+      getSDK: () => ({ plugins: { runBuildInTool: vi.fn().mockRejectedValue(failure) } }),
+    } as any;
+    const provider = new MarketSandboxProvider({
+      marketService,
+      topicId: 'topic-1',
+      userId: 'user-1',
+    });
+
+    expect((await provider.callTool('runCommand', { command: 'echo ok' })).error).toEqual(error);
+  });
+
   it('preserves Market sandbox export error codes for authorization handling', async () => {
     const marketService = createMarketService({
       error: {
@@ -265,7 +289,7 @@ describe('MarketSandboxProvider', () => {
 describe('MarketSandboxProvider · persistence fields on the wire', () => {
   const setupRealSDK = async () => {
     const { MarketSDK } = await import('@lobehub/market-sdk');
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => ({
       headers: new Headers({ 'content-type': 'application/json' }),
       json: async () => ({ data: { result: { exitCode: 0, stdout: '' } }, success: true }),
       ok: true,
@@ -296,7 +320,7 @@ describe('MarketSandboxProvider · persistence fields on the wire', () => {
       const call = fetchMock.mock.calls.find(([url]) =>
         String(url).includes('/v1/plugins/run-buildin-tools'),
       );
-      return call ? JSON.parse(String((call[1] as RequestInit).body)) : undefined;
+      return call ? JSON.parse(String(call[1]?.body)) : undefined;
     };
 
     return { provider, requestBody };

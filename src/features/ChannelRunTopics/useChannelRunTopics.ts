@@ -1,18 +1,17 @@
 import { CHANNEL_IDLE_REFRESH_MS } from '@lobechat/const';
 
-import {
-  fetchChannelRunTopic,
-  fetchChannelRunTopics,
-} from '@/business/client/channel/channelRunTopics';
-import { useClientDataSWR } from '@/libs/swr';
+import { fetchChannelRunTopics } from '@/business/client/channel/channelRunTopics';
+import { useClientPollingSWR } from '@/libs/swr';
 
 /**
  * The Agent's Channel run topics the caller may read, read only while the 「Channel」 source is
  * picked. Members keep asking the Agent in its Channels without notifying this page, so the list
- * refreshes like the idle Channel list.
+ * refreshes like the idle Channel list. Uses `useClientPollingSWR` so multiple mounted sidebar
+ * readers (header toggle, list, and grouped/flat content) share one dedupe window instead of
+ * firing staggered duplicate polls.
  */
 export const useChannelRunTopics = (agentId: string | undefined, enabled: boolean) => {
-  const { data, error, isLoading, mutate } = useClientDataSWR(
+  const { data, error, isLoading, mutate } = useClientPollingSWR(
     enabled && agentId ? ['agentTopicManager', 'channelRunTopics', agentId] : null,
     () => fetchChannelRunTopics(agentId!),
     { refreshInterval: CHANNEL_IDLE_REFRESH_MS },
@@ -24,22 +23,3 @@ export const useChannelRunTopics = (agentId: string | undefined, enabled: boolea
     topics: enabled ? (data ?? []) : [],
   };
 };
-
-/** A run updated this recently may still be going, so its transcript keeps refreshing. */
-const LIVE_RUN_WINDOW_MS = 10 * 60 * 1000;
-
-/**
- * A Channel run topic with its transcript. It refreshes only while the run may still be going:
- * the transcript is read whole, so an idle run is not re-read on every interval.
- */
-export const useChannelRunTopic = (topicId: string | undefined) =>
-  useClientDataSWR(
-    topicId ? ['channelRunTopic', topicId] : null,
-    () => fetchChannelRunTopic(topicId!),
-    {
-      refreshInterval: (data) =>
-        data && Date.now() - new Date(data.topic.updatedAt).getTime() > LIVE_RUN_WINDOW_MS
-          ? 0
-          : CHANNEL_IDLE_REFRESH_MS,
-    },
-  );

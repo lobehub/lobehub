@@ -19,6 +19,7 @@ vi.mock('@lobechat/agent-templates', () => ({
 }));
 const activator: LobeToolManifest = {
   identifier: 'lobe-activator',
+  meta: {},
   type: 'builtin',
   api: [
     {
@@ -31,6 +32,7 @@ const activator: LobeToolManifest = {
 };
 const extra: LobeToolManifest = {
   identifier: 'extra',
+  meta: {},
   type: 'builtin',
   systemRole: 'Extra usage.',
   api: [{ name: 'run', description: 'Run', parameters: { type: 'object', properties: {} } }],
@@ -41,7 +43,6 @@ const build = (id: string, messages: UIChatMessage[], manifests: LobeToolManifes
     systemRole: 'Persona',
     model: 'gpt-6.1-sol',
     provider: 'openai',
-    enableSystemDate: false,
     capabilities: { isCanUseFC: () => true },
     contextReplay: { invocationId: id },
     toolsConfig: {

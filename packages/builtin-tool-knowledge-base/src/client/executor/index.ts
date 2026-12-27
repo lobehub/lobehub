@@ -10,7 +10,10 @@ import { ragService } from '@/services/rag';
 import { agentSelectors } from '@/store/agent/selectors';
 import { getAgentStoreState } from '@/store/agent/store';
 
-import { KnowledgeBaseExecutionRuntime } from '../../ExecutionRuntime';
+import {
+  KnowledgeBaseExecutionRuntime,
+  type KnowledgeBaseRuntimeWording,
+} from '../../ExecutionRuntime';
 import type {
   AddFilesArgs,
   CreateDocumentArgs,
@@ -26,14 +29,22 @@ import type {
 } from '../../types';
 import { KnowledgeBaseApiName, KnowledgeBaseIdentifier } from '../../types';
 
-class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
-  readonly identifier = KnowledgeBaseIdentifier;
-  protected readonly apiEnum = KnowledgeBaseApiName;
+type ClientKnowledgeBaseRagService = ConstructorParameters<typeof KnowledgeBaseExecutionRuntime>[0];
 
-  private runtime = new KnowledgeBaseExecutionRuntime(
+/** The knowledge-base runtime over the app's API. The documents tool uses it to reach every library. */
+export const createClientKnowledgeBaseRuntime = ({
+  semanticSearchForChat,
+  wording,
+}: {
+  semanticSearchForChat?: ClientKnowledgeBaseRagService['semanticSearchForChat'];
+  wording?: KnowledgeBaseRuntimeWording;
+} = {}) => {
+  return new KnowledgeBaseExecutionRuntime(
     {
       getFileContents: (fileIds, signal) => ragService.getFileContents(fileIds, signal),
-      semanticSearchForChat: (params, signal) => ragService.semanticSearchForChat(params, signal),
+      semanticSearchForChat:
+        semanticSearchForChat ??
+        ((params, signal) => ragService.semanticSearchForChat(params, signal)),
     },
     {
       addFilesToKnowledgeBase: async (knowledgeBaseId, ids) => {
@@ -75,11 +86,14 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
           updatedAt: kb.updatedAt,
         }));
       },
-      getKnowledgeItems: async ({ knowledgeBaseId, limit, offset }) => {
+      getKnowledgeItems: async ({ knowledgeBaseId, limit, offset, parentId, q }) => {
         const result = await lambdaClient.file.getKnowledgeItems.query({
+          includePath: true,
           knowledgeBaseId,
           limit,
           offset,
+          parentId,
+          q,
         });
         return {
           hasMore: result.hasMore,
@@ -87,6 +101,7 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
             fileType: item.fileType,
             id: item.id,
             name: item.name,
+            path: item.path,
             size: item.size,
             sourceType: item.sourceType,
             updatedAt: item.updatedAt,
@@ -161,7 +176,15 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
         };
       },
     },
+    wording,
   );
+};
+
+class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
+  readonly identifier = KnowledgeBaseIdentifier;
+  protected readonly apiEnum = KnowledgeBaseApiName;
+
+  private runtime = createClientKnowledgeBaseRuntime();
 
   /**
    * Convert BuiltinServerRuntimeOutput → BuiltinToolResult.
@@ -229,8 +252,11 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
     return this.toResult(await this.runtime.deleteKnowledgeBase(params));
   };
 
-  createDocument = async (params: CreateDocumentArgs): Promise<BuiltinToolResult> => {
-    return this.toResult(await this.runtime.createDocument(params));
+  createDocument = async (
+    params: CreateDocumentArgs,
+    ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    return this.toResult(await this.runtime.createDocument(params, { agentId: ctx.agentId }));
   };
 
   updateDocument = async (params: UpdateDocumentArgs): Promise<BuiltinToolResult> => {

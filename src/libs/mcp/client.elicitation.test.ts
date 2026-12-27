@@ -285,23 +285,20 @@ describe('MCP elicitation against real SDK servers', () => {
           host: {
             request: async (request) => {
               prompts++;
-              return {
-                action: 'accept',
-                content:
-                  request.mode !== 'url' && 'ok' in request.requestedSchema.properties
-                    ? { ok: true }
-                    : {
-                        [request.mode !== 'url' &&
-                        'finalLabel' in request.requestedSchema.properties
-                          ? 'finalLabel'
-                          : 'label']: `round-${prompts}`,
-                        choice: 'b',
-                        tags: ['green'],
-                        confirmed: false,
-                        count: 2,
-                        email: 'test@example.com',
-                      },
-              };
+              const content: Record<string, boolean | number | string | string[]> =
+                request.mode !== 'url' && 'ok' in request.requestedSchema.properties
+                  ? { ok: true }
+                  : {
+                      [request.mode !== 'url' && 'finalLabel' in request.requestedSchema.properties
+                        ? 'finalLabel'
+                        : 'label']: `round-${prompts}`,
+                      choice: 'b',
+                      confirmed: false,
+                      count: 2,
+                      email: 'test@example.com',
+                      tags: ['green'],
+                    };
+              return { action: 'accept', content };
             },
           },
         },

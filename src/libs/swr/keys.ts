@@ -380,10 +380,6 @@ export const userMemoryKeys = {
   contexts: def('userMemory:contexts', (params: unknown) => ['userMemory:contexts', params]),
   contextStories: def('userMemory:contextStories', () => ['userMemory:contextStories']),
   contextStory: def('userMemory:contextStory', (id: string) => ['userMemory:contextStory', id]),
-  experiences: def('userMemory:experiences', (params: unknown) => [
-    'userMemory:experiences',
-    params,
-  ]),
   memoryDetail: def('userMemory:memoryDetail', (layer: string, id: string) => [
     'userMemory:memoryDetail',
     layer,
@@ -608,7 +604,12 @@ export const botWakeKeys = {
     'botWake:decisions',
     (
       botId: string,
-      filters: { followupOnly: boolean; outcome?: string; unmarkedOnly: boolean },
+      filters: {
+        flaggedOnly?: boolean;
+        followupOnly: boolean;
+        outcome?: string;
+        unmarkedOnly: boolean;
+      },
       page: number,
     ) => [
       'botWake:decisions',
@@ -616,6 +617,7 @@ export const botWakeKeys = {
       filters.outcome ?? null,
       filters.followupOnly,
       filters.unmarkedOnly,
+      filters.flaggedOnly ?? false,
       page,
     ],
   ),

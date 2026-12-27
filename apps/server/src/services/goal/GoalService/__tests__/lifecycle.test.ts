@@ -353,7 +353,7 @@ describe('GoalService', () => {
         { dispatchReturnedWithoutRun: true },
       );
       vi.spyOn(AgentOperationModel.prototype, 'findByTopicSourceMessage')
-        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined as never)
         .mockResolvedValueOnce({ id: 'op-late', status: 'running' } as never);
       const interrupt = vi
         .spyOn(AiAgentService.prototype, 'interruptTask')

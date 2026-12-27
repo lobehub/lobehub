@@ -15,7 +15,7 @@ describe('createOperationHeartbeat', () => {
     const heartbeat = createOperationHeartbeat({
       intervalMs: 1000,
       operationId: 'op-test',
-      push: (event) => events.push(event),
+      send: (event) => events.push(event),
     });
 
     heartbeat.observe({

@@ -41,9 +41,26 @@ describe('StreamEventManager publishing', () => {
     manager = new StreamEventManager();
   });
 
-  describe('publishStreamEvent failures', () => {
+  describe('publishStreamEvent', () => {
+    it('appends and refreshes the retention in one round trip', async () => {
+      mockPipeline.exec.mockResolvedValue([
+        [null, '1-0'],
+        [null, 1],
+      ]);
+
+      await expect(manager.publishStreamEvent('op-1', event(0))).resolves.toBe('1-0');
+
+      expect(mockPipeline.exec).toHaveBeenCalledTimes(1);
+      expect(mockPipeline.expire).toHaveBeenCalledWith('agent_runtime_stream:op-1', 7200);
+      expect(mockRedis.xadd).not.toHaveBeenCalled();
+      expect(mockRedis.expire).not.toHaveBeenCalled();
+    });
+
     it('rethrows a bare message error that carries no command, args or cause', async () => {
-      mockRedis.xadd.mockRejectedValue(replyError());
+      mockPipeline.exec.mockResolvedValue([
+        [replyError(), null],
+        [null, 0],
+      ]);
 
       const error = await manager.publishStreamEvent('op-1', event(0)).catch((e) => e);
 

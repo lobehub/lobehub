@@ -14,11 +14,7 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useUserStore } from '@/store/user';
-import {
-  labPreferSelectors,
-  preferenceSelectors,
-  userProfileSelectors,
-} from '@/store/user/selectors';
+import { preferenceSelectors, userProfileSelectors } from '@/store/user/selectors';
 
 import { archiveMergedPullRequestTopics } from './archiveMergedPullRequestTopics';
 import { useAddFolderMenuItem } from './useAddFolderMenuItem';
@@ -90,7 +86,6 @@ export const useTopicActionsDropdownMenu = (
     s.updateSystemStatus,
   ]);
 
-  const enableHeteroSessionImport = useUserStore(labPreferSelectors.enableHeteroSessionImport);
   const showRunningTime = useUserStore(preferenceSelectors.topicShowRunningTime);
   const updatePreference = useUserStore((s) => s.updatePreference);
   const addFolderItem = useAddFolderMenuItem();
@@ -145,9 +140,8 @@ export const useTopicActionsDropdownMenu = (
         ),
         ...(onUploadClose ? { closeOnClick: false } : null),
       },
-      // local CLI transcript import needs main-process file access — desktop
-      // only, behind the heteroSessionImport Labs toggle
-      ...(isDesktop && enableHeteroSessionImport
+      // local CLI transcript import needs main-process file access — desktop only
+      ...(isDesktop
         ? [
             {
               disabled: !canCreateTopic || !activeAgentId,
@@ -241,7 +235,6 @@ export const useTopicActionsDropdownMenu = (
     onUploadClose,
     handleArchiveMergedPullRequests,
     activeAgentId,
-    enableHeteroSessionImport,
     removeUnstarredTopic,
     removeAllTopic,
     activeWorkspaceId,

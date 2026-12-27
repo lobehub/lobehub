@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { InboundWebhookView } from '@/database/models/inboundWebhook';
+import type { InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import type { SignalItem } from '@/database/schemas';
 
 import { buildMcpEventPrompt } from './wakePrompt';
@@ -19,7 +19,7 @@ const row = {
   config: { eventName: 'issue.created', arguments: {} },
   state: { truncated: true },
   instructions: '订阅时用户批准的处理指令',
-} as InboundWebhookView;
+} as unknown as InboundWebhookViewOf<'mcp_events'>;
 const event = (
   id: string,
   time: string,
@@ -31,7 +31,7 @@ const event = (
     occurredAt: new Date(time),
     payload,
     metadata: { extra: { control } },
-  }) as SignalItem;
+  }) as unknown as SignalItem;
 
 describe('MCP event wake message contract', () => {
   it('keeps the shared attributes, escaped event JSON, instruction and termination notice', () => {

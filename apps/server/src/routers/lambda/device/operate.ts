@@ -2,17 +2,19 @@ import { TUNNEL_TOKEN_PARAM } from '@lobechat/device-gateway-client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
-import { signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
+import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getManagedDeviceWakeRefusal,
+  isDeviceUnreachableResult,
   MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES,
   requestManagedDeviceWake,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
-import { assertDeviceOperable } from './guards';
+import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
 /** Exposing a port is at least as sensitive as reading the filesystem. */
@@ -32,17 +34,38 @@ const MAX_TERMINAL_WRITE_CHARS = 65_536;
 const terminalClientSchema = z.enum(['cli', 'desktop']).optional();
 
 /**
+ * The device is online but no connected client can host the shell (e.g. only
+ * the desktop app while the CLI is needed). The gateway body carries
+ * `NO_CAPABLE_CONNECTION`; `DEVICE_NO_CAPABLE_CLIENT` is the normalized code.
+ */
+const NO_CAPABLE_CLIENT = /NO_CAPABLE_CONNECTION|DEVICE_NO_CAPABLE_CLIENT/;
+
+/**
+ * Whether a terminal relay failed only because the device has no usable
+ * connection right now — an expected state while a device is asleep or
+ * reconnecting, not a server or gateway fault.
+ */
+const isTerminalDeviceUnreachable = (message: string) =>
+  isDeviceUnreachableResult({ error: message, success: false }) || NO_CAPABLE_CLIENT.test(message);
+
+/**
  * Relay a terminal call, surfacing the device's own reason. A device that is
  * offline — or a client without PTY support — answers with a message the user
  * needs to read; a bare 500 would make it look like a LobeHub bug.
+ *
+ * An unreachable device answers 412: an open panel keeps re-reading until the
+ * device comes back, and a 5xx per read would flood the error-rate metrics
+ * that are meant to catch real gateway faults. Those stay 500 (not 502: the
+ * edge in front of the app replaces a 502 body, and the reason with it).
  */
 const relayTerminal = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
     return await run();
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     throw new TRPCError({
-      code: 'BAD_GATEWAY',
-      message: error instanceof Error ? error.message : String(error),
+      code: isTerminalDeviceUnreachable(message) ? 'PRECONDITION_FAILED' : 'INTERNAL_SERVER_ERROR',
+      message,
     });
   }
 };
@@ -97,12 +120,19 @@ export const operateRouter = router({
    * device couldn't answer (offline, or a client that predates detection).
    */
   listListeningPorts: deviceProcedure
-    .input(z.object({ cwd: z.string().optional(), deviceId: z.string() }))
+    .input(
+      z.object({
+        cwd: z.string().optional(),
+        deviceId: z.string(),
+        topicId: z.string().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       await assertTunnelDeviceWritable(ctx, input.deviceId);
       const result = await deviceGateway.listListeningPorts({
         cwd: input.cwd,
         deviceId: input.deviceId,
+        topicId: input.topicId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });
@@ -140,6 +170,16 @@ export const operateRouter = router({
     .mutation(async ({ ctx, input }) => {
       await assertDeviceOperable(ctx, input.deviceId, 'update the app');
       return deviceGateway.installAppUpdate({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+    }),
+  restartApp: deviceProcedure
+    .input(z.object({ deviceId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'restart the app');
+      return deviceGateway.restartApp({
         deviceId: input.deviceId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
@@ -332,6 +372,59 @@ export const operateRouter = router({
       return { success: true };
     }),
   /**
+   * Forward human presence on a conversation or file surface to the device's
+   * activity reporter so a managed cloud machine does not suspend mid-review or
+   * mid-edit. Best-effort: answers `{ active: false }` once the device sleeps.
+   */
+  touchDeviceActivity: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'use this device');
+      const active = await deviceGateway.touchDeviceActivity({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      return { active, success: true };
+    }),
+  /**
+   * Mint the ticket `lh device exec --workspace` presents to the device
+   * gateway's `POST /api/exec/open`. A remote command is a shell on the
+   * device, so it is gated exactly like a terminal: a private workspace device
+   * only for its enrolling member or a workspace owner, a public one for every
+   * member, never for a viewer. The gateway cannot see device visibility, so
+   * the token is bound to this caller and this `deviceId` and expires in
+   * minutes; it only has to reach the open call.
+   *
+   * Workspace only: a personal device is already reached with the caller's
+   * own login token, whose principal holds nothing but their devices.
+   */
+  mintDeviceExecToken: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.workspaceId) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'An exec token is only needed for a workspace device.',
+        });
+      }
+      await assertDeviceOperable(ctx, input.deviceId, 'run a command');
+      const { grantId, singleUse } = await assertDeviceExecAllowed(ctx, input.deviceId, {
+        consume: true,
+      });
+      if (grantId && !singleUse) {
+        await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
+      }
+
+      const { expiresAt, token } = await signDeviceExecToken({
+        deviceId: input.deviceId,
+        singleUse,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      return { deviceId: input.deviceId, expiresAt, token, workspaceId: ctx.workspaceId };
+    }),
+  /**
    * Ask a managed cloud device to start, for the device picker's wake
    * control. Resolves when the provider accepts the request, not when the
    * device is online: the caller watches the device list for that. Not gated
@@ -362,7 +455,10 @@ export const operateRouter = router({
           deviceId: input.deviceId,
           error: error instanceof Error ? error.message : String(error),
         });
-        throw new TRPCError({ code: 'BAD_GATEWAY', message: 'Could not wake the device.' });
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Could not wake the device.',
+        });
       }
       if (outcome === 'not-managed') {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Managed cloud device not found.' });

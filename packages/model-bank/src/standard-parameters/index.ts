@@ -266,6 +266,34 @@ export const ModelParamsMetaSchema = z.object({
     })
     .optional(),
 
+  /**
+   * What the request asks the model to do with the image. `generate` is a normal
+   * generation or edit; `layers` decomposes the reference image into a background plus
+   * transparent foreground layers, returned together from one request.
+   */
+  imageTask: z
+    .object({
+      default: z.string(),
+      description: z.string().optional(),
+      enum: z.array(z.string()),
+      type: z.literal('string').optional(),
+    })
+    .optional(),
+
+  /**
+   * How many layers a layer decomposition returns, the background included; only used when
+   * `imageTask` is `layers`. `null` lets the model decide.
+   */
+  layerCount: z
+    .object({
+      default: z.number().nullable().default(null),
+      description: z.string().optional(),
+      max: z.number(),
+      min: z.number(),
+      type: z.tuple([z.literal('number'), z.literal('null')]).optional(),
+    })
+    .optional(),
+
   /** Number of frames in an animated output; only sent when `outputFormat` is `gif`. */
   frameCount: z
     .object({

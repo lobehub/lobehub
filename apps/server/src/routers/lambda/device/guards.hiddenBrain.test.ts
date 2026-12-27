@@ -1,0 +1,56 @@
+import { HIDDEN_BRAIN_DEVICE_ROLE, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
+import { describe, expect, it, vi } from 'vitest';
+
+import { assertDeviceOperable } from './guards';
+
+describe('assertDeviceOperable (hidden coding-plan Brain lockdown)', () => {
+  const hiddenBrainRow = {
+    deviceId: 'dev_brain_1',
+    identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+    metadata: { role: HIDDEN_BRAIN_DEVICE_ROLE, source: 'coding-plan' },
+    userId: 'user_1',
+    visibility: 'public',
+  };
+
+  it('forbids personal-scope terminal/file/exec operations on a hidden Brain device', async () => {
+    const deviceModel = {
+      findPersonalByDeviceId: vi.fn().mockResolvedValue(hiddenBrainRow),
+    } as any;
+
+    await expect(
+      assertDeviceOperable({ deviceModel, userId: 'user_1' }, 'dev_brain_1', 'open a terminal'),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('allows personal-scope operations on regular managed or own devices', async () => {
+    const deviceModel = {
+      findPersonalByDeviceId: vi.fn().mockResolvedValue({
+        deviceId: 'dev_regular',
+        identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+        metadata: { source: 'coding-plan' },
+        userId: 'user_1',
+      }),
+    } as any;
+
+    await expect(
+      assertDeviceOperable({ deviceModel, userId: 'user_1' }, 'dev_regular', 'open a terminal'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('forbids workspace-scope operations on a hidden Brain device even for workspace owners', async () => {
+    const deviceModel = {
+      findWorkspaceDeviceById: vi.fn().mockResolvedValue(hiddenBrainRow),
+    } as any;
+
+    await expect(
+      assertDeviceOperable(
+        { deviceModel, userId: 'user_1', workspaceId: 'ws_1', workspaceRole: 'owner' },
+        'dev_brain_1',
+        'open a terminal',
+      ),
+    ).rejects.toThrow(TRPCError);
+  });
+});

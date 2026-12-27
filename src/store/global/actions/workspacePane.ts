@@ -4,7 +4,11 @@ import { produce } from 'immer';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { INBOX_SESSION_ID } from '@/const/session';
 import type { GlobalStore } from '@/store/global';
-import type { ModelDetailPanelExpandedKey, WorkingSidebarTab } from '@/store/global/initialState';
+import type {
+  CommandMenuOpenOptions,
+  ModelDetailPanelExpandedKey,
+  WorkingSidebarTab,
+} from '@/store/global/initialState';
 import { MODEL_DETAIL_PANEL_EXPANDABLE_KEYS } from '@/store/global/initialState';
 import { readOverridableField, systemStatusSelectors } from '@/store/global/selectors/systemStatus';
 import type { StoreSetter } from '@/store/types';
@@ -48,10 +52,16 @@ export class GlobalWorkspacePaneActionImpl {
     );
   };
 
-  toggleCommandMenu = (visible?: boolean): void => {
+  toggleCommandMenu = (visible?: boolean, options?: CommandMenuOpenOptions): void => {
     const currentVisible = this.#get().status.showCommandMenu;
+    const nextVisible = typeof visible === 'boolean' ? visible : !currentVisible;
+    this.#set(
+      { commandMenuOpenOptions: nextVisible ? options : undefined },
+      false,
+      n('toggleCommandMenu'),
+    );
     this.#get().updateSystemStatus({
-      showCommandMenu: typeof visible === 'boolean' ? visible : !currentVisible,
+      showCommandMenu: nextVisible,
     });
   };
 

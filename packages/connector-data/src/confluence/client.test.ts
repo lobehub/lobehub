@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { ComposioTools } from '../composio';
 import { confluenceStorageToText, createConfluenceConnectorClient } from './client';
 
 // Shape recorded from a real Composio Confluence connection (trimmed).
@@ -30,7 +31,7 @@ const pagesResult = {
 
 describe('createConfluenceConnectorClient', () => {
   it('reads recent pages with absolute URLs, space keys and plain text', async () => {
-    const execute = vi.fn(async () => pagesResult);
+    const execute = vi.fn<ComposioTools['execute']>(async () => pagesResult);
     const client = createConfluenceConnectorClient({
       composio: { tools: { execute } },
       connectedAccountId: 'ca_conf',

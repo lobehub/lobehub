@@ -70,5 +70,5 @@ export const agentSpaceListResource = defineReplica<
   key: (key) => key,
   name: 'agentSpaceList',
   storage: 'indexedDB',
-  version: 1,
+  version: 2,
 });

@@ -18,7 +18,7 @@ export const PAGE_AGENT: BuiltinAgentDefinition = {
     chatConfig: {
       enableHistoryCount: false,
     },
-    plugins: ['lobe-page-agent', ...(ctx.plugins || [])],
+    plugins: ['builtin-page-agent', ...(ctx.plugins || [])],
     systemRole: systemRoleTemplate,
   }),
 

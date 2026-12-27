@@ -1,12 +1,9 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
-
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
+import { useTranslation } from 'react-i18next';
 
 import type { AnalyzeMediaParams, AnalyzeMediaState } from '../../../types';
 
@@ -23,44 +20,19 @@ export const AnalyzeMediaInspector = memo<
     getArrayLength(args?.refs || partialArgs?.refs) +
       getArrayLength(args?.urls || partialArgs?.urls);
 
-  if (isArgumentsStreaming && !question) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-agent.apiName.analyzeMedia')}
-        </span>
-      </div>
-    );
-  }
+  const active = isArgumentsStreaming || isLoading;
 
   return (
-    <div
-      className={cx(
-        inspectorTextStyles.root,
-        (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-      )}
-    >
-      {question ? (
-        <Trans
-          components={{ question: <span className={highlightTextStyles.primary} /> }}
-          i18nKey="builtins.lobe-agent.apiName.analyzeMedia.result"
-          ns="plugin"
-          values={{ question }}
-        />
-      ) : (
-        <span>{t('builtins.lobe-agent.apiName.analyzeMedia')}</span>
-      )}
-      {!isArgumentsStreaming && !isLoading && mediaCount > 0 && (
-        <Text
-          as={'span'}
-          color={cssVar.colorTextDescription}
-          fontSize={12}
-          style={{ marginInlineStart: 6 }}
-        >
-          · {t('builtins.lobe-agent.apiName.analyzeMedia.mediaCount', { count: mediaCount })}
-        </Text>
-      )}
-    </div>
+    <InspectorRow
+      active={active}
+      subject={question}
+      title={t('builtins.lobe-agent.apiName.analyzeMedia')}
+      meta={
+        !active &&
+        mediaCount > 0 &&
+        t('builtins.lobe-agent.apiName.analyzeMedia.mediaCount', { count: mediaCount })
+      }
+    />
   );
 });
 

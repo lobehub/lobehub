@@ -1,5 +1,6 @@
 import { getBuiltinPlaceholder } from '@lobechat/builtin-tools/placeholders';
 import { getBuiltinStreaming } from '@lobechat/builtin-tools/streamings';
+import { ToolResult, ToolResultSection } from '@lobechat/shared-tool-ui/tool-result';
 import { safeParseJSON } from '@lobechat/utils';
 import { memo } from 'react';
 
@@ -32,12 +33,16 @@ const LoadingPlaceholder = memo<LoadingPlaceholderProps>(
     }
 
     return (
-      <Arguments
-        arguments={requestArgs}
-        identifier={identifier}
-        loading={loading}
-        messageId={messageId}
-      />
+      <ToolResult>
+        <ToolResultSection flush>
+          <Arguments
+            arguments={requestArgs}
+            identifier={identifier}
+            loading={loading}
+            messageId={messageId}
+          />
+        </ToolResultSection>
+      </ToolResult>
     );
   },
 );

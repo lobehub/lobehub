@@ -1,11 +1,11 @@
 'use client';
 
-import { Block, Button, cssVar, Flexbox, FluentEmoji, Result, Text } from '@lobehub/ui';
+import { Block, Button, cssVar, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
-import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import ClientError from '@/features/Auth/OAuthConsent/ClientError';
 
 const REASON_KEYS = {
   access_denied: 'authorizeError.reason.access_denied',
@@ -19,6 +19,8 @@ const REASON_KEYS = {
 
 const isKnownError = (code: string | null): code is keyof typeof REASON_KEYS =>
   !!code && Object.prototype.hasOwnProperty.call(REASON_KEYS, code);
+
+const codeStyle = { fontFamily: cssVar.fontFamilyCode, fontSize: 12, wordBreak: 'break-word' };
 
 /**
  * Where the OIDC provider sends the browser when an authorization request
@@ -34,24 +36,11 @@ const OAuthAuthorizeError = memo(() => {
   const description = searchParams.get('error_description');
   const reason = isKnownError(error) ? t(REASON_KEYS[error]) : t('authorizeError.reason.unknown');
 
-  const codeStyle = { fontFamily: cssVar.fontFamilyCode, fontSize: 12, wordBreak: 'break-word' };
-
   return (
-    <Result
-      icon={<FluentEmoji emoji={'🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
-      status={'error'}
+    <ClientError
+      error={{ message: reason, title: t('authorizeError.title') }}
       extra={
-        <a href="/">
-          <Button block size={'large'} style={{ minWidth: 240 }}>
-            {t('authorizeError.backToHome')}
-          </Button>
-        </a>
-      }
-      subTitle={
-        <Flexbox align={'center'} gap={16} style={{ marginInline: 'auto', maxWidth: 440 }}>
-          <Text fontSize={16} type={'secondary'}>
-            {reason}
-          </Text>
+        <>
           {(error || description) && (
             <Block
               gap={6}
@@ -71,12 +60,12 @@ const OAuthAuthorizeError = memo(() => {
               )}
             </Block>
           )}
-        </Flexbox>
-      }
-      title={
-        <Text fontSize={32} weight={'bold'}>
-          {t('authorizeError.title')}
-        </Text>
+          <a href="/" style={{ width: '100%' }}>
+            <Button block size={'large'}>
+              {t('authorizeError.backToHome')}
+            </Button>
+          </a>
+        </>
       }
     />
   );

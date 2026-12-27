@@ -7,14 +7,16 @@ import type {
   EnabledProvider,
   ProviderConfig,
 } from '@lobechat/types';
-import { isEmpty } from 'es-toolkit/compat';
+import { isEmpty, isEqual } from 'es-toolkit/compat';
 import type { AIChatModelCard, AiProviderModelListItem, EnabledAiModel } from 'model-bank';
 import {
   AiModelSourceEnum,
+  EDITABLE_MODEL_SETTINGS,
   isAiModelVisible,
   normalizeAiModelType,
   resolveModelSearchDefaultSettings,
 } from 'model-bank';
+import { ModelProvider } from 'model-bank/modelProvider';
 import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import pMap from 'p-map';
 
@@ -70,11 +72,28 @@ const injectSearchSettings = (providerId: string, item: any) => {
   return item;
 };
 
+// Workspace lists combine members' rows, but saves upsert the caller's own row.
+// Carry forward editable overrides without pinning unrelated catalog defaults.
+const getWorkspaceOverrides = (model: AiProviderModelListItem, card?: AiProviderModelListItem) => {
+  if (model === card) return;
+
+  const keys: NonNullable<AiProviderModelListItem['workspaceOverrides']> = [];
+  for (const key of ['abilities', 'contextWindowTokens', 'displayName'] as const) {
+    if (!card || !isEqual(model[key], card[key])) keys.push(key);
+  }
+  if (!card || model.config?.deploymentName !== card.config?.deploymentName) keys.push('config');
+  for (const key of EDITABLE_MODEL_SETTINGS) {
+    if (!card || !isEqual(model.settings?.[key], card.settings?.[key])) keys.push(key);
+  }
+  return keys;
+};
+
 export class AiInfraRepos {
   private userId: string;
   private db: LobeChatDatabase;
   aiProviderModel: AiProviderModel;
   private readonly providerConfigs: Record<string, ProviderConfig>;
+  private readonly isWorkspace: boolean;
   aiModelModel: AiModelModel;
   private modelBankModelsPromise?: ReturnType<typeof loadModels>;
 
@@ -89,6 +108,7 @@ export class AiInfraRepos {
     this.aiProviderModel = new AiProviderModel(db, userId, workspaceId);
     this.aiModelModel = new AiModelModel(db, userId, workspaceId);
     this.providerConfigs = providerConfigs;
+    this.isWorkspace = Boolean(workspaceId);
   }
 
   /**
@@ -357,7 +377,8 @@ export class AiInfraRepos {
       type?: string;
     },
   ) => {
-    const aiModels = await this.aiModelModel.getModelListByProviderId(providerId);
+    const rows = await this.aiModelModel.getModelListByProviderId(providerId);
+    const aiModels = this.isWorkspace ? rows.map(({ isOwn: _, ...model }) => model) : rows;
 
     const defaultModels: AiProviderModelListItem[] =
       (await this.fetchBuiltinModels(providerId)) || [];
@@ -368,9 +389,9 @@ export class AiInfraRepos {
     // because remote-fetched models from provider API (e.g. OpenAI /v1/models) don't return
     // a type field, causing them to fallback to 'chat' and get saved to DB with wrong type.
     // e.g. sora-2 is a video model but gets stored as 'chat' after "Fetch models".
-    const builtinTypeMap = new Map(defaultModels.map((m) => [m.id, m.type]));
+    const builtinById = new Map(defaultModels.map((m) => [m.id, m]));
     for (const m of mergedModel) {
-      const builtinType = builtinTypeMap.get(m.id);
+      const builtinType = builtinById.get(m.id)?.type;
       if (builtinType) m.type = builtinType;
       // Read-time map for the legacy `stt` → `asr` rename (custom models that
       // aren't in the builtin list and still carry the old value in the DB).
@@ -378,9 +399,8 @@ export class AiInfraRepos {
     }
 
     // Filter out DB residual models that are no longer in the builtin list for branding provider
-    const builtinIds = new Set(defaultModels.map((m) => m.id));
     if (providerId === BRANDING_PROVIDER) {
-      mergedModel = mergedModel.filter((m) => builtinIds.has(m.id));
+      mergedModel = mergedModel.filter((m) => builtinById.has(m.id));
     }
 
     // Preference-only shells — rows persisting just `config.chatConfig` (created
@@ -389,14 +409,46 @@ export class AiInfraRepos {
     // user-visible identity. With no builtin card to merge onto, hide the
     // ID-only entry instead of listing a ghost disabled model.
     mergedModel = mergedModel.filter(
-      (m) => builtinIds.has(m.id) || !AiModelModel.isPreferenceOnlyRow(m),
+      (m) => builtinById.has(m.id) || !AiModelModel.isPreferenceOnlyRow(m),
     );
 
     mergedModel = mergedModel.filter(isAiModelVisible);
 
-    let list = mergedModel.map((m) =>
-      injectSearchSettings(providerId, m),
-    ) as AiProviderModelListItem[];
+    const workspaceRows =
+      this.isWorkspace &&
+      (providerId === ModelProvider.Anthropic || providerId === ModelProvider.Bedrock)
+        ? Map.groupBy(rows, (row) => row.id)
+        : undefined;
+    let list = mergedModel.map((m) => {
+      if (!workspaceRows || m.type !== 'chat') return injectSearchSettings(providerId, m);
+
+      const card = builtinById.get(m.id);
+      const matches = workspaceRows.get(m.id);
+      // mergeArrayById uses the last row for each id. Its abilities may be sparse.
+      const abilities = matches?.at(-1)?.abilities;
+      const own = matches?.find((row) => row.isOwn);
+      const workspaceOverrides = getWorkspaceOverrides(m, card);
+      return injectSearchSettings(providerId, {
+        ...m,
+        ...(abilities && !isEmpty(abilities) && { workspaceAbilities: abilities }),
+        ...(own && {
+          workspaceCache: {
+            contextCachingTTL: own.settings?.contextCachingTTL,
+            // Builtin toggle and order rows still need the shared definition on their first edit.
+            hasDefinition:
+              own.source === AiModelSourceEnum.Custom ||
+              own.source === AiModelSourceEnum.Remote ||
+              own.displayName != null ||
+              own.contextWindowTokens != null ||
+              !isEmpty(own.abilities) ||
+              !isEmpty(own.settings) ||
+              !isEmpty(own.config),
+          },
+        }),
+        ...(card && (matches?.length ?? 0) > 1 && { workspaceHasMultipleRows: true }),
+        ...(workspaceOverrides?.length && { workspaceOverrides }),
+      });
+    }) as AiProviderModelListItem[];
 
     if (typeof options?.enabled === 'boolean') {
       list = list.filter((m) => m.enabled === options.enabled);

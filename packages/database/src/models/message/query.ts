@@ -20,10 +20,12 @@ import { nonNull } from '../utils/rows';
 import { resolveCursorPageWindow } from './cursorWindow';
 import type { MessageLookupQueries } from './lookup';
 import type { MessagePageQueries } from './queryWithWhere';
+import type { MessageRowCache } from './rowCache';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
 import type {
   ModelTimingContext,
+  QueryMessagesOptions,
   QueryTopicByCursorParams,
   TopicMessagesByCursorResult,
   TopicTranscriptResult,
@@ -79,7 +81,8 @@ export class MessageConversationQueries extends MessageScope {
           ne(messages.content, ''),
         ),
       )
-      .orderBy(messages.topicId, desc(messages.createdAt));
+      // The id decides between equal timestamps, so every plan picks the same message.
+      .orderBy(messages.topicId, desc(messages.createdAt), desc(messages.id));
 
     const result = new Map<string, string>();
     for (const row of rows) {
@@ -103,6 +106,7 @@ export class MessageConversationQueries extends MessageScope {
       current = 0,
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
       omitReasoningContent,
       pageSize = 1000,
       sessionId,
@@ -124,10 +128,13 @@ export class MessageConversationQueries extends MessageScope {
        * share-scoped read path ({@link MessageModel.queryForVisitor}) sets it.
        */
       allowShareVisitor?: boolean;
+      attachmentOwner?: QueryMessagesOptions['attachmentOwner'];
       postProcessUrl?: (
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
+      /** See {@link QueryMessagesOptions.rowCache}. */
+      rowCache?: MessageRowCache;
       timing?: ModelTimingContext;
       /** See {@link QueryMessagesOptions.workAccessScope}. */
       workAccessScope?: WorkAccessScope;
@@ -139,6 +146,7 @@ export class MessageConversationQueries extends MessageScope {
     // on a default-scoped instance (its explicit param overrides), AND a
     // share-runtime instance stops needing the param at every call site.
     const includeVisitor = options.allowShareVisitor || this.includeShareVisitor;
+    const attachmentOwner = topicId && includeVisitor ? options.attachmentOwner : undefined;
     const timing = options.timing;
 
     // Topic-scope shortcut: when the caller pins a `topicId` and hasn't opted
@@ -179,9 +187,12 @@ export class MessageConversationQueries extends MessageScope {
       pageSize,
     });
 
-    // Build agent condition (handles legacy sessionId lookup)
+    // Build agent condition (handles legacy sessionId lookup). A concrete topic
+    // replaces it in every branch below, so only topic-less reads need the lookup.
     let agentCondition: SQL | undefined;
-    if (agentId) {
+    if (topicId) {
+      agentCondition = undefined;
+    } else if (agentId) {
       agentCondition = await runTimedStage(
         timing,
         'db.message.query.buildAgentCondition',
@@ -205,14 +216,17 @@ export class MessageConversationQueries extends MessageScope {
       const threadScopeCondition = topicId ? this.matchTopic(topicId) : agentCondition;
       const messageItems = await this.page.queryWithWhere({
         allowShareVisitor: effectiveIncludeVisitor,
+        attachmentOwner,
         before,
         current,
         groupMemberScope: threadCondition,
         includeArtboardWorks,
         includeFileWorks,
+        omitOversizedToolContent,
         omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
         stableHeadChunkSize,
         skipWorks,
@@ -241,15 +255,18 @@ export class MessageConversationQueries extends MessageScope {
 
       const messageItems = await this.page.queryWithWhere({
         allowShareVisitor: effectiveIncludeVisitor,
+        attachmentOwner,
         before,
         current,
         // Main-conversation page: leave out the groups of the topic's threads.
         groupMemberScope: this.matchThread(threadId),
         includeArtboardWorks,
         includeFileWorks,
+        omitOversizedToolContent,
         omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
         stableHeadChunkSize,
         skipWorks,
@@ -282,15 +299,18 @@ export class MessageConversationQueries extends MessageScope {
 
     const messageItems = await this.page.queryWithWhere({
       allowShareVisitor: effectiveIncludeVisitor,
+      attachmentOwner,
       before,
       current,
       // Main-conversation page: leave out the groups of the topic's threads.
       groupMemberScope: this.matchThread(threadId),
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
       omitReasoningContent,
       pageSize,
       postProcessUrl: options.postProcessUrl,
+      rowCache: options.rowCache,
       skipCompressedMembers,
       stableHeadChunkSize,
       skipWorks,
@@ -457,6 +477,7 @@ export class MessageConversationQueries extends MessageScope {
       groupId,
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
       omitReasoningContent,
       roundLimit = DEFAULT_ROUND_LIMIT,
       skipWorks,
@@ -473,7 +494,7 @@ export class MessageConversationQueries extends MessageScope {
   ): Promise<TopicMessagesByCursorResult> => {
     // Same visitor gate as `query`: a creator's read of an agent-share visitor
     // topic fails closed, and a verified creator topic skips the per-row check.
-    if ((await this.resolveTopicVisitorScope(topicId)) === 'visitor') {
+    if (!this.includeShareVisitor && (await this.resolveTopicVisitorScope(topicId)) === 'visitor') {
       return { hasMore: false, messages: [], nextCursor: null };
     }
 
@@ -503,6 +524,7 @@ export class MessageConversationQueries extends MessageScope {
       groupMemberScope: this.matchThread(undefined),
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
       omitReasoningContent,
       pageSize: CURSOR_PAGE_CEILING,
       postProcessUrl: options.postProcessUrl,

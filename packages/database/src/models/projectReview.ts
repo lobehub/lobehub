@@ -27,6 +27,15 @@ export class ProjectSiteModel {
     return site ?? null;
   }
 
+  async findByAcceptanceId(acceptanceId: string) {
+    const [site] = await this.db
+      .select()
+      .from(projectSites)
+      .where(eq(projectSites.acceptanceId, acceptanceId))
+      .limit(1);
+    return site ?? null;
+  }
+
   async markSeen(id: string) {
     const sites = await this.db
       .update(projectSites)

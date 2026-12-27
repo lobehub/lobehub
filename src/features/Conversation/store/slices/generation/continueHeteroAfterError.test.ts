@@ -41,7 +41,10 @@ vi.mock(
   '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume',
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
-    resolveHeteroResume: () => ({ cwdChanged: false, resumeSessionId: mockResumeSessionId }),
+    resolveHeteroResumeWithCarryover: () => ({
+      cwdChanged: false,
+      resumeSessionId: mockResumeSessionId,
+    }),
   }),
 );
 
@@ -280,8 +283,9 @@ describe('continueHeteroAfterError', () => {
     expect(executorParams().message).toBe(USER_MESSAGE.content);
   });
 
-  it('resumes locally when a workspace member overrides the shared device with this desktop', async () => {
+  it('resumes locally when a private workspace agent owner overrides the shared device with this desktop', async () => {
     mockIsWorkspaceAgent = true;
+    mockAgentVisibility = 'private';
     mockSharedExecutionTarget = 'device';
     mockWorkspaceOverride = {
       boundDeviceId: 'personal-device',

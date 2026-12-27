@@ -314,6 +314,7 @@ export class UserSkillModel {
         fileType: 'application/zip',
         metadata: { note: params.note, origin: params.origin, skillVersion: params.version },
         name: `${bundle.name}@${params.version}.zip`,
+        ref: { id: bundle.id, kind: 'skill', type: 'other' },
         parentId: bundle.id,
         size: params.archive.size,
         source: SKILL_FILE_SOURCE,

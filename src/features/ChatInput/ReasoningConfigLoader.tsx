@@ -17,7 +17,7 @@ const Fetcher = memo<{ model: string; provider: string }>(({ model, provider }) 
 Fetcher.displayName = 'ReasoningConfigFetcher';
 
 /**
- * Headless loader that warms the user's model-instance reasoning config in the
+ * Headless loader that warms the user's model-instance chat config in the
  * aiInfra store for every chat surface. The send pipeline
  * (`resolveModelExtendParams`) reads that cache synchronously, and not every
  * surface mounts the Effort toolbar action (e.g. Home input, PageEditor
@@ -26,11 +26,9 @@ Fetcher.displayName = 'ReasoningConfigFetcher';
 const ReasoningConfigLoader = memo(() => {
   const agentId = useAgentId();
   const { model, provider } = useEffectiveModel(agentId);
-  const hasReasoningParams = useAiInfraStore(
-    aiModelSelectors.isModelHasReasoningControls(model, provider),
-  );
+  const hasChatConfig = useAiInfraStore(aiModelSelectors.isModelHasChatConfig(model, provider));
 
-  if (!hasReasoningParams) return null;
+  if (!hasChatConfig) return null;
 
   return <Fetcher model={model} provider={provider} />;
 });

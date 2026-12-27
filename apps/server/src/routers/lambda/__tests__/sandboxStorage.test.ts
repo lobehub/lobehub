@@ -305,7 +305,7 @@ describe('sandboxStorageRouter', () => {
 
       await expect(
         sandboxStorageRouter.createCaller(ctx).stopInstance({ id: instanceId }),
-      ).rejects.toMatchObject({ code: 'BAD_GATEWAY', message: 'SNAPSHOT_IN_PROGRESS' });
+      ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR', message: 'SNAPSHOT_IN_PROGRESS' });
     });
   });
 

@@ -49,7 +49,7 @@ const shareArtboard = async () => {
     changeType: 'created',
     projectId,
     title: artboard.title,
-    toolIdentifier: 'lobe-artboard',
+    toolIdentifier: 'builtin-artboard',
     toolName: 'createArtboard',
   });
   await workModel.recordArtboardPublish(artboard.id, {
@@ -75,7 +75,7 @@ const shareArtboard = async () => {
 
 const trashTask = (task: { id: string; status: string }) =>
   db.transaction((tx) =>
-    trashTasksInTransaction(tx as unknown as typeof db, { userId }, [
+    trashTasksInTransaction(tx, { userId }, [
       { status: task.status, taskId: task.id, topicIds: [] },
     ]),
   );

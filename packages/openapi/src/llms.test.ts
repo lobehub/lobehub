@@ -269,7 +269,7 @@ describe('renderLlmsFull', () => {
 });
 
 describe('GET /api/v1/llms.txt and /api/v1/llms-full.txt', () => {
-  let app: { request: (path: string) => Promise<Response> };
+  let app: { request: (path: string) => Response | Promise<Response> };
 
   beforeAll(async () => {
     process.env.KEY_VAULTS_SECRET ??= 'openapi-llms-test';

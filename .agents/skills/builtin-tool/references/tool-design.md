@@ -24,7 +24,7 @@ For where files live and how registries work, see [architecture.md](architecture
 
 ### Identifier rules
 
-- **New tools use the `builtin-` prefix** (`builtin-<domain>`). Many older tools still carry `lobe-<domain>` (`lobe-task`, `lobe-calculator`, …); they are migrated to `builtin-<domain>` over time, one rename at a time. Do not add new `lobe-` identifiers.
+- **New tools use the `builtin-` prefix** (`builtin-<domain>`). Many older tools still carry `lobe-<domain>` (`lobe-task`, `lobe-message`, …); they are migrated to `builtin-<domain>` over time, one rename at a time. Do not add new `lobe-` identifiers.
 - Pick a **domain noun**, not a verb (`builtin-task`, not `builtin-task-manager`).
 - The identifier is **persisted in message history** (tool calls, pending approvals) and in saved configs (`agents.plugins`, eval cases). Get it right the first time; a rename never migrates stored data. It keeps the old id working instead — follow the skills tool (`lobe-skills` → `builtin-skills`, `packages/builtin-tool-skills/src/types.ts`) as the example:
   - Export `Legacy<Name>Identifier` beside `<Name>Identifier`, plus an `is<Name>Identifier(id)` helper that accepts both.

@@ -15,7 +15,7 @@ const toolMessage = async (params: {
   threadId?: string;
   topicId: string;
 }) => {
-  const [message] = await serverDB
+  const [message] = (await serverDB
     .insert(messages)
     .values({
       content: params.content,
@@ -24,7 +24,7 @@ const toolMessage = async (params: {
       topicId: params.topicId,
       userId,
     })
-    .returning();
+    .returning()) as { id: string }[];
   await serverDB.insert(messagePlugins).values({
     apiName: params.apiName,
     arguments: '{}',
@@ -37,10 +37,10 @@ const toolMessage = async (params: {
 };
 
 const isolationThread = async (topicId: string, sourceMessageId: string, title: string) => {
-  const [thread] = await serverDB
+  const [thread] = (await serverDB
     .insert(threads)
     .values({ sourceMessageId, title, topicId, type: 'isolation', userId })
-    .returning();
+    .returning()) as { id: string }[];
   return thread;
 };
 

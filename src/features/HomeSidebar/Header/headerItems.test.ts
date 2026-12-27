@@ -12,11 +12,11 @@ const item = (key: string, extra: Partial<NavItem> = {}): NavItem => ({
 });
 
 describe('resolveHeaderItems', () => {
-  it('moves Search out of the rows into the header', () => {
+  it('keeps Home as the only row and moves Search into the header actions', () => {
     const { rows, search } = resolveHeaderItems([item('search'), item('home'), item('tasks')]);
 
-    expect(search?.key).toBe('search');
     expect(rows.map((row) => row.key)).toEqual(['home']);
+    expect(search?.key).toBe('search');
   });
 
   it('drops hidden items', () => {
@@ -25,7 +25,7 @@ describe('resolveHeaderItems', () => {
       item('home', { hidden: true }),
     ]);
 
-    expect(search).toBeUndefined();
     expect(rows).toEqual([]);
+    expect(search).toBeUndefined();
   });
 });

@@ -1,10 +1,7 @@
 'use client';
 
-import { FilePathDisplay } from '@lobechat/shared-tool-ui/components';
-import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
+import { FilePathDisplay, InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cssVar, cx, Icon } from '@lobehub/ui';
-import { Check, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,28 +12,19 @@ interface ExportFileArgs {
 }
 
 export const ExportFileInspector = memo<BuiltinInspectorProps<ExportFileArgs, ExportFileState>>(
-  ({ args, partialArgs, isArgumentsStreaming, pluginState, isLoading }) => {
+  ({ args, partialArgs, isArgumentsStreaming, pluginState, isLoading, result }) => {
     const { t } = useTranslation('plugin');
 
     const filePath = args?.path || partialArgs?.path || '';
-    const showShiny = isArgumentsStreaming || isLoading;
+    const active = isArgumentsStreaming || isLoading;
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx(showShiny && shinyTextStyles.shinyText)} style={{ marginInlineEnd: 6 }}>
-          {t('builtins.lobe-cloud-sandbox.apiName.exportFile')}:
-        </span>
-        {filePath && <FilePathDisplay filePath={filePath} />}
-        {!isLoading && pluginState !== undefined && (
-          <span style={{ marginInlineStart: 4 }}>
-            {pluginState.success ? (
-              <Icon color={cssVar.colorSuccess} icon={Check} />
-            ) : (
-              <Icon color={cssVar.colorError} icon={X} />
-            )}
-          </span>
-        )}
-      </div>
+      <InspectorRow
+        active={active}
+        error={!active && pluginState?.success === false && !result?.error}
+        subject={filePath && <FilePathDisplay filePath={filePath} />}
+        title={t('builtins.lobe-cloud-sandbox.apiName.exportFile')}
+      />
     );
   },
 );

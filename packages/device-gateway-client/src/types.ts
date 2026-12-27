@@ -3,6 +3,10 @@ import type {
   AgentRunCredential,
   CodexCollaborationMode,
   DeviceMetricSample,
+  HeteroBrainExecTarget,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -74,7 +78,15 @@ export interface DeviceSystemInfo {
 // ─── WebSocket Protocol Messages (mirrors the device-gateway service's types) ───
 
 // Client → Server
+/** What this client can do beyond tool calls, declared in the auth message. */
+export interface DeviceCapabilities {
+  /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
+  streaming?: { desktop: boolean; simulator: boolean };
+}
+
 export interface AuthMessage {
+  capabilities?: DeviceCapabilities;
+  clientVersion?: string;
   serverUrl?: string;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -364,6 +376,12 @@ export interface ExecSessionOpenMessage {
 
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
+  /**
+   * Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * user-defined vars). Spread below run/account credentials and `LOBEHUB_*`.
+   * Omitted by older servers; ignored by older clients.
+   */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /**
@@ -374,6 +392,20 @@ export interface AgentRunRequestMessage {
   args?: string[];
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
+  /**
+   * Brain-Hand `lh device exec` mode: keeps the CLI's native harness inside an
+   * isolated empty scratch directory and pre-seeds `sessionDevice` with the
+   * user's Hand device and working directory. Only sent to clients advertising
+   * `hetero-brain-exec-v1`.
+   */
+  brainExec?: HeteroBrainExecTarget;
+  /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
+  builtinTools?: HeteroBuiltinTools;
+  /**
+   * Tools the run's API caller executes itself, mounted on `lobe_cc`. Only sent
+   * to a client advertising `hetero-caller-tools-v1`.
+   */
+  callerTools?: HeteroCallerTool[];
   /**
    * Claude Code subscription account the agent is routed to (its pin, or its
    * auto-balanced pool best-first). The device maps it to a local login and
@@ -408,7 +440,8 @@ export interface AgentRunRequestMessage {
   collaborationMode?: CodexCollaborationMode;
   /**
    * One-use reference to the credentials the run's requester allowed. A managed device redeems it
-   * with its own identity; any other device and an older client ignore it.
+   * with its own identity, a computer the requester connected with that person's login; any other
+   * device and an older client get nothing for it.
    */
   credentialTicket?: string;
   cwd?: string;
@@ -418,6 +451,13 @@ export interface AgentRunRequestMessage {
    * run on the agent owner's machine). An older `lh` ignores it.
    */
   denyToolPermissions?: boolean;
+  /**
+   * Brain-hand execution mode: strips Claude Code's native local tools and host
+   * settings and mounts direct Hand MCP tools on `lobe_cc` routed to the chosen
+   * Hand execution environment. Only sent to clients advertising
+   * `hetero-hand-proxy-v1`.
+   */
+  handTools?: HeteroHandToolsMode;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so
@@ -455,6 +495,12 @@ export interface AgentRunRequestMessage {
    * Optional — omitted for runs on the device's own login and older servers.
    */
   runCredential?: AgentRunCredential;
+  /**
+   * `POST /runs` `runtimePrompt: 'none'`: the agent gets no `lh` guide, in its
+   * prompt or as a Claude Code skill. An older `lh` ignores it and still loads
+   * the skill; an older server sends none.
+   */
+  runtimePrompt?: 'none';
   /**
    * Static context injected before the user prompt (workspace conventions,
    * selected context). The desktop sends it to `lh hetero exec` as the first
@@ -659,9 +705,57 @@ export interface AgentRunAckMessage {
   type: 'agent_run_ack';
 }
 
+// ─── Device streaming signaling ───
+
+export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+
+export interface StreamIceServer {
+  credential?: string;
+  urls: string | string[];
+  username?: string;
+}
+
+/** Device → gateway: relayed to `targetDeviceId` of the same personal account. */
+export interface StreamSignalMessage {
+  kind: StreamSignalKind;
+  payload?: unknown;
+  sessionId: string;
+  targetDeviceId: string;
+  type: 'stream_signal';
+}
+
+export interface StreamRelayQuota {
+  bitrateMbps: number | null;
+  fileBytes: number | null;
+  remainingBytes: number | null;
+}
+
+/**
+ * Gateway → device. `fromDeviceId` is stamped by the gateway from the sender's connection. `open`
+ * and `ice_servers` carry TURN credentials; `reject` may come from the gateway itself with
+ * `payload.reason`.
+ */
+export interface StreamSignalDeliveryMessage {
+  fromDeviceId: string;
+  iceServers?: StreamIceServer[];
+  kind: StreamSignalKind | 'ice_servers';
+  payload?: unknown;
+  /**
+   * On `open` and `ice_servers` with TURN: what the plan lets this month's relay carry. A relayed
+   * session keeps its picture under `bitrateMbps` and its files under `fileBytes`; `null` is no
+   * limit. Absent from gateways that do not meter the relay.
+   */
+  relayQuota?: StreamRelayQuota;
+  /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
+  relayUnavailable?: boolean;
+  sessionId: string;
+  type: 'stream_signal';
+}
+
 export type ClientMessage =
   | AgentRunAckMessage
   | AuthMessage
+  | StreamSignalMessage
   | DeviceMetricsMessage
   | HeartbeatMessage
   | MessageApiResponseMessage
@@ -680,6 +774,7 @@ export type ServerMessage =
   | HeartbeatAckMessage
   | MessageApiRequestMessage
   | RpcRequestMessage
+  | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
   | ToolCallCompletionAckMessage
   | ToolCallRequestMessage
@@ -708,6 +803,7 @@ export interface GatewayClientEvents {
   replaced: () => void;
   rpc_request: (request: RpcRequestMessage) => void;
   status_changed: (status: ConnectionStatus) => void;
+  stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

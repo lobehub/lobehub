@@ -39,6 +39,7 @@ describe('TaskSearchRepo', () => {
 
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
+      automationMode: null,
       id: second.id,
       identifier: 'T-2',
       relevance: 1,

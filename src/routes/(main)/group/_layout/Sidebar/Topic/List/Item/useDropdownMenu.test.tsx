@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useTopicItemDropdownMenu } from './useDropdownMenu';
 
@@ -91,11 +91,24 @@ const getMenuItem = (
   key: string,
 ) => items.find((item) => item && 'key' in item && item.key === key);
 
+const getCopySubmenuItem = (
+  items: NonNullable<ReturnType<ReturnType<typeof useTopicItemDropdownMenu>>>,
+  key: string,
+) => {
+  const copyMenu = getMenuItem(items, 'copy');
+  if (!copyMenu || !('children' in copyMenu) || !copyMenu.children) return undefined;
+  return copyMenu.children.find((item) => item && 'key' in item && item.key === key);
+};
+
 describe('group useTopicItemDropdownMenu', () => {
   beforeEach(() => {
     permissionMock.create_content = true;
     permissionMock.edit_own_content = true;
     workspaceMock.slug = null;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('disables topic management actions for workspace viewers', () => {
@@ -115,12 +128,13 @@ describe('group useTopicItemDropdownMenu', () => {
       expect(getMenuItem(items, key)).toMatchObject({ disabled: true });
     }
 
-    expect(getMenuItem(items, 'copySessionId')).not.toMatchObject({ disabled: true });
-    expect(getMenuItem(items, 'copyLink')).not.toMatchObject({ disabled: true });
+    expect(getMenuItem(items, 'copy')).not.toMatchObject({ disabled: true });
+    expect(getCopySubmenuItem(items, 'copySessionId')).not.toMatchObject({ disabled: true });
+    expect(getCopySubmenuItem(items, 'copyLink')).not.toMatchObject({ disabled: true });
   });
 
   const copyLink = (items: ReturnType<ReturnType<typeof useTopicItemDropdownMenu>>) => {
-    const item = getMenuItem(items, 'copyLink');
+    const item = getCopySubmenuItem(items, 'copyLink');
     if (!item || !('onClick' in item)) throw new Error('Missing copy link');
     (item.onClick as () => void)();
   };
@@ -168,5 +182,17 @@ describe('group useTopicItemDropdownMenu', () => {
       },
       { showHotkey: false },
     );
+  });
+
+  it('keeps copy actions flat with full labels on mobile surfaces', () => {
+    vi.stubGlobal('__MOBILE__', true);
+    const { result } = renderHook(() =>
+      useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1', toggleEditing: vi.fn() }),
+    );
+    const items = result.current();
+
+    expect(getMenuItem(items, 'copy')).toBeUndefined();
+    expect(getMenuItem(items, 'copySessionId')).toMatchObject({ label: 'actions.copySessionId' });
+    expect(getMenuItem(items, 'copyLink')).toMatchObject({ label: 'actions.copyLink' });
   });
 });

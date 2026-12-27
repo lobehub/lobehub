@@ -7,6 +7,7 @@ import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import {
   ACP_PROTOCOL_VERSION,
   AcpAgentSession,
+  buildAcpFailureDetails,
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
@@ -292,7 +293,12 @@ export class DshAcpSession extends AcpAgentSession<DshInitializeResult, DshAcpSe
   }
 
   protected async onRunFailure(error: Error): Promise<void> {
-    await this.pushToPipeline({ message: error.message, type: 'dsh_error' });
+    const details = buildAcpFailureDetails(error);
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: error.message,
+      type: 'dsh_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

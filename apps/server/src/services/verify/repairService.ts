@@ -517,7 +517,17 @@ export class VerifyRepairService {
     // and (b) is surfaced into the repair run's context by VerifyMessageProcessor
     // — the durable home of the round's repair prompt (structured backing data
     // still lives per-check on verify_check_results.suggestion / toulmin).
-    const verifyMessage = await this.messageModel.findVerifyMessageByOperationId(operationId);
+    // The topic keeps the lookup inside its own rows; without it every message the user has
+    // is searched for the marker.
+    const operation = await new AgentOperationModel(
+      this.db,
+      this.userId,
+      this.workspaceId,
+    ).findById(operationId);
+    const verifyMessage = await this.messageModel.findVerifyMessageByOperationId(
+      operationId,
+      operation?.topicId ?? undefined,
+    );
     if (verifyMessage) {
       await this.messageModel.update(verifyMessage.id, { content: instruction });
     } else {

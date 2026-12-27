@@ -8,6 +8,7 @@ import AuthCard from '@/features/AuthCard';
 export type SentEmailType = 'magicLink' | 'resetPassword';
 
 export interface SignInEmailSentStepProps {
+  /** Email, or the username the user signed in with */
   email: string;
   onBack: () => void;
   onResend: () => Promise<void>;
@@ -27,10 +28,16 @@ export const SignInEmailSentStep = ({
 }: SignInEmailSentStepProps) => {
   const { t } = useTranslation('auth');
 
+  // A username sign-in only knows the username; the server sends to the account's email.
+  const isUsername = !email.includes('@');
   const description =
     type === 'magicLink'
-      ? t('betterAuth.signin.emailSent.magicLinkDescription', { email })
-      : t('betterAuth.signin.emailSent.resetPasswordDescription', { email });
+      ? isUsername
+        ? t('betterAuth.signin.emailSent.magicLinkDescriptionForUsername', { username: email })
+        : t('betterAuth.signin.emailSent.magicLinkDescription', { email })
+      : isUsername
+        ? t('betterAuth.signin.emailSent.resetPasswordDescriptionForUsername', { username: email })
+        : t('betterAuth.signin.emailSent.resetPasswordDescription', { email });
 
   return (
     <AuthCard

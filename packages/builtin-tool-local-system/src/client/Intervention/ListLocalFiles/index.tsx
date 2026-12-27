@@ -13,7 +13,8 @@ const ListLocalFiles = memo<BuiltinInterventionProps<ListLocalFileParams>>(({ ar
   return (
     <Flexbox gap={12}>
       <OutOfScopeWarning paths={[path]} />
-      <LocalFolder path={path} />
+      {/* `path` may not have streamed in yet; LocalFolder needs a string. */}
+      {path && <LocalFolder path={path} />}
     </Flexbox>
   );
 });

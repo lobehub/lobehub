@@ -172,6 +172,27 @@ describe('useSignUp', () => {
       expect(window.location.href).toBe('/onboarding?callbackUrl=%2Fdashboard');
     });
 
+    it('should keep a website deep link and its query through onboarding', async () => {
+      // The proxy hands sign-in an absolute callbackUrl carrying the original query.
+      const deepLink = '/marketplace/mcp/github?install=1&utm_source=lobehub.com';
+      mockSearchParamsGet.mockImplementation((key: string) =>
+        key === 'callbackUrl' ? `${originalLocation.origin}${deepLink}` : null,
+      );
+      mockSignUpEmail.mockResolvedValue({ error: null });
+
+      const { result } = renderHook(() => useSignUp());
+
+      await act(async () => {
+        await result.current.onSubmit(validValues);
+      });
+
+      const expected = `/onboarding?callbackUrl=${encodeURIComponent(deepLink)}`;
+      expect(mockSignUpEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ callbackURL: `${originalLocation.origin}${expected}` }),
+      );
+      expect(window.location.href).toBe(expected);
+    });
+
     it('should redirect to verify-email when email verification is enabled', async () => {
       mockEnableEmailVerification = true;
       mockSignUpEmail.mockResolvedValue({ error: null });

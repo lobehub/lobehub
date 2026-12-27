@@ -76,6 +76,7 @@ const item = (overrides: Partial<ArtboardItem['content']> = {}): ArtboardItem =>
     pages: [{ id: 'pg_1', name: 'Page 1', sortOrder: 0 }],
     questions: [
       {
+        answered: false,
         boardId: 'brd_a',
         content: 'secret agent question',
         groupId: null,

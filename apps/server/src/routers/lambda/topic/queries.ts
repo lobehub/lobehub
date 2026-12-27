@@ -14,6 +14,7 @@ import { agents, chatGroups } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { router } from '@/libs/trpc/lambda';
+import { withChannelRuns } from '@/server/services/topicChannelRun';
 import { TopicReferenceService } from '@/server/services/topicReference';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
@@ -53,9 +54,20 @@ export const queryRouter = router({
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
       const topic = await ctx.topicModel.findOwnTopicById(input.id);
+      if (!topic) {
+        // A guest's Channel run opens from the topic list too, described the way the list does.
+        const guestRun = await ctx.topicModel.findReadableGuestRun(input.id);
+        if (!guestRun || !(await canViewTopic(guardCtx(ctx), guestRun))) return null;
+        const [described] = await withChannelRuns([guestRun], {
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        });
+        return described;
+      }
       // A topic the caller may not view reads as missing, so the id says
       // nothing about whether it exists.
-      if (!topic || !(await canViewTopic(guardCtx(ctx), topic))) return null;
+      if (!(await canViewTopic(guardCtx(ctx), topic))) return null;
       return topic;
     }),
   getTopicTranscript: topicProcedure
@@ -127,6 +139,8 @@ export const queryRouter = router({
         excludeStatuses: z.array(z.string()).optional(),
         excludeTriggers: z.array(z.string()).optional(),
         groupId: z.string().nullish(),
+        /** Also list the agent's Channel run topics the caller may read. */
+        includeChannelTopics: z.boolean().optional(),
         includeTriggers: z.array(z.string()).optional(),
         isInbox: z.boolean().optional(),
         /** Only topics the caller created — the workspace "only mine" filter. */
@@ -268,7 +282,14 @@ export const queryRouter = router({
 
       after(runMigration);
 
-      return { items: result.items, total: result.total };
+      return {
+        items: await withChannelRuns(result.items, {
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        }),
+        total: result.total,
+      };
     }),
   hasTopicFiles: topicProcedure
     .use(withScopedPermission('topic:delete'))

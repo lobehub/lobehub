@@ -1,14 +1,16 @@
 'use client';
 
 import type { InboundWebhookItem } from '@lobechat/types';
-import { ActionIcon, type DropdownItem, DropdownMenu, Flexbox, Icon, Switch } from '@lobehub/ui';
+import { ActionIcon, type DropdownItem, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
 import {
   CopyIcon,
   HistoryIcon,
   InfoIcon,
   KeyRoundIcon,
   MoreHorizontalIcon,
+  PauseIcon,
   PencilIcon,
+  PlayIcon,
   SendIcon,
   Trash2Icon,
 } from 'lucide-react';
@@ -25,11 +27,6 @@ interface RowActionsProps extends WebhookRowCallbacks {
   item: InboundWebhookItem;
 }
 
-/**
- * The switch that pauses a webhook, then a menu: what to read (details, URL, recent calls), what to
- * run (a test), what to change (edit, new key) and delete. Changing it takes the creator or a
- * workspace admin (`canConfigure`); pausing, the log and delete follow `canManage`.
- */
 const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }) => {
   const { t } = useTranslation('agent');
   const channelsEnabled = useChannelsEnabled();
@@ -92,6 +89,18 @@ const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }
       ]
     : [];
 
+  const availability: DropdownItem[] = actions.toggleActive
+    ? [
+        {
+          disabled: actions.switching,
+          icon: <Icon icon={item.status === 'paused' ? PlayIcon : PauseIcon} />,
+          key: 'toggleActive',
+          label: t(item.status === 'paused' ? 'webhook.actions.resume' : 'webhook.actions.pause'),
+          onClick: actions.toggleActive,
+        },
+      ]
+    : [];
+
   const destroy: DropdownItem[] = item.canManage
     ? [
         {
@@ -104,7 +113,7 @@ const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }
       ]
     : [];
 
-  const menu = [read, change, destroy]
+  const menu = [read, [...availability, ...change], destroy]
     .filter((group) => group.length > 0)
     .flatMap((group, index) =>
       index === 0 ? group : [{ type: 'divider' } satisfies DropdownItem, ...group],
@@ -112,22 +121,13 @@ const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }
 
   return (
     // Clicks stay here: the row itself opens the details.
-    <Flexbox horizontal align={'center'} gap={8} onClick={(event) => event.stopPropagation()}>
-      {item.canManage && (
-        <Switch
-          aria-label={t(actions.active ? 'webhook.actions.pause' : 'webhook.actions.resume')}
-          checked={actions.active}
-          loading={actions.switching}
-          size={'small'}
-          title={t(actions.active ? 'webhook.actions.pause' : 'webhook.actions.resume')}
-          onChange={actions.setActive}
-        />
-      )}
+    <Flexbox horizontal align={'center'} onClick={(event) => event.stopPropagation()}>
       {menu.length > 0 && (
         <DropdownMenu items={menu} placement={'bottomRight'}>
           <ActionIcon
             aria-label={t('webhook.actions.more')}
             icon={MoreHorizontalIcon}
+            loading={actions.switching}
             size={'small'}
             title={t('webhook.actions.more')}
           />

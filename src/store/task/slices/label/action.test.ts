@@ -84,10 +84,10 @@ describe('TaskLabelSliceAction', () => {
   describe('createTaskLabel', () => {
     it('does not add a label created in a workspace the user has since left', async () => {
       useTaskStore.setState({ taskLabels: [], taskLabelsInit: true, taskLabelsScope: 'ws-a' });
-      vi.mocked(taskLabelService.create).mockImplementation(async () => {
+      vi.mocked(taskLabelService.create).mockImplementation((async () => {
         useTaskStore.getState().internal_resetTaskLabelsScope('ws-b');
         return label('a', 'From A');
-      });
+      }) as unknown as typeof taskLabelService.create);
 
       await useTaskStore.getState().createTaskLabel({ name: 'From A' });
 

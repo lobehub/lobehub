@@ -23,8 +23,9 @@ import {
 /**
  * A provider failure (bad key, quota, upstream outage) reaches us as a tRPC
  * INTERNAL_SERVER_ERROR without a message, its model-runtime payload
- * (`{ errorType, error }`) in `cause`. Answer 502 with the provider's reason
- * instead of an empty 500.
+ * (`{ errorType, error }`) in `cause`. Answer a 500 `upstream_error` with the
+ * provider's reason instead of an empty 500 (not a 502: the edge in front of
+ * the app replaces a 502's body with its own error page).
  */
 const toTranscriptionProviderError = (error: unknown): unknown => {
   if (!(error instanceof Error) || error.name !== 'TRPCError') return error;
@@ -37,7 +38,7 @@ const toTranscriptionProviderError = (error: unknown): unknown => {
     (typeof cause.message === 'string' && cause.message) ||
     cause.errorType;
   return new ApiException(
-    502,
+    500,
     'upstream_error',
     `Transcription provider error (${cause.errorType}): ${reason}`,
   );
@@ -72,7 +73,6 @@ const errorTypeForStatus = (status: number): OpenAIErrorType => {
   if (status === 401) return 'authentication_error';
   if (status === 403) return 'permission_error';
   if (status === 429) return 'rate_limit_error';
-  if (status === 502) return 'upstream_error';
   if (status >= 400 && status < 500) return 'invalid_request_error';
   return 'server_error';
 };
@@ -198,12 +198,12 @@ export class AudioController extends BaseController {
       const scopes = c.get('apiKeyScopes') as string[] | null | undefined;
       if (
         fields.data.fileId &&
-        c.get('authType') === 'apikey' &&
+        scopes !== undefined &&
         !isFullAccessApiKey(scopes) &&
         !hasApiKeyScope(scopes, 'file:read')
       ) {
         throw new HTTPException(403, {
-          message: "insufficient_scope: this API key is missing required scope 'file:read'",
+          message: `insufficient_scope: ${c.get('authType') === 'apikey' ? 'this API key' : 'this access token'} is missing required scope 'file:read'`,
         });
       }
 
@@ -237,8 +237,10 @@ export class AudioController extends BaseController {
     }
     if (error instanceof TTSProviderError) {
       console.error('[audio/speech] provider error:', error.detail ?? error);
-      const status = error.errorType === 'RateLimitExceeded' ? 429 : 502;
-      return this.openAIError(c, status, error.message, undefined, error.errorType);
+      if (error.errorType === 'RateLimitExceeded') {
+        return this.openAIError(c, 429, error.message, undefined, error.errorType);
+      }
+      return this.openAIError(c, 500, error.message, undefined, error.errorType, 'upstream_error');
     }
     if (error instanceof HTTPException) return this.openAIError(c, error.status, error.message);
     if (error instanceof Error && error.name === 'TRPCError') {
@@ -263,6 +265,7 @@ export class AudioController extends BaseController {
     message: string,
     param?: string,
     code?: string,
+    type: OpenAIErrorType = errorTypeForStatus(status),
   ): Response {
     return c.json(
       {
@@ -270,7 +273,7 @@ export class AudioController extends BaseController {
           code: code ?? null,
           message,
           param: param || null,
-          type: errorTypeForStatus(status),
+          type,
         },
       },
       status as any,

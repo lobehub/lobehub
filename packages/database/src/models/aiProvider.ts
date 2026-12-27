@@ -21,6 +21,9 @@ type DecryptUserKeyVaults = (encryptKeyVaultsStr: string | null) => Promise<any>
 
 type EncryptUserKeyVaults = (keyVaults: string) => Promise<string>;
 
+const omitNullKeyVaultValues = (keyVaults: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(keyVaults).filter(([, value]) => value !== null));
+
 export class AiProviderModel {
   private userId: string;
   private workspaceId?: string;
@@ -60,7 +63,7 @@ export class AiProviderModel {
   ) => {
     const defaultSerialize = (s: string) => s;
     const encrypt = encryptor ?? defaultSerialize;
-    const keyVaults = await encrypt(JSON.stringify(userKey));
+    const keyVaults = await encrypt(JSON.stringify(userKey && omitNullKeyVaultValues(userKey)));
 
     const [result] = await this.db
       .insert(aiProviders)
@@ -160,7 +163,8 @@ export class AiProviderModel {
       }
     }
 
-    const keyVaults = await encrypt(JSON.stringify(mergedKeyVaults));
+    // A null value means the field was cleared: drop the key rather than store null
+    const keyVaults = await encrypt(JSON.stringify(omitNullKeyVaultValues(mergedKeyVaults)));
 
     const commonFields = {
       checkModel: value.checkModel,

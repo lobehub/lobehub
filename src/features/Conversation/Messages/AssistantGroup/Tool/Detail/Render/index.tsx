@@ -23,13 +23,14 @@ interface ToolRenderProps {
   content: string;
   messageId?: string;
   plugin?: ChatPluginPayload;
+  pluginError?: any;
   pluginState?: any;
   showCustomToolRender?: boolean;
   toolCallId: string;
 }
 
 const ToolRender = memo<ToolRenderProps>(
-  ({ showCustomToolRender, content, messageId, plugin, pluginState, toolCallId }) => {
+  ({ showCustomToolRender, content, messageId, plugin, pluginError, pluginState, toolCallId }) => {
     const hasCustomRender = !!getBuiltinRender(plugin?.identifier, plugin?.apiName);
     const enableMcpApps = useServerConfigStore(serverConfigSelectors.enableMcpApps);
     const [currentDeviceId, useFetchGatewayStableDeviceId] = useElectronStore((s) => [
@@ -70,6 +71,7 @@ const ToolRender = memo<ToolRenderProps>(
           content={resolvedContent}
           messageId={messageId}
           plugin={plugin}
+          pluginError={pluginError}
           pluginState={resolvedState}
           toolCallId={toolCallId}
         />
@@ -81,6 +83,7 @@ const ToolRender = memo<ToolRenderProps>(
         content={resolvedContent}
         identifier={plugin?.identifier}
         messageId={messageId}
+        pluginError={pluginError}
         pluginState={unwrapMcpToolState(resolvedState)}
         requestArgs={plugin?.arguments}
         toolCallId={toolCallId}

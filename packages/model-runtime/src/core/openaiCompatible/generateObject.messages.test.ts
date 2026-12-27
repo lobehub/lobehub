@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { GenerateObjectPayload } from '../../types';
 import * as imageToBase64 from '../../utils/imageToBase64';
 import { createOpenAICompatibleRuntime } from './index';
 
@@ -17,20 +18,20 @@ const Runtime = createOpenAICompatibleRuntime({
   provider: 'testprovider',
 });
 
-const payload = {
+const payload: GenerateObjectPayload = {
   messages: [
     {
       content: [
-        { text: 'Describe it', type: 'text' as const },
-        { image_url: { url: remoteImageUrl }, type: 'image_url' as const },
-      ],
-      role: 'user' as const,
+        { text: 'Describe it', type: 'text' },
+        { image_url: { url: remoteImageUrl }, type: 'image_url' },
+      ] as unknown as string,
+      role: 'user',
     },
   ],
   model: 'gpt-anything',
   schema: {
     name: 'answer',
-    schema: { properties: { title: { type: 'string' } }, type: 'object' as const },
+    schema: { properties: { title: { type: 'string' } }, type: 'object' },
   },
 };
 

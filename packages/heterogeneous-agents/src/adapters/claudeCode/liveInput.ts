@@ -225,6 +225,16 @@ export class ClaudeCodeLiveInput {
     const response = new Promise<ClaudeCodeControlResponse>((resolve) => {
       this.pendingControl.set(requestId, resolve);
     });
+    if (wire.subtype === 'cancel_async_message' && typeof wire.message_uuid === 'string') {
+      const uuid = wire.message_uuid;
+      void response.then((answer) => {
+        if (answer.subtype !== 'success' || answer.response?.cancelled !== true) return;
+        // Dropped from Claude Code's queue, so it is never replayed: input
+        // must not stay open waiting for it.
+        this.unconsumed.delete(uuid);
+        this.closeIfIdle();
+      });
+    }
     this.stdin.write(
       `${JSON.stringify({ request: wire, request_id: requestId, type: 'control_request' })}\n`,
     );

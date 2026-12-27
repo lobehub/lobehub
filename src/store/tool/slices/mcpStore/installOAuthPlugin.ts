@@ -52,7 +52,8 @@ export const installOAuthPlugin = async (
         signal.throwIfAborted();
         return startConnectorOAuth(id);
       },
-      waitForConnectorOAuth: (window, id, url) => waitForConnectorOAuth(window, id, url, signal),
+      waitForConnectorOAuth: (window, id, authorization) =>
+        waitForConnectorOAuth(window, id, authorization, signal),
     },
   );
 

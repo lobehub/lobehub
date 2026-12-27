@@ -134,6 +134,6 @@ export const snapshotAgentReasoning = async (
   if (!aiModelSelectors.isModelReasoningConfigLoaded(model, provider)(aiInfraState)) return;
 
   return {
-    reasoningConfig: aiModelSelectors.modelReasoningConfig(model, provider)(aiInfraState) ?? {},
+    reasoningConfig: aiModelSelectors.modelReasoningPin(model, provider)(aiInfraState),
   };
 };

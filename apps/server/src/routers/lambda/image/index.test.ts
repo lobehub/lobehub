@@ -114,6 +114,10 @@ vi.mock('@/business/server/image-generation/chargeAfterGenerate', () => ({
   chargeAfterGenerate: (params: any) => mockChargeAfterGenerate(params),
 }));
 
+vi.mock('@/business/server/image-generation/resolveImageModel', () => ({
+  resolveBusinessImageModel: vi.fn().mockResolvedValue(undefined),
+}));
+
 // The failure-reconciliation path is gated on ENABLE_BUSINESS_FEATURES, which
 // is false in the OSS default const package.
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
@@ -467,6 +471,39 @@ describe('imageRouter', () => {
       });
 
       expect(mockGetAiProviderModelList).toHaveBeenCalledWith('lobehub', { type: 'image' });
+      expect(mockChargeBeforeGenerate).not.toHaveBeenCalled();
+      expect(mockServerDB.transaction).not.toHaveBeenCalled();
+    });
+
+    it('should reject a layer decomposition without a reference image before charging', async () => {
+      mockGetAiProviderModelList.mockResolvedValue([
+        {
+          id: 'gemini-nano-banana-3:image',
+          parameters: {
+            imageTask: { default: 'generate', enum: ['generate', 'layers'] },
+            imageUrls: { default: [] },
+            prompt: { default: '' },
+          },
+          type: 'image',
+        },
+      ]);
+
+      const caller = imageRouter.createCaller(createMockCtx());
+
+      await expect(
+        caller.createImage(
+          createDefaultInput({
+            imageNum: 1,
+            model: 'gemini-nano-banana-3:image',
+            params: { imageTask: 'layers', prompt: 'split it' },
+            provider: 'lobehub',
+          }),
+        ),
+      ).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: expect.stringContaining('reference'),
+      });
+
       expect(mockChargeBeforeGenerate).not.toHaveBeenCalled();
       expect(mockServerDB.transaction).not.toHaveBeenCalled();
     });

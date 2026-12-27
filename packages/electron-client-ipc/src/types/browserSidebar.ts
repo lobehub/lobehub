@@ -6,6 +6,12 @@ export interface BrowserSidebarNavigateParams extends BrowserSidebarSessionParam
   url: string;
 }
 
+export interface BrowserSidebarOpenTabRequest {
+  /** Session of the page that asked for the new window. */
+  openerSessionId: string;
+  url: string;
+}
+
 export interface BrowserSidebarRegisterWebviewParams extends BrowserSidebarSessionParams {
   /** Electron guest WebContents id returned by `<webview>.getWebContentsId()`. */
   webContentsId: number;

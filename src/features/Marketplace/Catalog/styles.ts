@@ -13,6 +13,8 @@ export const catalogStyles = stylex.create({
     minWidth: 0,
     width: { 'default': 'calc(100% - 16px)', '@media (max-width: 860px)': '100%' },
   },
+  /** Inside a page that brings its own margins. */
+  hosted: { gap: densityTokens['--lobe-density-space-xl'], width: '100%' },
   groupFrame: { gap: densityTokens['--lobe-density-space-xl'] },
   /** A page without the catalog header starts as far down as that header does. */
   pageTop: { paddingBlockStart: densityTokens['--lobe-density-space3xl'] },

@@ -112,8 +112,15 @@ describe('canonical task cache', () => {
         board: {
           groupBy: 'status',
           groups: [
-            { key: 'backlog', tasks: [detail as never], total: 1 },
-            { key: 'done', tasks: [], total: 0 },
+            {
+              hasMore: false,
+              key: 'backlog',
+              limit: 50,
+              offset: 0,
+              tasks: [detail as never],
+              total: 1,
+            },
+            { hasMore: false, key: 'done', limit: 50, offset: 0, tasks: [], total: 0 },
           ],
         },
       },
@@ -134,7 +141,8 @@ describe('canonical task cache', () => {
   it('matches collection rows by id even when identifiers collide', () => {
     const list = { items: [detail, { ...detail, id: 'task_2' }], total: 2 } as never;
     const next = taskListEntity.map(list, 'task_1', (row) => ({ ...row, status: 'completed' }));
-    expect(next.items.map((row) => row.status)).toEqual(['completed', 'backlog']);
+    expect(next).toBeDefined();
+    expect(next!.items.map((row) => row.status)).toEqual(['completed', 'backlog']);
     expect(
       taskGroupListEntity.has(
         { groups: [{ key: 'backlog', tasks: [detail], total: 1 }], groupBy: 'status' } as never,

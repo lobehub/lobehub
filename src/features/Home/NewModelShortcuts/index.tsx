@@ -77,6 +77,8 @@ export const NewModelShortcuts = () => {
   const { agentId: activeAgentId } = useResolvedHomeAgentId();
   const { allowed: canCreateContent } = usePermission('create_content');
   const {
+    getDisabledReason,
+    isModelRestricted,
     isReady,
     lockTip,
     model: currentModel,
@@ -109,10 +111,11 @@ export const NewModelShortcuts = () => {
 
     setSwitchingKey(key);
     try {
-      const result = await switchModel({
+      const target = {
         model: item.model,
         provider: getShortcutProvider(item, fallbackChatProvider),
-      });
+      };
+      const result = await switchModel(target);
       if (result === 'inUse') toast.info(t('starter.modelInUse', { name: item.title }));
       if (result === 'switched') toast.success(t('starter.modelSwitched', { name: item.title }));
       if (result === 'locked' && lockTip) toast.info(lockTip);
@@ -145,14 +148,21 @@ export const NewModelShortcuts = () => {
               const key = getShortcutKey(item);
               const provider =
                 item.type === 'chat' ? getShortcutProvider(item, fallbackChatProvider) : undefined;
+              const target = provider ? { model: item.model, provider } : undefined;
+              const restricted = target ? isModelRestricted(target) : false;
+              const disabledReason = target ? getDisabledReason(target) : undefined;
               const isCurrent =
-                item.type === 'chat' && item.model === currentModel && provider === currentProvider;
+                item.type === 'chat' &&
+                !restricted &&
+                !disabledReason &&
+                item.model === currentModel &&
+                provider === currentProvider;
               const isSwitching = switchingKey === key;
-              const button = (
+              return (
                 <Button
                   aria-pressed={item.type === 'chat' ? isCurrent : undefined}
                   className={cx(styles.button, isCurrent && styles.active)}
-                  // Chat shortcuts wait for the Agent's model selection to load.
+                  // Chat shortcuts wait for the Agent's model selection and guard to load.
                   disabled={(!!switchingKey && !isSwitching) || (item.type === 'chat' && !isReady)}
                   key={key}
                   loading={isSwitching}
@@ -169,8 +179,6 @@ export const NewModelShortcuts = () => {
                   {item.title}
                 </Button>
               );
-
-              return button;
             })}
       </Flexbox>
     </InputBanner>

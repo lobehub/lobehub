@@ -290,7 +290,6 @@ describe('AgentManagementContextInjector', () => {
         enabled: true,
         memories: {
           contexts: [],
-          experiences: [],
           preferences: [],
           persona: { tagline: 'tag', narrative: 'narr' },
         } as any,
@@ -354,7 +353,6 @@ describe('AgentManagementContextInjector', () => {
         enabled: true,
         memories: {
           contexts: [],
-          experiences: [],
           preferences: [],
           persona: { tagline: 'test tagline', narrative: 'test narrative' },
         } as any,

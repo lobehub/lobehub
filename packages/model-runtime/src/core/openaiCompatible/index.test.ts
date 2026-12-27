@@ -15,7 +15,6 @@ import {
   serializeScopedSignature,
 } from '../../utils/signatureScope';
 import { createVideoWithCompletionMode } from '../../utils/videoCompletionMode';
-import type { LobeOpenAICompatibleRuntime } from '../BaseAI';
 import * as openaiHelpers from '../contextBuilders/openai';
 import { createOpenAICompatibleRuntime } from './index';
 
@@ -147,7 +146,7 @@ vi.mock('../../utils/model', () => ({
   getModelPricing: vi.fn().mockResolvedValue({}),
 }));
 
-let instance: LobeOpenAICompatibleRuntime;
+let instance: InstanceType<typeof LobeMockProvider>;
 
 const LobeMockProvider = createOpenAICompatibleRuntime({
   baseURL: defaultBaseURL,
@@ -1388,7 +1387,7 @@ describe('LobeOpenAICompatibleFactory', () => {
         }
       });
 
-      it('should classify media download failures as InvalidRequestFormat', async () => {
+      it('should classify media download failures as RemoteMediaDownloadFailed', async () => {
         const apiError = new OpenAI.APIError(
           400,
           {
@@ -1411,7 +1410,7 @@ describe('LobeOpenAICompatibleFactory', () => {
             temperature: 0,
           }),
         ).rejects.toMatchObject({
-          errorType: AgentRuntimeErrorType.InvalidRequestFormat,
+          errorType: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
           provider,
         });
       });

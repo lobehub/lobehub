@@ -9,6 +9,7 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { useBriefStore } from '@/store/brief';
 import { useTaskStore } from '@/store/task';
 
+import { answerButtonProps } from './answerButtonProps';
 import { BriefActionLink } from './BriefActionLink';
 import { styles } from './style';
 
@@ -158,22 +159,8 @@ const BriefCardActions = memo<BriefCardActionsProps>(
       [isResult, labelsLocalized, resultLabelKey, t],
     );
 
-    /**
-     * A goal brief's answers are quiet text buttons, the advised one a filled
-     * button — marked without a primary's weight; other briefs keep their
-     * round outlined buttons.
-     */
-    const answerButtonProps = (key: string) =>
-      labelsLocalized
-        ? key === recommendedActionKey
-          ? { className: undefined, shape: 'round' as const, type: 'fill' as const }
-          : {
-              className: undefined,
-              shape: undefined,
-              style: { color: cssVar.colorTextSecondary },
-              type: 'text' as const,
-            }
-        : { shape: 'round' as const, type: 'default' as const };
+    const answerProps = (key: string) =>
+      answerButtonProps(key, { labelsLocalized, recommendedActionKey });
 
     /**
      * Run a brief mutation and report a rejection to the user, returning whether
@@ -333,7 +320,7 @@ const BriefCardActions = memo<BriefCardActionsProps>(
             // A brief that names its own answers ("Request changes") says so
             // in words: an icon alone hid the only way to send a goal back.
             <Button
-              {...answerButtonProps(commentActions.key)}
+              {...answerProps(commentActions.key)}
               onClick={() => setCommentMode({ key: commentActions.key, type: 'comment' })}
             >
               {getActionLabel(commentActions)}
@@ -380,7 +367,7 @@ const BriefCardActions = memo<BriefCardActionsProps>(
                 className={styles.actionBtn}
                 disabled={loadingKey === action.key}
                 key={action.key}
-                {...answerButtonProps(action.key)}
+                {...answerProps(action.key)}
                 onClick={() => handleResolve(action.key)}
               >
                 {getActionLabel(action)}
@@ -416,7 +403,7 @@ const BriefCardActions = memo<BriefCardActionsProps>(
               <Button
                 className={styles.actionBtnPrimary}
                 disabled={loadingKey === primaryActions.key}
-                {...answerButtonProps(primaryActions.key)}
+                {...answerProps(primaryActions.key)}
                 onClick={() => handleResolve(primaryActions.key)}
               >
                 {getActionLabel(primaryActions)}

@@ -10,6 +10,7 @@ import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 
 import { useIsDark } from '@/hooks/useIsDark';
+import type { McpAppLink } from '@/store/mcpApp/store';
 import { useToolStore } from '@/store/tool';
 import { sx } from '@/styles/sx';
 
@@ -63,6 +64,8 @@ export interface McpAppViewProps {
    */
   host: Pick<AppViewContext, 'agentId' | 'sendMessage' | 'canSendMessage' | 'topicId'>;
   identifier: string;
+  /** The link the user chose to see in this app; a new one moves the open view. */
+  link?: McpAppLink;
   /**
    * The connector account the view acts as, when its arguments cannot name
    * one: an entrypoint opens with `{}`.
@@ -110,6 +113,7 @@ const McpAppView = memo<McpAppViewProps>(
     fallback,
     identifier,
     host,
+    link,
     linkId,
     messageId,
     presentation,
@@ -200,6 +204,7 @@ const McpAppView = memo<McpAppViewProps>(
       canSendMessage,
       identifier,
       isDark,
+      link,
       linkId,
       onThisDevice,
       relayDeviceId,
@@ -276,8 +281,10 @@ const McpAppView = memo<McpAppViewProps>(
 
     const displaySignature = JSON.stringify(display);
     useEffect(() => {
-      bridgeRef.current?.setHostContext(buildHostContext(isDark, latest.current.display));
-    }, [isDark, displaySignature, latest]);
+      bridgeRef.current?.setHostContext(
+        buildHostContext(isDark, latest.current.display, link, topicId),
+      );
+    }, [isDark, displaySignature, latest, link, topicId]);
 
     useEffect(() => {
       const element = containerRef.current;

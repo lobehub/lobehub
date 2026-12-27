@@ -49,8 +49,7 @@ rows coming from this table instead of `user_memories*`:
 - `scoreHybridCandidates` from the product, with the same base signals;
 - the same result shape per layer, `meta.layers` and `meta.ranking` included.
 
-Experience memory is retired in the account's search and is never returned here
-either. Without pg_search (PGlite in tests; a deployment that chose another FTS
+Without pg_search (PGlite in tests; a deployment that chose another FTS
 provider) the queried lexical pass is skipped; the semantic and filter-only
 passes still run.
 

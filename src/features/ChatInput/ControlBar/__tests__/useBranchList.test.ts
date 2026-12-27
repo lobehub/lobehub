@@ -137,7 +137,7 @@ describe('useBranchList', () => {
 
   it('keeps the persisted list when the device cannot answer', async () => {
     await seed([branch('main', true), branch('feat/kept')]);
-    // The router rejects (BAD_GATEWAY) when the device could not answer.
+    // The router rejects (INTERNAL_SERVER_ERROR) when the device could not answer.
     vi.mocked(gitService.listGitBranches).mockRejectedValue(
       new Error('The device could not list branches.'),
     );

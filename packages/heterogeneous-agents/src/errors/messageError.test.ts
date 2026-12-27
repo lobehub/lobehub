@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeHeterogeneousMessageError, readHeterogeneousErrorContext } from './messageError';
+import {
+  normalizeHeterogeneousMessageError,
+  readHeterogeneousErrorContext,
+  toHeterogeneousRunError,
+} from './messageError';
 
 describe('heterogeneous message errors', () => {
   it('recovers a flattened weekly limit for local and remote callers', () => {
@@ -15,6 +19,7 @@ describe('heterogeneous message errors', () => {
       errorRef: 'H2001',
       attribution: 'user',
       retryable: false,
+      type: 'HeteroAgentRuntimeError',
       body: { agentType: 'claude-code', code: 'rate_limit', details: { kind: 'usage_limit' } },
     });
     expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
@@ -44,12 +49,82 @@ describe('heterogeneous message errors', () => {
       rateLimitType: 'seven_day',
     });
   });
+  it.each([
+    [
+      'deepseek-harness',
+      'ACP request failed (session/prompt): llm-deepseek: no API key for provider route "deepseek-official"',
+      'H1001',
+    ],
+    ['codex', 'Missing environment variable: `OPENAI_API_KEY`.', 'H1001'],
+    ['claude-code', 'Not logged in · Please run /login', 'H1001'],
+    ['claude-code', 'API Error: 402 Credit balance is too low', 'H2002'],
+    ['antigravity', 'ACP request timed out: session/new', 'H5001'],
+    ['claude-code', 'fetch failed', 'H5001'],
+    [
+      'deepseek-harness',
+      'ACP request failed (session/resume): Invalid params: session is not resumable: 00000000-0000',
+      'H7001',
+    ],
+    ['deepseek-harness', 'spawn dsh ENOENT', 'H8001'],
+    [
+      'claude-code',
+      "There's an issue with the selected model (gpt-6.3-astra). It may not exist or you may not have access to it.",
+      'H9001',
+    ],
+    [
+      'codex',
+      "The 'gpt-6' model is not supported when using Codex with a ChatGPT account.",
+      'H9001',
+    ],
+  ])('classifies a bare %s failure by its text: %s', (agentType, message, errorRef) => {
+    const result = toHeterogeneousRunError({ message, type: 'AgentRuntimeError' }, agentType);
+    expect(result).toMatchObject({ errorRef, message, type: 'HeteroAgentRuntimeError' });
+    expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
+  });
+  it('gives a sign-in failure recognized by its text what the guide card shows', () => {
+    const message = 'Not logged in · Please run /login';
+    expect(
+      toHeterogeneousRunError({ message, type: 'AgentRuntimeError' }, 'claude-code').body,
+    ).toMatchObject({
+      code: 'auth_required',
+      command: 'claude',
+      docsUrl: expect.stringContaining('http'),
+      stderr: message,
+    });
+  });
+  it('leaves text that only mentions a cause in the fallback', () => {
+    expect(
+      toHeterogeneousRunError(
+        { message: 'The script printed "fetch failed" and stopped', type: 'AgentRuntimeError' },
+        'claude-code',
+      ),
+    ).toMatchObject({ errorRef: 'H9002' });
+  });
   it('does not classify temporary throttling as exhausted quota', () => {
     const error = {
       type: 'AgentRuntimeError' as const,
       message: 'Server is temporarily limiting requests (not your usage limit)',
     };
-    expect(normalizeHeterogeneousMessageError(error, 'claude-code')).toBe(error);
+    const result = normalizeHeterogeneousMessageError(error, 'claude-code');
+    expect(result).toMatchObject({ errorRef: 'H9002', type: 'HeteroAgentRuntimeError' });
+    expect(result.body).toBeUndefined();
+    expect(readHeterogeneousErrorContext(result)).toBeUndefined();
+    expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
+  });
+  it('leaves errors that did not come from a CLI run alone', () => {
+    const runtimeError = { type: 'AgentRuntimeError' as const, message: 'boom' };
+    expect(normalizeHeterogeneousMessageError(runtimeError)).toBe(runtimeError);
+    const providerError = { type: 'ExceededContextWindow' as const, message: 'too long' };
+    expect(normalizeHeterogeneousMessageError(providerError, 'codex')).toBe(providerError);
+    expect(toHeterogeneousRunError(providerError, 'codex')).toBe(providerError);
+  });
+  it('retypes a failure whose writer knows it came from a CLI run', () => {
+    expect(toHeterogeneousRunError({ type: 'AgentRuntimeError', message: 'boom' })).toMatchObject({
+      errorRef: 'H9002',
+      isFallback: true,
+      message: 'boom',
+      type: 'HeteroAgentRuntimeError',
+    });
   });
   it('projects only safe quota context and rejects an allowed window', () => {
     const error = {
@@ -86,5 +161,28 @@ describe('heterogeneous message errors', () => {
       });
       expect(result).toEqual({ agentType: 'claude-code', kind });
     }
+  });
+
+  it('recovers Antigravity relay 5-hour and weekly quota errors with ISO reset timestamps', () => {
+    const result = normalizeHeterogeneousMessageError(
+      {
+        message: "You've hit your 5-hour limit · resets 2026-12-26T20:00:00Z",
+        type: 'AgentRuntimeError',
+      },
+      'antigravity',
+    );
+    expect(result).toMatchObject({
+      body: {
+        agentType: 'antigravity',
+        code: 'rate_limit',
+        details: { kind: 'usage_limit' },
+        rateLimitInfo: {
+          rateLimitType: 'five_hour',
+          resetsAt: Math.floor(Date.parse('2026-12-26T20:00:00Z') / 1000),
+          status: 'rejected',
+        },
+      },
+      errorRef: 'H2001',
+    });
   });
 });

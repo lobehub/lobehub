@@ -11,6 +11,7 @@ import { openGateReportModal } from '@/features/Acceptance/Viewer/Gate';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import BriefCardActions from '@/features/DailyBrief/BriefCardActions';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
+import BriefCardDecision from '@/features/DailyBrief/BriefCardDecision';
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';
 import BriefPriorityIcon from '@/features/DailyBrief/BriefPriorityIcon';
 import SelfReviewBriefDetails from '@/features/DailyBrief/SelfReviewBriefDetails';
@@ -75,6 +76,8 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
   // A goal brief has no task of its own; the goal it speaks for takes the
   // meta row, and a click there lands on the goal.
   const goal = brief.metadata?.goal;
+  // A decision brief's own advice, evidence and draft, laid out under its summary.
+  const decision = brief.type === 'decision' ? brief.metadata?.decision : undefined;
   const openGoal = () => {
     if (!goal) return;
     navigate(
@@ -173,6 +176,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           ) : (
             <BriefCardSummary summary={brief.summary} />
           )}
+          {decision && <BriefCardDecision decision={decision} />}
           <BriefCardArtifacts
             agentId={brief.agentId ?? brief.agent?.id}
             artifacts={brief.artifacts}
@@ -186,7 +190,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
         briefId={brief.id}
         briefType={brief.type}
         labelsLocalized={!!goal}
-        recommendedActionKey={goal?.recommendedAction}
+        recommendedActionKey={goal?.recommendedAction ?? decision?.recommendedAction}
         resolvedAction={brief.resolvedAction}
         taskId={brief.taskId}
         taskIdentifier={brief.taskIdentifier}

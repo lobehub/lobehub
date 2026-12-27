@@ -1,7 +1,8 @@
 import type { MockInstance } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SlackApi } from './api';
+import { MAX_IN_MEMORY_ATTACHMENT_BYTES } from '../loadAttachmentBuffer';
+import { SlackApi, SlackFileTooLargeError } from './api';
 
 const mockCreateSlackAdapter = vi.hoisted(() => vi.fn());
 
@@ -249,6 +250,58 @@ describe('SlackWebhookClient.extractFiles', () => {
     // Both extractFiles calls go through the lazy `_api` getter, so SlackApi
     // is constructed at most once per SlackWebhookClient instance.
     expect(downloadFileSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips an attachment whose declared size is over the cap and warns the agent', async () => {
+    const client = createClient();
+    const result = await client.extractFiles!(
+      makeMessage([
+        {
+          mimeType: 'video/mp4',
+          name: 'huge.mp4',
+          size: MAX_IN_MEMORY_ATTACHMENT_BYTES + 1,
+          type: 'video',
+          url: 'https://files.slack.com/files-pri/T/F/huge.mp4',
+        },
+      ]),
+    );
+
+    expect(downloadFileSpy).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      files: undefined,
+      warnings: [expect.stringContaining('"huge.mp4"')],
+    });
+  });
+
+  it('keeps the other files and warns when a download passes the cap', async () => {
+    const buffer = Buffer.from('ok');
+    downloadFileSpy
+      .mockRejectedValueOnce(
+        new SlackFileTooLargeError(
+          MAX_IN_MEMORY_ATTACHMENT_BYTES + 10,
+          MAX_IN_MEMORY_ATTACHMENT_BYTES,
+        ),
+      )
+      .mockResolvedValueOnce(buffer);
+
+    const client = createClient();
+    const result = await client.extractFiles!(
+      makeMessage([
+        { name: 'no-size.bin', type: 'file', url: 'https://files.slack.com/files-pri/T/F/a' },
+        {
+          mimeType: 'image/png',
+          name: 'b.png',
+          size: 2,
+          type: 'image',
+          url: 'https://files.slack.com/files-pri/T/F/b',
+        },
+      ]),
+    );
+
+    expect(result).toEqual({
+      files: [{ buffer, mimeType: 'image/png', name: 'b.png', size: 2 }],
+      warnings: [expect.stringContaining('"no-size.bin"')],
+    });
   });
 });
 

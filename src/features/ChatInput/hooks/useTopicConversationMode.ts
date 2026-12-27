@@ -20,8 +20,9 @@ export const useTopicConversationMode = () => {
   const hasUserTurn = useChatInputStore(
     (s) => s.contextWindow?.history.some((message) => message.role === 'user') ?? false,
   );
+  const rawMode = topicId ? (committedMode ?? messageMode) : undefined;
   return {
-    conversationMode: topicId ? (committedMode ?? messageMode) : undefined,
+    conversationMode: rawMode ? ('agent' as const) : undefined,
     isModeLocked: !!topicId && (!!committedMode || !!messageMode || hasUserTurn),
   };
 };

@@ -1,46 +1,18 @@
 ---
-title: LobeHub Upstream Sync and Docker Deployment Guide
+title: Upgrade a LobeHub Docker Deployment
 description: >-
-  Learn how to enable automatic updates for LobeHub Vercel deployments and
-  upgrade Docker deployment versions easily. Follow step-by-step instructions
-  for a seamless deployment process.
+  Learn how to upgrade a LobeHub Docker deployment to the latest image, manually
+  or on a schedule with Crontab.
 tags:
   - Upstream Sync
-  - Vercel Deployment
   - Docker Deployment
   - Automatic Updates
   - Redeploy Docker Container
 ---
 
-# Upstream Sync
+# Upgrade LobeHub
 
-## `A` Vercel / Zeabur Deployment
-
-If you deployed your project according to the one-click deployment steps in the README, you may have noticed that you are always prompted with "updates available." This is because Vercel defaults to creating a new project for you instead of forking the original project, which prevents accurate update detection. We recommend following these steps to redeploy:
-
-- Delete the original repository;
-- Use the <kbd>Fork</kbd> button in the top right corner of the page to fork the original project;
-- Redeploy on `Vercel`.
-
-### Enable Automatic Updates
-
-<Callout>
-  If you encounter an error when executing `Upstream Sync`, please try executing it manually again
-</Callout>
-
-After forking the project, due to Github's limitations, you need to manually enable Workflows on the Actions page of your forked project and start the Upstream Sync Action. Once enabled, you can set up automatic updates to occur every hour.
-
-<Image alt="Enable Automatic Updates S1" src="https://github-production-user-asset-6210df.s3.amazonaws.com/17870709/266985117-4d48fe7b-0412-4667-8129-b25ebcf2c9de.png" />
-
-<Image alt="Enable Automatic Updates S2" src="https://github-production-user-asset-6210df.s3.amazonaws.com/17870709/266985177-7677b4ce-c348-4145-9f60-829d448d5be6.png" />
-
-If you encounter a sync failure, you need to manually click "Update Branch" once.
-
-<Image alt="GitHub Action Sync Failure" src="/blog/assets195200c7bc42360675e78a6bfa9fe320.webp" />
-
-<Image alt="Manually Sync 'Update Branch'" src="/blog/assetsbeefe4dbe3e6f141e09c62064c6dc397.webp" />
-
-## `B` Docker Deployment
+## Docker Deployment
 
 Upgrading the Docker deployment version is very simple, you just need to redeploy the latest LobeHub image. Here are the commands required to perform these steps:
 

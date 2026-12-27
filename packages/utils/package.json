@@ -18,7 +18,6 @@
     "@lobechat/ssrf-safe-fetch": "workspace:*",
     "@lobechat/token-estimator": "workspace:*",
     "@lobechat/types": "workspace:*",
-    "@vercel/functions": "^3.7.4",
     "brotli-wasm": "^3.0.1",
     "chroma-js": "^3.3.0",
     "countries-and-timezones": "^3.9.0",

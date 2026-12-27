@@ -8,13 +8,7 @@ import {
   type MemoryLayerExtractorPublicConfig,
 } from '@/types/serverConfig';
 
-const MEMORY_LAYERS: GlobalMemoryLayer[] = [
-  'activity',
-  'context',
-  'experience',
-  'identity',
-  'preference',
-];
+const MEMORY_LAYERS: GlobalMemoryLayer[] = ['activity', 'context', 'identity', 'preference'];
 
 const DEFAULT_WORKFLOW_PROCESS_USER_TOPICS_PARALLELISM = 25;
 

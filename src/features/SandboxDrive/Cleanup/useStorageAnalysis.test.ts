@@ -255,12 +255,12 @@ describe('useStorageAnalysis partial failure', () => {
         missing: [],
         pending: [],
       }))
-      .mockRejectedValueOnce(new Error('BAD_GATEWAY'));
+      .mockRejectedValueOnce(new Error('INTERNAL_SERVER_ERROR'));
     const { result } = renderHook(() => useStorageAnalysis('personal'));
     await waitFor(() => expect(result.current.scanning).toBe(false));
 
     await act(async () => {
-      await expect(result.current.remove(many)).rejects.toThrow('BAD_GATEWAY');
+      await expect(result.current.remove(many)).rejects.toThrow('INTERNAL_SERVER_ERROR');
     });
 
     expect(result.current.analysis?.result?.items).toHaveLength(50);

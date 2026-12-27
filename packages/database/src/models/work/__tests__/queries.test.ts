@@ -478,7 +478,11 @@ describe('WorkModel · queries guard branches', () => {
 
     expect(await workModel.listByRootOperations({ rootOperationIds: [] })).toEqual({});
     // null entries are filtered out before the query runs
-    expect(await workModel.listByRootOperations({ rootOperationIds: [null, null] })).toEqual({});
+    expect(
+      await workModel.listByRootOperations({
+        rootOperationIds: [null, null] as unknown as string[],
+      }),
+    ).toEqual({});
     expect(await workModel.listByRootOperations({})).toEqual({});
   });
 

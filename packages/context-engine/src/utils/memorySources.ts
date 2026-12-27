@@ -15,13 +15,7 @@ export const memoryPersonaRevision = async (persona: {
 export const memorySourceIds = async (config?: UserMemoryConfig): Promise<string[]> => {
   if (!config?.enabled || !config.memories) return [];
   const ids: string[] = [];
-  for (const kind of [
-    'activities',
-    'contexts',
-    'experiences',
-    'identities',
-    'preferences',
-  ] as const) {
+  for (const kind of ['activities', 'contexts', 'identities', 'preferences'] as const) {
     for (const item of config.memories[kind] ?? []) {
       ids.push(
         item.id
@@ -41,13 +35,7 @@ export const filterMemorySources = async (
 ): Promise<UserMemoryConfig | undefined> => {
   if (!config?.memories) return config;
   const memories = { ...config.memories };
-  for (const kind of [
-    'activities',
-    'contexts',
-    'experiences',
-    'identities',
-    'preferences',
-  ] as const) {
+  for (const kind of ['activities', 'contexts', 'identities', 'preferences'] as const) {
     const items = memories[kind];
     if (!items) continue;
     const allowed = await Promise.all(

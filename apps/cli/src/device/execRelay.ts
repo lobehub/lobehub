@@ -17,6 +17,8 @@ import {
 import WebSocket from 'ws';
 import { z } from 'zod';
 
+import { cliFetch } from '../api/fetch';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
 import {
@@ -29,10 +31,7 @@ import {
   resolveAgentFilesSessionKey,
   shouldRequestAgentFiles,
 } from './execAgentFiles';
-import {
-  readRemoteAgentFilesViaFs,
-  type RemoteAgentFilesViaFsResult,
-} from './remoteContextFs';
+import { readRemoteAgentFilesViaFs, type RemoteAgentFilesViaFsResult } from './remoteContextFs';
 
 const RELAY_CONNECT_TIMEOUT_MS = 15_000;
 /**
@@ -108,7 +107,7 @@ export const buildExecRelayWebSocketOptions = (
   return {
     ...(agent ? { agent } : {}),
     handshakeTimeout: timeoutMs,
-    headers: { Authorization: `Bearer ${bearerToken}` },
+    headers: { ...cliClientHeaders, Authorization: `Bearer ${bearerToken}` },
   };
 };
 
@@ -308,7 +307,14 @@ export function handleExecSessionOpen(
   );
 
   return new Promise<void>((resolve) => {
-    ws.once('close', () => resolve());
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    ws.once('close', done);
+    ws.once('error', done);
   });
 }
 
@@ -333,7 +339,13 @@ export async function openDirectExecRelayConnection(
 export interface OpenExecRelayOptions {
   deviceId: string;
   gatewayUrl: string;
-  token: string;
+  /**
+   * Bearer for `POST /api/exec/open`, or a function that returns a fresh one
+   * per session (a workspace exec token expires in minutes, while a bridge
+   * opens sessions for as long as it runs). The function gets the session's
+   * abort signal, so a token still waiting for approval stops with it.
+   */
+  token: string | ((signal?: AbortSignal) => Promise<string>);
   workspaceId?: string;
 }
 
@@ -344,15 +356,17 @@ export interface OpenExecRelayOptions {
  */
 export async function openExecRelayConnection(
   options: OpenExecRelayOptions,
+  signal?: AbortSignal,
 ): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
-  const openRes = await fetch(openUrl, {
+  const token = typeof options.token === 'string' ? options.token : await options.token(signal);
+  const openRes = await cliFetch(openUrl, {
     body: JSON.stringify({
       deviceId: options.deviceId,
       workspaceId: options.workspaceId,
     }),
     headers: {
-      'Authorization': `Bearer ${options.token}`,
+      'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
     method: 'POST',
@@ -361,6 +375,28 @@ export async function openExecRelayConnection(
 
   if (!openRes.ok) {
     const detail = await openRes.text().catch(() => '');
+    if (openRes.status === 426 && detail) {
+      try {
+        const parsed = JSON.parse(detail) as {
+          error?: unknown;
+          minimumVersion?: unknown;
+          upgradeCommand?: unknown;
+        };
+        if (typeof parsed.error === 'string' && parsed.error) {
+          const cmd =
+            typeof parsed.upgradeCommand === 'string' &&
+            parsed.upgradeCommand &&
+            !parsed.error.includes(parsed.upgradeCommand)
+              ? ` Run: ${parsed.upgradeCommand}`
+              : '';
+          throw new Error(`Upgrade required (426): ${parsed.error}${cmd}`);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Upgrade required (426):')) {
+          throw error;
+        }
+      }
+    }
     throw new Error(
       `Failed to open remote exec session (${openRes.status}): ${detail || openRes.statusText}`,
     );
@@ -377,6 +413,59 @@ export async function openExecRelayConnection(
   const wsUrl = toWebSocketRelayUrl(options.gatewayUrl, relayPath, 'client');
   const ws = await openWebSocket(wsUrl, clientToken, RELAY_CONNECT_TIMEOUT_MS);
   return { sessionToken, ws };
+}
+
+export interface OpenedRbepClientSession {
+  client: ClientSession;
+  ws: WebSocket;
+}
+
+/**
+ * Opens a relayed RBEP `ClientSession` carrying both `exec` (with PTY, process
+ * groups, signals, and agent-files extension) and `fs` capabilities over a
+ * single WebSocket, and waits for the `Hello`/`Welcome` handshake to settle.
+ *
+ * Used by the local RBEP connection pool so subsequent `read`/`edit`/`write`/
+ * `cp`/`context`/`exec` calls multiplex streams over one warm session.
+ */
+export async function openRbepClientSession(
+  options: OpenExecRelayOptions,
+  signal?: AbortSignal,
+): Promise<OpenedRbepClientSession> {
+  const { sessionToken, ws } = await openExecRelayConnection(options, signal);
+  const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
+    capabilities: [
+      'exec',
+      'exec.pty',
+      'exec.pgroup',
+      'exec.signals.posix',
+      'fs',
+      'fs.write',
+      'fs.resume',
+    ],
+    extensions: [AGENT_FILES_EXTENSION],
+    implementation: { name: '@lobehub/cli', version: cliVersion },
+    token: Buffer.from(sessionToken, 'hex'),
+  });
+
+  attachWebSocketSession(ws, () => client);
+
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote device handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+  } catch (err) {
+    client.close(StatusCode.UNAVAILABLE, (err as Error).message);
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      ws.close(1000);
+    }
+    throw err;
+  }
+
+  return { client, ws };
 }
 
 export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
@@ -430,6 +519,8 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   return await new Promise<number>((resolve) => {
     let settled = false;
     let cleanupTerminal: () => void = () => {};
+    // Assigned by `openExec` below; the callbacks defined before it read it.
+    // eslint-disable-next-line prefer-const
     let handle!: ExecStreamHandle;
 
     /** Print negotiated RBEP extension agent files after command output, before closing. */
@@ -510,6 +601,47 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   });
 }
 
+export interface RemoteFsSessionOptions extends OpenExecRelayOptions {
+  /** Called once the RBEP `fs` handshake succeeds. */
+  onConnected?: () => void;
+}
+
+/**
+ * Opens a relayed RBEP `fs`-capable `ClientSession`, invokes `fn(client)`, and
+ * closes the session cleanly when `fn` settles. Shared by `lh device context`,
+ * `read`, `edit`, `write`, and `cp` so multiple operations pay one handshake.
+ */
+export async function withRemoteFsSession<T>(
+  options: RemoteFsSessionOptions,
+  fn: (client: ClientSession) => Promise<T>,
+): Promise<T> {
+  const { sessionToken, ws } = await openExecRelayConnection(options);
+  const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
+    capabilities: ['fs', 'fs.write'],
+    implementation: { name: '@lobehub/cli', version: cliVersion },
+    token: Buffer.from(sessionToken, 'hex'),
+  });
+
+  attachWebSocketSession(
+    ws,
+    () => client,
+    (err) => process.stderr.write(`remote fs relay error: ${err.message}\n`),
+  );
+
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote fs handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+    options.onConnected?.();
+    return await fn(client);
+  } finally {
+    client.close(StatusCode.OK, 'done');
+  }
+}
+
 export interface RemoteDeviceContextOptions extends OpenExecRelayOptions {
   /** Directory on the device to inspect via RBEP `openFs` (defaults to device home root). */
   path?: string;
@@ -523,28 +655,7 @@ export interface RemoteDeviceContextOptions extends OpenExecRelayOptions {
 export async function runRemoteDeviceContext(
   options: RemoteDeviceContextOptions,
 ): Promise<RemoteAgentFilesViaFsResult> {
-  const { sessionToken, ws } = await openExecRelayConnection(options);
-  const client = new ClientSession({
-    ...makeWebSocketTransport(ws),
-    capabilities: ['fs'],
-    implementation: { name: '@lobehub/cli', version: cliVersion },
-    token: Buffer.from(sessionToken, 'hex'),
-  });
-
-  attachWebSocketSession(
-    ws,
-    () => client,
-    (err) => process.stderr.write(`remote context relay error: ${err.message}\n`),
+  return withRemoteFsSession(options, (client) =>
+    readRemoteAgentFilesViaFs(client, options.path ?? ''),
   );
-
-  try {
-    await withTimeout(
-      client.connect(),
-      RELAY_CONNECT_TIMEOUT_MS,
-      `Timed out waiting for remote fs handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
-    );
-    return await readRemoteAgentFilesViaFs(client, options.path ?? '');
-  } finally {
-    client.close(StatusCode.OK, 'done');
-  }
 }

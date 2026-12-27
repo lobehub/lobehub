@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useBusinessAgentProfileTabs } from '@/business/client/hooks/useBusinessAgentProfileTabs';
 import { useHasActiveWorkspace } from '@/business/client/hooks/useHasActiveWorkspace';
 import { useAgentDeliveriesSupported } from '@/business/client/useAgentDeliveriesSupported';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
@@ -18,7 +19,11 @@ import {
 } from '@/store/serverConfig';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
-import { type AgentProfileTab, buildAgentProfileTabOptions } from './tabOptions';
+import {
+  addBusinessAgentProfileTabs,
+  type AgentProfileTab,
+  buildAgentProfileTabOptions,
+} from './tabOptions';
 
 /** The profile-group entries this member may open, for any switcher of the group. */
 export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: string) => {
@@ -51,16 +56,23 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   // Mobile reaches these from the profile header menu instead.
   const agentGraphSupported = useAgentGraphSupported();
   const graphSupported = agentGraphSupported && !isMobileSurface();
-  const openingSupported = !isMobileSurface();
+  const characterSupported = !isMobileSurface();
   const permissionSupported = hasActiveWorkspace && !isMobileSurface();
   const deliveriesSupported = useAgentDeliveriesSupported(agentId) && !isMobileSurface();
 
-  return useMemo(
+  const businessTabs = useBusinessAgentProfileTabs({
+    agentId,
+    canConfigure,
+    heterogeneous: isHeterogeneous,
+  });
+
+  const builtinOptions = useMemo(
     () =>
       buildAgentProfileTabOptions({
         active,
         automationsSupported: webhookSupported,
         canConfigure,
+        characterSupported,
         deliveriesSupported,
         graphSupported,
         hosted: isHosted,
@@ -68,6 +80,8 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         labels: {
           'automations': t('tab.automations'),
           'channel': t('tab.integration'),
+          'character': t('agentTab.character', { ns: 'setting' }),
+          'credentials': t('creds.agent.title', { ns: 'setting' }),
           'deliveries': t('tab.deliveries'),
           'engine': t('tab.engine'),
           'environment': t('tab.environment'),
@@ -76,7 +90,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'instruction': t('tab.instruction'),
           'knowledge': t('tab.knowledge'),
           'mail': t('tab.mail'),
-          'opening': t('agentTab.opening', { ns: 'setting' }),
           'permission': t('permission.page.agentEntry', { ns: 'setting' }),
           // Inside the profile group the whole surface *is* the agent profile,
           // so the first entry is the "basic" tab, not "Agent Profile" again —
@@ -90,7 +103,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'webhook': t('tab.webhook'),
         },
         mailSupported,
-        openingSupported,
         permissionSupported,
         selfLearningSupported,
         shareSupported: shareVisible === true && canManageShare,
@@ -101,18 +113,23 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       active,
       canConfigure,
       canManageShare,
+      characterSupported,
       deliveriesSupported,
       graphSupported,
       instructionSupported,
       isHeterogeneous,
       isHosted,
       mailSupported,
-      openingSupported,
       permissionSupported,
       selfLearningSupported,
       shareVisible,
       t,
       webhookSupported,
     ],
+  );
+
+  return useMemo(
+    () => addBusinessAgentProfileTabs(builtinOptions, businessTabs),
+    [builtinOptions, businessTabs],
   );
 };

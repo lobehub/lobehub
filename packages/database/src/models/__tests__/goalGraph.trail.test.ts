@@ -182,7 +182,7 @@ describe('GoalGraphModel.listProducedWorkIds', () => {
       .returning();
     await serverDB.insert(goalNodeWorkVersions).values([
       { nodeId: node!.id, relation: 'produced', workVersionId: versions[0].id },
-      { nodeId: node!.id, relation: 'related', workVersionId: versions[1].id },
+      { nodeId: node!.id, relation: 'supports', workVersionId: versions[1].id },
     ]);
 
     const produced = await graphModel.listProducedWorkIds(goal.id);
@@ -272,7 +272,7 @@ describe('GoalGraphModel.removeDraftNodes', () => {
     );
 
     const started = await createGoal('Started');
-    await serverDB.update(goals).set({ status: 'active' }).where(eq(goals.id, started.id));
+    await serverDB.update(goals).set({ status: 'running' }).where(eq(goals.id, started.id));
     await expect(graphModel.removeDraftNodes(started.id, ['x'], 'nope')).rejects.toThrow(
       /Only a draft Goal/,
     );

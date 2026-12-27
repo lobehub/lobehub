@@ -170,17 +170,6 @@ export async function executeWithCallback(
     }
   }
 
-  // Per-conversation mode switch (`/mode agent|chat`). Read from thread
-  // state on every run so both fresh mentions and follow-ups honour it;
-  // best-effort — a transient state-store error falls back to the agent's
-  // configured default rather than blocking the reply.
-  let toolModeOverride: ThreadState['toolMode'];
-  try {
-    toolModeOverride = (await thread.state)?.toolMode;
-  } catch (error) {
-    log('executeWithCallback: failed to read thread state for toolMode: %O', error);
-  }
-
   const queueMode = isQueueAgentRuntimeEnabled();
   const aiAgentService = new AiAgentService(deps.db, deps.userId, {
     workspaceId: deps.workspaceId,
@@ -388,7 +377,6 @@ export async function executeWithCallback(
       progressMessage,
       prompt,
       replyLocale,
-      toolModeOverride,
       topicId,
       trigger,
       webhookBody,
@@ -414,7 +402,6 @@ export async function executeWithCallback(
     reactionMode,
     replyLocale,
     showFeedback: deferFeedback ? showFeedback : undefined,
-    toolModeOverride,
     topicId,
     trigger,
     userMessage,

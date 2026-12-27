@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -235,8 +236,14 @@ export function appendLog(line: string): void {
 /**
  * Spawn the current script as a detached daemon process and wait until the
  * child completes its startup preflight.
+ *
+ * With `onSpawn`, a running daemon is starting its own successor: it gets the process as soon as
+ * it exists and keeps the pid file, so a stop meanwhile still reaches the daemon that is connected.
  */
-export function spawnDaemon(args: string[]): Promise<number> {
+export function spawnDaemon(
+  args: string[],
+  onSpawn?: (daemon: ChildProcess) => void,
+): Promise<number> {
   ensureDir();
 
   const logFd = fs.openSync(getLogFilePath(), 'a');
@@ -260,7 +267,8 @@ export function spawnDaemon(args: string[]): Promise<number> {
 
   const pid = daemon.pid;
 
-  writePid(pid);
+  if (onSpawn) onSpawn(child);
+  else writePid(pid);
   fs.closeSync(logFd);
 
   return new Promise((resolve, reject) => {

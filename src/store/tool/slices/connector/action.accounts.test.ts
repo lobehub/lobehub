@@ -21,7 +21,10 @@ vi.mock('@/libs/trpc/client', () => ({
       listByAgent: { query: vi.fn() },
       oauthResult: { query: vi.fn() },
       startOAuth: {
-        mutate: vi.fn().mockResolvedValue({ authorizationUrl: 'https://provider/authorize' }),
+        mutate: vi.fn().mockResolvedValue({
+          authorizationUrl: 'https://provider/authorize',
+          callbackUrl: 'https://lobe.example/oauth/connector/callback',
+        }),
       },
       renameLink: { mutate: vi.fn() },
       deleteLink: { mutate: vi.fn() },
@@ -52,7 +55,10 @@ describe('connector account store actions', () => {
     expect(waitForConnectorOAuth).toHaveBeenLastCalledWith(
       popup,
       'c1',
-      'https://provider/authorize',
+      expect.objectContaining({
+        authorizationUrl: 'https://provider/authorize',
+        callbackUrl: 'https://lobe.example/oauth/connector/callback',
+      }),
       undefined,
       true,
     );
@@ -70,6 +76,7 @@ describe('connector account store actions', () => {
     });
     expect(lambdaClient.connector.startOAuth.mutate).toHaveBeenLastCalledWith(
       {
+        acceptsCallbackUrl: true,
         id: 'c1',
         link: { mode: 'reauthorize', linkId: 'old' },
       },
@@ -210,6 +217,7 @@ describe('connector account store actions', () => {
   it('reads the exact server outcome after native completion instead of guessing from the target', async () => {
     vi.mocked(lambdaClient.connector.startOAuth.mutate).mockResolvedValueOnce({
       authorizationUrl: 'https://provider/authorize',
+      callbackUrl: 'https://lobe.example/oauth/connector/callback',
       flowId: 'flow',
     });
     vi.mocked(lambdaClient.connector.oauthResult.query).mockResolvedValueOnce({

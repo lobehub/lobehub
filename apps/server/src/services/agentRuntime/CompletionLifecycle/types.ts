@@ -3,6 +3,7 @@ import type { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 
 import type { SerializedHook } from '../hooks';
+import type { AgentRunSlotOwner } from '../runSlots';
 
 export type SignalEvent = { [key: string]: unknown; type: string };
 
@@ -105,6 +106,8 @@ export interface CompleteOperationOptions {
    * that status. Without it, the write reads as a replay of a settled run.
    */
   terminalClaimed?: boolean;
+  /** Only for a watchdog terminal without a runtime snapshot, read from the operation row. */
+  visitorRunOwner?: AgentRunSlotOwner;
 }
 
 /** What the extracted completion steps read off a `CompletionLifecycle` instance. */

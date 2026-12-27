@@ -12,6 +12,7 @@ interface FakeWebContents extends EventEmitter {
   canGoForward: ReturnType<typeof vi.fn>;
   getTitle: ReturnType<typeof vi.fn>;
   getURL: ReturnType<typeof vi.fn>;
+  hostWebContents?: { isDestroyed: () => boolean; send: ReturnType<typeof vi.fn> };
   id: number;
   isDestroyed: ReturnType<typeof vi.fn>;
   isLoading: ReturnType<typeof vi.fn>;
@@ -507,5 +508,72 @@ describe('BrowserSidebarCtr retained webview registration', () => {
     expect(oldGuest.loadURL).not.toHaveBeenCalled();
     expect(newGuest.loadURL).toHaveBeenCalledWith('https://a.example');
     expect(otherGuest.loadURL).toHaveBeenCalledWith('https://b.example');
+  });
+
+  describe('tabs', () => {
+    const registerAll = async (entries: [string, FakeWebContents][]) => {
+      const guests = new Map(entries.map(([, guest]) => [guest.id, guest]));
+      fromIdMock.mockImplementation((id: number) => guests.get(id));
+      for (const [sessionId, guest] of entries) {
+        await invokeIpc('browserSidebar.registerWebview', { sessionId, webContentsId: guest.id });
+      }
+    };
+
+    it("lists a conversation's main page and its tabs, but not another conversation's", async () => {
+      await registerAll([
+        ['topic:a', createWebContents(1)],
+        ['topic:b', createWebContents(2)],
+        ['topic:a:tab:x1', createWebContents(3)],
+        ['topic:ab', createWebContents(4)],
+      ]);
+
+      const pages = await invokeIpc<{ sessionId: string }[]>('browserSidebar.listPages', {
+        sessionId: 'topic:a',
+      });
+
+      expect(pages.map((page) => page.sessionId)).toEqual(['topic:a', 'topic:a:tab:x1']);
+    });
+
+    it('drops a tab from the list once its guest is destroyed', async () => {
+      const tab = createWebContents(3);
+      await registerAll([
+        ['topic:a', createWebContents(1)],
+        ['topic:a:tab:x1', tab],
+      ]);
+
+      tab.isDestroyed.mockReturnValue(true);
+      tab.emit('destroyed');
+
+      const pages = await invokeIpc<{ sessionId: string }[]>('browserSidebar.listPages', {
+        sessionId: 'topic:a',
+      });
+      expect(pages.map((page) => page.sessionId)).toEqual(['topic:a']);
+    });
+
+    it('asks the hosting renderer for a new tab instead of replacing the page', async () => {
+      const guest = createWebContents(1);
+      const send = vi.fn();
+      guest.hostWebContents = { isDestroyed: () => false, send };
+      await registerAll([['topic:a', guest]]);
+
+      const openHandler = guest.setWindowOpenHandler.mock.calls[0][0];
+      expect(openHandler({ url: 'https://example.com/next' })).toEqual({ action: 'deny' });
+
+      expect(send).toHaveBeenCalledWith('browserSidebarOpenTabRequested', {
+        openerSessionId: 'topic:a',
+        url: 'https://example.com/next',
+      });
+      expect(guest.loadURL).not.toHaveBeenCalled();
+    });
+
+    it('opens the link in the page itself when no renderer hosts it', async () => {
+      const guest = createWebContents(1);
+      await registerAll([['topic:a', guest]]);
+
+      const openHandler = guest.setWindowOpenHandler.mock.calls[0][0];
+      openHandler({ url: 'https://example.com/next' });
+
+      expect(guest.loadURL).toHaveBeenCalledWith('https://example.com/next');
+    });
   });
 });

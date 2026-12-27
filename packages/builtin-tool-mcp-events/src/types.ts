@@ -1,6 +1,6 @@
 import type { InboundWebhookError } from '@lobechat/types';
 
-export const McpEventsIdentifier = 'lobe-mcp-events';
+export const McpEventsIdentifier = 'builtin-mcp-events';
 
 export const McpEventsApiName = {
   checkSubscription: 'checkSubscription',

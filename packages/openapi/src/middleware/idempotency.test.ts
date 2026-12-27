@@ -36,6 +36,18 @@ vi.mock('@/server/services/redis', () => ({ redisService: { openapi } }));
 
 let created = 0;
 
+interface TestHonoEnv {
+  Variables: {
+    apiKeyScopes: string[] | null | undefined;
+    authData: { apiKeyId: string };
+    authType: string;
+    requestId: string;
+    userId: string | null;
+    workspaceId: string | undefined;
+    workspaceRole: string | undefined;
+  };
+}
+
 interface Caller {
   apiKeyId?: string;
   scopes?: string[] | null;
@@ -51,7 +63,7 @@ const createApp = ({
   workspaceId,
   workspaceRole,
 }: Caller = {}) => {
-  const app = new Hono();
+  const app = new Hono<TestHonoEnv>();
   app.use('*', async (c, next) => {
     c.set('userId', userId);
     c.set('authType', 'apikey');

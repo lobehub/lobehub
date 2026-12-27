@@ -18,6 +18,7 @@ import { eq } from 'drizzle-orm';
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SILENT_TRPC_ERROR_LOG_KEY } from '@/libs/trpc/utils/errorLogger';
 import type * as InternalJwtModule from '@/libs/trpc/utils/internalJwt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import {
@@ -279,6 +280,28 @@ describe('AI Agent Router Integration Tests', () => {
       await caller.execAgents({ tasks: [{ agentId: testAgentId, prompt: 'undeclared' }] });
       expect(createOperationCalls()).toEqual([false, false]);
     });
+
+    it.each([
+      [undefined, false],
+      [['file_works'], false],
+      [['image_tool_error_card'], true],
+    ])(
+      'forwards image_tool_error_card opt-in on single and batch runs: %j',
+      async (streamFeatures, accepted) => {
+        const { AgentRuntimeService } = await import('@/server/services/agentRuntime');
+        const caller = aiAgentRouter.createCaller(createTestContext());
+        vi.mocked(AgentRuntimeService).mockClear();
+        await caller.execAgent({ agentId: testAgentId, prompt: 'single', streamFeatures });
+        await caller.execAgents({
+          tasks: [{ agentId: testAgentId, prompt: 'batch', streamFeatures }],
+        });
+        const capabilities = vi
+          .mocked(AgentRuntimeService)
+          .mock.results.flatMap((result) => (result.value as any).createOperation.mock.calls)
+          .map(([params]) => params.acceptsImageToolErrorCard);
+        expect(capabilities).toEqual([accepted, accepted]);
+      },
+    );
 
     // Answering the same finished run twice concurrently: both sends resolve the
     // row as ownable and dispatch, but only the first can reopen it — the second
@@ -719,6 +742,20 @@ describe('AI Agent Router Integration Tests', () => {
       });
       return topic.id;
     };
+
+    it('answers NOT_FOUND without an error log when the topic has no running operation', async () => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ title: 'Idle', userId, workspaceId })
+        .returning();
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+
+      const error = await caller.refreshGatewayToken({ topicId: topic.id }).catch((e) => e);
+
+      expect(error).toMatchObject({ code: 'NOT_FOUND' });
+      expect(error.cause).toMatchObject({ [SILENT_TRPC_ERROR_LOG_KEY]: true });
+      expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
 
     it("refuses a teammate's live run instead of signing a token the gateway rejects", async () => {
       const topicId = await seedRunningTopic(teammateId);

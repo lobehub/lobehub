@@ -28,6 +28,8 @@ interface UseRemoteAgentDeviceGuardOptions {
 }
 
 interface UseRemoteAgentDeviceGuardResult {
+  /** What the user calls the bound device; undefined when it is unlisted or has no name. */
+  deviceName?: string;
   refresh: () => void;
   status: RemoteAgentDeviceStatus;
 }
@@ -136,5 +138,5 @@ export const useRemoteAgentDeviceGuard = ({
           ? 'ok'
           : 'platform-unavailable';
 
-  return { refresh, status };
+  return { deviceName: device?.friendlyName || device?.hostname || undefined, refresh, status };
 };

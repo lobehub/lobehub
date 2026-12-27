@@ -26,6 +26,8 @@ vi.mock('@lobechat/model-runtime', async () => {
     await import('../../../../../../packages/model-runtime/src/errors/modelEmptyCompletion');
   const { isModelRefusalFinishReason, ModelRefusalError } =
     await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
+  const { isOutputLimitReachedWithoutAnswer, ModelOutputLimitError } =
+    await import('../../../../../../packages/model-runtime/src/errors/modelOutputLimit');
   const { consumeStreamUntilDone } =
     await import('../../../../../../packages/model-runtime/src/utils/consumeStream');
   const { cacheTTLToSeconds } =
@@ -38,7 +40,9 @@ vi.mock('@lobechat/model-runtime', async () => {
     consumeStreamUntilDone,
     isEmptyModelCompletion,
     isModelRefusalFinishReason,
+    isOutputLimitReachedWithoutAnswer,
     ModelEmptyError,
+    ModelOutputLimitError,
     ModelRefusalError,
     resolveImplicitCacheTTLSeconds,
   };
@@ -75,11 +79,15 @@ const createAttempt = (
   runCallbacks: (options: ChatMethodOptions) => Promise<void>,
   blobStore?: BlobStore,
   attemptOverrides?: {
-    clientIp?: string;
-    agentShareVisitorIds?: { agentId: string; shareId: string; visitorUserId: string };
+    agentShare?: { agentId: string; shareId: string; visitorUserId: string };
     billingAgentId?: string;
+    clientIp?: string;
+    contextCachingTTL?: '5m' | '1h';
+    enabledContextCaching?: boolean;
     enforceInvocationDeadline?: boolean;
+    executionModel?: string;
     model?: string;
+    provider?: string;
     userAgent?: string;
   },
   abortSignal?: AbortSignal,
@@ -106,10 +114,13 @@ const createAttempt = (
   const handleChatStreamError = vi.fn();
   const events: AgentEvent[] = [];
   const onFirstChunk = vi.fn();
+  const { contextCachingTTL, enabledContextCaching, ...overrides } = attemptOverrides ?? {};
   const attempt = createServerCallLlmAttempt({
     attempt: 1,
     blobStore,
     chatPayload: {
+      contextCachingTTL,
+      enabledContextCaching,
       messages: [{ content: 'Question', role: 'user' }],
       model: 'test-model',
       stream: true,
@@ -130,7 +141,7 @@ const createAttempt = (
     resolved,
     topicId: 'topic-1',
     trigger: 'user',
-    ...attemptOverrides,
+    ...overrides,
   });
 
   return { attempt, chat, events, handleChatStreamError, onFirstChunk, publishStreamChunk };
@@ -228,6 +239,28 @@ describe('ServerCallLlmAttempt', () => {
     }
   });
 
+  it('keeps the requested one-hour write estimate separate from the wire lifetime', async () => {
+    const { attempt } = createAttempt(
+      async ({ callback }) => {
+        await callback?.onText?.('Answer');
+        await callback?.onCompletion?.({
+          pricingOptions: { lookupParams: { ttl: '5m' } },
+          text: '',
+          usage: { totalOutputTokens: 1 },
+        });
+      },
+      undefined,
+      { contextCachingTTL: '1h', provider: 'anthropic' },
+    );
+
+    await attempt.execute();
+    expect(attempt.snapshot().promptCacheEstimate).toBeUndefined();
+    expect(attempt.snapshot().promptCache).toMatchObject({
+      explicitOneHour: true,
+      ttlSeconds: 300,
+    });
+  });
+
   it('records no prompt-cache lifetime when the request did not ask for caching', async () => {
     const { attempt } = createAttempt(async ({ callback }) => {
       await callback?.onText?.('Answer');
@@ -237,6 +270,47 @@ describe('ServerCallLlmAttempt', () => {
     await attempt.execute();
 
     expect(attempt.snapshot().promptCache).toBeUndefined();
+  });
+
+  it.each([
+    ['anthropic', '1h', undefined, '1h'],
+    ['bedrock', '1h', true, '1h'],
+    ['anthropic', '5m', true, '5m'],
+    ['bedrock', undefined, undefined, '5m'],
+    ['anthropic', '1h', false, undefined],
+    ['openai', '1h', true, undefined],
+  ] as const)(
+    'keeps only a replay estimate on untimed %s replies (TTL %s, caching %s)',
+    async (provider, contextCachingTTL, enabledContextCaching, expected) => {
+      const { attempt } = createAttempt(
+        async ({ callback }) => {
+          await callback?.onText?.('Answer');
+          await callback?.onCompletion?.({ text: '', usage: { totalOutputTokens: 1 } });
+        },
+        undefined,
+        { contextCachingTTL, enabledContextCaching, provider },
+      );
+
+      await attempt.execute();
+
+      expect(attempt.snapshot().promptCacheEstimate).toBe(expected);
+      expect(attempt.snapshot().promptCache).toBeUndefined();
+    },
+  );
+
+  it('does not estimate a cache write on a stopped reply', async () => {
+    const { attempt } = createAttempt(
+      async ({ callback }) => {
+        await callback?.onText?.('Partial');
+        await callback?.onCompletion?.({ finishReason: 'abort', text: '' });
+      },
+      undefined,
+      { contextCachingTTL: '1h', provider: 'anthropic' },
+    );
+
+    await attempt.execute();
+
+    expect(attempt.snapshot().promptCacheEstimate).toBeUndefined();
   });
 
   it('records the implicit cache lifetime of a family whose reply read from cache', async () => {
@@ -252,6 +326,33 @@ describe('ServerCallLlmAttempt', () => {
         },
         undefined,
         { model: 'gpt-6.2-sol' },
+      );
+
+      await attempt.execute();
+
+      expect(attempt.snapshot().promptCache).toEqual({
+        requestStartedAt: 1_700_000_000_000,
+        ttlSeconds: 3600,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resolves implicit cache lifetime from executionModel when the request uses a virtual model id', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(1_700_000_000_000));
+    try {
+      const { attempt } = createAttempt(
+        async ({ callback }) => {
+          await callback?.onText?.('Answer');
+          await callback?.onCompletion?.({
+            text: '',
+            usage: { inputCachedTokens: 9000, totalInputTokens: 10_000, totalOutputTokens: 1 },
+          });
+        },
+        undefined,
+        { executionModel: 'gpt-6.2-sol', model: 'virtual-model' },
       );
 
       await attempt.execute();
@@ -319,7 +420,7 @@ describe('ServerCallLlmAttempt', () => {
       },
       undefined,
       {
-        agentShareVisitorIds: {
+        agentShare: {
           agentId: 'agt_shared',
           shareId: 'share-1',
           visitorUserId: 'visitor-1',
@@ -797,6 +898,48 @@ describe('ServerCallLlmAttempt', () => {
         }),
       }),
     );
+  });
+
+  it.each([
+    ['hidden', undefined],
+    ['visible', 'Long visible thinking'],
+  ])(
+    'reports a turn whose output limit was used up by %s thinking',
+    async (_visibility, thinking) => {
+      const { attempt } = createAttempt(async ({ callback }) => {
+        if (thinking) await callback?.onThinking?.(thinking);
+        await callback?.onCompletion?.({
+          finishReason: 'max_tokens',
+          text: '',
+          usage: { totalInputTokens: 5, totalOutputTokens: 64_000, totalTokens: 64_005 },
+        });
+      });
+
+      await expect(attempt.execute()).rejects.toMatchObject({
+        diagnostics: expect.objectContaining({
+          finishReason: 'max_tokens',
+          outputTokens: 64_000,
+        }),
+        errorType: 'ModelOutputLimitReached',
+      });
+      // Cut-off thinking is not an answer: it must not be promoted to content.
+      expect(attempt.snapshot()).toMatchObject({ content: '', thinkingContent: thinking ?? '' });
+      expect(recordModelCompletionFailureMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a text answer truncated by the output limit as a normal completion', async () => {
+    const { attempt } = createAttempt(async ({ callback }) => {
+      await callback?.onText?.('Partial answer');
+      await callback?.onCompletion?.({
+        finishReason: 'max_tokens',
+        text: 'Partial answer',
+        usage: { totalOutputTokens: 64_000 },
+      });
+    });
+
+    await expect(attempt.execute()).resolves.toBeUndefined();
+    expect(attempt.snapshot().content).toBe('Partial answer');
   });
 
   it('records route and provider-boundary evidence with an empty completion', async () => {

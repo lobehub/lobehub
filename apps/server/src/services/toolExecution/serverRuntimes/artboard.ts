@@ -19,6 +19,7 @@ export const artboardRuntime: ServerRuntimeRegistration = {
         threadId: context.threadId,
         topicId: context.topicId,
         userId: context.userId,
+        visitor: context.agentShareVisitor,
         workspaceId: await resolveContentWorkspaceId(context),
       }),
     );

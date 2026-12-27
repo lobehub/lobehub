@@ -119,6 +119,10 @@ describe('thinkingResolver', () => {
       'gemma-4-31b-it',
       'gemma-4-26b-a4b-it',
       'gemini-nano-banana-2.1',
+      'gemini-helium',
+      'gemini-helium-20261218',
+      'google/gemini-helium',
+      'publishers/google/models/gemini-helium',
     ])('should return true for %s', (model) => {
       expect(isGemini3Model(model)).toBe(true);
     });
@@ -286,6 +290,24 @@ describe('thinkingResolver', () => {
         includeThoughts: true,
         thinkingBudget: undefined,
         thinkingLevel: 'xhigh',
+      });
+    });
+
+    it.each(['minimal', 'low', 'medium', 'high', 'xhigh'] as const)(
+      'passes the %s thinkingLevel through for unversioned Gemini Helium',
+      (thinkingLevel) => {
+        expect(resolveGoogleThinkingConfig('gemini-helium', { thinkingLevel })).toEqual({
+          includeThoughts: true,
+          thinkingBudget: undefined,
+          thinkingLevel,
+        });
+      },
+    );
+
+    it('lets the API apply its default thinking level when Gemini Helium omits thinkingLevel', () => {
+      expect(resolveGoogleThinkingConfig('gemini-helium', {})).toEqual({
+        includeThoughts: undefined,
+        thinkingBudget: undefined,
       });
     });
 

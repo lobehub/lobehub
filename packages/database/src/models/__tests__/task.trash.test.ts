@@ -52,8 +52,7 @@ describe('TaskModel recycle bin', () => {
       expect(stamped[0]).toMatchObject({ deletedAt, isDeleted: true });
 
       const live = await personal.findById(done.id);
-      expect(live?.isDeleted).toBeNull();
-      expect(live?.deletedAt).toBeNull();
+      expect(live).toMatchObject({ deletedAt: null, isDeleted: null });
     });
 
     it('leaves rows already in the bin alone and is a no-op for an empty list', async () => {

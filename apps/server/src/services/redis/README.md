@@ -3,15 +3,14 @@
 Import `redisService` from `@/server/services/redis`. Domains expose business operations;
 callers do not choose a provider, prefix, key, SET options or claim lifetime.
 
-- `agentAvailability`: what the dispatch layer reads to tell whether an Agent can take work —
-  device presence per principal pool (30 seconds) and each agent's quota verdict per caller, agent
-  and device (a minute, or until a spent agent's reset, at most ten minutes). Batched reads; a miss or no Redis reads
-  as unknown and the caller does the live read.
+- `agentStats.rememberProfile`: an agent's lifetime profile figures (tokens, delivered tasks,
+  mean task time and tokens, daily tokens over the last year) per user, data scope and agent, five
+  minutes. A miss or no Redis runs the aggregate over `agent_operations` directly.
 - `deviceSystemInfo.remember`: principal/device scoped answers, three minute default freshness;
   callers may request a freshness bound through the existing gateway API.
 - `edgeConfig.read`: Edge Config items in the private-network Redis at `INTERNAL_REDIS_URL`, one
   `edge-config:<item>` key of JSON per item (no `REDIS_PREFIX`), read with one MGET. A missing
-  key or invalid JSON reads as not set; a failed read throws, like Vercel Edge Config, and the
+  key or invalid JSON reads as not set; a failed read throws, and the
   store is skipped for five seconds after it. Server code reads it through `EdgeConfig` from
   `@/server/services/edgeConfig`.
 - `ephemeralSandbox`: per user and topic, when the conversation's temporary cloud sandbox was last
@@ -55,8 +54,9 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `pageCollab`: a digest of the body each page's last room projection wrote, for a day, so the
   next projection can tell that something wrote the body outside the room. `null` without Redis.
 - `agentSignal`: spend bounds for background self-iteration — classifier calls per user per UTC
-  day, self-feedback declaration slots per topic, manual triggers per user per hour, and the
-  distinct topics one nightly review may cover. Its keys live in the `agent-signal` namespace
+  day, Skill Curator runs the nightly review starts per user per UTC day, self-feedback
+  declaration slots per topic, manual triggers per user per hour, and the distinct topics one
+  nightly review may cover. Its keys live in the `agent-signal` namespace
   next to the Agent Signal runtime stores. Each count returns `undefined` without Redis; the
   Agent Signal caller decides whether that fails open or closed.
 - `taskRunDelivery`: one settle per operation for a Task run's `onComplete` redeliveries — a
@@ -79,8 +79,17 @@ domain reads its keys from; `RedisKeyScopeNamespace` maps every scope to the nam
 the client's key prefix under `REDIS_PREFIX`. A domain therefore names the scope it uses
 (`sendPathCache`, `agentSignal`, ...) and can never write a scope's keys under another scope's
 prefix. The send-path domains keep `sendPathCache`, preserving deployed cache/claim compatibility;
-`agentSignal` maps to `agent-signal`. Each scope has its own cooldown, so one domain's Redis
-failures do not switch off another's. Add a separate connection only for a
+`agentSignal` maps to `agent-signal`. Each scope has its own circuit, so one domain's Redis
+failures do not switch off another's. A circuit opens on a run of failed commands (by default 5
+within 10s with no success in between; a reply error counts as an answer), not on one: a single
+1s timeout is as often this process's event loop stalling as Redis being out. It stays open 5s,
+then half-opens — the first success closes it, the first failure reopens it for twice as long, up
+to 30s — and each open logs one `redis.circuit_open` warn line (scope, command, duration, error,
+count), never key data. `RedisCircuitPolicy` in `client.ts` documents the defaults and takes
+per-scope overrides. A read with a safe answer without Redis (`[]`, `0`, unknown) uses
+`getRedisServiceReadClient(scope)`: the 4s patient connection, `null` while the circuit is open.
+A read whose caller must not take "no Redis" for "empty" uses `getPatientRedisServiceClient(scope)`,
+which reads through an open circuit. Add a separate connection only for a
 transport requirement such as pub/sub or blocking commands, or for another Redis instance:
 `getInternalRedisClient()` is the `INTERNAL_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.

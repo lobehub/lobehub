@@ -4,6 +4,8 @@ import {
   CUSTOM_DOCUMENT_FILE_TYPE,
   CUSTOM_FOLDER_FILE_TYPE,
   HTML_DOCUMENT_FILE_TYPE,
+  isCountedAuthoredDocumentFileType,
+  USER_MEMORY_PERSONA_FILE_TYPE,
 } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import { type DocumentItem } from '@lobechat/database/schemas';
@@ -16,13 +18,16 @@ import {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, notExists, sql } from 'drizzle-orm';
 import isEqual from 'fast-deep-equal';
+import pMap from 'p-map';
 
 import { MAX_FILE_PARSE_SIZE } from '@/const/file';
 import { DocumentModel, type QueryDocumentParams } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
+import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
+import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { normalizeEditorDataDiffNodes } from '@/libs/editor/normalizeDiffNodes';
@@ -32,12 +37,16 @@ import { type LobeDocument } from '@/types/document';
 
 import { EditLockService } from '../editLock';
 import { FileService } from '../file';
+import { bindReferencedFiles } from '../file/bindReferencedFiles';
+import { collectAttachmentUrlsFromEditorData } from '../file/extractFileIdsFromEditorData';
 import { parseFileInWorker } from '../fileParse';
 import { normalizeParseFileError } from '../fileParse/normalizeError';
+import { syncBackingDocumentUpdateToPersona } from '../memory/userMemory/persona/document';
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import { countEditorDataText } from './editorData';
 import { DocumentHistoryService } from './history';
+import { assertValidDocumentParent } from './parentGuard';
 import type {
   CompareDocumentHistoryItemsParams,
   CompareDocumentHistoryItemsResult,
@@ -51,7 +60,7 @@ import type {
   UpdateDocumentParams,
   UpdateDocumentResult,
 } from './types';
-import { assertDocumentWriteWithinLimit } from './writeLimit';
+import { assertDocumentCreateWithinCountLimit, assertDocumentWriteWithinLimit } from './writeLimit';
 
 const log = debug('lobe-chat:service:document');
 
@@ -94,6 +103,7 @@ export class DocumentService {
   userId: string;
   private fileModel: FileModel;
   private documentModel: DocumentModel;
+  private agentSpaceRepositoryInstance?: AgentSpaceRepository;
   private documentHistoryServiceInstance?: DocumentHistoryService;
   private fileServiceInstance?: FileService;
   private knowledgeBaseModel: KnowledgeBaseModel;
@@ -126,6 +136,16 @@ export class DocumentService {
       documentAccessScope,
     );
     this.editLockService = new EditLockService(userId);
+  }
+
+  private get agentSpaceRepository() {
+    this.agentSpaceRepositoryInstance ??= new AgentSpaceRepository(
+      this.db,
+      this.userId,
+      this.workspaceId,
+    );
+
+    return this.agentSpaceRepositoryInstance;
   }
 
   private get fileService() {
@@ -180,20 +200,25 @@ export class DocumentService {
   /**
    * Create a document
    */
-  async createDocument(params: {
-    content?: string;
-    editorData?: Record<string, any>;
-    fileType?: string;
-    knowledgeBaseId?: string;
-    metadata?: Record<string, any>;
-    parentId?: string;
-    rawData?: string;
-    slug?: string;
-    title: string;
-    visibility?: 'private' | 'public';
-    /** Who asked for the write; `system` skips the per-document character limit. Defaults to `user`. */
-    writeSource?: DocumentWriteSource;
-  }): Promise<DocumentItem> {
+  async createDocument(
+    params: {
+      content?: string;
+      /** The agent that wrote it through a tool or the CLI; leave unset for a user's own document. */
+      createdByAgentId?: string;
+      editorData?: Record<string, any>;
+      fileType?: string;
+      knowledgeBaseId?: string;
+      metadata?: Record<string, any>;
+      parentId?: string;
+      rawData?: string;
+      slug?: string;
+      title: string;
+      visibility?: 'private' | 'public';
+      /** Who asked for the write; `system` skips the per-document character limit. Defaults to `user`. */
+      writeSource?: DocumentWriteSource;
+    },
+    options?: { skipCountLimitCheck?: boolean },
+  ): Promise<DocumentItem> {
     const {
       content,
       editorData,
@@ -204,6 +229,15 @@ export class DocumentService {
       visibility,
     } = params;
     // Refuse before any row (including the KB mirror file) is written.
+    if (!options?.skipCountLimitCheck) {
+      await assertDocumentCreateWithinCountLimit({
+        fileType,
+        getCurrentCount: () => this.documentModel.countPersonalAuthoredDocuments(),
+        source: params.writeSource,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    }
     await assertDocumentWriteWithinLimit({
       charCount: Math.max(content?.length ?? 0, countEditorDataText(editorData)),
       source: params.writeSource,
@@ -231,6 +265,7 @@ export class DocumentService {
     // column but still checks the library exists, so a wrong id fails as
     // NOT_FOUND instead of a foreign-key violation.
     let resolvedVisibility: 'private' | 'public' | undefined = visibility;
+    let isAgentSpace = false;
     if (knowledgeBaseId) {
       const knowledgeBase = await this.knowledgeBaseModel.findById(
         knowledgeBaseId,
@@ -243,6 +278,15 @@ export class DocumentService {
         });
       }
       if (this.workspaceId) resolvedVisibility = knowledgeBase.visibility;
+      isAgentSpace = knowledgeBase.type === AGENT_SPACE_TYPE;
+    }
+
+    // Still before any row — including the KB mirror file — is written: a parent
+    // the tree cannot reach strands the new document the same way, so refuse it
+    // instead of persisting a row no listing will show. Runs after the library
+    // lookup so a bad library id keeps reporting as NOT_FOUND.
+    if (parentId) {
+      await assertValidDocumentParent(this.documentModel, { knowledgeBaseId, parentId });
     }
 
     let fileId: string | null = null;
@@ -256,6 +300,7 @@ export class DocumentService {
           knowledgeBaseId,
           metadata: sanitizedMetadata,
           name: title,
+          ref: { type: 'library' },
           parentId,
           size: totalCharCount,
           url: `internal://document/placeholder`, // Placeholder URL
@@ -274,6 +319,7 @@ export class DocumentService {
 
     const document = await this.documentModel.create({
       content,
+      createdByAgentId: params.createdByAgentId,
       editorData,
       fileId,
       fileType,
@@ -290,6 +336,9 @@ export class DocumentService {
       totalLineCount,
       ...(resolvedVisibility ? { visibility: resolvedVisibility } : {}),
     });
+    // A page written into an agent's library is meant for that agent to read.
+    if (knowledgeBaseId && isAgentSpace)
+      await this.agentSpaceRepository.adopt(knowledgeBaseId, [document.id]);
 
     return document;
   }
@@ -345,8 +394,25 @@ export class DocumentService {
       writeSource?: DocumentWriteSource;
     }>,
   ): Promise<DocumentItem[]> {
-    // Create all documents in parallel for better performance
-    const results = await Promise.all(documents.map((params) => this.createDocument(params)));
+    const addingCount = documents.filter(
+      (doc) => doc.writeSource !== 'system' && isCountedAuthoredDocumentFileType(doc.fileType),
+    ).length;
+    if (addingCount > 0) {
+      await assertDocumentCreateWithinCountLimit({
+        addingCount,
+        getCurrentCount: () => this.documentModel.countPersonalAuthoredDocuments(),
+        source: documents.find((doc) => doc.writeSource !== 'system')?.writeSource ?? 'user',
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    }
+
+    // Create documents with bounded concurrency to avoid DB connection bursts
+    const results = await pMap(
+      documents,
+      (params) => this.createDocument(params, { skipCountLimitCheck: true }),
+      { concurrency: 5 },
+    );
 
     return results;
   }
@@ -629,7 +695,10 @@ export class DocumentService {
   }
 
   /**
-   * Delete document (recursively deletes children if it's a folder)
+   * Delete document (recursively deletes children if it's a folder).
+   *
+   * In an agent's library the document goes to that agent's trash instead, like when
+   * the agent removes it itself, so it can be restored.
    */
   async deleteDocument(id: string, options?: { restrictToCreator?: boolean }) {
     const document = await this.documentModel.findById(id);
@@ -638,6 +707,13 @@ export class DocumentService {
     // parentId FK is `set null`, so they get promoted to root instead of being
     // destroyed by a non-owner's folder delete.
     if (options?.restrictToCreator && document.userId !== this.userId) return;
+
+    // A page derived from an uploaded file goes with the file, below.
+    if (document.sourceType !== 'file' && (await this.agentSpaceRepository.trash(document))) {
+      await this.clearTrashedParent(id, options);
+      if (document.workspaceId) dropPageRooms([id]);
+      return;
+    }
 
     // If it's a folder, recursively delete all children first
     if (document.fileType === CUSTOM_FOLDER_FILE_TYPE) {
@@ -676,6 +752,51 @@ export class DocumentService {
     const deleted = await this.documentModel.delete(id);
     if (document.workspaceId) dropPageRooms([id]);
     return deleted;
+  }
+
+  /**
+   * Leaves nothing live under a document that went to an agent's trash. Its row stays, so
+   * unlike after a deletion the `set null` on `parentId` never frees what is still inside,
+   * and the library only opens folders it lists.
+   */
+  private async clearTrashedParent(id: string, options?: { restrictToCreator?: boolean }) {
+    const scope = { userId: this.userId, workspaceId: this.workspaceId };
+    const nested = and(eq(documents.parentId, id), buildWorkspaceWhere(scope, documents));
+    const nestedFiles = and(eq(files.parentId, id), buildWorkspaceWhere(scope, files));
+
+    const children = await this.db.select({ id: documents.id }).from(documents).where(nested);
+    for (const child of children) await this.deleteDocument(child.id, options);
+
+    // Uploads have no trash and are deleted with their folder, as in any other library. A
+    // page has a file row in the folder too: that one stays, for the page to be restored.
+    const uploads = await this.db
+      .select({ id: files.id })
+      .from(files)
+      .where(
+        and(
+          nestedFiles,
+          options?.restrictToCreator ? eq(files.userId, this.userId) : undefined,
+          notExists(
+            this.db
+              .select({ one: sql`1` })
+              .from(documents)
+              .where(and(eq(documents.fileId, files.id), ne(documents.sourceType, 'file'))),
+          ),
+        ),
+      );
+    for (const upload of uploads) await this.deleteFileRecordAndStorage(upload.id);
+
+    // What other members created was skipped above and moves to the root.
+    if (options?.restrictToCreator) {
+      await this.db
+        .update(documents)
+        .set({ parentId: null })
+        .where(and(nested, ne(documents.userId, this.userId)));
+      await this.db
+        .update(files)
+        .set({ parentId: null })
+        .where(and(nestedFiles, ne(files.userId, this.userId)));
+    }
   }
 
   /**
@@ -868,6 +989,13 @@ export class DocumentService {
           saveSource: params.saveSource ?? 'autosave',
           savedAt: updatedAt,
         });
+        // Images pasted into the page were uploaded before this save could name it.
+        await bindReferencedFiles(transactionDb, {
+          ref: { id, type: 'document' },
+          urls: collectAttachmentUrlsFromEditorData(editorDataParam),
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
       }
 
       if ((params.title !== undefined || params.parentId !== undefined) && currentDocument.fileId) {
@@ -875,6 +1003,22 @@ export class DocumentService {
         if (params.title !== undefined) fileUpdates.name = params.title;
         if (params.parentId !== undefined) fileUpdates.parentId = params.parentId;
         await fileModel.update(currentDocument.fileId, fileUpdates);
+      }
+
+      if (
+        !this.workspaceId &&
+        currentDocument.fileType === USER_MEMORY_PERSONA_FILE_TYPE &&
+        (contentChanged || params.title !== undefined)
+      ) {
+        await syncBackingDocumentUpdateToPersona(transactionDb, {
+          content: params.content,
+          documentId: id,
+          editorData: editorDataParam,
+          previousTitle: currentDocument.title,
+          title: params.title,
+          updatedAt,
+          userId: this.userId,
+        });
       }
 
       changed = rowUpdated;

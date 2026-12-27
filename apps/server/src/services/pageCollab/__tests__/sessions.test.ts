@@ -92,11 +92,11 @@ describe('createPageSessions', () => {
     const personalWriter = { ...writer, workspaceId: undefined };
 
     await createPageSessions({} as any, personalWriter).openSession('doc_1', {
-      expectedVersion: 3,
+      expectedVersion: '3',
     });
 
     expect(roomOpen).not.toHaveBeenCalled();
-    expect(storedOpen).toHaveBeenCalledWith('doc_1', { expectedVersion: 3 });
+    expect(storedOpen).toHaveBeenCalledWith('doc_1', { expectedVersion: '3' });
   });
 
   it('keeps writing a personal page through a room an older client still has open', async () => {

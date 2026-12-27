@@ -30,7 +30,6 @@ describe('hybrid query budget', () => {
   it.each([
     ['activities', 'searchHybridActivities'],
     ['contexts', 'searchHybridContexts'],
-    ['experiences', 'searchHybridExperiences'],
     ['identities', 'searchHybridIdentities'],
     ['preferences', 'searchHybridPreferences'],
   ] as const)('skips fuzzy comparison of long contexts for %s', async (layer, name) => {
@@ -38,6 +37,7 @@ describe('hybrid query budget', () => {
     const prefix = layer[0].toUpperCase() + layer.slice(1);
     const lexical = vi.fn(async () => []);
     const context = {
+      getSearchLimit: () => 3,
       getSearchOverfetchLimit: () => 10,
       hasSearchFilters: () => false,
       loadBaseSignals: async () => new Map(),

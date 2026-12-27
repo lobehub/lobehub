@@ -154,8 +154,9 @@ describe('runScheduleTick', () => {
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: true, taskIdentifier: 'T-1' });
-    // Quota counts only scheduled ticks, not ad-hoc manual runs.
+    // Quota counts only scheduled ticks, not ad-hoc manual runs nor skipped ticks.
     expect(mockTaskTopicModel.countByTask).toHaveBeenCalledWith(taskId, {
+      excludeSkipped: true,
       since: new Date('2026-05-01T00:00:00Z'),
       triggers: ['schedule'],
     });
@@ -199,6 +200,33 @@ describe('runScheduleTick', () => {
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: false, reason: 'in-flight' });
+  });
+
+  it('pauses the task and skips when its agent is gone, instead of throwing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockSelectTask.mockResolvedValue([baseTask({ config: {} })]);
+    mockRunner.runTask.mockRejectedValue(
+      new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found: agt_1' }),
+    );
+
+    const outcome = await runScheduleTick(taskId, userId);
+
+    expect(outcome).toEqual({ ran: false, reason: 'agent-missing' });
+    expect(mockTaskModel.updateStatus).toHaveBeenCalledWith(taskId, 'paused', {
+      error: 'Agent not found: agt_1',
+    });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('still throws other NOT_FOUND failures without pausing the task', async () => {
+    mockSelectTask.mockResolvedValue([baseTask({ config: {} })]);
+    mockRunner.runTask.mockRejectedValue(
+      new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' }),
+    );
+
+    await expect(runScheduleTick(taskId, userId)).rejects.toThrow('Topic not found');
+    expect(mockTaskModel.updateStatus).not.toHaveBeenCalled();
   });
 
   it('skips when a human is waiting on an urgent brief', async () => {

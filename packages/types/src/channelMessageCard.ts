@@ -1,6 +1,7 @@
 import type { A2uiSurfaceRecord } from '@lobehub/a2ui/types';
 
 import type { ChannelMemberGrantStatus } from './channel';
+import type { DeviceGrantScope } from './deviceGrant';
 
 /**
  * `metadata.deviceGrant` of the message an Agent posts in its direct conversation with a device
@@ -22,7 +23,50 @@ export interface ChannelDeviceGrantRequest {
 
 /** A request card as its reader sees it: `expired` once the grant was replaced or removed. */
 export type ChannelDeviceGrantCard = ChannelDeviceGrantRequest & {
+  /** When a scoped per-person grant ends; null or absent means until revoked. */
+  expiresAt?: Date | null;
+  /** Which scope was approved; `everyone` is the Channel-wide grant in `channel_member_grants`. */
+  scope?: DeviceGrantScope | 'everyone';
   status: ChannelMemberGrantStatus | 'expired';
+};
+
+/**
+ * `metadata.deviceExecRequest` of the message an Agent posts in its direct conversation with a
+ * device's enroller when its run is refused `lh device exec` there for want of a grant. Only
+ * `requestId` (a `device_exec_grants` row) is authoritative; the rest is the server's snapshot at
+ * request time, so the card reads without the run. Decided with `device.decideDeviceExec`.
+ */
+export interface ChannelDeviceExecRequest {
+  /** The Agent whose run asked, when the request came from one. */
+  agentId?: string | null;
+  /** The Agent whose run asked. */
+  agentName: string | null;
+  /** The Channel the run started in, when it came from a Channel job. */
+  channelId?: string | null;
+  /** Display title of the Channel the run started in, when applicable. */
+  channelTitle?: string | null;
+  /** The command the run wanted to execute, cut to a short preview. */
+  command: string | null;
+  deviceId: string;
+  deviceName: string | null;
+  /** The agent run that asked, when the request came from one. */
+  operationId?: string | null;
+  requesterName: string | null;
+  requesterUserId: string;
+  requestId: string;
+  /** The workspace the device belongs to; the decision is made in it. */
+  workspaceId: string;
+}
+
+/**
+ * An exec request card as its reader sees it. `approved` carries the grant's expiry and scope;
+ * `expired` once the request was withdrawn, a `once` grant was spent, or the grant ended.
+ */
+export type ChannelDeviceExecRequestCard = ChannelDeviceExecRequest & {
+  expiresAt: Date | null;
+  lastUsedAt?: Date | null;
+  scope?: DeviceGrantScope;
+  status: 'approved' | 'expired' | 'pending' | 'rejected';
 };
 
 /**

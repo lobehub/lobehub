@@ -25,13 +25,13 @@ export const getNewAgentPlugins = (
 
   return [
     { identifier: 'lobe-image-generation', mode: 'auto' },
-    { identifier: 'lobe-video-generation', mode: 'auto' },
+    { identifier: 'builtin-video-generation', mode: 'auto' },
     { identifier: 'lobe-agent-documents', mode: 'auto' },
     { identifier: 'lobe-agent', mode: 'auto' },
   ];
 };
 
-/** Shared by AgentService and execution snapshots: system → server → account → personal → Agent. */
+/** Shared by AgentService and execution snapshots: system → server → account/workspace → personal → Agent. */
 export const mergeAgentDefaultConfig = (
   agent: Record<string, unknown>,
   options: {
@@ -39,12 +39,16 @@ export const mergeAgentDefaultConfig = (
     accountDefault?: PartialDeep<LobeAgentConfig>;
     serverDefault?: PartialDeep<LobeAgentConfig>;
     userDefault?: unknown;
+    /** Workspace-level defaults (workspace scope only), applied below the Agent's own config. */
+    workspaceDefault?: PartialDeep<LobeAgentConfig>;
     workspaceId?: string | null;
   },
 ): LobeAgentConfig => {
   const base = merge(DEFAULT_AGENT_CONFIG, options.serverDefault ?? {});
   // Shared Agents must never inherit the requesting member's personal or account defaults.
-  if (options.workspaceId) return merge(base, cleanObject(agent));
+  if (options.workspaceId) {
+    return merge(merge(base, options.workspaceDefault ?? {}), cleanObject(agent));
+  }
 
   const userConfig =
     (options.userDefault as { config?: PartialDeep<LobeAgentConfig> } | undefined)?.config ?? {};

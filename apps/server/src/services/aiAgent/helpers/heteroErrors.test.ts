@@ -1,7 +1,6 @@
-import { ChatErrorType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { humanizeHeteroDispatchError, resolveHeteroDispatchErrorType } from './heteroErrors';
+import { humanizeHeteroDispatchError } from './heteroErrors';
 
 describe('humanizeHeteroDispatchError', () => {
   it('replaces a bare gateway code with a sentence the user can act on', () => {
@@ -33,34 +32,13 @@ describe('humanizeHeteroDispatchError', () => {
   });
 });
 
-describe('resolveHeteroDispatchErrorType', () => {
-  it('routes every unreachable-device flavour to the localized device error', () => {
-    for (const raw of [
-      'DEVICE_OFFLINE',
-      'DEVICE_CHANNEL_UNAVAILABLE (HTTP 503)',
-      'DEVICE_NOT_FOUND (HTTP 404)',
-      'GATEWAY_NOT_CONFIGURED',
-    ]) {
-      expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.DeviceGatewayNotConfigured);
-    }
-  });
-
-  it('keeps the generic runtime error for anything else', () => {
-    expect(resolveHeteroDispatchErrorType('spawn failed')).toBe(
-      ChatErrorType.ServerAgentRuntimeError,
-    );
-    expect(resolveHeteroDispatchErrorType()).toBe(ChatErrorType.ServerAgentRuntimeError);
-  });
-});
-
 describe('JSON device-gateway dispatch errors', () => {
   it.each(['DEVICE_NOT_FOUND', 'DEVICE_OFFLINE', 'DEVICE_CHANNEL_UNAVAILABLE'])(
-    'explains %s and selects the localized device error',
+    'explains %s',
     (code) => {
       const raw = JSON.stringify({ error: code, success: false });
 
       expect(humanizeHeteroDispatchError(raw)).toBe(humanizeHeteroDispatchError(code));
-      expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.DeviceGatewayNotConfigured);
     },
   );
 
@@ -72,10 +50,6 @@ describe('JSON device-gateway dispatch errors', () => {
       humanizeHeteroDispatchError('DEVICE_RESPONSE_TIMEOUT'),
     );
     expect(humanizeHeteroDispatchError(raw)).toContain('offline or asleep');
-    expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.DeviceResponseTimeout);
-    expect(resolveHeteroDispatchErrorType('DEVICE_RESPONSE_TIMEOUT (HTTP 504)')).toBe(
-      ChatErrorType.DeviceResponseTimeout,
-    );
   });
 
   it.each([
@@ -89,16 +63,13 @@ describe('JSON device-gateway dispatch errors', () => {
     '[]',
   ])('preserves unrecognized or malformed responses: %s', (raw) => {
     expect(humanizeHeteroDispatchError(raw)).toBe(raw);
-    expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.ServerAgentRuntimeError);
   });
 
-  it('shows the reason a device gave for refusing a run, under its own error type', () => {
+  it('shows the reason a device gave for refusing a run', () => {
     const raw = 'DEVICE_REJECTED: This device is signed in to a@x.com, not b@x.com.';
 
     expect(humanizeHeteroDispatchError(raw)).toBe(
       'This device is signed in to a@x.com, not b@x.com.',
     );
-    expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.DeviceRejected);
-    expect(resolveHeteroDispatchErrorType('DEVICE_REJECTED')).toBe(ChatErrorType.DeviceRejected);
   });
 });

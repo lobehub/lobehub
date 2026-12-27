@@ -58,6 +58,7 @@ const pageData = (items: AcceptanceListItem[]): AcceptancePageData => ({
   hasMore: false,
   items,
   nextCursor: null,
+  pageSize: items.length,
 });
 
 const comments = (ids: string[]): AcceptanceCommentList =>

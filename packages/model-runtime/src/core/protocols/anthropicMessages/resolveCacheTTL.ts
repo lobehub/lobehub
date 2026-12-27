@@ -20,11 +20,9 @@ export interface ResolveCacheTTLOptions {
 /**
  * Resolves the cache TTL of the request actually sent upstream.
  *
- * Returns the first explicit TTL found in the system prompt, message content or tools, or
- * {@link DEFAULT_CACHE_TTL} when the request explicitly enabled context caching. With
- * `anthropicCache`, a block that asks for caching without a TTL also resolves to the default:
- * the payload builder enables caching unless the request opts out, so a request that never set
- * `enabledContextCaching` still carries `cache_control` blocks.
+ * Returns the first explicit TTL found in system, message or tool blocks. Anthropic's
+ * default requires a surviving breakpoint. Other Messages-compatible providers keep
+ * the legacy fallback for requests that explicitly enabled caching.
  */
 export const resolveCacheTTL = (
   requestPayload: ChatStreamPayload,
@@ -58,14 +56,14 @@ export const resolveCacheTTL = (
     }
   }
 
-  // The last tool can be the only breakpoint after dropping an unsupported assistant prefill.
+  // Stripping an assistant prefill can leave only the tool breakpoint.
   for (const tool of anthropicPayload.tools ?? []) {
-    if (!('cache_control' in tool) || !tool.cache_control) continue;
+    if (!tool.cache_control) continue;
     requestsCaching = true;
     if (tool.cache_control.ttl) return tool.cache_control.ttl;
   }
 
-  if ((anthropicCache && requestsCaching) || requestPayload.enabledContextCaching) {
+  if (anthropicCache ? requestsCaching : requestPayload.enabledContextCaching) {
     return DEFAULT_CACHE_TTL;
   }
 

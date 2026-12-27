@@ -18,7 +18,11 @@ const deferred = <T = void>() => {
 
 const scopeRef = { current: 'user-1:*' };
 
-const setup = ({ refreshHead = vi.fn(async () => undefined) } = {}) => {
+const setup = ({
+  refreshHead = vi.fn<() => Promise<unknown>>(async () => undefined),
+}: {
+  refreshHead?: () => Promise<unknown>;
+} = {}) => {
   const log: string[] = [];
   const tokens = { commit: vi.fn(), rollback: vi.fn() };
   const views: Record<string, any> = { all: { items: [] } };

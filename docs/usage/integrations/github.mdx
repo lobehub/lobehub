@@ -88,12 +88,12 @@ A self-hosted deployment needs its own GitHub App and Redis (`REDIS_URL`), which
 | `GITHUB_APP_CLIENT_ID`      | Yes      | The app's client ID                                     |
 | `GITHUB_APP_CLIENT_SECRET`  | Yes      | The app's client secret                                 |
 
-Set the client ID and secret. LobeHub uses them to confirm that the person connecting can access the installation; without them that check is skipped.
+LobeHub uses the client ID and secret to confirm that the person connecting can access the installation. Without them, **Connect account** cannot finish connecting an installation.
 
 In the GitHub App settings, use these URLs (replace `<APP_URL>` with your LobeHub address):
 
 - **Webhook URL**: `<APP_URL>/api/webhooks/github`
 - **Setup URL**: `<APP_URL>/api/webhooks/github/setup`
-- **Callback URL**: `<APP_URL>/api/webhooks/github/oauth/callback`, with **Request user authorization (OAuth) during installation** enabled
+- **Callback URL**: `<APP_URL>/api/webhooks/github/oauth/callback`, with **Request user authorization (OAuth) during installation** enabled. If the app lists several callback URLs, put this one first: when GitHub returns without an authorization, LobeHub asks for it, and GitHub sends the user back to the first callback URL.
 
 Grant these repository permissions: **Pull requests** (read and write), **Checks** (read), **Commit statuses** (read), **Actions** (read), **Contents** (read). Subscribe to the **Pull request**, **Pull request review**, **Pull request review comment**, **Check run**, and **Status** events.

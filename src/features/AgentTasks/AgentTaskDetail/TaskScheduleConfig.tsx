@@ -166,6 +166,8 @@ const SchedulerTab = memo<SchedulerTabProps>(({ disabled, taskId }) => {
   const pattern = useTaskStore(taskDetailSelectors.activeTaskSchedulePattern);
   const timezone = useTaskStore(taskDetailSelectors.activeTaskScheduleTimezone);
   const maxExecutions = useTaskStore(taskDetailSelectors.activeTaskScheduleMaxExecutions);
+  const notifyOnSuccess = useTaskStore(taskDetailSelectors.activeTaskScheduleNotifyOnSuccess);
+  const updateScheduleNotifyOnSuccess = useTaskStore((s) => s.updateScheduleNotifyOnSuccess);
 
   const handleChange = useCallback(
     (change: SchedulerFormChange) => {
@@ -176,13 +178,24 @@ const SchedulerTab = memo<SchedulerTabProps>(({ disabled, taskId }) => {
     [disabled, taskId, updateSchedule],
   );
 
+  const handleNotifyOnSuccessChange = useCallback(
+    (enabled: boolean) => {
+      if (disabled) return;
+      if (!taskId) return;
+      updateScheduleNotifyOnSuccess(taskId, enabled);
+    },
+    [disabled, taskId, updateScheduleNotifyOnSuccess],
+  );
+
   return (
     <SchedulerForm
       key={taskId}
       maxExecutions={maxExecutions}
+      notifyOnSuccess={notifyOnSuccess}
       pattern={pattern}
       timezone={timezone}
       onChange={handleChange}
+      onNotifyOnSuccessChange={handleNotifyOnSuccessChange}
     />
   );
 });

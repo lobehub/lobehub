@@ -16,7 +16,7 @@ import { ReplaceTextInspector } from './ReplaceText';
  */
 export const PageAgentInspectors: Record<string, BuiltinInspector> = {
   [DocumentApiName.bash]: createRunCommandInspector(
-    'builtins.lobe-page-agent.apiName.bash',
+    'builtins.builtin-page-agent.apiName.bash',
   ) as BuiltinInspector,
   [DocumentApiName.editTitle]: EditTitleInspector as BuiltinInspector,
   [DocumentApiName.getPageContent]: GetPageContentInspector as BuiltinInspector,

@@ -198,7 +198,7 @@ describe('knowledge resource sorting', () => {
         title: `Item ${i}`,
         fileType: 'custom/document',
         source: 'internal://sorting',
-        sourceType: 'topic',
+        sourceType: 'topic' as const,
         totalCharCount: 0,
         totalLineCount: 0,
       })),

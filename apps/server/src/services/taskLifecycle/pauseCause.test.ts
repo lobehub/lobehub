@@ -20,6 +20,12 @@ describe('resolveAutomationPauseCause', () => {
     );
   });
 
+  it('reads the dedicated plan refusal as a paid-only model', () => {
+    expect(resolveAutomationPauseCause({ errorCode: ChatErrorType.PlanModelNotIncluded })).toBe(
+      'paidModelRequired',
+    );
+  });
+
   it.each([
     [{ errorCode: '403' }],
     [{ errorCategory: 'auth', errorCode: '403' }],

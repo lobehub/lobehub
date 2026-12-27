@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { McpInvocationIdentity } from '@lobechat/mcp-elicitation/transport';
-import type { ChatToolPayload } from '@lobechat/types';
+import type { AgentInterventionCustomResult, ChatToolPayload } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -218,7 +218,11 @@ export async function claimInteraction(
     expectedItemCount: 1,
     expectedVersions: { [item.id]: item.version },
     expectedRequestRevisionHashes: { [item.id]: item.requestRevisionHash },
-    action: { type: 'submit_custom', expectedRevisionHash: item.requestRevisionHash, result },
+    action: {
+      type: 'submit_custom',
+      expectedRevisionHash: item.requestRevisionHash,
+      result: result as AgentInterventionCustomResult,
+    },
   });
   if (claim.outcome !== 'applied')
     throw new Error(`Fixture resolution was not claimed: ${claim.outcome}`);

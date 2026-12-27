@@ -572,7 +572,7 @@ const InputEditor = memo<{
   );
 
   const plugins = useMemo(() => {
-    const basePlugins = createChatInputRichPlugins({ linkPlugin: false });
+    const basePlugins = createChatInputRichPlugins({ inputSlots: true, linkPlugin: false });
 
     return autoCompletePlugin ? [...basePlugins, autoCompletePlugin] : basePlugins;
   }, [autoCompletePlugin]);

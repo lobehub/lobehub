@@ -690,6 +690,23 @@ describe('runStep inline step loop', () => {
     expect(second.stepIndex).toBe(3);
   });
 
+  it('gives every inlined step the same message row cache, and each invocation its own', async () => {
+    const invocationCache = async () => {
+      mockExecuteStep
+        .mockReset()
+        .mockResolvedValueOnce(runningStepResult(continuationFor(3)))
+        .mockResolvedValueOnce({ nextStepScheduled: false, state: doneState, success: true });
+      await runStep(buildContext({ body: validBody }).ctx);
+
+      const [first, second] = mockExecuteStep.mock.calls.map(([params]) => params.messageRowCache);
+      expect(first).toBeDefined();
+      expect(second).toBe(first);
+      return first;
+    };
+
+    expect(await invocationCache()).not.toBe(await invocationCache());
+  });
+
   it('holds one lock owner across every inlined step and releases it once', async () => {
     mockExecuteStep
       .mockResolvedValueOnce(runningStepResult(continuationFor(3)))
@@ -701,6 +718,11 @@ describe('runStep inline step loop', () => {
     for (const [params] of mockExecuteStep.mock.calls) {
       expect(params).toMatchObject({ retainStepLock: true, stepLockOwner: 'op-1:owner' });
     }
+    // Only a step this invocation already ran under the lock may skip the row check.
+    expect(mockExecuteStep.mock.calls.map(([params]) => params.ownsStepLock)).toEqual([
+      undefined,
+      true,
+    ]);
     expect(mockReleaseOperationLock).toHaveBeenCalledTimes(1);
     expect(mockReleaseOperationLock).toHaveBeenCalledWith('op-1', 'op-1:owner');
   });

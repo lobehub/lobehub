@@ -133,7 +133,10 @@ const toSignalPayload = (payload: unknown): Record<string, unknown> =>
  *    `created: false` instead of duplicating it or waking the agent twice.
  * 3. **Decide** — the account's wake rules ({@link planMailWake}) say whether
  *    the delivery wakes the agent now, waits for the digest, or neither; the
- *    decision is recorded against the signal either way.
+ *    decision is recorded against the signal either way. A delivery the
+ *    provider's loop protection flagged (`wakeSuppressedReason`) is stored
+ *    like any other but always skipped: it is never woken or bundled into a
+ *    digest.
  * 4. **Wake** — a delivery the rules let through wakes the agent through the
  *    injected waker, within {@link INBOUND_WAKE_LIMITS}. A duplicate of a
  *    message that was already woken never reaches this step; a wake that failed
@@ -281,6 +284,15 @@ export class AgentInboundService {
     const plan = await this.planWake(account, row);
     const record = (action: MailWakeAction, reason?: string, topicId?: string) =>
       recordMailWakeDecision(this.db, { account, action, plan, reason, signalId, topicId });
+
+    // Loop protection is a wake decision, never a storage one: an autoresponder,
+    // a bounce or a mailing list stays in the inbox where the agent can read it,
+    // but it must not start a run — nor wait for the digest, whose run would read
+    // it and could answer.
+    if (message.wakeSuppressedReason) {
+      await record('skip', message.wakeSuppressedReason);
+      return delivered({ reason: `loop-guard:${message.wakeSuppressedReason}`, started: false });
+    }
 
     if (plan.action === 'skip') {
       await record('skip');

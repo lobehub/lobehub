@@ -27,7 +27,10 @@ import { MessageModel } from '@/database/models/message';
 import { getServerDB } from '@/database/server';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { extractTraceContext } from '@/libs/observability/traceparent';
-import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
+import {
+  isAgentSignalEnabledForUser,
+  isNightlyReviewEnabledForUser,
+} from '@/server/services/agentSignal/featureGate';
 import { toAgentSignalTraceEvents } from '@/server/services/agentSignal/observability/traceEvents';
 import type { GeneratedAgentSignalEmissionResult } from '@/server/services/agentSignal/orchestrator';
 import { executeAgentSignalSourceEvent } from '@/server/services/agentSignal/orchestrator';
@@ -576,11 +579,12 @@ export const runAgentSignalWorkflow = async (
             'agent_signal.workflow.execute',
             async (executeSpan) => {
               try {
+                // Nightly review has its own switch (on by default) instead of Labs.
                 const nightlyReview = isNightlyReviewSource(normalizedSourceEvent)
                   ? createSelfReviewPolicyOptions({
                       agentId: payload.agentId,
                       db,
-                      selfIterationEnabled,
+                      selfIterationEnabled: await isNightlyReviewEnabledForUser(db, payload.userId),
                       userId: payload.userId,
                       workspaceId: payload.workspaceId,
                     })

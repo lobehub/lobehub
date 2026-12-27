@@ -106,15 +106,17 @@ export type ChatToolChoice =
 
 export interface ChatStreamPayload {
   apiMode?: 'chatCompletion' | 'responses';
-  /**
-   * Prompt-cache TTL forwarded to providers that support it
-   * (Anthropic `cache_control.ttl`). Omitted = provider default (5m).
-   */
+  /** Override automatic prompt-cache lifetime selection on supported Claude routes. */
   contextCachingTTL?: '5m' | '1h';
   /**
    * @title Provider deployment name
    */
   deploymentName?: string;
+  /**
+   * Ask Claude to drop replayed thinking blocks that fail its prefix check instead of
+   * returning a 400. Read by the Anthropic Messages and Bedrock Claude paths only.
+   */
+  dropMismatchedThinking?: boolean;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /**
    * Enable context caching

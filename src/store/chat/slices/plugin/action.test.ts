@@ -70,7 +70,7 @@ const builtinActionPayload = () => ({
 });
 
 const groupSpeakPayload = () => ({
-  identifier: 'lobe-group-management',
+  identifier: 'builtin-group-management',
   apiName: 'speak',
   arguments: JSON.stringify({ agentId: 'agent-1' }),
   type: 'builtin',

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-import { buildDefaultAnthropicPayload } from './payload';
+import { buildDefaultAnthropicPayload, resolveDefaultAnthropicPricingOptions } from './payload';
 
 describe('buildDefaultAnthropicPayload', () => {
   it('keeps every system message, in order', async () => {
@@ -38,6 +38,31 @@ describe('buildDefaultAnthropicPayload', () => {
       { cache_control: undefined, text: 'Always answer in French.', type: 'text' },
     ]);
   });
+});
+
+it('ignores an Anthropic cache preference on compatible providers but honors explicit tool markers for pricing', async () => {
+  const request = {
+    contextCachingTTL: '1h' as const,
+    messages: [{ content: 'Hello', role: 'user' as const }],
+    model: 'compatible',
+    tools: [{ function: { name: 'search', parameters: {} }, type: 'function' as const }],
+  };
+  const body = await buildDefaultAnthropicPayload(request);
+
+  expect(body).not.toHaveProperty('contextCachingTTL');
+  expect(body.tools?.[0].cache_control).toEqual({ type: 'ephemeral' });
+  expect(resolveDefaultAnthropicPricingOptions(request, body)).toBeUndefined();
+  expect(
+    resolveDefaultAnthropicPricingOptions({ ...request, enabledContextCaching: true }, body),
+  ).toEqual({
+    lookupParams: { ttl: '5m' },
+  });
+  expect(
+    resolveDefaultAnthropicPricingOptions(request, {
+      ...body,
+      tools: [{ ...body.tools![0], cache_control: { ttl: '1h', type: 'ephemeral' } }],
+    }),
+  ).toEqual({ lookupParams: { ttl: '1h' } });
 });
 
 describe('buildDefaultAnthropicPayload tool_choice', () => {

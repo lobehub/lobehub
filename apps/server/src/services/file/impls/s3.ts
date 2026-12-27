@@ -6,7 +6,7 @@ import { FileModel } from '@/database/models/file';
 import { fileEnv } from '@/envs/file';
 import { getRedisConfig } from '@/envs/redis';
 import { initializeRedis, isRedisEnabled } from '@/server/modules/Redis';
-import { FileS3 } from '@/server/modules/S3';
+import { FileS3, type ReadObjectOptions } from '@/server/modules/S3';
 
 import type { FileServiceImpl, PreSignedUpload } from './type';
 
@@ -60,14 +60,19 @@ export class S3StaticFileImpl implements FileServiceImpl {
     return this.s3.listFileObjects(prefix, limit);
   }
 
-  async getFileContent(key: string, byteLength?: number): Promise<string> {
+  async getFileContent(
+    key: string,
+    byteLength?: number,
+    options?: ReadObjectOptions,
+  ): Promise<string> {
+    if (options) return this.s3.getFileContent(key, byteLength, options);
     return byteLength === undefined
       ? this.s3.getFileContent(key)
       : this.s3.getFileContent(key, byteLength);
   }
 
-  async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.s3.getFileByteArray(key);
+  async getFileByteArray(key: string, options?: ReadObjectOptions): Promise<Uint8Array> {
+    return options ? this.s3.getFileByteArray(key, options) : this.s3.getFileByteArray(key);
   }
 
   async createPreSignedUrl(key: string): Promise<string> {

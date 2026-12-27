@@ -22,13 +22,12 @@ describe('VideoGenerationService without ffmpeg', () => {
     uploadMedia.mockReset();
   });
 
-  it('fails the generation on Vercel with a request to deploy with Docker', async () => {
-    vi.stubEnv('VERCEL', '1');
+  it('fails the generation with a request to install ffmpeg or deploy with Docker', async () => {
     vi.stubEnv('FFMPEG_PATH', '/nonexistent/lobehub-test/ffmpeg');
     const service = new VideoGenerationService({} as any, 'user-1');
 
     await expect(service.processVideoForGeneration(VIDEO_DATA_URI)).rejects.toThrow(
-      'Deploy LobeHub with Docker: the image ships ffmpeg.',
+      'deploy LobeHub with Docker: the image ships ffmpeg.',
     );
     expect(uploadMedia).not.toHaveBeenCalled();
   });

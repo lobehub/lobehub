@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ConversationResourceGuard from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 
 import {
+  type DeviceReportedPullRequest,
   linkPushedPullRequests,
   listTopicPullRequestsWithStatus,
   listTopicsPullRequestsWithStatus,
@@ -379,7 +380,10 @@ describe('linkPushedPullRequests', () => {
     url: 'https://github.com/lobehub/lobehub/pull/12',
   };
 
-  const link = (models: ReturnType<typeof createModels>, devicePullRequests = [devicePR]) =>
+  const link = (
+    models: ReturnType<typeof createModels>,
+    devicePullRequests: DeviceReportedPullRequest[] = [devicePR],
+  ) =>
     linkPushedPullRequests({
       db,
       devicePullRequests,

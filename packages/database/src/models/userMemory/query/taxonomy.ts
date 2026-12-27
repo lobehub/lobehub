@@ -11,7 +11,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -31,7 +30,6 @@ interface LayerArrayAggregationConfig {
   table:
     | typeof userMemoriesActivities
     | typeof userMemoriesContexts
-    | typeof userMemoriesExperiences
     | typeof userMemoriesIdentities
     | typeof userMemoriesPreferences;
   timeRangeColumns: Partial<
@@ -49,7 +47,6 @@ export interface LayerScalarAggregationConfig {
   table:
     | typeof userMemoriesActivities
     | typeof userMemoriesContexts
-    | typeof userMemoriesExperiences
     | typeof userMemoriesIdentities
     | typeof userMemoriesPreferences;
   timeRangeColumns: Partial<
@@ -131,18 +128,6 @@ const buildLayerArrayAggregationConfigs = (): LayerArrayAggregationConfig[] => [
       updatedAt: userMemoriesContexts.updatedAt,
     },
     userIdColumn: userMemoriesContexts.userId,
-  },
-  {
-    column: userMemoriesExperiences.tags,
-    cteName: 'unnested_experience_labels',
-    layer: LayersEnum.Experience,
-    table: userMemoriesExperiences,
-    timeRangeColumns: {
-      capturedAt: userMemoriesExperiences.capturedAt,
-      createdAt: userMemoriesExperiences.createdAt,
-      updatedAt: userMemoriesExperiences.updatedAt,
-    },
-    userIdColumn: userMemoriesExperiences.userId,
   },
   {
     column: userMemoriesIdentities.tags,
@@ -438,7 +423,6 @@ export async function aggregateTypedLayerValues(
     table:
       | typeof userMemoriesActivities
       | typeof userMemoriesContexts
-      | typeof userMemoriesExperiences
       | typeof userMemoriesIdentities
       | typeof userMemoriesPreferences;
     timeRange?: SearchMemoryParams['timeRange'];
@@ -538,17 +522,6 @@ export async function aggregateLayerTypes(
           updatedAt: userMemoriesContexts.updatedAt,
         },
         userIdColumn: userMemoriesContexts.userId,
-      },
-      {
-        column: userMemoriesExperiences.type,
-        layer: LayersEnum.Experience,
-        table: userMemoriesExperiences,
-        timeRangeColumns: {
-          capturedAt: userMemoriesExperiences.capturedAt,
-          createdAt: userMemoriesExperiences.createdAt,
-          updatedAt: userMemoriesExperiences.updatedAt,
-        },
-        userIdColumn: userMemoriesExperiences.userId,
       },
       {
         column: userMemoriesIdentities.type,

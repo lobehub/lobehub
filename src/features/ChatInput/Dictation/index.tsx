@@ -12,6 +12,7 @@ import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfi
 
 import { ChatInputAction } from '../ActionBar/components/ChatInputAction';
 import { useChatInputStore, useStoreApi } from '../store';
+import DictationTimer from './DictationTimer';
 import { isOtherAudioInputModeActive } from './mutualExclusion';
 import { getDictationControlMode } from './presentation';
 import { useDictationControlFocus } from './useDictationControlFocus';
@@ -92,7 +93,8 @@ const Dictation = memo(() => {
       Boolean(s.sendButtonProps?.generating),
       s.setActiveAudioInputMode,
     ]);
-  const { client, errorCode, retryable, status } = useRealtimeDictation(editor);
+  const { client, errorCode, listeningStartedAt, maxDurationMs, retryable, status } =
+    useRealtimeDictation(editor);
   const prefetch = useDictationPrefetch(client, enabled && !mobile);
   const active = status !== 'idle' || activeAudioInputMode === 'dictation';
   const controlMode = getDictationControlMode(status);
@@ -240,6 +242,9 @@ const Dictation = memo(() => {
         <span aria-live="polite" {...stylex.props(styles.listeningStatus)} role="status">
           {statusText}
         </span>
+        {listeningStartedAt !== undefined && maxDurationMs !== undefined && (
+          <DictationTimer maxDurationMs={maxDurationMs} startedAt={listeningStartedAt} />
+        )}
         <ChatInputAction
           aria-label={t('voiceDictation.stop')}
           className={stylex.props(styles.listening).className}

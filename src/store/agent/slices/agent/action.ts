@@ -2,8 +2,11 @@ import { isDesktop, randomAgentName } from '@lobechat/const';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
+  applyHeteroEnvRemovals,
   applyWorkingDirByDevicePatch,
+  getRemovedHeteroEnvKeys,
   isChatGroupSessionId,
+  isSharedExecutionTarget,
   type LobeAgentAgencyConfig,
 } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
@@ -80,6 +83,12 @@ interface AgentConfigUpdateOptions {
   replaceWorkingDirDeviceIds?: string[];
   /** Propagate the persistence failure so a scoped editor can render failed + Retry. */
   rethrow?: boolean;
+  /**
+   * The patch is a public Workspace Agent's shared execution-target pick: save
+   * it through the narrow `updateAgentExecutionTarget` route, which members may
+   * call without edit access. Only `executionTarget` / `boundDeviceId` are sent.
+   */
+  sharedExecutionTarget?: boolean;
   /** Keep generic error messaging for ordinary config controls. @default true */
   showErrorMessage?: boolean;
 }
@@ -106,6 +115,7 @@ export const mergeAgentConfig = (
     // user just cleared reappears until the next full fetch.
     if (Object.hasOwn(config, 'profile')) draft.value.profile = config.profile;
     const agencyConfig = draft.value.agencyConfig;
+    applyHeteroEnvRemovals(agencyConfig, config.agencyConfig);
     if (agencyConfig && options?.workingDirByDeviceSnapshot) {
       // Complete server snapshots also remove device entries omitted by the server.
       agencyConfig.workingDirByDevice = config.agencyConfig?.workingDirByDevice;
@@ -164,6 +174,8 @@ export class AgentSliceActionImpl {
   readonly #get: () => AgentStore;
   readonly #set: Setter;
   readonly #pendingAgentDocuments = new Map<string, Promise<AgentContextDocument[] | undefined>>();
+  /** Bumped by invalidateAgentDocuments; a fetch started under an older value is stale. */
+  readonly #agentDocumentsGeneration = new Map<string, number>();
   readonly #updateAgentConfigControllers = new Map<string, AbortController>();
   readonly #updateAgentMetaControllers = new Map<string, AbortController>();
   readonly #config;
@@ -821,21 +833,49 @@ export class AgentSliceActionImpl {
     const pendingRequest = this.#pendingAgentDocuments.get(agentId);
     if (pendingRequest) return pendingRequest;
 
+    const generation = this.#agentDocumentsGeneration.get(agentId) ?? 0;
     const request = resolveAgentDocumentsContext({ agentId })
       .then((documents) => {
-        if (documents) {
+        // A mutation since this fetch started makes its list stale; don't cache it.
+        if (documents && (this.#agentDocumentsGeneration.get(agentId) ?? 0) === generation) {
           this.#syncAgentDocuments(agentId, documents);
         }
 
         return documents;
       })
       .finally(() => {
-        this.#pendingAgentDocuments.delete(agentId);
+        if (this.#pendingAgentDocuments.get(agentId) === request) {
+          this.#pendingAgentDocuments.delete(agentId);
+        }
       });
 
     this.#pendingAgentDocuments.set(agentId, request);
 
     return request;
+  };
+
+  /**
+   * Drop an agent's cached context documents so the next context build fetches
+   * them again. Without this the browser runtime kept the list it loaded first:
+   * documents created or switched to "always" stayed out of the model context
+   * until a page reload.
+   */
+  invalidateAgentDocuments = (agentId: string): void => {
+    this.#agentDocumentsGeneration.set(
+      agentId,
+      (this.#agentDocumentsGeneration.get(agentId) ?? 0) + 1,
+    );
+    this.#pendingAgentDocuments.delete(agentId);
+    if (this.#get().agentDocumentsMap[agentId] === undefined) return;
+
+    this.#set(
+      (state) => {
+        const { [agentId]: _dropped, ...agentDocumentsMap } = state.agentDocumentsMap;
+        return { agentDocumentsMap };
+      },
+      false,
+      'invalidateAgentDocuments',
+    );
   };
 
   /**
@@ -866,6 +906,10 @@ export class AgentSliceActionImpl {
       currentAgencyConfig ?? {},
       agencyConfigPatch,
     ) as PartialDeep<LobeAgentAgencyConfig>;
+
+    // The merge above keeps the old value of a variable the patch removes.
+    const env = agencyConfig.heterogeneousProvider?.env;
+    if (env) for (const key of getRemovedHeteroEnvKeys(agencyConfigPatch)) env[key] = undefined;
 
     // Settings editors may spread a stale agencyConfig. Only directory edits
     // explicitly identify devices whose selections should be written.
@@ -898,12 +942,21 @@ export class AgentSliceActionImpl {
 
     try {
       // 2. API call returns updated agent data
-      const result = await agentService.updateAgentConfig(
-        id,
-        mergedData,
-        signal,
-        replaceWorkingDirDeviceIds,
-      );
+      const sharedTarget = options?.sharedExecutionTarget
+        ? data.agencyConfig?.executionTarget
+        : undefined;
+      const result = isSharedExecutionTarget(sharedTarget)
+        ? await agentService.updateAgentExecutionTarget(
+            id,
+            {
+              executionTarget: sharedTarget,
+              ...(sharedTarget === 'device'
+                ? { boundDeviceId: data.agencyConfig?.boundDeviceId }
+                : {}),
+            },
+            signal,
+          )
+        : await agentService.updateAgentConfig(id, mergedData, signal, replaceWorkingDirDeviceIds);
 
       // 3. Apply returned data, then invalidate the SWR key for later subscribers.
       if (result?.success && result.agent) {
@@ -928,13 +981,10 @@ export class AgentSliceActionImpl {
         if (options?.showErrorMessage !== false) {
           toast.error(t('saveAgentConfigFail', { ns: 'common' }));
         }
-        // Roll back only agencyConfig patches: those are discrete picks the
-        // server actively validates (e.g. a workspace agent binding a
-        // non-workspace device is rejected), so keeping the optimistic value
-        // just shows a selection that never persisted. Other config fields keep
-        // the optimistic value on purpose — refetching would clobber in-flight
-        // form edits on a transient failure (see #16337).
-        if (data.agencyConfig) await this.#get().internal_refreshAgentConfig(id, undefined, scope);
+        // Roll back discrete device and credential selections. Refetching for
+        // ordinary form edits could clobber in-flight changes (see #16337).
+        if (data.agencyConfig || data.chatConfig?.disabledCredentialKeys)
+          await this.#get().internal_refreshAgentConfig(id, undefined, scope);
       }
       if (options?.rethrow) throw error;
     }

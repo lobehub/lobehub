@@ -10,7 +10,7 @@ import { hookDispatcher } from '../hooks';
 import { CompletionLifecycle, CriticalAgentInterventionPersistenceError } from '.';
 import {
   mockBuildRuntimeInterventionNotification,
-  mockListWorks,
+  mockExistsWork,
   mockNotifyAgentInterventionRequired,
 } from './testUtils';
 
@@ -290,12 +290,13 @@ describe('CompletionLifecycle.dispatchHooks — parks do not register file works
 describe('CompletionLifecycle.registerFileWorks', () => {
   const mockRegister = vi.mocked(registerWorksForOperation);
   beforeEach(() => {
-    mockListWorks.mockReset();
+    mockExistsWork.mockReset();
+    mockExistsWork.mockResolvedValue(false);
   });
 
   it('anchors an already registered Work after a folded tool turn with no file scan candidates', async () => {
     mockRegister.mockResolvedValue({ attempted: 0, failed: 0 });
-    mockListWorks.mockResolvedValue([{ id: 'registered-document' }]);
+    mockExistsWork.mockResolvedValue(true);
     const lifecycle = buildLifecycle();
     const update = vi
       .spyOn(lifecycle['messageModel'], 'update')
@@ -308,9 +309,8 @@ describe('CompletionLifecycle.registerFileWorks', () => {
 
     await lifecycle.registerFileWorks('op-1', state);
 
-    expect(mockListWorks).toHaveBeenCalledWith({
+    expect(mockExistsWork).toHaveBeenCalledWith({
       includeFileWorks: true,
-      limit: 1,
       rootOperationId: 'op-1',
     });
     expect(update).toHaveBeenCalledWith('final-assistant', {
@@ -319,23 +319,28 @@ describe('CompletionLifecycle.registerFileWorks', () => {
     expect(state.metadata).toHaveProperty('_fileWorksRegistered', true);
   });
 
-  it('does not anchor a reply when only other operations have Works', async () => {
+  it('does not anchor a reply when the operation has no registered Works', async () => {
     mockRegister.mockResolvedValue({ attempted: 0, failed: 0 });
+    mockExistsWork.mockResolvedValue(false);
     const lifecycle = buildLifecycle();
     const update = vi
       .spyOn(lifecycle['messageModel'], 'update')
       .mockResolvedValue({ success: true });
+    const state = { metadata: { assistantMessageId: 'final-assistant' } };
 
-    await lifecycle.registerFileWorks('op-1', {
-      metadata: { assistantMessageId: 'final-assistant' },
+    await lifecycle.registerFileWorks('op-1', state);
+
+    expect(mockExistsWork).toHaveBeenCalledWith({
+      includeFileWorks: true,
+      rootOperationId: 'op-1',
     });
-
     expect(update).not.toHaveBeenCalled();
+    expect(state.metadata).toHaveProperty('_fileWorksRegistered', true);
   });
 
   it('withholds the completion marker when an anchor write fails and retries it', async () => {
     mockRegister.mockResolvedValue({ attempted: 0, failed: 0 });
-    mockListWorks.mockResolvedValue([{ id: 'registered-document' }]);
+    mockExistsWork.mockResolvedValue(true);
     const lifecycle = buildLifecycle();
     const update = vi
       .spyOn(lifecycle['messageModel'], 'update')
@@ -351,7 +356,7 @@ describe('CompletionLifecycle.registerFileWorks', () => {
 
   it('keeps registration retryable until the explicit final assistant id is available', async () => {
     mockRegister.mockResolvedValue({ attempted: 0, failed: 0 });
-    mockListWorks.mockResolvedValue([{ id: 'registered-document' }]);
+    mockExistsWork.mockResolvedValue(true);
     const lifecycle = buildLifecycle();
     const update = vi
       .spyOn(lifecycle['messageModel'], 'update')
@@ -367,7 +372,7 @@ describe('CompletionLifecycle.registerFileWorks', () => {
 
   it('preserves completion idempotency when the shell scanner resolved a fallback anchor', async () => {
     mockRegister.mockResolvedValue({ anchorMessageId: 'shell-assistant', attempted: 1, failed: 0 });
-    mockListWorks.mockResolvedValue([{ id: 'registered-shell-work' }]);
+    mockExistsWork.mockResolvedValue(true);
     const lifecycle = buildLifecycle();
     const update = vi
       .spyOn(lifecycle['messageModel'], 'update')
@@ -406,6 +411,7 @@ describe('CompletionLifecycle.registerFileWorks', () => {
         operationId: 'op-1',
         userId: 'user-2',
       }),
+      { onOperationTreeLoaded: expect.any(Function) },
     );
     expect(state.metadata._fileWorksRegistered).toBe(true);
 
@@ -466,7 +472,7 @@ describe('CompletionLifecycle.registerFileWorks', () => {
     mockRegister.mockClear();
     vi.mocked(WorkModel).mockClear();
     mockRegister.mockResolvedValue({ attempted: 1, failed: 0 });
-    mockListWorks.mockResolvedValue([{ id: 'visitor-file-work' }]);
+    mockExistsWork.mockResolvedValue(true);
     const lifecycle = buildLifecycle();
     const update = vi
       .spyOn(lifecycle['messageModel'], 'update')
@@ -482,6 +488,7 @@ describe('CompletionLifecycle.registerFileWorks', () => {
 
     expect(mockRegister).toHaveBeenCalledWith(
       expect.objectContaining({ agentShareVisitor: shareVisitor, operationId: 'op-1' }),
+      { onOperationTreeLoaded: expect.any(Function) },
     );
     // The anchor lookup must read through the SAME scope the scan wrote under,
     // or the visitor's Work is never found and the chip never renders.

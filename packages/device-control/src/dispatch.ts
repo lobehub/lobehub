@@ -1,5 +1,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 
+import type { HeterogeneousAgentCliJobAction } from '@lobechat/heterogeneous-agents';
+import { getAgentCliJob, startAgentCliJob } from '@lobechat/heterogeneous-agents/agentCliJob';
 import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
   copyLocalFiles,
@@ -46,6 +48,8 @@ import {
   AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
   type DeviceCliRestartParams,
   type DeviceFileExportParams,
+  type VisitorDirectoriesParams,
+  type VisitorFencedRpcParams,
 } from '@lobechat/types';
 import { isPlainRecord } from '@lobechat/utils/object';
 
@@ -111,6 +115,9 @@ export const DEVICE_RPC_METHODS = [
   'listMcpTools',
   'readMcpUiResource',
   'getAntigravityQuota',
+  // Remote agent CLI install or update: start in the background, then poll the job.
+  'startHeterogeneousAgentCliJob',
+  'getHeterogeneousAgentCliJob',
   'getClaudeCodeQuota',
   'getCodexQuota',
   'getKimiCodeQuota',
@@ -163,6 +170,7 @@ export const DEVICE_RPC_METHODS = [
   'getAppUpdateState',
   'checkAppUpdate',
   'installAppUpdate',
+  'restartApp',
   // Interactive terminal (PTY). One session, drained by cursor — see
   // `CreateTerminalSessionParams` for why this is polling and not a stream.
   'createTerminalSession',
@@ -179,6 +187,22 @@ export const DEVICE_RPC_METHODS = [
   'removeAgentCredential',
   'checkAgentCredential',
   'runManagedCredentialCommand',
+  // Share visitors on a cloud machine: a visitor's own RPCs behind the fence, and the owner's
+  // view of what each visitor stores.
+  'runVisitorFencedRpc',
+  'listVisitorDirectories',
+  'removeVisitorDirectory',
+  'endVisitorSessions',
+  // Human-presence keep-alive for managed cloud machines: the daemon's
+  // `rpc_request` activity hook renews the idle window for every RPC, so this
+  // one only needs to arrive.
+  'touchActivity',
+  // One-time device secrets (ASC/1): signed requests out, sealed envelopes in, handles back.
+  'createDeviceSecretRequest',
+  'deliverDeviceSecret',
+  'typeDeviceSecret',
+  'cancelDeviceSecretRequest',
+  'pairDeviceSecretClient',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -188,10 +212,17 @@ export { deviceRpcClients } from './rpcClients';
 /** Why a client without the app-update handlers rejects those RPCs. */
 export const APP_UPDATE_UNSUPPORTED_MESSAGE = 'This device client does not support remote updates';
 
+const VISITOR_FENCE_UNSUPPORTED_MESSAGE =
+  'This device client cannot isolate share visitors. Update the LobeHub CLI and retry.';
+
 export const CLI_UPDATE_UNSUPPORTED_MESSAGE =
   'This device client does not support remote CLI updates';
 
 export { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE };
+
+/** Why a client without the device secret broker (the CLI daemon) rejects those RPCs. */
+export const DEVICE_SECRET_UNSUPPORTED_MESSAGE =
+  'This device client does not support one-time secrets';
 
 /**
  * Run an agent-credential handler so its failure can never carry the secret
@@ -316,6 +347,17 @@ export const executeDeviceRpc = async (
     case 'readMcpUiResource': {
       if (!deps.readMcpUiResource) throw new Error(MCP_UNSUPPORTED_MESSAGE);
       return deps.readMcpUiResource(params as ReadMcpUiResourceParams);
+    }
+
+    // Both hosts run the shared jobs; the scan's `installable` and `updatable`
+    // flags are what tell the server a client knows these methods.
+    case 'startHeterogeneousAgentCliJob': {
+      const { action, type } = params as { action: HeterogeneousAgentCliJobAction; type: string };
+      return startAgentCliJob(type, action);
+    }
+
+    case 'getHeterogeneousAgentCliJob': {
+      return getAgentCliJob((params as { type: string }).type);
     }
 
     case 'getClaudeCodeQuota': {
@@ -489,6 +531,24 @@ export const executeDeviceRpc = async (
       return deps.trashLocalFiles(rest);
     }
 
+    case 'createDeviceSecretRequest':
+    case 'deliverDeviceSecret':
+    case 'typeDeviceSecret':
+    case 'cancelDeviceSecretRequest':
+    case 'pairDeviceSecretClient': {
+      const broker = deps.deviceSecret;
+      if (!broker) throw new Error(DEVICE_SECRET_UNSUPPORTED_MESSAGE);
+      if (method === 'createDeviceSecretRequest')
+        return broker.create(params as Parameters<typeof broker.create>[0]);
+      if (method === 'deliverDeviceSecret')
+        return broker.deliver(params as Parameters<typeof broker.deliver>[0]);
+      if (method === 'typeDeviceSecret')
+        return broker.type(params as Parameters<typeof broker.type>[0]);
+      if (method === 'pairDeviceSecretClient')
+        return broker.pair(params as Parameters<typeof broker.pair>[0]);
+      return broker.cancel(params as Parameters<typeof broker.cancel>[0]);
+    }
+
     case 'getGitBranch': {
       return getGitBranch((params as { path: string }).path);
     }
@@ -657,6 +717,11 @@ export const executeDeviceRpc = async (
       return deps.installAppUpdate();
     }
 
+    case 'restartApp': {
+      if (!deps.restartApp) throw new Error(APP_UPDATE_UNSUPPORTED_MESSAGE);
+      return deps.restartApp();
+    }
+
     // Interactive terminal. All five handlers are host-injected together, so a
     // host that provides none of them refuses every one of these with the same
     // reason instead of exposing a half-working session.
@@ -712,6 +777,28 @@ export const executeDeviceRpc = async (
       return runAgentCredentialRpc(deps.checkAgentCredential, params);
     }
 
+    case 'runVisitorFencedRpc': {
+      if (!deps.runVisitorFencedRpc) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      return deps.runVisitorFencedRpc(params as VisitorFencedRpcParams);
+    }
+
+    case 'listVisitorDirectories': {
+      if (!deps.listVisitorDirectories) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      return deps.listVisitorDirectories(params as VisitorDirectoriesParams);
+    }
+
+    case 'endVisitorSessions': {
+      if (!deps.endVisitorSessions) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      await deps.endVisitorSessions(params as { agentId: string });
+      return { success: true };
+    }
+
+    case 'removeVisitorDirectory': {
+      if (!deps.removeVisitorDirectory) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      await deps.removeVisitorDirectory(params as { agentId: string; visitorUserId: string });
+      return { success: true };
+    }
+
     case 'runManagedCredentialCommand': {
       if (!deps.runManagedCredentialCommand) throw new Error('This is not a managed device');
       if (
@@ -729,6 +816,13 @@ export const executeDeviceRpc = async (
         // RPC errors are logged. Never forward fetch, validation or spawn exceptions.
         throw new Error('Managed credential command unavailable');
       }
+    }
+
+    case 'touchActivity': {
+      // Nothing to do here: arriving as an `rpc_request` is the whole effect
+      // (`apps/cli/src/commands/connect/handlers.ts` wraps each RPC in
+      // `activity.begin()`), so the answer only confirms the device heard it.
+      return { ok: true };
     }
 
     default: {

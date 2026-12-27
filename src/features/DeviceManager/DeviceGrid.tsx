@@ -12,6 +12,7 @@ const styles = createStaticStyles(({ css }) => ({
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: ${densityVars.sectionGap};
+    align-items: start;
     min-width: 0;
 
     @container device-grid (min-width: 560px) {

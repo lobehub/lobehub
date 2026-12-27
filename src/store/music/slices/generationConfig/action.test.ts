@@ -1,4 +1,4 @@
-import type { MusicModelParamsSchema } from 'model-bank';
+import type { MusicModelParamsSchema, RuntimeMusicGenParams } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useMusicStore } from '@/store/music';
@@ -120,8 +120,8 @@ describe('music generationConfig', () => {
         prompt: { default: '', required: true },
       },
     };
-    const canSubmit = (parameters: Record<string, unknown>) =>
-      musicGenerationConfigSelectors.canSubmit({ ...base, parameters } as typeof base);
+    const canSubmit = (parameters: RuntimeMusicGenParams) =>
+      musicGenerationConfigSelectors.canSubmit({ ...base, parameters });
 
     expect(canSubmit({ lyrics: 'la la', prompt: '' })).toBe(false);
     expect(canSubmit({ prompt: 'pop' })).toBe(false);

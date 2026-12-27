@@ -1,4 +1,6 @@
+import { getToolCredentialKeys } from '@lobechat/mecha';
 import { type ChatToolPayload, type RuntimeStepContext } from '@lobechat/types';
+import { checkToolArguments } from '@lobechat/utils';
 
 import { messageService } from '@/services/message';
 import { type ChatStore } from '@/store/chat/store';
@@ -39,17 +41,31 @@ export class PluginPublicApiActionImpl {
         topicId: message.topicId ?? undefined,
         identifier: payload.identifier,
         apiName: payload.apiName,
+        credentialKeys: getToolCredentialKeys(payload),
         assistantMessageId: authorization?.assistantMessageId ?? message.parentId ?? undefined,
         expectedDeviceId:
           authorization?.expectedDeviceId ?? getElectronStoreState().gatewayDeviceInfo?.deviceId,
       });
+
+    // Same guard as the server executors: a call whose arguments are not valid
+    // JSON (typically cut off by the output limit) is rejected with a message
+    // the model can act on, instead of running on `{}` or a half-written payload.
+    const argsError = checkToolArguments(payload.arguments);
+    if (argsError) {
+      const error = { message: argsError.message, type: argsError.code };
+      await store.optimisticUpdateToolMessage(id, {
+        content: argsError.content,
+        pluginError: error as any,
+      });
+      return { content: argsError.content, error, success: false };
+    }
+
     switch (payload.type) {
       // @ts-ignore
       case 'mcp': {
         return await this.#get().invokeMCPTypePlugin(id, payload);
       }
 
-      case 'builtin':
       default: {
         // Pass stepContext to builtin tools for dynamic state access
         return await this.#get().invokeBuiltinTool(id, payload, stepContext);

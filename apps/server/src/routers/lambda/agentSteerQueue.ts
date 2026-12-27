@@ -8,7 +8,7 @@ import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/wor
 import {
   listFollowUps,
   queueFollowUp,
-  removeFollowUp,
+  withdrawFollowUp,
 } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
@@ -17,6 +17,7 @@ import { assertCanUseAgentRunConversation } from './aiAgent/guards';
 import {
   acceptsArtboardWorksOf,
   acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
   acceptsMemberRuntimeEndOf,
 } from './aiAgent/utils';
 
@@ -31,6 +32,8 @@ const QueuedRequestSchema = ExecAgentFieldsSchema.omit({
   autoStart: true,
   clientOperations: true,
   existingMessageIds: true,
+  // Deployment parameters of a new topic; a follow-up continues its topic.
+  extensions: true,
   includeFinalState: true,
   // A follow-up continues its topic on the topic's model; only a new-topic send picks one.
   model: true,
@@ -155,6 +158,7 @@ export const agentSteerQueueRouter = router({
           ...foldLegacyUserMessageFields(request),
           acceptsArtboardWorks: acceptsArtboardWorksOf(streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(streamFeatures),
           // A follow-up continues the conversation it was typed into; it never
           // branches or creates one.
@@ -174,7 +178,8 @@ export const agentSteerQueueRouter = router({
   /**
    * The follow-ups on a conversation that are not delivered yet, oldest first.
    * `delivering` ones were taken by a run that has not confirmed them: they
-   * cannot be withdrawn, and come back as waiting should the delivery fail.
+   * are withdrawn only by taking them back from the agent (`remove` with
+   * `cancelDelivery`), and come back as waiting should the delivery fail.
    */
   list: steerQueueProcedure.input(ScopeSchema).query(async ({ input, ctx }) => {
     await assertCanUseAgentRunConversation({
@@ -192,8 +197,24 @@ export const agentSteerQueueRouter = router({
    * `removed`, or why not — `delivering` (a run took it and has not settled;
    * it may still come back), `taken` (delivered) or `absent` (never stored).
    * The queue is the caller's own, so only their follow-ups can be withdrawn.
+   * With `cancelDelivery`, a `delivering` one the agent has not read yet is
+   * taken back from its session and reads as `removed`.
    */
   remove: steerQueueWriteProcedure
-    .input(ScopeSchema.extend({ id: z.string() }))
-    .mutation(({ input, ctx }) => removeFollowUp(toScope(input, ctx.userId), input.id)),
+    .input(ScopeSchema.extend({ cancelDelivery: z.boolean().optional(), id: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      await assertCanUseAgentRunConversation({
+        db: ctx.serverDB,
+        topicId: input.topicId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+
+      return withdrawFollowUp(
+        { db: ctx.serverDB, workspaceId: ctx.workspaceId },
+        toScope(input, ctx.userId),
+        input.id,
+        { cancelDelivery: input.cancelDelivery },
+      );
+    }),
 });

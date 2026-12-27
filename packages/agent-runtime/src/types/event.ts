@@ -115,6 +115,8 @@ export interface AgentEventResumed {
 export interface AgentEventCompressionComplete {
   /** Prompt-cache warmth the path was chosen by. */
   cache?: CompressionCacheSignal;
+  /** Wall time of the whole compression, failed attempts included. */
+  durationMs?: number;
   /** Strategies that failed before the one that produced the summary, in order. */
   fallbackFrom?: CompressionStrategy[];
   groupId: string;
@@ -129,6 +131,8 @@ export interface AgentEventCompressionComplete {
 }
 
 export interface AgentEventCompressionError {
+  /** Wall time spent before the compression gave up. */
+  durationMs?: number;
   error: unknown;
   type: 'compression_error';
 }

@@ -26,6 +26,14 @@ describe('refineErrorCode', () => {
       ).toBe(AgentRuntimeErrorType.DatabasePersistError);
     });
 
+    it('refines a CLI Agent failure, but never back into the generic bucket', () => {
+      const errorType = AgentRuntimeErrorType.HeteroAgentRuntimeError;
+      expect(refineErrorCode({ errorType, message: 'Failed query: select 1' })).toBe(
+        AgentRuntimeErrorType.DatabasePersistError,
+      );
+      expect(refineErrorCode({ errorType, message: 'x.map is not a function' })).toBeUndefined();
+    });
+
     it('reclassifies an AgentRuntimeError-wrapped throw via its message', () => {
       expect(
         refineErrorCode({
@@ -97,14 +105,14 @@ describe('refineErrorCode', () => {
   });
 
   describe('message-pattern pass', () => {
-    it('classifies media download failures as InvalidRequestFormat', () => {
+    it('classifies media download failures as RemoteMediaDownloadFailed', () => {
       expect(
         refineErrorCode({
           errorType: AgentRuntimeErrorType.ProviderBizError,
           httpStatus: 400,
           message: 'failed to download or process media content',
         }),
-      ).toBe(AgentRuntimeErrorType.InvalidRequestFormat);
+      ).toBe(AgentRuntimeErrorType.RemoteMediaDownloadFailed);
     });
 
     it('reclassifies a rate-limit message into RateLimitExceeded', () => {
@@ -132,6 +140,91 @@ describe('refineErrorCode', () => {
           message: 'Connection error.',
         }),
       ).toBe(AgentRuntimeErrorType.ProviderNetworkError);
+    });
+
+    it('routes a quota message carried by RateLimitExceeded to InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.RateLimitExceeded,
+          message:
+            '429 you (VBoarder2026) have reached your monthly usage limit, upgrade for higher limits',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
+    });
+
+    it('keeps a real rate-limit message on RateLimitExceeded', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.RateLimitExceeded,
+          message: '429 Provider returned error',
+        }),
+      ).toBeUndefined();
+    });
+
+    it.each([AgentRuntimeErrorType.RateLimitExceeded, AgentRuntimeErrorType.QuotaLimitReached])(
+      'keeps a platform-provider quota failure on %s',
+      (errorType) => {
+        const message = 'You exceeded your current quota, please check your plan.';
+        expect(refineErrorCode({ errorType, message, provider: 'lobehub' })).toBeUndefined();
+        expect(refineErrorCode({ errorType, message, provider: 'google' })).toBe(
+          AgentRuntimeErrorType.InsufficientQuota,
+        );
+      },
+    );
+
+    it.each([
+      '429 Tokens per minute: token limit reached, retry in 12s',
+      '429 TPM token limit reached',
+      'Maximum output token limit reached',
+      'Context token limit reached',
+    ])('does not read a short-window or length cap as a quota failure: %s', (message) => {
+      expect(
+        refineErrorCode({ errorType: AgentRuntimeErrorType.RateLimitExceeded, message }),
+      ).toBeUndefined();
+    });
+
+    it.each([
+      '429 {"error":{"message":"API key token quota exceeded (10004021/10000000 tokens in the last 0h)"}}',
+      '429 API key monthly spending limit exceeded: 205,46 / 200,00',
+      '429 Your credit balance is running low for account <org-1>, please recharge immediately',
+    ])('routes an exhausted provider account to InsufficientQuota: %s', (message) => {
+      expect(refineErrorCode({ errorType: AgentRuntimeErrorType.RateLimitExceeded, message })).toBe(
+        AgentRuntimeErrorType.InsufficientQuota,
+      );
+    });
+
+    it('routes an exhausted account token allowance to InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.RateLimitExceeded,
+          message: '429 Daily token limit reached for your plan',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
+    });
+
+    it('keeps an upstream overload QuotaLimitReached message out of InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.QuotaLimitReached,
+          message: '当前分组 default 上游模型 gemini-4-neon 负载已饱和，请稍后再试！',
+        }),
+      ).toBeUndefined();
+    });
+
+    it('routes Google prepayment billing errors to InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.ProviderBizError,
+          message:
+            'Your prepayment credits are depleted. Please go to AI Studio to manage your project and billing.',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.ProviderBizError,
+          message: 'This API method requires billing to be enabled. Please enable billing.',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
     });
 
     it('routes a rolling weekly cap to InsufficientQuota (not the 429 rate-limit fallback)', () => {

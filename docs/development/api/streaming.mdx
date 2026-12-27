@@ -121,6 +121,8 @@ curl -X POST https://app.lobehub.com/api/v1/runs \
 | `runtimePrompt`      | `default`, or `none` to send the model only the Agent's system role, the conversation, `contexts`, and `tools`: no built-in LobeHub tools and none of the runtime context LobeHub adds (Agent identity, model info, date, workspace links, memory, skills, Agent management) |
 | `scheduledAt`        | Start later: a future UTC time ending in `Z`. Nothing runs until then, and the response has `status: "scheduled"` and `id: null`                                                                                                                                             |
 
+An Agent on an external runtime (Claude Code, Codex) keeps its own built-in tools under `runtimePrompt: "none"` unless `builtinTools` is `"none"`, and gets no guide to the LobeHub CLI.
+
 Group runs do not take `tools`, `contexts`, `approvalMode`, `model`, or `runtimePrompt`. A scheduled run always starts a new conversation, so it takes no `topicId`, `tools`, `contexts`, or `runtimePrompt`.
 
 The response is `{ id, status: "queued" | "scheduled", topicId, userMessageId, scheduledAt }`. It answers `404` when the Agent, group, or topic is not found, and `409` when the conversation is busy.

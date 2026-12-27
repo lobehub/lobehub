@@ -6,6 +6,7 @@ import { buildProxyEnv } from '@/modules/networkProxy/envBuilder';
 
 import type HeterogeneousAgentImplementation from './HeterogeneousAgentImpl';
 import type { LhHeteroExecCancellationResult } from './HeterogeneousAgentImpl';
+import type { CancelSteerParams, SteerSessionParams } from './heterogeneousAgentSteer';
 import { ControllerModule, IpcMethod } from './index';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
@@ -193,9 +194,27 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
     return (await this.getImplementation()).getKimiCodeQuota(...args);
   }
 
+  /** Deliver a message into the session's running turn (Follow-up behavior: Steer). */
   @IpcMethod()
-  async steerSession(...args: Parameters<Implementation['steerSession']>) {
-    return (await this.getImplementation()).steerSession(...args);
+  async steerSession(params: SteerSessionParams) {
+    const [implementation, { steerAgentSession }] = await Promise.all([
+      this.getImplementation(),
+      import('./heterogeneousAgentSteer'),
+    ]);
+    return steerAgentSession(
+      implementation.getSession(params.sessionId),
+      params,
+      implementation.fileCacheDir,
+    );
+  }
+
+  @IpcMethod()
+  async cancelSteer(params: CancelSteerParams) {
+    const [implementation, { cancelSteeredMessage }] = await Promise.all([
+      this.getImplementation(),
+      import('./heterogeneousAgentSteer'),
+    ]);
+    return cancelSteeredMessage(implementation.getSession(params.sessionId), params);
   }
 
   @IpcMethod()

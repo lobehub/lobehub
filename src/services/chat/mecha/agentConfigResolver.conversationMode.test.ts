@@ -12,7 +12,7 @@ import { resolveAgentConfig } from './agentConfigResolver';
 
 beforeEach(() => {
   vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({} as never);
-  vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(() => undefined);
+  vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(() => undefined as never);
   vi.spyOn(agentSelectors, 'getAgentSlugById').mockReturnValue(() => undefined);
   vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(
     () => ({ model: 'gpt-4', plugins: [], systemRole: '' }) as never,
@@ -25,8 +25,8 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it('uses the server-confirmed conversation mode over local preferences', () => {
+it('normalizes a legacy chat conversation mode to Agent mode', () => {
   const result = resolveAgentConfig({ agentId: 'test-agent' }, 'chat');
-  expect(result.chatConfig.enableAgentMode).toBe(false);
-  expect(result.chatConfig.toolMode).toBe('chat');
+  expect(result.chatConfig.enableAgentMode).toBe(true);
+  expect(result.chatConfig.toolMode).toBe('agent');
 });

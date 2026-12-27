@@ -14,22 +14,22 @@ import {
 const cfg = (over: Partial<LobeAgentAgencyConfig> = {}): LobeAgentAgencyConfig => ({ ...over });
 
 describe('unset execution target takes the platform default', () => {
-  it('shows no device on web and this machine on desktop, gateway or not', () => {
+  it('shows auto on web and this machine on desktop, gateway or not', () => {
     const web = { clientExecutionAvailable: false, deviceRoutingAvailable: true };
     const desktop = { clientExecutionAvailable: true, deviceRoutingAvailable: true };
 
-    expect(resolveExecutionTarget(undefined, web)).toBe('none');
-    expect(resolveExecutionTarget(cfg(), web)).toBe('none');
-    expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: false })).toBe('none');
+    expect(resolveExecutionTarget(undefined, web)).toBe('auto');
+    expect(resolveExecutionTarget(cfg(), web)).toBe('auto');
+    expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: false })).toBe('auto');
 
     expect(resolveExecutionTarget(cfg(), desktop)).toBe('local');
     expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: true })).toBe('local');
     // an unmerged workspace-shared row never runs on whichever member opened it
-    expect(resolveExecutionTarget(cfg(), { ...desktop, workspaceScoped: true })).toBe('none');
+    expect(resolveExecutionTarget(cfg(), { ...desktop, workspaceScoped: true })).toBe('auto');
 
-    // an explicit pick always wins
+    // an explicit pick wins, but a built-in agent's stored `none` falls back to auto
     expect(resolveExecutionTarget(cfg({ executionTarget: 'auto' }), web)).toBe('auto');
-    expect(resolveExecutionTarget(cfg({ executionTarget: 'none' }), desktop)).toBe('none');
+    expect(resolveExecutionTarget(cfg({ executionTarget: 'none' }), desktop)).toBe('auto');
     // hetero agents keep their own fallbacks
     expect(resolveExecutionTarget(cfg(), { ...web, isHetero: true })).toBe('sandbox');
   });
@@ -37,14 +37,16 @@ describe('unset execution target takes the platform default', () => {
   describe('server plan', () => {
     const gateway = { clientExecutionAvailable: true, onlineDeviceIds: ['device-a'] };
 
-    it('gives a web request no device, even with a single device online', () => {
+    it('falls back to auto for a web request, activating the single online device', () => {
       expect(resolveExecutionPlan({ ...gateway, agencyConfig: cfg() })).toEqual({
-        kind: 'none',
-        target: 'none',
+        deviceId: 'device-a',
+        kind: 'device',
+        target: 'auto',
       });
       expect(resolveExecutionPlan({ ...gateway, agencyConfig: undefined })).toEqual({
-        kind: 'none',
-        target: 'none',
+        deviceId: 'device-a',
+        kind: 'device',
+        target: 'auto',
       });
     });
 
@@ -66,7 +68,7 @@ describe('unset execution target takes the platform default', () => {
       // `lh topic send --device`, a task deviceId: the request picks the machine
       expect(
         resolveExecutionPlan({ ...gateway, agencyConfig: cfg(), requestedDeviceId: 'device-a' }),
-      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'device' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
     });
 
     it('keeps the bot auto-activation and an explicit auto', () => {
@@ -101,10 +103,10 @@ describe('unset execution target takes the platform default', () => {
         kind: 'device',
         target: 'auto',
       });
-      // an explicit pick wins
+      // a stored `none` is not the web default: it falls back to auto
       expect(
         resolveExecutionPlan({ ...params, agencyConfig: cfg({ executionTarget: 'none' }) }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
       // hetero agents keep their own runtime
       expect(
         applyWebDefaultTarget(cfg(), {
@@ -128,10 +130,10 @@ describe('unset execution target takes the platform default', () => {
         kind: 'device',
         target: 'device',
       });
-      // an explicit `none` stays no device
+      // a stored `none` falls back to auto, not to no device
       expect(
         resolveExecutionPlan({ ...web, agencyConfig: cfg({ executionTarget: 'none' }) }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
       // a desktop request keeps this machine, a bot keeps auto
       expect(resolveExecutionPlan({ ...web, localDeviceId: 'device-a' })).toEqual({
         deviceId: 'device-a',
@@ -143,16 +145,24 @@ describe('unset execution target takes the platform default', () => {
         kind: 'device',
         target: 'auto',
       });
-      // chat mode never gets an execution environment
+      // legacy chat mode normalizes to agent mode and takes the platform default sandbox
       expect(
         resolveExecutionPlan({ ...web, chatConfig: { enableAgentMode: false } as any }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ kind: 'sandbox', target: 'sandbox' });
     });
 
-    it('keeps no device when the sandbox is unavailable', () => {
+    it('falls back to auto when the sandbox is unavailable', () => {
       expect(
         resolveExecutionPlan({ ...gateway, agencyConfig: cfg(), defaultSandboxAvailable: false }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
+      expect(
+        resolveExecutionPlan({
+          ...gateway,
+          agencyConfig: cfg(),
+          defaultSandboxAvailable: false,
+          onlineDeviceIds: [],
+        }),
+      ).toEqual({ kind: 'device-unrouted', reason: 'no-online-device', target: 'auto' });
     });
 
     it('leaves a leftover binding routing to its device', () => {

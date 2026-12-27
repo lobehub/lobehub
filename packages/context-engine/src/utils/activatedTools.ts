@@ -1,3 +1,5 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
+
 /**
  * Wire-format identifier of the activation tool. Literal copy of
  * `LobeActivatorIdentifier` (@lobechat/builtin-tool-activator): frozen, persisted in
@@ -11,11 +13,14 @@ export interface ActivateToolsState {
   activatedTools?: Array<{ identifier?: string }>;
 }
 
+/** Current ids: an activation recorded before a tool was renamed resolves to its new id. */
 export const readActivatedToolIds = (state: unknown): string[] => {
   const activatedTools = (state as ActivateToolsState | undefined)?.activatedTools;
   if (!Array.isArray(activatedTools)) return [];
 
-  return activatedTools.flatMap((tool) => (tool?.identifier ? [tool.identifier] : []));
+  return activatedTools.flatMap((tool) =>
+    tool?.identifier ? [normalizeBuiltinToolIdentifier(tool.identifier)] : [],
+  );
 };
 
 export const isActivateToolsCall = (identifier?: string, apiName?: string) =>

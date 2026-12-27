@@ -76,7 +76,7 @@ export const preferencePrompt = [
   '- Use full names and specific subjects—NEVER use pronouns',
   '  (he/she/they/it/this/that)',
   '- Include specific names, places, dates, and complete context',
-  '- Preserve the original language from user input—do not translate',
+  '- Write in {{ language }}; keep names, titles and quoted terms in their original form',
   '- Capture relevant details, emotions, and outcomes',
   '- Ensure each item is comprehensible independently',
   '\n',

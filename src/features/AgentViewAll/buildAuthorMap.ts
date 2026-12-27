@@ -14,6 +14,11 @@ export type AuthorMember = Parameters<typeof getWorkspaceMemberNickname>[0] & {
   userId: string;
 };
 
+export interface AgentAuthor extends AgentRowAuthor {
+  /** Set only for a member who left: their plain name, without the "(left)" label. */
+  leftName?: string;
+}
+
 const displayName = (member: AuthorMember) =>
   getWorkspaceMemberNickname(member) ||
   member.user?.fullName ||
@@ -32,8 +37,8 @@ export const buildAuthorMap = (
   members: AuthorMember[],
   allMembers: AuthorMember[],
   formatLeft: (name: string) => string,
-): Map<string, AgentRowAuthor> => {
-  const map = new Map<string, AgentRowAuthor>();
+): Map<string, AgentAuthor> => {
+  const map = new Map<string, AgentAuthor>();
   for (const member of members) {
     if (!member.user) continue;
     map.set(member.userId, { avatar: member.user.avatar, name: displayName(member) });
@@ -42,7 +47,11 @@ export const buildAuthorMap = (
     if (!member.deletedAt || !member.user || map.has(member.userId)) continue;
     const name = displayName(member);
     if (!name) continue;
-    map.set(member.userId, { avatar: member.user.avatar, name: formatLeft(name) });
+    map.set(member.userId, {
+      avatar: member.user.avatar,
+      leftName: name,
+      name: formatLeft(name),
+    });
   }
   return map;
 };

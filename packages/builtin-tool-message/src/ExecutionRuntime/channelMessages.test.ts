@@ -6,7 +6,7 @@ import type { MessageRuntimeService } from './types';
 const runtimeWith = (service: Partial<MessageRuntimeService>) =>
   new MessageExecutionRuntime({ service: service as MessageRuntimeService });
 
-const base = { channelId: 'c1', platform: 'discord' };
+const base = { channelId: 'c1', platform: 'discord' } as const;
 
 // [method, params, what the adapter returns, the line the model reads]
 const cases: [keyof MessageRuntimeService, any, any, string][] = [

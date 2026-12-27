@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type {
-  AddIdentityMemoryParams,
-  RemoveIdentityMemoryParams,
-  UpdateIdentityMemoryParams,
-} from '../../types';
-import {
-  getIdentityMemoryViewModel,
-  getRemoveIdentityViewModel,
-  getUpdateIdentityViewModel,
-} from './identityMemoryViewModel';
+import type { AddIdentityMemoryParams, UpdateIdentityMemoryParams } from '../../types';
+import { getIdentityMemoryViewModel } from './identityMemoryViewModel';
 
 const asAdd = (value: unknown) => value as AddIdentityMemoryParams;
-const asUpdate = (value: unknown) => value as UpdateIdentityMemoryParams;
-const asRemove = (value: unknown) => value as RemoveIdentityMemoryParams;
 
 describe('getIdentityMemoryViewModel', () => {
   it('derives the card content from a well-formed tool call', () => {
@@ -80,78 +70,23 @@ describe('getIdentityMemoryViewModel', () => {
   });
 });
 
-describe('getUpdateIdentityViewModel', () => {
-  it('names only the fields the update actually writes, in display order', () => {
-    const vm = getUpdateIdentityViewModel(
-      asUpdate({
-        id: 'identity-1',
-        mergeStrategy: 'merge',
-        set: {
-          details: null,
-          memoryCategory: null,
-          summary: null,
-          tags: null,
-          title: 'Principal engineer',
-          withIdentity: {
-            description: 'Now leads the platform team.',
-            episodicDate: null,
-            extractedLabels: null,
-            relationship: null,
-            role: 'principal engineer',
-            scoreConfidence: null,
-            sourceEvidence: null,
-            type: null,
-          },
-        },
-      }),
-    );
+describe('getIdentityMemoryViewModel on an update', () => {
+  it('keeps only the fields the update writes', () => {
+    const set = {
+      details: null,
+      summary: null,
+      tags: null,
+      title: 'Principal engineer',
+      withIdentity: { extractedLabels: [], role: 'principal engineer', scoreConfidence: 0 },
+    } as unknown as UpdateIdentityMemoryParams['set'];
+    const vm = getIdentityMemoryViewModel(set);
 
-    expect(vm.changedFields).toEqual(['Title', 'Description', 'Role']);
-    expect(vm.id).toBe('identity-1');
-    expect(vm.mergeStrategy).toBe('merge');
-    expect(vm.identity.title).toBe('Principal engineer');
-    expect(vm.isEmpty).toBe(false);
+    expect(vm).toMatchObject({ confidence: 0, isEmpty: false, labels: [], tags: [] });
+    expect(vm.title).toBe('Principal engineer');
+    expect(vm.summary).toBeUndefined();
   });
 
-  it('treats an emptied array as untouched rather than a change', () => {
-    const vm = getUpdateIdentityViewModel(
-      asUpdate({ id: 'identity-1', set: { tags: [], withIdentity: { extractedLabels: [] } } }),
-    );
-
-    expect(vm.changedFields).toEqual([]);
-  });
-
-  it('counts a zero confidence as a real change', () => {
-    const vm = getUpdateIdentityViewModel(
-      asUpdate({ id: 'identity-1', set: { withIdentity: { scoreConfidence: 0 } } }),
-    );
-
-    expect(vm.changedFields).toEqual(['Confidence']);
-    expect(vm.identity.confidence).toBe(0);
-  });
-
-  it('is empty only when there is no id and nothing was written', () => {
-    expect(getUpdateIdentityViewModel(asUpdate({})).isEmpty).toBe(true);
-    expect(getUpdateIdentityViewModel(undefined).isEmpty).toBe(true);
-    expect(getUpdateIdentityViewModel(asUpdate({ id: 'identity-1' })).isEmpty).toBe(false);
-  });
-});
-
-describe('getRemoveIdentityViewModel', () => {
-  it('surfaces the id and the reason', () => {
-    const vm = getRemoveIdentityViewModel(
-      asRemove({ id: 'identity-1', reason: 'Superseded by a newer role.' }),
-    );
-
-    expect(vm).toEqual({
-      id: 'identity-1',
-      isEmpty: false,
-      reason: 'Superseded by a newer role.',
-    });
-  });
-
-  it('reports an empty view model while arguments are still streaming', () => {
-    expect(getRemoveIdentityViewModel(asRemove({})).isEmpty).toBe(true);
-    expect(getRemoveIdentityViewModel(undefined).isEmpty).toBe(true);
+  it('is empty when nothing was written', () => {
+    expect(getIdentityMemoryViewModel(undefined).isEmpty).toBe(true);
   });
 });

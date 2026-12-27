@@ -12,7 +12,7 @@ import type {
 } from '@lobechat/types';
 import type { ReplicaOptimisticToken } from 'local-replica';
 import type { ReplicaSlice, ReplicaSyncSchedule } from 'local-replica/zustand';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { mutate } from '@/libs/swr';
 import { deviceKeys, localFileKeys } from '@/libs/swr/keys';
@@ -36,6 +36,7 @@ import {
   type GitStatusRead,
 } from './gitStatus/projection';
 import { type GitStatusStore, useGitStatusStore } from './gitStatus/store';
+import { useIsDeviceRpcEnabled } from './useIsDeviceRpcEnabled';
 
 export type { ReviewMode, ReviewPatchesData } from './gitReview/projection';
 export { getReviewSummaryState, toReviewPatchesSummary } from './gitReview/projection';
@@ -114,9 +115,10 @@ type GitReplicaSyncOptions<TStored> = ReplicaSyncSchedule & {
 };
 
 interface ReplicaReadSlice<TParams, TStored> {
+  hydrate?: (params: TParams) => Promise<boolean>;
   useSync: (
     params: TParams | null | undefined,
-    options?: GitReplicaSyncOptions<TStored> & { shouldRetryOnError?: boolean },
+    options?: GitReplicaSyncOptions<TStored> & { enabled?: boolean; shouldRetryOnError?: boolean },
   ) => {
     error: unknown;
     isHydrated: boolean;
@@ -134,7 +136,7 @@ type ReplicaEntriesSelector = (
   state: GitReviewStore,
 ) => Record<string, { source?: string } | undefined>;
 
-const useGitReviewReplica = <TParams, TStored>(
+const useGitReviewReplica = <TParams extends { deviceId?: string }, TStored>(
   pick: (slices: GitReviewStore['slices']) => ReplicaReadSlice<TParams, TStored>,
   selectMap: (state: GitReviewStore) => Record<string, TStored>,
   selectEntries: ReplicaEntriesSelector,
@@ -144,20 +146,33 @@ const useGitReviewReplica = <TParams, TStored>(
   /** Params to sync; `null` pauses syncing while `params` still reads the stored row. */
   syncParams: TParams | null = params,
 ) => {
+  const rpcEnabled = useIsDeviceRpcEnabled(params?.deviceId);
   const key = params ? toKey(params) : undefined;
   const stored = useGitReviewStore((s) => (key ? selectMap(s)[key] : undefined));
   // Only a head response makes the row authoritative (`source: 'server'`).
   const isConfirmed = useGitReviewStore((s) => !!key && selectEntries(s)[key]?.source === 'server');
+  const slice = pick(useGitReviewStore.getState().slices);
+  // `useSync(..., { enabled: false })` skips both storage hydration and network
+  // sync. Hydrate persisted storage explicitly when offline so cached git state
+  // still paints without firing remote RPCs.
+  useEffect(() => {
+    if (!params || rpcEnabled) return;
+    void slice.hydrate?.(params);
+  }, [key, rpcEnabled]);
+
   // The driver forwards SWR options as given: a failed git read (dead path,
   // unreachable device, missing `gh`) is not retried, like the SWR hooks these replaced.
-  const { error, isHydrated, isValidating, revalidate } = pick(
-    useGitReviewStore.getState().slices,
-  ).useSync(syncParams, { ...schedule, shouldRetryOnError: false });
+  const { error, isHydrated, isValidating, revalidate } = slice.useSync(syncParams, {
+    ...schedule,
+    enabled: rpcEnabled,
+    shouldRetryOnError: false,
+  });
 
   return {
     error,
     isConfirmed,
-    isLoading: !!syncParams && stored === undefined && !error && (!isHydrated || isValidating),
+    isLoading:
+      rpcEnabled && !!syncParams && stored === undefined && !error && (!isHydrated || isValidating),
     isValidating,
     mutate: revalidate,
     stored,
@@ -165,7 +180,7 @@ const useGitReviewReplica = <TParams, TStored>(
 };
 
 /** A `GitReviewRead` replica, unwrapped into the SWR-shaped result. */
-const useGitReviewRead = <TParams, T>(
+const useGitReviewRead = <TParams extends { deviceId?: string }, T>(
   pick: (slices: GitReviewStore['slices']) => ReplicaReadSlice<TParams, GitReviewRead<T>>,
   selectMap: (state: GitReviewStore) => Record<string, GitReviewRead<T>>,
   selectEntries: ReplicaEntriesSelector,
@@ -245,7 +260,7 @@ interface GitStatusReadResult<T> {
 
 type GitStatusSlice<T> = Pick<
   ReplicaSlice<GitStatusStore, GitStatusParams, GitStatusRead<T>, any>,
-  'beginOptimistic' | 'fetch' | 'revalidate' | 'update' | 'useSync'
+  'beginOptimistic' | 'fetch' | 'hydrate' | 'revalidate' | 'update' | 'useSync'
 >;
 
 /**
@@ -263,6 +278,7 @@ const useGitStatusRead = <T>(
   enabled = true,
   branch?: string,
 ): GitStatusReadResult<T> => {
+  const rpcEnabled = useIsDeviceRpcEnabled(deviceId);
   const params = useMemo(
     () =>
       enabled && isEnabled(deviceId, path)
@@ -276,9 +292,16 @@ const useGitStatusRead = <T>(
   // hydrated or optimistic row is a paint-only stand-in. Consumers use this to
   // gate checkout / pull / push and the dead-directory hand-off.
   const isConfirmed = useGitStatusStore((s) => !!key && selectEntries(s)[key]?.source === 'server');
+  // Hydrate persisted storage explicitly while offline so cached git status
+  // still paints even though network synchronization is paused.
+  useEffect(() => {
+    if (!params || rpcEnabled) return;
+    void slice.hydrate(params);
+  }, [key, rpcEnabled]);
+
   // The driver forwards SWR options as given: a failed git read (dead path,
   // unreachable device) is not retried, like the SWR hooks these replaced.
-  const syncOptions = { ...schedule, shouldRetryOnError: false };
+  const syncOptions = { ...schedule, enabled: rpcEnabled, shouldRetryOnError: false };
   const { error, isHydrated, isValidating, revalidate } = slice.useSync(params, syncOptions);
 
   /**
@@ -344,7 +367,8 @@ const useGitStatusRead = <T>(
     data: stored?.value,
     error,
     isConfirmed,
-    isLoading: !!params && stored === undefined && !error && (!isHydrated || isValidating),
+    isLoading:
+      rpcEnabled && !!params && stored === undefined && !error && (!isHydrated || isValidating),
     isValidating,
     mutate,
     set,

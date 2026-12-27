@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { resolveAgainstCwd } from '@lobechat/local-file-shell/file';
 import { detectGitHubRepository, detectRepoType } from '@lobechat/local-file-shell/git';
+import { safeMatterOptions } from '@lobechat/utils/safeMatterOptions';
 import matter from 'gray-matter';
 
 import type {
@@ -146,7 +147,7 @@ const readStringField = (data: Record<string, unknown>, field: keyof SkillFrontm
  */
 const parseSkillFrontmatter = (raw: string): SkillFrontmatterFields => {
   try {
-    const { data } = matter(raw) as { data: Record<string, unknown> };
+    const { data } = matter(raw, safeMatterOptions) as { data: Record<string, unknown> };
     return {
       description: readStringField(data, 'description'),
       disableModelInvocation: data['disable-model-invocation'] === true,

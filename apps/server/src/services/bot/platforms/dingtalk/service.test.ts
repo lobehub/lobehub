@@ -30,7 +30,7 @@ describe('DingTalkMessageService', () => {
     ['dingtalk:group:cid1==', 'group', 'cid1=='],
     ['cid1==', 'group', 'cid1=='],
   ])('sends %s to a group', async (channelId, _type, id) => {
-    const result = await service.sendMessage({ channelId, content: 'hello' });
+    const result = await service.sendMessage({ channelId, content: 'hello', platform: 'dingtalk' });
 
     expect(api.sendGroupMessage).toHaveBeenCalledWith(id, {
       msgKey: 'sampleText',
@@ -46,7 +46,11 @@ describe('DingTalkMessageService', () => {
   it.each([['single:staff1'], ['dingtalk:single:staff1']])(
     'sends %s to a single chat',
     async (channelId) => {
-      const result = await service.sendMessage({ channelId, content: '# Title\nbody' });
+      const result = await service.sendMessage({
+        channelId,
+        content: '# Title\nbody',
+        platform: 'dingtalk',
+      });
 
       expect(api.sendSingleMessage).toHaveBeenCalledWith(['staff1'], {
         msgKey: 'sampleMarkdown',
@@ -64,6 +68,7 @@ describe('DingTalkMessageService', () => {
       ],
       channelId: 'group:cid1',
       content: 'see attached',
+      platform: 'dingtalk',
     });
 
     expect(result.attachmentsDelivered).toBe(1);

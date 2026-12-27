@@ -393,7 +393,7 @@ describe('buildRunLifecycle — sub-agent runs skip top-level effects', () => {
 describe('buildRunLifecycle.afterRunComplete — failed run notification', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  const error = { message: 'boom', type: 'AgentRuntimeError' };
+  const error = { message: 'boom', type: 'AgentRuntimeError' as const };
 
   it('announces a failed run with its error instead of a completion', async () => {
     const { get } = makeStore();

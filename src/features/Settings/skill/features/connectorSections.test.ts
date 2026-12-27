@@ -59,7 +59,7 @@ describe('buildIntegrationItems', () => {
       connectorAvailability: noConnectors,
       isComposioActive: () => false,
       isLobehubConnected: () => false,
-      recommendedSkills: [{ id: 'lobe-calculator', type: RecommendedSkillType.Builtin }],
+      recommendedSkills: [{ id: 'builtin-calculator', type: RecommendedSkillType.Builtin }],
     };
     expect(buildIntegrationItems(fixtures)).toEqual([]);
   });

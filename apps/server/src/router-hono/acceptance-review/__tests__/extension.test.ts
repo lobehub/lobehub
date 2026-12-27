@@ -13,7 +13,8 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProjectModel } from '@/database/models/project';
+import { ProjectRepository } from '@/database/repositories/project';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import {
   cleanupTestUser,
   createTestUser,
@@ -35,6 +36,7 @@ vi.mock('@/libs/oidc-provider/jwt', () => ({
     token: `minted|${userId}|${resource}`,
   }),
   verifyAcceptanceExtensionJWT: async (token: string) => {
+    if (token === 'outage') throw new TokenKeysUnavailableError();
     const [kind, userId] = token.split('|');
     if (kind !== 'ext' || !userId) throw new Error('invalid');
     return { userId };
@@ -108,7 +110,7 @@ describe('extension endpoints', () => {
     workspaceId = workspace.id;
     await serverDB.insert(workspaceMembers).values({ role: 'owner', userId: ownerId, workspaceId });
     const projectId = (
-      await new ProjectModel(serverDB, ownerId, workspaceId).create({
+      await new ProjectRepository(serverDB, ownerId, workspaceId).create({
         identifier: 'SITE',
         name: 'Fieldnotes 官网',
       })
@@ -176,6 +178,11 @@ describe('extension endpoints', () => {
       const response = await get(guestId, '/targets');
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ acceptances: [], sites: [], workspaces: [] });
+    });
+
+    it('does not call a token wrong while tokens cannot be checked', async () => {
+      const headers = { authorization: 'Bearer outage' };
+      expect((await app.request(`${BASE}/targets`, { headers })).status).toBe(503);
     });
 
     it('refuses a missing or non-extension token', async () => {

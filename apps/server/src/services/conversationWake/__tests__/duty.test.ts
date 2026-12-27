@@ -2,7 +2,7 @@
 import { BOT_WAKE_SETTING_KEYS as K, parseBotWakeSettings } from '../config';
 import type { WakeDutyJudge } from '../policies';
 import { createDutyPolicy, DUTY_HELPFUL_TAG, DUTY_POLICY_ID } from '../policies';
-import type { WakeAuthor, WakeConversationLine, WakeSignal } from '../types';
+import type { WakeAuthor, WakeConversationLine, WakeSignal, WakeStateSnapshot } from '../types';
 
 const teammate: WakeAuthor = {
   id: 'bob',
@@ -22,6 +22,13 @@ const signal = (overrides: Partial<WakeSignal> = {}): WakeSignal => ({
   ...overrides,
 });
 
+const state = (overrides: Partial<WakeStateSnapshot> = {}): WakeStateSnapshot => ({
+  explicitMention: false,
+  replyToBot: false,
+  threadSubscribed: false,
+  ...overrides,
+});
+
 const rules = (threshold = 0.7, duties: string | undefined = DUTIES) =>
   parseBotWakeSettings({
     [K.customInstructions]: 'Leave release chatter alone.',
@@ -36,7 +43,7 @@ const judgeScoring = (inDuty: number, duty = '评估需求') =>
 const run = (judge: WakeDutyJudge, s: WakeSignal = signal(), timeoutMs?: number) =>
   createDutyPolicy(rules(), judge, timeoutMs).evaluate({
     signal: s,
-    state: { conversation: { botNames: ['Nasa'], recent: [] } },
+    state: state({ conversation: { botNames: ['Nasa'], recent: [] } }),
   });
 
 describe('duty policy', () => {
@@ -77,7 +84,7 @@ describe('duty policy', () => {
       createDutyPolicy(
         parseBotWakeSettings({ [K.duties]: DUTIES, [K.disabled]: false }).rules,
         judgeScoring(score),
-      ).evaluate({ signal: signal(), state: {} });
+      ).evaluate({ signal: signal(), state: state() });
 
     expect((await at(0.65)).verdict).toBe('allow');
     expect((await at(0.64)).verdict).toBe('deny');
@@ -87,7 +94,7 @@ describe('duty policy', () => {
     const judge = judgeScoring(1);
     const result = await createDutyPolicy(rules(0.7, '   '), judge).evaluate({
       signal: signal(),
-      state: {},
+      state: state(),
     });
 
     expect([result.verdict, result.reason]).toEqual(['abstain', 'no-duties']);
@@ -111,14 +118,14 @@ describe('duty policy', () => {
     const after = (line: Partial<WakeConversationLine>, at = NOW - 30_000) =>
       createDutyPolicy(rules(), judge).evaluate({
         signal: signal({ applicationId: 'bot-app' }),
-        state: {
+        state: state({
           conversation: {
             botNames: ['Nasa'],
             recent: [
               { at, authorId: 'carol', id: 'm0', isBot: false, text: '我先这么改', ...line },
             ],
           },
-        },
+        }),
       });
 
     // Another agent in the thread: the owner is answering it, not asking this bot.
@@ -189,7 +196,7 @@ describe('duty policy', () => {
     expect(lowered.duties.helpfulThreshold).toBe(0.55);
     const result = await createDutyPolicy(lowered, judge).evaluate({
       signal: signal(),
-      state: { conversation: { botNames: ['Nasa'], recent: [] } },
+      state: state({ conversation: { botNames: ['Nasa'], recent: [] } }),
     });
     expect(result.verdict).toBe('allow');
   });

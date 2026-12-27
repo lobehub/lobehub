@@ -30,7 +30,8 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
-  mono: { fontFamily: cssVar.fontFamilyCode, fontSize: '12px' },
+  mono: { fontFamily: cssVar.fontFamilyCode, fontSize: '12px', lineHeight: '16px' },
+  title: { lineHeight: '20px', whiteSpace: 'nowrap' },
 });
 
 /** GitHub mark standing in for the avatar of a wake-up message. */
@@ -54,8 +55,8 @@ export const ScmEventSenderTitle = memo<{ source: ScmEventAttributes }>(({ sourc
   const url = safeScmUrl(source.url);
 
   return (
-    <Flexbox align={'flex-end'} gap={2} style={{ minWidth: 0 }}>
-      <Text style={{ whiteSpace: 'nowrap' }} weight={500}>
+    <Flexbox align={'flex-end'} style={{ minWidth: 0 }}>
+      <Text className={stylex.props(styles.title).className} weight={500}>
         {url ? (
           <a {...stylex.props(styles.link)} href={url} rel="noreferrer" target="_blank">
             {title}

@@ -85,6 +85,10 @@ export default defineFixtures({
       name: 'mcp_tool_call',
     },
     {
+      description: 'Preview Codex subagent rendering.',
+      name: 'collab_tool_call',
+    },
+    {
       description: 'Preview Codex todo list rendering.',
       name: 'todo_list',
     },
@@ -181,6 +185,21 @@ export default defineFixtures({
         linesDeleted: 0,
       },
     }),
+    collab_tool_call: single({
+      args: { prompt: 'Find every place that still reads the old setting.', tool: 'wait' },
+      pluginState: {
+        agents_states: {
+          'thread-1': {
+            message: 'Three files still read it:\n\n- `config.ts`\n- `boot.ts`\n- `cli.ts`',
+            status: 'completed',
+          },
+          'thread-2': { status: 'running' },
+        },
+        prompt: 'Find every place that still reads the old setting.',
+        receiver_thread_ids: ['thread-1', 'thread-2'],
+        tool: 'wait',
+      },
+    }),
     mcp_tool_call: variants([
       {
         args: {
@@ -262,6 +281,12 @@ export default defineFixtures({
         },
       },
     ]),
+    proposed_plan: single({
+      args: {},
+      content:
+        '## Unify the tool results\n\n1. Move the shared card into one package.\n2. Rebuild each result on it.\n3. Add a test that fails on a card of its own.',
+      pluginState: { plan: { completed: true } },
+    }),
     todo_list: single({
       args: {
         items: [

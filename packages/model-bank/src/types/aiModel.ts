@@ -21,6 +21,7 @@ import {
 } from './reasoningEffort';
 
 export * from './chatImageResolution';
+export * from './contextCaching';
 export * from './legacyReasoningEffort';
 export * from './reasoningEffort';
 
@@ -413,14 +414,54 @@ export const MODEL_REASONING_CONFIG_KEYS = Object.keys(
   AiModelReasoningConfigSchema.shape,
 ) as (keyof AiModelReasoningConfig)[];
 
+/** The reasoning fields alone, e.g. what a topic pins out of the user's model settings. */
+export const pickReasoningConfig = (
+  config?: AiModelReasoningConfig | null,
+): AiModelReasoningConfig => {
+  const result: AiModelReasoningConfig = {};
+  if (!config) return result;
+
+  for (const key of MODEL_REASONING_CONFIG_KEYS) {
+    const value = config[key];
+    if (value !== undefined) (result as Record<string, unknown>)[key] = value;
+  }
+
+  return result;
+};
+
+/**
+ * Everything the user saves per model instance (`ai_models.config.chatConfig`):
+ * the reasoning picks plus settings that topics do not pin.
+ */
+export interface AiModelChatConfig extends AiModelReasoningConfig {
+  /**
+   * Let Claude drop replayed thinking it can no longer verify instead of failing the
+   * request. On when unset; no effect while historical reasoning is not replayed.
+   */
+  dropMismatchedThinking?: boolean;
+  /**
+   * Replay historical reasoning. Set per model: agents and topics have no say.
+   * Unset means the default, see `resolvePreserveThinkingSetting` in `@lobechat/mecha`.
+   */
+  preserveThinking?: boolean;
+}
+
+export const AiModelChatConfigWriteSchema = z.intersection(
+  AiModelReasoningConfigWriteSchema,
+  z.object({
+    dropMismatchedThinking: z.boolean().optional(),
+    preserveThinking: z.boolean().optional(),
+  }),
+) as z.ZodType<AiModelChatConfig, AiModelChatConfig>;
+
 export const REASONING_MODES = ['standard', 'pro'] as const;
 
 export interface AiModelConfig {
   /**
-   * User-level default reasoning params for this model instance; see
-   * AiModelReasoningConfig. Not synced from remote model lists.
+   * User-level chat settings for this model instance; see
+   * AiModelChatConfig. Not synced from remote model lists.
    */
-  chatConfig?: AiModelReasoningConfig;
+  chatConfig?: AiModelChatConfig;
 
   /**
    * used in azure and volcengine
@@ -442,7 +483,6 @@ export type ExtendParamsType =
   | 'enableReasoning'
   | 'preserveThinking'
   | 'enableAdaptiveThinking'
-  | 'contextCachingTTL'
   | 'disableContextCaching'
   | 'reasoningMode'
   | 'textVerbosity'
@@ -457,6 +497,8 @@ export type ExtendParamsType =
 export type DisabledParamType = 'temperature' | 'top_p' | 'frequency_penalty' | 'presence_penalty';
 
 export interface AiModelSettings {
+  /** Prompt cache lifetime for this model. Omit to use the runtime default. */
+  contextCachingTTL?: '5m' | '1h';
   /**
    * Chat params that should be hidden from the agent config UI and stripped from
    * outbound requests. Use this for models whose API rejects specific sampling
@@ -488,7 +530,6 @@ export const ExtendParamsTypeSchema = z.enum([
   'enableReasoning',
   'preserveThinking',
   'enableAdaptiveThinking',
-  'contextCachingTTL',
   'disableContextCaching',
   'reasoningMode',
   'textVerbosity',
@@ -511,6 +552,7 @@ export const DisabledParamTypeSchema = z.enum([
 ]);
 
 export const AiModelSettingsSchema = z.object({
+  contextCachingTTL: z.enum(['5m', '1h']).optional(),
   disabledParams: z.array(DisabledParamTypeSchema).optional(),
   extendParams: z.array(ExtendParamsTypeSchema).optional(),
   reasoningEffort: AiModelReasoningEffortSettingsSchema.optional(),
@@ -718,11 +760,31 @@ export interface AiProviderModelListItem {
   visible?: boolean;
   /** Voice catalog of a built-in `tts` model, carried over from its card. */
   voices?: TTSVoice[];
+  /** Capabilities saved on the workspace row before catalog defaults were merged. */
+  workspaceAbilities?: ModelAbilities;
+  /** The editor saves the caller's row, which can differ from the displayed definition. */
+  workspaceCache?: {
+    contextCachingTTL?: AiModelSettings['contextCachingTTL'];
+    hasDefinition: boolean;
+  };
+  /** Multiple workspace rows may have different overrides for the same catalog model. */
+  workspaceHasMultipleRows?: boolean;
+  /** Editable fields the workspace definition cannot inherit from its catalog card. */
+  workspaceOverrides?: (keyof UpdateAiModelParams | (typeof EDITABLE_MODEL_SETTINGS)[number])[];
 }
 
 // Update
+export const EDITABLE_MODEL_SETTINGS = [
+  'contextCachingTTL',
+  'extendParams',
+  'reasoningEffort',
+  'ttsVoice',
+] as const satisfies readonly (keyof AiModelSettings)[];
+
 export const UpdateAiModelSchema = z.object({
   abilities: AiModelAbilitiesSchema.optional(),
+  /** Other submitted fields only seed a missing workspace definition. */
+  cacheDurationOnly: z.boolean().optional(),
   // NOTE: `chatConfig` is deliberately NOT accepted here — model-instance reasoning
   // defaults go through the dedicated updateAiModelReasoningConfig procedure so the
   // generic update path can never carry (and thus never stomp) that namespace.
@@ -733,6 +795,12 @@ export const UpdateAiModelSchema = z.object({
     .optional(),
   contextWindowTokens: z.number().nullish(),
   displayName: z.string().nullish(),
+  /** The form edits only these keys, clearing listed keys omitted from settings. */
+  editedSettings: z
+    .array(z.enum(EDITABLE_MODEL_SETTINGS))
+    .min(1)
+    .max(EDITABLE_MODEL_SETTINGS.length)
+    .optional(),
   settings: AiModelSettingsSchema.optional(),
   type: AiModelTypeSchema.optional(),
 });

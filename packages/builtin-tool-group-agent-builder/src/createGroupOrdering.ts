@@ -1,3 +1,5 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
+
 import { GroupAgentBuilderApiName, GroupAgentBuilderIdentifier } from './types';
 
 interface ToolCallRef {
@@ -23,7 +25,7 @@ export const findSiblingCreateGroupCallIds = (
   (tools ?? [])
     .filter(
       (tool) =>
-        tool.identifier === GroupAgentBuilderIdentifier &&
+        normalizeBuiltinToolIdentifier(tool.identifier ?? '') === GroupAgentBuilderIdentifier &&
         tool.apiName === GroupAgentBuilderApiName.createGroup &&
         !!tool.id &&
         tool.id !== toolCallId,

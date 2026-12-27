@@ -1,7 +1,12 @@
 'use client';
 
+import {
+  TOOL_RESULT_IMAGE_MAX_HEIGHT,
+  ToolResult,
+  ToolResultCode,
+  ToolResultImages,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Highlighter, Image, PreviewGroup } from '@lobehub/ui';
 import path from 'path-browserify-esm';
 import { memo, useMemo } from 'react';
 
@@ -35,8 +40,6 @@ interface ReadPluginState {
  * style output; we keep the line numbers conceptually via Highlighter's own
  * gutter when available, and otherwise just display the raw source.
  */
-const IMAGE_MAX_HEIGHT = 600;
-
 const stripLineNumbers = (text: string): string => {
   if (!text) return '';
   return text
@@ -62,35 +65,23 @@ const Read = memo<BuiltinRenderProps<ReadArgs, ReadPluginState>>(
 
     if (images.length > 0) {
       return (
-        <PreviewGroup>
-          <Flexbox horizontal gap={8} style={{ flexWrap: 'wrap' }}>
-            {images.map((image, index) => (
-              <Image
-                alt={filePath || image.mediaType || ''}
-                key={image.fileId || image.url || index}
-                maxHeight={IMAGE_MAX_HEIGHT}
-                src={image.url}
-                style={{ borderRadius: 8 }}
-                {...reservedImageProps(image, IMAGE_MAX_HEIGHT)}
-              />
-            ))}
-          </Flexbox>
-        </PreviewGroup>
+        <ToolResultImages
+          alt={filePath}
+          images={images.map((image) => ({
+            alt: filePath || image.mediaType,
+            url: image.url,
+            ...reservedImageProps(image, TOOL_RESULT_IMAGE_MAX_HEIGHT),
+          }))}
+        />
       );
     }
 
     if (!source) return null;
 
     return (
-      <Highlighter
-        wrap
-        language={ext || 'text'}
-        showLanguage={false}
-        style={{ maxHeight: 240, overflow: 'auto' }}
-        variant={'borderless'}
-      >
-        {source}
-      </Highlighter>
+      <ToolResult>
+        <ToolResultCode language={ext || undefined}>{source}</ToolResultCode>
+      </ToolResult>
     );
   },
 );

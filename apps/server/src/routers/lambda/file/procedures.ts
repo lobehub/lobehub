@@ -6,6 +6,7 @@ import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { ChunkModel } from '@/database/models/chunk';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
+import { GenerationModel } from '@/database/models/generation';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { KnowledgeRepo } from '@/database/repositories/knowledge';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -32,6 +33,7 @@ export const fileProcedure = wsCompatProcedure.use(serverDatabase).use(async (op
       fileModel: new FileModel(ctx.serverDB, ctx.userId, wsId),
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
       fileUploadService: new FileUploadService(ctx.serverDB, ctx.userId, wsId),
+      generationModel: new GenerationModel(ctx.serverDB, ctx.userId, wsId),
       knowledgeBaseModel: new KnowledgeBaseModel(ctx.serverDB, ctx.userId, wsId),
       knowledgeRepo: new KnowledgeRepo(ctx.serverDB, ctx.userId, wsId),
     },
@@ -87,10 +89,16 @@ export const getKnowledgeItemStatusMap = async (
         ? embeddingTaskMap.get(item.embeddingTaskId)
         : null;
 
+      // No chunk rows means "not parsed" only while no chunking has finished; once
+      // it has, the file was parsed into zero chunks and must not read as unknown.
+      const chunkCount =
+        chunkCountMap.get(item.fileId ?? item.id) ??
+        (chunkTask?.status === AsyncTaskStatus.Success ? 0 : null);
+
       return [
         item.id,
         {
-          chunkCount: chunkCountMap.get(item.fileId ?? item.id) ?? null,
+          chunkCount,
           chunkingError: (chunkTask?.error as IAsyncTaskError | null | undefined) ?? null,
           chunkingStatus: (chunkTask?.status as AsyncTaskStatus | null | undefined) ?? null,
           embeddingError: (embeddingTask?.error as IAsyncTaskError | null | undefined) ?? null,

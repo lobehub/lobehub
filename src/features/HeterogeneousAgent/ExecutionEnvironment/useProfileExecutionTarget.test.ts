@@ -172,13 +172,13 @@ describe('useProfileExecutionTarget', () => {
     expect(result.current.isSelectable).toBe(false);
   });
 
-  it('resolves a LobeHub agent with no target to No device on the web, even with a gateway', () => {
+  it('resolves a LobeHub agent with no target to Auto on the web, even with a gateway', () => {
     testState.isDesktop = false;
     testState.agencyConfig = {};
 
     const { result } = renderHook(() => useProfileExecutionTarget('agent-1'));
 
-    expect(result.current.target).toBe('none');
+    expect(result.current.target).toBe('auto');
   });
 
   it('resolves a LobeHub agent with no target to this computer on desktop', () => {
@@ -190,14 +190,14 @@ describe('useProfileExecutionTarget', () => {
     expect(result.current.target).toBe('local');
   });
 
-  it('keeps a LobeHub agent on No device without a gateway on the web', () => {
+  it('keeps a LobeHub agent on Auto without a gateway on the web', () => {
     testState.gateway = false;
     testState.isDesktop = false;
     testState.agencyConfig = {};
 
     const { result } = renderHook(() => useProfileExecutionTarget('agent-1'));
 
-    expect(result.current.target).toBe('none');
+    expect(result.current.target).toBe('auto');
   });
 
   it('names the device a LobeHub agent is bound to', () => {

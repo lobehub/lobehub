@@ -36,6 +36,8 @@ interface ResolveArgs {
   fileAccessScope?: FileAccessScope;
   fileIds: string[];
   userId: string;
+  /** The visitor must own each attachment. Public workspace files of other members don't count. */
+  visitorOwned?: boolean;
   workspaceId?: string;
 }
 
@@ -72,6 +74,7 @@ export const resolveAttachmentsByFileIds = async ({
   fileAccessScope = ordinaryFileAccessScope,
   fileIds,
   userId,
+  visitorOwned,
   workspaceId,
 }: ResolveArgs): Promise<ResolvedAttachments> => {
   const result: ResolvedAttachments = {
@@ -102,12 +105,14 @@ export const resolveAttachmentsByFileIds = async ({
   const resolved = await Promise.all(
     dedupedFileIds.map(async (id) => {
       const file = recordById.get(id);
-      if (!file) {
+      if (!file || (visitorOwned && file.userId !== userId)) {
         return { id, missing: true as const };
       }
       // The same file access URL every later step reloads the message with (see
       // `queryMessagesFromDB`), so the turn's first LLM call renders it identically.
-      const resolvedUrl = (await fileService.getFileAccessUrl(file)) || file.url;
+      const resolvedUrl = visitorOwned
+        ? await fileService.createCachedPreSignedUrlForPreview(file.url)
+        : (await fileService.getFileAccessUrl(file)) || file.url;
       const fileType = file.fileType || '';
       if (
         fileType.startsWith('image') ||

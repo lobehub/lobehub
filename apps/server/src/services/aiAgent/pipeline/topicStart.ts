@@ -3,7 +3,6 @@ import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
 import { deriveAgentInterventionContinuationOperationId } from '@/business/server/agent-run/agentInterventionIdentity';
-import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -14,13 +13,16 @@ import {
   type SupersedeRecord,
 } from '@/server/services/agentRuntime/foregroundOperation';
 import { isOperationLeaseFresh } from '@/server/services/agentRuntime/operationLease';
+import { releaseAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { redisService } from '@/server/services/redis';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
+import type { RunFacts } from '../runFacts';
 import {
   acquireTopicStartReservation,
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '../topicStartReservation';
 import type { InternalExecAgentParams } from '../types';
 
@@ -35,6 +37,8 @@ export interface TopicStartDeps {
     operationId?: string;
     topicId?: string;
   }) => Promise<{ deviceCancellationConfirmed?: boolean; success: boolean }>;
+  /** The turn's shared facts, when the caller runs inside one; the topic read joins it. */
+  runFacts?: RunFacts;
   topicModel: TopicModel;
   userId: string;
   workspaceId?: string;
@@ -101,7 +105,11 @@ export const supersedeRunningForegroundOperation = async (
   topicId: string,
   alreadyHandledOperationIds: (string | undefined)[],
 ): Promise<SupersededOperation | undefined> => {
-  const topic = await deps.topicModel.findById(topicId);
+  // Inside the reservation, so this read is fresh; the turn's later stages
+  // reuse it unless an interrupt below rewrites the topic.
+  const topic = deps.runFacts
+    ? await deps.runFacts.topic(topicId, () => deps.topicModel.findById(topicId))
+    : await deps.topicModel.findById(topicId);
   const marker = topic?.metadata?.runningOperation;
   const holderId = marker?.operationId;
   if (!holderId || alreadyHandledOperationIds.includes(holderId)) return;
@@ -147,6 +155,9 @@ export const supersedeRunningForegroundOperation = async (
     kind,
   );
   const interrupted = await deps.interruptTask({ operationId: holderId, topicId });
+  // Interrupting rewrites the topic's metadata, so the row read above is
+  // stale: the next stage of this turn reads the topic again.
+  deps.runFacts?.invalidateTopic(topicId);
   // Unconfirmed only when the run has no runtime state left but its row has
   // not settled yet: nothing executes its next step, so the send proceeds
   // rather than failing on a run that cannot spend any more.
@@ -155,7 +166,7 @@ export const supersedeRunningForegroundOperation = async (
   }
   // The interrupted run settles at its next step boundary; free its slot now
   // so the send that replaces it is not refused for the run it just stopped.
-  await releaseAgentRunSlot(deps.userId, holderId);
+  await releaseAgentRunSlot({ userId: deps.userId, workspaceId: deps.workspaceId }, holderId);
   return { holderId, kind };
 };
 
@@ -302,7 +313,10 @@ export const runWithTopicStart = async (
     if (interruption.deviceCancellationConfirmed === false) {
       throw new Error('Replaced heterogeneous agent process did not confirm termination');
     }
-    await releaseAgentRunSlot(deps.userId, replacesOperationId);
+    await releaseAgentRunSlot(
+      { userId: deps.userId, workspaceId: deps.workspaceId },
+      replacesOperationId,
+    );
   }
   const reserved = await acquireTopicStartReservation({
     allowSameReservationReentry: !params.approvalResolutionRequestId,
@@ -317,7 +331,7 @@ export const runWithTopicStart = async (
   });
 
   if (!reserved) {
-    throw new TopicStartReservationError(`Topic not found: ${topicId}`);
+    throw new TopicStartTopicNotFoundError(topicId);
   }
 
   try {
@@ -328,7 +342,10 @@ export const runWithTopicStart = async (
             params.topicStartOwnerOperationId,
           ])
         : undefined;
-    const result = await run(params);
+    const result = await run({
+      ...params,
+      followsStoppedRun: Boolean(superseded || replacesOperationId),
+    });
     if (superseded) {
       await recordSupersede(deps, topicId, result.operationId, superseded, params);
     }

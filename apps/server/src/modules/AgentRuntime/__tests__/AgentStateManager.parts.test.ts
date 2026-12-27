@@ -28,6 +28,7 @@ const { fakeRedis } = vi.hoisted(() => {
       return entry || hashes.has(key) ? 1 : 0;
     },
     get: async (key: string) => live(key)?.value ?? null,
+    hget: async (key: string, field: string) => hashes.get(key)?.[field] ?? null,
     hmget: async (key: string, ...fields: string[]) =>
       fields.map((field) => hashes.get(key)?.[field] ?? null),
     hmset: async (key: string, values: Record<string, unknown>) => {
@@ -120,10 +121,11 @@ const buildState = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const setFlags = ({ parts, slim }: { parts: boolean; slim: boolean }) => {
+const setLayout = ({ parts, slim }: { parts: boolean; slim: boolean }) => {
   resetSlimAgentStateCache();
+  if (parts) delete process.env.AGENT_RUNTIME_STATE_PARTS;
+  else process.env.AGENT_RUNTIME_STATE_PARTS = '0';
   vi.mocked(getServerFeatureFlagsStateFromRuntimeConfig).mockResolvedValue({
-    enableAgentStateParts: parts,
     enableSlimAgentState: slim,
   } as any);
 };
@@ -141,7 +143,7 @@ describe('AgentStateManager fixed parts by hash', () => {
     fakeRedis.reset();
     resetSlimAgentStateCache();
     resetStatePartCache();
-    setFlags({ parts: true, slim: true });
+    setLayout({ parts: true, slim: true });
     manager = new AgentStateManager();
   });
 
@@ -224,7 +226,70 @@ describe('AgentStateManager fixed parts by hash', () => {
     fakeRedis.calls.length = 0;
 
     expect(await manager.loadAgentState('op-1')).toEqual(buildState());
-    expect(fakeRedis.calls.map(([name]) => name)).toEqual(['get']);
+    // Neither the parts nor the blob: only whether the blob is still the saved one.
+    expect(fakeRedis.calls.map(([name]) => name)).toEqual(['hmget']);
+  });
+
+  describe('loading a step result back in the process that saved it', () => {
+    const names = () => fakeRedis.calls.map(([name]) => name);
+
+    it('reads the blob another process saved since', async () => {
+      await save(manager, 'op-1', buildState());
+      await new AgentStateManager().saveAgentState(
+        'op-1',
+        buildState({ status: 'interrupted' }) as any,
+      );
+
+      expect(await manager.loadAgentState('op-1')).toMatchObject({ status: 'interrupted' });
+    });
+
+    it('reads a blob saved by an instance that writes no revision', async () => {
+      await save(manager, 'op-1', buildState());
+      const changed = JSON.stringify({ ...storedBlob('op-1'), stepCount: 9 });
+      await (fakeRedis as any).setex('agent_runtime_state:op-1', 7200, changed);
+      await (fakeRedis as any).hmset('agent_runtime_meta:op-1', {
+        lastActiveAt: '2030-01-01T00:00:00Z',
+      });
+
+      expect(await manager.loadAgentState('op-1')).toMatchObject({ stepCount: 9 });
+    });
+
+    it('reads the stored blob after a save that stored it but failed', async () => {
+      await save(manager, 'op-1', buildState());
+      fakeRedis.failing.add('hmset');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(save(manager, 'op-1', buildState({ stepCount: 2 }))).rejects.toThrow();
+
+      expect(await manager.loadAgentState('op-1')).toMatchObject({ stepCount: 2 });
+    });
+
+    it('hands out a fresh object and holds the blob for one load only', async () => {
+      await save(manager, 'op-1', buildState());
+      const first = await manager.loadAgentState('op-1');
+      (first as any).stepCount = 99;
+      fakeRedis.calls.length = 0;
+
+      expect(await manager.loadAgentState('op-1')).toEqual(buildState());
+      expect(names()).toEqual(['get']);
+    });
+
+    it('holds nothing once the step lock is released', async () => {
+      await save(manager, 'op-1', buildState());
+      await manager.releaseStepLock('op-1', 1).catch(() => {});
+      fakeRedis.calls.length = 0;
+
+      await manager.loadAgentState('op-1');
+      expect(names()).toEqual(['get']);
+    });
+  });
+
+  it('resolves a save with the status it replaced', async () => {
+    const running = buildState();
+    await expect(save(manager, 'op-1', running)).resolves.toEqual({ previousStatus: undefined });
+    await expect(
+      manager.saveAgentState('op-1', buildState({ status: 'done' }) as any),
+    ).resolves.toEqual({ previousStatus: 'running' });
+    await expect(save(manager, 'op-1', running)).resolves.toEqual({ previousStatus: 'done' });
   });
 
   it('re-uploads a cached part whose key expired', async () => {
@@ -348,8 +413,8 @@ describe('AgentStateManager fixed parts by hash', () => {
     expect(await manager.loadAgentState('op-1')).toEqual(state);
   });
 
-  it('stores parts by hash without slimming when only the parts flag is on', async () => {
-    setFlags({ parts: true, slim: false });
+  it('stores parts by hash without slimming while the slim flag is off', async () => {
+    setLayout({ parts: true, slim: false });
     await save(manager, 'op-1', buildState());
 
     const blob = storedBlob('op-1');
@@ -359,8 +424,8 @@ describe('AgentStateManager fixed parts by hash', () => {
     expect(await manager.loadAgentState('op-1')).toEqual(buildState());
   });
 
-  it('keeps the legacy layout when only the slim flag is on', async () => {
-    setFlags({ parts: false, slim: true });
+  it('keeps the parts inline but slims under the AGENT_RUNTIME_STATE_PARTS=0 kill switch', async () => {
+    setLayout({ parts: false, slim: true });
     await save(manager, 'op-1', buildState());
 
     const blob = storedBlob('op-1');
@@ -370,24 +435,25 @@ describe('AgentStateManager fixed parts by hash', () => {
     expect(partUploads()).toHaveLength(0);
   });
 
-  it('keeps the legacy layout under the AGENT_RUNTIME_STATE_PARTS=0 kill switch', async () => {
-    process.env.AGENT_RUNTIME_STATE_PARTS = '0';
+  it('stores parts by hash even when the flags cannot be read', async () => {
+    vi.mocked(getServerFeatureFlagsStateFromRuntimeConfig).mockRejectedValue(new Error('down'));
     await save(manager, 'op-1', buildState());
 
-    expect(storedBlob('op-1').__parts).toBeUndefined();
-    expect(partUploads()).toHaveLength(0);
+    const blob = storedBlob('op-1');
+    expect(blob.__parts).toBeDefined();
+    expect(blob.__slim).toBeUndefined();
   });
 
   it.each([
     ['on to off', true, false],
     ['off to on', false, true],
-  ])('loads an operation whose parts flag flipped %s between steps', async (_, first, second) => {
-    setFlags({ parts: first, slim: true });
+  ])('loads an operation whose parts layout flipped %s between steps', async (_, first, second) => {
+    setLayout({ parts: first, slim: true });
     await save(manager, 'op-1', buildState());
     // The next step runs in another process on the loaded state.
     resetStatePartCache();
-    const loaded = (await manager.loadAgentState('op-1')) as Record<string, unknown>;
-    setFlags({ parts: second, slim: true });
+    const loaded = (await manager.loadAgentState('op-1')) as unknown as Record<string, unknown>;
+    setLayout({ parts: second, slim: true });
     await save(manager, 'op-1', { ...loaded, stepCount: 2 });
 
     resetStatePartCache();
@@ -395,9 +461,9 @@ describe('AgentStateManager fixed parts by hash', () => {
   });
 
   it('loads a blob saved in the legacy layout', async () => {
-    setFlags({ parts: false, slim: false });
+    setLayout({ parts: false, slim: false });
     await save(manager, 'op-1', buildState());
-    setFlags({ parts: true, slim: true });
+    setLayout({ parts: true, slim: true });
     resetStatePartCache();
 
     expect(await manager.loadAgentState('op-1')).toEqual(buildState());
@@ -469,5 +535,17 @@ describe('AgentStateManager operation metadata', () => {
 
   it('returns null for an operation without metadata', async () => {
     expect(await new AgentStateManager().getOperationMetadata('missing')).toBeNull();
+  });
+
+  it('rethrows a failed read only when asked, so it is not mistaken for a missing operation', async () => {
+    const manager = new AgentStateManager();
+    const redis = (manager as unknown as { redis: { hmget: () => Promise<unknown> } }).redis;
+    vi.spyOn(redis, 'hmget').mockRejectedValue(new Error('redis down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await manager.getOperationMetadata('op-1')).toBeNull();
+    await expect(manager.getOperationMetadata('op-1', { throwOnError: true })).rejects.toThrow(
+      'redis down',
+    );
   });
 });

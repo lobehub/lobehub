@@ -15,8 +15,8 @@ const utf16 = (text: string, order: 'le' | 'be', bom = false) => {
   return out;
 };
 
-const concat = (...parts: number[][] | Uint8Array[]) =>
-  Uint8Array.from((parts as ArrayLike<number>[]).flatMap((p) => [...p]));
+const concat = (...parts: (number[] | Uint8Array)[]) =>
+  Uint8Array.from(parts.flatMap((p) => [...p]));
 
 const PNG_HEADER = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,

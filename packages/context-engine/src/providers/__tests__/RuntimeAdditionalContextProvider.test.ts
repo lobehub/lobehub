@@ -165,7 +165,6 @@ describe('RuntimeAdditionalContextProvider', () => {
           sections: [{ format: 'compact_json', tag: 'boards', value: [{ id: 'b1' }] }],
           type: 'sections',
         },
-        id: 'canvas',
         placement: 'virtual_tail',
         presentation: 'tool_result',
         wrapper: { tag: 'canvas_snapshot' },

@@ -7,6 +7,7 @@ import { createContextInner } from '@/libs/trpc/lambda/context';
 import { notebookRouter } from './notebook';
 
 const mocks = vi.hoisted(() => ({
+  assertCount: vi.fn(),
   assertWrite: vi.fn(),
   update: vi.fn(),
   associate: vi.fn(),
@@ -20,7 +21,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn().mockResolvedValue({}) }));
 vi.mock('@/database/models/document', () => ({
   DocumentModel: vi.fn().mockImplementation(function () {
-    return { create: mocks.create, findById: mocks.findDocumentById, update: mocks.update };
+    return {
+      countPersonalAuthoredDocuments: vi.fn().mockResolvedValue(0),
+      create: mocks.create,
+      findById: mocks.findDocumentById,
+      update: mocks.update,
+    };
   }),
 }));
 vi.mock('@/database/models/topicDocument', () => ({
@@ -44,6 +50,7 @@ vi.mock('@/database/models/work', () => ({
   }),
 }));
 vi.mock('@/server/services/document/writeLimit', () => ({
+  assertDocumentCreateWithinCountLimit: mocks.assertCount,
   assertDocumentWriteWithinLimit: mocks.assertWrite,
 }));
 vi.mock('@/server/services/resourcePermission', () => ({
@@ -215,6 +222,28 @@ describe('notebook document character limit', () => {
     await expect((await caller()).createDocument(input)).rejects.toThrow('too long');
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.associate).not.toHaveBeenCalled();
+  });
+
+  it('creates nothing when the total document count limit refuses creation', async () => {
+    mocks.assertCount.mockRejectedValue(new Error('Document limit reached'));
+
+    await expect((await caller()).createDocument(input)).rejects.toThrow('Document limit reached');
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.associate).not.toHaveBeenCalled();
+  });
+
+  it('normalizes client-supplied non-authored sourceType values so the count limit cannot be bypassed', async () => {
+    await (await caller()).createDocument({ ...input, sourceType: 'web' });
+
+    expect(mocks.assertCount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileType: 'markdown',
+        source: 'user',
+        sourceType: 'api',
+        userId: 'user-1',
+      }),
+    );
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'api' }));
   });
 
   it('rejects content above the request backstop', async () => {

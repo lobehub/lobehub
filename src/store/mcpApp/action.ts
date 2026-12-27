@@ -6,6 +6,7 @@ import {
   type McpAppConversationHost,
   type McpAppEntryState,
   type McpAppViewState,
+  type McpLinkApp,
   useMcpAppStore,
 } from './store';
 
@@ -238,13 +239,23 @@ export class McpAppActionImpl {
       'mcpApp/settleEntry',
     );
   };
+  setLinkApps = (linkApps: McpLinkApp[]) =>
+    useMcpAppStore.setState({ linkApps }, false, 'mcpApp/setLinkApps');
+  showLink = (id: string, url: string) =>
+    useMcpAppStore.setState(
+      (s) => ({ links: { ...s.links, [id]: { id: (s.links[id]?.id ?? 0) + 1, url } } }),
+      false,
+      'mcpApp/showLink',
+    );
   /** The tab closed: opening it again calls the tool afresh. */
   forgetEntries = (ids: string[]) => {
     const gone = new Set(ids);
-    const { entries } = useMcpAppStore.getState();
+    const { entries, links } = useMcpAppStore.getState();
     if (!Object.keys(entries).some((id) => gone.has(id))) return;
+    const kept = <T>(all: Record<string, T>) =>
+      Object.fromEntries(Object.entries(all).filter(([id]) => !gone.has(id)));
     useMcpAppStore.setState(
-      { entries: Object.fromEntries(Object.entries(entries).filter(([id]) => !gone.has(id))) },
+      { entries: kept(entries), links: kept(links) },
       false,
       'mcpApp/forgetEntries',
     );

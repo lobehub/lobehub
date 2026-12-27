@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hookDispatcher } from '../../hooks';
 import { AgentRuntimeService } from '..';
+import { SubAgentBridgeUndeliverableError } from '../subAgentBridgeError';
 import { buildPersistedToolChain, setUpService } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
@@ -698,12 +699,48 @@ describe('AgentRuntimeService', () => {
       // acking 200 here would strand the parent: the barrier stays unsatisfied
       // and QStash never retries an acknowledged delivery.
       updateToolMessage.mockResolvedValue({ success: false });
+      // The parent is still parked, so the answer is worth a redelivery.
+      vi.spyOn(mockCoordinator, 'loadAgentStatus').mockResolvedValue('waiting_for_async_tool');
 
       await expect(
         service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
       ).rejects.toThrow(/failed to backfill/);
       expect(resumeSpy).not.toHaveBeenCalled();
     });
+
+    it('reports a deleted placeholder as undeliverable instead of asking for a redelivery', async () => {
+      // `no tool message matched id`: the run was interrupted and cleaned up,
+      // or the message / topic was deleted. A redelivery can never land.
+      updateToolMessage.mockResolvedValue({ applied: false, notFound: true, success: false });
+
+      const error = await service
+        .completeSubAgentBridge({ ...bridgeParams, finalState: childState as any })
+        .catch((e) => e);
+
+      expect(error).toBeInstanceOf(SubAgentBridgeUndeliverableError);
+      expect(error).toMatchObject({
+        parentOperationId: 'parent-op-1',
+        reason: 'placeholder_gone',
+        toolMessageId: 'tool-msg-1',
+      });
+      expect(resumeSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([['done'], ['error'], ['interrupted'], [null]])(
+      'reports a failed backfill as undeliverable once the parent run is over (status=%s)',
+      async (status) => {
+        updateToolMessage.mockResolvedValue({ success: false });
+        vi.spyOn(mockCoordinator, 'loadAgentStatus').mockResolvedValue(status);
+
+        await expect(
+          service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
+        ).rejects.toMatchObject({
+          name: 'SubAgentBridgeUndeliverableError',
+          reason: 'parent_ended',
+        });
+        expect(resumeSpy).not.toHaveBeenCalled();
+      },
+    );
 
     it('propagates backfill infrastructure errors for the same redelivery', async () => {
       updateToolMessage.mockRejectedValue(new Error('db down'));
@@ -882,6 +919,18 @@ describe('AgentRuntimeService', () => {
         await expect(
           service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
         ).rejects.toThrow(/failed to record the result/);
+        expect(deliver).not.toHaveBeenCalled();
+      });
+
+      it('reports a deleted placeholder as undeliverable', async () => {
+        updateToolMessage.mockResolvedValue({ applied: false, notFound: true, success: false });
+
+        await expect(
+          service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
+        ).rejects.toMatchObject({
+          name: 'SubAgentBridgeUndeliverableError',
+          reason: 'placeholder_gone',
+        });
         expect(deliver).not.toHaveBeenCalled();
       });
     });

@@ -4,7 +4,12 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { findCommandInUserBinDirs, getUserBinDirs, sortVersionDirsDesc } from './userBinDirs';
+import {
+  findCommandInUserBinDirs,
+  getUserBinDirs,
+  sortVersionDirsDesc,
+  type UserBinDirsOptions,
+} from './userBinDirs';
 
 describe('sortVersionDirsDesc', () => {
   it('orders Node version folders newest first, numerically, and drops the rest', () => {
@@ -25,7 +30,7 @@ describe('getUserBinDirs on Windows', () => {
     NVM_SYMLINK: 'C:\\nvm4w\\nodejs',
     ProgramData: 'C:\\ProgramData',
     ProgramFiles: 'C:\\Program Files',
-  };
+  } as unknown as NodeJS.ProcessEnv;
 
   it('covers npm, pnpm, bun, Volta, nvm-windows, fnm, Scoop, winget and Chocolatey', async () => {
     const dirs = await getUserBinDirs({ env, home, os: 'win32' });
@@ -89,7 +94,11 @@ describe('findCommandInUserBinDirs on macOS / Linux', () => {
     await writeFile(path.join(home, '.nvm/alias/default'), '22\n');
 
     await expect(
-      findCommandInUserBinDirs(['codex'], { env: {}, home, os: 'linux' }),
+      findCommandInUserBinDirs(['codex'], {
+        env: {} as unknown as NodeJS.ProcessEnv,
+        home,
+        os: 'linux',
+      }),
     ).resolves.toEqual([current, newest, old]);
   });
 
@@ -100,7 +109,11 @@ describe('findCommandInUserBinDirs on macOS / Linux', () => {
     await installAt('.local/bin/pi', 0o644);
     await writeFile(path.join(home, '.npmrc'), 'prefix=~/.npm-packages\n');
 
-    const options = { env: {}, home, os: 'linux' as const };
+    const options: UserBinDirsOptions = {
+      env: {} as unknown as NodeJS.ProcessEnv,
+      home,
+      os: 'linux',
+    };
     await expect(findCommandInUserBinDirs(['opencode'], options)).resolves.toEqual([viaBun]);
     await expect(findCommandInUserBinDirs(['dsh'], options)).resolves.toEqual([viaFnm]);
     await expect(findCommandInUserBinDirs(['pi'], options)).resolves.toEqual([viaPrefix]);

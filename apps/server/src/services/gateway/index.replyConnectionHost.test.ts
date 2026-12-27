@@ -189,21 +189,7 @@ describe('GatewayService with a reply-over-connection platform, without the mess
   });
 
   it('starts it in-process on a long-running server', async () => {
-    vi.stubEnv('VERCEL_ENV', '');
-
     await expect(service.startClient('wecom', 'wecom-app', 'u1')).resolves.toBe('started');
     expect(mockGatewayManager.startClient).toHaveBeenCalledWith('wecom', 'wecom-app');
-  });
-
-  it('refuses it on serverless, where the socket would live in another invocation', async () => {
-    vi.stubEnv('VERCEL_ENV', 'production');
-
-    await expect(service.startClient('wecom', 'wecom-app', 'u1')).rejects.toThrow(
-      /cannot hold where it answers messages/,
-    );
-    expect(mockGatewayManager.startClient).not.toHaveBeenCalled();
-    expect(mockUpdateBotRuntimeStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ platform: 'wecom', status: 'failed' }),
-    );
   });
 });

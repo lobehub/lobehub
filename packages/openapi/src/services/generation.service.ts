@@ -55,10 +55,21 @@ const toAssetPayload = (
 ): GenerationAssetPayload | null => {
   if (!asset) return null;
   const video = asset as VideoGenerationAsset;
+  const layers = (asset as ImageGenerationAsset).layers;
   return {
     coverUrl: video.coverUrl ?? null,
     duration: video.duration ?? null,
     height: asset.height ?? null,
+    ...(layers?.length
+      ? {
+          layers: layers.map((layer) => ({
+            height: layer.height ?? null,
+            thumbnailUrl: layer.thumbnailUrl,
+            url: layer.url,
+            width: layer.width ?? null,
+          })),
+        }
+      : {}),
     thumbnailUrl: asset.thumbnailUrl ?? null,
     url: asset.url ?? null,
     width: asset.width ?? null,

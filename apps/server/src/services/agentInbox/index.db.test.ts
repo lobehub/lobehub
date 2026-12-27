@@ -28,6 +28,13 @@ vi.mock('@/database/models/apiKey', () => ({
   },
 }));
 
+const meter = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  signalAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  startAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => meter);
+
 const db = await getTestDB();
 const ownerId = 'inbox-owner';
 const requesterId = 'inbox-requester';
@@ -109,6 +116,17 @@ describe('AgentInboxService.listRuns', () => {
       externalInbox: { prompt: 'prompt of op_old', state: 'taken', takenAt: expect.any(String) },
     });
     expect((await inbox().listRuns()).map((run) => run.state)).toEqual(['taken', 'taken']);
+    // Their time counts from here, once, for the person each run answers.
+    expect(meter.signalAgentRunMeter.mock.calls.map(([params]) => params)).toEqual(
+      expect.arrayContaining(
+        ['op_old', 'op_new'].map((operationId) => ({
+          operationId,
+          state: 'working',
+          userId: requesterId,
+        })),
+      ),
+    );
+    expect(meter.signalAgentRunMeter).toHaveBeenCalledTimes(2);
   });
 
   it('stops speaking for an agent that is no longer a hosted agent of the key owner', async () => {
@@ -211,6 +229,11 @@ describe('AgentInboxService.typing', () => {
       .where(eq(agentOperations.id, 'op_1'));
 
     const { expiresAt } = await inbox().typing('op_1');
+    expect(meter.signalAgentRunMeter).toHaveBeenCalledWith({
+      operationId: 'op_1',
+      state: 'working',
+      userId: requesterId,
+    });
 
     expect(new Date(expiresAt).getTime()).toBeGreaterThan(Date.now());
     const [row] = await db

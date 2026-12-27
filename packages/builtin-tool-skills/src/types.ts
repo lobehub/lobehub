@@ -19,6 +19,7 @@ export const normalizeSkillsIdentifier = <T>(identifier: T): T | typeof SkillsId
 export const SkillsApiName = {
   execScript: 'execScript',
   exportFile: 'exportFile',
+  getCommandOutput: 'getCommandOutput',
   readReference: 'readReference',
   runCommand: 'runCommand',
   activateSkill: 'activateSkill',
@@ -58,9 +59,7 @@ export const SKILL_AUTHORING_WRITE_API_NAMES: ReadonlySet<string> = new Set<stri
  * excluded because its only purpose is pulling artifacts out of an execution
  * those APIs would have started.
  *
- * Shared with the server share gate (`DATA_TOOL_ACCESS_RULES` in
- * `apps/server/src/services/aiAgent/shareGate/dataToolRules.ts`), which derives its block
- * list as "every API of this tool that is NOT in this set" — so a newly added
+ * Shared with the server share gate, which derives its block list as "every API of this tool that is NOT in this set" — so a newly added
  * skill API is denied to visitors by default rather than silently exposed.
  */
 export const AGENT_SHARE_SKILL_API_NAMES = new Set<string>([
@@ -117,8 +116,8 @@ export interface ExecScriptState {
   /** The sandbox workspace was recreated before this command. */
   sessionExpiredAndRecreated?: boolean;
   /**
-   * Shell handle for a still-running command, pollable via
-   * `local-system.getCommandOutput`.
+   * Shell handle for a still-running command, pollable via `getCommandOutput` (this tool's for a
+   * sandbox command, `local-system.getCommandOutput` for a device one).
    */
   shellId?: string;
   success: boolean;
@@ -166,6 +165,13 @@ export interface CommandResult {
 export interface RunCommandParams {
   command: string;
   description?: string;
+  /** How long to wait for the command, in milliseconds; it keeps running after the wait. */
+  timeout?: number;
+}
+
+export interface GetCommandOutputParams {
+  /** The `shell_id` a still-running `runCommand` reported. */
+  shell_id: string;
 }
 
 export interface ReadReferenceParams {
@@ -249,7 +255,10 @@ export type GetSkillArgs = AgentSkillTarget;
 
 export interface AgentSkillVersionItem {
   createdAt?: string;
+  /** Why the version exists, for the run that changes the skill next. */
   note?: string | null;
+  /** What changed for the user. */
+  summary?: string | null;
   version: number;
 }
 
@@ -272,12 +281,16 @@ export interface CreateSkillArgs {
   files?: AgentSkillFile[];
   /** Lowercase, digits and hyphens, e.g. `weekly-report`. */
   name: string;
-  /** Why this version exists, shown in the version history. */
-  note?: string;
+  /** Required: one line on why this version exists, for the run that changes the skill next. */
+  note: string;
+  /** What the skill does for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 /** What a write leaves behind: the skill and the version just published. */
 export interface AgentSkillWriteState {
+  /** The agent that owns the skill. Absent on results saved before it was recorded. */
+  agentId?: string;
   files: string[];
   id: string;
   name: string;
@@ -290,11 +303,27 @@ export type CreateSkillState = AgentSkillWriteState;
 
 // ==================== updateSkill ====================
 
+/**
+ * What kind of change an update makes. Guidance rather than a gate: the registry
+ * records it in the version note, so the history says whether a rule was
+ * generalized or one more case was only appended.
+ */
+export const SKILL_CHANGE_TYPES = ['generalize', 'example', 'correct'] as const;
+
+export type SkillChangeType = (typeof SKILL_CHANGE_TYPES)[number];
+
 export interface UpdateSkillArgs extends AgentSkillTarget {
   /** The version the change was based on; a newer version makes the update fail as stale. */
   baseVersion?: number;
   /** New `SKILL.md` body; omit to keep the current one. */
   body?: string;
+  /**
+   * Which change this is: `generalize` rewrites a rule so it covers both the old
+   * and the new case, `example` appends a case an existing rule already covers,
+   * `correct` fixes instructions that were wrong or unverifiable. Recorded in the
+   * version note; never enforced.
+   */
+  changeType?: SkillChangeType;
   description?: string;
   files?: {
     /** Paths to delete. */
@@ -302,7 +331,14 @@ export interface UpdateSkillArgs extends AgentSkillTarget {
     /** Files to add or replace, by path. */
     upsert?: AgentSkillFile[];
   };
-  note?: string;
+  /**
+   * Required: one line on why this version exists, for the run that changes
+   * the skill next. Writes inside one operation revise that operation's version, so
+   * the note says what this write adds to it.
+   */
+  note: string;
+  /** What changes for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 export type UpdateSkillState = AgentSkillWriteState;

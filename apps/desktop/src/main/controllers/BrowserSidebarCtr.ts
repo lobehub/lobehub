@@ -34,6 +34,8 @@ const logger = createLogger('controllers:BrowserSidebarCtr');
  */
 const BROWSER_PARTITION = 'persist:lobe-browser-app';
 const DEFAULT_BROWSER_URL = 'about:blank';
+/** Mirrors the renderer's tab session format: `<conversation session>:tab:<tabId>`. */
+const BROWSER_TAB_SEPARATOR = ':tab:';
 const HTTP_URL_PATTERN = /^https?:\/\//i;
 const LOCAL_URL_PATTERN = /^(?:localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)(?::\d+)?(?:[/?#].*)?$/i;
 const SUPPORTED_PROTOCOLS = new Set(['about:', 'http:', 'https:']);
@@ -250,6 +252,19 @@ export default class BrowserSidebarCtr extends ControllerModule {
   @IpcMethod()
   getState(params: BrowserSidebarSessionParams): BrowserSidebarState {
     return this.snapshot(params.sessionId);
+  }
+
+  /**
+   * The open pages of one conversation: its main page (`sessionId`) and every
+   * tab under it (`<sessionId>:tab:<id>`), in the order they were opened.
+   */
+  @IpcMethod()
+  listPages(params: BrowserSidebarSessionParams): BrowserSidebarState[] {
+    const tabPrefix = `${params.sessionId}${BROWSER_TAB_SEPARATOR}`;
+    return [...this.pages.keys()]
+      .filter((sessionId) => sessionId === params.sessionId || sessionId.startsWith(tabPrefix))
+      .filter((sessionId) => !!this.getSessionWebContents(sessionId))
+      .map((sessionId) => this.snapshot(sessionId));
   }
 
   @IpcMethod()
@@ -569,12 +584,27 @@ export default class BrowserSidebarCtr extends ControllerModule {
 
     const changed = () => this.updateSnapshot(sessionId);
     webContents.setWindowOpenHandler(({ url }) => {
-      if (HTTP_URL_PATTERN.test(url)) {
+      if (!HTTP_URL_PATTERN.test(url)) return { action: 'deny' };
+
+      // A new window becomes a new tab of the same conversation. Only the
+      // renderer hosting this guest can mount one, so the request goes there;
+      // without a host the link still opens, in the page itself.
+      const host = webContents.hostWebContents;
+      if (host && !host.isDestroyed()) {
+        host.send('browserSidebarOpenTabRequested', { openerSessionId: sessionId, url });
+      } else {
         void webContents.loadURL(url).catch((error) => {
           logger.error(`Failed to open URL in browser page ${sessionId}: ${url}`, error);
         });
       }
       return { action: 'deny' };
+    });
+    // A closed tab (or an evicted guest) must stop counting as an open page.
+    webContents.once('destroyed', () => {
+      this.wiredWebContents.delete(webContents.id);
+      if (this.pages.get(sessionId)?.webContentsId !== webContents.id) return;
+      this.pages.delete(sessionId);
+      this.pickCancelSeqs.delete(sessionId);
     });
     webContents.on('page-title-updated', changed);
     webContents.on('page-favicon-updated', (_event, favicons) => {

@@ -40,6 +40,7 @@ import { connectorSelectors } from '@/store/tool/slices/connector/selectors';
 
 import { type ItemConnection, type ItemDetail } from './ItemDetailPanel';
 import ItemRow from './ItemRow';
+import { useBuiltinToolApi } from './useBuiltinToolApi';
 
 /**
  * Composio server icon component
@@ -508,10 +509,7 @@ const PluginTag = memo<PluginTagProps>(
     const showErrorState = !meta.isInstalled && !isLoading;
 
     // The tools an item brings, for its count and its details.
-    const builtinApi = useToolStore(
-      (s) => s.builtinTools.find((tool) => tool.identifier === identifier)?.manifest.api,
-      isEqual,
-    );
+    const builtinApi = useBuiltinToolApi(identifier);
     const connectorTools = (
       agentConnectors.find((c) => c.identifier === identifier) ??
       customConnectors.find((c) => c.identifier === identifier) ??
@@ -595,6 +593,7 @@ const PluginTag = memo<PluginTagProps>(
                     description,
                     icon: renderIcon(),
                     identifier,
+                    isSkill,
                     tag: kindLabel,
                     title,
                     tools: toolList,

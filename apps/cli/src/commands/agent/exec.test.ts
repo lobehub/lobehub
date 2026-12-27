@@ -6,6 +6,7 @@ import { registerAgentExecCommand } from './exec';
 
 const {
   mockGetTrpcClient,
+  mockMintDeviceExecToken,
   mockMintWorkspaceConnectToken,
   mockResolveCliDeviceGateway,
   mockResolveToken,
@@ -14,6 +15,7 @@ const {
   mockTrpcClient,
 } = vi.hoisted(() => ({
   mockGetTrpcClient: vi.fn(),
+  mockMintDeviceExecToken: vi.fn(),
   mockMintWorkspaceConnectToken: vi.fn(),
   mockResolveCliDeviceGateway: vi.fn(),
   mockResolveToken: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock('../../api/workspaceRef', () => ({ resolveWorkspaceRef: mockResolveWorks
 vi.mock('../../auth/resolveToken', () => ({ resolveToken: mockResolveToken }));
 vi.mock('../../device/execRelay', () => ({ runRemoteDeviceExec: mockRunRemoteDeviceExec }));
 vi.mock('../../device/register', () => ({
+  mintDeviceExecToken: mockMintDeviceExecToken,
   mintWorkspaceConnectToken: mockMintWorkspaceConnectToken,
 }));
 vi.mock('../../device/gatewayEndpoint', () => ({
@@ -58,6 +61,7 @@ describe('agent exec', () => {
       endpoint: { source: 'server-config', url: 'https://gw.lobehub.com' },
       ok: true,
     });
+    mockMintDeviceExecToken.mockResolvedValue({ token: 'exec-tok' });
     mockMintWorkspaceConnectToken.mockResolvedValue({ token: 'ws-tok', workspaceId: 'ws-123' });
     mockRunRemoteDeviceExec.mockResolvedValue(0);
   });
@@ -199,8 +203,8 @@ describe('agent exec', () => {
       deviceId: 'dev-1',
       env: { BAZ: 'qux=1', FOO: 'bar' },
       gatewayUrl: 'https://gw.lobehub.com',
-      // A workspace exec runs on a workspace token exchanged from the login token.
-      token: 'ws-tok',
+      // A workspace exec runs on a token the server bound to the device.
+      token: 'exec-tok',
       tty: false,
       workspaceId: 'ws-123',
     });

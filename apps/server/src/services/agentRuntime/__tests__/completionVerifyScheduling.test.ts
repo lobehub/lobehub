@@ -50,6 +50,25 @@ describe('CompletionLifecycle — verify gate scheduling', () => {
     expect(runVerify).not.toHaveBeenCalled();
     expect(after).not.toHaveBeenCalled();
   });
+
+  it('skips the verify gate when the run read found no plan', async () => {
+    const lifecycle = new CompletionLifecycle({} as any, 'user-1');
+    vi.spyOn(lifecycle as any, 'persistCompletion').mockResolvedValue({});
+    vi.spyOn(lifecycle as any, 'createVerifyMessage').mockResolvedValue(null);
+    vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
+    vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
+    const schedule = vi
+      .spyOn(verifyServices, 'scheduleVerifyOnCompletion')
+      .mockResolvedValue(undefined);
+
+    await lifecycle.dispatchHooks(
+      'op-1',
+      { host: { hooks: [] }, origin: { agentId: 'a' }, status: 'done' },
+      'done',
+    );
+
+    expect(schedule).not.toHaveBeenCalled();
+  });
   it.each(['error', 'interrupted'])(
     'does not wait for unfinished plan generation on %s',
     async (reason) => {

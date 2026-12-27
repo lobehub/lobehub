@@ -679,7 +679,7 @@ describe('mcpService.invokeMcpToolCall on desktop', () => {
     const result = await mcpService.invokeMcpToolCall(refresh, localView);
 
     // Only this desktop can serve it: the view and its calls run in its process
-    expect(result?.state?.mcpApp).toEqual({
+    expect((result?.state as unknown as { mcpApp?: unknown } | undefined)?.mcpApp).toEqual({
       deviceId: 'this-desktop',
       resourceUri: 'ui://dash/view',
     });

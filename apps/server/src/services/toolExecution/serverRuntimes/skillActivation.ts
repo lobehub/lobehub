@@ -1,4 +1,5 @@
 import { builtinSkills } from '@lobechat/builtin-skills';
+import { agentScopedBuiltinSkills } from '@lobechat/builtin-skills/agentScoped';
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import {
   type DeviceFileAccess,
@@ -251,6 +252,7 @@ export const resolveSkillActivationResources = async (
           {
             deviceId: activeDeviceId,
             userId,
+            visitor: shareVisitor,
             workspaceId: await resolveDeviceWorkspaceId(),
           },
           {
@@ -285,6 +287,7 @@ export const resolveSkillActivationResources = async (
           {
             deviceId: activeDeviceId,
             userId,
+            visitor: shareVisitor,
             workspaceId: await resolveDeviceWorkspaceId(),
           },
           {
@@ -346,6 +349,11 @@ export const resolveSkillActivationResources = async (
       // Business connector skills resolve like builtins, but only when this
       // operation's pool offered them: whether their connector works was
       // decided there, and an agent's own `auto` must not reach around that.
+      // Agent-scoped builtin skills load only where the operation's own pool offered them,
+      // which happens only for the builtin agent they belong to.
+      ...Object.values(agentScopedBuiltinSkills)
+        .flat()
+        .filter((skill) => !!context.runSkillIds?.includes(skill.identifier)),
       ...businessConnectorSkills.filter(
         (skill) =>
           !!context.runSkillIds?.includes(skill.identifier) &&

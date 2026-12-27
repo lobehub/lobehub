@@ -37,7 +37,7 @@ const HARNESS_SIGNAL_ERROR_TYPES = new Set<string>([
  * fallback for errors that were never normalized. The normalizer can know more
  * than the type: a platform admission refusal keeps the numeric `Forbidden` type
  * (the chat renderer picks its card from it), and a heterogeneous CLI failure
- * keeps the generic `AgentRuntimeError` type, but both are classified on the
+ * has one `HeteroAgentRuntimeError` type for every kind, but both are classified on the
  * error itself. Reading the type alone filed every plan-gate refusal and every
  * Claude Code / Codex session limit as an unknown failure.
  */

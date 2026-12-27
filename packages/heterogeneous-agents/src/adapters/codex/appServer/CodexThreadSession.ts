@@ -6,6 +6,10 @@ import { isRecord, pickString } from '@lobechat/utils/object';
 import type { AskUserBridge, InterventionAnswer } from '../../../askUser';
 import type { HeterogeneousAgentRuntimeStatus } from '../../../spawn/runtimeStatus';
 import { toStreamEvent } from '../../../spawn/streamEvent';
+import {
+  type UploadHeterogeneousImage,
+  uploadToolResultImages,
+} from '../../../spawn/toolResultImages';
 import type { UsageData } from '../../../types';
 import { COLLABORATION_MODE_PHASE, type CollaborationModeReportData } from '../planMode';
 import { CodexAppServerAdapter } from './adapter';
@@ -122,6 +126,7 @@ export interface CodexThreadSessionOptions {
   /** A short title derived from the original user prompt, before injected context. */
   threadName?: string;
   threadParams: ThreadStartParams;
+  uploadImage?: UploadHeterogeneousImage;
 }
 
 /** A persistent Codex thread state machine backed by the shared app-server client. */
@@ -813,6 +818,7 @@ export class CodexThreadSession {
     operationId: string,
   ): Promise<void> {
     if (events.length === 0) return;
+    await uploadToolResultImages(events, this.options.uploadImage);
     await this.options.onEvents(events.map((event) => toStreamEvent(event, operationId)));
   }
 

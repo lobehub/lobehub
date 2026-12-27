@@ -177,10 +177,8 @@ describe('deploy docker-compose optional Elasticsearch', () => {
     // The sync bundle keeps drizzle-orm external, and drizzle-orm/neon-serverless requires
     // @neondatabase/serverless at load time even though DATABASE_DRIVER=node never uses it, so the
     // image must ship that package next to pg and drizzle-orm or the container crash-loops.
-    expect(dockerfile).toContain('pnpm add pg drizzle-orm @neondatabase/serverless');
-    expect(dockerfile).toContain(
-      'COPY --from=builder /deps/node_modules/@neondatabase /app/node_modules/@neondatabase',
-    );
+    expect(dockerfile).toContain('--with pg,drizzle-orm,@neondatabase/serverless');
+    expect(dockerfile).toContain('COPY --from=builder /deps/node_modules /app/node_modules');
   });
 
   it('never switches the search provider on behalf of the operator', () => {

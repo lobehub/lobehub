@@ -2,12 +2,10 @@
 
 import type { SearchFilesState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 
 interface SearchFilesArgs {
   keyword?: string;
@@ -25,7 +23,7 @@ export const createSearchLocalFilesInspector = ({
   noResultsKey,
 }: CreateSearchLocalFilesInspectorOptions) => {
   const Inspector = memo<BuiltinInspectorProps<SearchFilesArgs, SearchFilesState>>(
-    ({ args, partialArgs, isArgumentsStreaming, pluginState, isLoading }) => {
+    ({ args, partialArgs, isArgumentsStreaming, pluginState, isLoading, result }) => {
       const { t } = useTranslation('plugin');
 
       // Support all keyword field variants
@@ -38,48 +36,24 @@ export const createSearchLocalFilesInspector = ({
         partialArgs?.query ||
         '';
 
-      if (isArgumentsStreaming) {
-        if (!query)
-          return (
-            <div className={inspectorTextStyles.root}>
-              <span className={shinyTextStyles.shinyText}>{t(translationKey as any)}</span>
-            </div>
-          );
-
-        return (
-          <div className={inspectorTextStyles.root}>
-            <span className={shinyTextStyles.shinyText}>{t(translationKey as any)}: </span>
-            <span className={highlightTextStyles.primary}>{query}</span>
-          </div>
-        );
-      }
-
-      const resultCount = pluginState?.results?.length ?? pluginState?.totalCount ?? 0;
-      const hasResults = resultCount > 0;
+      const active = isArgumentsStreaming || isLoading;
+      const resultCount = pluginState?.results?.length ?? pluginState?.totalCount;
 
       return (
-        <div className={inspectorTextStyles.root}>
-          <span style={{ marginInlineStart: 2 }}>
-            <span className={cx(isLoading && shinyTextStyles.shinyText)}>
-              {t(translationKey as any)}:{' '}
-            </span>
-            {query && <span className={highlightTextStyles.primary}>{query}</span>}
-            {!isLoading &&
-              pluginState &&
-              (hasResults ? (
-                <span style={{ marginInlineStart: 4 }}>({resultCount})</span>
-              ) : (
-                <Text
-                  as={'span'}
-                  color={cssVar.colorTextDescription}
-                  fontSize={12}
-                  style={{ marginInlineStart: 4 }}
-                >
-                  ({t(noResultsKey as any)})
-                </Text>
-              ))}
-          </span>
-        </div>
+        <InspectorRow
+          active={active}
+          subject={query}
+          title={t(translationKey as any)}
+          meta={
+            !active &&
+            // A failed call reports a count of 0, which is not the same as finding nothing.
+            !result?.error &&
+            typeof resultCount === 'number' &&
+            (resultCount > 0
+              ? t('builtins.inspector.results', { count: resultCount })
+              : t(noResultsKey as any))
+          }
+        />
       );
     },
   );

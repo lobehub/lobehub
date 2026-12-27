@@ -1,18 +1,22 @@
 'use client';
 
+import { CreateDocument } from '@lobechat/builtin-tool-agent-documents/client';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { memo } from 'react';
 
-import DocumentCard from './DocumentCard';
 import type { CreateDocumentArgs, CreateDocumentState } from './types';
 
 const CreateDocumentRender = memo<BuiltinRenderProps<CreateDocumentArgs, CreateDocumentState>>(
   ({ pluginState }) => {
     const { document } = pluginState || {};
-
     if (!document) return null;
 
-    return <DocumentCard document={document} />;
+    return (
+      <CreateDocument
+        args={{ content: document.content, title: document.title }}
+        pluginState={{ documentId: document.id }}
+      />
+    );
   },
 );
 

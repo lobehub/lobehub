@@ -1,39 +1,31 @@
+'use client';
+
+import { ToolResult, ToolResultList, ToolResultRow } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { Icon } from '@lobehub/ui';
 import { Globe } from 'lucide-react';
 import { memo } from 'react';
 
 import type { BrowserPageState } from '../../types';
 
-const styles = stylex.create({
-  container: {
-    paddingBlock: '6px',
-    paddingInline: '10px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: '8px',
-  },
-  url: { fontSize: '12px', color: cssVar.colorTextTertiary },
-});
-
-/** Compact "acted on this page" row used by navigate/click/fill/press/scroll/setViewport. */
+/** The page a click, a fill or a navigation left the browser on. */
 const PageAction = memo<BuiltinRenderProps<unknown, BrowserPageState, string>>(
   ({ content, pluginState }) => {
+    const { title, url } = pluginState ?? {};
+    const name = title || url || content;
+    if (!name) return null;
+
     return (
-      <Flexbox className={stylex.props(styles.container).className} gap={2}>
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Globe size="1em" />
-          <Text ellipsis>{content || pluginState?.title || 'Browser action'}</Text>
-        </Flexbox>
-        {pluginState?.url && (
-          <Text ellipsis className={stylex.props(styles.url).className}>
-            {pluginState.url}
-          </Text>
-        )}
-      </Flexbox>
+      <ToolResult>
+        <ToolResultList>
+          <ToolResultRow
+            description={title ? url : undefined}
+            icon={<Icon icon={Globe} />}
+            linkProps={url && /^https?:/i.test(url) ? { href: url } : undefined}
+            title={name}
+          />
+        </ToolResultList>
+      </ToolResult>
     );
   },
 );

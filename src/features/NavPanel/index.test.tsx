@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import RowStatusIcons from '@/features/HomeSidebar/Body/Agent/List/Item/RowStatusIcons';
+
+import NavItem from './components/NavItem';
 import NavPanel from './index';
 import { NavPanelPortal } from './NavPanelPortal';
 import {
@@ -123,6 +126,24 @@ describe('NavPanel', () => {
 
   it('uses the Home entry for routes without a dedicated navigation panel', async () => {
     pathname = '/lobe-team/tasks';
+
+    render(
+      <>
+        <NavPanelPortal navKey="home">
+          <div>Home sidebar</div>
+        </NavPanelPortal>
+        <NavPanel />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Home sidebar')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('nav-panel')).toHaveAttribute('data-nav-key', 'home');
+  });
+
+  it('keeps the Home entry behind the collapsed panel on a full screen artboard page', async () => {
+    pathname = '/lobe-team/artboards/art-1';
 
     render(
       <>
@@ -280,5 +301,64 @@ describe('SideBarLayout scroll restoration', () => {
     pathname = '/memory';
     const second = render(<SideBarLayout body={<div>body</div>} />);
     expect(getViewport(second.container).scrollTop).toBe(0);
+  });
+});
+
+describe('NavItem extra click handling with RowStatusIcons', () => {
+  it('renders private lock and pinned indicators as passive images without buttons and lets clicks reach the row link', () => {
+    const onLinkClick = vi.fn((e: React.MouseEvent) => e.preventDefault());
+    const onRowClick = vi.fn();
+
+    const { container } = render(
+      <a href="/agent/a1" onClick={onLinkClick}>
+        <NavItem
+          extra={<RowStatusIcons isMyPinned isPrivate />}
+          title="PPT designer"
+          onClick={onRowClick}
+        />
+      </a>,
+    );
+
+    const lock = screen.getByTestId('private-lock');
+    const pin = screen.getByTestId('pinned-indicator');
+
+    expect(lock).toHaveAttribute('role', 'img');
+    expect(pin).toHaveAttribute('role', 'img');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    fireEvent.click(lock);
+    fireEvent.click(pin);
+
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+    expect(onLinkClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops propagation and prevents default when clicking an interactive control inside extra', () => {
+    const onLinkClick = vi.fn((e: React.MouseEvent) => e.preventDefault());
+    const onRowClick = vi.fn();
+    const onExtraAction = vi.fn();
+
+    render(
+      <a href="/skill/s1" onClick={onLinkClick}>
+        <NavItem
+          title="Connector"
+          extra={
+            <button type="button" onClick={onExtraAction}>
+              Connect
+            </button>
+          }
+          onClick={onRowClick}
+        />
+      </a>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Connect' });
+    const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
+    const notPrevented = button.dispatchEvent(clickEvent);
+
+    expect(onExtraAction).toHaveBeenCalledTimes(1);
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(onLinkClick).not.toHaveBeenCalled();
+    expect(notPrevented).toBe(false);
   });
 });

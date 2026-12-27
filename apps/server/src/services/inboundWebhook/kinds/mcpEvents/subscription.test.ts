@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { InboundWebhookModel, InboundWebhookView } from '@/database/models/inboundWebhook';
+import type { InboundWebhookModel, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import type { McpSubscribeEventParams } from '@/libs/mcp/events/schema';
 
 import type { InboundWebhookContext } from '../types';
@@ -60,6 +60,7 @@ vi.mock('@/server/services/mcp', () => ({
 
 const NOW = new Date('2026-11-13T10:00:00Z');
 const connection = { name: 'linear', type: 'http' as const, url: 'https://linear.example.com/mcp' };
+const owner = { userId: 'user', workspaceId: null };
 const remoteInput: McpSubscribeEventParams = {
   arguments: { team: 'web' },
   cursor: null,
@@ -72,8 +73,8 @@ const remoteInput: McpSubscribeEventParams = {
   ttlMs: null,
 };
 
-const createContext = (patch: Partial<InboundWebhookView> = {}) => {
-  const row: InboundWebhookView = {
+const createContext = (patch: Partial<InboundWebhookViewOf<'mcp_events'>> = {}) => {
+  const row: InboundWebhookViewOf<'mcp_events'> = {
     accessedAt: NOW,
     agentId: 'agent',
     config: { arguments: { team: 'web' }, eventName: 'issue.created' },
@@ -129,7 +130,7 @@ const createContext = (patch: Partial<InboundWebhookView> = {}) => {
       return stored;
     }),
   };
-  const ctx: InboundWebhookContext = {
+  const ctx: InboundWebhookContext<'mcp_events'> = {
     db: {} as never,
     model: model as unknown as InboundWebhookModel,
     row,
@@ -159,16 +160,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** Upstream subscribe responses are partial in these cases; the schema defaults are applied elsewhere. */
+const asResult = (result: Record<string, unknown>) =>
+  result as unknown as Parameters<typeof applySubscriptionResult>[1];
+
 describe('remote event subscription compatibility', () => {
   it('requests indefinite lifetime by sending ttlMs:null', async () => {
-    await subscribeRemote(connection, remoteInput);
+    await subscribeRemote(connection, remoteInput, owner);
     expect(mocks.subscribe).toHaveBeenCalledOnce();
     expect(mocks.subscribe.mock.calls[0][1]).toMatchObject({ ttlMs: null, cursor: null });
   });
 
   it('retries InvalidParams once without ttlMs, keeping subscription identity and replay cursor', async () => {
     mocks.subscribe.mockRejectedValueOnce({ code: -32602 });
-    await subscribeRemote(connection, remoteInput);
+    await subscribeRemote(connection, remoteInput, owner);
     expect(mocks.subscribe).toHaveBeenCalledTimes(2);
     const fallback = mocks.subscribe.mock.calls[1][1];
     expect(fallback).not.toHaveProperty('ttlMs');
@@ -178,18 +183,22 @@ describe('remote event subscription compatibility', () => {
 
   it('does not retry a second InvalidParams or an explicit finite TTL', async () => {
     mocks.subscribe.mockRejectedValue({ code: -32602 });
-    await expect(subscribeRemote(connection, remoteInput)).rejects.toMatchObject({ code: -32602 });
+    await expect(subscribeRemote(connection, remoteInput, owner)).rejects.toMatchObject({
+      code: -32602,
+    });
     expect(mocks.subscribe).toHaveBeenCalledTimes(2);
     mocks.subscribe.mockClear();
     await expect(
-      subscribeRemote(connection, { ...remoteInput, ttlMs: 60_000 }),
+      subscribeRemote(connection, { ...remoteInput, ttlMs: 60_000 }, owner),
     ).rejects.toMatchObject({ code: -32602 });
     expect(mocks.subscribe).toHaveBeenCalledOnce();
   });
 
   it('does not retry forbidden or network failures', async () => {
     mocks.subscribe.mockRejectedValueOnce({ code: -32024 });
-    await expect(subscribeRemote(connection, remoteInput)).rejects.toMatchObject({ code: -32024 });
+    await expect(subscribeRemote(connection, remoteInput, owner)).rejects.toMatchObject({
+      code: -32024,
+    });
     expect(mocks.subscribe).toHaveBeenCalledOnce();
   });
 });
@@ -208,7 +217,10 @@ describe('subscription maintenance', () => {
 
   it('keeps an indefinite subscription out of maintenance and merges its identity/cursor', async () => {
     const { ctx, stored } = createContext();
-    await applySubscriptionResult(ctx, { id: 'remote', cursor: 'cursor-new', refreshBefore: null });
+    await applySubscriptionResult(
+      ctx,
+      asResult({ id: 'remote', cursor: 'cursor-new', refreshBefore: null }),
+    );
     expect(stored.status).toBe('active');
     expect(stored.nextMaintenanceAt).toBeNull();
     expect(stored.state).toMatchObject({
@@ -220,15 +232,18 @@ describe('subscription maintenance', () => {
 
   it('keeps a Channel post failure through a healthy renewal, which says nothing about the Channel', async () => {
     const { ctx, stored } = createContext({ lastError: 'channel_unavailable' });
-    await applySubscriptionResult(ctx, { id: 'remote', refreshBefore: null });
+    await applySubscriptionResult(ctx, asResult({ id: 'remote', refreshBefore: null }));
     expect(stored).toMatchObject({ lastError: 'channel_unavailable', status: 'active' });
 
     // An upstream failure still reads as one, and makes the row an error.
-    await applySubscriptionResult(ctx, {
-      deliveryStatus: { active: false },
-      id: 'remote',
-      refreshBefore: null,
-    });
+    await applySubscriptionResult(
+      ctx,
+      asResult({
+        deliveryStatus: { active: false },
+        id: 'remote',
+        refreshBefore: null,
+      }),
+    );
     expect(stored).toMatchObject({ lastError: 'delivery_suspended', status: 'error' });
   });
 
@@ -254,12 +269,15 @@ describe('subscription maintenance', () => {
   it('preserves a cursor received during the upstream subscribe request', async () => {
     const { ctx, stored } = createContext();
     stored.state.cursor = 'arrived-during-subscribe';
-    await applySubscriptionResult(ctx, {
-      id: 'remote',
-      cursor: 'older-response-cursor',
-      refreshBefore: null,
-      truncated: true,
-    });
+    await applySubscriptionResult(
+      ctx,
+      asResult({
+        id: 'remote',
+        cursor: 'older-response-cursor',
+        refreshBefore: null,
+        truncated: true,
+      }),
+    );
     expect(stored.state.cursor).toBe('arrived-during-subscribe');
     expect(stored.state.truncated).toBe(true);
   });
@@ -271,11 +289,14 @@ describe('subscription maintenance', () => {
       stored.state.cursor = 'receipt-won-the-race';
       return compareAndSwap(...params);
     });
-    await applySubscriptionResult(ctx, {
-      id: 'remote',
-      cursor: 'stale-subscribe-response',
-      refreshBefore: null,
-    });
+    await applySubscriptionResult(
+      ctx,
+      asResult({
+        id: 'remote',
+        cursor: 'stale-subscribe-response',
+        refreshBefore: null,
+      }),
+    );
     expect(stored.state.cursor).toBe('receipt-won-the-race');
     expect(stored.state.remoteSubscriptionId).toBe('remote');
   });
@@ -322,7 +343,10 @@ describe('subscription maintenance', () => {
     [{ active: true, lastError: 'future-error-code' }, 'unknown'],
   ])('returns reported delivery problems in the row: %j', async (deliveryStatus, lastError) => {
     const { ctx, stored } = createContext();
-    await applySubscriptionResult(ctx, { id: 'remote', refreshBefore: null, deliveryStatus });
+    await applySubscriptionResult(
+      ctx,
+      asResult({ id: 'remote', refreshBefore: null, deliveryStatus }),
+    );
     expect(stored).toMatchObject({ status: 'error', lastError });
     expect(stored.state.deliveryStatus).toEqual(deliveryStatus);
   });

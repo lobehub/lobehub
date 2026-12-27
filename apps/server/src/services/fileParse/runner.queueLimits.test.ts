@@ -8,16 +8,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { FileParseJob } from './protocol';
 import { createFileParseRunner, DEFAULT_FILE_PARSE_LIMITS } from './runner';
 
-// Real worker threads: the budget must be released when a task leaves the queue, whichever way.
-// `ms` is how long the thread keeps the slot busy.
+// Real child processes: the budget must be released when a task leaves the queue, whichever way.
+// `ms` is how long the child keeps the slot busy.
 const SCENARIOS = `
-import { parentPort, workerData as job } from 'node:worker_threads';
-import { spawnSync } from 'node:child_process';
-// A native sleep keeps the thread where terminate() cannot interrupt it.
-if (job.sleep) spawnSync('sleep', [String(job.sleep)]);
+const job = await new Promise(resolve => process.once('message', resolve));
+if (job.sleep) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, job.sleep * 1000);
 const end = Date.now() + (job.ms ?? 0);
 while (Date.now() < end);
-parentPort.postMessage({ type: 'result', value: 'done' });
+process.send({ type: 'result', value: 'done' });
 `;
 
 let dir: string;
@@ -117,8 +115,8 @@ describe('queue wait budget', () => {
     expect(runner.stats()).toEqual({ active: 0, queued: 0 });
   }, 20_000);
 
-  it('still bounds the wait: a queued task behind a thread that will not die gives up at the derived budget', async () => {
-    // parse timeout 200ms, queue of 2 => 600ms. The thread sits in native code for 2s.
+  it('kills a child blocked in native code and starts the queued job within the derived budget', async () => {
+    // parse timeout 200ms, queue of 2 => 600ms. The child sits in native code for 2s.
     const timers = vi.spyOn(globalThis, 'setTimeout');
     const runner = createFileParseRunner({
       maxQueue: 2,
@@ -126,11 +124,11 @@ describe('queue wait budget', () => {
       workerPath: () => workerPath,
     });
     const stuck = rejection(runner.run({ ...fileJob(), sleep: 2 } as unknown as FileParseJob));
-    const queued = await rejection(runner.run(fileJob()));
+    const queued = await runner.run(fileJob());
 
-    expect(queued).toMatchObject({ code: 'QUEUE_TIMEOUT' });
+    expect(queued).toBe('done');
     expect(timers.mock.calls.map(([, delay]) => delay)).toContain(600);
-    expect(runner.stats()).toEqual({ active: 1, queued: 0 });
+    expect(runner.stats()).toEqual({ active: 0, queued: 0 });
     expect(await stuck).toMatchObject({ code: 'TIMEOUT' });
   }, 20_000);
 

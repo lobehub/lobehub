@@ -52,11 +52,14 @@ describe('lobeBench helpers', () => {
         { presence_penalty: 0.5 },
         {
           enableReasoning: false,
+          preserveThinking: false,
           textVerbosity: 'low',
           thinking: 'enabled',
         },
       ),
-    ).toBe('presence penalty 0.5 · reasoning off · thinking enabled · verbosity low');
+    ).toBe(
+      'presence penalty 0.5 · reasoning off · thinking enabled · keep thinking off · verbosity low',
+    );
   });
 
   it('writes equal settings as equal text, whatever the key order', () => {

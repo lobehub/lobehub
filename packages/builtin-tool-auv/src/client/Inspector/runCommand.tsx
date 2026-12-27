@@ -2,33 +2,15 @@
 
 import { RunCommandInspector } from '@lobechat/shared-tool-ui/inspectors';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import {
-  BookOpen,
-  ClipboardCheck,
-  Focus,
-  Keyboard,
-  Monitor,
-  MousePointer2,
-  ScanLine,
-  TextCursorInput,
-} from 'lucide-react';
 
 import type { AuvRunCommandParams } from '../../types';
 
-const activityIcons = {
-  capture: ScanLine,
-  focus: Focus,
-  help: BookOpen,
-  input: TextCursorInput,
-  inspect: Monitor,
-  keyboard: Keyboard,
-  operate: MousePointer2,
-  preview: ClipboardCheck,
-};
+type Activity =
+  'capture' | 'focus' | 'help' | 'input' | 'inspect' | 'keyboard' | 'operate' | 'preview';
 
 // Presentation only: this does not validate argv or claim command support.
 // Help/dry-run describe inspection even when the named command would send input.
-function getActivity(argv: string[] = []): keyof typeof activityIcons {
+function getActivity(argv: string[] = []): Activity {
   const separator = argv.indexOf('--');
   const options = separator < 0 ? argv : argv.slice(0, separator);
   if (options.includes('--help') || options.includes('-h')) return 'help';
@@ -79,7 +61,6 @@ export const AuvRunCommandInspector = ({
     <RunCommandInspector
       {...props}
       args={{ command, description: reasoning }}
-      icon={activityIcons[activity]}
       translationKey={`builtins.lobe-computer-use.inspector.${activity}${loading ? '.loading' : ''}`}
     />
   );

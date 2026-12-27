@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./agent/graph": "./src/agent/graph.ts"
+    "./agent/graph": "./src/agent/graph.ts",
+    "./discover/mcpPublish": "./src/discover/mcpPublish.ts"
   },
   "main": "./src/index.ts",
   "scripts": {
@@ -16,9 +17,9 @@
   },
   "dependencies": {
     "@lobechat/business-const": "workspace:*",
-    "@lobehub/a2ui": "^1.7.1",
-    "@lobehub/market-sdk": "0.46.0",
-    "@lobehub/market-types": "^1.19.0",
+    "@lobehub/a2ui": "^1.11.0",
+    "@lobehub/market-sdk": "0.53.1",
+    "@lobehub/market-types": "^1.24.0",
     "@modelcontextprotocol/client": "~2.4.0",
     "ajv": "^8.20.0",
     "model-bank": "workspace:*",

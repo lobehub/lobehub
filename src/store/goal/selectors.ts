@@ -10,6 +10,10 @@ const goalGraph = (goalId?: string | null) => (s: GoalStore) =>
 const goalMetricSeries = (goalId?: string | null) => (s: GoalStore) =>
   goalId ? s.goalMetricSeriesById[goalId] : undefined;
 
+/** `undefined` until it is known; `null` when the goal came from no conversation. */
+const goalSourceTopic = (goalId?: string | null) => (s: GoalStore) =>
+  goalId ? s.goalSourceTopicById[goalId]?.topic : undefined;
+
 const isGoalTitleRenaming = (goalId?: string | null) => (s: GoalStore) =>
   !!goalId && s.goalTitleRenamingIds.includes(goalId);
 
@@ -39,6 +43,7 @@ export const goalSelectors = {
   goalList,
   goalListView,
   goalMetricSeries,
+  goalSourceTopic,
   homeGoals,
   isGoalTitleRenaming,
   topicGoals,

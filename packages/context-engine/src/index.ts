@@ -88,4 +88,5 @@ export {
   withContextReplays,
 } from './utils/contextReplayMessages';
 export { memoryPersonaRevision } from './utils/memorySources';
+export { promptCacheRole, recordedCacheWindow } from './utils/recordedCacheWindow';
 export { replayToolActivationContext } from './utils/replayToolActivationContext';

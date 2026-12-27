@@ -1,84 +1,81 @@
 // @vitest-environment node
-import { InvokeModelWithResponseStreamCommand } from '@aws-sdk/client-bedrock-runtime';
-import type { Mock } from 'vitest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { InvokeModelWithResponseStreamCommand } from '@aws-sdk/client-bedrock-runtime';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ChatStreamPayload } from '../../types/chat';
 import { LobeBedrockAI } from './index';
 
-vi.mock('@lobechat/business-model-bank/model-config', () => ({
-  loadModels: vi.fn().mockResolvedValue([]),
-}));
+const supported = 'global.anthropic.claude-sonnet-4-6';
+const older = 'us.anthropic.claude-sonnet-4-20250514-v1:0';
 
-vi.mock('@aws-sdk/client-bedrock-runtime', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  InvokeModelWithResponseStreamCommand: vi.fn(),
-}));
+afterEach(() => vi.restoreAllMocks());
 
-let instance: LobeBedrockAI;
-
-beforeEach(() => {
-  instance = new LobeBedrockAI({
-    accessKeyId: 'test-access-key-id',
-    accessKeySecret: 'test-access-key-secret',
-    region: 'us-west-2',
-  });
-  vi.spyOn(instance['client'], 'send');
-});
-
-afterEach(() => vi.clearAllMocks());
-
-describe('Bedrock Claude cache TTL', () => {
-  it('should stamp contextCachingTTL on every cache breakpoint', async () => {
-    const mockStream = new ReadableStream({
-      start(controller) {
-        controller.close();
+const runRequest = async (modelId: string, payload: ChatStreamPayload) => {
+  const { model } = payload;
+  const runtime = new LobeBedrockAI({ apiKey: 'test', modelIdMapping: { [model]: modelId } });
+  const send = vi.spyOn(runtime['client'], 'send').mockResolvedValue({
+    body: {
+      async *[Symbol.asyncIterator]() {
+        yield { type: 'message_start', message: { id: 'msg_1', usage: {} } };
+        yield { type: 'message_stop' };
       },
-    });
-    (instance['client'].send as Mock).mockResolvedValue(Promise.resolve(mockStream));
+    },
+  } as any);
+  const onCompletion = vi.fn();
+  const response = await runtime.chat(payload, { callback: { onCompletion } });
+  await response.text();
 
-    await instance.chat({
-      contextCachingTTL: '1h',
-      messages: [
-        { content: 'You are an awesome greeter', role: 'system' },
-        { content: 'Hello', role: 'user' },
-      ],
-      model: 'global.anthropic.claude-sonnet-4-6',
-      tools: [{ function: { name: 'lookup', parameters: {} }, type: 'function' }],
-    });
+  const { input } = send.mock.calls[0][0] as InvokeModelWithResponseStreamCommand;
+  const body = JSON.parse(input.body as string);
+  expect(input.modelId).toBe(modelId);
+  return { body, pricing: onCompletion.mock.calls[0][0].pricingOptions };
+};
 
-    const commandInput = (InvokeModelWithResponseStreamCommand as unknown as Mock).mock.calls[0][0];
-    const body = JSON.parse(commandInput.body);
-    const cacheControl = { ttl: '1h', type: 'ephemeral' };
+describe('Bedrock Claude cache lifetime', () => {
+  it.each([undefined, true] as const)(
+    'records no lifetime after stripping the only breakpoint (enabled %s)',
+    async (enabledContextCaching) => {
+      const { body, pricing } = await runRequest(supported, {
+        contextCachingTTL: '1h',
+        enabledContextCaching,
+        messages: [
+          { content: 'hello', role: 'user' },
+          { content: 'prefill', role: 'assistant' },
+        ],
+        model: 'alias',
+      });
+      expect(body.messages).toEqual([{ content: [{ text: 'hello', type: 'text' }], role: 'user' }]);
+      expect(pricing).toBeUndefined();
+    },
+  );
 
-    expect(body.system[0].cache_control).toEqual(cacheControl);
-    expect(body.messages.at(-1).content.at(-1).cache_control).toEqual(cacheControl);
-    expect(body.tools.at(-1).cache_control).toEqual(cacheControl);
-  });
-
-  it('should not send a cache breakpoint when context caching is disabled, even with a ttl', async () => {
-    const mockStream = new ReadableStream({
-      start(controller) {
-        controller.close();
-      },
-    });
-    (instance['client'].send as Mock).mockResolvedValue(Promise.resolve(mockStream));
-
-    await instance.chat({
-      contextCachingTTL: '1h',
-      enabledContextCaching: false,
-      messages: [
-        { content: 'You are an awesome greeter', role: 'system' },
-        { content: 'Hello', role: 'user' },
-      ],
-      model: 'global.anthropic.claude-sonnet-4-6',
-      tools: [{ function: { name: 'lookup', parameters: {} }, type: 'function' }],
-    });
-
-    const commandInput = (InvokeModelWithResponseStreamCommand as unknown as Mock).mock.calls[0][0];
-    const body = JSON.parse(commandInput.body);
-
-    expect(body.system[0].cache_control).toBeUndefined();
-    expect(JSON.stringify(body.messages)).not.toContain('cache_control');
-    expect(body.tools.at(-1).cache_control).toBeUndefined();
-  });
+  it.each([
+    ['alias', supported, '1h', 'high', true, '1h'],
+    ['alias', 'global.anthropic.claude-sonnet-4-5-20250929-v1:0', '1h', 'high', true, '1h'],
+    [supported, older, '1h', 'max', true, '5m'],
+    ['alias', 'anthropic.claude-mythos-preview', '1h', 'max', true, '5m'],
+    ['alias', 'global.anthropic.claude-opus-5-6', '5m', 'max', true, '5m'],
+    ['alias', supported, '1h', 'high', false, undefined],
+  ] as const)(
+    'uses %s mapped to %s for %s at %s with caching %s',
+    async (model, modelId, contextCachingTTL, effort, enabledContextCaching, expected) => {
+      const { body, pricing } = await runRequest(modelId, {
+        contextCachingTTL,
+        enabledContextCaching,
+        messages: [
+          { content: 'Be brief.', role: 'system' },
+          { content: 'Hello', role: 'user' },
+        ],
+        model,
+        reasoning_effort: effort,
+        tools: [{ function: { name: 'search', parameters: {} }, type: 'function' }],
+      });
+      const marker = expected && { type: 'ephemeral', ...(expected === '1h' && { ttl: '1h' }) };
+      expect(body).not.toHaveProperty('contextCachingTTL');
+      expect(body.tools[0].cache_control).toEqual(marker);
+      expect(body.system[0].cache_control).toEqual(marker);
+      expect(body.messages[0].content[0].cache_control).toEqual(marker);
+      expect(pricing?.lookupParams.ttl).toBe(expected);
+    },
+  );
 });

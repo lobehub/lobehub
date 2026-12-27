@@ -3,22 +3,24 @@ import type { MessagePromptCache } from '@lobechat/types';
 
 import type { CompressionCacheSignal } from '../types';
 
-interface CacheTimingMessage {
-  /** Folded steps of an `assistantGroup` row, each with its own row time. */
-  children?: ReadonlyArray<{ createdAt?: unknown }> | null;
+interface CacheTimingStep {
   createdAt?: unknown;
   id?: string;
   metadata?: { promptCache?: MessagePromptCache } | null;
   model?: string | null;
   provider?: string | null;
+}
+
+interface CacheTimingMessage extends CacheTimingStep {
+  children?: readonly CacheTimingStep[] | null;
   role?: string;
 }
 
 /**
  * Roles that carry an LLM request. The server step context is the
  * conversation-flow flat list, which folds a tool-calling turn into one
- * `assistantGroup` (or `supervisor`) row whose metadata holds the latest
- * member's `promptCache`.
+ * `assistantGroup` (or `supervisor`) row whose metadata holds the last
+ * recorded `promptCache`.
  */
 const REQUEST_ROLES = new Set(['assistant', 'assistantGroup', 'supervisor']);
 
@@ -71,11 +73,18 @@ export const resolveCompressionCacheSignal = ({
   );
   if (!lastAssistant) return { ttlMs: fallbackTtlMs, warm: false };
 
+  // A folded row can show the first model even when a later step recorded the cache.
+  const cachedStep =
+    lastAssistant.role === 'assistant'
+      ? undefined
+      : lastAssistant.children?.findLast((step) => step?.metadata?.promptCache);
+  const cacheModel = cachedStep?.model ?? lastAssistant.model;
+  const cacheProvider = cachedStep?.provider ?? lastAssistant.provider;
   const switchedModel =
-    (!!model && !!lastAssistant.model && lastAssistant.model !== model) ||
-    (!!provider && !!lastAssistant.provider && lastAssistant.provider !== provider);
+    (!!model && !!cacheModel && cacheModel !== model) ||
+    (!!provider && !!cacheProvider && cacheProvider !== provider);
 
-  const promptCache = lastAssistant.metadata?.promptCache;
+  const promptCache = cachedStep?.metadata?.promptCache ?? lastAssistant.metadata?.promptCache;
   if (promptCache && Number.isFinite(promptCache.requestStartedAt)) {
     const ttlMs = promptCache.ttlSeconds * 1000;
     const gapMs = now - promptCache.requestStartedAt;

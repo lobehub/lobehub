@@ -25,8 +25,16 @@ const FILE_MODE = 0o600;
 
 const CREDENTIAL_FILE = 'credential.json';
 const STORE_VERSION = 1;
+const ANTIGRAVITY_TOKEN_MAX_BYTES = 65_536;
+const ANTIGRAVITY_TOKEN_FILE = 'antigravity-oauth-token';
+const ANTIGRAVITY_STALE_TOKEN_FILES = [
+  'antigravity-oauth-token-unified',
+  'antigravity-oauth-token-unified-session',
+] as const;
 
 export interface AgentCredentialStoreOptions {
+  /** Home directory override (used for Antigravity's `~/.gemini/antigravity-cli`); tests pin it. */
+  homeDir?: string;
   /** Clock for expiry decisions; tests pin it. */
   now?: () => number;
   /**
@@ -46,14 +54,29 @@ export interface AgentCredentialStoreOptions {
 export const defaultAgentCredentialRootDir = (homeDir: string = os.homedir()) =>
   path.join(homeDir, '.lobehub', 'agent-credentials');
 
+const antigravityConfigDirFor = (homeDir: string = os.homedir()) =>
+  path.join(homeDir, '.gemini', 'antigravity-cli');
+
 /**
  * Where one provider's credential and managed profile live. Only
- * `credential.json` and the Codex `home/auth.json` hold secrets; the profile
- * dirs keep transcripts and memory, so removal leaves them.
+ * `credential.json`, the Codex `home/auth.json`, and Antigravity's
+ * `~/.gemini/antigravity-cli/antigravity-oauth-token` hold secrets; the
+ * Claude/Codex profile dirs keep transcripts and memory, so removal leaves them.
  */
-const agentCredentialPaths = (rootDir: string, provider: DeviceAgentCredentialProvider) => {
+const agentCredentialPaths = (
+  rootDir: string,
+  provider: DeviceAgentCredentialProvider,
+  homeDir?: string,
+) => {
   const dir = path.join(rootDir, provider);
+  const antigravityConfigDir = antigravityConfigDirFor(homeDir);
   return {
+    /** `~/.gemini/antigravity-cli`, where `agy` reads/refreshes its OAuth token. */
+    antigravityConfigDir,
+    antigravityStaleTokenFiles: ANTIGRAVITY_STALE_TOKEN_FILES.map((name) =>
+      path.join(antigravityConfigDir, name),
+    ),
+    antigravityTokenFile: path.join(antigravityConfigDir, ANTIGRAVITY_TOKEN_FILE),
     /** `CLAUDE_CONFIG_DIR` for runs on the installed Claude Code credential. */
     claudeConfigDir: path.join(dir, 'config'),
     /** `CODEX_HOME` holding the installed Codex `auth.json`. */
@@ -139,9 +162,109 @@ const codexLoginIdentity = (authJson: string | undefined): string | undefined =>
   return undefined;
 };
 
+export interface ParsedAntigravityTokenFile {
+  accessToken: string;
+  authMethod?: string;
+  expiry?: string;
+  idTokenEmail?: string;
+  refreshToken: string;
+  tokenType?: string;
+}
+
+/**
+ * Validate an Antigravity `antigravity-oauth-token` JSON payload. Never echoes
+ * secret values or JSON.parse error messages.
+ */
+export const parseAntigravityTokenJson = (tokenJson: string): ParsedAntigravityTokenFile => {
+  if (Buffer.byteLength(tokenJson, 'utf8') > ANTIGRAVITY_TOKEN_MAX_BYTES) {
+    throw invalidParams(`secret.tokenJson exceeds ${ANTIGRAVITY_TOKEN_MAX_BYTES} bytes`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(tokenJson);
+  } catch {
+    // Never echo the parser message: it can quote part of the secret.
+    throw invalidParams('secret.tokenJson is not valid JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw invalidParams('secret.tokenJson must be a JSON object');
+  }
+  const root = parsed as Record<string, unknown>;
+  const token = root.token;
+  if (!token || typeof token !== 'object' || Array.isArray(token)) {
+    throw invalidParams('secret.tokenJson.token must be a JSON object');
+  }
+  const tokenObj = token as Record<string, unknown>;
+  if (typeof tokenObj.access_token !== 'string' || !tokenObj.access_token.trim()) {
+    throw invalidParams('secret.tokenJson.token.access_token must be a non-empty string');
+  }
+  if (typeof tokenObj.refresh_token !== 'string' || !tokenObj.refresh_token.trim()) {
+    throw invalidParams('secret.tokenJson.token.refresh_token must be a non-empty string');
+  }
+  let expiry: string | undefined;
+  if (tokenObj.expiry !== undefined) {
+    if (typeof tokenObj.expiry !== 'string' || Number.isNaN(Date.parse(tokenObj.expiry))) {
+      throw invalidParams('secret.tokenJson.token.expiry must be an ISO date');
+    }
+    expiry = new Date(tokenObj.expiry).toISOString();
+  }
+  const tokenType = tokenObj.token_type;
+  if (tokenType !== undefined && typeof tokenType !== 'string') {
+    throw invalidParams('secret.tokenJson.token.token_type must be a string');
+  }
+  const authMethod = root.auth_method;
+  if (authMethod !== undefined && typeof authMethod !== 'string') {
+    throw invalidParams('secret.tokenJson.auth_method must be a string');
+  }
+  const idTokenEmail = root.id_token_email;
+  if (idTokenEmail !== undefined && typeof idTokenEmail !== 'string') {
+    throw invalidParams('secret.tokenJson.id_token_email must be a string');
+  }
+  return {
+    accessToken: tokenObj.access_token.trim(),
+    ...(typeof authMethod === 'string' ? { authMethod } : {}),
+    ...(expiry !== undefined ? { expiry } : {}),
+    ...(typeof idTokenEmail === 'string' ? { idTokenEmail } : {}),
+    refreshToken: tokenObj.refresh_token.trim(),
+    ...(typeof tokenType === 'string' ? { tokenType } : {}),
+  };
+};
+
+/**
+ * Who an Antigravity token logs in as: lowercased `id_token_email` when
+ * present, otherwise a SHA-256 hash of `refresh_token`. `undefined` when it
+ * cannot be told, which callers treat as a different login.
+ */
+const antigravityLoginIdentity = (tokenJson: string | undefined): string | undefined => {
+  if (tokenJson === undefined) return undefined;
+  let parsed: { id_token_email?: unknown; token?: { refresh_token?: unknown } };
+  try {
+    parsed = JSON.parse(tokenJson);
+  } catch {
+    return undefined;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+  if (typeof parsed.id_token_email === 'string' && parsed.id_token_email.trim()) {
+    return `email:${parsed.id_token_email.trim().toLowerCase()}`;
+  }
+  const refreshToken = parsed.token?.refresh_token;
+  if (typeof refreshToken === 'string' && refreshToken.trim()) {
+    return `refresh:${createHash('sha256').update(refreshToken.trim()).digest('hex')}`;
+  }
+  return undefined;
+};
+
 /** Reported by a Codex run stopped because its login was replaced. */
 export const CODEX_CREDENTIAL_REPLACED_REASON =
   'The Codex account on this device was replaced, so this run was stopped before it could keep using the previous account. Send the message again to continue on the new account.';
+
+/** Reported by an Antigravity run stopped because its login was replaced. */
+export const ANTIGRAVITY_CREDENTIAL_REPLACED_REASON =
+  'The Antigravity account on this device was replaced, so this run was stopped before it could keep using the previous account. Send the message again to continue on the new account.';
+
+/** Reported by an Antigravity run stopped because its installed login was removed. */
+export const ANTIGRAVITY_CREDENTIAL_REMOVED_REASON =
+  'The Antigravity account on this device was removed, so this run was stopped before it could keep using the previous account. Send the message again to continue.';
 
 /**
  * Validate untrusted RPC params. Error messages name the bad field only, never
@@ -174,14 +297,25 @@ export const parseInstallAgentCredentialParams = (
     };
   }
 
-  if (secret.type !== 'codex-auth-json') {
-    throw invalidParams('provider "codex" takes a secret of type "codex-auth-json"');
+  if (provider === 'codex') {
+    if (secret.type !== 'codex-auth-json') {
+      throw invalidParams('provider "codex" takes a secret of type "codex-auth-json"');
+    }
+    if (typeof secret.authJson !== 'string' || !secret.authJson.trim()) {
+      throw invalidParams('secret.authJson must be a non-empty string');
+    }
+    parseCodexAuthJson(secret.authJson);
+    return { provider, secret: { authJson: secret.authJson, type: 'codex-auth-json' } };
   }
-  if (typeof secret.authJson !== 'string' || !secret.authJson.trim()) {
-    throw invalidParams('secret.authJson must be a non-empty string');
+
+  if (secret.type !== 'antigravity-oauth-token') {
+    throw invalidParams('provider "antigravity" takes a secret of type "antigravity-oauth-token"');
   }
-  parseCodexAuthJson(secret.authJson);
-  return { provider, secret: { authJson: secret.authJson, type: 'codex-auth-json' } };
+  if (typeof secret.tokenJson !== 'string' || !secret.tokenJson.trim()) {
+    throw invalidParams('secret.tokenJson must be a non-empty string');
+  }
+  parseAntigravityTokenJson(secret.tokenJson);
+  return { provider, secret: { tokenJson: secret.tokenJson, type: 'antigravity-oauth-token' } };
 };
 
 export const parseAgentCredentialProviderParams = (
@@ -242,7 +376,7 @@ export const installAgentCredential = async (
   options: AgentCredentialStoreOptions,
 ): Promise<InstallAgentCredentialResult> => {
   const { provider, secret } = parseInstallAgentCredentialParams(params);
-  const paths = agentCredentialPaths(options.rootDir, provider);
+  const paths = agentCredentialPaths(options.rootDir, provider, options.homeDir);
   const installedAt = new Date(options.now?.() ?? Date.now()).toISOString();
 
   await ensurePrivateDir(options.rootDir);
@@ -261,7 +395,7 @@ export const installAgentCredential = async (
       version: STORE_VERSION,
     };
     await writePrivateFile(paths.metadataFile, JSON.stringify(metadata));
-  } else {
+  } else if (secret.type === 'codex-auth-json') {
     await ensurePrivateDir(paths.codexHome);
     // The auth.json this install replaces, restored if the install fails, so
     // a failed install never leaves the device running on the new login.
@@ -329,22 +463,116 @@ export const installAgentCredential = async (
     } finally {
       await replacement?.end();
     }
+  } else {
+    const parsedToken = parseAntigravityTokenJson(secret.tokenJson);
+    await ensurePrivateDir(paths.antigravityConfigDir);
+    const previousTokenJson = (await fileExists(paths.antigravityTokenFile))
+      ? await readFile(paths.antigravityTokenFile, 'utf8')
+      : undefined;
+    const previousMetadataRaw = (await fileExists(paths.metadataFile))
+      ? await readFile(paths.metadataFile, 'utf8')
+      : undefined;
+    const nextIdentity = antigravityLoginIdentity(secret.tokenJson);
+    const replacesLogin =
+      nextIdentity === undefined || antigravityLoginIdentity(previousTokenJson) !== nextIdentity;
+    const installId = randomUUID();
+    const isCurrentInstall = async () =>
+      ((await readJson(paths.metadataFile)) as Partial<StoredMetadata> | null)?.installId ===
+      installId;
+    const replacement = replacesLogin
+      ? await beginAgentCredentialReplacement(paths.runDir)
+      : undefined;
+    try {
+      await writePrivateFile(paths.antigravityTokenFile, secret.tokenJson);
+      for (const staleFile of paths.antigravityStaleTokenFiles) {
+        await rm(staleFile, { force: true });
+      }
+      const metadata: StoredMetadata = {
+        ...(parsedToken.expiry ? { expiresAt: parsedToken.expiry } : {}),
+        installId,
+        installedAt,
+        provider,
+        version: STORE_VERSION,
+      };
+      await writePrivateFile(paths.metadataFile, JSON.stringify(metadata));
+      if (replacesLogin) {
+        stoppedRuns = await stopAgentCredentialRuns(
+          paths.runDir,
+          ANTIGRAVITY_CREDENTIAL_REPLACED_REASON,
+          options.runStop,
+        );
+        const current = await readFile(paths.antigravityTokenFile, 'utf8').catch(() => undefined);
+        const keepsNewLogin =
+          current === secret.tokenJson ||
+          (nextIdentity !== undefined && antigravityLoginIdentity(current) === nextIdentity);
+        if (await isCurrentInstall()) {
+          if (!keepsNewLogin) {
+            await writePrivateFile(paths.antigravityTokenFile, secret.tokenJson);
+          }
+          for (const staleFile of paths.antigravityStaleTokenFiles) {
+            await rm(staleFile, { force: true });
+          }
+        }
+      }
+    } catch (error) {
+      const current = await readFile(paths.antigravityTokenFile, 'utf8').catch(() => undefined);
+      if (current === secret.tokenJson) {
+        await (
+          previousTokenJson === undefined
+            ? rm(paths.antigravityTokenFile, { force: true })
+            : writePrivateFile(paths.antigravityTokenFile, previousTokenJson)
+        ).catch(() => {});
+      }
+      if (await isCurrentInstall()) {
+        await (
+          previousMetadataRaw === undefined
+            ? rm(paths.metadataFile, { force: true })
+            : writePrivateFile(paths.metadataFile, previousMetadataRaw)
+        ).catch(() => {});
+      }
+      throw error;
+    } finally {
+      await replacement?.end();
+    }
   }
 
   return { installed: true, provider, ...(stoppedRuns > 0 ? { stoppedRuns } : {}) };
 };
 
 /**
- * Delete the provider's secret files. The managed profile (transcripts,
- * memory, seeded config) stays, so a later reinstall can resume its sessions;
- * without the secret it is never used for a run. Idempotent.
+ * Delete the provider's secret files. For Claude Code and Codex, the managed
+ * profile (transcripts, memory, seeded config) stays, so a later reinstall can
+ * resume its sessions; without the secret it is never used for a run. For
+ * Antigravity, active runs are stopped first and both `<rootDir>/antigravity`
+ * and `<antigravityConfigDir>/antigravity-oauth-token*` are removed when an
+ * installed credential is present. Idempotent.
  */
 export const removeAgentCredential = async (
   params: unknown,
   options: AgentCredentialStoreOptions,
 ): Promise<RemoveAgentCredentialResult> => {
   const { provider } = parseAgentCredentialProviderParams(params);
-  const paths = agentCredentialPaths(options.rootDir, provider);
+  const paths = agentCredentialPaths(options.rootDir, provider, options.homeDir);
+
+  if (provider === 'antigravity') {
+    if (!(await pathExists(paths.metadataFile))) return { removed: false };
+    const replacement = await beginAgentCredentialReplacement(paths.runDir);
+    try {
+      await stopAgentCredentialRuns(
+        paths.runDir,
+        ANTIGRAVITY_CREDENTIAL_REMOVED_REASON,
+        options.runStop,
+      );
+      for (const file of [paths.antigravityTokenFile, ...paths.antigravityStaleTokenFiles]) {
+        await rm(file, { force: true });
+      }
+    } finally {
+      await replacement.end();
+    }
+    await rm(paths.dir, { force: true, recursive: true });
+    return { removed: true };
+  }
+
   const secretFiles =
     provider === 'codex' ? [paths.metadataFile, paths.codexAuthFile] : [paths.metadataFile];
   let removed = false;
@@ -360,6 +588,12 @@ export type InstalledAgentCredential =
   | { status: 'missing' }
   /** Something is on disk but cannot be used; a reinstall fixes it. */
   | { status: 'invalid' }
+  | {
+      antigravityTokenFile: string;
+      expiresAt?: string;
+      provider: 'antigravity';
+      status: 'installed';
+    }
   | {
       claudeConfigDir: string;
       expiresAt: string;
@@ -382,7 +616,7 @@ export const readInstalledAgentCredential = async (
   provider: DeviceAgentCredentialProvider,
   options: AgentCredentialStoreOptions,
 ): Promise<InstalledAgentCredential> => {
-  const paths = agentCredentialPaths(options.rootDir, provider);
+  const paths = agentCredentialPaths(options.rootDir, provider, options.homeDir);
   const metadata = (await readJson(paths.metadataFile)) as Partial<StoredMetadata> | null;
   if (metadata === undefined) {
     // A Codex secret without its metadata is a damaged install, not "none":
@@ -412,8 +646,24 @@ export const readInstalledAgentCredential = async (
     };
   }
 
-  if (!(await fileExists(paths.codexAuthFile))) return { status: 'invalid' };
-  return { codexHome: paths.codexHome, provider, status: 'installed' };
+  if (provider === 'codex') {
+    if (!(await fileExists(paths.codexAuthFile))) return { status: 'invalid' };
+    return { codexHome: paths.codexHome, provider, status: 'installed' };
+  }
+
+  if (!(await fileExists(paths.antigravityTokenFile))) return { status: 'invalid' };
+  let parsed: ParsedAntigravityTokenFile;
+  try {
+    parsed = parseAntigravityTokenJson(await readFile(paths.antigravityTokenFile, 'utf8'));
+  } catch {
+    return { status: 'invalid' };
+  }
+  return {
+    antigravityTokenFile: paths.antigravityTokenFile,
+    ...(parsed.expiry ? { expiresAt: parsed.expiry } : {}),
+    provider,
+    status: 'installed',
+  };
 };
 
 /**
@@ -424,7 +674,7 @@ export const hasInstalledAgentCredential = async (
   provider: DeviceAgentCredentialProvider,
   options: AgentCredentialStoreOptions,
 ): Promise<boolean> => {
-  const paths = agentCredentialPaths(options.rootDir, provider);
+  const paths = agentCredentialPaths(options.rootDir, provider, options.homeDir);
   if (await pathExists(paths.metadataFile)) return true;
   return provider === 'codex' && (await pathExists(paths.codexAuthFile));
 };
@@ -461,6 +711,23 @@ export const prepareCodexRelayHome = async (rootDir: string, baseUrl: string): P
   await ensurePrivateDir(relayDir);
   await ensurePrivateDir(home);
   return home;
+};
+
+/**
+ * Create (owner-only) and return the `--gemini-dir` that Antigravity runs on a
+ * relay credential use. Kept under `<rootDir>/antigravity/relay-gemini` with
+ * its own `antigravity-cli/settings.json` pinning `modelProvider: "gemini"`;
+ * holds no secret (the run token stays in the child's env only).
+ */
+export const prepareAntigravityRelayGeminiDir = async (rootDir: string): Promise<string> => {
+  const dir = path.join(rootDir, 'antigravity');
+  const geminiDir = path.join(dir, 'relay-gemini');
+  const appDataDir = path.join(geminiDir, 'antigravity-cli');
+  await ensurePrivateDir(rootDir);
+  await ensurePrivateDir(dir);
+  await ensurePrivateDir(geminiDir);
+  await ensurePrivateDir(appDataDir);
+  return geminiDir;
 };
 
 export const isAgentCredentialExpired = (expiresAt: string, now: number) =>

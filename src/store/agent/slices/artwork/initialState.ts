@@ -2,7 +2,8 @@ import type { AgentArtworkKind } from '@lobechat/prompts';
 
 export interface AgentArtworkGenerationState {
   error?: string;
-  kind: AgentArtworkKind;
+  /** `sheet` is the character card: its text first, then the drawn sheet. */
+  kind: AgentArtworkKind | 'sheet';
   status: 'error' | 'generating';
 }
 

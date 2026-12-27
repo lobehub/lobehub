@@ -96,8 +96,11 @@ describe('splitExtractorContextBudget', () => {
   it('keeps the parts together within the limit', () => {
     const budget = splitExtractorContextBudget(100_000);
 
-    expect(budget.topic + budget.memories + budget.identities).toBeLessThanOrEqual(100_000);
-    expect(budget.topic).toBeGreaterThan(budget.memories);
+    expect(budget.topic).toBeDefined();
+    expect(budget.memories).toBeDefined();
+    expect(budget.identities).toBeDefined();
+    expect(budget.topic! + budget.memories! + budget.identities!).toBeLessThanOrEqual(100_000);
+    expect(budget.topic!).toBeGreaterThan(budget.memories!);
   });
 
   it('leaves trimming off when no limit is configured', () => {

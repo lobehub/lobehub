@@ -89,6 +89,92 @@ describe('SrtSandboxRuntime policy switching', () => {
     expect(mockInitialize.mock.calls[1][0]).toEqual({ roots: ['/project-b'] });
   });
 
+  // A CLI in the fence (e.g. Artideck's `adeck`) reads LOBEHUB_SANDBOX to say
+  // "this does not work in LobeHub's sandbox" instead of failing with a network
+  // error. Only the marker is added: the run's other LOBEHUB_* ids stay out.
+  it('marks the sandboxed environment, and adds nothing else', async () => {
+    const plan = await runtime.createLaunchPlan(
+      {
+        command: { args: ['-c', 'echo hi'], cmd: '/bin/sh' },
+        cwd: '/project-a',
+        env: { HOME: '/Users/test', LOBEHUB_SANDBOX: '0', LOBEHUB_TOPIC_ID: 'tpc-1' },
+        policy: policyFor('/project-a'),
+      },
+      capability,
+    );
+
+    expect(plan.env).toEqual({ HOME: '/Users/test', LOBEHUB_SANDBOX: '1' });
+  });
+
+  // srt-win starts the child from the sandbox user's fresh profile env plus its
+  // `--env` overlay; the broker's spawn env never reaches it.
+  it('marks the sandboxed environment through the Windows env overlay', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    mockWrap.mockResolvedValue({
+      argv: [
+        'srt-win.exe',
+        'exec',
+        '--quiet',
+        '--env',
+        'PATH=C:\\bin',
+        '--',
+        'bash.exe',
+        '-c',
+        'x',
+      ],
+      env: { PATH: 'C:\\bin' },
+    });
+    try {
+      const plan = await runtime.createLaunchPlan(
+        {
+          command: { args: ['-c', 'x'], cmd: 'bash.exe' },
+          cwd: '/project-a',
+          policy: policyFor('/project-a'),
+        },
+        capability,
+      );
+
+      expect([plan.cmd, ...plan.args]).toEqual([
+        'srt-win.exe',
+        'exec',
+        '--quiet',
+        '--env',
+        'PATH=C:\\bin',
+        '--env',
+        'LOBEHUB_SANDBOX=1',
+        '--',
+        'bash.exe',
+        '-c',
+        'x',
+      ]);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
+  // Without the separator there is no overlay to join; splicing at -1 would put
+  // the marker inside the user's command line instead.
+  it('leaves a Windows argv without the `--` separator unchanged', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    mockWrap.mockResolvedValue({ argv: ['srt-win.exe', 'exec', 'bash.exe', '-c', 'x'], env: {} });
+    try {
+      const plan = await runtime.createLaunchPlan(
+        {
+          command: { args: ['-c', 'x'], cmd: 'bash.exe' },
+          cwd: '/project-a',
+          policy: policyFor('/project-a'),
+        },
+        capability,
+      );
+
+      expect([plan.cmd, ...plan.args]).toEqual(['srt-win.exe', 'exec', 'bash.exe', '-c', 'x']);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
   it('refuses to swap the policy out from under a running command', async () => {
     // The fence a live command is running inside must not be replaced.
     await launch('/project-a'); // deliberately not released

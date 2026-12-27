@@ -157,6 +157,7 @@ const Inspectors = memo<InspectorProps>(
             identifier={identifier}
             isAborted={isAborted}
             isLoading={isTitleLoading}
+            isNotRun={isPending || isRejected}
             partialArgs={partialJson || undefined}
             result={result}
           />

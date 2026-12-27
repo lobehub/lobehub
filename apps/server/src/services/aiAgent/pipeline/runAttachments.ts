@@ -1,6 +1,7 @@
 import type { ChatAudioItem, ChatFileItem, ChatVideoItem, FileAccessScope } from '@lobechat/types';
 import debug from 'debug';
 
+import type { VisitorFileOwner } from '@/database/utils/visitorFile';
 import { DocumentService } from '@/server/services/document';
 import { FileService } from '@/server/services/file';
 import { resolveAttachmentsByFileIds } from '@/server/services/file/resolveAttachments';
@@ -40,11 +41,13 @@ export const resolveRunAttachments = async (
   deps: TurnSetupDeps,
   {
     attachedFileIds,
+    attachmentOwner,
     fileAccessScope,
     files,
     throwIfAborted,
   }: {
     attachedFileIds?: string[];
+    attachmentOwner?: VisitorFileOwner;
     fileAccessScope: FileAccessScope;
     files?: InternalExecAgentParams['files'];
     throwIfAborted: (stage: string) => Promise<void>;
@@ -58,7 +61,7 @@ export const resolveRunAttachments = async (
   let fileList: ChatFileItem[] | undefined;
 
   // Upload raw bot/IM files to S3 and classify them (image / video / audio / document).
-  if (files && files.length > 0) {
+  if (!attachmentOwner && files && files.length > 0) {
     fileIds = [];
     imageList = [];
     videoList = [];
@@ -166,12 +169,15 @@ export const resolveRunAttachments = async (
     await throwIfAborted('file resolution');
 
     try {
+      // Only the admitted ids use the visitor's file identity, never the run's tools or topic.
+      const { userId, workspaceId } = attachmentOwner ?? deps;
       const resolved = await resolveAttachmentsByFileIds({
         db: deps.db,
         fileAccessScope,
         fileIds: attachedFileIds,
-        userId: deps.userId,
-        workspaceId: deps.workspaceId,
+        userId,
+        visitorOwned: !!attachmentOwner,
+        workspaceId,
       });
 
       warnings.push(...resolved.warnings);
@@ -193,6 +199,8 @@ export const resolveRunAttachments = async (
         }
       }
     } catch (err) {
+      // Never persist unverified cross-account file references on a creator-owned message.
+      if (attachmentOwner) throw err;
       // Non-fatal: a resolver hiccup (S3 / DB blip) must not block the run —
       // the text prompt still works. Persist the file→message relation anyway
       // so the attachment isn't lost; only its preview / parsed content is.

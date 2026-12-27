@@ -1,5 +1,5 @@
 import type { ModelTokensUsage } from '@lobechat/types';
-import type { AIChatModelCard, LookupPricingUnit } from 'model-bank';
+import type { LookupPricingUnit } from 'model-bank';
 import { LOBE_DEFAULT_MODEL_LIST } from 'model-bank';
 import qwenChatModels from 'model-bank/qwen';
 import volcengineChatModels from 'model-bank/volcengine';
@@ -131,9 +131,8 @@ describe('computeChatCost token-range lookups', () => {
       totalOutputTokens: 1000,
     };
 
-    const failures = (LOBE_DEFAULT_MODEL_LIST as AIChatModelCard[])
-      .filter((model) => model.type === 'chat')
-      .flatMap((model) => {
+    const failures = LOBE_DEFAULT_MODEL_LIST.filter((model) => model.type === 'chat').flatMap(
+      (model) => {
         const units = (model.pricing?.units ?? []).filter(
           (unit): unit is LookupPricingUnit =>
             unit.strategy === 'lookup' &&
@@ -145,7 +144,8 @@ describe('computeChatCost token-range lookups', () => {
         return (result?.issues ?? [])
           .filter((issue) => units.includes(issue.unit as LookupPricingUnit))
           .map((issue) => `${model.providerId}/${model.id} ${issue.unit.name}: ${issue.reason}`);
-      });
+      },
+    );
 
     expect(failures).toEqual([]);
   });

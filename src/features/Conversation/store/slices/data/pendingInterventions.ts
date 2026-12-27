@@ -150,8 +150,13 @@ export const getInterventionBatch = (
  * marketplace, provider forms, and mixed batches each carry action-specific
  * payloads and must be resolved card by card.
  */
-export const canApproveInterventionBatch = (batch: PendingIntervention[]): boolean => {
+export const canApproveInterventionBatch = (
+  batch: PendingIntervention[],
+  stagedToolArguments: Record<string, unknown> = {},
+): boolean => {
   if (batch.length <= 1 || batch.some((item) => item.mcpElicitation)) return false;
+  // A batch approval carries no edits, so it would run the original arguments.
+  if (batch.some((item) => stagedToolArguments[item.toolMessageId])) return false;
 
   const hasDurableMember = batch.some(({ batchId, operationId }) => batchId || operationId);
   if (

@@ -1,6 +1,5 @@
 'use client';
 
-import { EDITOR_DEBOUNCE_TIME, EDITOR_MAX_WAIT } from '@lobechat/const';
 import type { DocumentItem } from '@lobechat/database/schemas';
 import type { IEditor } from '@lobehub/editor';
 import { debounce } from 'es-toolkit/compat';
@@ -97,7 +96,12 @@ export const createDocumentSlice = (set: Setter, get: () => DocumentStore, _api?
 export class DocumentActionImpl {
   readonly #get: () => DocumentStore;
   readonly #set: Setter;
-  readonly #debouncedSaves = new Map<string, ReturnType<typeof debounce>>();
+  readonly #debouncedSaves = new Map<
+    string,
+    { maxWait: number; save: ReturnType<typeof debounce>; wait: number }
+  >();
+  /** Documents whose autosave timer is running. */
+  readonly #armedSaves = new Set<string>();
   /**
    * Per-document count of server rows adopted outside a read (saves, CONFLICT
    * reconciles). A read that saw the count change while in flight started
@@ -177,6 +181,7 @@ export class DocumentActionImpl {
     const documents = { ...state.documents };
     for (const id of editorIds) {
       this.#cleanupDebouncedSave(id);
+      this.#get().discardEditorSync(id);
       delete documents[id];
     }
     return { ...detailLens.clear(state), documents };
@@ -202,31 +207,71 @@ export class DocumentActionImpl {
   };
 
   cancelDebouncedSave = (documentId: string): void => {
-    this.#debouncedSaves.get(documentId)?.cancel();
+    this.#armedSaves.delete(documentId);
+    this.#debouncedSaves.get(documentId)?.save.cancel();
   };
 
-  #getOrCreateDebouncedSave = (documentId: string) => {
-    if (!this.#debouncedSaves.has(documentId)) {
-      const debouncedFn = debounce(
-        async () => {
-          try {
-            await this.#get().performSave(documentId, undefined, { saveSource: 'autosave' });
-          } catch (error) {
-            console.error('[DocumentStore] Failed to auto-save:', error);
-          }
-        },
-        EDITOR_DEBOUNCE_TIME,
-        { leading: false, maxWait: EDITOR_MAX_WAIT, trailing: true },
-      );
-      this.#debouncedSaves.set(documentId, debouncedFn);
+  #saveNow = async (documentId: string): Promise<void> => {
+    try {
+      await this.#get().performSave(documentId, undefined, { saveSource: 'autosave' });
+    } catch (error) {
+      console.error('[DocumentStore] Failed to auto-save:', error);
     }
-    return this.#debouncedSaves.get(documentId)!;
+  };
+
+  /** The autosave's timer ran out. */
+  #autoSave = async (documentId: string): Promise<void> => {
+    this.#armedSaves.delete(documentId);
+    // A timer never doubles a save in flight: a long page's body is tens of
+    // megabytes. That save's own completion schedules the next autosave when
+    // the page is still dirty; this one waits for it and starts the wait again.
+    const inflight = this.#get().getPendingSave(documentId);
+    if (inflight) {
+      const retry = () => {
+        if (this.#get().documents[documentId]?.isDirty) this.triggerDebouncedSave(documentId);
+      };
+      void inflight.then(retry, retry);
+      return;
+    }
+
+    await this.#saveNow(documentId);
+  };
+
+  /**
+   * Run an armed autosave now (leaving or closing the document): it queues
+   * behind a save in flight instead of waiting for that save's next round.
+   */
+  #flushArmedSave = (documentId: string): void => {
+    if (!this.#armedSaves.has(documentId)) return;
+    this.cancelDebouncedSave(documentId);
+    void this.#saveNow(documentId);
+  };
+
+  /**
+   * The autosave of a document, timed by what its last save sent and took
+   * (`getAutoSaveTiming`). The timing only moves after a save, so the debounce
+   * is rebuilt then, on the next trigger.
+   */
+  #getOrCreateDebouncedSave = (documentId: string) => {
+    const { maxWait, wait } = this.#get().getAutoSaveTiming(documentId);
+    const current = this.#debouncedSaves.get(documentId);
+    if (current && current.wait === wait && current.maxWait === maxWait) return current.save;
+
+    current?.save.cancel();
+    const save = debounce(() => this.#autoSave(documentId), wait, {
+      leading: false,
+      maxWait,
+      trailing: true,
+    });
+    this.#debouncedSaves.set(documentId, { maxWait, save, wait });
+    return save;
   };
 
   #cleanupDebouncedSave = (documentId: string) => {
-    const fn = this.#debouncedSaves.get(documentId);
-    if (fn) {
-      fn.cancel();
+    this.#armedSaves.delete(documentId);
+    const entry = this.#debouncedSaves.get(documentId);
+    if (entry) {
+      entry.save.cancel();
       this.#debouncedSaves.delete(documentId);
     }
   };
@@ -235,12 +280,10 @@ export class DocumentActionImpl {
    * Close a document and remove it from state
    */
   closeDocument = (documentId: string): void => {
-    // Flush any pending saves before closing
-    const save = this.#debouncedSaves.get(documentId);
-    if (save) {
-      save.flush();
-      this.#cleanupDebouncedSave(documentId);
-    }
+    // Read what the editor holds, then flush any pending saves before closing
+    this.#get().flushEditorSync(documentId);
+    this.#flushArmedSave(documentId);
+    this.#cleanupDebouncedSave(documentId);
 
     const { activeDocumentId, internal_dispatchDocument, getPendingSave } = this.#get();
 
@@ -261,8 +304,8 @@ export class DocumentActionImpl {
   flushSave = (documentId?: string): void => {
     const id = documentId || this.#get().activeDocumentId;
     if (id) {
-      const save = this.#debouncedSaves.get(id);
-      save?.flush();
+      this.#get().flushEditorSync(id);
+      this.#flushArmedSave(id);
     }
   };
 
@@ -339,6 +382,7 @@ export class DocumentActionImpl {
    */
   triggerDebouncedSave = (documentId: string): void => {
     const save = this.#getOrCreateDebouncedSave(documentId);
+    this.#armedSaves.add(documentId);
     save();
   };
 

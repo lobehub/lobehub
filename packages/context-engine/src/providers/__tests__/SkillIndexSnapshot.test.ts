@@ -43,7 +43,7 @@ const at = (minute: number, second = 0) =>
   `2026-11-25T10:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}.000Z`;
 
 const user = (id: string, createdAt: string, content = id): UIChatMessage =>
-  ({ content, createdAt, id, role: 'user', updatedAt: createdAt }) as UIChatMessage;
+  ({ content, createdAt, id, role: 'user', updatedAt: createdAt }) as unknown as UIChatMessage;
 
 const assistant = (id: string, createdAt: string): UIChatMessage =>
   ({
@@ -52,7 +52,7 @@ const assistant = (id: string, createdAt: string): UIChatMessage =>
     id,
     role: 'assistant',
     updatedAt: createdAt,
-  }) as UIChatMessage;
+  }) as unknown as UIChatMessage;
 
 /** Mirrors what the server host does per turn: resolve snapshot, then run MessagesEngine. */
 const runTurn = async (
@@ -72,7 +72,6 @@ const runTurn = async (
   const effectiveSkills = skillsFromSnapshot(skills, snapshot);
   const result = await new MessagesEngine({
     enableAgentMode: true,
-    enableSystemDate: false,
     ...history,
     messages,
     model: 'claude-haiku-4-5',
@@ -132,7 +131,6 @@ describe('SkillIndexSnapshot', () => {
     // Without snapshot, Turn 2 rewrites msg[0].
     const live = await new MessagesEngine({
       enableAgentMode: true,
-      enableSystemDate: false,
       messages: turn2,
       model: 'claude-haiku-4-5',
       provider: 'anthropic',

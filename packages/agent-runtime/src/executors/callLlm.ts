@@ -490,6 +490,7 @@ export const callLlm =
               currentTokenCount: compressionCheck.currentTokenCount,
               existingSummary: llmPayload.compressionBudget.existingSummary,
               messages: llmPayload.messages,
+              parentMessageId: assistantMessage.id,
               ...(cache.warm && {
                 prefix: {
                   assistantMessageId: assistantMessage.id,

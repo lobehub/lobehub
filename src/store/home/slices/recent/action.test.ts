@@ -104,10 +104,16 @@ afterEach(() => {
 });
 
 describe('recents replica', () => {
+  it('uses the same sidebar feed for the overflow probe and the drawer', async () => {
+    await load([], []);
+    expect(recentService.getAll).toHaveBeenCalledWith(11, 'sidebar', false, undefined, undefined);
+    expect(recentService.getAll).toHaveBeenCalledWith(50, 'sidebar', false, undefined, undefined);
+  });
+
   it('paints the persisted rows before the network answers', async () => {
     await recentListResource.storage!.set(
       { queryKey: recentListResource.storageKey({ limit: 11 }), scope },
-      { data: [item('a', 'Cached')], updatedAt: 1 },
+      { data: [item('a', 'Cached', 'topic')], updatedAt: 1 },
     );
     vi.spyOn(recentService, 'getAll').mockImplementation(() => new Promise(() => {}));
 
@@ -115,7 +121,7 @@ describe('recents replica', () => {
       wrapper,
     });
 
-    await waitFor(() => expect(titleOf(SIDEBAR, 'task:a')).toBe('Cached'));
+    await waitFor(() => expect(titleOf(SIDEBAR, 'topic:a')).toBe('Cached'));
     expect(result.current.isValidating).toBe(true);
   });
 
@@ -243,8 +249,9 @@ const seed = (
 describe('Home topic and tray recents on the recentList replica', () => {
   it('keeps each query in its own entry, apart from the sidebar', () => {
     expect(new Set([SIDEBAR, DRAWER, HOME_TOPICS, TRAY]).size).toBe(4);
-    // Sidebar entries keep their original key, so persisted rows still hydrate.
-    expect(SIDEBAR).toBe('limit:11');
+    // Do not hydrate old task-and-document snapshots.
+    expect(SIDEBAR).not.toBe('limit:11');
+    expect(DRAWER).not.toBe('limit:50');
   });
 
   it('asks the server for the same rows as before', async () => {
@@ -495,6 +502,29 @@ describe('docs home list replica', () => {
     });
   });
 
+  it('keeps a filtered list apart from the whole tab', async () => {
+    vi.mocked(fileService.getDocsHomeItems).mockImplementation(async (_tab, _limit, filter) => [
+      homeItem(filter?.creatorAgentId === null ? 'by-me' : (filter?.creatorAgentId ?? 'any')),
+    ]);
+
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchDocsHome)('recent');
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: 'agent-1' });
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: null });
+      },
+      { wrapper },
+    );
+
+    const { docsHome } = homeRecentSelectors;
+    await waitFor(() => {
+      const state = useHomeStore.getState();
+      expect(docsHome('recent')(state)?.[0].id).toBe('any');
+      expect(docsHome('recent', { creatorAgentId: 'agent-1' })(state)?.[0].id).toBe('agent-1');
+      expect(docsHome('recent', { creatorAgentId: null })(state)?.[0].id).toBe('by-me');
+    });
+  });
+
   it('persists slim rows with kind, location and owner', async () => {
     vi.mocked(fileService.getDocsHomeItems).mockResolvedValue([
       homeItem('p1'),
@@ -507,6 +537,7 @@ describe('docs home list replica', () => {
       expect((await storedRow(docsHomeListResource, 'recent'))?.data).toEqual([
         {
           createdAt: new Date(0),
+          creatorAgent: null,
           emoji: '📄',
           fileType: 'custom/document',
           id: 'p1',

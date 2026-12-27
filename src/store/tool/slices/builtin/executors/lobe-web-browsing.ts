@@ -9,9 +9,11 @@ import {
   WebBrowsingExecutionRuntime,
 } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
 import {
+  type BuiltinServerRuntimeOutput,
   type BuiltinToolContext,
   type BuiltinToolResult,
   type CrawlMultiPagesQuery,
+  type CrawlSinglePageQuery,
   type SearchQuery,
 } from '@lobechat/types';
 import { BaseExecutor, SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
@@ -23,20 +25,35 @@ import { webBrowsingService } from '@/services/webBrowsing';
 const searchRuntime = new WebBrowsingExecutionRuntime({ searchService });
 
 const createDocumentService = (ctx: BuiltinToolContext): WebBrowsingDocumentService => ({
-  associateDocument: async (documentId) => {
-    if (!ctx.agentId) return;
-    return agentDocumentService.associateDocument({ agentId: ctx.agentId, documentId });
-  },
-  createDocument: async ({ content, contentType, description, title, url }) =>
-    webBrowsingService.upsertCrawledDocument({
-      content,
-      ...(contentType === 'json' && { contentType: 'json' }),
-      description: description || `Crawled from ${url}`,
-      title,
+  createDocument: async (params) => {
+    const doc = await webBrowsingService.upsertCrawledDocument({
+      ...params,
       topicId: ctx.topicId ?? undefined,
-      url,
-    }),
+    });
+    if (ctx.agentId) {
+      await agentDocumentService.associateDocument({ agentId: ctx.agentId, documentId: doc.id });
+    }
+    return doc;
+  },
 });
+
+const toCrawlToolResult = (result: BuiltinServerRuntimeOutput): BuiltinToolResult => {
+  if (result.success) {
+    return { content: result.content, state: result.state, success: true };
+  }
+
+  const errorObj = result.error as { message?: string; type?: string } | undefined;
+  return {
+    content: result.content,
+    error: {
+      body: result.error,
+      message: errorObj?.message || 'Crawl failed',
+      type: errorObj?.type || 'PluginServerError',
+    },
+    state: result.state,
+    success: false,
+  };
+};
 
 class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
   readonly identifier = WebBrowsingManifest.identifier;
@@ -57,7 +74,7 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
         return { content: result.content, state: result.state, success: true };
       }
 
-      const error = result.error as Error;
+      const error = result.error as { message?: string; type?: string } | undefined;
       if (error?.message === SEARCH_SEARXNG_NOT_CONFIG) {
         return {
           error: {
@@ -70,10 +87,11 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
       }
 
       return {
+        content: result.content,
         error: {
           body: result.error,
           message: error?.message || 'Search failed',
-          type: 'PluginServerError',
+          type: error?.type || 'PluginServerError',
         },
         success: false,
       };
@@ -90,13 +108,13 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
   };
 
   /**
-   * Crawl a single page
+   * Crawl a single page (supports 1-based `offset` paging)
    */
   crawlSinglePage = async (
-    params: { url: string },
+    params: CrawlSinglePageQuery,
     ctx: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
-    return this.crawlMultiPages({ urls: [params.url] }, ctx);
+    return this.runCrawl(ctx, (runtime) => runtime.crawlSinglePage(params));
   };
 
   /**
@@ -106,33 +124,24 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
     params: CrawlMultiPagesQuery,
     ctx: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
+    return this.runCrawl(ctx, (runtime) => runtime.crawlMultiPages(params));
+  };
+
+  private runCrawl = async (
+    ctx: BuiltinToolContext,
+    invoke: (runtime: WebBrowsingExecutionRuntime) => Promise<BuiltinServerRuntimeOutput>,
+  ): Promise<BuiltinToolResult> => {
     try {
       if (ctx.signal?.aborted) {
         return { stop: true, success: false };
       }
 
       const runtime = new WebBrowsingExecutionRuntime({
-        agentId: ctx.agentId,
         documentService: ctx.topicId ? createDocumentService(ctx) : undefined,
         searchService,
-        topicId: ctx.topicId ?? undefined,
       });
 
-      const result = await runtime.crawlMultiPages(params);
-
-      if (result.success) {
-        return { content: result.content, state: result.state, success: true };
-      }
-
-      return {
-        content: result.content,
-        error: {
-          body: result.error,
-          message: (result.error as Error)?.message || 'Crawl failed',
-          type: 'PluginServerError',
-        },
-        success: false,
-      };
+      return toCrawlToolResult(await invoke(runtime));
     } catch (e) {
       const err = e as Error;
       if (err.name === 'AbortError' || err.message.includes('The user aborted a request.')) {

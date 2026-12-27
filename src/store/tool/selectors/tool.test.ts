@@ -202,6 +202,26 @@ describe('toolSelectors', () => {
     });
   });
 
+  describe('getApiIntervention', () => {
+    const policyOf = (identifier: string, apiName: string) =>
+      toolSelectors.getApiIntervention(identifier, apiName)(initialState as ToolStoreState);
+
+    it('reads the policy a tool declares', () => {
+      expect(policyOf('builtin-skill-store', 'importSkill')).toBe('required');
+      expect(policyOf('builtin-skill-store', 'searchSkill')).toBeUndefined();
+    });
+
+    it('covers the knowledge base APIs the documents tool only has when merged', () => {
+      expect(policyOf('lobe-agent-documents', 'deleteKnowledgeBase')).toBe('always');
+      expect(policyOf('lobe-agent-documents', 'addFiles')).toBeUndefined();
+    });
+
+    it('has none for an unknown tool or API', () => {
+      expect(policyOf('lobe-agent-documents', 'nope')).toBeUndefined();
+      expect(policyOf('nope', 'deleteKnowledgeBase')).toBeUndefined();
+    });
+  });
+
   describe('isToolHasUI', () => {
     it('should return false if the tool has no UI', () => {
       expect(toolSelectors.isToolHasUI('plugin-1')(mockState)).toBe(false);

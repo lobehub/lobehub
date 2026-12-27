@@ -20,6 +20,7 @@ import {
   findProjectReviewScope,
   resolveProjectReviewRole,
 } from '@/server/services/acceptanceReview/projectAccess';
+import { endRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import {
   AcceptanceService,
   buildAcceptanceCheckUnion,
@@ -199,11 +200,13 @@ export async function dispatchAcceptanceFeedbackRepair(
   const retireFailedStart = async () => {
     if (!request.operationId) return;
     // A failed enqueue keeps resumable state; retire it before allowing a replacement.
-    await new AgentOperationModel(
+    const userId = request.executionUserId ?? ctx.userId;
+    const retired = await new AgentOperationModel(
       ctx.serverDB,
-      request.executionUserId ?? ctx.userId,
+      userId,
       acceptance.workspaceId ?? undefined,
     ).settleLive(request.operationId, 'error');
+    if (retired) await endRunMeter({ operationId: request.operationId, reason: 'error', userId });
   };
   try {
     if (origin?.topicId) {

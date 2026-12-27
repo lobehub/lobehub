@@ -10,6 +10,7 @@ import type { FileListItem } from '@/types/files';
 
 import { useExplorerSelectionActions } from '../hooks/useExplorerSelection';
 import FileListItemComponent from './ListItem';
+import type { ListColumnWidths } from './ListItem/constants';
 import {
   ExplorerListFooter,
   type ExplorerListFooterContext,
@@ -43,12 +44,7 @@ const computeItemKey = (index: number, item: FileListItem | undefined) => item?.
 
 interface VirtualizedFileListProps {
   allowReorder?: boolean;
-  columnWidths: {
-    date: number;
-    name: number;
-    size: number;
-    uploader: number;
-  };
+  columnWidths: ListColumnWidths;
   data: FileListItem[];
   hasMore: boolean;
   /**
@@ -56,11 +52,11 @@ interface VirtualizedFileListProps {
    * consumer inside a sized flex container passes `'100%'` to fill it.
    */
   height?: string;
+  isWorkspace?: boolean;
   /** Next-page loader; defaults to the folder list's. */
   loadMore?: () => Promise<void>;
   /** Failure of a page past the head, rendered as a retry row in the footer. */
   loadMoreError?: unknown;
-  showUploader?: boolean;
   virtuosoRef: RefObject<VirtuosoHandle | null>;
 }
 
@@ -72,7 +68,7 @@ const VirtualizedFileList = ({
   height = 'calc(100vh - 100px)',
   loadMore,
   loadMoreError,
-  showUploader = true,
+  isWorkspace = false,
   virtuosoRef,
 }: VirtualizedFileListProps) => {
   const { listRowHeight } = useDensityTokens();
@@ -91,7 +87,7 @@ const VirtualizedFileList = ({
     hasMore,
     loadMore,
     loadMoreError,
-    showUploader,
+    isWorkspace,
   });
   const dataLength = data.length;
   const handleRangeChanged = useCallback(
@@ -192,8 +188,8 @@ const VirtualizedFileList = ({
               allowReorder={allowReorder}
               columnWidths={columnWidths}
               index={index}
+              isWorkspace={isWorkspace}
               selectable={selectable}
-              showUploader={showUploader}
               selected={
                 selectable &&
                 isExplorerItemSelected({
@@ -214,7 +210,7 @@ const VirtualizedFileList = ({
           isItemSelectable,
           selectAllState,
           selectedFileIds,
-          showUploader,
+          isWorkspace,
         ],
       )}
     />

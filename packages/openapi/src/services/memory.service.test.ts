@@ -33,7 +33,6 @@ vi.mock('@/database/models/userMemory', () => {
   return {
     UserMemoryActivityModel: layer,
     UserMemoryContextModel: layer,
-    UserMemoryExperienceModel: layer,
     UserMemoryModel: class {
       deleteAll = deleteAllMock;
       removeIdentityEntry = removeIdentityEntryMock;

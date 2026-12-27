@@ -4,7 +4,7 @@ import type { LobeAgentConfig, MetaData } from '@lobechat/types';
 /**
  * Group Agent Builder Tool Identifier
  */
-export const GroupAgentBuilderIdentifier = 'lobe-group-agent-builder';
+export const GroupAgentBuilderIdentifier = 'builtin-group-agent-builder';
 
 /**
  * Group Agent Builder API Names

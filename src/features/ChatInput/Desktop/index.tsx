@@ -35,6 +35,7 @@ import TypoBar from '../TypoBar';
 import ContextContainer from './ContextContainer';
 
 const styles = stylex.create({
+  defaultActionBar: { paddingInlineStart: '6px' },
   footnote: { fontSize: '10px' },
   fullscreen: {
     position: 'absolute',
@@ -204,6 +205,7 @@ const DesktopChatInput = memo<DesktopChatInputProps>(
               borderRadius={borderRadius}
               dropdownPlacement={dropdownPlacement}
               extraActionItems={extraActionItems}
+              xstyle={actionBarStyle ? undefined : styles.defaultActionBar}
             />
           )}
         </Flexbox>

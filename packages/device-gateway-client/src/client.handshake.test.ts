@@ -146,4 +146,37 @@ describe('GatewayClient handshake', () => {
     });
     c.disconnect();
   });
+
+  it('should send clientVersion in upgrade headers, WS URL query param, and auth message', () => {
+    const c = new GatewayClient({
+      autoReconnect: false,
+      channel: 'cli',
+      clientVersion: '0.0.520',
+      gatewayUrl: 'https://gateway.test.com',
+      token: 'tok',
+      userAgent: '@lobehub/cli/0.0.520',
+    });
+    c.connect();
+    const ws = (c as any).ws;
+    expect(new URL(ws.url).searchParams.get('clientVersion')).toBe('0.0.520');
+    expect(ws.options).toEqual({
+      handshakeTimeout: 15_000,
+      headers: {
+        'User-Agent': '@lobehub/cli/0.0.520',
+        'x-lobe-client-version': '0.0.520',
+      },
+    });
+
+    vi.advanceTimersByTime(1);
+    expect(ws.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        clientVersion: '0.0.520',
+        serverUrl: undefined,
+        token: 'tok',
+        tokenType: undefined,
+        type: 'auth',
+      }),
+    );
+    c.disconnect();
+  });
 });

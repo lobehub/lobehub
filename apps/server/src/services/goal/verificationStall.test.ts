@@ -1,17 +1,42 @@
+import type { VerifyCheckItem, VerifyRunMetadata, VerifyRunStatus } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { failureSignature, isVerificationStalled } from './verificationStall';
 
-const plan = [
-  { id: 'c1', required: true, title: 'Input reaches the game' },
-  { id: 'c2', required: true, title: 'Latency is measured' },
-  { id: 'c3', required: false, title: 'Optional screenshot' },
+const plan: VerifyCheckItem[] = [
+  {
+    id: 'c1',
+    index: 0,
+    onFail: 'manual',
+    required: true,
+    title: 'Input reaches the game',
+    verifierConfig: {},
+    verifierType: 'agent',
+  },
+  {
+    id: 'c2',
+    index: 1,
+    onFail: 'manual',
+    required: true,
+    title: 'Latency is measured',
+    verifierConfig: {},
+    verifierType: 'agent',
+  },
+  {
+    id: 'c3',
+    index: 2,
+    onFail: 'manual',
+    required: false,
+    title: 'Optional screenshot',
+    verifierConfig: {},
+    verifierType: 'agent',
+  },
 ];
 
 let createdAt = Date.parse('2026-10-11T15:00:00Z');
 const round = (
-  status: string,
-  metadata: Record<string, unknown> = { taskDrivenAt: 'settled' },
+  status: VerifyRunStatus,
+  metadata: VerifyRunMetadata = { taskDrivenAt: 'settled' },
   id = `r${createdAt}`,
 ) => ({
   createdAt: new Date((createdAt += 60_000)),
@@ -20,14 +45,33 @@ const round = (
   plan,
   status,
 });
-const passed = (checkItemId: string) => ({ checkItemId, status: 'passed', verdict: 'passed' });
-const failed = (checkItemId: string) => ({ checkItemId, status: 'failed', verdict: 'failed' });
+const passed = (checkItemId: string) => ({
+  checkItemId,
+  status: 'passed' as const,
+  verdict: 'passed' as const,
+});
+const failed = (checkItemId: string) => ({
+  checkItemId,
+  status: 'failed' as const,
+  verdict: 'failed' as const,
+});
 /** A failed result whose `invalid_criterion` dispute a panel upheld. */
 const waived = (checkItemId: string) => ({
   checkItemId,
-  metadata: { dispute: { arbitration: { outcome: 'upheld' }, kind: 'invalid_criterion' } },
-  status: 'failed',
-  verdict: 'failed',
+  metadata: {
+    dispute: {
+      arbitration: {
+        decidedAt: '2026-10-11T15:00:00Z',
+        outcome: 'upheld' as const,
+        votes: [],
+      },
+      filedAt: '2026-10-11T15:00:00Z',
+      kind: 'invalid_criterion' as const,
+      reason: 'Criterion is invalid',
+    },
+  },
+  status: 'failed' as const,
+  verdict: 'failed' as const,
 });
 
 const rejectedByReview = (feedback: string) =>

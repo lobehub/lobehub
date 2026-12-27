@@ -40,10 +40,9 @@ beforeEach(() => {
 });
 
 describe('filterChatOnlyActions', () => {
-  it('keeps runtime mode, attachments, formatting, and chat operations while hiding configuration actions', () => {
+  it('keeps attachments, formatting, and chat operations while hiding configuration actions', () => {
     expect(
       filterChatOnlyActions([
-        'agentMode',
         'model',
         'search',
         'memory',
@@ -53,7 +52,7 @@ describe('filterChatOnlyActions', () => {
         '---',
         ['typo', 'params', 'clear'],
       ]),
-    ).toEqual(['agentMode', 'model', 'fileUpload', 'voiceDictation', '---', ['typo', 'clear']]);
+    ).toEqual(['model', 'fileUpload', 'voiceDictation', '---', ['typo', 'clear']]);
   });
 
   it('keeps the model chip for chat-only members', () => {

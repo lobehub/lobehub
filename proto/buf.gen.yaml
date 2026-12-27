@@ -1,0 +1,22 @@
+# Run with `bun run go:generate`. Paths are relative to this directory.
+version: v2
+clean: true
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/lobehub/lobehub/go/gen
+plugins:
+  # The versions of the Go plugins come from go/go.mod.
+  - local: ['go', '-C', '../go', 'tool', 'protoc-gen-go']
+    out: ../go/gen
+    opt: paths=source_relative
+  - local: ['go', '-C', '../go', 'tool', 'protoc-gen-connect-go']
+    out: ../go/gen
+    opt:
+      - paths=source_relative
+      - simple
+  - local: ['../packages/proto/node_modules/.bin/protoc-gen-es']
+    out: ../packages/proto/src/gen
+    opt:
+      - target=ts

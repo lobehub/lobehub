@@ -1,3 +1,4 @@
+import { UsageCounter } from '../core';
 import type { AgentRuntimeHost, ToolRunResult } from '../transport';
 import type {
   AgentEvent,
@@ -167,6 +168,17 @@ export const resolveBlockedTools =
       });
       events.push({ id: toolPayload.id, result, type: 'tool_result' });
       toolResults.push({ data: result, toolCallId: toolPayload.id });
+
+      const { cost, usage } = UsageCounter.accumulateTool({
+        cost: newState.cost,
+        executionTime: 0,
+        success: false,
+        toolCost: 0,
+        toolName: `${toolPayload.identifier}/${toolPayload.apiName}`,
+        usage: newState.usage,
+      });
+      newState.usage = usage;
+      if (cost) newState.cost = cost;
     }
 
     newState.lastModified = new Date().toISOString();

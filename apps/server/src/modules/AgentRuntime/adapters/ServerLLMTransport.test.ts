@@ -19,6 +19,7 @@ import { ServerLLMTransport } from './ServerLLMTransport';
 // controllable row lookup; per-test resets keep implementations from leaking
 // across tests the way `mockImplementation` on the constructor would.
 const findByIdAndProviderMock = vi.hoisted(() => vi.fn());
+const getAiProviderByIdMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
@@ -29,6 +30,12 @@ vi.mock('@/server/modules/ModelRuntime', () => ({
 vi.mock('@/database/models/aiModel', () => ({
   AiModelModel: class {
     findByIdAndProvider = findByIdAndProviderMock;
+  },
+}));
+
+vi.mock('@/database/models/aiProvider', () => ({
+  AiProviderModel: class {
+    getAiProviderById = getAiProviderByIdMock;
   },
 }));
 
@@ -106,6 +113,52 @@ describe('ServerLLMTransport.stream · conversation affinity', () => {
     });
     expect(chat.mock.calls[1][1].metadata).not.toHaveProperty('billingAgentId');
   });
+
+  it.each([null, 'visitor-team'])(
+    'uses the frozen visitor account and no personal provider record for compression (%s)',
+    async (workspaceId) => {
+      vi.clearAllMocks();
+      const chat = vi.fn(async () => new Response(''));
+      vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+      const ids = { agentId: 'shared', shareId: 'link', visitorUserId: 'visitor' };
+      const transport = new ServerLLMTransport({
+        agentShareVisitor: {
+          ...ids,
+          skillGrants: ['private'],
+          visitorScope: { provider: 'hosted', workspaceId },
+        },
+        billingAgentId: 'owner-agent',
+        topicId: 'topic',
+        userId: 'owner',
+        workspaceId: 'owner-team',
+      } as RuntimeExecutorContext);
+      await transport.stream({ messages: [], model: 'model', provider: 'hosted' });
+      expect(initModelRuntimeFromDB).toHaveBeenCalledWith(
+        undefined,
+        'visitor',
+        'hosted',
+        workspaceId ?? undefined,
+        expect.any(Function),
+      );
+      const loader = vi.mocked(initModelRuntimeFromDB).mock.calls[0][4];
+      expect(await loader!()).toBeUndefined();
+      expect(getAiProviderByIdMock).not.toHaveBeenCalled();
+      expect(chat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          metadata: {
+            topicId: 'topic',
+            trigger: RequestTrigger.AgentShare,
+            visitorShare: { ...ids, workspaceId },
+          },
+        }),
+      );
+      await expect(
+        transport.stream({ messages: [], model: 'model', provider: 'another' }),
+      ).rejects.toThrow('Unsupported share provider');
+      expect(initModelRuntimeFromDB).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe('ServerLLMTransport.stream · deployment name', () => {
@@ -647,7 +700,13 @@ describe('ServerLLMTransport · provider Responses API preference', () => {
     const transport = new ServerLLMTransport(createAttemptCtx());
     await transport.runAttempt(createAttemptInput());
 
-    expect(resolveProviderResponseApiMode).toHaveBeenCalledWith({}, 'user-1', 'openai', undefined);
+    expect(resolveProviderResponseApiMode).toHaveBeenCalledWith(
+      {},
+      'user-1',
+      'openai',
+      undefined,
+      expect.any(Function),
+    );
     expect(chat.mock.calls[0][0].apiMode).toBe('responses');
   });
 
@@ -764,6 +823,64 @@ describe('ServerLLMTransport.runAttempt · step deadline', () => {
       reasoning: { content: 'Long reasoning' },
     });
   });
+
+  it('keeps the thinking and does not retry when it used up the output limit', async () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const chat = vi.fn(async (_payload, options) => {
+      await options.callback?.onThinking?.('Long reasoning');
+      await options.callback?.onCompletion?.({
+        finishReason: 'max_tokens',
+        text: '',
+        usage: { totalOutputTokens: 96_000 },
+      });
+      return new Response('');
+    });
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+
+    const transport = new ServerLLMTransport({
+      messageModel: { update },
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    } as unknown as RuntimeExecutorContext);
+    const execution = await transport.runAttempt({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context: {
+        messages: [{ content: 'Question', role: 'user' }],
+        modelParameters: {},
+        replayAssistantReasoning: false,
+        resolvedTools: {
+          enabledToolIds: [],
+          executorMap: {},
+          manifestMap: {},
+          promptManifestMap: {},
+          sourceMap: {},
+          tools: [],
+        },
+      },
+      events: [],
+      maxAttempts: 6,
+      model: 'claude-opus',
+      provider: 'anthropic',
+      state: {},
+    } as unknown as LLMAttemptInput);
+
+    expect(execution).toMatchObject({ error: { errorType: 'ModelOutputLimitReached' }, ok: false });
+    if (execution.ok) throw new Error('expected a failed attempt');
+    expect(transport.retryPolicy.classifyError(execution.error).kind).toBe('stop');
+    expect(update).toHaveBeenCalledWith('msg-1', {
+      content: '',
+      metadata: { interruptedMidStream: true },
+      reasoning: { content: 'Long reasoning' },
+    });
+  });
 });
 
 describe('ServerLLMTransport.runAttempt · step output cap', () => {
@@ -836,6 +953,22 @@ describe('ServerLLMTransport.runAttempt · step output cap', () => {
     expect(payload.max_tokens).toBe(64_000);
   });
 
+  it('raises the cap at high reasoning effort so thinking leaves room for the answer', async () => {
+    const payload = await runWith({
+      cards: [
+        {
+          contextWindowTokens: 1_000_000,
+          id: 'claude-opus-5-5',
+          maxOutput: 128_000,
+          providerId: 'lobehub',
+        },
+      ],
+      modelParameters: { max_tokens: undefined, reasoning_effort: 'max' },
+    });
+
+    expect(payload.max_tokens).toBe(96_000);
+  });
+
   it('falls back to the canonical card when the provider card has no window', async () => {
     const payload = await runWith({
       cards: [
@@ -864,6 +997,109 @@ describe('ServerLLMTransport.runAttempt · step output cap', () => {
     });
 
     expect(payload.max_tokens).toBe(100_000);
+  });
+});
+
+describe('ServerLLMTransport · shared provider config read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAiProviderByIdMock.mockReset();
+    vi.mocked(initModelRuntimeFromDB).mockReset();
+    vi.mocked(resolveProviderResponseApiMode).mockReset().mockResolvedValue(undefined);
+  });
+
+  const createAttemptCtx = () =>
+    ({
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    }) as unknown as RuntimeExecutorContext;
+
+  const createAttemptInput = (): LLMAttemptInput =>
+    ({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context: {
+        messages: [{ content: 'Question', role: 'user' }],
+        modelParameters: {},
+        replayAssistantReasoning: false,
+        resolvedTools: {
+          enabledToolIds: [],
+          executorMap: {},
+          manifestMap: {},
+          promptManifestMap: {},
+          sourceMap: {},
+          tools: [],
+        },
+      } as unknown as LLMAttemptInput['context'],
+      events: [],
+      maxAttempts: 6,
+      model: 'gpt-4o',
+      provider: 'openai',
+      state: {},
+    }) as unknown as LLMAttemptInput;
+
+  const shareProviderConfig = () => {
+    const row = {
+      config: { enableResponseApi: true },
+      keyVaults: 'encrypted-key-vaults',
+      settings: {},
+    };
+    getAiProviderByIdMock.mockResolvedValue(row);
+    const readers: Array<() => Promise<unknown>> = [];
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async (...args: any[]) => {
+      const reader = args[4] as () => Promise<unknown>;
+      readers.push(reader);
+      await reader();
+      return new ModelRuntime({ chat: vi.fn() }) as any;
+    });
+    vi.mocked(resolveProviderResponseApiMode).mockImplementation(async (...args: any[]) => {
+      const reader = args[4] as () => Promise<unknown>;
+      readers.push(reader);
+      const snapshot = (await reader()) as any;
+      return snapshot?.config?.enableResponseApi ? 'responses' : undefined;
+    });
+    return { readers, row };
+  };
+
+  it('reads the provider row once per request across runtime and response api setup', async () => {
+    const { readers, row } = shareProviderConfig();
+    const transport = new ServerLLMTransport(createAttemptCtx());
+
+    await transport.runAttempt(createAttemptInput());
+    await transport.runAttempt(createAttemptInput());
+
+    expect(getAiProviderByIdMock).toHaveBeenCalledTimes(1);
+    expect(getAiProviderByIdMock).toHaveBeenCalledWith('openai', expect.any(Function));
+    expect(readers).toHaveLength(2);
+    await expect(readers[0]()).resolves.toEqual(row);
+  });
+
+  it('reads the provider row again for a second request', async () => {
+    shareProviderConfig();
+
+    await new ServerLLMTransport(createAttemptCtx()).runAttempt(createAttemptInput());
+    await new ServerLLMTransport(createAttemptCtx()).runAttempt(createAttemptInput());
+
+    expect(getAiProviderByIdMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails the request when the shared provider row read rejects', async () => {
+    getAiProviderByIdMock.mockRejectedValue(new Error('db down'));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async (...args: any[]) => {
+      await args[4]();
+      return new ModelRuntime({ chat: vi.fn() }) as any;
+    });
+
+    const transport = new ServerLLMTransport(createAttemptCtx());
+
+    await expect(transport.runAttempt(createAttemptInput())).rejects.toThrow('db down');
   });
 });
 

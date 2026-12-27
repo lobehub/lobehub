@@ -141,7 +141,10 @@ export async function getAgentStreamAuthInfo(
   }
 
   return {
-    headers: withWorkspaceHeader({ 'Oidc-Auth': result.credentials.accessToken }, workspaceId),
+    headers: withWorkspaceHeader(
+      { 'Oidc-Auth': result.credentials.accessToken },
+      workspaceId,
+    ),
     serverUrl,
     token: result.credentials.accessToken,
     tokenType: 'jwt',

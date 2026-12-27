@@ -72,6 +72,16 @@ const log = debug('lobe-model-runtime:router-runtime');
 
 const RAW_AUDIO_API_TYPES = new Set<ApiType>(['google', 'openai', 'vertexai', 'xiaomimimo']);
 
+// A retry can switch protocols. Keep the Claude-only preference off other providers' requests.
+const chatPayloadForAttempt = (payload: ChatStreamPayload, { apiType }: RouteAttemptStart) => {
+  if (payload.contextCachingTTL === undefined || apiType === 'anthropic' || apiType === 'bedrock') {
+    return payload;
+  }
+
+  const { contextCachingTTL: _ttl, ...rest } = payload;
+  return rest;
+};
+
 const hasRawAudioInput = (payload: ChatStreamPayload) =>
   payload.messages.some(
     (message) =>
@@ -173,7 +183,8 @@ export const createRouterRuntime = ({
 
         try {
           const response = await observeChatAttempt(
-            (attemptOptions) => runtime.chat!(payload, attemptOptions),
+            (attemptOptions) =>
+              runtime.chat!(chatPayloadForAttempt(payload, attempt), attemptOptions),
             options,
             attempt,
             payload.stream !== false,
@@ -459,13 +470,14 @@ export const createRouterRuntime = ({
           (runtime, attempt) =>
             params.onRouteAttemptFinished
               ? observeChatAttempt(
-                  (attemptOptions) => runtime.chat!(payload, attemptOptions),
+                  (attemptOptions) =>
+                    runtime.chat!(chatPayloadForAttempt(payload, attempt), attemptOptions),
                   options,
                   attempt,
                   payload.stream !== false,
                   params.onRouteAttemptFinished,
                 )
-              : runtime.chat!(payload, options),
+              : runtime.chat!(chatPayloadForAttempt(payload, attempt), options),
           {
             allowedApiTypes: containsRawAudio ? RAW_AUDIO_API_TYPES : undefined,
             metadata: options?.metadata,

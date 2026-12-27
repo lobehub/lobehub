@@ -6,6 +6,7 @@ import { type FC, useMemo } from 'react';
 
 import { createChatInputRichPlugins } from '@/features/ChatInput/InputEditor/plugins';
 import { TypoBar } from '@/features/EditorCanvas/TypoBar';
+import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTeardown';
 
 interface EditorCanvasProps {
   defaultValue?: string;
@@ -13,8 +14,10 @@ interface EditorCanvasProps {
   editorData?: unknown;
 }
 
+installTableObserverTeardownFix();
+
 const EDITOR_PLUGINS = [
-  ...createChatInputRichPlugins({ linkPlugin: ReactLinkPlugin }),
+  ...createChatInputRichPlugins({ inputSlots: true, linkPlugin: ReactLinkPlugin }),
   ReactTablePlugin,
 ];
 

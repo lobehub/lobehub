@@ -55,12 +55,9 @@ export const PanelContent: FC<PanelContentProps> = ({
     () =>
       filterHiddenModels(
         enabledList,
-        resolvePanelHiddenPredicate(
-          isModelHidden,
-          ModelItemComponent ? undefined : getModelDisabledReason,
-        ),
+        resolvePanelHiddenPredicate(isModelHidden, getModelDisabledReason),
       ).length,
-    [ModelItemComponent, enabledList, getModelDisabledReason, isModelHidden],
+    [enabledList, getModelDisabledReason, isModelHidden],
   );
   const {
     panelHeight: listPanelHeight,

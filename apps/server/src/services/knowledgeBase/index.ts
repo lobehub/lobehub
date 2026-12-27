@@ -1,6 +1,7 @@
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type ChatSemanticSearchChunk,
+  clampSemanticSearchTopK,
   type FileSearchResult,
   RequestTrigger,
   type SemanticSearchSchemaType,
@@ -13,6 +14,7 @@ import { ChunkModel } from '@/database/models/chunk';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import type { FtsSearchKnowledgeBaseDocumentHit } from '@/database/repositories/ftsSearch';
+import { findFolderPaths } from '@/database/repositories/knowledge/folderPaths';
 import { knowledgeBaseFiles } from '@/database/schemas';
 import { isFileBackedPlaceholder } from '@/database/utils/fileBackedPlaceholder';
 import { readOriginalCharCount } from '@/database/utils/parsedDocument';
@@ -36,6 +38,8 @@ export interface FileContentResult {
   metadata?: Record<string, any> | null;
   /** Original character count when the stored text was cut at parse time. */
   originalCharCount?: number;
+  /** Location in its library (`okx/spot/rest.md`). Absent at the root. */
+  path?: string;
   preview?: string;
   totalCharCount?: number;
   totalLineCount?: number;
@@ -43,7 +47,7 @@ export interface FileContentResult {
 
 export interface SemanticSearchForChatResult {
   chunks: ChatSemanticSearchChunk[];
-  documents: FtsSearchKnowledgeBaseDocumentHit[];
+  documents: (FtsSearchKnowledgeBaseDocumentHit & { path?: string })[];
   errors?: { bm25?: string; vector?: string };
   fileResults: FileSearchResult[];
   /**
@@ -85,6 +89,9 @@ const groupAndRankFiles = (chunks: ChatSemanticSearchChunk[], topK: number): Fil
     .sort((a, b) => b.relevanceScore - a.relevanceScore)
     .slice(0, topK);
 };
+
+const withPath = <T extends object>(item: T, folder: string | undefined, name: string) =>
+  folder ? { ...item, path: folder + name } : item;
 
 /**
  * Shared query service for knowledge base RAG (semantic search + file content
@@ -137,7 +144,7 @@ export class KnowledgeBaseSearchService {
   async semanticSearchForChat(
     input: SemanticSearchSchemaType,
   ): Promise<SemanticSearchForChatResult> {
-    const topK = input.topK ?? 20;
+    const topK = clampSemanticSearchTopK(input.topK ?? 20, 20);
     const knowledgeIds = input.knowledgeIds ?? [];
 
     // Path 1: vector search over file chunks
@@ -228,15 +235,40 @@ export class KnowledgeBaseSearchService {
     }
 
     const fileResults = groupAndRankFiles(chunks, topK);
+    const folders = await this.findFolders(
+      [...fileResults.map(({ fileId }) => fileId), ...documents.map((doc) => doc.documentId)],
+      this.userId,
+      knowledgeIds.length > 0 ? knowledgeIds : undefined,
+    );
 
     return {
       chunks,
-      documents,
+      documents: documents.map((doc) => withPath(doc, folders.get(doc.documentId), doc.title)),
       errors: Object.keys(errors).length > 0 ? errors : undefined,
-      fileResults,
+      fileResults: fileResults.map((file) =>
+        withPath(file, folders.get(file.fileId), file.fileName),
+      ),
       rejections: Object.keys(rejections).length > 0 ? rejections : undefined,
       totalResults: chunks.length + documents.length,
     };
+  }
+
+  /** Where items sit in their library. Only a hint, so a failed lookup never costs the result. */
+  private async findFolders(ids: string[], userId: string, knowledgeBaseIds?: string[]) {
+    try {
+      return await findFolderPaths(
+        this.serverDB,
+        {
+          callerAgentVisibility: this.callerAgentVisibility,
+          userId,
+          workspaceId: this.workspaceId,
+        },
+        { ids, knowledgeBaseIds },
+      );
+    } catch (error) {
+      console.error('[KnowledgeBaseSearchService] folder lookup failed', error);
+      return new Map<string, string>();
+    }
   }
 
   /**
@@ -247,6 +279,20 @@ export class KnowledgeBaseSearchService {
   async getFileContents(
     ids: string[],
     options: { resolveUsableKnowledgeBaseIds?: UsableKnowledgeBaseResolver } = {},
+  ): Promise<FileContentResult[]> {
+    const contents = await this.readContents(ids, options);
+    // Looked up as the asker: content granted out of someone else's library comes without its
+    // path, because the grant may not cover the folders above it.
+    const folders = await this.findFolders(
+      contents.filter(({ error }) => !error).map(({ fileId }) => fileId),
+      this.askerId ?? this.userId,
+    );
+    return contents.map((file) => withPath(file, folders.get(file.fileId), file.filename));
+  }
+
+  private async readContents(
+    ids: string[],
+    options: { resolveUsableKnowledgeBaseIds?: UsableKnowledgeBaseResolver },
   ): Promise<FileContentResult[]> {
     await assertContentsNotInRestrictedKnowledgeBase(
       {

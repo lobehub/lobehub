@@ -6,6 +6,7 @@ import {
   createModal,
   cssVar,
   Flexbox,
+  ModalFooter,
   ScrollArea,
   Text,
   useModalContext,
@@ -125,19 +126,14 @@ const BlockedConfirmContent = (input: OpenWorkspaceHtmlPublishBlockedConfirmInpu
           )}
         </Flexbox>
       </ScrollArea>
-      <Flexbox style={{ paddingBlock: '8px 4px', paddingInline: 16 }}>
+      <Flexbox style={{ paddingBlock: '8px 16px', paddingInline: 16 }}>
         <Checkbox checked={force} onChange={handleForceChange}>
           <Text fontSize={12}>
             {t('workingPanel.localFile.publish.outsideWorkspace.forceLabel', { ns: 'chat' })}
           </Text>
         </Checkbox>
       </Flexbox>
-      <Flexbox
-        horizontal
-        gap={8}
-        justify={'flex-end'}
-        style={{ paddingBlock: 12, paddingInline: 16 }}
-      >
+      <ModalFooter>
         <Button onClick={cancel}>{t('cancel', { ns: 'common' })}</Button>
         <Button loading={busy} variant={'primary'} onClick={() => void handleContinue()}>
           {busy && !force
@@ -149,7 +145,7 @@ const BlockedConfirmContent = (input: OpenWorkspaceHtmlPublishBlockedConfirmInpu
                 { ns: 'chat' },
               )}
         </Button>
-      </Flexbox>
+      </ModalFooter>
     </>
   );
 };

@@ -322,6 +322,27 @@ describe('AiAgentService.execSubAgent', () => {
       );
     });
 
+    it.each(['execSubAgent', 'execVirtualSubAgent'] as const)(
+      '%s runs the child for the IM sender of its parent',
+      async (entry) => {
+        const sender = { applicationId: 'app-1', isOwner: false, platform: 'discord' } as any;
+        const execAgentSpy = vi
+          .spyOn(service, 'execAgent')
+          .mockResolvedValue({ operationId: 'op-child', success: true } as any);
+
+        await service[entry]({
+          agentId: 'agent-1',
+          botContext: sender,
+          instruction: 'run hostname',
+          parentMessageId: 'tool-msg-1',
+          parentOperationId: 'parent-op-1',
+          topicId: 'topic-1',
+        });
+
+        expect(execAgentSpy).toHaveBeenCalledWith(expect.objectContaining({ botContext: sender }));
+      },
+    );
+
     it('keeps a callSubAgent child inside its eval attempt', async () => {
       const execAgentSpy = vi
         .spyOn(service, 'execAgent')
@@ -335,7 +356,7 @@ describe('AiAgentService.execSubAgent', () => {
 
       await service.execVirtualSubAgent({
         agentId: 'agent-1',
-        eval: { context, maxSteps: 20, runtime },
+        eval: { context, maxSteps: 20, preserveThinkingOverride: null, runtime },
         instruction: 'collect the posts',
         parentMessageId: 'tool-msg-1',
         parentOperationId: 'parent-op-1',
@@ -348,6 +369,7 @@ describe('AiAgentService.execSubAgent', () => {
           evalContext: context,
           evalRuntime: runtime,
           maxSteps: 20,
+          preserveThinkingOverride: null,
         }),
       );
     });

@@ -33,6 +33,11 @@ export interface MessageEditingAction {
    */
   selectToHere: (targetId?: string) => void;
   /**
+   * Mark a message (possibly nested inside a folded workflow or process fold)
+   * to be revealed once its owning row mounts.
+   */
+  setRevealTarget: (messageId: string | undefined) => void;
+  /**
    * Toggle message editing state
    */
   toggleMessageEditing: (id: string, editing: boolean) => void;
@@ -119,6 +124,14 @@ export const messageEditingSlice: StateCreator<
     const ids = selectableRowIds(displayMessages.slice(0, anchorIndex + 1), displayMessages);
 
     set({ selectedMessageIds: ids }, false, 'selectToHere');
+  },
+  setRevealTarget: (messageId) => {
+    if (!messageId) {
+      set({ revealTarget: undefined }, false, 'setRevealTarget/clear');
+      return;
+    }
+    const nextNonce = (get().revealTarget?.nonce ?? 0) + 1;
+    set({ revealTarget: { messageId, nonce: nextNonce } }, false, 'setRevealTarget');
   },
   toggleMessageEditing: (id, editing) => {
     set(

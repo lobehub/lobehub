@@ -50,6 +50,7 @@ import {
 import type { LobeChatDatabase } from '../../type';
 import { rehomeAgentConnectorsForScopeTransfer } from '../../utils/agentConnectors';
 import { moveAgentDocumentsForScopeTransfer } from '../../utils/agentDocumentsOwnership';
+import { moveAgentSpacesForScopeTransfer } from '../../utils/agentSpaceOwnership';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
 /**
@@ -153,7 +154,7 @@ const transferAgents = async (
 
     // 1d. Keep the share owner and tenancy stable. Check paused shares too:
     // disabling a link retains its grants and visitor history. The Agent row
-    // lock also serializes this guard with AgentShareModel.create.
+    // lock also serializes this guard with creating a share.
     const [existingShare] = await trx
       .select({ id: agentShares.id })
       .from(agentShares)
@@ -611,6 +612,17 @@ const transferAgents = async (
       agentIds,
       movedTaskIds,
       movedTopicIds,
+      targetUserId,
+      targetVisibility,
+      targetWorkspaceId,
+    });
+
+    // 14b'. The agent's dedicated space moves with it and keeps only the
+    // documents that moved above; without this the space stays in the source
+    // scope while its documents and mount land in the target.
+    await moveAgentSpacesForScopeTransfer(trx, {
+      agentIds,
+      movedDocumentIds,
       targetUserId,
       targetVisibility,
       targetWorkspaceId,

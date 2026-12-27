@@ -298,15 +298,12 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
     <Flexbox flex={1} height={'100%'}>
       <NavHeader
         left={
-          agentId || isGlobal ? (
-            <AgentGoalsAndTasksTabs
-              agentId={agentId}
-              showMine={isGlobal && !!activeWorkspaceId}
-              view={'goals'}
-            />
-          ) : (
-            <Text weight={600}>{t('goalList.title')}</Text>
-          )
+          <AgentGoalsAndTasksTabs
+            agentId={agentId}
+            projectId={projectId}
+            showMine={isGlobal && !!activeWorkspaceId}
+            view={'goals'}
+          />
         }
         right={
           !isListPending &&

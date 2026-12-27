@@ -19,6 +19,7 @@ export function assembleCore({
     'dist/main': path.join(desktopDir, 'dist/main'),
     'dist/preload': path.join(desktopDir, 'dist/preload'),
     'dist/renderer': path.join(desktopDir, 'dist/renderer'),
+    'dist/streamHost': path.join(desktopDir, 'dist/streamHost'),
     'node_modules/electron-log': path.join(desktopDir, 'node_modules/electron-log'),
     'resources': path.join(desktopDir, 'resources'),
   };
@@ -34,6 +35,7 @@ export function assembleCore({
   copy(inputs['dist/main'], 'dist/main');
   copy(inputs['dist/preload'], 'dist/preload');
   copy(inputs['dist/renderer'], 'dist/renderer');
+  copy(inputs['dist/streamHost'], 'dist/streamHost');
   copy(
     inputs.resources,
     'resources',

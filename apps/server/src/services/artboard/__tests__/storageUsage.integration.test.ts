@@ -68,13 +68,13 @@ describe('artboard files in storage usage', () => {
 
     expect((await artboardRows()).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
       {
-        metadata: { artboardId: artboard.id, path: 'pages/base.css' },
+        metadata: { artboardId: artboard.id, refKind: 'artboard', path: 'pages/base.css' },
         name: 'base.css',
         size: 6,
         url: `artboards/${artboard.id}/files/pages/base.css`,
       },
       {
-        metadata: { artboardId: artboard.id, path: 'pages/home.html' },
+        metadata: { artboardId: artboard.id, refKind: 'artboard', path: 'pages/home.html' },
         name: 'home.html',
         size: 17,
         url: `artboards/${artboard.id}/files/pages/home.html`,

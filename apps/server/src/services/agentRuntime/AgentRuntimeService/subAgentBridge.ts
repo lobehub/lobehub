@@ -13,7 +13,9 @@ import {
   type SubAgentBridgeParams,
   type SubAgentTimeoutParams,
 } from '../types';
+import { settleInterruptedPark } from './operationControl';
 import { scheduleRunWatchdog } from './runWatchdog';
+import { SubAgentBridgeUndeliverableError } from './subAgentBridgeError';
 import type { AgentRuntimeServiceContext } from './types';
 import { formatErrorForMetadata, formatSubAgentErrorReason } from './utils';
 
@@ -22,8 +24,10 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type SubAgentBridgeDeps = Pick<
   AgentRuntimeServiceContext,
+  | 'agentOperationModel'
   | 'baseURL'
   | 'completeSubAgentBridge'
+  | 'completionLifecycle'
   | 'controlCompletedToolResult'
   | 'coordinator'
   | 'delegate'
@@ -36,6 +40,12 @@ export type SubAgentBridgeDeps = Pick<
   | 'streamManager'
   | 'tryResumeParentFromAsyncTool'
 >;
+
+/** The parent run is over, or its runtime state has expired. */
+const isParentRunEnded = async (deps: SubAgentBridgeDeps, parentOperationId: string) => {
+  const status = await deps.coordinator.loadAgentStatus(parentOperationId);
+  return !status || status === 'done' || status === 'error' || status === 'interrupted';
+};
 
 /**
  * Stream a `callSubAgent` child's running totals to the client, once per step.
@@ -103,7 +113,8 @@ export async function publishSubAgentProgress(
  * resume) so the queue-mode callback returns non-2xx and QStash redelivers
  * the whole bridge — the delayed verify alone cannot recover a failed
  * backfill, it only re-reads the barrier. Redelivery is safe: the backfill
- * rewrites the same content and the resume is CAS-guarded.
+ * rewrites the same content and the resume is CAS-guarded. A failure no
+ * redelivery can fix throws {@link SubAgentBridgeUndeliverableError} instead.
  *
  * Returns true when this call won the resume CAS.
  */
@@ -258,6 +269,7 @@ export async function completeSubAgentBridge(
       status: failed || controlled.blocked || controlled.cancelled ? 'error' : 'completed',
       threadId,
       timedOut: reachedTimeLimit,
+      parentOperationId,
       toolMessageId,
     });
     return false;
@@ -307,6 +319,15 @@ export async function completeSubAgentBridge(
     ...(blocked && { replacePluginState: true }),
   });
   if (!backfill.success) {
+    const ids = { parentOperationId, toolMessageId };
+    // The placeholder is gone (deleted with its message or topic, or out of
+    // this run's scope): no redelivery can bring it back.
+    if (backfill.notFound) throw new SubAgentBridgeUndeliverableError('placeholder_gone', ids);
+    // A failed write is worth retrying only while the parent can still read
+    // the answer. A parent that is over (or whose state expired) never will.
+    if (await isParentRunEnded(deps, parentOperationId)) {
+      throw new SubAgentBridgeUndeliverableError('parent_ended', ids);
+    }
     throw new Error(
       `Sub-agent bridge: failed to backfill tool message ${toolMessageId} for parent ${parentOperationId}`,
     );
@@ -362,6 +383,7 @@ async function recordBackgroundSubAgentResult(
   params: {
     error?: unknown;
     finalState?: AgentState;
+    parentOperationId: string;
     result: string;
     status: 'completed' | 'error';
     threadId: string;
@@ -369,7 +391,16 @@ async function recordBackgroundSubAgentResult(
     toolMessageId: string;
   },
 ): Promise<void> {
-  const { error, finalState, result, status, threadId, timedOut, toolMessageId } = params;
+  const {
+    error,
+    finalState,
+    parentOperationId,
+    result,
+    status,
+    threadId,
+    timedOut,
+    toolMessageId,
+  } = params;
   const state: Partial<CallSubAgentState> = {
     model: finalState?.modelRuntimeConfig?.model,
     result,
@@ -388,6 +419,12 @@ async function recordBackgroundSubAgentResult(
     pluginState: state,
   });
   if (!recorded.success) {
+    if (recorded.notFound) {
+      throw new SubAgentBridgeUndeliverableError('placeholder_gone', {
+        parentOperationId,
+        toolMessageId,
+      });
+    }
     throw new Error(
       `Background sub-agent: failed to record the result on tool message ${toolMessageId}`,
     );
@@ -508,17 +545,33 @@ export async function handleSubAgentTimeout(
     SUB_AGENT_TIMEOUT_GRACE_MS,
     params.parentOperationId,
   );
-  await deps.interruptOperation(params.operationId);
+  await deps.interruptOperation(params.operationId, { deferParkSettle: true });
 
-  const resumed = await deps.completeSubAgentBridge({
-    errorMessage: `Sub-agent timed out after ${formatTimeoutDuration(params.timeoutMs)}`,
-    finalState: state,
-    operationId: params.operationId,
-    parentOperationId: params.parentOperationId,
-    reason: 'timeout',
-    threadId: params.threadId,
-    toolMessageId: params.toolMessageId,
-  });
+  let resumed: boolean;
+  try {
+    resumed = await deps.completeSubAgentBridge({
+      errorMessage: `Sub-agent timed out after ${formatTimeoutDuration(params.timeoutMs)}`,
+      finalState: state,
+      operationId: params.operationId,
+      parentOperationId: params.parentOperationId,
+      reason: 'timeout',
+      threadId: params.threadId,
+      toolMessageId: params.toolMessageId,
+    });
+  } catch (error) {
+    // The child is stopped either way; with nowhere to report the timeout a
+    // redelivered watchdog would only fail the same way again.
+    if (!(error instanceof SubAgentBridgeUndeliverableError)) throw error;
+    console.info(
+      `[sub-agent-timeout] not delivered (operationId=${params.operationId}, parentOperationId=${params.parentOperationId}, toolMessageId=${params.toolMessageId}, reason=${error.reason})`,
+    );
+    resumed = false;
+  } finally {
+    // A parked child has no step boundary to end it. Only now, so the parent
+    // reads the timeout and not the child's own `interrupted` completion.
+    if (state.status === 'waiting_for_async_tool')
+      await settleInterruptedPark(deps, params.operationId, state);
+  }
 
   return { nextStepScheduled: resumed, state: {}, success: true };
 }

@@ -3,9 +3,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveRedactionFromState } from '@/server/modules/AgentRuntime/gatewayVisitorRedaction';
+
 import { hookDispatcher } from '../../hooks';
 import { type OperationCreationParams } from '../../types';
 import { AgentRuntimeService } from '..';
+import { usesGatewayMessagePatch } from '../messages';
 import { setUpService } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
@@ -137,6 +140,25 @@ describe('AgentRuntimeService', () => {
       autoStart: true,
       initialMessages: [],
     };
+
+    it.each([undefined, 'visitor-1'])(
+      'binds the gateway stream and worker redaction to the viewer (isolated visitor: %s)',
+      async (isolatedVisitorUserId) => {
+        await service.createOperation({
+          ...mockParams,
+          autoStart: false,
+          clientProtocol: 2,
+          isolatedVisitorUserId,
+        });
+        const metadata = await mockCoordinator.getOperationMetadata(mockParams.operationId);
+        const state = await mockCoordinator.loadAgentState(mockParams.operationId);
+        expect(metadata.userId).toBe(mockParams.userId);
+        expect(metadata.streamOwnerUserId).toBe(isolatedVisitorUserId);
+        expect(resolveRedactionFromState(metadata)).toBe(!!isolatedVisitorUserId);
+        expect(resolveRedactionFromState(state)).toBe(!!isolatedVisitorUserId);
+        expect(usesGatewayMessagePatch(state)).toBe(!isolatedVisitorUserId);
+      },
+    );
 
     it.each([undefined, 'parent-operation'])(
       'persists only caller hooks for a run with parent %s',

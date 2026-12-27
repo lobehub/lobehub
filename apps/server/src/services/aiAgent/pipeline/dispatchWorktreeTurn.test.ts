@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
   createCheckout: vi.fn(),
   devices: vi.fn(),
+  endRunMeter: vi.fn(),
   execAgent: vi.fn(),
   listBranches: vi.fn(),
   message: vi.fn(),
@@ -36,6 +37,9 @@ vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
     recordFirstSendWorktreeCheckout = mocks.saveCheckout;
   },
+}));
+vi.mock('@/server/services/agentRuntime/runMeterReport', () => ({
+  endRunMeter: mocks.endRunMeter,
 }));
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: class {
@@ -201,6 +205,27 @@ describe('dispatchWorktreeTurn', () => {
     );
   });
 
+  it('runs with the trigger and sending agent the turn was submitted with', async () => {
+    const agentSender = { agentId: 'agt_sender', hop: 1 };
+    mocks.operation.mockResolvedValue({
+      ...operation,
+      metadata: { firstSendWorktree: { ...operation.metadata.firstSendWorktree, trigger: 'cli' } },
+    });
+    mocks.message.mockResolvedValue({
+      content: 'Use the selected branch',
+      id: run.userMessageId,
+      metadata: { agentSender, trigger: 'cli' },
+      role: 'user',
+      topicId: topic.id,
+      userId: topic.userId,
+    });
+
+    await expect(dispatch()).resolves.toMatchObject({ success: true });
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ agentSender, trigger: 'cli' }),
+    );
+  });
+
   it('keeps an offline device’s turn pending without using another device', async () => {
     mocks.devices.mockResolvedValue([{ deviceId: 'other-device', online: true }]);
     await expect(dispatch()).resolves.toEqual({ retryAt: expect.any(String), success: false });
@@ -271,6 +296,9 @@ describe('dispatchWorktreeTurn', () => {
       retryable: false,
       success: false,
     });
+    expect(mocks.endRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'op_1', reason: 'error' }),
+    );
     expect(mocks.recordDispatchFailure).toHaveBeenCalledWith(
       run.operationId,
       'Could not prepare the resume session',

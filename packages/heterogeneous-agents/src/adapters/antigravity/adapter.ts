@@ -57,18 +57,16 @@ export class AntigravityAcpAdapter extends AcpSessionAdapter {
       agentType: IDENTIFIER,
       detail: typeof value.message === 'string' ? value.message : undefined,
     });
-    if (!classified) return super.adapt(value);
-    // A quota rejection can be the first output after a steer. Open its step
-    // before the terminal event so the card stays with the new user message.
-    const start =
-      classified.code === 'rate_limit' && this.stream.pendingStepBoundary
-        ? this.stream.ensureStream(true)
-        : [];
+    // An error can be the first output after a confirmed steer, even when
+    // it has no status guide. Open the new step before closing its stream.
+    const start = this.stream.pendingStepBoundary ? this.stream.ensureStream(true) : [];
     return [
       ...start,
       ...super
         .adapt(value)
-        .map((event) => (event.type === 'error' ? { ...event, data: classified } : event)),
+        .map((event) =>
+          classified && event.type === 'error' ? { ...event, data: classified } : event,
+        ),
     ];
   }
 

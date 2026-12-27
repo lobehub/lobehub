@@ -13,17 +13,24 @@ const log = debug('lobe-server:task:fail-stuck-tasks');
  * Use when:
  * - A watchdog sweep (cron workflow or the manual tRPC trigger) runs
  *
+ * Expects:
+ * - `scope` for any caller-triggered sweep, so it only touches the Tasks that
+ *   caller can see; only the cron workflow sweeps every Task
+ *
  * Returns:
  * - How many Tasks were checked and the identifiers that were failed
  */
 export const failStuckTasks = async (
   db: LobeChatDatabase,
+  scope?: { userId: string; workspaceId?: string },
 ): Promise<{
   checked: number;
   failed: string[];
   failedTasks: { id: string; identifier: string }[];
 }> => {
-  const stuckTasks = await TaskModel.findStuckTasks(db);
+  const stuckTasks = scope
+    ? await new TaskModel(db, scope.userId, scope.workspaceId).findOwnStuckTasks()
+    : await TaskModel.findStuckTasks(db);
   const failed: string[] = [];
   const failedTasks: { id: string; identifier: string }[] = [];
 

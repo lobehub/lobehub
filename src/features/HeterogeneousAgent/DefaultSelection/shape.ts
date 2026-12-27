@@ -9,7 +9,7 @@ import type {
 /**
  * Which default dimensions an Agent's settings show. Same capabilities as the
  * composer selector, except that API auth takes its model from the API binding
- * (the environment panel), so the model is not offered here.
+ * (the auth rows beside it), so the model is not offered here.
  */
 export const resolveDefaultSelectionShape = (
   provider: HeterogeneousProviderConfig | undefined,

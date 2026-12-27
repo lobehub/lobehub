@@ -116,8 +116,12 @@ export const FunctionToolSchema = z.object({
 });
 export type FunctionTool = z.infer<typeof FunctionToolSchema>;
 
+/**
+ * A LobeHub builtin tool by identifier. Builtins are moving from `lobe-` to
+ * `builtin-`; ids sent under the old prefix keep working.
+ */
 export const HostedToolSchema = z.object({
-  type: z.string().startsWith('lobe-'),
+  type: z.string().regex(/^(?:builtin|lobe)-/),
 });
 export type HostedTool = z.infer<typeof HostedToolSchema>;
 

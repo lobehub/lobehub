@@ -1,6 +1,7 @@
 'use client';
 
-import { Block, Button, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { ToolResult, ToolResultList, ToolResultRow } from '@lobechat/shared-tool-ui/tool-result';
+import { Button, Icon } from '@lobehub/ui';
 import { ArrowUpRightIcon, LayoutDashboardIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,24 +22,26 @@ const AddedToDashboard = memo<AddWidgetToDashboardState>(
     const isMobile = useServerConfigStore((s) => s.isMobile);
 
     return (
-      <Block padding={10} variant={'outlined'} width={'100%'}>
-        <Flexbox horizontal align={'center'} gap={8}>
-          <Icon color={cssVar.colorTextSecondary} icon={LayoutDashboardIcon} />
-          <Text ellipsis style={{ flex: 1, minWidth: 0 }}>
-            {t('chat.added', { title: dashboardTitle })}
-          </Text>
-          {!isMobile && (
-            <Button
-              data-open-dashboard={dashboardId}
-              icon={ArrowUpRightIcon}
-              size={'small'}
-              onClick={() => navigate(getDashboardPath({ id: dashboardId, projectId }))}
-            >
-              {t('chat.openDashboard')}
-            </Button>
-          )}
-        </Flexbox>
-      </Block>
+      <ToolResult>
+        <ToolResultList>
+          <ToolResultRow
+            icon={<Icon icon={LayoutDashboardIcon} />}
+            title={dashboardTitle}
+            actions={
+              !isMobile && (
+                <Button
+                  data-open-dashboard={dashboardId}
+                  icon={ArrowUpRightIcon}
+                  size={'small'}
+                  onClick={() => navigate(getDashboardPath({ id: dashboardId, projectId }))}
+                >
+                  {t('chat.openDashboard')}
+                </Button>
+              )
+            }
+          />
+        </ToolResultList>
+      </ToolResult>
     );
   },
 );

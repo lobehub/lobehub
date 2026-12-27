@@ -81,6 +81,8 @@ export interface LLMAttemptOutput {
    * ask for caching.
    */
   promptCache?: MessagePromptCache;
+  /** Replay write estimate when the completed request has no recorded cache lifetime. */
+  promptCacheEstimate?: '5m' | '1h';
   /** Adapter-produced structured reasoning metadata such as duration and signature. */
   reasoning?: ModelReasoning;
   reasoningParts: LLMAttemptContentPart[];

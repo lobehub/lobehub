@@ -33,10 +33,15 @@ export const thumbStyles = stylex.create({
   },
 });
 
-export const Thumb = ({ board: item, tone }: { board: ArtboardBoardView; tone?: string }) => {
+interface ThumbProps {
+  board: ArtboardBoardView;
+  tone?: string;
+  xstyle?: stylex.StyleXStyles;
+}
+
+export const Thumb = ({ board: item, tone, xstyle }: ThumbProps) => {
   const board = useBoard();
   const { h, w } = item.rect;
-  const { source } = item;
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.3);
   useEffect(() => {
@@ -50,7 +55,7 @@ export const Thumb = ({ board: item, tone }: { board: ArtboardBoardView; tone?: 
   return (
     <div
       ref={ref}
-      {...sx(thumbStyles.box, tone ? { borderColor: tone, borderWidth: 2 } : undefined)}
+      {...sx(thumbStyles.box, xstyle, tone ? { borderColor: tone, borderWidth: 2 } : undefined)}
     >
       <div
         style={{
@@ -71,6 +76,10 @@ export const Thumb = ({ board: item, tone }: { board: ArtboardBoardView; tone?: 
   );
 };
 
-export const EmptyThumb = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(thumbStyles.box, thumbStyles.empty)}>{children}</div>
-);
+export const EmptyThumb = ({
+  children,
+  xstyle,
+}: {
+  children?: ReactNode;
+  xstyle?: stylex.StyleXStyles;
+}) => <div {...stylex.props(thumbStyles.box, thumbStyles.empty, xstyle)}>{children}</div>;

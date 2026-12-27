@@ -1,5 +1,6 @@
 import { ChatInput, SendButton } from '@lobehub/editor/react';
 import { Flexbox, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -77,10 +78,10 @@ const Composer = memo<ComposerProps>(
         : t('topicComment.placeholder');
 
     return (
-      <Flexbox className={styles.composer}>
+      <Flexbox className={stylex.props(styles.composer).className}>
         <ChatInput minHeight={0} resize={false} styles={{ body: { padding: 0 } }}>
-          <div className={styles.composerRow}>
-            <div className={styles.composerEditor}>
+          <div {...stylex.props(styles.composerRow)}>
+            <div {...stylex.props(styles.composerEditor)}>
               <TopicCommentEditor
                 compact
                 autoFocus={autoFocus}

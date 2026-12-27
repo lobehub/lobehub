@@ -33,7 +33,7 @@ interface KeyValueItem {
 interface KeyValueEditorProps {
   initialValue?: Record<string, any>;
   onCancel?: () => void;
-  onFinish?: (value: Record<string, any>) => Promise<void>;
+  onFinish?: (value: Record<string, any>) => void | Promise<void>;
 }
 
 const recordToFormList = (record: Record<string, any>): KeyValueItem[] =>

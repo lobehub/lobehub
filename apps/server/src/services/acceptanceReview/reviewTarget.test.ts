@@ -7,7 +7,7 @@ import { acceptances, verifyRuns } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ProjectModel } from '@/database/models/project';
+import { ProjectRepository } from '@/database/repositories/project';
 import {
   cleanupTestUser,
   createTestUser,
@@ -26,7 +26,7 @@ describe('describeReviewTarget for sites', () => {
     db = await getTestDB();
     ownerId = await createTestUser(db);
     strangerId = await createTestUser(db);
-    const project = await new ProjectModel(db, ownerId).create({
+    const project = await new ProjectRepository(db, ownerId).create({
       identifier: 'SITE',
       name: 'Fieldnotes 官网',
     });

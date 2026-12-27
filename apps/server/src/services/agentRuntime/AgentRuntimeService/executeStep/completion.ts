@@ -2,6 +2,8 @@ import type { Span } from '@lobechat/observability-otel/api';
 import { buildInvokeAgentResultAttributes } from '@lobechat/observability-otel/modules/agent-runtime';
 import debug from 'debug';
 
+import { logAgentRunSummary } from '@/server/utils/agentLoopObservation';
+
 import { logToolCallPc } from '../../formalObservation';
 import { steerQueueScopeOf } from '../../steerQueueScope';
 import type { AgentRuntimeServiceContext } from '../types';
@@ -90,6 +92,7 @@ export async function finishOperation(
       state: stepResult.newState,
     });
   logToolCallPc(operationId, stepIndex, 'post.trace_finalized', () => ({ reason }));
+  logAgentRunSummary({ operationId, reason, state: stepResult.newState });
 
   // Park-time self-check: sub-agents are dispatched mid-step, so a
   // fast child can complete BEFORE this op's parked state/row were

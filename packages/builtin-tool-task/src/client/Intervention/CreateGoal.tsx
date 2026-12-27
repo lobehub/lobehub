@@ -173,7 +173,7 @@ const CreateGoalIntervention = memo<BuiltinInterventionProps<CreateGoalParams>>(
     // The instruction lives in the rich editor; args carry its persisted
     // draft. The editor mounts once from the persisted value (a changing
     // `content` prop would reset it mid-edit), while edits flow back through
-    // a debounced onArgsChange — the same DB-backed draft path every other
+    // a debounced onArgsChange — the same locally saved draft path every other
     // field uses, so a refresh loses at most the debounce window. The
     // before-approve flush closes even that window.
     const [initialInstruction] = useState(args.instruction);

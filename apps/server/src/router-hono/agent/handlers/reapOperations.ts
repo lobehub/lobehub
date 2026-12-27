@@ -8,7 +8,7 @@ import { StaleOperationReaper } from '@/server/services/agentRuntime';
 const log = debug('lobe-server:agent:reap-operations');
 
 /**
- * Vercel cron entry point for recovering operations whose executing host died
+ * Cron entry point for recovering operations whose executing host died
  * mid-step — see {@link StaleOperationReaper}.
  *
  * Auth: `bearerSecretAuth(CRON_SECRET)` on the route, matching the existing

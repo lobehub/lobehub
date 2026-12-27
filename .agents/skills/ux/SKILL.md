@@ -136,7 +136,7 @@ Use this scan to identify applicable checks, then read the linked module for its
 - [ ] Surface optimistic mutation and job-control failures; never silently roll back.
 - [ ] Keep list and detail views synchronized after edits.
 - [ ] Pin actions and status outside scrollable content; verify the overflowing state.
-- [ ] Give each surface one visually dominant primary action.
+- [ ] Give each surface one visually dominant primary action; never weaken blocking remediation, auth, commercial, or sole-CTA actions to borderless `ghost` / `text` / `link`.
 - [ ] Provide the lifecycle operations appropriate to each entity's source; honor pin/keep/lock on every removal path.
 - [ ] Show the acting identity and an account-switch or re-authentication path.
 - [ ] Require a deliberate gesture for unrecoverable or broad destructive actions and report partial failure.

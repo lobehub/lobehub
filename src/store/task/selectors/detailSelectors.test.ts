@@ -366,3 +366,33 @@ describe('activeTaskRuntimeConfig', () => {
     expect(taskDetailSelectors.activeTaskRuntimeConfig(undefined)(state)).toBeUndefined();
   });
 });
+
+describe('activeTaskScheduleNotifyOnSuccess', () => {
+  it('defaults to on without a Channel delivery and off with one, unless the task set it', () => {
+    const stateOf = (detail: TaskDetailData) =>
+      createState({ activeTaskId: 'T-1', taskDetailMap: { 'T-1': detail } });
+
+    expect(taskDetailSelectors.activeTaskScheduleNotifyOnSuccess(stateOf({ ...mockDetail }))).toBe(
+      true,
+    );
+    expect(
+      taskDetailSelectors.activeTaskScheduleNotifyOnSuccess(
+        stateOf({ ...mockDetail, schedule: { notifyOnSuccess: false } }),
+      ),
+    ).toBe(false);
+    expect(
+      taskDetailSelectors.activeTaskScheduleNotifyOnSuccess(
+        stateOf({ ...mockDetail, channelDelivery: { channelId: 'chn_1', threadId: null } }),
+      ),
+    ).toBe(false);
+    expect(
+      taskDetailSelectors.activeTaskScheduleNotifyOnSuccess(
+        stateOf({
+          ...mockDetail,
+          channelDelivery: { channelId: 'chn_1', threadId: null },
+          schedule: { notifyOnSuccess: true },
+        }),
+      ),
+    ).toBe(true);
+  });
+});

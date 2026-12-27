@@ -131,7 +131,7 @@ const InterestsSkeleton = () => {
 /**
  * The profile tab's account group: same title and row labels as the settled
  * group, with placeholders only for the user's values. Rows the settled page
- * shows conditionally (password, email) follow the same conditions.
+ * shows conditionally (password, passkey, email) follow the same conditions.
  */
 const SettingsProfileSkeleton = () => {
   const isLogin = useUserStore(authSelectors.isLogin);
@@ -191,6 +191,12 @@ const SettingsProfileSkeleton = () => {
               height={56}
               label={label('profile.password', 48)}
               labelWidth={48}
+            />
+            <div {...stylex.props(styles.divider)} />
+            <SettingsProfileRowSkeleton
+              action={false}
+              label={label('profile.passkey.title', 64)}
+              labelWidth={64}
             />
           </>
         )}

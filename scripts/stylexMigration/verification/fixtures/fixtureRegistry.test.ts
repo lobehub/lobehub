@@ -74,7 +74,7 @@ describe('explicit fixture contract', () => {
   });
 
   it('declares render paths and generates probes for all entries', () => {
-    expect(fixtureIds).toHaveLength(30);
+    expect(fixtureIds).toHaveLength(31);
     for (const id of fixtureIds) {
       const fixture = getStyleFixture(id);
       expect(fixture.component.id).toBe(id);

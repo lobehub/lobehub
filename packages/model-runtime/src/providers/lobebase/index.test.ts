@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { ChatModelCard } from '@lobechat/types';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LobeLobeBaseAI } from './index';
@@ -116,7 +117,10 @@ describe('LobeLobeBaseAI', () => {
       const request = requestOf(mockFetch.mock.calls[0]);
       expect(request.url).toBe('https://api.lobebase.com/v1/models');
       expect(request.headers.get('authorization')).toBe('Bearer lb-test-key');
-      expect(models?.map((model) => model.id)).toEqual(['claude-sonnet-5-5', 'gpt-6.2-sol']);
+      expect(models?.map((model: ChatModelCard) => model.id)).toEqual([
+        'claude-sonnet-5-5',
+        'gpt-6.2-sol',
+      ]);
     });
   });
 });

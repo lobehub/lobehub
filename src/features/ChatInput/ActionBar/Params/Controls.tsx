@@ -4,16 +4,7 @@ import {
   resolveSubAgentModel,
 } from '@lobechat/const';
 import { resolveEffectiveReasoningChatConfig } from '@lobechat/model-runtime/utils/modelExtendParams';
-import {
-  Flexbox,
-  Icon,
-  Segmented,
-  Select,
-  SliderWithInput,
-  Spin,
-  Switch,
-  TextArea,
-} from '@lobehub/ui';
+import { Flexbox, Icon, SliderWithInput, Spin, Switch, TextArea } from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -21,7 +12,7 @@ import { debounce } from 'es-toolkit/compat';
 import isEqual from 'fast-deep-equal';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PartialDeep } from 'type-fest';
 
@@ -39,29 +30,12 @@ import { densityTokens } from '@/styles/density.stylex';
 import type { LobeAgentChatConfig, LobeAgentConfig } from '@/types/agent';
 
 import { useAgentId } from '../../hooks/useAgentId';
-import { useChatInputResourceAccess } from '../../hooks/useChatInputResourceAccess';
-import { useEffectiveAgentMode } from '../../hooks/useEffectiveAgentMode';
-import { useToggleAgentMode } from '../../hooks/useToggleAgentMode';
 import { useUpdateAgentConfig } from '../../hooks/useUpdateAgentConfig';
 import { useParamsModelConfig } from './useParamsModelConfig';
 
 interface ControlsProps {
   variant?: 'popover' | 'sidebar';
 }
-
-type ParamKey = 'temperature' | 'top_p' | 'presence_penalty' | 'frequency_penalty';
-
-type ParamLabelKey =
-  | 'settingModel.params.panel.creativity'
-  | 'settingModel.params.panel.openness'
-  | 'settingModel.params.panel.topicDivergence'
-  | 'settingModel.params.panel.vocabularyRichness';
-
-type ParamDescKey =
-  | 'settingModel.frequencyPenalty.desc'
-  | 'settingModel.presencePenalty.desc'
-  | 'settingModel.temperature.desc'
-  | 'settingModel.topP.desc';
 
 interface SliderConfig {
   max: number;
@@ -71,7 +45,6 @@ interface SliderConfig {
 }
 
 const styles = stylex.create({
-  advancedContent: { display: 'flex', flexDirection: 'column' },
   sectionHeader: {
     cursor: 'pointer',
     width: 'calc(100% + 16px)',
@@ -192,12 +165,6 @@ const styles = stylex.create({
   },
   rowControl: { width: '100%' },
   rowRoot: { paddingBlock: densityTokens['--lobe-density-content-gap'] },
-  // Rows inside the advanced list are divided from the previous row; the first has no rule.
-  rowSeparated: {
-    borderBlockStartWidth: '1px',
-    borderBlockStartStyle: { 'default': 'solid', ':first-child': 'none' },
-    borderBlockStartColor: cssVar.colorSplit,
-  },
   tag: {
     userSelect: 'none',
     alignSelf: 'flex-start',
@@ -217,58 +184,6 @@ const styles = stylex.create({
   slider: { width: '100%' },
 });
 
-const PARAM_NAME_MAP: Record<ParamKey, string> = {
-  frequency_penalty: 'params.frequency_penalty',
-  presence_penalty: 'params.presence_penalty',
-  temperature: 'params.temperature',
-  top_p: 'params.top_p',
-};
-
-const PARAM_DEFAULTS: Record<ParamKey, number> = {
-  frequency_penalty: 0,
-  presence_penalty: 0,
-  temperature: 0.7,
-  top_p: 1,
-};
-
-const PARAM_CONFIG = {
-  frequency_penalty: {
-    descKey: 'settingModel.frequencyPenalty.desc',
-    labelKey: 'settingModel.params.panel.vocabularyRichness',
-    slider: { max: 2, min: -2, step: 0.1 },
-    tag: 'frequency_penalty',
-  },
-  presence_penalty: {
-    descKey: 'settingModel.presencePenalty.desc',
-    labelKey: 'settingModel.params.panel.topicDivergence',
-    slider: { max: 2, min: -2, step: 0.1 },
-    tag: 'presence_penalty',
-  },
-  temperature: {
-    descKey: 'settingModel.temperature.desc',
-    labelKey: 'settingModel.params.panel.creativity',
-    slider: { max: 2, min: 0, step: 0.1 },
-    tag: 'temperature',
-  },
-  top_p: {
-    descKey: 'settingModel.topP.desc',
-    labelKey: 'settingModel.params.panel.openness',
-    slider: { max: 1, min: 0, step: 0.1 },
-    tag: 'top_p',
-  },
-} satisfies Record<
-  ParamKey,
-  {
-    descKey: ParamDescKey;
-    labelKey: ParamLabelKey;
-    slider: SliderConfig;
-    tag: string;
-  }
->;
-
-const PARAM_ORDER: ParamKey[] = ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'];
-
-const ADVANCED_OPEN_STORAGE_KEY = 'lobehub-chat-input-params-advanced-open';
 const MODEL_CONFIG_OPEN_STORAGE_KEY = 'lobehub-chat-input-params-model-config-open';
 
 const getStoredOpen = (storageKey: string) => {
@@ -321,26 +236,13 @@ interface ControlRowProps {
   action?: ReactNode;
   children?: ReactNode;
   muted?: boolean;
-  /** Draw a rule above the row (none above the first sibling). */
-  separated?: boolean;
   tag?: string;
   title: string;
   tooltip?: string;
 }
 
-const ControlRow = ({
-  action,
-  children,
-  muted,
-  separated,
-  tag,
-  title,
-  tooltip,
-}: ControlRowProps) => (
-  <Flexbox
-    className={stylex.props(styles.rowRoot, separated && styles.rowSeparated).className}
-    gap={10}
-  >
+const ControlRow = ({ action, children, muted, tag, title, tooltip }: ControlRowProps) => (
+  <Flexbox className={stylex.props(styles.rowRoot).className} gap={10}>
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
       <ControlLabel muted={muted} tag={tag} title={title} tooltip={tooltip} />
       {action}
@@ -409,12 +311,8 @@ const SliderField = ({
 );
 
 const Controls = ({ variant = 'popover' }: ControlsProps) => {
-  const { t } = useTranslation(['setting', 'components', 'chat']);
+  const { t } = useTranslation(['setting', 'components']);
   const agentId = useAgentId();
-  const toggleAgentMode = useToggleAgentMode();
-  const { canUseResource } = useChatInputResourceAccess();
-  const { canSelectAgentMode, currentMode, isAgentMode, isAgentModeUnavailable, isModeLocked } =
-    useEffectiveAgentMode(agentId);
   const { updateAgentConfig } = useUpdateAgentConfig();
   const { allowed: canCreate } = usePermission('create_content');
   // Saving feedback belongs to this form. Keeping it here prevents a write from
@@ -425,30 +323,21 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     (s) => agentByIdSelectors.getAgentConfigById(agentId)(s) || DEFAULT_AGENT_CONFIG,
     isEqual,
   );
-  const { disabledParams, model, provider } = useParamsModelConfig(agentId);
+  const { model, provider } = useParamsModelConfig(agentId);
   // Reasoning fields are user-level model-instance settings now (edited via
   // the ChatInput Effort control); only non-reasoning params warrant this section
   const hasModelConfig = useAiInfraStore(
     aiModelSelectors.isModelHasNonReasoningExtendParams(model, provider),
   );
-  // Same reason: hide the legacy Advanced raw `params.reasoning_effort` for
-  // those models — the send path strips it in favor of the instance config
-  const hasReasoningExtendParams = useAiInfraStore(
-    aiModelSelectors.isModelHasReasoningControls(model, provider),
-  );
-  const enableAgentMode = isAgentMode;
   const form = useForm();
-  const [advancedOpen, setAdvancedOpen] = useState(() => getStoredOpen(ADVANCED_OPEN_STORAGE_KEY));
   const [modelConfigOpen, setModelConfigOpen] = useState(() =>
     getStoredOpen(MODEL_CONFIG_OPEN_STORAGE_KEY),
   );
   const [, refreshFormValues] = useState(0);
 
   const enableContextCompression = form.getValue('chatConfig.enableContextCompression');
-  const enableMaxTokens = form.getValue('chatConfig.enableMaxTokens');
   const enableHistoryCount = form.getValue('chatConfig.enableHistoryCount');
   const historyCountValue = form.getValue('chatConfig.historyCount');
-  const maxTokensValue = form.getValue('params.max_tokens');
   const inputTemplateValue = form.getValue('chatConfig.inputTemplate');
   const enableAutoScrollOnStreaming = form.getValue('chatConfig.enableAutoScrollOnStreaming');
   const enableStreaming = form.getValue('chatConfig.enableStreaming');
@@ -458,9 +347,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
   const globalFollowUpReady =
     globalFollowUp.enabled === true && !!globalFollowUp.model && !!globalFollowUp.provider;
   const showFollowUpHint = !globalFollowUpReady && Boolean(enableFollowUpChips);
-  const enableReasoningEffort = form.getValue('chatConfig.enableReasoningEffort');
-  const reasoningEffortValue = form.getValue('params.reasoning_effort');
-  const { frequency_penalty, presence_penalty, temperature, top_p } = config.params ?? {};
 
   const historyCountFromStore = useAgentStore((s) =>
     chatConfigByIdSelectors.getHistoryCountById(agentId)(s),
@@ -470,26 +356,10 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     (s) => chatConfigByIdSelectors.getChatConfigById(agentId)(s).enableHistoryCount,
   );
 
-  const lastValuesRef = useRef<Record<ParamKey, number | undefined>>({
-    frequency_penalty,
-    presence_penalty,
-    temperature,
-    top_p,
-  });
-
   useEffect(() => {
     form.setValues(config);
-
-    if (typeof temperature === 'number') lastValuesRef.current.temperature = temperature;
-    if (typeof top_p === 'number') lastValuesRef.current.top_p = top_p;
-    if (typeof presence_penalty === 'number') {
-      lastValuesRef.current.presence_penalty = presence_penalty;
-    }
-    if (typeof frequency_penalty === 'number') {
-      lastValuesRef.current.frequency_penalty = frequency_penalty;
-    }
     refreshFormValues((value) => value + 1);
-  }, [config, form, frequency_penalty, presence_penalty, temperature, top_p]);
+  }, [config, form]);
 
   // Sync history count values to form
   useEffect(() => {
@@ -506,20 +376,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     refreshFormValues((value) => value + 1);
   }, [form, enableHistoryCountFromStore, historyCountFromStore, updating]);
 
-  const temperatureValue = form.getValue(PARAM_NAME_MAP.temperature);
-  const topPValue = form.getValue(PARAM_NAME_MAP.top_p);
-  const presencePenaltyValue = form.getValue(PARAM_NAME_MAP.presence_penalty);
-  const frequencyPenaltyValue = form.getValue(PARAM_NAME_MAP.frequency_penalty);
-
-  const enabledMap: Record<ParamKey, boolean> = {
-    frequency_penalty: typeof frequencyPenaltyValue === 'number',
-    presence_penalty: typeof presencePenaltyValue === 'number',
-    temperature: typeof temperatureValue === 'number',
-    top_p: typeof topPValue === 'number',
-  };
-  const panelTitle = enableAgentMode
-    ? t('settingModel.params.panel.agentTitle')
-    : t('settingModel.params.panel.title');
+  const panelTitle = t('settingModel.params.panel.agentTitle');
 
   // Explicit sub-agent model override, if any. When unset, sub-agents follow
   // the parent run's effective model — rendered as the select's empty state
@@ -571,62 +428,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     ),
   );
 
-  const handleToggle = useCallback(
-    async (key: ParamKey, enabled: boolean) => {
-      if (!canCreate) return;
-      const namePath = PARAM_NAME_MAP[key];
-      let newValue: number | undefined;
-
-      if (!enabled) {
-        const currentValue = form.getValue(namePath);
-        if (typeof currentValue === 'number') {
-          lastValuesRef.current[key] = currentValue;
-        }
-        newValue = undefined;
-        form.setValue(namePath, undefined);
-      } else {
-        const fallback = lastValuesRef.current[key];
-        const nextValue = typeof fallback === 'number' ? fallback : PARAM_DEFAULTS[key];
-        lastValuesRef.current[key] = nextValue;
-        newValue = nextValue;
-        form.setValue(namePath, nextValue);
-      }
-      refreshFormValues((value) => value + 1);
-
-      // Save changes immediately - manually construct config object to ensure latest values are used
-      setUpdating(true);
-      const currentValues = form.getValues() as PartialDeep<LobeAgentConfig>;
-      const prevParams = (currentValues.params ?? {}) as Partial<
-        Record<ParamKey, null | number | undefined>
-      >;
-      const currentParams: Partial<Record<ParamKey, null | number | undefined>> = {
-        ...prevParams,
-      };
-
-      if (newValue === undefined) {
-        // Explicitly delete the property instead of setting it to undefined
-        // This ensures the Form state stays in sync
-        delete currentParams[key];
-        // Use null as a disabled marker (the database preserves null, and the frontend uses it to determine checkbox state)
-        currentParams[key] = null;
-      } else {
-        currentParams[key] = newValue;
-      }
-
-      const updatedConfig = {
-        ...currentValues,
-        params: currentParams as LobeAgentConfig['params'],
-      } satisfies PartialDeep<LobeAgentConfig>;
-
-      try {
-        await updateAgentConfig(updatedConfig);
-      } finally {
-        setUpdating(false);
-      }
-    },
-    [canCreate, form, refreshFormValues, setUpdating, updateAgentConfig],
-  );
-
   const handleValuesChange = useMemo(
     () =>
       debounce(async (values: PartialDeep<LobeAgentConfig>) => {
@@ -645,10 +446,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     (namePath: string, value: boolean | number | string) => {
       if (!canCreate) return;
       form.setValue(namePath, value);
-      const [scope, key] = namePath.split('.');
-      if (scope === 'params' && key in PARAM_NAME_MAP && typeof value === 'number') {
-        lastValuesRef.current[key as ParamKey] = value;
-      }
       refreshFormValues((current) => current + 1);
       handleValuesChange(form.getValues() as PartialDeep<LobeAgentConfig>);
     },
@@ -691,14 +488,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     [canCreate, updateAgentConfig],
   );
 
-  const handleAdvancedOpenChange = useCallback(() => {
-    setAdvancedOpen((open) => {
-      const nextOpen = !open;
-      setStoredOpen(ADVANCED_OPEN_STORAGE_KEY, nextOpen);
-      return nextOpen;
-    });
-  }, []);
-
   const handleModelConfigOpenChange = useCallback(() => {
     setModelConfigOpen((open) => {
       const nextOpen = !open;
@@ -720,38 +509,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
         </div>
         <div {...stylex.props(styles.body)}>
           <div {...stylex.props(styles.commonSection)}>
-            <ControlRow
-              tag="agentMode"
-              title={t('settingModel.params.panel.chatMode')}
-              action={
-                <Segmented
-                  disabled={!canCreate || !canUseResource || isModeLocked}
-                  size={'small'}
-                  value={currentMode}
-                  options={[
-                    {
-                      disabled: !canSelectAgentMode,
-                      label: t('chatMode.agent', { ns: 'chat' }),
-                      value: 'agent',
-                    },
-                    { label: t('chatMode.chat', { ns: 'chat' }), value: 'chat' },
-                  ]}
-                  onChange={(value) => {
-                    if (value === 'agent' && !canSelectAgentMode) return;
-                    void toggleAgentMode(value === 'agent');
-                  }}
-                />
-              }
-              tooltip={
-                isModeLocked
-                  ? t('chatMode.locked', { ns: 'chat' })
-                  : isAgentModeUnavailable
-                    ? t('chatMode.agentUnsupported', { ns: 'chat' })
-                    : t(currentMode === 'agent' ? 'chatMode.agentDesc' : 'chatMode.chatDesc', {
-                        ns: 'chat',
-                      })
-              }
-            />
             <ControlRow
               tag="compression"
               title={t('settingModel.params.panel.contextCompression')}
@@ -873,37 +630,35 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                 }}
               />
             </ControlRow>
-            {enableAgentMode && (
-              <ControlRow
-                tag="subAgentModel"
-                title={t('settingModel.params.panel.subAgentModel')}
-                tooltip={t('settingModel.subAgentModel.desc')}
-              >
-                <ModelSelect
-                  allowClear
+            <ControlRow
+              tag="subAgentModel"
+              title={t('settingModel.params.panel.subAgentModel')}
+              tooltip={t('settingModel.subAgentModel.desc')}
+            >
+              <ModelSelect
+                allowClear
+                disabled={!canCreate}
+                placeholder={t('settingModel.subAgentModel.followParent')}
+                style={{ width: '100%' }}
+                value={subAgentModelValue}
+                onChange={handleSubAgentModelChange}
+                onClear={handleSubAgentModelClear}
+              />
+              {/* Thinking / reasoning-effort controls for the overridden
+               * sub-agent model. Hidden while following the parent model —
+               * the sub-agent then inherits the parent's chatConfig wholesale,
+               * so the main panel's controls already describe it. */}
+              {subAgentModelValue && subAgentHasModelConfig && (
+                <ControlsForm
+                  chatConfig={subAgentChatConfig}
                   disabled={!canCreate}
-                  placeholder={t('settingModel.subAgentModel.followParent')}
-                  style={{ width: '100%' }}
-                  value={subAgentModelValue}
-                  onChange={handleSubAgentModelChange}
-                  onClear={handleSubAgentModelClear}
+                  model={subAgentModelValue.model}
+                  provider={subAgentModelValue.provider}
+                  onChatConfigChange={handleSubAgentChatConfigChange}
+                  onUpdatingChange={setUpdating}
                 />
-                {/* Thinking / reasoning-effort controls for the overridden
-                 * sub-agent model. Hidden while following the parent model —
-                 * the sub-agent then inherits the parent's chatConfig wholesale,
-                 * so the main panel's controls already describe it. */}
-                {subAgentModelValue && subAgentHasModelConfig && (
-                  <ControlsForm
-                    chatConfig={subAgentChatConfig}
-                    disabled={!canCreate}
-                    model={subAgentModelValue.model}
-                    provider={subAgentModelValue.provider}
-                    onChatConfigChange={handleSubAgentChatConfigChange}
-                    onUpdatingChange={setUpdating}
-                  />
-                )}
-              </ControlRow>
-            )}
+              )}
+            </ControlRow>
           </div>
           {hasModelConfig && (
             <>
@@ -922,136 +677,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                     provider={provider}
                     onUpdatingChange={setUpdating}
                   />
-                </div>
-              )}
-            </>
-          )}
-          {!enableAgentMode && (
-            <>
-              <div {...stylex.props(styles.divider)} />
-              <SectionHeader
-                open={advancedOpen}
-                title={t('settingModel.params.panel.advanced')}
-                onToggle={handleAdvancedOpenChange}
-              />
-              {advancedOpen && (
-                <div {...stylex.props(styles.advancedContent)}>
-                  {PARAM_ORDER.filter((key) => !disabledParams?.includes(key)).map((key) => {
-                    const meta = PARAM_CONFIG[key];
-                    const enabled = enabledMap[key];
-
-                    return (
-                      <ControlRow
-                        separated
-                        key={key}
-                        muted={!enabled}
-                        tag={meta.tag}
-                        title={t(meta.labelKey)}
-                        tooltip={t(meta.descKey)}
-                        action={
-                          <Switch
-                            checked={enabled}
-                            disabled={!canCreate}
-                            size={'small'}
-                            onChange={(checked) => {
-                              handleToggle(key, checked);
-                            }}
-                          />
-                        }
-                      >
-                        {enabled && (
-                          <SliderField
-                            disabled={!canCreate}
-                            value={form.getValue(PARAM_NAME_MAP[key])}
-                            onChange={(value) => {
-                              handleFieldChange(PARAM_NAME_MAP[key], value);
-                            }}
-                            {...meta.slider}
-                          />
-                        )}
-                      </ControlRow>
-                    );
-                  })}
-                  <ControlRow
-                    separated
-                    tag="max_tokens"
-                    title={t('settingModel.params.panel.responseLength')}
-                    tooltip={t('settingModel.maxTokens.desc')}
-                    action={
-                      <Switch
-                        checked={Boolean(enableMaxTokens)}
-                        disabled={!canCreate}
-                        size={'small'}
-                        onChange={(checked) => {
-                          if (checked && typeof maxTokensValue !== 'number') {
-                            form.setValue('params.max_tokens', 4096);
-                          }
-                          handleFieldChange('chatConfig.enableMaxTokens', checked);
-                        }}
-                      />
-                    }
-                  >
-                    {enableMaxTokens && (
-                      <SliderField
-                        unlimitedInput
-                        disabled={!canCreate}
-                        inputWidth={64}
-                        max={32_000}
-                        min={0}
-                        step={100}
-                        value={typeof maxTokensValue === 'number' ? maxTokensValue : 4096}
-                        onChange={(value) => {
-                          handleFieldChange('params.max_tokens', value);
-                        }}
-                      />
-                    )}
-                  </ControlRow>
-                  {!hasReasoningExtendParams && (
-                    <ControlRow
-                      separated
-                      tag="reasoning_effort"
-                      title={t('settingModel.reasoningEffort.title')}
-                      tooltip={t('settingModel.reasoningEffort.desc')}
-                      action={
-                        <Switch
-                          checked={Boolean(enableReasoningEffort)}
-                          size={'small'}
-                          onChange={(checked) => {
-                            if (checked && typeof reasoningEffortValue !== 'string') {
-                              form.setValue('params.reasoning_effort', 'medium');
-                            }
-                            handleFieldChange('chatConfig.enableReasoningEffort', checked);
-                          }}
-                        />
-                      }
-                    >
-                      {enableReasoningEffort && (
-                        <Select
-                          size={'small'}
-                          style={{ width: '100%' }}
-                          options={[
-                            { label: t('settingModel.reasoningEffort.options.low'), value: 'low' },
-                            {
-                              label: t('settingModel.reasoningEffort.options.medium'),
-                              value: 'medium',
-                            },
-                            {
-                              label: t('settingModel.reasoningEffort.options.high'),
-                              value: 'high',
-                            },
-                          ]}
-                          value={
-                            typeof reasoningEffortValue === 'string'
-                              ? reasoningEffortValue
-                              : 'medium'
-                          }
-                          onChange={(value) => {
-                            handleFieldChange('params.reasoning_effort', value);
-                          }}
-                        />
-                      )}
-                    </ControlRow>
-                  )}
                 </div>
               )}
             </>

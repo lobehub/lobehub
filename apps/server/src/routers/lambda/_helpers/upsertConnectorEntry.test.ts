@@ -101,7 +101,7 @@ describe('upsertConnectorEntry with a private connector', () => {
       .insert(userConnectors)
       .values({
         identifier: 'gmail',
-        metadata: { composio: { connectedAccountId: 'ca-legacy' } },
+        metadata: { composio: { connectedAccountId: 'ca-legacy' } as never },
         name: 'Gmail',
         sourceType: 'custom',
         status: 'connected',

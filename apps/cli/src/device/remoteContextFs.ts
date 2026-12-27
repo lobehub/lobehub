@@ -1,13 +1,10 @@
 import path from 'node:path';
 
+import { safeMatterOptions } from '@lobechat/utils/safeMatterOptions';
 import { type ClientSession, openRemoteFs, type RemoteFs } from 'boxide';
 import matter from 'gray-matter';
 
-import type {
-  AgentFilesInstruction,
-  AgentFilesResponse,
-  AgentFilesSkill,
-} from './execAgentFiles';
+import type { AgentFilesInstruction, AgentFilesResponse, AgentFilesSkill } from './execAgentFiles';
 
 const INSTRUCTION_FILENAMES = ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md'] as const;
 const SKILL_SOURCE_PARTS: readonly [string, string][] = [
@@ -29,7 +26,7 @@ export const parseFrontmatterFields = (
   raw: string,
 ): { description?: string; disableModelInvocation?: boolean; name?: string } => {
   try {
-    const { data } = matter(raw);
+    const { data } = matter(raw, safeMatterOptions);
     if (!data || typeof data !== 'object') return {};
     const record = data as Record<string, unknown>;
     const name = typeof record.name === 'string' ? record.name.trim() : undefined;

@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { API_KEY_PREFIX } from '@lobechat/utils/apiKey';
-import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
+import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { lambdaRouter } from '../index';
 
@@ -81,7 +81,7 @@ const apiKeyRecord = (workspaceId: string | null, scopes: string[] | null = null
 });
 
 const getScope = async (headers: Record<string, string>) => {
-  const request = new NextRequest('https://example.com/trpc/lambda/auth.getScope', { headers });
+  const request = createRouteRequest('https://example.com/trpc/lambda/auth.getScope', { headers });
   const caller = lambdaRouter.createCaller(await createLambdaContext(request));
 
   return caller.auth.getScope();

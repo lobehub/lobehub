@@ -22,6 +22,9 @@ vi.mock('@/features/Work/ShareVisitorDocumentModal', () => ({
   createShareVisitorDocumentModal: vi.fn(),
 }));
 
+const serverConfig = vi.hoisted(() => ({ fileLinkOrigin: undefined as string | undefined }));
+vi.mock('@/store/serverConfig', () => ({ getServerConfigStoreState: () => ({ serverConfig }) }));
+
 vi.mock('@/hooks/useAppOrigin', () => ({ useAppOrigin: () => 'https://app.lobehub.com' }));
 
 const fileWork = (fileUrl?: string) =>
@@ -36,6 +39,19 @@ describe('useVisitorWorkOpen', () => {
   beforeEach(() => {
     openFilePreview.mockReset();
     openCollectionModal.mockReset();
+    serverConfig.fileLinkOrigin = undefined;
+  });
+
+  it('builds the proxy URL on the configured file-link host', () => {
+    serverConfig.fileLinkOrigin = 'https://files.example.com';
+    const { result } = renderHook(() => useVisitorWorkOpen());
+
+    result.current(fileWork());
+
+    expect(openFilePreview).toHaveBeenCalledWith({
+      fileId: 'file_1',
+      source: { name: 'hello_world.pptx', url: 'https://files.example.com/f/file_1' },
+    });
   });
 
   it('opens a collection with the images its card carries, and never asks for the versions', () => {

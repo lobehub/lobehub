@@ -49,8 +49,8 @@ const createSlices = (
     // detection): an unknown result, not "nothing listens". Reject it so the
     // persisted ports stay in place — still unconfirmed — instead of being
     // overwritten by an empty answer.
-    fetcher: async ({ cwd, deviceId }: DeviceListeningPortsParams) => {
-      const result = await deviceService.listListeningPorts({ cwd, deviceId });
+    fetcher: async ({ cwd, deviceId, topicId }: DeviceListeningPortsParams) => {
+      const result = await deviceService.listListeningPorts({ cwd, deviceId, topicId });
       if (!result) throw new Error('Unable to detect listening ports');
       return result;
     },

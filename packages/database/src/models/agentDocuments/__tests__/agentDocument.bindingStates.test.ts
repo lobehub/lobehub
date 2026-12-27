@@ -94,6 +94,19 @@ describe('AgentDocumentModel binding states', () => {
     expect(await model.listRevokedFromAllAgents([doc.documentId])).toEqual([]);
   });
 
+  it('revokes a deleted agent document that only lives in the agent’s own space', async () => {
+    const doc = await model.create(agentId, 'space.md', 'space');
+    const [row] = await serverDB
+      .select({ knowledgeBaseId: documents.knowledgeBaseId })
+      .from(documents)
+      .where(eq(documents.id, doc.documentId));
+    expect(row.knowledgeBaseId).toBeTruthy();
+    await model.delete(doc.id);
+
+    expect(await model.listKnowledgeBaseMemberIds([doc.documentId])).toEqual([]);
+    expect(await model.listRevokedFromAllAgents([doc.documentId])).toEqual([doc.documentId]);
+  });
+
   it('reports which documents still exist, regardless of owner', async () => {
     const doc = await model.create(agentId, 'exists.md', 'exists');
     const otherModel = new AgentDocumentModel(serverDB, otherUserId);

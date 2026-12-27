@@ -4,10 +4,15 @@ import {
   CUSTOM_DOCUMENT_FILE_TYPE,
   CUSTOM_FOLDER_FILE_TYPE,
   HTML_DOCUMENT_FILE_TYPE,
-  MARKDOWN_MIME_TYPES,
-  RESOURCE_CONTENT_PREVIEW_SOURCE_LENGTH,
 } from '@lobechat/const';
-import type { FileUploader, QueryFileListParams } from '@lobechat/types';
+import type {
+  FileRefType,
+  FileUploader,
+  QueryFileListParams,
+  ResourceCreatorAgent,
+  ResourceCreatorFilter,
+  ResourceCreators,
+} from '@lobechat/types';
 import {
   AI_GENERATED_FILE_SOURCES,
   FileSource,
@@ -26,13 +31,14 @@ import {
   inArray,
   isNull,
   ne,
+  not,
   notExists,
   notInArray,
   or,
   type SQL,
   sql,
 } from 'drizzle-orm';
-import { alias, type AnyPgColumn, unionAll } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, unionAll } from 'drizzle-orm/pg-core';
 
 import { DocumentModel } from '../../models/document';
 import { FileModel } from '../../models/file';
@@ -45,190 +51,34 @@ import {
   users,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { notDeletedFromAgentSpace } from '../../utils/agentSpaceOwnership';
+import { notAgentShareDocument } from '../../utils/documentVisibility';
 import { buildDocumentCategoryFilter, buildFileCategoryFilter } from '../../utils/fileTypeCategory';
-import { notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
+import {
+  currentWorkFile,
+  libraryOwnedFile,
+  notAgentShareFile,
+  ownChatAttachment,
+} from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
-import { naturalNameKey } from './naturalSort';
+import {
+  documentArmColumns,
+  documentArmSummaryColumns,
+  fileArmColumns,
+  fileArmSummaryColumns,
+  type KnowledgeRow,
+} from './columns';
+import { CreatorQueries } from './creators';
+import { findFolderPaths } from './folderPaths';
+import { d, f } from './tables';
+import {
+  inspectDocumentTree as inspectTree,
+  type KnowledgeTreeHealth,
+  reRootUnreachableDocuments as reRootTree,
+} from './treeHealth';
 
-/**
- * Both UNION arms reach the same two tables, and the file arm joins `documents`
- * to pick up the derived page that backs a file — so the tables are aliased
- * once here and every predicate below is an ordinary typed drizzle condition.
- */
-const f = alias(files, 'f');
-const d = alias(documents, 'd');
-
-const fileNeedsContentPreview = or(
-  eq(f.fileType, CUSTOM_DOCUMENT_FILE_TYPE),
-  eq(f.fileType, 'article'),
-  ilike(f.fileType, 'text/html%'),
-  inArray(f.fileType, MARKDOWN_MIME_TYPES),
-  ilike(f.name, '%.md'),
-  ilike(f.name, '%.markdown'),
-);
-
-const documentNeedsContentPreview = or(
-  eq(d.fileType, CUSTOM_DOCUMENT_FILE_TYPE),
-  eq(d.fileType, 'article'),
-  ilike(d.fileType, 'text/html%'),
-  inArray(d.fileType, MARKDOWN_MIME_TYPES),
-  ilike(d.filename, '%.md'),
-  ilike(d.filename, '%.markdown'),
-);
-
-/**
- * The two arms of the resource UNION.
- *
- * A UNION matches columns by position, so the arms must expose the same keys in
- * the same order and with compatible types. Keeping them as two literals side
- * by side (rather than generating them) makes a mismatch visible in review; TS
- * catches it at the `unionAll` call either way.
- *
- * Plain column references carry their own output name (`f.chunk_task_id` →
- * `chunk_task_id`), which is what the sort keys reference — `ORDER BY` on a set
- * operation can only name an output column. Only fields whose output name has
- * to differ from the source column, or that are expressions, get an explicit
- * `.as()`: `f.id` would otherwise collide with the `id` column, and every
- * `users` column would land under its bare name.
- */
-const fileArmColumns = {
-  chunkTaskId: f.chunkTaskId,
-  content: d.content,
-  contentPreviewSource: sql<string | null>`NULL::text`.as('content_preview_source'),
-  createdAt: f.createdAt,
-  documentId: sql<string | null>`${d.id}`.as('document_id'),
-  editorData: d.editorData,
-  embeddingTaskId: f.embeddingTaskId,
-  fileId: sql<string | null>`${f.id}`.as('file_id'),
-  fileType: f.fileType,
-  folderRank: sql<number>`CASE WHEN ${f.fileType} = 'custom/folder' THEN 0 ELSE 1 END`.as(
-    'folder_rank',
-  ),
-  // A file that backs a derived page is addressed by the page id.
-  id: sql<string>`COALESCE(${d.id}, ${f.id})`.as('id'),
-  knowledgeBaseIds: sql<
-    string[]
-  >`ARRAY(SELECT ${knowledgeBaseFiles.knowledgeBaseId} FROM ${knowledgeBaseFiles} WHERE ${knowledgeBaseFiles.fileId} = ${f.id})`.as(
-    'knowledge_base_ids',
-  ),
-  metadata: sql<Record<string, any> | null>`COALESCE(${d.metadata}, ${f.metadata})`.as('metadata'),
-  name: f.name,
-  naturalNameKey: naturalNameKey(f.name),
-  size: f.size,
-  slug: d.slug,
-  sortOrder: sql<
-    number | null
-  >`CASE WHEN jsonb_typeof(COALESCE(${d.metadata}, ${f.metadata}) -> 'sortOrder') = 'number' THEN (COALESCE(${d.metadata}, ${f.metadata}) ->> 'sortOrder')::double precision ELSE NULL END`.as(
-    'sort_order',
-  ),
-  sourceType: sql<'file' | 'document'>`'file'`.as('source_type'),
-  updatedAt: f.updatedAt,
-  uploaderAvatar: sql<string | null>`${users.avatar}`.as('uploader_avatar'),
-  uploaderFullName: sql<string | null>`${users.fullName}`.as('uploader_full_name'),
-  uploaderId: sql<string | null>`${users.id}`.as('uploader_id'),
-  uploaderUsername: sql<string | null>`${users.username}`.as('uploader_username'),
-  url: f.url,
-  userId: f.userId,
-  visibility: f.visibility,
-};
-
-const fileArmSummaryColumns = (includeContentPreview: boolean) => ({
-  ...fileArmColumns,
-  content: sql<string | null>`NULL::text`.as('content'),
-  contentPreviewSource: includeContentPreview
-    ? sql<
-        string | null
-      >`CASE WHEN ${fileNeedsContentPreview} THEN LEFT(${d.content}, ${RESOURCE_CONTENT_PREVIEW_SOURCE_LENGTH}) ELSE NULL END`.as(
-        'content_preview_source',
-      )
-    : sql<string | null>`NULL::text`.as('content_preview_source'),
-  editorData: sql<Record<string, any> | null>`NULL::jsonb`.as('editor_data'),
-});
-
-const documentArmColumns = {
-  chunkTaskId: sql<string | null>`NULL::uuid`.as('chunk_task_id'),
-  content: d.content,
-  contentPreviewSource: sql<string | null>`NULL::text`.as('content_preview_source'),
-  createdAt: d.createdAt,
-  documentId: sql<string | null>`${d.id}`.as('document_id'),
-  editorData: d.editorData,
-  embeddingTaskId: sql<string | null>`NULL::uuid`.as('embedding_task_id'),
-  fileId: d.fileId,
-  fileType: d.fileType,
-  folderRank: sql<number>`CASE WHEN ${d.fileType} = 'custom/folder' THEN 0 ELSE 1 END`.as(
-    'folder_rank',
-  ),
-  id: d.id,
-  knowledgeBaseIds: sql<
-    string[]
-  >`CASE WHEN ${d.knowledgeBaseId} IS NULL THEN ARRAY[]::text[] ELSE ARRAY[${d.knowledgeBaseId}] END`.as(
-    'knowledge_base_ids',
-  ),
-  metadata: d.metadata,
-  name: sql<string>`COALESCE(${d.title}, ${d.filename}, 'Untitled')`.as('name'),
-  naturalNameKey: naturalNameKey(sql`COALESCE(${d.title}, ${d.filename}, 'Untitled')`),
-  size: sql<number>`${d.totalCharCount}`.as('size'),
-  slug: d.slug,
-  sortOrder: sql<
-    number | null
-  >`CASE WHEN jsonb_typeof(${d.metadata} -> 'sortOrder') = 'number' THEN (${d.metadata} ->> 'sortOrder')::double precision ELSE NULL END`.as(
-    'sort_order',
-  ),
-  sourceType: sql<'file' | 'document'>`'document'`.as('source_type'),
-  updatedAt: d.updatedAt,
-  uploaderAvatar: sql<string | null>`${users.avatar}`.as('uploader_avatar'),
-  uploaderFullName: sql<string | null>`${users.fullName}`.as('uploader_full_name'),
-  uploaderId: sql<string | null>`${users.id}`.as('uploader_id'),
-  uploaderUsername: sql<string | null>`${users.username}`.as('uploader_username'),
-  url: sql<string>`${d.source}`.as('url'),
-  userId: d.userId,
-  visibility: d.visibility,
-};
-
-const documentArmSummaryColumns = (includeContentPreview: boolean) => ({
-  ...documentArmColumns,
-  content: sql<string | null>`NULL::text`.as('content'),
-  contentPreviewSource: includeContentPreview
-    ? sql<
-        string | null
-      >`CASE WHEN ${documentNeedsContentPreview} THEN LEFT(${d.content}, ${RESOURCE_CONTENT_PREVIEW_SOURCE_LENGTH}) ELSE NULL END`.as(
-        'content_preview_source',
-      )
-    : sql<string | null>`NULL::text`.as('content_preview_source'),
-  editorData: sql<Record<string, any> | null>`NULL::jsonb`.as('editor_data'),
-});
-
-/** One row as the UNION returns it, before it is shaped into a `KnowledgeItem`. */
-interface KnowledgeRow {
-  chunkTaskId: string | null;
-  content: string | null;
-  contentPreviewSource: string | null;
-  createdAt: Date;
-  documentId: string | null;
-  editorData: Record<string, any> | null;
-  embeddingTaskId: string | null;
-  fileId: string | null;
-  fileType: string;
-  folderRank: number;
-  hasChildren: boolean;
-  id: string;
-  knowledgeBaseIds: string[] | null;
-  metadata: Record<string, any> | null;
-  name: string;
-  naturalNameKey: string;
-  size: number;
-  slug: string | null;
-  sortOrder: number | null;
-  sourceType: 'file' | 'document';
-  updatedAt: Date;
-  uploaderAvatar: string | null;
-  uploaderFullName: string | null;
-  uploaderId: string | null;
-  uploaderUsername: string | null;
-  url: string | null;
-  userId: string | null;
-  visibility: 'private' | 'public' | null;
-}
+/** Largest page read in two steps; see `pageRows`. */
+const MAX_TWO_STEP_PAGE = 1000;
 
 /** Sort keys the client may pass, mapped to the UNION's output column names. */
 const SORTABLE_COLUMNS: Record<string, string> = {
@@ -254,6 +104,10 @@ export interface KnowledgeItem {
   /** Bounded raw source used only to generate a list preview on the server. */
   contentPreviewSource?: string | null;
   createdAt: Date;
+  /** `documents.created_by_agent_id`; a delivered file's agent is on its Work instead. */
+  createdByAgentId?: string | null;
+  /** The agent that made the row. Set by `includeCreator`; `null` when a user made it. */
+  creatorAgent?: ResourceCreatorAgent | null;
   documentId?: string | null;
   editorData?: Record<string, any> | null;
   embeddingTaskId?: string | null;
@@ -270,6 +124,10 @@ export interface KnowledgeItem {
   knowledgeBaseIds?: string[];
   metadata?: Record<string, any> | null;
   name: string;
+  /** Location from the library root (`okx/spot/rest.md`). Set by `includePath`, never at the root. */
+  path?: string;
+  /** What a file row belongs to (`null`: library material); always `null` for documents. */
+  refType?: FileRefType | null;
   size: number;
   slug?: string | null;
   /**
@@ -299,8 +157,6 @@ export interface KnowledgeItem {
 export type RecentItemKind = 'file' | 'page';
 
 interface KnowledgeQueryParams extends QueryFileListParams {
-  /** Restrict the result set to rows created by a specific workspace member. */
-  creatorUserId?: string;
   /**
    * Server-derived list of restricted knowledge bases the caller may not
    * browse (resource-permission `use` level). Content linked to these KBs is
@@ -314,6 +170,8 @@ interface KnowledgeQueryParams extends QueryFileListParams {
   includeContent?: boolean;
   /** Select a bounded content prefix for server-side preview generation. */
   includeContentPreview?: boolean;
+  /** Resolve the agent that made each row (`creatorAgent`). */
+  includeCreator?: boolean;
 }
 
 /**
@@ -339,6 +197,7 @@ const toKnowledgeItem = (row: KnowledgeRow): KnowledgeItem => ({
   content: row.content,
   ...(row.contentPreviewSource ? { contentPreviewSource: row.contentPreviewSource } : {}),
   createdAt: row.createdAt,
+  createdByAgentId: row.createdByAgentId,
   documentId: row.documentId,
   editorData: row.editorData,
   embeddingTaskId: row.embeddingTaskId,
@@ -349,6 +208,7 @@ const toKnowledgeItem = (row: KnowledgeRow): KnowledgeItem => ({
   knowledgeBaseIds: row.knowledgeBaseIds ?? [],
   metadata: toJson(row.metadata),
   name: row.name,
+  refType: row.refType,
   size: Number(row.size),
   slug: row.slug,
   sourceType: row.sourceType,
@@ -372,6 +232,7 @@ const toKnowledgeItem = (row: KnowledgeRow): KnowledgeItem => ({
 export class KnowledgeRepo {
   private userId: string;
   private db: LobeChatDatabase;
+  private creators: CreatorQueries;
   private fileModel: FileModel;
   private documentModel: DocumentModel;
   private workspaceId?: string;
@@ -380,6 +241,7 @@ export class KnowledgeRepo {
     this.userId = userId;
     this.db = db;
     this.workspaceId = workspaceId;
+    this.creators = new CreatorQueries(db, { userId, workspaceId });
     this.fileModel = new FileModel(db, userId, workspaceId);
     this.documentModel = new DocumentModel(db, userId, workspaceId);
   }
@@ -388,7 +250,8 @@ export class KnowledgeRepo {
 
   /**
    * Scope predicate every file listing shares: ownership plus the exclusion of
-   * acceptance evidence by source and visitor attachments by provenance.
+   * acceptance evidence by source and visitor attachments by provenance. Files
+   * an agent delivered as a Work are listed whatever source stored them.
    *
    * Asking for `acceptance` opts out of only that source filter. Agent-share
    * provenance remains an access boundary for every ordinary resource read.
@@ -402,11 +265,23 @@ export class KnowledgeRepo {
             isNull(f.source),
             notInArray(f.source, LIBRARY_HIDDEN_FILE_SOURCES),
             ownChatAttachment(f.source, f.userId, this.userId),
+            this.deliveredFile(),
           ),
       notAgentShareFile(f.metadata),
     );
 
-  private documentScope = () => buildWorkspaceWhere(this.scope(), d);
+  private deliveredFile = () => currentWorkFile(this.db, this.scope(), f);
+
+  /**
+   * What the library lists outside a knowledge base: the user's own material,
+   * and files an agent delivered. A delivered file's ref is the message that
+   * produced it, so the ref alone would file it under attachments only.
+   */
+  private libraryFile = () => or(libraryOwnedFile(f.refType), this.deliveredFile());
+
+  /** Ownership, minus what an Agent Share visitor produced: that belongs to the visitor. */
+  private documentScope = () =>
+    and(buildWorkspaceWhere(this.scope(), d), notAgentShareDocument(d.metadata));
 
   /**
    * `has_children` for one arm. It depends on the caller's scope, so it can't
@@ -458,19 +333,44 @@ export class KnowledgeRepo {
   };
 
   /**
+   * Creator narrowing of the file arm. A file has no agent column: the agent is
+   * on the page the file backs, or on the Work that delivered the file.
+   */
+  private fileCreatorFilter = ({ creatorAgentId, creatorUserId }: ResourceCreatorFilter) =>
+    and(
+      creatorUserId ? eq(f.userId, creatorUserId) : undefined,
+      creatorAgentId === null
+        ? and(isNull(d.createdByAgentId), not(this.creators.deliveredByAgent()))
+        : creatorAgentId
+          ? or(
+              eq(d.createdByAgentId, creatorAgentId),
+              this.creators.deliveredByAgent(creatorAgentId),
+            )
+          : undefined,
+    );
+
+  private documentCreatorFilter = ({ creatorAgentId, creatorUserId }: ResourceCreatorFilter) =>
+    and(
+      creatorUserId ? eq(d.userId, creatorUserId) : undefined,
+      creatorAgentId === null
+        ? isNull(d.createdByAgentId)
+        : creatorAgentId
+          ? eq(d.createdByAgentId, creatorAgentId)
+          : undefined,
+    );
+
+  /**
    * Filters shared by both arms. `visibility` narrows the ownership-scoped pool;
    * rows predating the column count as public.
    */
   private commonFilters = (
-    { creatorUserId, parentId, q, visibility }: KnowledgeQueryParams,
+    { parentId, q, visibility }: KnowledgeQueryParams,
     cols: {
       names: AnyPgColumn[];
       parentId: AnyPgColumn;
-      userId: AnyPgColumn;
       visibility: AnyPgColumn;
     },
   ): (SQL | undefined)[] => [
-    creatorUserId ? eq(cols.userId, creatorUserId) : undefined,
     parentId === undefined
       ? undefined
       : parentId === null
@@ -549,10 +449,56 @@ export class KnowledgeRepo {
       );
 
   /**
+   * One page of the two arms. The columns a row shows (content preview, child
+   * and library lookups) cost far more than its sort keys, and a single
+   * statement computes them for every row it sorts, not just the page. So the
+   * page is picked first, by a select of keys only that leaves those columns
+   * unevaluated, and the full rows are read for the picked ones alone.
+   */
+  private pageRows = async (
+    fileArm: (extra?: SQL) => ReturnType<KnowledgeRepo['fileArm']>,
+    documentArm: (extra?: SQL) => ReturnType<KnowledgeRepo['documentArm']>,
+    { limit, offset = 0, orderBy }: { limit: number; offset?: number; orderBy: SQL[] },
+  ): Promise<KnowledgeRow[]> => {
+    // COLLATE is an ORDER BY expression, so sort outside the UNION.
+    const resources = unionAll(fileArm(), documentArm()).as('resources');
+    // A read of the whole listing gains nothing, and its ids would not fit in one statement.
+    if (limit > MAX_TWO_STEP_PAGE)
+      return this.db
+        .select()
+        .from(resources)
+        .orderBy(...orderBy)
+        .limit(limit)
+        .offset(offset);
+
+    const page = await this.db
+      .select({ fileId: resources.fileId, id: resources.id, sourceType: resources.sourceType })
+      .from(resources)
+      .orderBy(...orderBy)
+      .limit(limit)
+      .offset(offset);
+    if (page.length === 0) return [];
+
+    const fileIds = page.flatMap((row) =>
+      row.sourceType === 'file' && row.fileId ? [row.fileId] : [],
+    );
+    const documentIds = page.flatMap((row) => (row.sourceType === 'document' ? [row.id] : []));
+    const rows = await unionAll(
+      fileArm(fileIds.length > 0 ? inArray(f.id, fileIds) : sql`false`),
+      documentArm(documentIds.length > 0 ? inArray(d.id, documentIds) : sql`false`),
+    );
+
+    const key = (row: { id: string; sourceType: string }) => `${row.sourceType}:${row.id}`;
+    const byKey = new Map(rows.map((row) => [key(row), row]));
+    return page.flatMap((row) => byKey.get(key(row)) ?? []);
+  };
+
+  /**
    * Query combined results from files and documents tables
    */
   async query({
     category,
+    creatorAgentId,
     creatorUserId,
     q,
     sortType,
@@ -560,6 +506,8 @@ export class KnowledgeRepo {
     excludeKnowledgeBaseIds,
     includeContent = true,
     includeContentPreview = false,
+    includeCreator = false,
+    includePath = false,
     filesOnly,
     knowledgeBaseId,
     showFilesInKnowledgeBase,
@@ -583,78 +531,95 @@ export class KnowledgeRepo {
     // Visibility filter is only meaningful in workspace mode. Personal-mode
     // rows have `visibility` set to the schema default and are already fully
     // scoped by `workspace_id IS NULL AND user_id = caller`.
+    const creator: ResourceCreatorFilter = { creatorAgentId, creatorUserId };
     const shared: KnowledgeQueryParams = {
-      creatorUserId,
       parentId: resolvedParentId,
       q,
       visibility: this.workspaceId ? visibility : undefined,
     };
 
-    const fileArm = this.fileArm(
-      [
-        ...this.commonFilters(shared, {
-          names: [f.name],
-          parentId: f.parentId,
-          userId: f.userId,
-          visibility: f.visibility,
-        }),
-        this.fileCategoryFilter(category),
-        this.fileSourceFilter(sourceFilter),
-        // Exclude files in knowledge base if needed
-        !knowledgeBaseId && !showFilesInKnowledgeBase ? this.notInAnyKnowledgeBase() : undefined,
-        !knowledgeBaseId && excludeKnowledgeBaseIds?.length
-          ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
-          : undefined,
-      ],
-      knowledgeBaseId,
-      sourceFilter,
-      includeContent,
-      includeContentPreview,
-    );
+    const fileArm = (extra?: SQL) =>
+      this.fileArm(
+        [
+          extra,
+          ...this.commonFilters(shared, {
+            names: [f.name],
+            parentId: f.parentId,
+            visibility: f.visibility,
+          }),
+          this.fileCreatorFilter(creator),
+          this.fileCategoryFilter(category),
+          this.fileSourceFilter(sourceFilter),
+          knowledgeBaseId ? undefined : this.libraryFile(),
+          // Exclude files in knowledge base if needed
+          !knowledgeBaseId && !showFilesInKnowledgeBase ? this.notInAnyKnowledgeBase() : undefined,
+          !knowledgeBaseId && excludeKnowledgeBaseIds?.length
+            ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
+            : undefined,
+          // A page created in the library keeps its file row while it is in the agent's trash.
+          knowledgeBaseId ? notDeletedFromAgentSpace(this.db, d) : undefined,
+        ],
+        knowledgeBaseId,
+        sourceFilter,
+        includeContent,
+        includeContentPreview,
+      );
 
-    const documentArm = this.documentArm(
-      [
-        ...this.commonFilters(shared, {
-          names: [d.title, d.filename],
-          parentId: d.parentId,
-          userId: d.userId,
-          visibility: d.visibility,
-        }),
-        this.documentCategoryFilter(category),
-        this.documentSourceFilter(sourceFilter),
-        // Inside a knowledge base only standalone rows (folders and notes with no
-        // backing file) belong to the document arm — documents that do have a file
-        // already come back through the file arm.
-        knowledgeBaseId ? isNull(d.fileId) : undefined,
-        knowledgeBaseId ? eq(d.knowledgeBaseId, knowledgeBaseId) : undefined,
-        // An agent's space holds its archive folder too, which is runtime data.
-        // Matching provenance keeps a user's own folder of the same name visible.
-        knowledgeBaseId
-          ? sql`NOT (${d.filename} IS NOT DISTINCT FROM ${AGENT_TOOL_RESULTS_DIR_NAME} AND ${inArray(d.sourceType, [...AGENT_ARTIFACT_SOURCE_TYPES])})`
-          : undefined,
-        !knowledgeBaseId && excludeKnowledgeBaseIds?.length
-          ? or(isNull(d.knowledgeBaseId), notInArray(d.knowledgeBaseId, excludeKnowledgeBaseIds))
-          : undefined,
-        // The drive lists uploaded files plus the folders that hold them: a folder
-        // row is the only way into its children, so dropping it strands every
-        // nested file. Pages still live in their own sidebar sections, and this
-        // filter is what keeps them out of the drive.
-        filesOnly ? eq(d.fileType, CUSTOM_FOLDER_FILE_TYPE) : undefined,
-      ],
-      includeContent,
-      includeContentPreview,
-      Boolean(knowledgeBaseId),
-    );
+    const documentArm = (extra?: SQL) =>
+      this.documentArm(
+        [
+          extra,
+          ...this.commonFilters(shared, {
+            names: [d.title, d.filename],
+            parentId: d.parentId,
+            visibility: d.visibility,
+          }),
+          this.documentCreatorFilter(creator),
+          this.documentCategoryFilter(category),
+          this.documentSourceFilter(sourceFilter),
+          // Inside a knowledge base only standalone rows (folders and notes with no
+          // backing file) belong to the document arm — documents that do have a file
+          // already come back through the file arm.
+          knowledgeBaseId ? isNull(d.fileId) : undefined,
+          knowledgeBaseId ? eq(d.knowledgeBaseId, knowledgeBaseId) : undefined,
+          // An agent's space holds its archive folder too, which is runtime data.
+          // Matching provenance keeps a user's own folder of the same name visible.
+          knowledgeBaseId
+            ? sql`NOT (${d.filename} IS NOT DISTINCT FROM ${AGENT_TOOL_RESULTS_DIR_NAME} AND ${inArray(d.sourceType, [...AGENT_ARTIFACT_SOURCE_TYPES])})`
+            : undefined,
+          knowledgeBaseId ? notDeletedFromAgentSpace(this.db, d) : undefined,
+          !knowledgeBaseId && excludeKnowledgeBaseIds?.length
+            ? or(isNull(d.knowledgeBaseId), notInArray(d.knowledgeBaseId, excludeKnowledgeBaseIds))
+            : undefined,
+          // The drive lists uploaded files plus the folders that hold them: a folder
+          // row is the only way into its children, so dropping it strands every
+          // nested file. Pages still live in their own sidebar sections, and this
+          // filter is what keeps them out of the drive.
+          filesOnly ? eq(d.fileType, CUSTOM_FOLDER_FILE_TYPE) : undefined,
+        ],
+        includeContent,
+        includeContentPreview,
+        Boolean(knowledgeBaseId),
+      );
 
-    // COLLATE is an ORDER BY expression, so sort outside the UNION.
-    const rows = await this.db
-      .select()
-      .from(unionAll(fileArm, documentArm).as('resources'))
-      .orderBy(...this.resourceOrderBy(sortType, sorter, Boolean(knowledgeBaseId)))
-      .limit(limit)
-      .offset(offset);
+    const rows = await this.pageRows(fileArm, documentArm, {
+      limit,
+      offset,
+      orderBy: this.resourceOrderBy(sortType, sorter, Boolean(knowledgeBaseId)),
+    });
 
-    return rows.map(toKnowledgeItem);
+    const listed = rows.map(toKnowledgeItem);
+    const items = includeCreator ? await this.creators.attachAgents(listed) : listed;
+    if (!includePath) return items;
+
+    const folders = await findFolderPaths(this.db, this.scope(), {
+      ids: items.map(({ id }) => id),
+      knowledgeBaseIds: knowledgeBaseId ? [knowledgeBaseId] : undefined,
+    });
+    return items.map((item) => {
+      const folder = folders.get(item.id);
+      return folder ? { ...item, path: folder + item.name } : item;
+    });
   }
 
   /**
@@ -674,6 +639,7 @@ export class KnowledgeRepo {
     const fileArm = this.fileArm(
       [
         this.notInAnyKnowledgeBase(),
+        this.libraryFile(),
         this.visibilityFilter(visibility, f.visibility),
         // Derived pages live in the documents table; their backing file row is not
         // a file the user uploaded, so it never belongs to the file list.
@@ -706,59 +672,106 @@ export class KnowledgeRepo {
    * The Docs home list: pages (rich text and HTML artifacts) and uploaded documents (pdf / office / text; no
    * media, raw data or page-backing rows) together, newest update first,
    * wherever they live (a knowledge base or not; rows carry `knowledgeBaseIds`
-   * for the location column). `creator` narrows to the caller's own rows
-   * (`self`) or to what other workspace members shared (`others`); private rows
-   * of other members never pass the ownership scope in the first place. All
-   * exclusions run in SQL, so `limit` is never eaten by rows filtered later.
+   * for the location column). `creator` narrows to what the caller made
+   * themselves (`self`, so not what an agent made for them) or to what other
+   * workspace members shared (`others`); private rows of other members never
+   * pass the ownership scope in the first place. All exclusions run in SQL, so
+   * `limit` is never eaten by rows filtered later.
    */
   async queryHomeItems({
     creator,
+    creatorAgentId,
+    creatorUserId,
     excludeKnowledgeBaseIds,
     limit = 50,
-  }: {
+  }: ResourceCreatorFilter & {
     creator?: 'others' | 'self';
     excludeKnowledgeBaseIds?: string[];
     limit?: number;
   } = {}): Promise<KnowledgeItem[]> {
-    const creatorFilter = (column: AnyPgColumn) =>
-      creator === 'self'
-        ? eq(column, this.userId)
-        : creator === 'others'
-          ? ne(column, this.userId)
-          : undefined;
+    const picked: ResourceCreatorFilter = { creatorAgentId, creatorUserId };
+    const own: ResourceCreatorFilter =
+      creator === 'self' ? { creatorAgentId: null, creatorUserId: this.userId } : {};
 
-    const fileArm = this.fileArm(
-      [
-        creatorFilter(f.userId),
-        this.fileCategoryFilter(FilesTabs.Documents),
-        excludeKnowledgeBaseIds?.length
-          ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
-          : undefined,
-      ],
-      undefined,
-      undefined,
-      false,
-    );
+    const fileArm = (extra?: SQL) =>
+      this.fileArm(
+        [
+          extra,
+          creator === 'others' ? ne(f.userId, this.userId) : undefined,
+          this.fileCreatorFilter(own),
+          this.fileCreatorFilter(picked),
+          this.libraryFile(),
+          this.fileCategoryFilter(FilesTabs.Documents),
+          excludeKnowledgeBaseIds?.length
+            ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
+            : undefined,
+        ],
+        undefined,
+        undefined,
+        false,
+      );
 
-    const documentArm = this.documentArm(
-      [
-        creatorFilter(d.userId),
-        // HTML pages (artifacts) are pages too; leaving them out hid every
-        // agent-written report from the list.
-        inArray(d.fileType, [CUSTOM_DOCUMENT_FILE_TYPE, HTML_DOCUMENT_FILE_TYPE]),
-        excludeKnowledgeBaseIds?.length
+    const documentArm = (extra?: SQL) =>
+      this.documentArm(
+        [
+          extra,
+          creator === 'others' ? ne(d.userId, this.userId) : undefined,
+          this.documentCreatorFilter(own),
+          this.documentCreatorFilter(picked),
+          // HTML pages (artifacts) are pages too; leaving them out hid every
+          // agent-written report from the list.
+          inArray(d.fileType, [CUSTOM_DOCUMENT_FILE_TYPE, HTML_DOCUMENT_FILE_TYPE]),
+          excludeKnowledgeBaseIds?.length
+            ? or(isNull(d.knowledgeBaseId), notInArray(d.knowledgeBaseId, excludeKnowledgeBaseIds))
+            : undefined,
+        ],
+        false,
+      );
+
+    const rows = await this.pageRows(fileArm, documentArm, {
+      limit,
+      orderBy: [this.orderBy(SortType.Desc, 'updatedAt')],
+    });
+
+    return this.creators.attachAgents(rows.map(toKnowledgeItem));
+  }
+
+  /**
+   * Who made something in a library (`knowledgeBaseId`) or, without one, in the
+   * resource surfaces outside it: the options of the creator filters.
+   * `filesOnly` is the drive, whose only documents are folders: it lists a
+   * library's pages through their file row. `excludeKnowledgeBaseIds` leaves out
+   * what the listings hide from the caller, as in `query`.
+   */
+  listCreators = async ({
+    excludeKnowledgeBaseIds,
+    filesOnly,
+    knowledgeBaseId,
+  }: {
+    excludeKnowledgeBaseIds?: string[];
+    filesOnly?: boolean;
+    knowledgeBaseId?: string;
+  } = {}): Promise<ResourceCreators> =>
+    this.creators.list({
+      backingPageWhere: filesOnly || knowledgeBaseId ? this.documentScope() : undefined,
+      documentWhere: and(
+        this.documentScope(),
+        knowledgeBaseId
+          ? eq(d.knowledgeBaseId, knowledgeBaseId)
+          : notInArray(d.sourceType, [...AGENT_ARTIFACT_SOURCE_TYPES]),
+        !knowledgeBaseId && excludeKnowledgeBaseIds?.length
           ? or(isNull(d.knowledgeBaseId), notInArray(d.knowledgeBaseId, excludeKnowledgeBaseIds))
           : undefined,
-      ],
-      false,
-    );
-
-    const rows = await unionAll(fileArm, documentArm)
-      .orderBy(this.orderBy(SortType.Desc, 'updatedAt'))
-      .limit(limit);
-
-    return rows.map(toKnowledgeItem);
-  }
+        filesOnly ? eq(d.fileType, CUSTOM_FOLDER_FILE_TYPE) : undefined,
+      ),
+      fileWhere: and(
+        this.fileScope(),
+        knowledgeBaseId ? this.inKnowledgeBase(knowledgeBaseId) : this.libraryFile(),
+        !knowledgeBaseId && excludeKnowledgeBaseIds?.length
+          ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
+          : undefined,
+      ),
+    });
 
   /**
    * Delete item by id - routes to appropriate model based on sourceType
@@ -828,6 +841,19 @@ export class KnowledgeRepo {
     await this.documentModel.delete(id);
   };
 
+  private inKnowledgeBase = (knowledgeBaseId: string) =>
+    exists(
+      this.db
+        .select({ one: sql`1` })
+        .from(knowledgeBaseFiles)
+        .where(
+          and(
+            eq(knowledgeBaseFiles.fileId, f.id),
+            eq(knowledgeBaseFiles.knowledgeBaseId, knowledgeBaseId),
+          ),
+        ),
+    );
+
   private notInAnyKnowledgeBase = () =>
     notExists(this.db.select().from(knowledgeBaseFiles).where(eq(knowledgeBaseFiles.fileId, f.id)));
 
@@ -870,7 +896,7 @@ export class KnowledgeRepo {
         return eq(f.source, FileSource.Acceptance);
       }
       case ResourceSourceFilter.Generated: {
-        return inArray(f.source, AI_GENERATED_FILE_SOURCES);
+        return or(inArray(f.source, AI_GENERATED_FILE_SOURCES), this.deliveredFile());
       }
       case ResourceSourceFilter.Uploaded: {
         return or(
@@ -904,6 +930,20 @@ export class KnowledgeRepo {
     if (filter === 'all') return undefined;
     return filter === 'none' ? sql`false` : filter;
   };
+
+  /** Rows the library root cannot reach (orphans and cycles); see `treeHealth`. */
+  inspectDocumentTree = (knowledgeBaseId: string): Promise<KnowledgeTreeHealth> =>
+    inspectTree(this.db, {
+      knowledgeBaseId,
+      scope: buildWorkspaceWhere(this.scope(), documents),
+    });
+
+  /** Re-root the rows `inspectDocumentTree` reports; see `treeHealth`. */
+  reRootUnreachableDocuments = (knowledgeBaseId: string): Promise<{ repaired: number }> =>
+    reRootTree(this.db, {
+      knowledgeBaseId,
+      scope: buildWorkspaceWhere(this.scope(), documents),
+    });
 
   /** Persist a sibling order without turning a move into a content edit. */
   reorderItems = async (params: ReorderKnowledgeItemsParams): Promise<{ success: boolean }> => {

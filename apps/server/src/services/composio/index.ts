@@ -1,10 +1,14 @@
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { ResolvedConnectorRef } from '@lobechat/types';
+import type { CustomPluginParams, ResolvedConnectorRef } from '@lobechat/types';
 import debug from 'debug';
 
-import { ConnectorModel, type ConnectorRunTarget } from '@/database/models/connector';
+import {
+  ConnectorModel,
+  type ConnectorRunTarget,
+  type DecryptedConnector,
+} from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { PluginModel } from '@/database/models/plugin';
 import {
@@ -47,6 +51,18 @@ export interface ComposioServiceOptions {
 }
 
 /**
+ * One row per identifier from rows already ranked per identifier (the first
+ * of each identifier wins, as in `resolveAll`), in identifier order.
+ */
+const pickSharedConnectorRows = (rows: readonly DecryptedConnector[]): DecryptedConnector[] => {
+  const byIdentifier = new Map<string, DecryptedConnector>();
+  for (const row of rows) {
+    if (!byIdentifier.has(row.identifier)) byIdentifier.set(row.identifier, row);
+  }
+  return [...byIdentifier.values()].sort((a, b) => a.identifier.localeCompare(b.identifier));
+};
+
+/**
  * Server-side Composio runtime.
  *
  * Source of truth is `user_connectors` (+ `user_connector_tools`): a Composio
@@ -60,10 +76,12 @@ export class ComposioService {
   private connectorModel?: ConnectorModel;
   private connectorToolModel?: ConnectorToolModel;
   private userId?: string;
+  private workspaceId?: string;
 
   constructor(options: ComposioServiceOptions = {}) {
     const { db, userId, workspaceId } = options;
     this.userId = userId;
+    this.workspaceId = workspaceId;
 
     if (db && userId) {
       // Scope to the caller's workspace (personal when undefined). Agent-scoped
@@ -278,7 +296,28 @@ export class ComposioService {
    */
   async getComposioManifests(
     target: ConnectorRunTarget = {},
-    options?: { identifiers?: string[] },
+    options?: {
+      /**
+       * Connector rows the caller already resolved for this same target,
+       * every scope row included and ranked per identifier. Used instead of
+       * resolving again; only without an identifier filter.
+       */
+      connectors?: Promise<readonly DecryptedConnector[] | undefined>;
+      identifiers?: string[];
+      /**
+       * The installed plugins the caller already read this turn. In personal
+       * scope every such row is this user's, so the legacy mirrors below are
+       * filtered from it in memory instead of read again; a workspace scope
+       * keeps the live read, whose rows carry their author's id.
+       */
+      installedPlugins?: Promise<
+        readonly {
+          customParams?: CustomPluginParams | null;
+          identifier: string;
+          manifest?: LobeToolManifest | null;
+        }[]
+      >;
+    },
   ): Promise<LobeToolManifest[]> {
     const manifests: LobeToolManifest[] = [];
     const coveredIdentifiers = new Set<string>();
@@ -292,9 +331,13 @@ export class ComposioService {
     //    Composio connector shadows the base one for the same identifier.
     if (this.connectorModel && this.connectorToolModel) {
       try {
-        const connectors = identifiers
-          ? await this.connectorModel.resolveByIdentifiers(identifiers, target)
-          : await this.connectorModel.resolveAll(target);
+        const sharedRows =
+          !identifiers && options?.connectors ? await options.connectors : undefined;
+        const connectors = sharedRows
+          ? pickSharedConnectorRows(sharedRows)
+          : identifiers
+            ? await this.connectorModel.resolveByIdentifiers(identifiers, target)
+            : await this.connectorModel.resolveAll(target);
         const composioConnectors = connectors.filter(
           (c) =>
             VALID_COMPOSIO_IDENTIFIERS.has(c.identifier) &&
@@ -356,9 +399,19 @@ export class ComposioService {
     //    connector row stands behind, one per app.
     if (this.pluginModel) {
       try {
-        const plugins = (await this.pluginModel.queryComposioMirrors(identifiers)).filter(
-          (plugin) => !coveredIdentifiers.has(plugin.identifier),
-        );
+        const shared = this.workspaceId ? undefined : options?.installedPlugins;
+        const mirrorRows = shared
+          ? (await shared)
+              .filter(
+                (plugin) =>
+                  !!plugin.customParams &&
+                  typeof plugin.customParams === 'object' &&
+                  'composio' in plugin.customParams &&
+                  (!identifiers || identifiers.includes(plugin.identifier)),
+              )
+              .map((plugin) => ({ ...plugin, userId: this.userId! }))
+          : await this.pluginModel.queryComposioMirrors(identifiers);
+        const plugins = mirrorRows.filter((plugin) => !coveredIdentifiers.has(plugin.identifier));
         const mirrors = await selectLegacyComposioMirrors(plugins, this.connectorModel);
 
         for (const { plugin } of mirrors) {

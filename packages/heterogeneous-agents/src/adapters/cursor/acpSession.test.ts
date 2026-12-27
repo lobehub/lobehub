@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AskUserBridge } from '../../askUser/AskUserBridge';
 import { AcpRpcResponseError } from '../../core/acp/stdioClient';
+import { normalizeHeterogeneousMessageError } from '../../errors/messageError';
 import {
   buildCursorAcpArgs,
   buildCursorAcpPrompt,
@@ -30,15 +31,36 @@ interface RpcMessage {
   result?: unknown;
 }
 
+/** What a signed-out Cursor CLI answers, captured from cursor-agent 2026.12.15. */
+const AUTH_REQUIRED = {
+  code: -32_000,
+  data: { message: "Authentication required. Please run 'agent login' first." },
+  message: 'Authentication required',
+};
+const BROWSER_LOGIN_FAILED = {
+  code: -32_602,
+  data: {
+    message:
+      'Failed to open browser for login. Please visit: https://cursor.com/loginDeepControl?challenge=xxx&uuid=xxx&mode=login&redirectTarget=cli',
+  },
+  message: 'Invalid params',
+};
+
 const createAcpProcess = ({
   askQuestion = false,
+  authenticate = 'succeeds',
   loadError,
   serverRequest,
+  signedIn = true,
 }: {
   askQuestion?: boolean;
+  /** How `authenticate` ends on a CLI that is not signed in. */
+  authenticate?: 'fails' | 'hangs' | 'succeeds';
   loadError?: { code: number; message: string };
   serverRequest?: RpcMessage;
+  signedIn?: boolean;
 } = {}) => {
+  let authenticated = signedIn;
   const child = new EventEmitter() as ChildProcess;
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -94,14 +116,28 @@ const createAcpProcess = ({
               return;
             }
             case 'authenticate': {
+              if (authenticate === 'hangs') return;
+              if (authenticate === 'fails') {
+                send({ error: BROWSER_LOGIN_FAILED, id: message.id });
+                return;
+              }
+              authenticated = true;
               send({ id: message.id, result: {} });
               return;
             }
             case 'session/new': {
+              if (!authenticated) {
+                send({ error: AUTH_REQUIRED, id: message.id });
+                return;
+              }
               send({ id: message.id, result: { sessionId: 'cursor-session-1' } });
               return;
             }
             case 'session/load': {
+              if (!authenticated) {
+                send({ error: AUTH_REQUIRED, id: message.id });
+                return;
+              }
               send(
                 loadError ? { error: loadError, id: message.id } : { id: message.id, result: {} },
               );
@@ -227,7 +263,7 @@ describe('Cursor ACP helpers', () => {
 });
 
 describe('CursorAcpSession', () => {
-  it('initializes, authenticates, starts a session, streams updates, and completes', async () => {
+  it('starts a session without authenticating when Cursor already has credentials', async () => {
     const fake = createAcpProcess();
     spawnMock.mockReturnValue(fake.child);
     vi.spyOn(process, 'kill').mockImplementation(() => true);
@@ -246,10 +282,10 @@ describe('CursorAcpSession', () => {
     );
     expect(fake.requests.map(({ method }) => method).filter(Boolean)).toEqual([
       'initialize',
-      'authenticate',
       'session/new',
       'session/prompt',
     ]);
+    expect(fake.requests.filter(({ method }) => method === 'authenticate')).toHaveLength(0);
     expect(options.onSessionId).toHaveBeenCalledWith('cursor-session-1');
     expect(events).toContainEqual(
       expect.objectContaining({
@@ -277,6 +313,93 @@ describe('CursorAcpSession', () => {
       sessionId: 'cursor-session-old',
     });
     expect(options.onSessionId).toHaveBeenCalledWith('cursor-session-old');
+  });
+
+  it.each([
+    { method: 'session/new', resumeSessionId: undefined },
+    { method: 'session/load', resumeSessionId: 'cursor-session-old' },
+  ])(
+    'authenticates and repeats $method only after Cursor asks for it',
+    async ({ method, resumeSessionId }) => {
+      const fake = createAcpProcess({ signedIn: false });
+      spawnMock.mockReturnValue(fake.child);
+      vi.spyOn(process, 'kill').mockImplementation(() => true);
+
+      await new CursorAcpSession(createSessionOptions({ resumeSessionId })).run();
+
+      expect(fake.requests.map((request) => request.method).filter(Boolean)).toEqual([
+        'initialize',
+        method,
+        'authenticate',
+        method,
+        'session/prompt',
+      ]);
+      expect(fake.requests.find((request) => request.method === 'authenticate')?.params).toEqual({
+        methodId: 'cursor_login',
+      });
+    },
+  );
+
+  it.each([
+    { authenticate: 'fails', detail: 'Failed to open browser for login' },
+    { authenticate: 'hangs', detail: 'ACP request timed out: authenticate' },
+  ] as const)(
+    'reports a login that $authenticate as auth_required',
+    async ({ authenticate, detail }) => {
+      const fake = createAcpProcess({ authenticate, signedIn: false });
+      spawnMock.mockReturnValue(fake.child);
+      vi.spyOn(process, 'kill').mockImplementation(() => true);
+      const events: AgentStreamEvent[] = [];
+      const options = createSessionOptions({ requestTimeoutMs: 200 });
+      options.onEvents = (batch) => {
+        events.push(...batch);
+      };
+
+      await expect(new CursorAcpSession(options).run()).rejects.toThrow(detail);
+
+      const data = events.find(({ type }) => type === 'error')?.data;
+      expect(data).toMatchObject({
+        agentType: 'cursor',
+        code: 'auth_required',
+        details: { kind: 'auth_required' },
+        message: 'Cursor could not authenticate. Run `agent login`, then retry.',
+        stderr: expect.stringContaining(detail),
+      });
+      expect(
+        normalizeHeterogeneousMessageError({
+          body: data,
+          message: data.message,
+          type: 'HeteroAgentRuntimeError',
+        }),
+      ).toMatchObject({
+        attribution: 'user',
+        body: { code: 'auth_required' },
+        category: 'auth',
+        countAsFailure: false,
+        errorRef: 'H1001',
+        retryable: false,
+      });
+    },
+  );
+
+  it('does not read a missing saved session as a sign-in problem', async () => {
+    const fake = createAcpProcess({
+      loadError: { code: -32_602, message: 'Session "gone" not found' },
+    });
+    spawnMock.mockReturnValue(fake.child);
+    vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const events: AgentStreamEvent[] = [];
+    const options = createSessionOptions({ resumeSessionId: 'gone' });
+    options.onEvents = (batch) => {
+      events.push(...batch);
+    };
+
+    await expect(new CursorAcpSession(options).run()).rejects.toThrow('not found');
+
+    expect(fake.requests.some(({ method }) => method === 'authenticate')).toBe(false);
+    expect(events.find(({ type }) => type === 'error')?.data).toMatchObject({
+      details: { kind: 'resume_thread_not_found', method: 'session/load' },
+    });
   });
 
   it('recognizes only Cursor session/load invalid-params errors with the exact not-found message', () => {

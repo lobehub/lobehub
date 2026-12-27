@@ -144,7 +144,7 @@ const skillsIntro = (
     return `${head}
 Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, ${
       canInstallSkill
-        ? 'so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.'
+        ? 'so install it with the Skill Store (builtin-skill-store) first and activate it by the name the install returns.'
         : 'and it cannot be installed in this run, so do not activate a listed skill in its place.'
     }`;
   return hasFilesystemSkill

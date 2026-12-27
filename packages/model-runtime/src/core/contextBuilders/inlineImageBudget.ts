@@ -55,6 +55,13 @@ export type InlineImageNormalizer = (
   limits: InlineImageLimits,
 ) => Promise<InlineImage>;
 
+export interface InlineImageOptions extends InlineImageBudgetOptions {
+  /** Gives up on an image whose download takes longer. */
+  downloadTimeoutMs?: number;
+  /** Replaces an image that cannot be downloaded with text instead of failing the request. */
+  omitUnavailable?: boolean;
+}
+
 export interface InlineImageBudgetOptions {
   /** Fraction of the budget an omission cuts down to. */
   lowWatermark: number;
@@ -84,6 +91,8 @@ export const OMITTED_IMAGE_PLACEHOLDER =
 
 export const OVERSIZED_IMAGE_PLACEHOLDER =
   '[Image omitted: the image is too large to send to the model]';
+
+export const UNAVAILABLE_IMAGE_PLACEHOLDER = '[Image omitted: the image could not be downloaded]';
 
 let normalizer: InlineImageNormalizer | undefined;
 
@@ -211,7 +220,7 @@ const normalize = async (image: InlineImage, options: InlineImageBudgetOptions) 
 
 const resolveImage = async (
   url: string,
-  options: InlineImageBudgetOptions,
+  options: InlineImageOptions,
 ): Promise<InlineImage | undefined> => {
   const dataUri = splitBase64DataUri(url);
   if (dataUri) return normalize(dataUri, options);
@@ -219,7 +228,14 @@ const resolveImage = async (
   // Leave anything else to the block builder, which reports invalid URLs.
   if (!isRemoteUrl(url)) return undefined;
 
-  const load = async () => normalize(await imageUrlToBase64(url), options);
+  const { downloadTimeoutMs } = options;
+  const load = async () =>
+    normalize(
+      await (downloadTimeoutMs
+        ? imageUrlToBase64(url, { signal: AbortSignal.timeout(downloadTimeoutMs) })
+        : imageUrlToBase64(url)),
+      options,
+    );
 
   return inlineImageCache.get(
     `inline:${options.maxLongEdge}:${options.maxImageBase64Bytes}:${url}`,
@@ -239,9 +255,9 @@ interface ImageRef {
  */
 export const inlineImagesWithinBudget = async (
   messages: OpenAIChatMessage[],
-  overrides: Partial<InlineImageBudgetOptions> = {},
+  overrides: Partial<InlineImageOptions> = {},
 ): Promise<OpenAIChatMessage[]> => {
-  const options = { ...DEFAULT_INLINE_IMAGE_BUDGET, ...overrides };
+  const options: InlineImageOptions = { ...DEFAULT_INLINE_IMAGE_BUDGET, ...overrides };
 
   // Orphan tool results degrade to plain text in the builders, so leave their URLs alone.
   const toolCallIds = new Set(
@@ -272,10 +288,16 @@ export const inlineImagesWithinBudget = async (
 
   if (refs.length === 0) return messages;
 
+  const unavailable = new Set<number>();
   const images = await Promise.all(
-    refs.map(({ messageIndex, partIndex }) => {
+    refs.map(async ({ messageIndex, partIndex }, index) => {
       const part = (messages[messageIndex].content as UserMessageContentPart[])[partIndex];
-      return resolveImage((part as { image_url: { url: string } }).image_url.url, options);
+      try {
+        return await resolveImage((part as { image_url: { url: string } }).image_url.url, options);
+      } catch (error) {
+        if (!options.omitUnavailable) throw error;
+        unavailable.add(index);
+      }
     }),
   );
 
@@ -295,7 +317,8 @@ export const inlineImagesWithinBudget = async (
   refs.forEach(({ messageIndex, partIndex }, index) => {
     const image = images[index];
     let part: UserMessageContentPart | undefined;
-    if (oversized.has(index)) part = { text: OVERSIZED_IMAGE_PLACEHOLDER, type: 'text' };
+    if (unavailable.has(index)) part = { text: UNAVAILABLE_IMAGE_PLACEHOLDER, type: 'text' };
+    else if (oversized.has(index)) part = { text: OVERSIZED_IMAGE_PLACEHOLDER, type: 'text' };
     else if (omitted.has(index)) part = { text: OMITTED_IMAGE_PLACEHOLDER, type: 'text' };
     else if (image) {
       part = {

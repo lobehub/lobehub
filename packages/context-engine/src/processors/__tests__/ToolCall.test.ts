@@ -465,10 +465,10 @@ describe('ToolCallProcessor', () => {
         );
         expect(later.messages).toHaveLength(sent.messages.length + 2);
         expect(later.messages.at(-1)).toMatchObject({ role: 'user' });
-        expect(later.messages.at(-1).content).toContain(
+        expect(later.messages.at(-1)!.content).toContain(
           'Command failed with exit code 1 Duration: 305s',
         );
-        expect(later.messages.at(-1).content).toContain('call_bg');
+        expect(later.messages.at(-1)!.content).toContain('call_bg');
       });
 
       // Two consecutive step builds after the result arrived: the second build

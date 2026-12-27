@@ -111,7 +111,6 @@ export async function listRelevantUserMemories(
         topK: {
           activities: topK,
           contexts: topK,
-          experiences: topK,
           identities: topK,
           preferences: topK,
         },
@@ -125,7 +124,6 @@ export async function listRelevantUserMemories(
   return {
     activities: [],
     contexts: [],
-    experiences: [],
     identities: [],
     meta: {
       appliedFilters: {},
@@ -133,7 +131,6 @@ export async function listRelevantUserMemories(
       layers: {
         activities: { hasMore: false, returned: 0, total: 0 },
         contexts: { hasMore: false, returned: 0, total: 0 },
-        experiences: { hasMore: false, returned: 0, total: 0 },
         identities: { hasMore: false, returned: 0, total: 0 },
         preferences: { hasMore: false, returned: 0, total: 0 },
       },

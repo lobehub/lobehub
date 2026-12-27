@@ -249,9 +249,7 @@ const ViewCredModalContent: FC<ViewCredModalContentProps> = ({
             {item.children}
           </FieldRow>
         ))}
-        {cred.description && (
-          <FieldRow label={t('creds.form.description')}>{cred.description}</FieldRow>
-        )}
+        {cred.description && <FieldRow label={t('creds.form.usage')}>{cred.description}</FieldRow>}
         {isKV && !showValues && valuesHint && (
           <FieldRow fitLabel label={t('creds.view.values')}>
             {valuesHint}

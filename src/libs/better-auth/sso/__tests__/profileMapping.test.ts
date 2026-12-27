@@ -1,3 +1,4 @@
+import type { GenericOAuthUserInfo } from 'better-auth/plugins';
 import { describe, expect, it, vi } from 'vitest';
 
 import Casdoor from '../providers/casdoor';
@@ -40,19 +41,19 @@ describe.each(providers)('$providerId profile mapping', (provider) => {
   it('preserves the 1.6 account subject precedence while accepting an empty id', async () => {
     expect(
       await provider.accountSubject!({
-        profile: { id: 'legacy-id', sub: 'oidc-subject' },
+        profile: { emailVerified: false, id: 'legacy-id', sub: 'oidc-subject' },
         tokens: {},
       }),
     ).toBe('legacy-id');
     expect(
       await provider.accountSubject!({
-        profile: { id: '', sub: 'oidc-subject' },
+        profile: { emailVerified: false, id: '', sub: 'oidc-subject' },
         tokens: {},
       }),
     ).toBe('oidc-subject');
     expect(
       await provider.accountSubject!({
-        profile: { id: 0, sub: 'oidc-subject' },
+        profile: { emailVerified: false, id: 0, sub: 'oidc-subject' },
         tokens: {},
       }),
     ).toBe(0);
@@ -60,7 +61,11 @@ describe.each(providers)('$providerId profile mapping', (provider) => {
 
   it('keeps valid names', async () => {
     expect(
-      await provider.mapProfileToUser!({ email: 'user@example.com', name: 'User' }),
+      await provider.mapProfileToUser!({
+        email: 'user@example.com',
+        emailVerified: false,
+        name: 'User',
+      }),
     ).toMatchObject({
       name: 'User',
     });
@@ -78,7 +83,7 @@ describe.each(providers)('$providerId profile mapping', (provider) => {
       preferred_username: {},
       sub: 42,
       username: {},
-    });
+    } as unknown as GenericOAuthUserInfo);
 
     expect(mapped.name).toBe('42');
     expect(mapped.email).toBeUndefined();

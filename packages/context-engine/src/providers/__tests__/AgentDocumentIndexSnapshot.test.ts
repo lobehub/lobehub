@@ -7,6 +7,7 @@ import type { AgentContextDocument, AgentDocumentIndexSnapshot } from '../AgentD
 import {
   agentDocumentChangesByMessage,
   agentDocumentsFromSnapshot,
+  combineDocuments,
   diffAgentDocumentIndex,
   formatAgentDocumentChanges,
   noteAgentDocumentChanges,
@@ -20,7 +21,7 @@ const NOTES_ID = '32e12975-7db2-4818-8415-9b5c3d383f05';
 const PLAN_ID = '9c1f0d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
 const TTL = 5 * 60 * 1000;
 
-const progressiveDoc = (doc: Partial<AgentContextDocument> & { id: string }) =>
+const progressiveDoc = (doc: Partial<AgentContextDocument>) =>
   ({
     filename: `${doc.id}.md`,
     loadPosition: 'before-first-user',
@@ -52,7 +53,7 @@ const at = (minute: number, second = 0) =>
   `2026-11-14T10:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}.000Z`;
 
 const user = (id: string, createdAt: string, content = id): UIChatMessage =>
-  ({ content, createdAt, id, role: 'user', updatedAt: createdAt }) as UIChatMessage;
+  ({ content, createdAt, id, role: 'user', updatedAt: createdAt }) as unknown as UIChatMessage;
 const assistant = (id: string, createdAt: string): UIChatMessage =>
   ({
     content: `reply ${id}`,
@@ -60,7 +61,7 @@ const assistant = (id: string, createdAt: string): UIChatMessage =>
     id,
     role: 'assistant',
     updatedAt: createdAt,
-  }) as UIChatMessage;
+  }) as unknown as UIChatMessage;
 
 /** What the server host does per step: resolve the snapshot, then run the engine on it. */
 const runTurn = async (
@@ -80,7 +81,6 @@ const runTurn = async (
   const result = await new MessagesEngine({
     agentDocumentChanges: agentDocumentChangesByMessage(snapshot),
     agentDocuments: agentDocumentsFromSnapshot(docs, snapshot),
-    enableSystemDate: false,
     ...history,
     messages,
     model: 'claude-sonnet-5-5',
@@ -111,7 +111,6 @@ describe('agent-document index snapshot', () => {
     // Rendered from the live documents, turn 2 rewrites the index at the front.
     const live = await new MessagesEngine({
       agentDocuments: [report(14_100, at(0, 20)), notes(), plan()],
-      enableSystemDate: false,
       messages: turn2,
       model: 'claude-sonnet-5-5',
       provider: 'anthropic',
@@ -387,5 +386,42 @@ describe('diffAgentDocumentIndex', () => {
       created  Launch plan (in Plans)  9c1f0d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f  2.3k  2026-11-14
       deleted  Weekly notes            32e12975-7db2-4818-8415-9b5c3d383f05  —     —"
     `);
+  });
+});
+
+describe('index size', () => {
+  const many = (count: number, offset = 0) =>
+    Array.from({ length: count }, (_, i) =>
+      progressiveDoc({
+        contentCharCount: 1000,
+        id: `doc-${offset + i}`,
+        title: `Report ${offset + i}`,
+        updatedAt: new Date(Date.UTC(2026, 0, 1) - (offset + i) * 60_000).toISOString(),
+      }),
+    );
+
+  it('lists the newest documents only, and says how many it left out', () => {
+    const index = combineDocuments(many(608).reverse(), {});
+
+    expect(index).toContain('doc-0 ');
+    expect(index).toContain('doc-99 ');
+    expect(index).not.toContain('doc-100 ');
+    expect(index).toContain('508 older docs are not');
+  });
+
+  it('says nothing about omissions when everything is listed', () => {
+    expect(combineDocuments(many(100), {})).not.toContain('most recently updated');
+  });
+
+  it('caps a note about a bulk import without dropping deletions', () => {
+    const rows = takeAgentDocumentIndexSnapshot([report()], { takenAt: new Date() }).rows;
+    const changes = diffAgentDocumentIndex(rows, many(500));
+    expect(changes).toHaveLength(501);
+
+    const note = formatAgentDocumentChanges(changes);
+
+    expect(note).toContain(REPORT_ID);
+    expect(note).toContain('451 more changed');
+    expect(note.split('\n').filter((line) => /^(?:created|deleted) /.test(line))).toHaveLength(50);
   });
 });

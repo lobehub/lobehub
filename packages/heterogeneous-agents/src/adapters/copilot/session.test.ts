@@ -48,8 +48,11 @@ describe('Copilot ACP helpers', () => {
     });
 
     const session = new CopilotAcpSession({
+      args: [],
+      clientVersion: '1.0.0',
       commandPath: 'copilot',
       cwd: '/tmp',
+      env: process.env,
       onEvents: async () => {},
       onRawMessage: () => {},
       onRuntimeStatus: () => {},
@@ -106,7 +109,6 @@ describe('Copilot ACP helpers', () => {
           ],
           currentModelId: 'claude-sonnet-4.6',
         },
-        sessionId: 'copilot-session-1',
       }),
     ).toEqual({
       configId: 'model',
@@ -241,8 +243,11 @@ describe('Copilot ACP helpers', () => {
 
     const models: string[] = [];
     const session = new CopilotAcpSession({
+      args: [],
+      clientVersion: '1.0.0',
       commandPath: 'copilot',
       cwd: '/tmp',
+      env: process.env,
       initialModel: 'auto',
       onEvents: async () => {},
       onModel: (model) => models.push(model),
@@ -372,8 +377,11 @@ describe('Copilot ACP helpers', () => {
     });
 
     const session = new CopilotAcpSession({
+      args: [],
+      clientVersion: '1.0.0',
       commandPath: 'copilot',
       cwd: '/tmp',
+      env: process.env,
       onEvents: async () => {},
       onRawMessage: () => {},
       onRuntimeStatus: () => {},

@@ -1,7 +1,12 @@
 import { TRPCError } from '@trpc/server';
 import { describe, expect, it } from 'vitest';
 
-import { mapAgentInterventionTRPCError } from './agentInterventionError';
+import { InterventionContinuationTopicConflictError } from '@/server/services/aiAgent/intervention/errors';
+
+import {
+  mapAgentInterventionStateTRPCError,
+  mapAgentInterventionTRPCError,
+} from './agentInterventionError';
 
 describe('mapAgentInterventionTRPCError', () => {
   it('maps a rejected response to a client error', () => {
@@ -37,5 +42,21 @@ describe('mapAgentInterventionTRPCError', () => {
     const error = new Error('Connection terminated unexpectedly');
 
     expect(mapAgentInterventionTRPCError(error)).toBe(error);
+  });
+});
+
+describe('mapAgentInterventionStateTRPCError', () => {
+  it('maps a topic held by another run to a conflict', () => {
+    const cause = new InterventionContinuationTopicConflictError(
+      'Intervention continuation topic repair found a foreign reservation',
+    );
+
+    expect(mapAgentInterventionStateTRPCError(cause)).toMatchObject({ cause, code: 'CONFLICT' });
+  });
+
+  it('leaves an unrecognized failure alone so genuine faults stay 500', () => {
+    const error = new Error('stopPendingApproval: batch has a partial resolution claim');
+
+    expect(mapAgentInterventionStateTRPCError(error)).toBe(error);
   });
 });

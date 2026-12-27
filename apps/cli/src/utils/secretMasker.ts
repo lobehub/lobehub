@@ -1,10 +1,8 @@
+import { MASKED_ENV } from '@lobechat/device-control/run-credentials';
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { IngestSink } from './BatchIngester';
 import { CoalescingBatchIngester } from './CoalescingBatchIngester';
-
-/** Names of the env variables whose values must not leave the device, comma separated. */
-export const MASKED_ENV = 'LOBEHUB_MASKED_ENV';
 
 const MARKER = '[redacted]';
 /** Shorter values match ordinary text, so masking them would garble every reply. */

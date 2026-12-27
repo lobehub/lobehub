@@ -2,6 +2,7 @@ import debug from 'debug';
 
 import { BaseEveryUserContentProvider } from '../base/BaseEveryUserContentProvider';
 import type { Message, ProcessorOptions } from '../types';
+import { isPromptUser } from '../utils/recordedCacheWindow';
 import type { SkillChangesByMessage } from './SkillIndexSnapshot';
 import { formatSkillChanges } from './SkillIndexSnapshot';
 
@@ -29,6 +30,8 @@ export interface SkillChangesInjectorConfig {
  */
 export class SkillChangesInjector extends BaseEveryUserContentProvider {
   readonly name = 'SkillChangesInjector';
+
+  protected override acceptsMessage = isPromptUser;
 
   constructor(
     private config: SkillChangesInjectorConfig,

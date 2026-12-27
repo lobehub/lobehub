@@ -1,6 +1,8 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { NEWS_BRIEF_TYPES } from '@lobechat/types';
 import dayjs from 'dayjs';
 
+import { useRealtimeTopic } from '@/libs/realtime';
 import {
   createReplicaSlice,
   linkReplicaEntity,
@@ -49,6 +51,8 @@ const LIST_PARAMS = {} as Record<string, never>;
  * refresh as usual.
  */
 const NEWS_DEDUPING_INTERVAL = 10_000;
+
+const BRIEFS_TOPIC = { kind: 'user', topic: REALTIME_USER_TOPICS.briefs } as const;
 
 type Setter = StoreSetter<BriefStore>;
 
@@ -223,8 +227,11 @@ export class BriefListActionImpl {
    * `briefListSelectors.briefs`; the replica hydrates the persisted copy on the
    * first frame and converges on the server's head page in the background.
    */
-  useFetchBriefs = (isLogin: boolean | undefined): BriefListSyncResult =>
-    this.#syncResult(this.#briefList.useSync(LIST_PARAMS, { enabled: isLogin === true }));
+  useFetchBriefs = (isLogin: boolean | undefined): BriefListSyncResult => {
+    const sync = this.#briefList.useSync(LIST_PARAMS, { enabled: isLogin === true });
+    useRealtimeTopic(isLogin ? BRIEFS_TOPIC : null, () => sync.revalidate());
+    return this.#syncResult(sync);
+  };
 }
 
 export type BriefListAction = Pick<BriefListActionImpl, keyof BriefListActionImpl>;

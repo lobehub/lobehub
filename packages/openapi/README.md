@@ -50,7 +50,7 @@ The catalogue lives in `API_ERROR_CODES` (`src/common/errors.ts`) and is publish
 | `unprocessable_entity` | 422      | The request is valid but cannot be applied to the resource.                                             |
 | `rate_limited`         | 429      | Too many requests for this API key. Retry after `Retry-After` seconds.                                  |
 | `internal_error`       | 500      | An unexpected server error. Safe to retry with backoff.                                                 |
-| `upstream_error`       | 502      | An upstream provider failed while serving the request.                                                  |
+| `upstream_error`       | 500      | An upstream provider failed while serving the request.                                                  |
 | `service_unavailable`  | 503      | A dependency is temporarily unavailable.                                                                |
 
 `POST /api/v1/responses` speaks OpenResponses, so its HTTP errors keep the protocol's body — `{ "error": { "type", "message", "code", "param" }, "requestId" }` — with `code` taken from the same catalogue. The heterogeneous-agent relays (`/anthropic`, `/openai`) keep their vendors' error bodies; they still carry `X-Request-Id`.

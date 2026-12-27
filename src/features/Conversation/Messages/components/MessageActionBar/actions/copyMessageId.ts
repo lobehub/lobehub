@@ -3,19 +3,19 @@ import { Braces } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { dataSelectors, useConversationStore } from '../../../../store';
 import { defineAction } from '../defineAction';
 
 /**
  * Copies this message's id — the handle for `lh` queries, eval cases and bug reports.
  *
- * For a group message the useful id is the underlying assistant message, not
- * the aggregate group, same as `copyOperationId`.
+ * For a multi-step reply that is always its last step, same as `copyOperationId`.
  */
 export const copyMessageIdAction = defineAction({
   key: 'copyMessageId',
   useBuild: (ctx) => {
     const { t } = useTranslation('chat');
-    const messageId = ctx.contentBlock?.id ?? ctx.id;
+    const messageId = useConversationStore((s) => dataSelectors.getRowTail(ctx.id)(s).messageId);
 
     return useMemo(() => {
       if (!messageId) return null;

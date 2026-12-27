@@ -76,6 +76,14 @@ vi.mock('@/libs/observability/traceparent', async () => {
 });
 
 describe('openTelemetry middleware', () => {
+  const invokeOpenTelemetry = openTelemetry as unknown as (opts: {
+    ctx: Record<string, unknown>;
+    getRawInput: () => Promise<unknown>;
+    next: () => Promise<unknown>;
+    path: string;
+    type: string;
+  }) => Promise<unknown>;
+
   beforeEach(() => {
     vi.resetAllMocks();
     process.env.ENABLE_TELEMETRY = 'true';
@@ -105,13 +113,13 @@ describe('openTelemetry middleware', () => {
   it('records the byte length of the serialized raw input as the request size', async () => {
     const input = { text: '你好', id: 1 };
 
-    await openTelemetry({
-      ctx: {} as any,
+    await invokeOpenTelemetry({
+      ctx: {},
       getRawInput: async () => input,
       next: vi.fn().mockResolvedValue({ ok: true, data: null }),
       path: 'foo.bar',
       type: 'mutation',
-    } as any);
+    });
 
     expect(mocks.recordRequestSize).toHaveBeenCalledTimes(1);
     expect(mocks.recordRequestSize).toHaveBeenCalledWith(
@@ -128,13 +136,13 @@ describe('openTelemetry middleware', () => {
       const aborted = Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
       const nextResult = { ok: true, data: null };
 
-      const result = await openTelemetry({
-        ctx: {} as any,
+      const result = await invokeOpenTelemetry({
+        ctx: {},
         getRawInput: () => Promise.reject(aborted),
         next: vi.fn().mockResolvedValue(nextResult),
         path: 'aiChat.outputJSON',
         type: 'mutation',
-      } as any);
+      });
 
       // give Node a chance to emit `unhandledRejection`
       await new Promise((resolve) => setTimeout(resolve, 10));

@@ -11,7 +11,7 @@ import { DESKTOP_EXTERNAL_NAVIGATION_HOSTS, isMac } from '@/const/env';
 import RemoteServerConfigCtr from '@/controllers/RemoteServerConfigCtr';
 import { backendProxyProtocolManager } from '@/core/infrastructure/BackendProxyProtocolManager';
 import { getRemoteDebuggingRendererArgs } from '@/modules/remoteDebugging';
-import { appendVercelCookie, setResponseHeader } from '@/utils/http-headers';
+import { setResponseHeader } from '@/utils/http-headers';
 import { createLogger } from '@/utils/logger';
 import { getSystemLanguage, resolveUILocale } from '@/utils/system-language';
 import { LOADING_SCREEN_PAINTED_CHANNEL } from '~common/loadingScreen';
@@ -786,8 +786,6 @@ export default class Browser {
         originMap.set(details.id, requestHeaders['Origin']);
         delete requestHeaders['Origin'];
       }
-
-      appendVercelCookie(requestHeaders);
 
       callback({ requestHeaders });
     });

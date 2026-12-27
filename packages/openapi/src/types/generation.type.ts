@@ -104,11 +104,27 @@ export const CreateVideoGenerationRequestSchema = z
   })
   .strict();
 
+export const GenerationLayerSchema = z
+  .object({
+    height: z.number().nullable(),
+    thumbnailUrl: z.string().describe('Resized preview URL.'),
+    url: z.string().describe('Full-size layer URL (transparent PNG, except the background layer).'),
+    width: z.number().nullable(),
+  })
+  .strict()
+  .meta({ id: 'GenerationLayer' });
+
 export const GenerationAssetSchema = z
   .object({
     coverUrl: z.string().nullable().describe('Video cover image URL.'),
     duration: z.number().nullable().describe('Video length in seconds.'),
     height: z.number().nullable(),
+    layers: z
+      .array(GenerationLayerSchema)
+      .optional()
+      .describe(
+        'Layers of a layer decomposition (`params.imageTask: "layers"`), background first; `url` is their composite.',
+      ),
     thumbnailUrl: z.string().nullable().describe('Resized preview URL.'),
     url: z.string().nullable().describe('Full-size asset URL.'),
     width: z.number().nullable(),

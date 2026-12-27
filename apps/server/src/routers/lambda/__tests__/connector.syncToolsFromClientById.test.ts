@@ -16,7 +16,9 @@ vi.mock('@/database/models/connector', () => ({ ConnectorModel: vi.fn() }));
 vi.mock('@/database/models/connectorTool', () => ({ ConnectorToolModel: vi.fn() }));
 vi.mock('@/database/models/plugin', () => ({ PluginModel: vi.fn() }));
 const workspaceMocks = vi.hoisted(() => ({
-  getConnectorMemberManage: vi.fn(async () => 'all_members' as const),
+  getConnectorMemberManage: vi.fn(
+    async (): Promise<'admins_only' | 'all_members'> => 'all_members',
+  ),
 }));
 vi.mock('@/database/models/workspace', () => ({
   WorkspaceModel: vi.fn(function () {

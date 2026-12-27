@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -24,5 +25,18 @@ describe('devStartupSequence', () => {
 
     expect(result.stderr).not.toContain('ERR_MODULE_NOT_FOUND');
     expect(result.status).toBe(0);
+  });
+
+  it('starts the server through the root dev:server script, which a host app can redefine', async () => {
+    const { __testing } = await import('./devStartupSequence.mts');
+    const packageJson = JSON.parse(
+      readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'),
+    ) as { scripts: Record<string, string> };
+
+    expect(__testing.createServerProcessConfig({ isWindows: false }).args).toEqual([
+      'run',
+      'dev:server',
+    ]);
+    expect(packageJson.scripts['dev:server']).toBeTruthy();
   });
 });

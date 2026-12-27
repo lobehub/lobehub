@@ -28,7 +28,7 @@ describe('GitHub repository loading', () => {
     const fetcher = vi
       .spyOn(environmentService, 'listGithubRepositories')
       .mockRejectedValueOnce(new Error('HTTP 503'))
-      .mockResolvedValue({ connected: true, repositories: [] });
+      .mockResolvedValue({ configured: true, connected: true, repositories: [], truncated: false });
     const { result } = setup();
     await waitFor(() => expect(result.current.state).toBe('error'));
     await act(async () => {
@@ -42,9 +42,9 @@ describe('GitHub repository loading', () => {
     const repositories = [{ owner: 'qa', name: 'repo', defaultBranch: 'main', isPrivate: false }];
     const fetcher = vi
       .spyOn(environmentService, 'listGithubRepositories')
-      .mockResolvedValueOnce({ connected: true, repositories })
+      .mockResolvedValueOnce({ configured: true, connected: true, repositories, truncated: false })
       .mockRejectedValueOnce(new Error('HTTP 503'))
-      .mockResolvedValue({ connected: true, repositories });
+      .mockResolvedValue({ configured: true, connected: true, repositories, truncated: false });
     const { result } = setup();
     await waitFor(() => expect(result.current.state).toBe('ready'));
     await act(async () => {
@@ -67,8 +67,10 @@ describe('GitHub repository loading', () => {
 
   it('keeps unavailable authorization distinct from a successful empty list', async () => {
     vi.spyOn(environmentService, 'listGithubRepositories').mockResolvedValue({
+      configured: true,
       connected: false,
       repositories: [],
+      truncated: false,
     });
     const { result } = setup();
     await waitFor(() => expect(result.current.state).toBe('disconnected'));

@@ -46,27 +46,33 @@ describe('selectEffectivelyBoundAgents', () => {
     expect(select([candidate('agent', onA)], 'device-a')).toEqual(['agent']);
   });
 
-  it('moves an agent the caller overrode to another device off the stored one', () => {
-    const agents = [candidate('agent', onA)];
+  it('moves a private agent its owner overrode to another device off the stored one', () => {
+    const agents = [candidate('agent', onA, { visibility: 'private' })];
     const overrides = { agent: { boundDeviceId: 'device-b', executionTarget: 'device' as const } };
 
     expect(select(agents, 'device-a', overrides)).toEqual([]);
     expect(select(agents, 'device-b', overrides)).toEqual(['agent']);
   });
 
-  it('drops an agent the caller moved to the sandbox', () => {
+  it('drops a private agent its owner moved to the sandbox', () => {
     expect(
-      select([candidate('agent', onA)], 'device-a', { agent: { executionTarget: 'sandbox' } }),
+      select([candidate('agent', onA, { visibility: 'private' })], 'device-a', {
+        agent: { executionTarget: 'sandbox' },
+      }),
     ).toEqual([]);
   });
 
-  it("ignores a member's override on a fixed agent but honors a manager's", () => {
-    const fixed = candidate('agent', { ...onA, executionTargetSelectionPolicy: 'fixed' });
+  // A public Workspace Agent has ONE target: presence must not differ by who
+  // is looking, whatever the caller's role or stale personal pick.
+  it('ignores personal overrides on a public Workspace Agent, for members and managers', () => {
     const overrides = { agent: { boundDeviceId: 'device-b', executionTarget: 'device' as const } };
 
-    expect(select([fixed], 'device-a', overrides)).toEqual(['agent']);
-    expect(select([fixed], 'device-b', overrides)).toEqual([]);
-    expect(select([fixed], 'device-b', overrides, ['agent'])).toEqual(['agent']);
+    for (const policy of ['member', 'fixed'] as const) {
+      const agent = candidate('agent', { ...onA, executionTargetSelectionPolicy: policy });
+      expect(select([agent], 'device-a', overrides)).toEqual(['agent']);
+      expect(select([agent], 'device-b', overrides)).toEqual([]);
+      expect(select([agent], 'device-b', overrides, ['agent'])).toEqual([]);
+    }
   });
 
   it('keeps a personal local pick and returns display fields only', () => {
@@ -120,8 +126,11 @@ describe('selectAgentDeviceBindings', () => {
     ).toEqual({});
   });
 
-  it("applies the caller's own override over the shared binding", () => {
-    const agents = [candidate('moved', onA), candidate('to-sandbox', onA)];
+  it("applies a private agent owner's own override over the stored binding", () => {
+    const agents = [
+      candidate('moved', onA, { visibility: 'private' }),
+      candidate('to-sandbox', onA, { visibility: 'private' }),
+    ];
 
     expect(
       bind(agents, {
@@ -131,11 +140,11 @@ describe('selectAgentDeviceBindings', () => {
     ).toEqual({ moved: 'device-b' });
   });
 
-  it('ignores a member override on a fixed agent but honours the manager override', () => {
-    const fixed = candidate('fixed', { ...onA, executionTargetSelectionPolicy: 'fixed' });
-    const overrides = { fixed: { boundDeviceId: 'device-b', executionTarget: 'device' as const } };
+  it('ignores personal overrides on a public Workspace Agent, for members and managers', () => {
+    const shared = candidate('shared', onA);
+    const overrides = { shared: { boundDeviceId: 'device-b', executionTarget: 'device' as const } };
 
-    expect(bind([fixed], overrides)).toEqual({ fixed: 'device-a' });
-    expect(bind([fixed], overrides, ['fixed'])).toEqual({ fixed: 'device-b' });
+    expect(bind([shared], overrides)).toEqual({ shared: 'device-a' });
+    expect(bind([shared], overrides, ['shared'])).toEqual({ shared: 'device-a' });
   });
 });

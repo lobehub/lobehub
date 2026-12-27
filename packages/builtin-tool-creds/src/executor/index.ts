@@ -318,7 +318,17 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
         };
       }
 
-      // Get userId from user store (like cloud-sandbox does)
+      // Agent calls must always carry the policy owner, even when resumed.
+      const agentId = ctx?.agentId;
+      if (!agentId) {
+        return {
+          content: 'Cannot inject credentials without an agent.',
+          error: { message: 'Missing agent ID', type: 'MissingAgentId' },
+          success: false,
+        };
+      }
+
+      // Injection runs for the signed-in user; bail out early without one
       const userId = userProfileSelectors.userId(useUserStore.getState());
       if (!userId) {
         return {
@@ -333,12 +343,12 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
 
       log('[CredsExecutor] injectCredsToSandbox - keys:', params.keys, 'topicId:', topicId);
 
-      // Call the inject API with keys, topicId and userId from context
+      // The server injects for the signed-in session's user
       const result = await lambdaClient.market.creds.inject.mutate({
+        agentId,
         keys: params.keys,
         sandbox: true,
         topicId,
-        userId,
       });
 
       const credentials = (result as any).credentials || {};

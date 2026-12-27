@@ -4,6 +4,7 @@ import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import {
   ACP_PROTOCOL_VERSION,
   AcpAgentSession,
+  buildAcpFailureDetails,
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
 import type { TraeAcpPromptBlock } from '../../core/acp/prompt';
@@ -307,7 +308,12 @@ export class TraeAcpSession extends AcpAgentSession<
   }
 
   protected async onRunFailure(error: Error): Promise<void> {
-    await this.pushToPipeline({ message: error.message, type: 'trae_error' });
+    const details = buildAcpFailureDetails(error);
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: error.message,
+      type: 'trae_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

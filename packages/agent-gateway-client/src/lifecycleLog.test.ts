@@ -28,7 +28,7 @@ describe('logGatewayLifecycle', () => {
     ]);
     logGatewayLifecycle('AgentStreamClient', 'op_1', 'auth_failed', ['expired']);
 
-    expect(info.mock.calls.map(([line]) => line)).toEqual([
+    expect(info.mock.calls.map(([line]: unknown[]) => line)).toEqual([
       '[AgentStreamClient] op_1 status_changed connected',
       '[AgentStreamClient] op_1 session_complete source=raw_session_complete',
       '[AgentStreamClient] op_1 auth_failed expired',

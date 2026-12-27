@@ -11,17 +11,20 @@ import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
 import { redisService } from '@/server/services/redis';
+import { gatewaySecretHeaders } from '@/server/utils/gatewayHeaders';
 
 import * as agentCredentials from './agentCredentials';
 import * as agents from './agents';
 import { resolveDeviceClientKinds } from './clientKinds';
 import * as clientUpdate from './clientUpdate';
+import { classifyCredentialCommandFailure } from './credentialCommandFailure';
 import * as gitRead from './gitRead';
 import * as gitWrite from './gitWrite';
 import * as projectFileMutations from './projectFileMutations';
 import * as projectFiles from './projectFiles';
 import * as terminal from './terminal';
 import type { DeviceClientGetter, DeviceRpcArgs } from './types';
+import * as visitorFence from './visitorFence';
 import * as workspace from './workspace';
 
 const log = debug('lobe-server:device-gateway');
@@ -108,12 +111,21 @@ export class DeviceGateway {
   async runManagedCredentialCommand(
     address: { deviceId: string; userId: string; workspaceId?: string },
     ticket: string,
-  ) {
+  ): Promise<ManagedCredentialCommandResult | undefined> {
     const response = await this.getClient()?.invokeRpc<ManagedCredentialCommandResult>(
       { ...address, clientKinds: ['cli'], timeout: 55_000 },
       { method: 'runManagedCredentialCommand', params: { ticket } },
     );
-    return response?.success ? response.data : undefined;
+    if (!response) return undefined;
+    if (response.success) return response.data;
+
+    // The device's own words stay here: only a fixed code goes on to the model and the log.
+    const reason = classifyCredentialCommandFailure(response);
+    console.warn('[DeviceGateway] managed credential command got no result', {
+      deviceId: address.deviceId,
+      reason,
+    });
+    return { reason, success: false };
   }
 
   // Pass a `workspaceId` to address a workspace-owned device pool (the gateway
@@ -125,40 +137,58 @@ export class DeviceGateway {
     return this.readDevices(
       'queryDeviceList',
       { userId, workspaceId },
-      async () => {
-        const devices = await client.queryDeviceList(userId, workspaceId);
-        // The gateway already dedupes to one entry per physical device, with its
-        // live connections nested as `channels`. Map to the runtime shape; every
-        // returned device has at least one channel, so it's online.
-        return devices.map((d) => ({
-          // `channels` may be absent if the gateway worker deploy lags behind the
-          // server (separate Cloudflare deploy); tolerate the legacy flat shape.
-          //
-          // Sorted newest-first because every consumer reads `channels[0]` as
-          // "this device's current connection" — the settings row's
-          // "Connected {time}", a ghost row's `lastSeen`, its hostname/platform
-          // fallback — while `sortDevicesByActivity` ranks by the FRESHEST
-          // channel. The gateway promises no order, so leaving it raw lets a
-          // multi-channel device rank by one connection and get labelled with
-          // another. Normalising here (the single entry point both `listDevices`
-          // and `getScopedOnlineDevices` pull channels through) makes
-          // `channels[0]` mean the same thing everywhere.
-          channels: (d.channels ?? [])
-            .map((c) => ({
-              channel: c.channel,
-              connectedAt: new Date(c.connectedAt).toISOString(),
-              connectionId: c.connectionId,
-            }))
-            .sort((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt)),
-          deviceId: d.deviceId,
-          hostname: d.hostname,
-          lastSeen: new Date(d.connectedAt).toISOString(),
-          online: true,
-          platform: d.platform,
-        }));
-      },
+      () => this.fetchDeviceList(client, userId, workspaceId),
       [],
     );
+  }
+
+  async readDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[] | null> {
+    const client = this.getClient();
+    if (!client) return null;
+
+    return this.readDevices<DeviceAttachment[] | null>(
+      'readDeviceList',
+      { userId, workspaceId },
+      () => this.fetchDeviceList(client, userId, workspaceId),
+      null,
+    );
+  }
+
+  private async fetchDeviceList(
+    client: GatewayHttpClient,
+    userId: string,
+    workspaceId?: string,
+  ): Promise<DeviceAttachment[]> {
+    const devices = await client.queryDeviceList(userId, workspaceId);
+    // The gateway already dedupes to one entry per physical device, with its
+    // live connections nested as `channels`. Map to the runtime shape; every
+    // returned device has at least one channel, so it's online.
+    return devices.map((d) => ({
+      // `channels` may be absent if the gateway worker deploy lags behind the
+      // server (separate Cloudflare deploy); tolerate the legacy flat shape.
+      //
+      // Sorted newest-first because every consumer reads `channels[0]` as
+      // "this device's current connection" — the settings row's
+      // "Connected {time}", a ghost row's `lastSeen`, its hostname/platform
+      // fallback — while `sortDevicesByActivity` ranks by the FRESHEST
+      // channel. The gateway promises no order, so leaving it raw lets a
+      // multi-channel device rank by one connection and get labelled with
+      // another. Normalising here (the single entry point both `listDevices`
+      // and `getScopedOnlineDevices` pull channels through) makes
+      // `channels[0]` mean the same thing everywhere.
+      channels: (d.channels ?? [])
+        .map((c) => ({
+          channel: c.channel,
+          connectedAt: new Date(c.connectedAt).toISOString(),
+          connectionId: c.connectionId,
+        }))
+        .sort((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt)),
+      deviceId: d.deviceId,
+      hostname: d.hostname,
+      lastSeen: new Date(d.connectedAt).toISOString(),
+      online: true,
+      platform: d.platform,
+    }));
   }
 
   /**
@@ -277,6 +307,18 @@ export class DeviceGateway {
     return workspace.prepareSkillDirectory(this.clientGetter, ...args);
   }
 
+  listVisitorDirectories(...args: DeviceRpcArgs<typeof visitorFence.listVisitorDirectories>) {
+    return visitorFence.listVisitorDirectories(this.clientGetter, ...args);
+  }
+
+  endVisitorSessions(...args: DeviceRpcArgs<typeof visitorFence.endVisitorSessions>) {
+    return visitorFence.endVisitorSessions(this.clientGetter, ...args);
+  }
+
+  removeVisitorDirectory(...args: DeviceRpcArgs<typeof visitorFence.removeVisitorDirectory>) {
+    return visitorFence.removeVisitorDirectory(this.clientGetter, ...args);
+  }
+
   enrollWorkspace(...args: DeviceRpcArgs<typeof workspace.enrollWorkspace>) {
     return workspace.enrollWorkspace(this.clientGetter, ...args);
   }
@@ -335,6 +377,14 @@ export class DeviceGateway {
 
   listHeterogeneousAgentModels(...args: DeviceRpcArgs<typeof agents.listHeterogeneousAgentModels>) {
     return agents.listHeterogeneousAgentModels(this.clientGetter, ...args);
+  }
+
+  startAgentCliJob(...args: DeviceRpcArgs<typeof agents.startAgentCliJob>) {
+    return agents.startAgentCliJob(this.clientGetter, ...args);
+  }
+
+  getAgentCliJob(...args: DeviceRpcArgs<typeof agents.getAgentCliJob>) {
+    return agents.getAgentCliJob(this.clientGetter, ...args);
   }
 
   listGitBranches(...args: DeviceRpcArgs<typeof gitRead.listGitBranches>) {
@@ -521,6 +571,10 @@ export class DeviceGateway {
     return clientUpdate.installAppUpdate(this.clientGetter, ...args);
   }
 
+  restartApp(...args: DeviceRpcArgs<typeof clientUpdate.restartApp>) {
+    return clientUpdate.restartApp(this.clientGetter, ...args);
+  }
+
   createTerminalSession(...args: DeviceRpcArgs<typeof terminal.createTerminalSession>) {
     return terminal.createTerminalSession(this.clientGetter, ...args);
   }
@@ -565,6 +619,39 @@ export class DeviceGateway {
     return agentCredentials.checkAgentCredential(this.clientGetter, ...args);
   }
 
+  /**
+   * Nudge a connected managed cloud device's activity reporter while a person
+   * is actively reading, editing or typing against it. Best-effort: an offline
+   * device or unconfigured gateway resolves `false` without throwing.
+   */
+  async touchDeviceActivity(address: {
+    deviceId: string;
+    userId: string;
+    workspaceId?: string;
+  }): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+
+    try {
+      const response = await client.invokeRpc<{ ok: boolean }>(
+        { ...address, channel: 'cli', timeout: 5000 },
+        { method: 'touchActivity', params: {} },
+      );
+      if (!response?.success) {
+        log(
+          'touchDeviceActivity unsuccessful for deviceId=%s: %s',
+          address.deviceId,
+          response?.error ?? 'no response',
+        );
+        return false;
+      }
+      return true;
+    } catch (error) {
+      log('touchDeviceActivity failed for deviceId=%s: %O', address.deviceId, error);
+      return false;
+    }
+  }
+
   private getClient(): GatewayHttpClient | null {
     const url = gatewayEnv.DEVICE_GATEWAY_URL;
     const token = gatewayEnv.DEVICE_GATEWAY_SERVICE_TOKEN;
@@ -573,6 +660,7 @@ export class DeviceGateway {
     if (!this.client) {
       this.client = new GatewayHttpClient({
         gatewayUrl: url,
+        headers: gatewaySecretHeaders(),
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: token,
       });

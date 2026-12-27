@@ -1,7 +1,9 @@
+import { isAlwaysThinkingClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import type { LobeAgentChatConfig } from '@lobechat/types';
 import { Flexbox, Switch } from '@lobehub/ui';
 import { Form, type FormFieldProps, useForm, useWatch } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
+import type { ExtendParamsType } from 'model-bank';
 import type { ReactNode } from 'react';
 import { memo, useEffect, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -14,7 +16,6 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
-import CacheTTLSegmented from './CacheTTLSegmented';
 import ContextCachingSwitch from './ContextCachingSwitch';
 import ImageAspectRatio2Select from './ImageAspectRatio2Select';
 import ImageAspectRatioSelect from './ImageAspectRatioSelect';
@@ -58,14 +59,24 @@ interface ControlsFormProps {
  * Keeps the switch state aligned with runtime behavior for legacy configs.
  * Users may still have only `thinking: 'disabled'`; treating that as unset would
  * show the model default and could persist the opposite value on unrelated edits.
+ * A Claude model that always thinks shows its reasoning until the user opts out, here or with
+ * the adaptive thinking switch when the model declares it.
  */
-const resolveEnableReasoningInitialValue = (config: LobeAgentChatConfig) => {
+const resolveEnableReasoningInitialValue = (
+  config: LobeAgentChatConfig,
+  model?: string,
+  extendParams?: ExtendParamsType[],
+) => {
   if (Object.hasOwn(config, 'enableReasoning')) return config.enableReasoning;
 
   if (config.thinking === 'enabled') return true;
   if (config.thinking === 'disabled') return false;
 
-  return undefined;
+  if (!model || !isAlwaysThinkingClaudeModel(model)) return undefined;
+
+  return !(
+    extendParams?.includes('enableAdaptiveThinking') && config.enableAdaptiveThinking === false
+  );
 };
 
 const resolveEnableAdaptiveThinkingInitialValue = (config: LobeAgentChatConfig, model?: string) => {
@@ -109,7 +120,11 @@ const ControlsForm = memo<ControlsFormProps>(
       isEqual,
     );
     const initialValues = useMemo(() => {
-      const enableReasoningInitialValue = resolveEnableReasoningInitialValue(config);
+      const enableReasoningInitialValue = resolveEnableReasoningInitialValue(
+        config,
+        model,
+        modelExtendParams,
+      );
       const enableAdaptiveThinkingInitialValue = resolveEnableAdaptiveThinkingInitialValue(
         config,
         model,
@@ -120,7 +135,7 @@ const ControlsForm = memo<ControlsFormProps>(
         enableAdaptiveThinking: enableAdaptiveThinkingInitialValue,
         enableReasoning: enableReasoningInitialValue,
       };
-    }, [config, model]);
+    }, [config, model, modelExtendParams]);
 
     const form = useForm<LobeAgentChatConfig>({
       initialValues,
@@ -141,8 +156,6 @@ const ControlsForm = memo<ControlsFormProps>(
       form.setValues(initialValues);
     }, [form, initialValues]);
 
-    const disableContextCaching =
-      useWatch(form, 'disableContextCaching') ?? initialValues.disableContextCaching;
     const enableReasoningValue = useWatch(form, 'enableReasoning') ?? initialValues.enableReasoning;
 
     // Show descriptions as a question-mark tooltip beside the label, matching
@@ -176,16 +189,6 @@ const ControlsForm = memo<ControlsFormProps>(
         name: 'disableContextCaching',
       },
       {
-        children: <CacheTTLSegmented disabled={disabled || disableContextCaching} />,
-        label: labelWithTooltip(
-          t('extendParams.contextCachingTTL.title'),
-          t('extendParams.contextCachingTTL.desc'),
-        ),
-        layout: 'horizontal',
-        minWidth: undefined,
-        name: 'contextCachingTTL',
-      },
-      {
         children: <Switch disabled={disabled} size={'small'} />,
         label: labelWithTooltip(
           t('extendParams.enableReasoning.title'),
@@ -196,16 +199,6 @@ const ControlsForm = memo<ControlsFormProps>(
         layout: 'horizontal',
         minWidth: undefined,
         name: 'enableReasoning',
-      },
-      {
-        children: <Switch disabled={disabled} size={'small'} />,
-        label: labelWithTooltip(
-          t('extendParams.preserveThinking.title'),
-          t('extendParams.preserveThinking.desc'),
-        ),
-        layout: 'horizontal',
-        minWidth: undefined,
-        name: 'preserveThinking',
       },
       {
         children: <Switch size={'small'} />,

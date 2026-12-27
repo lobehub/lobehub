@@ -159,20 +159,22 @@ interface PortSwitcherProps {
   /** Whether the working panel is showing; detection only runs while it is. */
   active: boolean;
   deviceId: string;
+  topicId?: string;
   /** Project directory, so the device can say which ports belong to it. */
   workingDirectory?: string;
 }
 
 /**
  * The ports of the working device, as one list: ports that already have a link
- * sit on top (open, copy, stop), the project's running servers follow with one
- * click to expose, and everything else listening on the machine is folded away.
+ * sit on top (open, copy, stop), the servers this topic or project runs follow
+ * with one click to expose, and everything else listening on the machine is
+ * folded away.
  *
  * Opening is two-step by design: the stored link is clean, and the token that
  * opens it is minted per click, so nothing long-lived sits in the UI or the
  * clipboard.
  */
-const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirectory }) => {
+const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, topicId, workingDirectory }) => {
   const { t } = useTranslation('chat');
   const { t: tCommon } = useTranslation('common');
   const [open, setOpen] = useState(false);
@@ -197,11 +199,19 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
     refreshFailed,
     revokeLink,
     tunnels,
-  } = usePortTunnels({ active, cwd: workingDirectory, deviceId, onOpened: close, open });
+  } = usePortTunnels({
+    active,
+    cwd: workingDirectory,
+    deviceId,
+    onOpened: close,
+    open,
+    topicId,
+  });
 
   /**
    * Port, then process. No "this project" tag: the main list only holds the
-   * project's own ports, and the rest are already folded under "Other ports".
+   * topic's and project's own ports, and the rest are already folded under
+   * "Other ports".
    */
   const renderLabel = (port: number, info?: DeviceListeningPort) => (
     <>

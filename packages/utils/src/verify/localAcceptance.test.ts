@@ -147,7 +147,7 @@ describe('assembleLocalAcceptance', () => {
           {
             comment: 'Caret jumps to the start',
             evidenceId: 'e1-rename',
-            rect: { h: 0.2, w: 0.2, x: 0.1, y: 0.1 },
+            rect: { height: 0.2, width: 0.2, x: 0.1, y: 0.1 },
           },
         ],
         comment: 'Focus is lost',

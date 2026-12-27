@@ -3,7 +3,7 @@
  */
 import type * as LobechatConstModule from '@lobechat/const';
 import type * as ElectronClientIpcModule from '@lobechat/electron-client-ipc';
-import type { HeterogeneousProviderConfig } from '@lobechat/types';
+import type { LobeAgentAgencyConfig } from '@lobechat/types';
 import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,13 +22,13 @@ const mockService = vi.hoisted(() => ({
 
 const effectiveAgencyConfig = vi.hoisted(() => ({
   current: {
-    boundDeviceId: 'personal-device' as string | undefined,
-    executionTarget: 'local' as 'local' | 'device',
+    boundDeviceId: 'personal-device',
+    executionTarget: 'local',
     heterogeneousProvider: {
       command: 'codex',
       type: 'codex',
-    } as HeterogeneousProviderConfig,
-  },
+    },
+  } as LobeAgentAgencyConfig,
   workspaceScoped: false,
 }));
 

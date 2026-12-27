@@ -144,7 +144,9 @@ describe('MCP UI compatibility', () => {
       'openai/widgetPrefersBorder': false,
     };
     const listing = [{ _meta: meta, uri: 'ui://app' }];
-    const result = { contents: [{ uri: 'ui://app' }] };
+    const result: { contents: { _meta?: unknown; uri: string }[] } = {
+      contents: [{ uri: 'ui://app' }],
+    };
     expect(withListingUiMeta(result, 'ui://app', listing, false)).toBe(result);
     expect(withListingUiMeta(result, 'ui://app', listing, true).contents[0]._meta).toEqual(meta);
     expect(lacksUiResourceMeta({ contents: listing }, true)).toBe(false);

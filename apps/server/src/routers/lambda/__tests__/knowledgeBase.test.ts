@@ -15,6 +15,7 @@ const routerMocks = vi.hoisted(() => ({
   assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
   assertKnowledgeBaseBrowsable: vi.fn(),
   assertCanPerformResourceAction: vi.fn(),
+  assertPersonalDocumentTransferWithinCountLimit: vi.fn(),
   businessFileTransferStorageCheck: vi.fn(),
   filterRestrictedKnowledgeBases: vi.fn(async (_ctx: unknown, items: unknown) => items),
   hasWorkspaceScopedPermission: vi.fn(),
@@ -35,7 +36,12 @@ const mockKnowledgeBaseModelUpdate = vi.fn();
 const mockDocumentModelFindByIds = vi.fn();
 const mockFileModelFindByIds = vi.fn();
 
-const agentSpaceMocks = vi.hoisted(() => ({ flags: vi.fn(), list: vi.fn() }));
+const agentSpaceMocks = vi.hoisted(() => ({
+  findOwner: vi.fn(),
+  flags: vi.fn(),
+  list: vi.fn(),
+  open: vi.fn(),
+}));
 
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
@@ -54,12 +60,26 @@ vi.mock('@/server/featureFlags', () => ({
 
 vi.mock('@/database/repositories/agentSpace', () => ({
   AgentSpaceRepository: class {
+    findOwner = agentSpaceMocks.findOwner;
     list = agentSpaceMocks.list;
   },
 }));
 
+vi.mock('@/server/services/agentSpace', () => ({
+  assertDocumentsMayLeaveLibrary: vi.fn(),
+  fileIntoLibrary: (_ctx: unknown, _params: unknown, addFiles: () => Promise<unknown>) =>
+    addFiles(),
+  openAgentSpace: agentSpaceMocks.open,
+}));
+
 vi.mock('@/business/server/lambda-routers/file', () => ({
   businessFileTransferStorageCheck: routerMocks.businessFileTransferStorageCheck,
+}));
+
+vi.mock('@/server/services/document/writeLimit', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  assertPersonalDocumentTransferWithinCountLimit:
+    routerMocks.assertPersonalDocumentTransferWithinCountLimit,
 }));
 
 vi.mock('@/server/services/workspacePermission', () => ({
@@ -74,6 +94,25 @@ vi.mock('@/server/routers/lambda/_helpers/knowledgeBaseAccess', () => ({
   assertContentsNotInRestrictedKnowledgeBase:
     routerMocks.assertContentsNotInRestrictedKnowledgeBase,
   assertKnowledgeBaseBrowsable: routerMocks.assertKnowledgeBaseBrowsable,
+  // Mirrors the shared helper so the route's model lookups and the restricted
+  // contents gate stay observable through the mocks above.
+  assertKnowledgeItemsAccessible: async (
+    ctx: {
+      documentModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+      fileModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+    },
+    ids: string[],
+  ) => {
+    const uniqueIds = [...new Set(ids)];
+    const [documents, files] = await Promise.all([
+      ctx.documentModel.findByIds(uniqueIds.filter((id) => id.startsWith('docs_'))),
+      ctx.fileModel.findByIds(uniqueIds.filter((id) => !id.startsWith('docs_'))),
+    ]);
+    if (documents.length + files.length !== uniqueIds.length) {
+      throw new TRPCError({ code: 'NOT_FOUND' });
+    }
+    await routerMocks.assertContentsNotInRestrictedKnowledgeBase(ctx, uniqueIds);
+  },
   filterRestrictedKnowledgeBases: routerMocks.filterRestrictedKnowledgeBases,
   getUseLevelKnowledgeBaseIds: vi.fn().mockResolvedValue([]),
 }));
@@ -375,7 +414,7 @@ describe('knowledgeBaseRouter', () => {
       agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
       agentSpaceMocks.list.mockResolvedValue([{ id: 'kb-agent' }]);
 
-      await expect(caller.getAgentSpaces()).resolves.toEqual([{ id: 'kb-agent' }]);
+      await expect(caller.getAgentSpaces()).resolves.toMatchObject([{ id: 'kb-agent' }]);
     });
 
     it('drops spaces the caller is restricted from browsing', async () => {
@@ -385,7 +424,61 @@ describe('knowledgeBaseRouter', () => {
         (items as { id: string }[]).filter((item) => item.id !== 'kb-restricted'),
       );
 
-      await expect(caller.getAgentSpaces()).resolves.toEqual([{ id: 'kb-agent' }]);
+      await expect(caller.getAgentSpaces()).resolves.toMatchObject([{ id: 'kb-agent' }]);
+    });
+
+    it('keeps agents whose space is not built yet', async () => {
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
+      agentSpaceMocks.list.mockResolvedValue([{ agentId: 'agt-1', id: null }]);
+
+      await expect(caller.getAgentSpaces()).resolves.toMatchObject([
+        { agentId: 'agt-1', id: null },
+      ]);
+    });
+  });
+
+  describe('openAgentSpace', () => {
+    it('returns the prepared library', async () => {
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
+      agentSpaceMocks.open.mockResolvedValue('kb-agent');
+
+      await expect(caller.openAgentSpace({ agentId: 'agt-1' })).resolves.toBe('kb-agent');
+    });
+
+    it('is not found for an agent the caller cannot see', async () => {
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
+      agentSpaceMocks.open.mockResolvedValue(undefined);
+
+      await expect(caller.openAgentSpace({ agentId: 'agt-1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('does nothing while the rollout flag is off', async () => {
+      agentSpaceMocks.open.mockClear();
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: false });
+
+      await expect(caller.openAgentSpace({ agentId: 'agt-1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(agentSpaceMocks.open).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getKnowledgeBaseById', () => {
+    it("presents an agent's space by its agent", async () => {
+      mockKnowledgeBaseModelFindById.mockResolvedValue({
+        ...publicMemberKnowledgeBase(),
+        name: 'Old name',
+        settings: { owner: { id: 'agt-1', type: 'agent' } },
+        type: 'agent',
+      });
+      agentSpaceMocks.findOwner.mockResolvedValue({ agentId: 'agt-1', title: 'New name' });
+
+      await expect(caller.getKnowledgeBaseById({ id: 'kb-1' })).resolves.toMatchObject({
+        agent: { agentId: 'agt-1' },
+        name: 'New name',
+      });
     });
   });
 
@@ -486,6 +579,12 @@ describe('knowledgeBaseRouter', () => {
         targetUserId: 'test-user',
         targetWorkspaceId: null,
       });
+      expect(routerMocks.assertPersonalDocumentTransferWithinCountLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetUserId: 'test-user',
+          targetWorkspaceId: null,
+        }),
+      );
       expect(mockKnowledgeBaseModelCopyToWorkspace).toHaveBeenCalledWith(
         'kb-1',
         null,

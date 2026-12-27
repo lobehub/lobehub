@@ -157,6 +157,15 @@ export function createDevOrchestrator({
         '--config',
         'vite.preload.config.ts',
       ]),
+      // Forked per streaming session, so a rebuild needs no Electron restart.
+      spawnVite([
+        'build',
+        '--watch',
+        '--mode',
+        'development',
+        '--config',
+        'vite.streamHost.config.ts',
+      ]),
     );
 
     for (const child of children) {

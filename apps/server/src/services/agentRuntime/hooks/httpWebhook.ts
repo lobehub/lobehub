@@ -48,17 +48,6 @@ function resolveUrl(url: string): string {
   }
 }
 
-function isApplicationOrigin(url: string): boolean {
-  return [process.env.INTERNAL_APP_URL, process.env.APP_URL].some((base) => {
-    if (!base) return false;
-    try {
-      return new URL(base).origin === new URL(url).origin;
-    } catch {
-      return false;
-    }
-  });
-}
-
 /** Only explicitly allowlisted variables are expanded; errors never contain their values. */
 export function resolveWebhookHeaders(webhook: AgentHookWebhook): Record<string, string> {
   const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -173,13 +162,7 @@ export async function deliverWebhook(
       ...(options.deduplicationId && {
         deduplicationId: toQStashDeduplicationId(options.deduplicationId),
       }),
-      headers: {
-        ...headers,
-        ...(isApplicationOrigin(url) &&
-          process.env.VERCEL_AUTOMATION_BYPASS_SECRET && {
-            'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
-          }),
-      },
+      headers,
       timeout: webhook.timeout ?? 30,
       url,
     });

@@ -35,6 +35,26 @@ describe('briefListSelectors', () => {
     });
   });
 
+  describe('hasOpenDecision', () => {
+    const waits = (brief: Partial<BriefItem>, topicId?: string) =>
+      briefListSelectors.hasOpenDecision(topicId)(
+        createState({ briefListMap: feed([brief] as BriefItem[]) }),
+      );
+
+    it('marks only the conversation an unresolved decision belongs to', () => {
+      const decision: Partial<BriefItem> = { topicId: 'tpc_1', type: 'decision' };
+
+      expect(waits(decision, 'tpc_1')).toBe(true);
+      expect(waits(decision, 'tpc_2')).toBe(false);
+      expect(waits({ ...decision, resolvedAt: new Date() }, 'tpc_1')).toBe(false);
+      expect(waits({ ...decision, type: 'result' }, 'tpc_1')).toBe(false);
+    });
+
+    it('never matches a brief without a conversation to a row without an id', () => {
+      expect(waits({ type: 'decision' })).toBe(false);
+    });
+  });
+
   describe('hasBriefs', () => {
     it('should return false when empty', () => {
       expect(briefListSelectors.hasBriefs(createState())).toBe(false);

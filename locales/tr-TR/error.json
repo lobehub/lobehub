@@ -82,7 +82,6 @@
   "response.520": "Üzgünüz, sunucu beklenmeyen bir sorunla karşılaştı ve isteğinizi tamamlayamadı. Lütfen daha sonra tekrar deneyin; sorunu çözmek için çalışıyoruz.",
   "response.522": "Üzgünüz, sunucu bağlantısı zaman aşımına uğradı ve isteğinize zamanında yanıt veremedi. Bu, ağ kararsızlığı veya sunucunun geçici olarak erişilemez olmasından kaynaklanabilir. Lütfen daha sonra tekrar deneyin.",
   "response.524": "Üzgünüz, sunucu yanıt beklerken zaman aşımına uğradı. Bu, yavaş bir yanıt nedeniyle olabilir. Lütfen daha sonra tekrar deneyin.",
-  "response.AccountPoolUnavailable": "Hesap havuzunda şu anda bu çalıştırmayı üstlenebilecek bir hesap yok. Havuzu kontrol edip tekrar deneyin.",
   "response.CreateMessageError": "Üzgünüz, mesaj başarıyla gönderilemedi. Lütfen içeriği kopyalayıp tekrar gönderin. Sayfa yenilendikten sonra bu mesaj saklanmayacaktır.",
   "response.DeviceGatewayNotConfigured": "Bu ajan için bir çalışma cihazına ulaşılamadı. Bir cihaz bağlayın veya sunucuda cihaz geçidini yapılandırın, ardından tekrar deneyin.",
   "response.DeviceRejected": "Cihaz bu çalıştırmayı başlatmayı reddetti.",

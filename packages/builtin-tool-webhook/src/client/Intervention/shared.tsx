@@ -49,10 +49,10 @@ export const Row = ({ children, label }: { children?: ReactNode; label: string }
 );
 
 const destinationLabel = {
-  channel: 'builtins.lobe-webhook.intervention.destination.channel',
-  default: 'builtins.lobe-webhook.intervention.destination.default',
-  thread: 'builtins.lobe-webhook.intervention.destination.thread',
-  topic: 'builtins.lobe-webhook.intervention.destination.topic',
+  channel: 'builtins.builtin-webhook.intervention.destination.channel',
+  default: 'builtins.builtin-webhook.intervention.destination.default',
+  thread: 'builtins.builtin-webhook.intervention.destination.thread',
+  topic: 'builtins.builtin-webhook.intervention.destination.topic',
 } as const;
 
 /** Where each run's answer goes, as an approval row value. */
@@ -61,7 +61,7 @@ export const useDestinationLabel = (allowDirect = true) => {
   return (deliverTo: WebhookDeliverTo | undefined) =>
     t(
       deliverTo === 'channel' && allowDirect
-        ? 'builtins.lobe-webhook.intervention.destination.channelOrDirect'
+        ? 'builtins.builtin-webhook.intervention.destination.channelOrDirect'
         : destinationLabel[deliverTo ?? 'default'],
     );
 };
@@ -71,8 +71,8 @@ export const NoApprovalWarning = () => {
   return (
     <Alert
       showIcon
-      description={t('builtins.lobe-webhook.intervention.autoApproveDesc')}
-      title={t('builtins.lobe-webhook.intervention.autoApproveTitle')}
+      description={t('builtins.builtin-webhook.intervention.autoApproveDesc')}
+      title={t('builtins.builtin-webhook.intervention.autoApproveTitle')}
       type={'warning'}
       variant={'borderless'}
     />

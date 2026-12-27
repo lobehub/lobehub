@@ -292,7 +292,7 @@ describe('ViteRendererFallback', () => {
     expect((init as any).body).toBe('payload');
   });
 
-  it('returns 502 when fetch throws', async () => {
+  it('returns 500 when fetch throws', async () => {
     mockFetch.mockRejectedValue(new Error('ECONNREFUSED'));
 
     const fallback = new ViteRendererFallback('http://localhost:5173');
@@ -306,6 +306,6 @@ describe('ViteRendererFallback', () => {
       url: 'app://renderer/@vite/client',
     } as any);
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
   });
 });

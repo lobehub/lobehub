@@ -3,12 +3,13 @@
 import { createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { lazy, memo, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
+import { Navigate, useParams } from 'react-router';
 
+import { useProjectDefaultChannel } from '@/business/client/channel/useProjectDefaultChannel';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import ProjectDisabled from '@/features/Projects/ProjectDisabled';
-import { useCurrentProjectDetail, useProjectStore } from '@/store/project';
+import { useCurrentProjectDetail, useProjectByRef, useProjectStore } from '@/store/project';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 
@@ -49,18 +50,30 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
+/**
+ * A project talks in its default channel, so opening it opens that channel. A project without one
+ * its main agent answers in has this page instead: a composer that starts topics.
+ */
 const ProjectWorkspace = memo(() => {
   const { t } = useTranslation('project');
   const { projectId } = useParams<{ projectId: string }>();
   const enabled = useUserStore(labPreferSelectors.enableProjects);
   const detail = useCurrentProjectDetail(projectId);
   const { error, revalidate } = useProjectStore((s) => s.useFetchProjectDetail)(projectId);
+  // The list row is enough to find the channel; the detail can come later.
+  const project = useProjectByRef(projectId);
+  const defaultChannel = useProjectDefaultChannel(
+    project?.id ?? '',
+    project?.coordinatorAgentId ?? '',
+  );
   const [composerRequest, setComposerRequest] = useState<ProjectComposerRequest>();
 
   if (!enabled) return <ProjectDisabled />;
+  if (project && defaultChannel.channelId)
+    return <Navigate replace relative={'path'} to={`channels/${defaultChannel.channelId}`} />;
   if (error && !detail)
     return <AsyncError error={error} variant={'page'} onRetry={() => revalidate()} />;
-  if (!detail) return <RouteLoading />;
+  if (!detail || defaultChannel.loading) return <RouteLoading />;
 
   return (
     <Flexbox className={styles.shell} flex={1}>
@@ -78,7 +91,7 @@ const ProjectWorkspace = memo(() => {
               <ProjectOnboardingCard
                 detail={detail}
                 key={detail.project.id}
-                onComposerRequest={(mode) => setComposerRequest({ at: Date.now(), mode })}
+                onComposerRequest={() => setComposerRequest({ at: Date.now() })}
               />
             </Suspense>
           </Flexbox>

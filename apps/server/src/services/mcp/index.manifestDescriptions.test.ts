@@ -13,7 +13,8 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
   isDesktop: true,
 }));
 
-const tools = [{ inputSchema: { type: 'object' as const }, name: 'hello' }];
+const owner = { userId: 'user-1' };
+const tools = [{ description: '', inputSchema: { type: 'object' as const }, name: 'hello' }];
 const scenarios = [
   {
     expected: 'test-mcp MCP server has 1 tool',
@@ -62,7 +63,11 @@ describe('MCP automatic descriptions and installed tool prompts', () => {
         title: undefined,
         version: undefined,
       });
-      const result = await service.getStdioMcpServerManifest({ command: 'mcp', name: 'test-mcp' });
+      const result = await service.getStdioMcpServerManifest(
+        { args: [], command: 'mcp', name: 'test-mcp' },
+        undefined,
+        { owner },
+      );
 
       expect(result.meta.description).toBe(expected);
     },
@@ -78,6 +83,10 @@ describe('MCP automatic descriptions and installed tool prompts', () => {
       const result = await service.getStreamableMcpServerManifest(
         'test-mcp',
         'https://mcp.example.com',
+        undefined,
+        undefined,
+        undefined,
+        { owner },
       );
 
       expect(result.meta.description).toBe(scenario.expected);
@@ -89,8 +98,19 @@ describe('MCP automatic descriptions and installed tool prompts', () => {
     async (transport) => {
       const manifest =
         transport === 'stdio'
-          ? await service.getStdioMcpServerManifest({ command: 'mcp', name: 'test-mcp' })
-          : await service.getStreamableMcpServerManifest('test-mcp', 'https://mcp.example.com');
+          ? await service.getStdioMcpServerManifest(
+              { args: [], command: 'mcp', name: 'test-mcp' },
+              undefined,
+              { owner },
+            )
+          : await service.getStreamableMcpServerManifest(
+              'test-mcp',
+              'https://mcp.example.com',
+              undefined,
+              undefined,
+              undefined,
+              { owner },
+            );
       // Installation persists this manifest as JSON. Exercise the read-back shape
       // and the same description field consumed by ToolSystemRoleProvider.
       // eslint-disable-next-line unicorn/prefer-structured-clone -- Exercise JSON persistence, not an in-memory clone.
@@ -115,9 +135,10 @@ describe('MCP automatic descriptions and installed tool prompts', () => {
 
 describe('MCP manifests leave out tools only views may call', () => {
   const mixed = [
-    { inputSchema: { type: 'object' as const }, name: 'hello' },
+    { description: '', inputSchema: { type: 'object' as const }, name: 'hello' },
     {
       _meta: { ui: { visibility: ['app'] } },
+      description: '',
       inputSchema: { type: 'object' as const },
       name: 'load_page',
     },
@@ -139,8 +160,21 @@ describe('MCP manifests leave out tools only views may call', () => {
     const service = new MCPService();
     const manifest =
       t === 'stdio'
-        ? await service.getStdioMcpServerManifest({ command: 'mcp', name: 'test-mcp' })
-        : await service.getStreamableMcpServerManifest('test-mcp', 'https://mcp.example.com');
+        ? await service.getStdioMcpServerManifest(
+            { args: [], command: 'mcp', name: 'test-mcp' },
+            undefined,
+            {
+              owner,
+            },
+          )
+        : await service.getStreamableMcpServerManifest(
+            'test-mcp',
+            'https://mcp.example.com',
+            undefined,
+            undefined,
+            undefined,
+            { owner },
+          );
 
     expect(manifest.api.map((api) => api.name)).toEqual(['hello']);
     expect(manifest.meta.description).toMatch(/^test-mcp MCP server has 1 tool/);

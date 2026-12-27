@@ -8,6 +8,7 @@ import { externalWorkAdapter } from './external';
 import { fileWorkAdapter } from './file';
 import { goalReportWorkAdapter } from './goalReport';
 import type { WorkTypeAdapter } from './internal';
+import { liveReportWorkAdapter } from './liveReport';
 import { taskWorkAdapter } from './task';
 
 /**
@@ -24,6 +25,7 @@ export const WORK_TYPE_ADAPTERS = {
   file: fileWorkAdapter,
   collection: collectionWorkAdapter,
   goal_report: goalReportWorkAdapter,
+  live_report: liveReportWorkAdapter,
   task: taskWorkAdapter,
 } satisfies Record<WorkType, WorkTypeAdapter>;
 
@@ -56,14 +58,24 @@ const OPT_IN_WORK_TYPES = new Set<WorkType>(['canvas', 'file', 'collection']);
  */
 const ARTBOARD_OPT_IN_WORK_TYPES = new Set<WorkType>(['artboard']);
 
+/**
+ * `live_report` shipped after clients already sent `includeFileWorks` / `includeArtboardWorks`,
+ * so it carries its own opt-in declaration on read paths.
+ */
+const LIVE_REPORT_OPT_IN_WORK_TYPES = new Set<WorkType>(['live_report']);
+
 export interface WorkTypeOptIn {
   includeArtboardWorks?: boolean;
   includeFileWorks?: boolean;
+  includeLiveReportWorks?: boolean;
 }
 
 /** The pre-`file` type set every already-deployed client is known to render. */
 export const LEGACY_WORK_TYPES = WORK_TYPES.filter(
-  (type) => !OPT_IN_WORK_TYPES.has(type) && !ARTBOARD_OPT_IN_WORK_TYPES.has(type),
+  (type) =>
+    !OPT_IN_WORK_TYPES.has(type) &&
+    !ARTBOARD_OPT_IN_WORK_TYPES.has(type) &&
+    !LIVE_REPORT_OPT_IN_WORK_TYPES.has(type),
 );
 
 /**
@@ -76,7 +88,8 @@ export const resolveAllowedWorkTypes = (optIn: WorkTypeOptIn = {}): WorkType[] =
   WORK_TYPES.filter(
     (type) =>
       (!OPT_IN_WORK_TYPES.has(type) || optIn.includeFileWorks) &&
-      (!ARTBOARD_OPT_IN_WORK_TYPES.has(type) || optIn.includeArtboardWorks),
+      (!ARTBOARD_OPT_IN_WORK_TYPES.has(type) || optIn.includeArtboardWorks) &&
+      (!LIVE_REPORT_OPT_IN_WORK_TYPES.has(type) || optIn.includeLiveReportWorks),
   );
 
 /** Adapter fan-out list narrowed to the types the request is allowed to return. */

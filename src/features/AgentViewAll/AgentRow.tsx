@@ -20,6 +20,7 @@ import { EyeIcon, EyeOffIcon } from 'lucide-react';
 import { memo, type MouseEvent, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import PrivateLockIcon from '@/components/PrivateLockIcon';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
@@ -161,6 +162,9 @@ const AgentRow = memo<AgentRowProps>(
     // Groups have no personal name, so this resolves to their title.
     const displayTitle = agentDisplayName(item, t('agentViewAll.untitled'));
     const role = agentSecondaryDisplayName(item);
+    // The author column shows while shared rows are listed, which is also when a
+    // private row needs telling apart.
+    const showLock = showAuthor && item.visibility === 'private';
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
     const { compact, tokens } = useDensity();
 
@@ -201,9 +205,13 @@ const AgentRow = memo<AgentRowProps>(
             <SidebarItemAvatar item={item} size={tokens.headerAvatarSize} />
             {/* Three single-line columns: who the agent is, the role it plays,
               and what it is responsible for. */}
-            <Text ellipsis className={cx('agent-row-title', styles.name)} weight={500}>
-              {displayTitle}
-            </Text>
+            <Flexbox horizontal align={'center'} className={styles.name} gap={6}>
+              <Text ellipsis className={'agent-row-title'} weight={500}>
+                {displayTitle}
+              </Text>
+              {/* Outside the ellipsis so a long name can't push it out of view. */}
+              {showLock && <PrivateLockIcon />}
+            </Flexbox>
             <Text ellipsis className={styles.role} title={role}>
               {role}
             </Text>

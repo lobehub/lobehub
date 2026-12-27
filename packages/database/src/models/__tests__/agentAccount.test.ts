@@ -381,9 +381,7 @@ describe('AgentAccountModel scope and writes', () => {
 
   it('stops routing inbound while an account is suspended', async () => {
     const model = new AgentAccountModel(serverDB, userId);
-    const created = await model.create(mailAccount('suspended@lobe.id'));
-
-    await model.update(created.id, { status: 'suspended' });
+    await model.create({ ...mailAccount('suspended@lobe.id'), status: 'suspended' });
 
     await expect(
       AgentAccountModel.findForInboundVerification(serverDB, 'agent-mail', 'suspended@lobe.id'),
@@ -393,10 +391,9 @@ describe('AgentAccountModel scope and writes', () => {
   it('leaves suspended and revoked accounts out of a live-only query', async () => {
     const model = new AgentAccountModel(serverDB, userId);
     const active = await model.create({ ...mailAccount('live@lobe.id'), status: 'active' });
-    const suspended = await model.create(mailAccount('paused@lobe.id'));
+    await model.create({ ...mailAccount('paused@lobe.id'), status: 'suspended' });
     const revoked = await model.create(mailAccount('gone@lobe.id'));
 
-    await model.update(suspended.id, { status: 'suspended' });
     await model.revoke(revoked.id);
 
     const live = await model.query({ agentId, liveOnly: true });
@@ -470,16 +467,18 @@ describe('AgentAccountModel query filters', () => {
       credential: { webhookSecret: 'whsec_filter' },
     });
     await model.create({
-      ...mailAccount('+15550000000'),
+      ...mailAccount('filter-service'),
       capabilities: { receive: true, send: true },
-      kind: 'phone',
-      provider: 'agent-sms',
+      kind: 'service',
+      provider: 'agent-service',
     });
 
     expect((await model.query({ kind: 'mail' })).map((a) => a.identifier)).toEqual([
       'filter-mail@lobe.id',
     ]);
-    expect((await model.query({ provider: 'agent-sms' })).map((a) => a.kind)).toEqual(['phone']);
+    expect((await model.query({ provider: 'agent-service' })).map((a) => a.kind)).toEqual([
+      'service',
+    ]);
     expect(await model.query({ kind: 'wallet' })).toHaveLength(0);
   });
 });

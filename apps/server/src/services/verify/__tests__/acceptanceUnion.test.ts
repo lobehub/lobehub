@@ -504,7 +504,12 @@ describe('tallyCheckUnion', () => {
           result('c1', 'passed'),
           result('c2', 'failed', {
             metadata: {
-              dispute: { arbitration: { outcome: 'upheld' }, kind: 'invalid_criterion' },
+              dispute: {
+                arbitration: { decidedAt: '2026-09-08T00:00:00Z', outcome: 'upheld', votes: [] },
+                filedAt: '2026-09-08T00:00:00Z',
+                kind: 'invalid_criterion',
+                reason: 'Criterion is invalid',
+              },
             },
           }),
         ],

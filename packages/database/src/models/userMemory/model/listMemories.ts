@@ -2,7 +2,6 @@ import type {
   UserMemoryActivity,
   UserMemoryContext,
   UserMemoryDetail,
-  UserMemoryExperience,
   UserMemoryIdentity,
   UserMemoryPreference,
 } from '@lobechat/types';
@@ -13,11 +12,11 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import {
   userMemories,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
 import { selectNonVectorColumns } from '../../../utils/columns';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryModelContext } from './context';
 
 export type ListMemoriesItem<L extends LayersEnum> = L extends LayersEnum.Context
@@ -25,27 +24,22 @@ export type ListMemoriesItem<L extends LayersEnum> = L extends LayersEnum.Contex
       context: UserMemoryContext;
       layer: LayersEnum.Context;
     }
-  : L extends LayersEnum.Experience
+  : L extends LayersEnum.Identity
     ? UserMemoryDetail & {
-        experience: UserMemoryExperience;
-        layer: LayersEnum.Experience;
+        identity: UserMemoryIdentity;
+        layer: LayersEnum.Identity;
       }
-    : L extends LayersEnum.Identity
+    : L extends LayersEnum.Preference
       ? UserMemoryDetail & {
-          identity: UserMemoryIdentity;
-          layer: LayersEnum.Identity;
+          layer: LayersEnum.Preference;
+          preference: UserMemoryPreference;
         }
-      : L extends LayersEnum.Preference
+      : L extends LayersEnum.Activity
         ? UserMemoryDetail & {
-            layer: LayersEnum.Preference;
-            preference: UserMemoryPreference;
+            activity: UserMemoryActivity;
+            layer: LayersEnum.Activity;
           }
-        : L extends LayersEnum.Activity
-          ? UserMemoryDetail & {
-              activity: UserMemoryActivity;
-              layer: LayersEnum.Activity;
-            }
-          : never;
+        : never;
 
 export interface ListMemoriesParams<L extends LayersEnum> {
   layer?: L;
@@ -74,7 +68,6 @@ export const listMemories = async <
 
   const baseSelection = selectNonVectorColumns(userMemories);
   const contextSelection = selectNonVectorColumns(userMemoriesContexts);
-  const experienceSelection = selectNonVectorColumns(userMemoriesExperiences);
   const identitySelection = selectNonVectorColumns(userMemoriesIdentities);
   const preferenceSelection = selectNonVectorColumns(userMemoriesPreferences);
   // TODO(@nekomeowww): extract a shared selection for the activity branch.
@@ -92,11 +85,10 @@ export const listMemories = async <
         userMemoriesContexts.updatedAt,
         userMemoriesContexts.createdAt,
       );
+      const memoryIds = contextMemoryIds(ctx.db);
       const joinCondition = and(
         eq(userMemories.userId, userMemoriesContexts.userId),
-        sql<boolean>`
-          COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-        `,
+        eq(userMemories.id, memoryIds.memoryId),
       );
 
       const rows = await ctx.db
@@ -104,8 +96,9 @@ export const listMemories = async <
           context: contextSelection,
           memory: baseSelection,
         })
-        .from(userMemories)
-        .innerJoin(userMemoriesContexts, joinCondition)
+        .from(userMemoriesContexts)
+        .innerJoinLateral(memoryIds, sql`true`)
+        .innerJoin(userMemories, joinCondition)
         .where(baseWhere)
         .orderBy(...orderByClauses)
         .limit(normalizedPageSize)
@@ -114,34 +107,6 @@ export const listMemories = async <
       return rows.map((row) => ({
         context: row.context,
         layer: LayersEnum.Context,
-        memory: row.memory,
-      })) as unknown as R[];
-    }
-    case LayersEnum.Experience: {
-      const orderByClauses = buildOrderBy(
-        userMemoriesExperiences.updatedAt,
-        userMemoriesExperiences.createdAt,
-      );
-      const joinCondition = and(
-        eq(userMemories.id, userMemoriesExperiences.userMemoryId),
-        ctx.memoryWhere(userMemoriesExperiences),
-      );
-
-      const rows = await ctx.db
-        .select({
-          experience: experienceSelection,
-          memory: baseSelection,
-        })
-        .from(userMemories)
-        .innerJoin(userMemoriesExperiences, joinCondition)
-        .where(baseWhere)
-        .orderBy(...orderByClauses)
-        .limit(normalizedPageSize)
-        .offset(offset);
-
-      return rows.map((row) => ({
-        experience: row.experience,
-        layer: LayersEnum.Experience,
         memory: row.memory,
       })) as unknown as R[];
     }

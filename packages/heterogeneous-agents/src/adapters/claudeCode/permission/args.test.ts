@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildClaudeCodePermissionArgs, resolveClaudeCodePermissionMode } from './args';
+import {
+  buildClaudeCodePermissionArgs,
+  CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS,
+  resolveClaudeCodePermissionMode,
+} from './args';
+
+const EXPECTED_ROOT_ALLOWED_TOOLS = 'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__lobe_cc__*';
+const EXPECTED_ALWAYS_ALLOWED_TOOLS =
+  'mcp__lobe_cc__ask_user_question,mcp__lobe_cc__lobehub_search';
 
 describe('buildClaudeCodePermissionArgs', () => {
   it('keeps every action allowed when the lab picked no mode', () => {
@@ -12,7 +20,7 @@ describe('buildClaudeCodePermissionArgs', () => {
       '--permission-mode',
       'acceptEdits',
       '--allowed-tools',
-      'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__*',
+      EXPECTED_ROOT_ALLOWED_TOOLS,
     ]);
   });
 
@@ -27,18 +35,33 @@ describe('buildClaudeCodePermissionArgs', () => {
       '--permission-mode',
       'acceptEdits',
       '--allowed-tools',
-      'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__*',
+      EXPECTED_ROOT_ALLOWED_TOOLS,
     ]);
   });
 
+  it('uses an explicit mcp__lobe_cc__* allow rule instead of bare mcp__* for root runs', () => {
+    // ROOT CAUSE:
+    //
+    // In root containers/sandboxes where bypassPermissions falls back to
+    // acceptEdits + --allowed-tools without --permission-prompt-tool, passing
+    // bare `mcp__*` caused Claude Code to reject builtin MCP calls such as
+    // `mcp__lobe_cc__lobehub_search` because allow rules require an explicit
+    // server prefix (`mcp__<server>__*`).
+    const args = buildClaudeCodePermissionArgs({ isRoot: true, mode: 'bypassPermissions' });
+    const allowedTools = args[args.indexOf('--allowed-tools') + 1].split(',');
+
+    expect(allowedTools).toContain('mcp__lobe_cc__*');
+    expect(allowedTools).not.toContain('mcp__*');
+  });
+
   it.each(['default', 'acceptEdits', 'auto', 'plan'] as const)(
-    'starts in %s, allows the question tool, asks over stdio and permits a later switch to bypass',
+    'starts in %s, allows the question and read-only search tools, asks over stdio and permits a later switch to bypass',
     (mode) => {
       expect(buildClaudeCodePermissionArgs({ isRoot: false, mode })).toEqual([
         '--permission-mode',
         mode,
         '--allowed-tools',
-        'mcp__lobe_cc__ask_user_question',
+        EXPECTED_ALWAYS_ALLOWED_TOOLS,
         '--permission-prompt-tool',
         'stdio',
         '--allow-dangerously-skip-permissions',
@@ -51,10 +74,18 @@ describe('buildClaudeCodePermissionArgs', () => {
       '--permission-mode',
       'plan',
       '--allowed-tools',
-      'mcp__lobe_cc__ask_user_question',
+      EXPECTED_ALWAYS_ALLOWED_TOOLS,
       '--permission-prompt-tool',
       'stdio',
     ]);
+  });
+
+  it('keeps side-effecting lobehub_exec out of always-allowed tools', () => {
+    expect(CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS).toEqual([
+      'mcp__lobe_cc__ask_user_question',
+      'mcp__lobe_cc__lobehub_search',
+    ]);
+    expect(CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS).not.toContain('mcp__lobe_cc__lobehub_exec');
   });
 });
 

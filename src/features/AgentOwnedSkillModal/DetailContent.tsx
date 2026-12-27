@@ -6,7 +6,8 @@ import { FileWarningIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 
-import Loading from '@/components/Loading/CircleLoading';
+import DelayedFallback from '@/components/Skeleton/Delayed';
+import { SkillContentSkeleton } from '@/components/Skeleton/SkillPage';
 import SkillViewer from '@/features/SkillViewer';
 import {
   agentOwnedSkillActions,
@@ -40,10 +41,17 @@ const AgentOwnedSkillDetailContent = ({
   const { error, revalidate } = agentOwnedSkillActions.useFetchSkillDetail(params);
   const skill = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillDetail(params));
 
-  if (!skill) {
-    if (!error) return <Loading />;
+  // The local copy outlives a skill deleted elsewhere: the server's answer wins.
+  const notFound = isTrpcErrorCode(error, 'NOT_FOUND');
 
-    const notFound = isTrpcErrorCode(error, 'NOT_FOUND');
+  if (!skill || notFound) {
+    if (!error)
+      return (
+        <DelayedFallback>
+          <SkillContentSkeleton />
+        </DelayedFallback>
+      );
+
     return (
       <Center flex={1} gap={12}>
         <Empty

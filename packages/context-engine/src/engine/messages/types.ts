@@ -125,13 +125,6 @@ export interface UserMemoryContextItem {
   [key: string]: unknown;
 }
 
-export interface UserMemoryExperienceItem {
-  id?: string;
-  keyLearning?: string | null;
-  situation?: string | null;
-  [key: string]: unknown;
-}
-
 export interface UserMemoryPreferenceItem {
   conclusionDirectives?: string | null;
   id?: string;
@@ -171,7 +164,6 @@ export interface UserMemoryPersonaItem {
 export interface UserMemoryData {
   activities?: UserMemoryActivityItem[];
   contexts: UserMemoryContextItem[];
-  experiences: UserMemoryExperienceItem[];
   identities?: UserMemoryIdentityItem[];
   persona?: UserMemoryPersonaItem;
   preferences: UserMemoryPreferenceItem[];
@@ -242,17 +234,20 @@ export interface MessagesEngineParams {
   modelDisplayName?: string;
   /** Model knowledge cutoff date, e.g. `2024-06`. Omit when unknown. */
   modelKnowledgeCutoff?: string;
+  /** Current request's prompt cache lifetime. False disables caching and omission selects automatic. */
+  promptCacheDuration?: '5m' | '1h' | false;
   /** Provider ID */
   provider: string;
 
   /** Whether to inject the current model's name, cutoff and media capabilities (default: true) */
   enableModelInfo?: boolean;
 
-  // ========== System date ==========
-  /** Whether to inject current date into system message (default: true) */
-  enableSystemDate?: boolean;
-  /** User timezone for system date formatting (e.g. 'Asia/Shanghai') */
-  timezone?: string | null;
+  // ========== Send time ==========
+  /**
+   * Whether to tag each user message with the persisted time it was sent
+   * (`metadata.sentAt`, see `SentAtInjector`; default: true)
+   */
+  enableSentAt?: boolean;
 
   // ========== Agent configuration ==========
   /**

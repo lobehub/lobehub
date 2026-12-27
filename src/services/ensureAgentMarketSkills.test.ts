@@ -151,6 +151,30 @@ describe('ensureAgentMarketSkills', () => {
     expect(ensureFromMarket).toHaveBeenCalledWith(['installed-market', 'fresh-skill']);
   });
 
+  it('does not treat Market skills confirmed in a previous workspace as installed in the new scope', async () => {
+    vi.spyOn(agentSkillListResource.scope, 'get').mockReturnValue('user-1:personal');
+    vi.spyOn(useToolStore, 'getState').mockReturnValue({
+      ...initialState,
+      agentSkillListMap: {
+        [AGENT_SKILL_LIST_KEY]: [
+          { identifier: 'minimax-ai-skills-pptx-generator', source: 'market' },
+        ],
+      },
+      agentSkillListReplica: {
+        ...initialState.agentSkillListReplica,
+        entries: {
+          [AGENT_SKILL_LIST_KEY]: { pending: [], source: 'server', updatedAt: 1 },
+        },
+        scope: 'user-1:workspace-1',
+      },
+      refreshAgentSkills,
+    } as unknown as ReturnType<typeof useToolStore.getState>);
+
+    await ensureAgentMarketSkills(['minimax-ai-skills-pptx-generator']);
+
+    expect(ensureFromMarket).toHaveBeenCalledWith(['minimax-ai-skills-pptx-generator']);
+  });
+
   it('sends nothing when every identifier is already resolved locally', async () => {
     expect(await ensureAgentMarketSkills([builtinToolId, connectorId])).toEqual([]);
     expect(ensureFromMarket).not.toHaveBeenCalled();

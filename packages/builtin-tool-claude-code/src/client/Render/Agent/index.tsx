@@ -1,9 +1,12 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultSection,
+  ToolResultText,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Button, Flexbox, Markdown, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { Button } from '@lobehub/ui';
 import { ListTree } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,27 +16,6 @@ import { portalThreadSelectors, threadSelectors } from '@/store/chat/selectors';
 
 import type { AgentArgs } from '../../../types';
 
-const styles = stylex.create({
-  container: { paddingBlock: '4px' },
-  label: { paddingInlineStart: '4px', fontSize: '12px', color: cssVar.colorTextTertiary },
-  labelRow: { marginBlockEnd: '4px' },
-  openThread: { height: '22px', paddingInline: '6px', fontSize: '12px' },
-  promptBox: {
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  resultBox: {
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorBgContainer,
-    backgroundImage: 'none',
-  },
-});
-
 /**
  * Render for CC's `Agent` (subagent-spawn) tool.
  *
@@ -41,9 +23,9 @@ const styles = stylex.create({
  * so this view skips the header and goes straight to the two blocks the
  * Inspector can't fit: the full `prompt` and the subagent's closing summary
  * (`content`) — both as Markdown because CC routinely passes multi-paragraph
- * or code-fenced prompts and the summary is prose. Each block is labelled
- * since the two Markdown bubbles are otherwise indistinguishable once the
- * subagent's reply happens to use the same tone as the prompt.
+ * or code-fenced prompts and the summary is prose. Each section is labelled
+ * since the two are otherwise indistinguishable once the subagent's reply
+ * happens to use the same tone as the prompt.
  *
  * Each subagent spawn also persists as a Thread linked by
  * `metadata.sourceToolCallId = toolCallId`; when that Thread exists, the
@@ -83,58 +65,28 @@ const Agent = memo<BuiltinRenderProps<AgentArgs, unknown, string>>(
 
     if (!prompt && !result && !subagentThread) return null;
 
-    const showResultSection = !!result || !!subagentThread;
+    const openThread = subagentThread && (
+      <Button icon={ListTree} size={'small'} variant={'ghost'} onClick={handleToggleThread}>
+        {isOpenInPortal ? tChat('thread.closeSubagentThread') : tChat('thread.openSubagentThread')}
+      </Button>
+    );
+    const resultLabel = t('builtins.lobe-claude-code.agent.result');
 
     return (
-      <Flexbox className={stylex.props(styles.container).className} gap={12}>
+      <ToolResult>
         {prompt && (
-          <Flexbox>
-            <Text className={stylex.props(styles.label).className} style={{ marginBlockEnd: 4 }}>
-              {t('builtins.lobe-claude-code.agent.instruction')}
-            </Text>
-            <Flexbox className={stylex.props(styles.promptBox).className}>
-              <Markdown style={{ maxHeight: 240, overflow: 'auto' }} variant={'chat'}>
-                {prompt}
-              </Markdown>
-            </Flexbox>
-          </Flexbox>
+          <ToolResultText label={t('builtins.lobe-claude-code.agent.instruction')}>
+            {prompt}
+          </ToolResultText>
         )}
-
-        {showResultSection && (
-          <Flexbox>
-            <Flexbox
-              horizontal
-              align={'center'}
-              className={stylex.props(styles.labelRow).className}
-              justify={'space-between'}
-            >
-              <Text className={stylex.props(styles.label).className}>
-                {t('builtins.lobe-claude-code.agent.result')}
-              </Text>
-              {subagentThread && (
-                <Button
-                  className={stylex.props(styles.openThread).className}
-                  icon={ListTree}
-                  size={'small'}
-                  variant={'ghost'}
-                  onClick={handleToggleThread}
-                >
-                  {isOpenInPortal
-                    ? tChat('thread.closeSubagentThread')
-                    : tChat('thread.openSubagentThread')}
-                </Button>
-              )}
-            </Flexbox>
-            {result && (
-              <Flexbox className={stylex.props(styles.resultBox).className}>
-                <Markdown style={{ maxHeight: 320, overflow: 'auto' }} variant={'chat'}>
-                  {result}
-                </Markdown>
-              </Flexbox>
-            )}
-          </Flexbox>
+        {result ? (
+          <ToolResultText action={openThread} label={resultLabel} maxHeight={320}>
+            {result}
+          </ToolResultText>
+        ) : (
+          openThread && <ToolResultSection action={openThread} label={resultLabel} />
         )}
-      </Flexbox>
+      </ToolResult>
     );
   },
 );

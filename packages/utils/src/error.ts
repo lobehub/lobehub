@@ -46,6 +46,39 @@ export const errorMessageFrom = (err: null | undefined | unknown): string | unde
   isErrorLike(err) ? err.message : undefined;
 
 /**
+ * Error text extractor that never yields `undefined`.
+ *
+ * Use when:
+ * - The thrown value may not be an `Error` (SDK or HTTP clients, JSON payloads, plain strings)
+ * - The text ends up in a user-facing message or a log line
+ *
+ * Returns:
+ * - The message of an `Error` or error-like value
+ * - The `name` of an `Error` without a message
+ * - The JSON rendering of a thrown object, so `{ code: 400 }` stays machine-readable
+ * - A thrown string as-is, or `Unknown error` when there is nothing to show
+ */
+export const errorTextFrom = (err: null | undefined | unknown): string => {
+  const message = errorMessageFrom(err);
+  if (message) return message;
+
+  if (isError(err)) return err.name || 'Unknown error';
+
+  if (typeof err === 'string') return err || 'Unknown error';
+
+  if (err == null) return 'Unknown error';
+
+  try {
+    const serialized = JSON.stringify(err);
+    if (serialized && serialized !== '{}') return serialized;
+  } catch {
+    // Circular structures fall through to String().
+  }
+
+  return String(err);
+};
+
+/**
  * Error.stack extractor.
  *
  * @param {Error} err

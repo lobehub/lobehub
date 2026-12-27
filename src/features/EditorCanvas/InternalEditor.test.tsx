@@ -1,10 +1,16 @@
 /**
  * @vitest-environment happy-dom
  */
-import { type IEditor, type ISlashMenuOption, type ISlashService } from '@lobehub/editor';
+import {
+  type IEditor,
+  type ISlashMenuOption,
+  type ISlashService,
+  type SlashOptions,
+} from '@lobehub/editor';
 import { genServiceId, moment } from '@lobehub/editor';
 import { type EditorProps, useEditor } from '@lobehub/editor/react';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { $createParagraphNode, $createTextNode, $getRoot, HISTORY_MERGE_TAG } from 'lexical';
 import { memo, useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -87,6 +93,28 @@ describe('InternalEditor', () => {
 
       // Editor should be rendered
       expect(container.querySelector('[data-lexical-editor]')).not.toBeNull();
+    });
+
+    it('should render the document layout by default', async () => {
+      const { container } = render(<MinimalTestWrapper />);
+
+      await act(async () => {
+        await moment();
+      });
+
+      expect(container.querySelector('[data-lobe-editor-variant="document"]')).not.toBeNull();
+    });
+
+    // Composers and comment boxes keep the chat scale instead of following their width.
+    it('should render the chat layout when given the chat variant', async () => {
+      const { container } = render(<MinimalTestWrapper variant={'chat'} />);
+
+      await act(async () => {
+        await moment();
+      });
+
+      expect(container.querySelector('[data-lobe-editor-variant="chat"]')).not.toBeNull();
+      expect(container.querySelector('[data-lobe-editor-variant="document"]')).toBeNull();
     });
 
     it('should render with custom placeholder', async () => {
@@ -464,6 +492,105 @@ describe('InternalEditor', () => {
         },
         { timeout: 2000 },
       );
+    });
+  });
+
+  describe('deferContentCompare', () => {
+    const mountDeferred = async (props: Partial<TestWrapperProps> = {}) => {
+      let editorInstance: IEditor | undefined;
+      render(
+        <MinimalTestWrapper
+          deferContentCompare
+          onEditorReady={(e) => {
+            editorInstance = e;
+          }}
+          {...props}
+        />,
+      );
+      await act(async () => {
+        await moment();
+      });
+      await waitFor(() => expect(editorInstance).toBeDefined());
+      return editorInstance!;
+    };
+
+    it('reports an edit without exporting the document', async () => {
+      const onContentChange = vi.fn();
+      const editor = await mountDeferred({ onContentChange });
+      const getDocument = vi.spyOn(editor, 'getDocument');
+
+      await act(async () => {
+        editor.setDocument('text', 'Hello World');
+        await moment();
+      });
+
+      await waitFor(() => expect(onContentChange).toHaveBeenCalled(), { timeout: 2000 });
+      expect(getDocument).not.toHaveBeenCalled();
+    });
+
+    it('still skips a load under the content-change lock', async () => {
+      const onContentChange = vi.fn();
+      const contentChangeLockRef = { current: true };
+      const editor = await mountDeferred({ contentChangeLockRef, onContentChange });
+
+      await act(async () => {
+        editor.setDocument('text', 'Loaded body');
+        await moment();
+      });
+      expect(onContentChange).not.toHaveBeenCalled();
+
+      contentChangeLockRef.current = false;
+      await act(async () => {
+        editor.setDocument('text', 'Loaded body, edited');
+        await moment();
+      });
+      await waitFor(() => expect(onContentChange).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    });
+
+    it("ignores the plugins' normalization of a loaded body until the first edit", async () => {
+      const onContentChange = vi.fn();
+      const contentChangeLockRef = { current: true };
+      const editor = await mountDeferred({ contentChangeLockRef, onContentChange });
+      const lexical = editor.getLexicalEditor()!;
+      const appendParagraph = async (text: string, tag?: string) => {
+        await act(async () => {
+          lexical.update(
+            () => {
+              $getRoot().append($createParagraphNode().append($createTextNode(text)));
+            },
+            tag ? { tag } : undefined,
+          );
+          await moment();
+        });
+      };
+      const load = async (text: string) => {
+        contentChangeLockRef.current = true;
+        await act(async () => {
+          editor.setDocument('text', text);
+          await moment();
+        });
+        contentChangeLockRef.current = false;
+      };
+
+      await load('Loaded body');
+      const getDocument = vi.spyOn(editor, 'getDocument');
+
+      // e.g. caret anchors, code highlight, image sizes, a virtualized island's write-back
+      await appendParagraph('normalized', HISTORY_MERGE_TAG);
+      expect(onContentChange).not.toHaveBeenCalled();
+
+      await appendParagraph('typed');
+      await waitFor(() => expect(onContentChange).toHaveBeenCalledTimes(1), { timeout: 2000 });
+
+      // After an edit, a merged update is part of the edit (footnote renumbering, an upload).
+      await appendParagraph('renumbered', HISTORY_MERGE_TAG);
+      await waitFor(() => expect(onContentChange).toHaveBeenCalledTimes(2), { timeout: 2000 });
+
+      // The next load starts over.
+      await load('Another body');
+      await appendParagraph('normalized again', HISTORY_MERGE_TAG);
+      expect(onContentChange).toHaveBeenCalledTimes(2);
+      expect(getDocument).not.toHaveBeenCalled();
     });
   });
 
@@ -854,8 +981,12 @@ describe('InternalEditor', () => {
   });
 
   describe('mention menu', () => {
+    interface SlashServiceWithLookup extends ISlashService {
+      getSlashOptions: (trigger: string) => SlashOptions | undefined;
+    }
+
     // The package exports the service type but not its id; ids are keyed by name.
-    const SLASH_SERVICE_ID = genServiceId<ISlashService>('SlashService');
+    const SLASH_SERVICE_ID = genServiceId<SlashServiceWithLookup>('SlashService');
     const member: ISlashMenuOption = { key: 'member-lin', label: 'Lin' };
     const mentionOptionWith = (items: ISlashMenuOption[]): EditorProps['mentionOption'] => ({
       items,

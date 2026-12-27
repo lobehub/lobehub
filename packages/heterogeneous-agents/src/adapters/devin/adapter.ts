@@ -14,6 +14,10 @@ export class DevinAcpAdapter extends AcpSessionAdapter {
   }
 
   override adapt(value: unknown): HeterogeneousAgentEvent[] {
+    if (isRecord(value) && value.type === 'devin_user_message' && typeof value.uuid === 'string') {
+      this.stream.pendingStepBoundary = true;
+      return [this.stream.event('step_complete', { phase: 'user_message', uuid: value.uuid })];
+    }
     return super.adapt(value).map((event) => {
       if (event.type !== 'tool_result' || event.data.isError) return event;
       const tool = this.stream.stepTools.find((tool) => tool.id === event.data.toolCallId);

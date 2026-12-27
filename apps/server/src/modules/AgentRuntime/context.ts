@@ -1,10 +1,15 @@
-import { type AgentState, type SandboxContextSnapshot } from '@lobechat/agent-runtime';
+import {
+  type AgentState,
+  type RunIdentity,
+  type SandboxContextSnapshot,
+} from '@lobechat/agent-runtime';
 import type { SkillIndexSnapshot } from '@lobechat/context-engine';
 import type { AgentDocumentIndexSnapshot } from '@lobechat/context-engine/agent-document';
 import {
   type AgentShareVisitorContext,
   type CancelVirtualSubAgentParams,
   type CancelVirtualSubAgentResult,
+  type ChatTopicBotContext,
   type ExecSubAgentParams,
   type ExecSubAgentResult,
   type ExecVirtualSubAgentParams,
@@ -35,7 +40,7 @@ export interface RuntimeExecutorContext {
    * its presence alone is the signal every per-step consumer keys off. Forwarded
    * into `ToolExecutionContext.agentShareVisitor` so
    * `BuiltinToolsExecutor.execute` can re-check the visitor's grants right
-   * before dispatch — see `isShareBlockedDataToolCall` in `shareGate/dispatch.ts`.
+   * before dispatch — see `isShareBlockedBuiltinDispatch`.
    */
   agentShareVisitor?: AgentShareVisitorContext;
   /**
@@ -74,7 +79,8 @@ export interface RuntimeExecutorContext {
    * block and `<skills_changes>` notes and keep the prompt-cache prefix.
    */
   bindSkillIndex?: (snapshot: SkillIndexSnapshot) => void;
-  botContext?: unknown;
+  /** The IM sender this run acts for (`principal.actor.bot`); unset for first-party runs. */
+  botContext?: ChatTopicBotContext;
   /**
    * Callback to stop a running `lobe-agent.callSubAgent` child dispatched by
    * this run's agent (`lobe-agent.cancelSubAgent`).
@@ -84,7 +90,7 @@ export interface RuntimeExecutorContext {
   ) => Promise<CancelVirtualSubAgentResult>;
   /**
    * Callback to fork a group member ("call agent member") under a
-   * `lobe-group-management` tool call. Injected by AiAgentService; powers the
+   * `builtin-group-management` tool call. Injected by AiAgentService; powers the
    * per-tool `agentMember` runner (in-group + isolated members, K=N barrier).
    */
   execGroupMember?: (params: ExecGroupMemberParams) => Promise<ExecGroupMemberResult>;
@@ -102,6 +108,7 @@ export interface RuntimeExecutorContext {
   execVirtualSubAgent?: (params: ExecVirtualSubAgentParams) => Promise<ExecSubAgentResult>;
   hookDispatcher?: HookDispatcher;
   isInterrupted?: (operationId: string) => Promise<boolean>;
+  isolatedVisitorUserId?: string;
   loadAgentState?: (operationId: string) => Promise<AgentState | null>;
   messageModel: MessageModel;
   modelRuntimeConfig?: AgentState['modelRuntimeConfig'];
@@ -113,6 +120,8 @@ export interface RuntimeExecutorContext {
     >,
   ) => Promise<boolean>;
   operationId: string;
+  /** Which rows of the topic this run wrote, so it reads its own branch back. */
+  run?: RunIdentity;
   /**
    * Register the one-shot deadline for a parked shell command.
    *

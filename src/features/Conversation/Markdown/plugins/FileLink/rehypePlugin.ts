@@ -1,9 +1,7 @@
-import { isDesktop, OFFICIAL_URL } from '@lobechat/const';
 import { SKIP, visit } from 'unist-util-visit';
 
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import { useElectronStore } from '@/store/electron';
-import { electronSyncSelectors } from '@/store/electron/selectors';
+import { getFileLinkOrigins } from '@/helpers/fileLinkOrigin';
 
 import { LOBE_FILE_LINK_TAG, parseFileLinkHref } from './parse';
 
@@ -12,29 +10,6 @@ const getNodeText = (node: any): string => {
   if (node.type === 'text') return String(node.value ?? '');
   if (Array.isArray(node.children)) return node.children.map(getNodeText).join('');
   return '';
-};
-
-/**
- * The origins file links should be classified against. On desktop the
- * renderer's own origin isn't the app's — exported files are absolute URLs
- * pointing at the remote server, so that's what has to match (see useAppOrigin,
- * this plugin's non-hook equivalent).
- *
- * In cloud mode the remote server is the gateway apex (`OFFICIAL_CLOUD_URL`),
- * but the cloud server still writes file proxy links with its own `APP_URL`
- * (`OFFICIAL_URL`), so both origins count as the official cloud.
- */
-const getCurrentOrigins = (): string[] => {
-  if (typeof window === 'undefined') return [];
-  if (!isDesktop) return [window.location.origin];
-
-  const state = useElectronStore.getState();
-  const remoteServerUrl = electronSyncSelectors.remoteServerUrl(state);
-  if (electronSyncSelectors.storageMode(state) === 'cloud') {
-    return [remoteServerUrl, OFFICIAL_URL].filter(Boolean);
-  }
-
-  return remoteServerUrl ? [remoteServerUrl] : [];
 };
 
 const parseAgainstOrigins = (href: string | undefined, origins: string[]) => {
@@ -62,7 +37,7 @@ export const rehypeFileLink = () => (tree: any) => {
     if (node.tagName !== 'a') return;
 
     const href = node.properties?.href as string | undefined;
-    const parsed = parseAgainstOrigins(href, getCurrentOrigins());
+    const parsed = parseAgainstOrigins(href, getFileLinkOrigins());
     if (!parsed) return;
 
     const text = getNodeText(node).trim();

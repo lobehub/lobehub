@@ -45,12 +45,12 @@ vi.mock('@/store/chat', () => ({
 }));
 
 /** A builder conversation whose earlier `createGroup` produced `cg_new`. */
-const conversationWithCreatedGroup = () => ({
+const conversationWithCreatedGroup = (identifier: string = GroupAgentBuilderIdentifier) => ({
   'builder-topic': [
     { id: 'msg_user', role: 'user' },
     {
       id: 'msg_create_group',
-      plugin: { apiName: 'createGroup', identifier: GroupAgentBuilderIdentifier },
+      plugin: { apiName: 'createGroup', identifier },
       pluginState: { groupId: 'cg_new', success: true },
       role: 'tool',
       tool_call_id: 'call_create_group',
@@ -124,19 +124,23 @@ describe('GroupAgentBuilderExecutor', () => {
     // Client-runtime counterpart of the server fix: createGroup does not make
     // the new group active, so without reading it back from the conversation a
     // member tool without groupId lands in the old (shell) group.
-    it('follows the group createGroup made earlier in this conversation', async () => {
-      dbMessagesMap = conversationWithCreatedGroup();
-      mockCreateAgent.mockResolvedValue({ content: 'ok', success: true });
+    // `lobe-…` is the name conversations older than the rename have on record.
+    it.each([GroupAgentBuilderIdentifier, 'lobe-group-agent-builder'])(
+      'follows the group createGroup made earlier in this conversation (%s)',
+      async (identifier) => {
+        dbMessagesMap = conversationWithCreatedGroup(identifier);
+        mockCreateAgent.mockResolvedValue({ content: 'ok', success: true });
 
-      await groupAgentBuilderExecutor.createAgent({ systemRole: 'x', title: 'PM' }, {
-        messageId: 'msg_create_agent',
-      } as BuiltinToolContext);
+        await groupAgentBuilderExecutor.createAgent({ systemRole: 'x', title: 'PM' }, {
+          messageId: 'msg_create_agent',
+        } as BuiltinToolContext);
 
-      expect(mockCreateAgent).toHaveBeenCalledWith(
-        'cg_new',
-        expect.objectContaining({ title: 'PM' }),
-      );
-    });
+        expect(mockCreateAgent).toHaveBeenCalledWith(
+          'cg_new',
+          expect.objectContaining({ title: 'PM' }),
+        );
+      },
+    );
 
     it('an explicit groupId wins over the created group', async () => {
       dbMessagesMap = conversationWithCreatedGroup();
@@ -194,7 +198,10 @@ describe('GroupAgentBuilderExecutor', () => {
     // that point no group has been created yet and they would silently edit the
     // pinned/active group. They must not run until createGroup has returned.
     describe('mixed batch with createGroup still awaiting approval', () => {
-      const mixedBatch = (createGroupState?: Record<string, unknown>) => ({
+      const mixedBatch = (
+        createGroupState?: Record<string, unknown>,
+        identifier: string = GroupAgentBuilderIdentifier,
+      ) => ({
         'builder-topic': [
           { id: 'msg_user', role: 'user' },
           {
@@ -204,20 +211,20 @@ describe('GroupAgentBuilderExecutor', () => {
               {
                 apiName: 'createGroup',
                 id: 'call_create_group',
-                identifier: GroupAgentBuilderIdentifier,
+                identifier,
               },
               {
                 apiName: 'updateGroupPrompt',
                 id: 'call_prompt',
-                identifier: GroupAgentBuilderIdentifier,
+                identifier,
               },
-              { apiName: 'createAgent', id: 'call_agent', identifier: GroupAgentBuilderIdentifier },
+              { apiName: 'createAgent', id: 'call_agent', identifier },
             ],
           },
           {
             id: 'msg_create_group',
             parentId: 'msg_assistant',
-            plugin: { apiName: 'createGroup', identifier: GroupAgentBuilderIdentifier },
+            plugin: { apiName: 'createGroup', identifier },
             pluginState: createGroupState,
             role: 'tool',
             tool_call_id: 'call_create_group',
@@ -232,32 +239,35 @@ describe('GroupAgentBuilderExecutor', () => {
         ],
       });
 
-      it('refuses sibling writes instead of editing the active group', async () => {
-        dbMessagesMap = mixedBatch();
+      it.each([GroupAgentBuilderIdentifier, 'lobe-group-agent-builder'])(
+        'refuses sibling writes instead of editing the active group (%s)',
+        async (identifier) => {
+          dbMessagesMap = mixedBatch(undefined, identifier);
 
-        const prompt = await groupAgentBuilderExecutor.updateGroupPrompt({ prompt: 'shared' }, {
-          anchorMessageId: 'msg_assistant',
-          messageId: 'msg_prompt',
-          toolCallId: 'call_prompt',
-        } as BuiltinToolContext);
-        const agent = await groupAgentBuilderExecutor.createAgent(
-          { systemRole: 'x', title: 'PM' },
-          {
+          const prompt = await groupAgentBuilderExecutor.updateGroupPrompt({ prompt: 'shared' }, {
             anchorMessageId: 'msg_assistant',
-            messageId: 'msg_agent',
-            toolCallId: 'call_agent',
-          } as BuiltinToolContext,
-        );
+            messageId: 'msg_prompt',
+            toolCallId: 'call_prompt',
+          } as BuiltinToolContext);
+          const agent = await groupAgentBuilderExecutor.createAgent(
+            { systemRole: 'x', title: 'PM' },
+            {
+              anchorMessageId: 'msg_assistant',
+              messageId: 'msg_agent',
+              toolCallId: 'call_agent',
+            } as BuiltinToolContext,
+          );
 
-        for (const result of [prompt, agent]) {
-          expect(result).toMatchObject({
-            error: { type: 'AwaitingCreateGroup' },
-            success: false,
-          });
-        }
-        expect(mockUpdateGroupPrompt).not.toHaveBeenCalled();
-        expect(mockCreateAgent).not.toHaveBeenCalled();
-      });
+          for (const result of [prompt, agent]) {
+            expect(result).toMatchObject({
+              error: { type: 'AwaitingCreateGroup' },
+              success: false,
+            });
+          }
+          expect(mockUpdateGroupPrompt).not.toHaveBeenCalled();
+          expect(mockCreateAgent).not.toHaveBeenCalled();
+        },
+      );
 
       it('lets the siblings through once createGroup has returned its group', async () => {
         dbMessagesMap = mixedBatch({ groupId: 'cg_new', success: true });

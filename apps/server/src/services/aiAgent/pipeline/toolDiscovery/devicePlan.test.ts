@@ -75,23 +75,18 @@ describe('resolveDevicePlan — web default for an agent with no stored target',
     expect(result.executionPlan).toEqual({ kind: 'sandbox', target: 'sandbox' });
   });
 
-  it('stays without a device when the deployment has no default sandbox', async () => {
+  it('falls back to auto when the deployment has no default sandbox', async () => {
+    const auto = { deviceId: 'device-a', kind: 'device', target: 'auto' };
     mocks.isTrustedClientEnabled.mockReturnValue(false);
-    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual({
-      kind: 'none',
-      target: 'none',
-    });
+    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual(auto);
 
     mocks.getSandboxDeployment.mockReturnValue('unconfigured');
-    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual({
-      kind: 'none',
-      target: 'none',
-    });
+    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual(auto);
   });
 
-  it('keeps a stored no-device pick, a desktop request and a share visitor', async () => {
+  it('runs a stored none as auto, and keeps a desktop request and a share visitor', async () => {
     const none = await resolveDevicePlan(deps, ctx({ executionTarget: 'none' }), input(), devices);
-    expect(none.executionPlan).toEqual({ kind: 'none', target: 'none' });
+    expect(none.executionPlan).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
 
     const desktop = await resolveDevicePlan(
       deps,
@@ -138,10 +133,14 @@ describe('resolveDevicePlan — managed cloud devices', () => {
       kind: 'device-wakeable',
       target: 'device',
     });
-    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', {
-      deviceId: 'managed-a',
-      scope: 'personal',
-    });
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith(
+      'user-1',
+      {
+        deviceId: 'managed-a',
+        scope: 'personal',
+      },
+      { source: 'run_prewake' },
+    );
     // The waking device is bound by the operation, never probed on the request path.
     expect(result.activeDeviceId).toBeUndefined();
     expect(result.activeDeviceScope).toBe('personal');
@@ -211,5 +210,70 @@ describe('resolveDevicePlan — managed cloud devices', () => {
 
     expect(mocks.findWakeableManagedDevices).not.toHaveBeenCalled();
     expect(mocks.wakeManagedDevice).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveDevicePlan — share visitors', () => {
+  const cloud = { ...online('cloud-1'), managed: true };
+  const devices = { gatewayConfigured: true, onlineDevices: [cloud, online('laptop')] };
+  const visitor = (agencyConfig: Record<string, unknown>, visitorFence?: object) => ({
+    ...ctx(agencyConfig),
+    shareGate: { shareConfig: { toolGrants: [] }, visitorFence },
+  });
+
+  it('runs a visitor with a fence on that cloud machine', async () => {
+    const { executionPlan } = await resolveDevicePlan(
+      deps,
+      visitor(
+        { boundDeviceId: 'cloud-1', executionTarget: 'device' },
+        { deviceId: 'cloud-1', sharedPaths: [] },
+      ),
+      input(),
+      devices,
+    );
+
+    expect(executionPlan).toMatchObject({ deviceId: 'cloud-1', kind: 'device' });
+  });
+
+  it('never picks a cloud machine under a grant for the creator’s computers', async () => {
+    const auto = await resolveDevicePlan(
+      deps,
+      visitor({ executionTarget: 'auto' }),
+      input(),
+      devices,
+    );
+    expect(auto.executionPlan).toMatchObject({ deviceId: 'laptop', kind: 'device' });
+
+    const bound = await resolveDevicePlan(
+      deps,
+      visitor({ boundDeviceId: 'cloud-1', executionTarget: 'device' }),
+      input(),
+      devices,
+    );
+    expect(bound.activeDeviceId).toBeUndefined();
+    // Nor is it woken for them.
+    expect(mocks.findWakeableManagedDevices).toHaveBeenLastCalledWith(
+      expect.anything(),
+      [undefined],
+      ['laptop'],
+    );
+  });
+
+  it('wakes the machine the visitor has a fence on', async () => {
+    mocks.findWakeableManagedDevices.mockResolvedValue([
+      { deviceId: 'cloud-1', scope: 'personal' },
+    ]);
+    const { executionPlan } = await resolveDevicePlan(
+      deps,
+      visitor(
+        { boundDeviceId: 'cloud-1', executionTarget: 'device' },
+        { deviceId: 'cloud-1', sharedPaths: [] },
+      ),
+      input(),
+      { gatewayConfigured: true, onlineDevices: [] },
+    );
+
+    expect(executionPlan).toMatchObject({ deviceId: 'cloud-1', kind: 'device-wakeable' });
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledOnce();
   });
 });

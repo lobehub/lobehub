@@ -32,6 +32,8 @@ vi.mock('@/server/services/user/notify', () => ({ notifyUsers: mockNotifyUsers }
 
 const { notificationRouter } = await import('../notification');
 
+const NOTIFICATION_ID = '3f1c2b9e-6d4a-4f7b-9a1e-2c5d8e7f0a12';
+
 const caller = () => notificationRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
 
 describe('notificationRouter realtime notices', () => {
@@ -40,9 +42,9 @@ describe('notificationRouter realtime notices', () => {
   });
 
   it.each([
-    ['markAsRead', () => caller().markAsRead({ ids: ['n1'] })],
+    ['markAsRead', () => caller().markAsRead({ ids: [NOTIFICATION_ID] })],
     ['markAllAsRead', () => caller().markAllAsRead()],
-    ['archive', () => caller().archive({ id: 'n1' })],
+    ['archive', () => caller().archive({ id: NOTIFICATION_ID })],
     ['archiveAll', () => caller().archiveAll()],
   ])("tells the user's other clients after %s", async (_name, call) => {
     await call();
@@ -56,7 +58,7 @@ describe('notificationRouter realtime notices', () => {
 
   it('does not notify when the write fails', async () => {
     model.archive.mockRejectedValueOnce(new Error('db down'));
-    await expect(caller().archive({ id: 'n1' })).rejects.toThrow('db down');
+    await expect(caller().archive({ id: NOTIFICATION_ID })).rejects.toThrow('db down');
     expect(mockNotifyUsers).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,18 @@ import { CloudSandboxApiName } from './types';
 
 export const CloudSandboxIdentifier = 'lobe-cloud-sandbox';
 
+/**
+ * Same wording as `lobe-local-system`'s `READ_FILE_DESCRIPTION`. The sandbox
+ * service (`readSandboxImageFile`) handles an image path before the provider's
+ * UTF-8 reader sees it: it uploads the bytes and returns the visual result the
+ * desktop returns. A description that only promised a string made models
+ * convert images to ASCII or base64 in the shell, and then misread them.
+ * The sandbox reader does not parse PDF or DOCX, so the text part of the
+ * description is narrower than the desktop one.
+ */
+export const CLOUD_SANDBOX_READ_FILE_DESCRIPTION =
+  'Read text files in the sandbox (source code, txt/md/json/csv/yaml/xml/logs, SVG source, etc.) or image files (PNG/JPEG/GIF/WebP: .png/.jpg/.jpeg/.gif/.webp). For an image path, call readFile directly: the image is uploaded and returned as a visual tool result you can see. Never use shell commands or code to convert images to ASCII art, base64/data URI text or pixel dumps, and never copy encoded image data between tools. Images over 10 MB are refused with "Image file is too large to preview"; save a downscaled copy (e.g. with Pillow) and read that instead. If the result says the image upload is unavailable, tell the user you cannot view it instead of converting it to text. Other binary files (PDF/DOCX/XLSX/archives) are not parsed: extract their text with runCommand or executeCode using the pre-installed tools (pdftotext, pandoc, python-docx, openpyxl).';
+
 export const CloudSandboxManifest: BuiltinToolManifest = {
   api: [
     {
@@ -50,8 +62,7 @@ export const CloudSandboxManifest: BuiltinToolManifest = {
       },
     },
     {
-      description:
-        'Read the content of a specific file. Input should be the file path. Output is the file content as a string.',
+      description: CLOUD_SANDBOX_READ_FILE_DESCRIPTION,
       name: CloudSandboxApiName.readFile,
       parameters: {
         properties: {

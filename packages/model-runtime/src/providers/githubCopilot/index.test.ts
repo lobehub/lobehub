@@ -657,13 +657,10 @@ describe('LobeGithubCopilotAI', () => {
       vi.doUnmock('@anthropic-ai/sdk');
     });
 
-    it('should price claude responses at the cache ttl that was sent', async () => {
+    it("should send another provider's tool call IDs in the format Claude accepts", async () => {
       vi.resetModules();
 
-      const anthropicMessagesCreateMock = vi.fn().mockResolvedValue({
-        tee: () => [new ReadableStream(), new ReadableStream()],
-      });
-      const anthropicStreamMock = vi.fn(() => new ReadableStream());
+      const anthropicMessagesCreateMock = vi.fn().mockRejectedValue({ status: 500 });
 
       vi.doMock('@anthropic-ai/sdk', () => {
         return {
@@ -674,45 +671,44 @@ describe('LobeGithubCopilotAI', () => {
           },
         };
       });
-      vi.doMock('../../core/protocols/anthropicMessages/stream', async (importOriginal) => ({
-        ...(await importOriginal<Record<string, unknown>>()),
-        AnthropicStream: anthropicStreamMock,
-      }));
-      vi.doMock('../../utils/getModelPricing', () => ({
-        getModelPricing: vi.fn().mockResolvedValue(undefined),
-      }));
 
       const { LobeGithubCopilotAI: ReloadedLobeGithubCopilotAI } = await import('./index');
 
-      const futureTime = Date.now() + 600_000;
       const instance = new ReloadedLobeGithubCopilotAI({
         bearerToken: 'cached-bearer-token',
-        bearerTokenExpiresAt: futureTime,
+        bearerTokenExpiresAt: Date.now() + 600_000,
         oauthAccessToken: 'ghu_oauth',
       });
 
-      await instance.chat({
-        contextCachingTTL: '1h',
-        messages: [
-          { content: 'You are a helpful assistant', role: 'system' },
-          { content: 'hello', role: 'user' },
-        ],
-        model: 'claude-opus-5',
-      } as any);
+      await expect(
+        instance.chat({
+          messages: [
+            { content: 'hi', role: 'user' },
+            {
+              content: '',
+              role: 'assistant',
+              tool_calls: [
+                {
+                  function: { arguments: '{}', name: 'search' },
+                  id: 'functions.search:0',
+                  type: 'function',
+                },
+              ],
+            },
+            { content: 'found', role: 'tool', tool_call_id: 'functions.search:0' },
+          ],
+          model: 'claude-opus-4.6',
+        } as any),
+      ).rejects.toBeDefined();
 
       const payload = anthropicMessagesCreateMock.mock.calls[0][0];
 
-      expect(payload.system[0].cache_control).toEqual({ ttl: '1h', type: 'ephemeral' });
-      expect(anthropicStreamMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          payload: expect.objectContaining({ pricingOptions: { lookupParams: { ttl: '1h' } } }),
-        }),
-      );
+      expect(JSON.stringify(payload.messages).match(/functions[^"]+/g)).toEqual([
+        'functions_x2e_search_x3a_0',
+        'functions_x2e_search_x3a_0',
+      ]);
 
       vi.doUnmock('@anthropic-ai/sdk');
-      vi.doUnmock('../../core/protocols/anthropicMessages/stream');
-      vi.doUnmock('../../utils/getModelPricing');
     });
   });
 });

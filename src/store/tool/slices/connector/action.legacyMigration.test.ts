@@ -69,9 +69,9 @@ describe('legacy MCP migration with the connector and plugin stores', () => {
 
   it('finishes the save and removes the legacy plugin while list reads are pending', async () => {
     const refresh = Promise.withResolvers<[]>();
-    vi.mocked(connector.list.query).mockReturnValue(refresh.promise);
-    vi.mocked(connector.listAgentBound.query).mockReturnValue(refresh.promise);
-    vi.mocked(plugin.getPlugins.query).mockReturnValue(refresh.promise);
+    vi.mocked(connector.list.query).mockReturnValue(refresh.promise as never);
+    vi.mocked(connector.listAgentBound.query).mockReturnValue(refresh.promise as never);
+    vi.mocked(plugin.getPlugins.query).mockReturnValue(refresh.promise as never);
     const completed = vi.fn();
     const save = useToolStore.getState().migrateLegacyPlugin(legacy, legacy).then(completed);
     try {
@@ -182,6 +182,8 @@ describe('legacy MCP migration with the connector and plugin stores', () => {
     ] as never);
     vi.mocked(connector.startOAuth.mutate).mockResolvedValue({
       authorizationUrl: 'https://auth.example.com',
+      callbackUrl: 'https://lobe.example.com/oauth/connector/callback',
+      flowId: 'flow-1',
     });
     const popup = {} as Window;
 
@@ -195,12 +197,14 @@ describe('legacy MCP migration with the connector and plugin stores', () => {
       popup,
     );
 
-    expect(connector.startOAuth.mutate).toHaveBeenCalledWith({ id: 'created' });
-    expect(waitForConnectorOAuth).toHaveBeenCalledWith(
-      popup,
-      'created',
-      'https://auth.example.com',
-    );
+    expect(connector.startOAuth.mutate).toHaveBeenCalledWith({
+      acceptsCallbackUrl: true,
+      id: 'created',
+    });
+    expect(waitForConnectorOAuth).toHaveBeenCalledWith(popup, 'created', {
+      authorizationUrl: 'https://auth.example.com',
+      callbackUrl: 'https://lobe.example.com/oauth/connector/callback',
+    });
     expect(vi.mocked(connector.syncTools.mutate).mock.invocationCallOrder[0]).toBeGreaterThan(
       vi.mocked(waitForConnectorOAuth).mock.invocationCallOrder[0],
     );

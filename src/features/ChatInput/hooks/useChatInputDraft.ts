@@ -2,7 +2,14 @@ import type { IEditor } from '@lobehub/editor';
 import { debounce } from 'es-toolkit/compat';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { getDraftEntry, removeDraftIfUnchanged, saveDraft } from '../draftStorage';
+import {
+  clearHydratedDraftState,
+  getDraftEntry,
+  markDraftHydrating,
+  recordHydratedDraft,
+  removeDraftIfUnchanged,
+  saveDraft,
+} from '../draftStorage';
 import { canSerialize, writeDocument } from '../editorDocument';
 import { useStoreApi } from '../store';
 
@@ -79,7 +86,17 @@ export const useChatInputDraft = () => {
 
       if (!editor.isEmpty) return;
 
-      if (draft) writeDocument(editor, 'json', draft.json);
+      if (draft) {
+        markDraftHydrating(draftKey);
+        writeDocument(editor, 'json', draft.json);
+        const immediate = storeApi.getState().getMarkdownContent?.();
+        if (typeof immediate === 'string' && immediate.trim().length > 0) {
+          recordHydratedDraft(draftKey, immediate);
+        }
+        storeApi.getState().updateMarkdownContent?.();
+      } else {
+        clearHydratedDraftState(draftKey);
+      }
     },
     [storeApi],
   );
@@ -102,6 +119,7 @@ export const useChatInputDraft = () => {
         if (!canSerialize(editor)) return;
         editor!.cleanDocument();
         restoreDraft(editor!);
+        storeApi.getState().updateMarkdownContent?.();
         if (!state.mobile) editor!.focus();
       }),
     [persistDraftFor, restoreDraft, saveDraftDebounced, storeApi],

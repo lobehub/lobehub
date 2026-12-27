@@ -257,7 +257,7 @@ describe('marketplace OAuth MCP installation', () => {
     vi.mocked(waitForConnectorOAuth).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          complete = resolve;
+          complete = () => resolve(undefined);
         }),
     );
     const installation = actions.authorizeMCPPlugin('market-mcp');

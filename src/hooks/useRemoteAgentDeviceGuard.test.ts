@@ -55,7 +55,9 @@ const bindCodexTo = (boundDeviceId: string) =>
     },
     canDisplayExecutionTarget: true,
     canSelectExecutionTarget: true,
+    executionTargetOverridden: false,
     isPreferenceLoading: false,
+    topicDeviceUnknown: false,
     workspaceScoped: false,
   });
 
@@ -103,7 +105,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       { data: [{ channels: [], deviceId: 'my-device', online: true }] as never, updatedAt: 1 },
     );
     let answer: (devices: never) => void = () => {};
-    mockedListDevices.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    mockedListDevices.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)) as never,
+    );
 
     const { result } = renderHook(() => useRemoteAgentDeviceGuard({ agentId: 'agent-1' }), {
       wrapper,
@@ -117,6 +121,28 @@ describe('useRemoteAgentDeviceGuard', () => {
 
     act(() => answer([{ deviceId: 'my-device', online: true }] as never));
     await waitFor(() => expect(result.current.status).toBe('ok'));
+  });
+
+  it('names the bound device by its alias, then hostname, and never by its raw id', async () => {
+    bindCodexTo('my-device');
+    const named = { deviceId: 'my-device', friendlyName: 'Build Server', hostname: 'build-box' };
+    mockedListDevices.mockResolvedValue([{ ...named, online: false }] as never);
+
+    const { result } = renderHook(() => useRemoteAgentDeviceGuard({ agentId: 'agent-1' }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.status).toBe('device-offline'));
+    expect(result.current.deviceName).toBe('Build Server');
+
+    const rename = (patch: object) =>
+      act(() => {
+        mockedListDevices.mockResolvedValue([{ ...named, ...patch, online: false }] as never);
+        result.current.refresh();
+      });
+    rename({ friendlyName: null });
+    await waitFor(() => expect(result.current.deviceName).toBe('build-box'));
+    rename({ friendlyName: null, hostname: null });
+    await waitFor(() => expect(result.current.deviceName).toBeUndefined());
   });
 
   it('allows sending when the device list cannot be read', async () => {
@@ -139,7 +165,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
+      topicDeviceUnknown: false,
       workspaceScoped: false,
     });
     mockedListDevices.mockResolvedValue([{ deviceId: 'my-device', online: false }] as never);
@@ -169,7 +197,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
+      topicDeviceUnknown: false,
       workspaceScoped: false,
     });
     mockedListDevices.mockResolvedValue([
@@ -193,7 +223,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
+      topicDeviceUnknown: false,
       workspaceScoped: false,
     });
     mockedListDevices.mockResolvedValue([{ deviceId: 'my-device', online: false }] as never);
@@ -213,7 +245,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
+      topicDeviceUnknown: false,
       workspaceScoped: true,
     });
     mockedListDevices.mockResolvedValue([]);
@@ -235,7 +269,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
+      topicDeviceUnknown: false,
       workspaceScoped: false,
     });
     mockedListDevices.mockResolvedValue([
@@ -264,7 +300,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: true,
+      topicDeviceUnknown: false,
       workspaceScoped: true,
     });
     // The shared row's device reads offline — not this member's pick, so no banner.
@@ -284,7 +322,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       agencyConfig: { heterogeneousProvider: { type: 'codex' } },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
+      topicDeviceUnknown: false,
       workspaceScoped: false,
     });
 
@@ -306,7 +346,9 @@ describe('useRemoteAgentDeviceGuard', () => {
       },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
+      topicDeviceUnknown: false,
       workspaceScoped: false,
     }));
     mockedListDevices.mockResolvedValue([

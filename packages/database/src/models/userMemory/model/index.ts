@@ -21,7 +21,6 @@ import {
   create,
   createActivityMemory,
   createContextMemory,
-  createExperienceMemory,
   createPreferenceMemory,
 } from './create';
 import { findById, findUserMemoryRawById, getMemoryDetail } from './detail';
@@ -33,30 +32,24 @@ import {
   removeIdentityEntry,
   updateIdentityEntry,
 } from './identities';
+import { updateActivityEntry, updateContextEntry, updatePreferenceEntry } from './layers';
 import type { ListMemoriesItem, ListMemoriesParams } from './listMemories';
 import { listMemories } from './listMemories';
 import { queryMemories } from './queryMemories';
 import {
   deleteAllMemories,
   deleteMemory,
+  removeActivityEntry,
   removeContextEntry,
-  removeExperienceEntry,
   removePreferenceEntry,
 } from './remove';
-import {
-  search,
-  searchActivities,
-  searchContexts,
-  searchExperiences,
-  searchPreferences,
-} from './search';
+import { search, searchActivities, searchContexts, searchPreferences } from './search';
 import { queryIdentityRoles, queryTags } from './tags';
 import type {
   AddIdentityEntryParams,
   BaseCreateUserMemoryParams,
   CreateUserMemoryActivityParams,
   CreateUserMemoryContextParams,
-  CreateUserMemoryExperienceParams,
   CreateUserMemoryParams,
   CreateUserMemoryPreferenceParams,
   GetMemoryDetailParams,
@@ -65,10 +58,12 @@ import type {
   QueryUserMemoriesParams,
   SearchUserMemoryParams,
   SearchUserMemoryWithEmbeddingParams,
+  UpdateActivityEntryParams,
+  UpdateContextEntryParams,
   UpdateContextVectorsParams,
-  UpdateExperienceVectorsParams,
   UpdateIdentityEntryParams,
   UpdateIdentityVectorsParams,
+  UpdatePreferenceEntryParams,
   UpdatePreferenceVectorsParams,
   UpdateUserMemoryVectorsParams,
   UserMemorySearchAggregatedResult,
@@ -76,7 +71,6 @@ import type {
 import {
   updateActivityVectors,
   updateContextVectors,
-  updateExperienceVectors,
   updateIdentityVectors,
   updatePreferenceVectors,
   updateUserMemory,
@@ -247,7 +241,6 @@ export class UserMemoryModel {
       memoryWhere: (table) => this.memoryWhere(table),
       searchActivities: (params) => this.searchActivities(params),
       searchContexts: (params) => this.searchContexts(params),
-      searchExperiences: (params) => this.searchExperiences(params),
       searchPreferences: (params) => this.searchPreferences(params),
       get topicModel() {
         return model.topicModel;
@@ -315,9 +308,6 @@ export class UserMemoryModel {
   createContextMemory = (params: CreateUserMemoryContextParams) =>
     createContextMemory(this.context, params);
 
-  createExperienceMemory = (params: CreateUserMemoryExperienceParams) =>
-    createExperienceMemory(this.context, params);
-
   createActivityMemory = (params: CreateUserMemoryActivityParams) =>
     createActivityMemory(this.context, params);
 
@@ -382,9 +372,6 @@ export class UserMemoryModel {
   updateIdentityVectors = (id: string, vectors: UpdateIdentityVectorsParams) =>
     updateIdentityVectors(this.context, id, vectors);
 
-  updateExperienceVectors = (id: string, vectors: UpdateExperienceVectorsParams) =>
-    updateExperienceVectors(this.context, id, vectors);
-
   updateActivityVectors = (
     id: string,
     vectors: { feedbackVector?: number[] | null; narrativeVector?: number[] | null },
@@ -399,11 +386,19 @@ export class UserMemoryModel {
 
   removeContextEntry = (contextId: string) => removeContextEntry(this.context, contextId);
 
-  removeExperienceEntry = (experienceId: string) =>
-    removeExperienceEntry(this.context, experienceId);
-
   removePreferenceEntry = (preferenceId: string) =>
     removePreferenceEntry(this.context, preferenceId);
+
+  removeActivityEntry = (activityId: string) => removeActivityEntry(this.context, activityId);
+
+  updateContextEntry = (params: UpdateContextEntryParams) =>
+    updateContextEntry(this.context, params);
+
+  updatePreferenceEntry = (params: UpdatePreferenceEntryParams) =>
+    updatePreferenceEntry(this.context, params);
+
+  updateActivityEntry = (params: UpdateActivityEntryParams) =>
+    updateActivityEntry(this.context, params);
 
   delete = (id: string) => deleteMemory(this.context, id);
 
@@ -412,8 +407,6 @@ export class UserMemoryModel {
   searchActivities = (params: SearchLayerParams) => searchActivities(this.context, params);
 
   searchContexts = (params: SearchLayerParams) => searchContexts(this.context, params);
-
-  searchExperiences = (params: SearchLayerParams) => searchExperiences(this.context, params);
 
   searchPreferences = (params: SearchLayerParams) => searchPreferences(this.context, params);
 

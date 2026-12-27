@@ -192,7 +192,7 @@ describe('Hunyuan models', () => {
         enabled: true,
         maxOutput: 128_000,
         settings: {
-          reasoningEffort: { levels: ['no_think', 'low', 'high'] },
+          reasoningEffort: { levels: ['none', 'low', 'high'] },
         },
         type: 'chat',
       }),
@@ -466,6 +466,9 @@ describe('recent direct-provider models', () => {
     ['google', 'gemini-4-neon', 'high'],
     ['vertexai', 'gemini-4-neon', 'high'],
     ['openrouter', 'google/gemini-4-neon', 'high'],
+    ['google', 'gemini-helium', 'high'],
+    ['vertexai', 'gemini-helium', 'high'],
+    ['openrouter', 'google/gemini-helium', 'high'],
     ['xai', 'grok-4.6', 'high'],
     ['qwen', 'qwen3.8-max', 'medium'],
     ['qwen', 'qwen3.8-max-0902', 'medium'],
@@ -623,47 +626,6 @@ describe('subscription model catalogs', () => {
   );
 });
 
-describe('anthropic contextCachingTTL extend param', () => {
-  // Cache writes tiered by prompt length: the runtime supplies no tier to a `ttl` lookup, so these
-  // cards cannot price a 1h write and do not offer the toggle.
-  const TIERED_CACHE_WRITE_CARDS = new Set(['claude-haiku-5-5']);
-
-  const cacheWriteUnit = (card: { pricing?: { units?: any[] } }) =>
-    card.pricing?.units?.find((unit) => unit.name === 'textInput_cacheWrite');
-
-  it('is offered on every caching anthropic card except the tiered-cache-write ones', async () => {
-    const { default: anthropicModels } = await import('../anthropic');
-    const cachingCards = anthropicModels.filter((m) =>
-      m.settings?.extendParams?.includes('disableContextCaching'),
-    );
-
-    expect(cachingCards.length).toBeGreaterThan(0);
-    for (const card of cachingCards) {
-      if (TIERED_CACHE_WRITE_CARDS.has(card.id)) {
-        expect(cacheWriteUnit(card)?.strategy, card.id).toBe('tiered');
-        expect(card.settings?.extendParams, card.id).not.toContain('contextCachingTTL');
-      } else {
-        expect(card.settings?.extendParams, card.id).toContain('contextCachingTTL');
-      }
-    }
-  });
-
-  it('prices both ttls by ttl alone wherever it is offered', async () => {
-    const { default: anthropicModels } = await import('../anthropic');
-    const ttlToggleCards = anthropicModels.filter((m) =>
-      m.settings?.extendParams?.includes('contextCachingTTL'),
-    );
-
-    expect(ttlToggleCards.length).toBeGreaterThan(0);
-    for (const card of ttlToggleCards) {
-      const unit = cacheWriteUnit(card);
-      expect(unit?.strategy, card.id).toBe('lookup');
-      expect(unit?.lookup?.pricingParams, card.id).toEqual(['ttl']);
-      expect(Object.keys(unit?.lookup?.prices ?? {}).sort(), card.id).toEqual(['1h', '5m']);
-    }
-  });
-});
-
 describe('Anthropic cache-write pricing', () => {
   it('lists both the 5-minute and 1-hour cache-write prices for flat-priced models', () => {
     // Official multipliers: a 5-minute write is 1.25x base input, a 1-hour write is 2x.
@@ -744,6 +706,90 @@ describe('Google context-caching pricing', () => {
   it('lists the audio cache read for Gemini 3 Flash Preview', () => {
     expect(units('gemini-3-flash-preview')).toContainEqual(fixed('audioInput_cacheRead', 0.1));
   });
+
+  // https://cloud.google.com/model-garden/pricing?hl=en (Global region: 10% of input rate)
+  it.each([
+    [ModelProvider.Google, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-3:image', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-2.1', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-2.1:image', 0.15],
+    [ModelProvider.Google, 'gemini-3.1-flash-image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image:image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image-preview', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image-preview:image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-lite-image', 0.025],
+    [ModelProvider.Google, 'gemini-3.1-flash-lite-image:image', 0.025],
+    [ModelProvider.Google, 'gemini-3-pro-image-preview', 0.2],
+    [ModelProvider.Google, 'gemini-3-pro-image-preview:image', 0.2],
+    [ModelProvider.VertexAI, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.VertexAI, 'gemini-3.1-flash-image-preview', 0.05],
+    [ModelProvider.VertexAI, 'gemini-3-pro-image-preview', 0.2],
+    [ModelProvider.LobeBase, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.LobeBase, 'gemini-nano-banana-2.1', 0.15],
+    [ModelProvider.LobeBase, 'gemini-3.1-flash-image', 0.05],
+    [ModelProvider.LobeBase, 'gemini-3.1-flash-lite-image', 0.025],
+    [ModelProvider.LobeBase, 'gemini-3-pro-image-preview', 0.2],
+  ])(
+    'lists text and image cache reads for Nano Banana model %s/%s',
+    (providerId, id, expectedRate) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === providerId && entry.id === id,
+      );
+      expect(model?.pricing?.units).toEqual(
+        expect.arrayContaining([
+          fixed('textInput_cacheRead', expectedRate),
+          fixed('imageInput_cacheRead', expectedRate),
+        ]),
+      );
+    },
+  );
+});
+
+describe('Gemini Helium cards', () => {
+  it.each([
+    ['google', 'gemini-helium'],
+    ['vertexai', 'gemini-helium'],
+    ['openrouter', 'google/gemini-helium'],
+  ])(
+    'exposes %s/%s with 5 thinking levels, $1.50/$7.50/$0.075 pricing and 2026-03 cutoff',
+    (providerId, id) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === providerId && entry.id === id,
+      );
+      expect(model).toMatchObject({
+        contextWindowTokens: 1_048_576,
+        enabled: true,
+        family: 'gemini',
+        knowledgeCutoff: '2026-03',
+        maxOutput: 65_536,
+        releasedAt: '2026-12-18',
+        settings: {
+          disabledParams: ['temperature', 'top_p'],
+          reasoningEffort: {
+            default: 'high',
+            levels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          },
+        },
+        type: 'chat',
+      });
+      expect(model?.pricing?.units).toEqual(
+        expect.arrayContaining([
+          { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+        ]),
+      );
+    },
+  );
+
+  it('marks only the Gemini API card as the official price source', () => {
+    const official = LOBE_DEFAULT_MODEL_LIST.filter(
+      (entry) => entry.id === 'gemini-helium' && entry.isOfficial,
+    );
+    expect(official.map((entry) => entry.providerId)).toEqual(['google']);
+  });
 });
 
 describe('Gemini 4 Neon pricing', () => {
@@ -791,5 +837,27 @@ describe('reasoning effort declarations', () => {
       (entry) => entry.providerId === 'minimax' && entry.id === 'MiniMax-M3.1-Flash',
     );
     expect(model?.settings?.reasoningEffort?.default).toBe('max');
+  });
+});
+
+describe('OpenRouter decision models', () => {
+  it('exposes TypeSafe Jev 1.16 with its 262k context window and standard list price', () => {
+    const model = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.providerId === ModelProvider.OpenRouter && entry.id === 'typesafe/jev-1.16',
+    );
+
+    expect(model).toMatchObject({
+      contextWindowTokens: 262_144,
+      displayName: 'Jev 1.16',
+      family: 'jev',
+      generation: 'jev-1.16',
+      pricing: {
+        currency: 'USD',
+        units: [{ name: 'textInput', rate: 0.042, strategy: 'fixed', unit: 'millionTokens' }],
+      },
+      releasedAt: '2026-12-16',
+      type: 'decision',
+    });
+    expect(model?.isOfficial).toBeUndefined();
   });
 });

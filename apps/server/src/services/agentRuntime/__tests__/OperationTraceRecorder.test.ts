@@ -306,7 +306,7 @@ describe('OperationTraceRecorder', () => {
         totalTokens: 200,
         userId: 'u-1',
       });
-      expect(store.removePartial).toHaveBeenCalledWith('op-done');
+      expect(store.removePartial).toHaveBeenCalledWith('op-done', []);
     });
 
     it('appends a synthetic failed step when called from the error path', async () => {

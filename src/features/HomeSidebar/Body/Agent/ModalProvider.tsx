@@ -185,7 +185,7 @@ const CreateAgentIdentityRenderer = memo<CreateAgentIdentityRendererProps>(
     openArgsRef.current = {
       groupId,
       onClosed: onClose,
-      onCreated: (agentId, { device }) => navigate(resolveCreatedAgentPath(agentId, device)),
+      onCreated: (agentId) => navigate(resolveCreatedAgentPath(agentId)),
       visibility,
     };
 

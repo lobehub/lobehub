@@ -109,6 +109,22 @@ describe('createBrowserModelParamsProviders', () => {
 });
 
 describe('resolveBrowserModelParams', () => {
+  it('only sends the cache lifetime of the enabled model on the selected provider', async () => {
+    const model = 'claude-opus-4-6';
+    const card = { abilities: {}, id: model, type: 'chat' } as const;
+    useAiInfraStore.setState({
+      enabledAiModels: [
+        { ...card, providerId: 'bedrock' },
+        { ...card, providerId: 'anthropic', settings: { contextCachingTTL: '1h' } },
+      ],
+    });
+    const resolve = (provider: string) =>
+      resolveBrowserModelParams({ chatConfig: {}, model, provider });
+
+    expect((await resolve('anthropic')).resolvedExtendParams).toEqual({ contextCachingTTL: '1h' });
+    expect((await resolve('bedrock')).resolvedExtendParams).toStrictEqual({});
+  });
+
   it('applies the shared rules over the stores', async () => {
     const resolved = await resolveBrowserModelParams({
       agentId: 'agt_1',

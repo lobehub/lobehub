@@ -2,7 +2,7 @@
 
 import { Accordion, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import { ArrowUpRight } from 'lucide-react';
-import { Fragment, memo, useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Link } from 'react-router';
 
 import { ICON_SIZE } from '@/const/iconSize';
@@ -11,15 +11,12 @@ import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/compon
 import { SearchSection } from '@/features/SettingsSearch';
 import { useSettingsScopeTitle } from '@/features/SettingsSwitch/useSettingsScopeTitle';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { useActiveLocation } from '@/hooks/useActiveLocation';
-import { SettingsTabs } from '@/store/global/initialState';
 import { isModifierClick } from '@/utils/navigation';
 
 import { SettingsGroupKey } from '../../hooks/useCategory';
 import { useExpandedSettingsGroups } from '../../hooks/useExpandedSettingsGroups';
 import { usePersonalSettingsScope } from '../../hooks/usePersonalSettingsScope';
 import { usePersonalSettingsSearchScope } from '../../hooks/useSettingsSearchScope';
-import MemorySubNav from '../../memory/MemorySubNav';
 
 const PERSONAL_SPACE = { kind: 'personal' } as const;
 
@@ -42,11 +39,6 @@ const Body = memo(() => {
   );
   const searchScope = usePersonalSettingsSearchScope(searchGroups);
   const navigate = useWorkspaceAwareNavigate();
-  const location = useActiveLocation();
-
-  // Only Memory lists its sub-pages here; other tabs keep their row active on `:sub`.
-  const activeSubSection =
-    activeTab === SettingsTabs.Memory ? location.pathname.split('/')[3] : undefined;
 
   const { expandedGroups, onExpandedGroupsChange } = useExpandedSettingsGroups(
     scopeGroups,
@@ -70,38 +62,34 @@ const Body = memo(() => {
                 {group.items.map((item) => {
                   const url = tabUrl(item.key);
                   return (
-                    <Fragment key={item.key}>
-                      <Link
-                        to={url}
-                        onClick={(e) => {
-                          if (isModifierClick(e)) return;
-                          e.preventDefault();
-                          navigate(url);
-                        }}
-                      >
-                        <NavItem
-                          active={!item.href && activeTab === item.key && !activeSubSection}
-                          icon={item.icon}
-                          title={item.label}
-                          slots={
-                            item.external
-                              ? {
-                                  titleSuffix: (
-                                    <Icon
-                                      color={cssVar.colorTextQuaternary}
-                                      icon={ArrowUpRight}
-                                      size={ICON_SIZE.sm}
-                                    />
-                                  ),
-                                }
-                              : undefined
-                          }
-                        />
-                      </Link>
-                      {item.key === SettingsTabs.Memory && activeTab === item.key && (
-                        <MemorySubNav activeSection={activeSubSection} />
-                      )}
-                    </Fragment>
+                    <Link
+                      key={item.key}
+                      to={url}
+                      onClick={(e) => {
+                        if (isModifierClick(e)) return;
+                        e.preventDefault();
+                        navigate(url);
+                      }}
+                    >
+                      <NavItem
+                        active={!item.href && activeTab === item.key}
+                        icon={item.icon}
+                        title={item.label}
+                        slots={
+                          item.external
+                            ? {
+                                titleSuffix: (
+                                  <Icon
+                                    color={cssVar.colorTextQuaternary}
+                                    icon={ArrowUpRight}
+                                    size={ICON_SIZE.sm}
+                                  />
+                                ),
+                              }
+                            : undefined
+                        }
+                      />
+                    </Link>
                   );
                 })}
               </Flexbox>

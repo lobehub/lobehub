@@ -4,8 +4,6 @@ import type {
   UserMemoryActivityInsert,
   UserMemoryContext,
   UserMemoryContextInsert,
-  UserMemoryExperience,
-  UserMemoryExperienceInsert,
   UserMemoryPreference,
   UserMemoryPreferenceInsert,
 } from '@lobechat/types';
@@ -15,14 +13,12 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesPreferences,
 } from '../../../schemas';
 import type { UserMemoryModelContext } from './context';
 import type {
   CreateUserMemoryActivityParams,
   CreateUserMemoryContextParams,
-  CreateUserMemoryExperienceParams,
   CreateUserMemoryParams,
   CreateUserMemoryPreferenceParams,
 } from './types';
@@ -83,49 +79,6 @@ export const createContextMemory = async (
     const [context] = await tx.insert(userMemoriesContexts).values(contextValues).returning();
 
     return { context, memory };
-  });
-};
-
-export const createExperienceMemory = async (
-  ctx: UserMemoryModelContext,
-  params: CreateUserMemoryExperienceParams,
-): Promise<{
-  experience: UserMemoryExperience;
-  memory: UserMemory;
-}> => {
-  return ctx.db.transaction(async (tx) => {
-    const baseValues = ctx.buildBaseMemoryInsertValues(params, {
-      metadata: params.experience.metadata ?? null,
-      tags: params.experience.tags ?? null,
-    });
-
-    const [memory] = await tx.insert(userMemories).values(baseValues).returning();
-    if (!memory) throw new Error('Failed to create user memory experience');
-
-    const experienceValues = {
-      action: params.experience.action ?? null,
-      actionVector: params.experience.actionVector ?? null,
-      capturedAt: params.experience.capturedAt,
-      keyLearning: params.experience.keyLearning ?? null,
-      keyLearningVector: params.experience.keyLearningVector ?? null,
-      metadata: params.experience.metadata ?? null,
-      possibleOutcome: params.experience.possibleOutcome ?? null,
-      reasoning: params.experience.reasoning ?? null,
-      scoreConfidence: params.experience.scoreConfidence ?? null,
-      situation: params.experience.situation ?? null,
-      situationVector: params.experience.situationVector ?? null,
-      tags: params.experience.tags ?? [],
-      type: params.experience.type ?? params.memoryType ?? null,
-      userId: ctx.userId,
-      userMemoryId: memory.id,
-    } satisfies UserMemoryExperienceInsert;
-
-    const [experience] = await tx
-      .insert(userMemoriesExperiences)
-      .values(experienceValues)
-      .returning();
-
-    return { experience, memory };
   });
 };
 

@@ -71,7 +71,7 @@ const listData = (items: FileListItem[], total?: number): FileListData => ({
 });
 
 /** Never-resolving fetch: the first frame can only come from storage. */
-const pending = () => new Promise<never>(() => {});
+const pending = () => new Promise<never>(() => {}) as never;
 
 const MutateBridge = () => {
   const { mutate } = useSWRConfig();
@@ -169,10 +169,12 @@ describe('fileManager replicas', () => {
     const firstPage = Array.from({ length: 50 }, (_, i) => file(`file-${i}`));
     const secondPage = Array.from({ length: 5 }, (_, i) => file(`file-${50 + i}`));
     vi.mocked(lambdaClient.file.getKnowledgeItems.query).mockImplementation(
-      async (params: any) =>
-        ((params?.offset ?? 0) === 0
-          ? { hasMore: true, items: firstPage }
-          : { hasMore: false, items: secondPage }) as any,
+      (params) =>
+        Promise.resolve(
+          (params?.offset ?? 0) === 0
+            ? { hasMore: true, items: firstPage }
+            : { hasMore: false, items: secondPage },
+        ) as never,
     );
 
     renderHook(
@@ -198,10 +200,12 @@ describe('fileManager replicas', () => {
     const head = Array.from({ length: 50 }, (_, i) => file(`file-${i}`));
     const tail = Array.from({ length: 5 }, (_, i) => file(`file-${50 + i}`));
     vi.mocked(lambdaClient.file.getKnowledgeItems.query).mockImplementation(
-      async (params: any) =>
-        ((params?.offset ?? 0) === 0
-          ? { hasMore: true, items: head }
-          : { hasMore: false, items: tail }) as any,
+      (params) =>
+        Promise.resolve(
+          (params?.offset ?? 0) === 0
+            ? { hasMore: true, items: head }
+            : { hasMore: false, items: tail },
+        ) as never,
     );
 
     renderHook(
@@ -230,11 +234,11 @@ describe('fileManager replicas', () => {
   it('keeps paging open when a revalidated head still has rows beyond the loaded depth', async () => {
     // 150 rows on the server: two full pages (`hasMore`) plus a terminal page.
     const page = (start: number) => Array.from({ length: 50 }, (_, i) => file(`a-${start + i}`));
-    vi.mocked(lambdaClient.file.getKnowledgeItems.query).mockImplementation(async (params: any) => {
+    vi.mocked(lambdaClient.file.getKnowledgeItems.query).mockImplementation((params) => {
       const offset = params?.offset ?? 0;
-      if (offset === 0) return { hasMore: true, items: page(0) } as any;
-      if (offset === 50) return { hasMore: true, items: page(50) } as any;
-      return { hasMore: false, items: page(100) } as any;
+      if (offset === 0) return Promise.resolve({ hasMore: true, items: page(0) }) as never;
+      if (offset === 50) return Promise.resolve({ hasMore: true, items: page(50) }) as never;
+      return Promise.resolve({ hasMore: false, items: page(100) }) as never;
     });
 
     renderHook(
@@ -271,10 +275,12 @@ describe('fileManager replicas', () => {
     const visible = (start: number, count: number) =>
       Array.from({ length: count }, (_, i) => file(`v-${start + i}`));
     vi.mocked(lambdaClient.file.getKnowledgeItems.query).mockImplementation(
-      async (params: any) =>
-        ((params?.offset ?? 0) === 0
-          ? { hasMore: true, items: visible(0, 40) }
-          : { hasMore: false, items: visible(40, 5) }) as any,
+      (params) =>
+        Promise.resolve(
+          (params?.offset ?? 0) === 0
+            ? { hasMore: true, items: visible(0, 40) }
+            : { hasMore: false, items: visible(40, 5) },
+        ) as never,
     );
 
     renderHook(

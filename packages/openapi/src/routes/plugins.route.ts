@@ -10,12 +10,7 @@ import { requireAuth } from '../middleware/auth';
 import { requireAnyPermission } from '../middleware/permission-check';
 import { DeletedResourceSchema } from '../types/common.type';
 import { EvalPaginationSchema } from '../types/eval-resource.type';
-import {
-  InstalledPluginListSchema,
-  InstalledPluginSchema,
-  PluginIdentifierParamSchema,
-  UpdatePluginRequestSchema,
-} from '../types/plugin.type';
+import { InstalledPluginListSchema, PluginIdentifierParamSchema } from '../types/plugin.type';
 
 export const PluginsRoutes = new Hono();
 PluginsRoutes.get(
@@ -32,23 +27,6 @@ PluginsRoutes.get(
 );
 
 const requireWrite = requireAnyPermission(getAllScopePermissions('AGENT_UPDATE'));
-
-PluginsRoutes.patch(
-  '/:identifier',
-  routeDoc({
-    data: InstalledPluginSchema,
-    description:
-      'Changes the manifest, settings or custom connection parameters of an installed plugin.',
-    errors: [404],
-    summary: 'Update an installed plugin',
-    tags: ['plugins'],
-  }),
-  requireAuth,
-  requireWrite,
-  zValidator('param', PluginIdentifierParamSchema),
-  zValidator('json', UpdatePluginRequestSchema),
-  async (c) => new PluginController().updatePlugin(c),
-);
 
 PluginsRoutes.delete(
   '/:identifier',

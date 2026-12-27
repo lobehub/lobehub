@@ -152,7 +152,7 @@ describe('buildConnectorManifests approval', () => {
       modelRuntimeConfig: { model: 'm', provider: 'p' },
       operationId: 'op',
     });
-    const [instruction] = await agent.runner(
+    const result = await agent.runner(
       {
         payload: { hasToolsCalling: true, parentMessageId: 'msg', toolsCalling: [toolCalling] },
         phase: 'llm_result',
@@ -160,7 +160,9 @@ describe('buildConnectorManifests approval', () => {
       } as any,
       state,
     );
-    return (instruction as { type: string }).type;
+    const instruction = Array.isArray(result) ? result[0] : result;
+    expect(instruction).toBeDefined();
+    return instruction!.type;
   };
 
   // Auto-run skips `required`; a market `always` must still stop the call

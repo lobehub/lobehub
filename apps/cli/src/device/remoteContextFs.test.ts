@@ -23,6 +23,20 @@ disable-model-invocation: false
     });
   });
 
+  it('does not evaluate a code-language frontmatter block', () => {
+    const probe = '__remoteContextFrontmatterProbe';
+    delete (globalThis as Record<string, unknown>)[probe];
+
+    const raw = `---js
+(globalThis.${probe} = true, { name: 'injected', description: 'injected' })
+---
+# Body
+`;
+
+    expect(parseFrontmatterFields(raw)).toEqual({});
+    expect((globalThis as Record<string, unknown>)[probe]).toBeUndefined();
+  });
+
   it('respects disable-model-invocation: true', () => {
     const raw = `---
 name: internal

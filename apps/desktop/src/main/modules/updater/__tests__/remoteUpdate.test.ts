@@ -25,13 +25,15 @@ const makeUpdater = (initial: UpdaterState) => {
 const setup = (initial: UpdaterState, enabled = true) => {
   const updater = makeUpdater(initial);
   const schedule = vi.fn();
+  const relaunch = vi.fn();
   const deps = createRemoteAppUpdateDeps({
     currentVersion: '2.1.0',
     enabled,
     getUpdater: async () => updater,
+    relaunch,
     schedule,
   });
-  return { deps, schedule, updater };
+  return { deps, relaunch, schedule, updater };
 };
 
 describe('toAppUpdateState', () => {
@@ -111,6 +113,17 @@ describe('createRemoteAppUpdateDeps', () => {
 
     schedule.mock.calls[0][0]();
     expect(updater.installNow).toHaveBeenCalledOnce();
+  });
+
+  it('answers before relaunching, also on a build that cannot update itself', async () => {
+    const { deps, relaunch, schedule } = setup({ stage: 'idle' }, false);
+
+    await expect(deps.restartApp()).resolves.toEqual({ restarting: true });
+    expect(relaunch).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledWith(expect.any(Function), REMOTE_INSTALL_DELAY_MS);
+
+    schedule.mock.calls[0][0]();
+    expect(relaunch).toHaveBeenCalledOnce();
   });
 
   it('refuses to install while nothing is downloaded', async () => {

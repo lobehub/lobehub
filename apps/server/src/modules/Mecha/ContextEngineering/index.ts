@@ -50,6 +50,7 @@ export const toContextSnapshot = ({
   modelKnowledgeCutoff,
   planTodo,
   projectInstructions,
+  promptCacheDuration,
   provider,
   revokedDocumentReads,
   runtimePrompt,
@@ -88,6 +89,7 @@ export const toContextSnapshot = ({
     displayName: modelDisplayName,
     knowledgeCutoff: modelKnowledgeCutoff,
     model,
+    promptCacheDuration,
     provider,
   },
   run: {

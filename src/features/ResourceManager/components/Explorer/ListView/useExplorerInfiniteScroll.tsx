@@ -3,19 +3,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import AsyncError from '@/components/AsyncError';
 import { useFileStore } from '@/store/file';
 
+import type { ListColumnWidths } from './ListItem/constants';
 import ListViewSkeleton from './Skeleton';
 
-interface ColumnWidths {
-  date: number;
-  name: number;
-  size: number;
-  uploader: number;
-}
-
 interface UseExplorerInfiniteScrollOptions {
-  columnWidths: ColumnWidths;
+  columnWidths: ListColumnWidths;
   dataLength: number;
   hasMore: boolean;
+  isWorkspace?: boolean;
   /** Next-page loader; defaults to the folder list's. */
   loadMore?: () => Promise<void>;
   /**
@@ -24,18 +19,17 @@ interface UseExplorerInfiniteScrollOptions {
    * an explicit retry instead of a missing loading row.
    */
   loadMoreError?: unknown;
-  showUploader?: boolean;
 }
 
 /** What the list footer renders from; handed to Virtuoso as its `context`. */
 export interface ExplorerListFooterContext {
-  columnWidths: ColumnWidths;
+  columnWidths: ListColumnWidths;
   dataLength: number;
   hasMore: boolean;
   isLoadingMore: boolean;
+  isWorkspace: boolean;
   loadMoreError?: unknown;
   retryLoadMore: () => Promise<void>;
-  showUploader: boolean;
 }
 
 /**
@@ -53,7 +47,7 @@ export const ExplorerListFooter = ({ context }: { context?: ExplorerListFooterCo
     isLoadingMore,
     loadMoreError,
     retryLoadMore,
-    showUploader,
+    isWorkspace,
   } = context;
 
   if (loadMoreError)
@@ -66,7 +60,7 @@ export const ExplorerListFooter = ({ context }: { context?: ExplorerListFooterCo
       />
     );
   if (isLoadingMore && hasMore)
-    return <ListViewSkeleton columnWidths={columnWidths} showUploader={showUploader} />;
+    return <ListViewSkeleton columnWidths={columnWidths} isWorkspace={isWorkspace} />;
   if (hasMore === false && dataLength > 0) return <div aria-hidden style={{ height: 96 }} />;
 
   return null;
@@ -78,7 +72,7 @@ export const useExplorerInfiniteScroll = ({
   hasMore,
   loadMore,
   loadMoreError,
-  showUploader = true,
+  isWorkspace = false,
 }: UseExplorerInfiniteScrollOptions) => {
   const loadMoreResources = useFileStore((s) => s.loadMoreResources);
   const loadNextPage = loadMore ?? loadMoreResources;
@@ -164,9 +158,9 @@ export const useExplorerInfiniteScroll = ({
       isLoadingMore,
       loadMoreError,
       retryLoadMore,
-      showUploader,
+      isWorkspace,
     }),
-    [columnWidths, dataLength, hasMore, isLoadingMore, loadMoreError, retryLoadMore, showUploader],
+    [columnWidths, dataLength, hasMore, isLoadingMore, loadMoreError, retryLoadMore, isWorkspace],
   );
 
   return {

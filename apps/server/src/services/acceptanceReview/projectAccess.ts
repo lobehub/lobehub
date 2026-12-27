@@ -38,6 +38,9 @@ export async function resolveProjectReviewRole(
 ): Promise<ProjectReviewRole | null> {
   if (!userId) return null;
   if (!project.workspaceId) return project.userId === userId ? 'admin' : null;
+  // A private workspace project belongs to its creator alone, as everywhere else
+  // projects are read (`ProjectModel.readable()`); a workspace role opens nothing.
+  if (project.visibility === 'private' && project.userId !== userId) return null;
   const teammate = await new WorkspaceMemberModel(db, userId).getMember(
     project.workspaceId,
     userId,

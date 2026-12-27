@@ -532,7 +532,7 @@ describe('treeNodeToString', () => {
         },
       ];
 
-      expect(treeNodeToString(nodes as Parent[])).toBe(
+      expect(treeNodeToString(nodes as unknown as Parent[])).toBe(
         `<localFile isDirectory name='a"b' path="AT&T" />`,
       );
     });

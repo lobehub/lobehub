@@ -47,7 +47,7 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  // An existing topic's branch: a label, not a control.
+  // A detached HEAD on an existing topic: a label, not a control.
   branchStatic: {
     cursor: 'default',
     backgroundColor: { 'default': null, ':hover': 'transparent' },
@@ -169,8 +169,8 @@ const GitStatus = memo<GitStatusProps>(
     const isStale =
       probeFoundNothing && (!!fallbackGit?.branch || (!!recordedWorktree && recordedWorktreeGone));
     // Before a topic's first send the branch is only picked (the send switches
-    // or forks a worktree); an existing topic's branch is shown but not
-    // switched from here.
+    // or forks a worktree); an existing topic checks the branch out right away,
+    // the same as the working sidebar's Overview.
     const isDraft = !topicId;
     const draft = useDraftBranch({
       agentId,
@@ -239,6 +239,15 @@ const GitStatus = memo<GitStatusProps>(
         mutateWorktrees(),
       ]);
     }, [mutateBranch, mutateReviewPatches, mutateAheadBehind, mutateWorktrees]);
+
+    // Flip the label the moment a branch is picked; onAfterCheckout reconciles
+    // once the checkout lands (and rolls the label back if it failed).
+    const handleOptimisticCheckout = useCallback(
+      (nextBranch: string) => {
+        void mutateBranch({ branch: nextBranch, detached: false }, { revalidate: false });
+      },
+      [mutateBranch],
+    );
 
     const syncBusy = pulling || pushing;
     // Stale-first paints the last branch and its counts immediately, but
@@ -387,8 +396,16 @@ const GitStatus = memo<GitStatusProps>(
     const pushTargetName = aheadBehind?.pushTarget ?? '';
     const pushTargetExists = !!aheadBehind?.pushTargetExists;
 
+    // An existing topic on a detached HEAD stays a label, as in the Overview.
+    const canSwitchExisting = !isDraft && !detached;
+
     const branchTrigger = (
-      <div {...stylex.props(gitChipStyles.trigger, !isDraft && styles.branchStatic)}>
+      <div
+        {...stylex.props(
+          gitChipStyles.trigger,
+          !isDraft && !canSwitchExisting && styles.branchStatic,
+        )}
+      >
         <span {...stylex.props(styles.branchLabel)}>
           {(isDraft && draft.selectedBranch) || branch}
         </span>
@@ -397,33 +414,37 @@ const GitStatus = memo<GitStatusProps>(
 
     // No worktree menu: a new topic forks its worktree on send instead (the
     // toggle below), and an existing one keeps its own.
-    const branchNode = !isDraft ? (
-      // An existing topic stays on its branch; start a new topic to move.
-      <Tooltip title={branchTooltip}>{branchTrigger}</Tooltip>
-    ) : !pickersReady ? (
-      // Hydrated from the last session: hold the checkout entry until this
-      // session's branch AND worktree probes answer, so the switcher's "current"
-      // branch and its worktree routing are not stale guesses.
-      <Tooltip title={t('workingDirectory.branchConfirming')}>{branchTrigger}</Tooltip>
-    ) : (
-      // Local switches over IPC; a remote device switches over RPC (deviceId set).
-      <BranchSwitcher
-        agentId={agentId}
-        currentBranch={branch}
-        deviceId={deviceId}
-        isGithub={isGithub}
-        open={switcherOpen}
-        path={path}
-        selection={{ branch: draft.selectedBranch, onSelect: draft.select }}
-        sourcePath={sourcePath ?? path}
-        topicId={topicId}
-        worktrees={worktrees}
-        onExternalRefresh={refreshAfterSync}
-        onOpenChange={setSwitcherOpen}
-      >
-        <Tooltip title={draft.selectedBranch || branchTooltip}>{branchTrigger}</Tooltip>
-      </BranchSwitcher>
-    );
+    const branchNode =
+      !isDraft && !canSwitchExisting ? (
+        <Tooltip title={branchTooltip}>{branchTrigger}</Tooltip>
+      ) : !pickersReady ? (
+        // Hydrated from the last session: hold the checkout entry until this
+        // session's branch AND worktree probes answer, so the switcher's "current"
+        // branch and its worktree routing are not stale guesses.
+        <Tooltip title={t('workingDirectory.branchConfirming')}>{branchTrigger}</Tooltip>
+      ) : (
+        // Local switches over IPC; a remote device switches over RPC (deviceId set).
+        <BranchSwitcher
+          agentId={agentId}
+          currentBranch={branch}
+          deviceId={deviceId}
+          isGithub={isGithub}
+          open={switcherOpen}
+          path={path}
+          // A new topic only picks (the send switches or forks); an existing one
+          // checks out now — create / rename / delete come with it.
+          selection={isDraft ? { branch: draft.selectedBranch, onSelect: draft.select } : undefined}
+          sourcePath={sourcePath ?? path}
+          topicId={topicId}
+          worktrees={worktrees}
+          onAfterCheckout={isDraft ? undefined : () => void refreshAfterSync()}
+          onExternalRefresh={refreshAfterSync}
+          onOpenChange={setSwitcherOpen}
+          onOptimisticCheckout={isDraft ? undefined : handleOptimisticCheckout}
+        >
+          <Tooltip title={draft.selectedBranch || branchTooltip}>{branchTrigger}</Tooltip>
+        </BranchSwitcher>
+      );
 
     const pullTooltip = pulling
       ? t('workingDirectory.pullInProgress')

@@ -53,7 +53,7 @@ const opsAction = (options: { json?: boolean }) => {
   const schema = z.toJSONSchema(artboardOpSchema) as SchemaNode;
   if (options.json) return outputJson(schema);
 
-  console.log('Ops accepted by `lh artboard create --ops` and `lh artboard update --ops`:\n');
+  console.log('Ops accepted by `lh artboard create --ops` and `lh artboard edit --ops`:\n');
   for (const op of schema.oneOf ?? schema.anyOf ?? []) console.log(`  ${renderNode(op)}\n`);
   for (const note of NOTES) console.log(`- ${note}`);
 };
@@ -61,7 +61,7 @@ const opsAction = (options: { json?: boolean }) => {
 export const registerArtboardOpsCommand = (artboard: Command) => {
   artboard
     .command('ops')
-    .description('Print the shape of every op that create and update accept')
+    .description('Print the shape of every op that create and edit accept')
     .option('--json', 'Print the ops as JSON Schema')
     .action(opsAction);
 };

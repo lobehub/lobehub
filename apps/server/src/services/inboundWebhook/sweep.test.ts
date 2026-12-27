@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
-import type { CreateInboundWebhook } from '@/database/models/inboundWebhook';
+import type { CreateInboundWebhook, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import {
   agents,
@@ -60,8 +60,10 @@ const agentId = 'sweep-agent';
 const topicId = 'sweep-topic';
 const connectorId = 'a62115ba-8359-4471-9415-b3872d527a29';
 const model = new InboundWebhookModel(db, userId, undefined, boundary.gateKeeper);
-const seed = (patch: Partial<CreateInboundWebhook> = {}) =>
-  model.create({
+const seed = async (
+  patch: Partial<CreateInboundWebhook> = {},
+): Promise<InboundWebhookViewOf<'mcp_events'>> => {
+  const created = await model.create({
     agentId,
     topicId,
     connectorId,
@@ -72,6 +74,9 @@ const seed = (patch: Partial<CreateInboundWebhook> = {}) =>
     status: 'active',
     ...patch,
   });
+  if (created.kind !== 'mcp_events') throw new Error(`Expected mcp_events, got ${created.kind}`);
+  return created;
+};
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -309,6 +314,7 @@ describe('connector status after webhook maintenance authentication', () => {
     await syncConnectorToolsById(connectorId, {
       connectorModel: new ConnectorModel(db, userId),
       connectorToolModel: new ConnectorToolModel(db, userId),
+      serverDB: db,
       userId,
     });
     expect(

@@ -1,6 +1,6 @@
 import { ActionIcon, Flexbox, Popover, Text } from '@lobehub/ui';
 import { Clock3Icon, PanelRightCloseIcon, PlusIcon } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conversationSelectors, useConversationStore } from '@/features/Conversation';
@@ -28,11 +28,13 @@ const CopilotToolbar = memo<CopilotToolbarProps>(({ onCollapse, onTopicChange, t
 
   useFetchAgentChatTopics(agentId);
 
-  const [globalActiveTopicId, switchTopic, topics] = useChatStore((s) => [
+  const [globalActiveTopicId, switchTopic, listedTopics] = useChatStore((s) => [
     s.activeTopicId,
     s.switchTopic,
     topicSelectors.getTopicsByAgentId(agentId)(s),
   ]);
+  // Channel runs share this list but belong to their Channel, not to this panel.
+  const topics = useMemo(() => listedTopics?.filter((topic) => !topic.channelRun), [listedTopics]);
 
   const activeTopicId = topicId === undefined ? globalActiveTopicId : topicId;
   const currentTopic = topics?.find((topic) => topic.id === activeTopicId);

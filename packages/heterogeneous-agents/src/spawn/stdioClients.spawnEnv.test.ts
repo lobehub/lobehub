@@ -25,7 +25,9 @@ const fakeChild = () =>
 // A Windows npm shim is unwrapped by finding `node` on PATH. The child's PATH
 // (the one detection validated) must be the one searched, not the host's
 // startup PATH, or a CLI installed after launch fails with EINVAL / ENOENT.
-const env = { PATH: 'C:\\Users\\x\\AppData\\Roaming\\npm;C:\\Windows' };
+const env = {
+  PATH: 'C:\\Users\\x\\AppData\\Roaming\\npm;C:\\Windows',
+} as unknown as NodeJS.ProcessEnv;
 const common = { args: ['acp'], commandPath: 'codex.cmd', cwd: '/work', env, onStderr: vi.fn() };
 
 describe('stdio clients resolve their spawn plan against the child env', () => {

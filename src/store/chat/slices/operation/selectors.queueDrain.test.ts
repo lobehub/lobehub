@@ -9,7 +9,7 @@ import type { OperationMetadata, OperationType } from './types';
 
 const context = { agentId: 'agent1', topicId: 'topic1' };
 
-const startQueuedRun = (type: OperationType, metadata?: OperationMetadata) => {
+const startQueuedRun = (type: OperationType, metadata?: Partial<OperationMetadata>) => {
   const { result } = renderHook(() => useChatStore());
 
   act(() => {
@@ -155,7 +155,7 @@ describe('isRunSteerUnsupported', () => {
     useChatStore.setState(useChatStore.getInitialState());
   });
 
-  const startRun = (metadata?: OperationMetadata) => {
+  const startRun = (metadata?: Partial<OperationMetadata>) => {
     const { result } = renderHook(() => useChatStore());
     act(() => {
       result.current.startOperation({ context, metadata, type: 'execHeterogeneousAgent' });

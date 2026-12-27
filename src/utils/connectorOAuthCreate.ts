@@ -1,16 +1,16 @@
-import { ConnectorOAuthError } from '@/utils/connectorOAuth';
+import { type ConnectorAuthorization, ConnectorOAuthError } from '@/utils/connectorOAuth';
 
 export interface OAuthCreateDeps<TPayload> {
   createConnector: (payload: TPayload) => Promise<{ id: string; isNew: boolean }>;
   deleteConnector: (id: string) => Promise<void>;
   /** Re-read the connector from the server and report whether it is connected. */
   isConnectorConnected: (id: string) => Promise<boolean>;
-  startConnectorOAuth: (id: string) => Promise<string>;
+  startConnectorOAuth: (id: string) => Promise<ConnectorAuthorization>;
   /** Settles when the callback completes; what it reports is not needed here. */
   waitForConnectorOAuth: (
     popup: Window | null | undefined,
     connectorId: string,
-    authorizationUrl: string,
+    authorization: ConnectorAuthorization,
   ) => Promise<unknown>;
 }
 
@@ -35,16 +35,16 @@ export const executeOAuthCreate = async <TPayload>(
 ): Promise<void> => {
   const { id, isNew } = await deps.createConnector(payload);
 
-  let authorizationUrl: string;
+  let authorization: ConnectorAuthorization;
   try {
-    authorizationUrl = await deps.startConnectorOAuth(id);
+    authorization = await deps.startConnectorOAuth(id);
   } catch (error) {
     if (isNew) await deps.deleteConnector(id).catch(() => {});
     throw error;
   }
 
   try {
-    await deps.waitForConnectorOAuth(popup, id, authorizationUrl);
+    await deps.waitForConnectorOAuth(popup, id, authorization);
   } catch (error) {
     const dismissed = error instanceof ConnectorOAuthError && error.reason === 'dismissed';
     if (!dismissed || !isNew) throw error;

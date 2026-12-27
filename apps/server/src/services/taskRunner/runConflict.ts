@@ -1,5 +1,9 @@
 import type { AgentOperationStatus } from '@lobechat/types';
-import { isAgentOperationInFlight, isAgentOperationSettled } from '@lobechat/types';
+import {
+  isAgentOperationInFlight,
+  isAgentOperationSettled,
+  TASK_RUN_SKIPPED_STATUS,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
@@ -100,9 +104,14 @@ const inspectBlockingRun = async (
   return { kind: 'stale', operation };
 };
 
-/** The run status the lost completion hook would have written. */
-const settledRunStatus = (operation: OperationRecord): string => {
-  if (operation.status === 'done') return 'completed';
+/**
+ * The run status the lost completion hook would have written. `skippedOperationId`
+ * is the run that reported its automation tick had nothing to do: a clean end
+ * of that run settles `skipped`, as the lifecycle would have written it.
+ */
+const settledRunStatus = (operation: OperationRecord, skippedOperationId?: string): string => {
+  if (operation.status === 'done')
+    return operation.id === skippedOperationId ? TASK_RUN_SKIPPED_STATUS : 'completed';
   // Same status a user's Stop and the interrupted-run sweep write.
   if (operation.status === 'interrupted') return 'canceled';
   return resolveFailedRunStatus(
@@ -152,14 +161,14 @@ const conflictMessage = (topicId: string, continuing: boolean, run: BlockingRun)
 export const clearBlockingRun = async (
   ctx: RunConflictContext,
   row: BlockingRunRow,
-  options: { continuing: boolean; now?: number },
+  options: { continuing: boolean; now?: number; skippedOperationId?: string },
 ): Promise<void> => {
   const topicId = row.topicId ?? 'unknown';
   const now = options.now ?? Date.now();
   const run = await inspectBlockingRun(ctx, row, now);
 
   if (run.kind === 'stale') {
-    const status = settledRunStatus(run.operation);
+    const status = settledRunStatus(run.operation, options.skippedOperationId);
     const claimed = await new TaskRunClaimRepo(ctx.db, ctx.userId, ctx.workspaceId).claim(
       topicId,
       run.operation.id,

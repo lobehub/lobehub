@@ -1,6 +1,6 @@
 import type { ChatSemanticSearchChunk, FileSearchResult } from '@lobechat/types';
 
-export const KnowledgeBaseIdentifier = 'lobe-knowledge-base';
+export const KnowledgeBaseIdentifier = 'builtin-knowledge-base';
 
 export const KnowledgeBaseApiName = {
   addFiles: 'addFiles',
@@ -34,6 +34,8 @@ export interface KnowledgeBaseDocumentResult {
   documentId: string;
   fileId?: string;
   knowledgeBaseId: string;
+  /** Location in the knowledge base. Absent at the root. */
+  path?: string;
   relevance: number;
   snippet: string;
   title: string;
@@ -46,8 +48,8 @@ export interface SearchKnowledgeBaseState {
   errors?: { bm25?: string; vector?: string };
   fileResults: FileSearchResult[];
   /**
-   * How many hits `fileResults` held, pinned by the read-path projector before
-   * it drops the three lists. The collapsed chip shows only this number; the
+   * How many hits the card lists (`listSearchHits`), pinned by the read-path projector
+   * before it drops the three lists. The collapsed chip shows only this number; the
    * card hydrates the real hits when the row is expanded.
    */
   resultCount?: number;
@@ -73,6 +75,8 @@ export interface FileContentDetail {
   error?: string;
   fileId: string;
   filename: string;
+  /** Location in its library. Absent at the root. */
+  path?: string;
   preview?: string;
   /** 1-based inclusive start line of the returned window. */
   startLine?: number;
@@ -107,12 +111,18 @@ export interface ViewKnowledgeBaseArgs {
   id: string;
   limit?: number;
   offset?: number;
+  /** Only the direct children of this folder. Omit to list items at every level. */
+  parentId?: string;
+  /** Only items whose name contains this text. Not offered by the knowledge-base tool itself. */
+  titleContains?: string;
 }
 
 export interface KnowledgeBaseFileInfo {
   fileType: string;
   id: string;
   name: string;
+  /** Location in the knowledge base. Absent at the root. */
+  path?: string;
   size: number;
   sourceType: string;
   updatedAt: Date;
@@ -160,13 +170,17 @@ export interface UpdateDocumentArgs {
   /** Full replacement body (Markdown). Omit to keep the current body. */
   content?: string;
   documentId: string;
-  /** Folder or document in the same knowledge base to move the document under. */
+  /** Folder in the same knowledge base to move the document under. */
   parentId?: string;
   title?: string;
 }
 
 export interface UpdateDocumentState {
   id: string;
+  knowledgeBaseId?: string;
+  /** The folder it was moved into, by name. */
+  parentTitle?: string;
+  title?: string;
 }
 
 export interface AddFilesArgs {

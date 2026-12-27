@@ -45,7 +45,6 @@ export const agentSignalReviewRuntime: ServerRuntimeRegistration = {
       briefModel: new BriefModel(serverDB, userId, workspaceId),
       db: serverDB,
       localDate,
-      operationId,
       proposalBriefWriter: createServerSelfReviewBriefWriter(serverDB, userId, workspaceId),
       reviewWindowEnd,
       reviewWindowStart,

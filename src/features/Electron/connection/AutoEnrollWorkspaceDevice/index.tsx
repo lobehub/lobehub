@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useIsWorkspaceViewer } from '@/business/client/hooks/useIsWorkspaceViewer';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { useSingleton } from '@/hooks/useSingleton';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
@@ -15,6 +16,7 @@ import { useElectronStore } from '@/store/electron';
 import {
   autoEnrollStorageKey,
   decideAutoEnroll,
+  isOwnDeviceLimitRefusal,
   isPermanentEnrollRefusal,
   readAutoEnrollHandled,
   writeAutoEnrollHandled,
@@ -32,6 +34,7 @@ import {
  */
 const AutoEnrollWorkspaceDevice = memo(() => {
   const { t } = useTranslation('electron');
+  const navigate = useWorkspaceAwareNavigate();
   const workspaceId = useActiveWorkspaceId();
   const isViewer = useIsWorkspaceViewer();
   const isGatewayConnected = useElectronStore((s) => s.gatewayConnectionStatus === 'connected');
@@ -78,6 +81,21 @@ const AutoEnrollWorkspaceDevice = memo(() => {
       } catch (error) {
         if (isPermanentEnrollRefusal(error)) writeAutoEnrollHandled(storageKey);
         else console.warn('[AutoEnrollWorkspaceDevice] enroll failed:', error);
+        // A full workspace is the one refusal the member can act on: say so once,
+        // with the way to the device page, which offers the upgrade.
+        if (isOwnDeviceLimitRefusal(error)) {
+          toast.warning({
+            actions: [
+              {
+                label: t('gateway.autoEnroll.limitReachedAction'),
+                onClick: () => navigate('/settings/devices?connect=1'),
+                variant: 'primary',
+              },
+            ],
+            description: t('gateway.autoEnroll.limitReachedDesc'),
+            title: t('gateway.autoEnroll.limitReached'),
+          });
+        }
       }
     })();
   }, [
@@ -86,6 +104,7 @@ const AutoEnrollWorkspaceDevice = memo(() => {
     isConfirmed,
     isGatewayConnected,
     isViewer,
+    navigate,
     personalDeviceId,
     refreshDevices,
     storageKey,

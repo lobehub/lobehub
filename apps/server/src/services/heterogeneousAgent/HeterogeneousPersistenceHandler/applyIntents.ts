@@ -3,6 +3,7 @@ import type {
   SubagentIntent,
   ToolCallPayload,
 } from '@lobechat/heterogeneous-agents';
+import { toHeterogeneousRunError } from '@lobechat/heterogeneous-agents/errors';
 import { ThreadStatus, ThreadType } from '@lobechat/types';
 import debug from 'debug';
 
@@ -198,7 +199,9 @@ export async function applyMainIntent(
       // formatter the in-process runtime uses, so a hetero error is classified
       // (attribution/category/retryable) identically and the renderer never sees
       // a second, hetero-only error shape.
-      const update: Record<string, any> = { error: formatErrorForState(intent.errorData) };
+      const update: Record<string, any> = {
+        error: toHeterogeneousRunError(formatErrorForState(intent.errorData)),
+      };
       if (intent.clearContent) update.content = '';
       await deps.messageModel.update(intent.messageId, update);
       return;

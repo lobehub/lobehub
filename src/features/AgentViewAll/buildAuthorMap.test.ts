@@ -25,6 +25,7 @@ describe('buildAuthorMap', () => {
     const all = [...active, member('u2', 'Bob', new Date())];
     expect(buildAuthorMap(active, all, fmt).get('u2')).toEqual({
       avatar: 'u2.png',
+      leftName: 'Bob',
       name: 'Bob (left)',
     });
   });
@@ -32,6 +33,8 @@ describe('buildAuthorMap', () => {
   it('does not mark a member who rejoined as left', () => {
     const active = [member('u2', 'Bob')];
     const all = [member('u2', 'Bob', new Date()), ...active];
-    expect(buildAuthorMap(active, all, fmt).get('u2')?.name).toBe('Bob');
+    const author = buildAuthorMap(active, all, fmt).get('u2');
+    expect(author?.name).toBe('Bob');
+    expect(author?.leftName).toBeUndefined();
   });
 });

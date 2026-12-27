@@ -57,6 +57,7 @@ describe('S3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
     });
@@ -147,7 +148,11 @@ describe('S3', () => {
       (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function (config: {
         endpoint: string;
       }) {
-        return { endpoint: config.endpoint, send: vi.fn().mockResolvedValue({}) };
+        return {
+          endpoint: config.endpoint,
+          middlewareStack: { add: vi.fn() },
+          send: vi.fn().mockResolvedValue({}),
+        };
       });
     });
 
@@ -196,6 +201,7 @@ describe('FileS3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
     });
@@ -471,6 +477,25 @@ describe('FileS3', () => {
       mockS3ClientSend.mockRejectedValue(error);
 
       await expect(s3.getFileMetadata('non-existent-file.txt')).rejects.toThrow('File not found');
+    });
+  });
+
+  describe('uploadBuffer ACL', () => {
+    it('grants public-read under S3_SET_ACL unless the object is private', async () => {
+      const s3 = new FileS3();
+      const body = Buffer.from('{}');
+
+      await s3.uploadBuffer('files/public.json', body, 'application/json');
+      expect(PutObjectCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ACL: 'public-read', Key: 'files/public.json' }),
+      );
+
+      await s3.uploadBuffer('exports/u/personal/x.json', body, 'application/json', undefined, {
+        private: true,
+      });
+      expect(PutObjectCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ACL: undefined, Key: 'exports/u/personal/x.json' }),
+      );
     });
   });
 

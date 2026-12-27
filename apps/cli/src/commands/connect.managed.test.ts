@@ -3,8 +3,12 @@ import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ApiClientModule from '../api/client';
 import { resolveToken } from '../auth/resolveToken';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { appendLog } from '../daemon/manager';
+import type * as TaskRegistryModule from '../daemon/taskRegistry';
+import type { TaskEntry } from '../daemon/taskRegistry';
 import type * as DeviceRegister from '../device/register';
 import type * as SystemInfoModule from '../device/systemInfo';
 import { loadWorkspaceEnrollments, saveDeviceGatewayUrl } from '../settings';
@@ -73,6 +77,11 @@ vi.mock('../daemon/manager', () => ({
   writeStatus: vi.fn(),
 }));
 
+const handleExecSessionOpenMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('../device/execRelay', () => ({
+  handleExecSessionOpen: handleExecSessionOpenMock,
+}));
+
 vi.mock('../tools', () => ({
   executeToolCall: vi.fn().mockResolvedValue({ content: 'tool result', success: true }),
 }));
@@ -103,6 +112,34 @@ vi.mock('@lobechat/device-control', async (importOriginal) => ({
     };
   }),
 }));
+
+// The managed token only opens the gateway: nothing may call the lambda API with it.
+const drainWorktreeCleanups = vi.hoisted(() => vi.fn(async () => ({ scheduled: true })));
+const createLambdaClientMock = vi.hoisted(() =>
+  vi.fn(() => ({ device: { drainWorktreeCleanups: { mutate: drainWorktreeCleanups } } })),
+);
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiClientModule>()),
+  createLambdaClient: createLambdaClientMock,
+}));
+
+// Runs this device started before it went down; their processes are gone.
+const taskRegistry = vi.hoisted(() => ({
+  listTasks: vi.fn((): TaskEntry[] => []),
+  removeTask: vi.fn(),
+}));
+vi.mock('../daemon/taskRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof TaskRegistryModule>()),
+  ...taskRegistry,
+}));
+const orphan: TaskEntry = {
+  agentType: 'claude-code',
+  operationId: 'op-orphan',
+  pid: 4242,
+  startedAt: '2026-12-13T05:00:00.000Z',
+  taskId: 'op-orphan',
+  topicId: 'tpc-orphan',
+};
 
 let handlers: Record<string, (...args: any[]) => any> = {};
 let clientOptions: any;
@@ -140,6 +177,7 @@ describe('connect --managed', () => {
   let signalListeners: Map<NodeJS.Signals, Set<(...args: unknown[]) => void>>;
 
   beforeEach(() => {
+    taskRegistry.listTasks.mockReturnValue([]);
     signalListeners = new Map(
       (['SIGINT', 'SIGTERM'] as const).map((signal) => [
         signal,
@@ -164,6 +202,7 @@ describe('connect --managed', () => {
         connectionStatus: 'connecting',
         currentDeviceId: opts.deviceId,
         disconnect: vi.fn(),
+        getGatewayUrl: () => opts.gatewayUrl,
         on: vi.fn((event: string, handler: (...args: any[]) => any) => {
           handlers[event] = handler;
         }),
@@ -383,7 +422,11 @@ describe('connect --managed', () => {
       'https://app.example.com/lobehub/api/device/managed/credential-command',
       expect.objectContaining({
         body: JSON.stringify({ ticket: 'fixture-ticket' }),
-        headers: { 'Authorization': `Bearer ${refreshed}`, 'Content-Type': 'application/json' },
+        headers: {
+          ...cliClientHeaders,
+          'Authorization': `Bearer ${refreshed}`,
+          'Content-Type': 'application/json',
+        },
         method: 'POST',
         redirect: 'error',
       }),
@@ -446,6 +489,128 @@ describe('connect --managed', () => {
     expect(activity.options.isBusy()).toBe(false);
     client.activeTunnelCount = 1;
     expect(activity.options.isBusy()).toBe(true);
+  });
+
+  it('reports exec_session_open through the activity hook until the relay closes', async () => {
+    process.env.LOBEHUB_DEVICE_ACTIVITY_COMMAND = '["my-agent","touch"]';
+    let closeRelay!: () => void;
+    handleExecSessionOpenMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          closeRelay = resolve;
+        }),
+    );
+    await run();
+
+    const sessionPromise = handlers.exec_session_open({
+      deviceToken: 'dev-tok',
+      relayPath: '/ws/exec/sess-1',
+      sessionId: 'sess-1',
+      sessionToken: 'deadbeef',
+      type: 'exec_session_open',
+    });
+
+    expect(activity.begin).toHaveBeenCalledTimes(1);
+    expect(activity.end).not.toHaveBeenCalled();
+
+    closeRelay();
+    await sessionPromise;
+
+    expect(activity.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('drains its waiting worktree cleanups through the managed endpoint on every connection', async () => {
+    await run();
+    const drains = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/drain-worktree-cleanups'));
+    fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
+
+    handlers.connected();
+    handlers.connected();
+
+    expect(drains()).toHaveLength(2);
+    expect(drains()[0]).toEqual([
+      'https://app.example.com/api/device/managed/drain-worktree-cleanups',
+      expect.objectContaining({
+        headers: { ...cliClientHeaders, Authorization: `Bearer ${PERSONAL_TOKEN}` },
+        method: 'POST',
+      }),
+    ]);
+    // Nothing names the device: the server drains the one the token names.
+    expect(drains()[0][1]).not.toHaveProperty('body');
+    // The lambda API refuses the gateway-only managed token.
+    expect(drainWorktreeCleanups).not.toHaveBeenCalled();
+    expect(createLambdaClientMock).not.toHaveBeenCalled();
+  });
+
+  it('logs a refused drain instead of failing the connection', async () => {
+    await run();
+    fetchMock.mockImplementation(async () => new Response(null, { status: 401 }));
+
+    handlers.connected();
+
+    await vi.waitFor(() =>
+      expect(log.info).toHaveBeenCalledWith('Worktree cleanup drain failed: HTTP 401'),
+    );
+  });
+
+  it('stops its runs whose process is gone through the managed endpoint', async () => {
+    taskRegistry.listTasks.mockReturnValue([orphan]);
+    await run();
+    fetchMock.mockImplementation(async () =>
+      Response.json({ deviceCancellationConfirmed: true, success: true }),
+    );
+
+    handlers.connected();
+
+    await vi.waitFor(() => expect(taskRegistry.removeTask).toHaveBeenCalledWith('op-orphan'));
+    const interrupts = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/interrupt-run'),
+    );
+    expect(interrupts).toEqual([
+      [
+        'https://app.example.com/api/device/managed/interrupt-run',
+        expect.objectContaining({
+          body: JSON.stringify({ operationId: 'op-orphan' }),
+          headers: {
+            ...cliClientHeaders,
+            'Authorization': `Bearer ${PERSONAL_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          method: 'POST',
+        }),
+      ],
+    ]);
+    // The lambda API refuses the gateway-only managed token.
+    expect(createLambdaClientMock).not.toHaveBeenCalled();
+    expect(log.info).toHaveBeenCalledWith(
+      '  Runs      : 1 run(s) whose process had exited stopped',
+    );
+  });
+
+  it('keeps a run the server could not stop for the next connection', async () => {
+    taskRegistry.listTasks.mockReturnValue([orphan]);
+    await run();
+    fetchMock.mockImplementation(async () => new Response(null, { status: 503 }));
+
+    handlers.connected();
+
+    await vi.waitFor(() =>
+      expect(log.info).toHaveBeenCalledWith('Orphaned run op-orphan not settled yet: HTTP 503'),
+    );
+    expect(taskRegistry.removeTask).not.toHaveBeenCalled();
+  });
+
+  it("drops a run the server does not know as this device's", async () => {
+    taskRegistry.listTasks.mockReturnValue([orphan]);
+    await run();
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: 'Not found' }, { status: 404 }),
+    );
+
+    handlers.connected();
+
+    await vi.waitFor(() => expect(taskRegistry.removeTask).toHaveBeenCalledWith('op-orphan'));
   });
 
   it('does not report Codex logins over the gateway-only managed token', async () => {

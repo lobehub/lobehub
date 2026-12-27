@@ -1,4 +1,5 @@
 import type { WorkingDirConfig, WorkingDirEntry } from '@lobechat/types';
+import { dropTopicWorktree, isCentralWorktreePath } from '@lobechat/types';
 import debug from 'debug';
 
 import type { DeviceModel } from '@/database/models/device';
@@ -27,7 +28,12 @@ interface RunDevice {
  *
  * Call only once the run is authorized and about to be dispatched (not stopped
  * while it prepared): it is going to execute in this directory, so listing it
- * grants no wider read than the run itself has. Existing entries are left as
+ * grants no wider read than the run itself has.
+ *
+ * The list is also what the picker offers for new topics, so a worktree the app
+ * created for this topic is never stored on its source directory: it is listed
+ * as an entry of its own, which keeps its files readable and which the picker
+ * hides (`visibleRecentWorkingDirs`). Existing entries are left as
  * they are (no MRU reorder, cache kept); a failed write never fails the run.
  */
 export const registerDeviceRunWorkingDirectory = async (
@@ -41,7 +47,17 @@ export const registerDeviceRunWorkingDirectory = async (
   const listed = (dirs: readonly WorkingDirEntry[]) => dirs.some((dir) => dir.path === path);
   if (listed(device.workingDirs ?? [])) return;
 
-  const add = (dirs: WorkingDirEntry[]) => (listed(dirs) ? dirs : upsertWorkingDir(config, dirs));
+  const source = dropTopicWorktree(config);
+  const worktree =
+    source === config ? undefined : (config.git?.activeWorktree ?? config.sessionPath);
+  const add = (dirs: WorkingDirEntry[]) => {
+    if (listed(dirs)) return dirs;
+    const withWorktree =
+      worktree && isCentralWorktreePath(worktree)
+        ? upsertWorkingDir({ path: worktree, repoType: config.repoType }, dirs)
+        : dirs;
+    return upsertWorkingDir(source, withWorktree);
+  };
 
   try {
     // Add under the row lock, against the stored list rather than this run's

@@ -30,7 +30,7 @@ const styles = stylex.create({
 
 /**
  * Compact account line in the quota panel: shows the account this quota belongs
- * to and a "Manage" entry into the full account-pool modal (mode / rotation /
+ * to and a "Manage" entry into the full account manager modal (mode / rotation /
  * per-account controls). The heavy lifting lives in QuotaAccountManagerModal.
  */
 const QuotaAccountSwitcher = memo<{

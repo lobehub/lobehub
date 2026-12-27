@@ -33,6 +33,8 @@ export {
   type ReadReferenceParams,
   SKILL_AUTHORING_API_NAMES,
   SKILL_AUTHORING_WRITE_API_NAMES,
+  SKILL_CHANGE_TYPES,
+  type SkillChangeType,
   SkillsApiName,
   SkillsIdentifier,
   type UpdateSkillArgs,

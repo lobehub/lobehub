@@ -29,6 +29,9 @@ vi.mock('@/server/services/taskRunner', () => ({
   }),
 }));
 
+const { onBriefResolved } = vi.hoisted(() => ({ onBriefResolved: vi.fn() }));
+vi.mock('@/business/server/brief/onBriefResolved', () => ({ onBriefResolved }));
+
 // Stub tracing writes to assert the action→signal mapping without a DB.
 const { recordFeedback } = vi.hoisted(() => ({ recordFeedback: vi.fn() }));
 vi.mock('@/server/services/llmGenerationTracing', () => ({
@@ -548,6 +551,43 @@ describe('BriefService', () => {
       // the next tick must still surface, so don't flip the task to completed.
       expect(mockTaskModel.findById).toHaveBeenCalledWith('task-6');
       expect(mockTaskModel.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('hands the resolved brief to onBriefResolved so its source can follow up', async () => {
+      const service = new BriefService(db, userId, 'ws-1');
+      const resolved = { id: 'b8', metadata: { channel: { channelId: 'c1' } }, type: 'decision' };
+      mockBriefModel.resolve.mockResolvedValue(resolved);
+
+      await service.resolve('b8', { action: 'feedback', comment: 'not yet' });
+
+      expect(onBriefResolved).toHaveBeenCalledWith({
+        action: 'feedback',
+        brief: resolved,
+        comment: 'not yet',
+        userId,
+        workspaceId: 'ws-1',
+      });
+    });
+
+    it('keeps the answer when onBriefResolved throws', async () => {
+      const service = new BriefService(db, userId);
+      mockBriefModel.resolve.mockResolvedValue({ id: 'b9', type: 'decision' });
+      onBriefResolved.mockRejectedValueOnce(new Error('channel down'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(service.resolve('b9', { action: 'approve' })).resolves.toMatchObject({
+        id: 'b9',
+      });
+    });
+
+    it('does not call onBriefResolved when the brief is not found', async () => {
+      const service = new BriefService(db, userId);
+      mockBriefModel.resolve.mockResolvedValue(null);
+      onBriefResolved.mockClear();
+
+      await service.resolve('missing', { action: 'approve' });
+
+      expect(onBriefResolved).not.toHaveBeenCalled();
     });
 
     it('should not complete the task if it has been deleted between resolving and updating', async () => {

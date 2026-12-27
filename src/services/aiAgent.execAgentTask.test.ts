@@ -30,7 +30,11 @@ describe('aiAgentService.execAgentTask', () => {
     await aiAgentService.execAgentTask({ agentId: 'agt-1', prompt: 'hi' }, { signal });
 
     expect(mocks.execAgent).toHaveBeenCalledWith(
-      { agentId: 'agt-1', prompt: 'hi', streamFeatures: ['file_works', 'member_runtime_end'] },
+      {
+        agentId: 'agt-1',
+        prompt: 'hi',
+        streamFeatures: ['file_works', 'image_tool_error_card', 'member_runtime_end'],
+      },
       { signal },
     );
   });

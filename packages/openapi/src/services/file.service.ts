@@ -58,6 +58,7 @@ import type {
   MoveKnowledgeBaseFilesRequest,
   MoveKnowledgeBaseFilesResponse,
 } from '../types/knowledge-base.type';
+import { assertKnowledgeBaseAcceptsUpload } from './file-upload-knowledge-base';
 
 /**
  * File upload service class
@@ -711,6 +712,8 @@ export class FileUploadService extends BaseService {
         type: file.type,
       });
 
+      await assertKnowledgeBaseAcceptsUpload(this.db, this.userId, this.workspaceId, options);
+
       // 1. Validate file
       await this.validateFile(file, options.skipCheckFileType);
 
@@ -768,6 +771,7 @@ export class FileUploadService extends BaseService {
               knowledgeBaseId: options.knowledgeBaseId,
               metadata: existingFileCheck.metadata as FileMetadata,
               name: file.name,
+              ref: { type: 'library' as const },
               size: file.size,
               url: existingFileCheck.url || '',
               userId: this.userId,
@@ -816,6 +820,7 @@ export class FileUploadService extends BaseService {
         knowledgeBaseId: options.knowledgeBaseId,
         metadata,
         name: file.name,
+        ref: { type: 'library' as const },
         size: file.size,
         url: metadata.path,
         userId: this.userId,

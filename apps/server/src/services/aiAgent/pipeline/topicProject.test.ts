@@ -35,9 +35,9 @@ describe('resolveTurnProjectId', () => {
   });
 
   it('starts a new topic in the project the home page opened', async () => {
-    await expect(
-      resolveTurnProjectId(deps, { agentId: 'agt-1', requestedProjectId: 'proj-1' }),
-    ).resolves.toBe('proj-1');
+    await expect(resolveTurnProjectId(deps, { requestedProjectId: 'proj-1' })).resolves.toBe(
+      'proj-1',
+    );
     expect(mocks.findById).toHaveBeenCalledWith('proj-1');
   });
 
@@ -45,7 +45,7 @@ describe('resolveTurnProjectId', () => {
     mocks.findById.mockResolvedValue(null);
 
     await expect(
-      resolveTurnProjectId(deps, { agentId: 'agt-1', requestedProjectId: 'proj-hidden' }),
+      resolveTurnProjectId(deps, { requestedProjectId: 'proj-hidden' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
@@ -66,9 +66,9 @@ describe('resolveTurnProjectId', () => {
         requestedProjectId: 'proj-1',
       }),
     ).resolves.toBe('proj-dir');
-    await expect(
-      resolveTurnProjectId(deps, { agentId: 'agt-1', topicProjectId: 'proj-topic' }),
-    ).resolves.toBe('proj-topic');
+    await expect(resolveTurnProjectId(deps, { topicProjectId: 'proj-topic' })).resolves.toBe(
+      'proj-topic',
+    );
     expect(mocks.findById).not.toHaveBeenCalled();
   });
 
@@ -76,7 +76,7 @@ describe('resolveTurnProjectId', () => {
     mocks.resolveTask.mockResolvedValue({ id: 'task-1', projectId: 'proj-task' });
 
     await expect(
-      resolveTurnProjectId(deps, { agentId: 'agt-1', taskId: 'task-1', topicProjectId: null }),
+      resolveTurnProjectId(deps, { taskId: 'task-1', topicProjectId: null }),
     ).resolves.toBe('proj-task');
   });
 

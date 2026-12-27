@@ -59,7 +59,9 @@ describe.each([
     const cards = LOBE_DEFAULT_MODEL_LIST.filter((item) => item.providerId === id);
 
     expect(cards.map((item) => item.id)).toEqual(models);
-    expect(cards.every((item) => item.type === 'tts' && item.source === 'builtin')).toBe(true);
+    expect(
+      cards.every((item) => item.type === 'tts' && 'source' in item && item.source === 'builtin'),
+    ).toBe(true);
   });
 });
 

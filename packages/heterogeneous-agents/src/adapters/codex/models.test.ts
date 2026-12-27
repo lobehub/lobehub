@@ -32,7 +32,7 @@ vi.mock('../../spawn/workingDirectory', () => ({
 const options = {
   commandPath: '/custom/codex',
   cwd: '/repo',
-  env: { CODEX_HOME: '/custom/config' },
+  env: { CODEX_HOME: '/custom/config' } as unknown as NodeJS.ProcessEnv,
   timeoutMs: 100,
 };
 

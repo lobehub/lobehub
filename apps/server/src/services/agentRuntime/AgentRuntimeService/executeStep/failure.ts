@@ -5,6 +5,7 @@ import { buildInvokeAgentResultAttributes } from '@lobechat/observability-otel/m
 import debug from 'debug';
 
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
+import { logAgentRunSummary } from '@/server/utils/agentLoopObservation';
 
 import { CriticalAgentInterventionPersistenceError } from '../../CompletionLifecycle';
 import { logToolCallPc } from '../../formalObservation';
@@ -183,6 +184,7 @@ export async function failStep(
     state: finalStateWithError,
   });
   logToolCallPc(operationId, stepIndex, 'post.trace_finalized', () => ({ reason: 'error' }));
+  logAgentRunSummary({ operationId, reason: 'error', state: finalStateWithError });
 
   throw error;
 }

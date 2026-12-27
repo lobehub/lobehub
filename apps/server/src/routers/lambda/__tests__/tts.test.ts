@@ -165,7 +165,7 @@ describe('ttsRouter.synthesize', () => {
         provider: 'minimax',
         voice: 'x',
       }),
-    ).rejects.toMatchObject({ code: 'BAD_GATEWAY', message: 'voice id not exist' });
+    ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR', message: 'voice id not exist' });
   });
 
   it('maps provider rate limits to TOO_MANY_REQUESTS', async () => {
@@ -250,7 +250,7 @@ describe('ttsRouter.synthesize', () => {
         .catch((e) => e);
 
       expect(error).toMatchObject({
-        code: 'BAD_GATEWAY',
+        code: 'INTERNAL_SERVER_ERROR',
         message:
           'ElevenLabs API Key is incorrect or empty, please check your ElevenLabs API Key and try again. Set it in Settings → AI Providers → ElevenLabs, or in the server environment.',
       });
@@ -275,7 +275,7 @@ describe('ttsRouter.synthesize', () => {
         caller.synthesize({ input: 'Hi', model: 'eleven_v4', provider: 'elevenlabs' }),
       ).rejects.toMatchObject({
         cause: { data: { errorType: 'InvalidProviderAPIKey', provider: 'elevenlabs' } },
-        code: 'BAD_GATEWAY',
+        code: 'INTERNAL_SERVER_ERROR',
         message:
           'ElevenLabs API Key is incorrect or empty, please check your ElevenLabs API Key and try again (ElevenLabs API error (401): Invalid API key). Set it in Settings → AI Providers → ElevenLabs, or in the server environment.',
       });
@@ -340,7 +340,7 @@ describe('ttsRouter.synthesize', () => {
       const error = await caller.synthesize({ input: 'Hi', model, provider }).catch((e) => e);
 
       expect(error).toMatchObject({
-        code: 'BAD_GATEWAY',
+        code: 'INTERNAL_SERVER_ERROR',
         message: `${name} API Key is incorrect or empty, please check your ${name} API Key and try again. Set it in Settings → AI Providers → ${name}, or in the server environment.`,
       });
       expect(error.cause).toMatchObject({ data: { errorType: 'InvalidProviderAPIKey', provider } });

@@ -14,7 +14,7 @@ import { agentChatTopicListLoader } from '@/spa/router/agentChatTopicListLoader'
 import { agentPageChildren } from '@/spa/router/agentPageRoutes';
 import { agentAccessLoader, agentGroupAccessLoader } from '@/spa/router/resourceAccessLoader';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
-import { dropRoute, overlayRoutes } from '@/spa/router/routeOverlay';
+import { dropRoute, overlayRoutes, withHandle } from '@/spa/router/routeOverlay';
 import { dynamicElement, dynamicLayout, ErrorBoundary, redirectElement } from '@/utils/router';
 
 const mobileChatElement = dynamicElement(
@@ -45,8 +45,9 @@ const agentSubPages = overlayRoutes(agentPageChildren, {
       mobileShellHeader: true,
     },
   }),
-  // With no visitor topic to open there is no page header; the shell adds back + the sidebar drawer.
-  'visitor': (route) => ({ ...route, handle: { ...route.handle, mobileShellHeader: true } }),
+  // The skill page draws only its title row; the shell adds back + the
+  // Documents / Skills drawer it shares with the docs pages.
+  'skills/:skillId/index': withHandle({ mobileShellHeader: true }),
   // Served from the task workspace (`mobileWorkspaceRoutes.tsx`) on mobile.
   'task/:taskId/:slug?': dropRoute,
 });

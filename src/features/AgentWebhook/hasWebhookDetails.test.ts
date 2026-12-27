@@ -4,20 +4,26 @@ import { describe, expect, it } from 'vitest';
 import { hasWebhookDetails } from './hasWebhookDetails';
 
 const webhook = (patch: Partial<InboundWebhookItem> = {}): InboundWebhookItem => ({
+  agent: null,
+  canCheck: false,
   canConfigure: false,
   canManage: false,
   channel: null,
+  connector: null,
   createdAt: '2026-12-01T00:00:00.000Z',
+  creatorId: 'user_1',
   endpoint: null,
+  expiresAt: null,
   id: 'wh_1',
   identifier: 'support',
   instructions: null,
+  kind: 'generic',
   lastDeliveryAt: null,
+  lastError: null,
   name: 'Support',
   routes: [],
-  source: { autoApprove: false, delivery: null, kind: 'generic', topicId: null, topicMode: 'new' },
+  source: { autoApprove: false, kind: 'generic', topicMode: 'new' },
   status: 'active',
-  statusReason: null,
   topic: null,
   ...patch,
 });

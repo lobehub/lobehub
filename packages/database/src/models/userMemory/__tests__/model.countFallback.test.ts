@@ -24,7 +24,9 @@ const runOnTestDB = async (text: string, values: unknown[], arrayMode: boolean) 
     return client.query(text, values, { rowMode: arrayMode ? 'array' : 'object' });
   }
 
-  return client.query({ rowMode: arrayMode ? 'array' : undefined, text, values });
+  return arrayMode
+    ? client.query({ rowMode: 'array', text, values })
+    : client.query({ text, values });
 };
 
 /**
@@ -52,10 +54,6 @@ beforeAll(async () => {
     activity: { status: 'completed' },
     memoryLayer: LayersEnum.Activity,
   } as any);
-  await seed.createExperienceMemory({
-    experience: {},
-    memoryLayer: LayersEnum.Experience,
-  } as any);
   await seed.createPreferenceMemory({
     memoryLayer: LayersEnum.Preference,
     preference: {},
@@ -69,19 +67,16 @@ afterAll(async () => {
 });
 
 describe('userMemory paginated queries - aggregate with no rows', () => {
-  it.each([
-    LayersEnum.Context,
-    LayersEnum.Activity,
-    LayersEnum.Experience,
-    LayersEnum.Identity,
-    LayersEnum.Preference,
-  ])('queryMemories(%s) still returns rows and reports total 0', async (layer) => {
-    const result = await new UserMemoryModel(countlessDB, userId).queryMemories({ layer });
+  it.each([LayersEnum.Context, LayersEnum.Activity, LayersEnum.Identity, LayersEnum.Preference])(
+    'queryMemories(%s) still returns rows and reports total 0',
+    async (layer) => {
+      const result = await new UserMemoryModel(countlessDB, userId).queryMemories({ layer });
 
-    expect(result.items).toHaveLength(1);
-    expect(result.items[0]).toMatchObject({ layer });
-    expect(result).toMatchObject({ page: 1, pageSize: 20, total: 0 });
-  });
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toMatchObject({ layer });
+      expect(result).toMatchObject({ page: 1, pageSize: 20, total: 0 });
+    },
+  );
 
   it('identity queryList() still returns rows and reports total 0', async () => {
     const result = await new UserMemoryIdentityModel(countlessDB, userId).queryList();

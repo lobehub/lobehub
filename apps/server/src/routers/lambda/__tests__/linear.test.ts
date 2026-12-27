@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
-import { LINEAR_NO_PROJECT_ID } from '@lobechat/types';
+import { LINEAR_NO_PROJECT_ID, type LinearSyncResult } from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -214,7 +214,7 @@ describe('linearRouter', () => {
   });
 
   describe('issue sync', () => {
-    const syncResult = {
+    const syncResult: LinearSyncResult = {
       closed: 0,
       created: 2,
       keptLocalEdits: 0,

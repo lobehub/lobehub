@@ -30,7 +30,9 @@ const oversizedSheetZip = () =>
 
 describe('ExcelLoader zip budget', () => {
   it('refuses an over-budget archive before exceljs loads anything', async () => {
-    const error = await ExcelLoader(new Blob([oversizedSheetZip()])).catch((e) => e);
+    const error = await ExcelLoader(new Blob([new Uint8Array(oversizedSheetZip())])).catch(
+      (e) => e,
+    );
 
     expect(error).toBeInstanceOf(FileParseBudgetError);
     expect(error).toMatchObject({ reason: 'sheet-xml' });
@@ -50,7 +52,7 @@ describe('ExcelLoader zip budget', () => {
     load.mockResolvedValue(undefined);
     const small = buildTestZip([{ data: '<worksheet/>', name: 'xl/worksheets/sheet1.xml' }]);
 
-    await expect(ExcelLoader(new Blob([small]))).resolves.toEqual([]);
+    await expect(ExcelLoader(new Blob([new Uint8Array(small)]))).resolves.toEqual([]);
     expect(load).toHaveBeenCalledTimes(1);
   });
 });

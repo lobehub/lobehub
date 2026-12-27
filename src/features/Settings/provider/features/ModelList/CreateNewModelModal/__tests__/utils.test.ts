@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildTTSVoiceOptions,
+  canConfigureContextCachingTTL,
   CUSTOM_MODEL_TYPES,
   hasDuplicateModelId,
   setReasoningEffortControlsThinking,
@@ -30,6 +31,34 @@ describe('hasDuplicateModelId', () => {
 
   it('should allow a different model id', () => {
     expect(hasDuplicateModelId('claude-sonnet-4-6', ['claude-opus-4-8'])).toBe(false);
+  });
+});
+
+describe('canConfigureContextCachingTTL', () => {
+  it.each([
+    ['anthropic', 'claude-opus-5-6'],
+    ['anthropic', 'claude-sonnet-4-6', 'https://api.anthropic.com'],
+    ['anthropic', 'claude-haiku-4-5-20251001', 'https://api.anthropic.com/v1/messages'],
+    ['bedrock', 'global.anthropic.claude-sonnet-4-5-20250929-v1:0'],
+    ['bedrock', 'global.anthropic.claude-sonnet-4-6'],
+  ])('offers the duration for %s/%s', (provider, model, baseURL?: string) => {
+    expect(canConfigureContextCachingTTL(provider, model, 'chat', baseURL)).toBe(true);
+    expect(canConfigureContextCachingTTL(provider, model, 'embedding', baseURL)).toBe(false);
+  });
+
+  it.each([
+    ['anthropic', 'claude-sonnet-4-6', 'https://api.anthropic.com.example/v1'],
+    ['anthropic', 'anthropic/claude-sonnet-4-6'],
+    ['anthropic', 'claude-2'],
+    ['anthropic', 'other'],
+    ['bedrock', 'us.anthropic.claude-sonnet-4-20250514-v1:0'],
+    ['bedrock', 'amazon.titan-text-lite-v1'],
+    ['openrouter', 'anthropic/claude-sonnet-4-6'],
+    ['custom', 'claude-sonnet-4-6'],
+    [undefined, 'claude-sonnet-4-6'],
+    ['anthropic', undefined],
+  ])('hides the duration for %s/%s', (provider, model, baseURL?: string) => {
+    expect(canConfigureContextCachingTTL(provider, model, 'chat', baseURL)).toBe(false);
   });
 });
 

@@ -21,6 +21,19 @@ export class TopicStartReservationError extends Error {
 }
 
 /**
+ * The topic to start on no longer exists (deleted, or never visible to the
+ * caller). A {@link TopicStartReservationError} so existing callers keep
+ * treating it as "the dispatch never started"; routers that can tell the user
+ * map it to NOT_FOUND instead of a busy conflict.
+ */
+export class TopicStartTopicNotFoundError extends TopicStartReservationError {
+  constructor(topicId: string) {
+    // Keeps the parent's `name` and message: some callers classify on them.
+    super(`Topic not found: ${topicId}`);
+  }
+}
+
+/**
  * An interactive send found the topic driven by another member's live
  * foreground run. A send only ever retires its own sender's runs, so the
  * start is refused — before anything is written, like

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type ClaudeCodeAccountRouting,
   claudeCodeAgentEnvPicksLogin,
   claudeCodeRoutesExternally,
   pickClaudeCodeLogin,
@@ -46,7 +47,7 @@ describe('pickClaudeCodeLogin', () => {
   });
 
   it('balances onto the best candidate this device holds, else keeps the default login', () => {
-    const routing = { candidates: [a, b], mode: 'balanced' } as const;
+    const routing: ClaudeCodeAccountRouting = { candidates: [a, b], mode: 'balanced' };
 
     expect(pickClaudeCodeLogin(routing, [login('acc-b')])).toMatchObject({
       account: b,

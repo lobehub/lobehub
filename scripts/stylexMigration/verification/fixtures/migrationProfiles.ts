@@ -18,6 +18,7 @@ export const migrationFixtures = [
   ['AcceptanceEvidenceList', 'src/features/Acceptance/Viewer/Evidence/EvidenceList.tsx'],
   ['VoiceMessageControl', 'src/features/ChatInput/VoiceMessage/index.tsx'],
   ['ReviewFileList', 'src/features/Conversation/WorkingSidebar/Review/index.tsx'],
+  ['MessageDetailBody', 'src/features/Portal/MessageDetail/Body/index.tsx'],
 ] as const;
 
 const voiceMessageImporter = 'src/features/ChatInput/VoiceMessage/index.tsx';
@@ -291,5 +292,14 @@ export const migrationProfiles: Record<string, FixtureProfile> = {
         source: './useAcceptanceBundle',
       },
     ].map((boundary) => ({ ...boundary, replacement: 'fixtures/AcceptanceEvidenceData.ts' })),
+  },
+  MessageDetailBody: {
+    dependencies: ['fast-deep-equal'],
+    variants: [{ id: 'light' }, { id: 'dark', appearance: 'dark' }],
+    boundaries: ['@/store/chat', '@/store/chat/selectors'].map((source) => ({
+      importer: 'src/features/Portal/MessageDetail/Body/index.tsx',
+      source,
+      replacement: 'fixtures/MessageDetailBodyData.ts',
+    })),
   },
 };

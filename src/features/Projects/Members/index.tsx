@@ -26,7 +26,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import AddAgentMemberModal from '@/features/AddAgentMemberModal';
 import AssigneeAgentSelector from '@/features/AgentTasks/features/AssigneeAgentSelector';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useAgentStore } from '@/store/agent';
@@ -40,6 +39,7 @@ import { densityTokens } from '@/styles/density.stylex';
 
 import { directoryAgentName } from '../WorkingDirectories/useDirectoryAgent';
 import { openEditMemberModal } from './EditMemberModal';
+import InviteAgentsModal from './InviteAgentsModal';
 
 type ProjectMember = NonNullable<ProjectDetail['agents']>[number];
 
@@ -67,7 +67,6 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
   const compact = useInterfaceDensity() === 'compact';
   const rowPaddingBlock = compact ? 8 : 16;
   const [inviteOpen, setInviteOpen] = useState(false);
-  const addProjectAgents = useProjectStore((s) => s.addProjectAgents);
   const updateProjectAgent = useProjectStore((s) => s.updateProjectAgent);
   const removeProjectAgent = useProjectStore((s) => s.removeProjectAgent);
   const replaceProjectCoordinator = useProjectStore((s) => s.replaceProjectCoordinator);
@@ -76,18 +75,6 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
   const members = detail.agents ?? [];
   // Other members cannot see a private agent, so a shared project only takes shared ones.
   const isShared = Boolean(detail.project.workspaceId) && detail.project.visibility === 'public';
-
-  const invite = async (agentIds: string[]) => {
-    try {
-      await addProjectAgents(projectId, agentIds);
-      setInviteOpen(false);
-      toast.success(t('members.invited', { count: agentIds.length }));
-    } catch (error) {
-      console.error('Failed to invite project agents', error);
-      toast.error(t('members.inviteFailed'));
-      throw error;
-    }
-  };
 
   const toggle = async (member: ProjectMember, enabled: boolean) => {
     try {
@@ -293,13 +280,7 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
           </Flexbox>
         )}
       </Block>
-      <AddAgentMemberModal
-        existingMembers={members.map((member) => member.agent.id)}
-        open={inviteOpen}
-        sharedOnly={isShared}
-        onCancel={() => setInviteOpen(false)}
-        onConfirm={invite}
-      />
+      <InviteAgentsModal detail={detail} open={inviteOpen} onClose={() => setInviteOpen(false)} />
     </Flexbox>
   );
 }

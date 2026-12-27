@@ -48,9 +48,9 @@ describe('deriveSelfReviewSignals', () => {
 
   /**
    * @example
-   * Tool activity by itself is telemetry only and should stay weak.
+   * Two unrelated jobs that both read group messages are not one repeated workflow.
    */
-  it('keeps frequent tool usage weak when there is no document feedback or receipt support', () => {
+  it('does not treat one tool used across topics as a repeated workflow', () => {
     expect(
       deriveSelfReviewSignals({
         documentActivity: createEmptyDocumentActivityForTest(),
@@ -58,23 +58,18 @@ describe('deriveSelfReviewSignals', () => {
         receiptActivity: createEmptyReceiptActivityForTest(),
         toolActivity: [
           {
-            apiName: 'createDocument',
+            apiName: 'readMessages',
             failedCount: 0,
-            identifier: 'lobe-agent-documents',
+            identifier: 'lobe-message',
             messageIds: ['msg-1', 'msg-2', 'msg-3'],
             sampleArgs: [],
             sampleErrors: [],
-            topicIds: ['topic-1', 'topic-2'],
-            totalCount: 3,
+            topicIds: ['topic-1', 'topic-2', 'topic-3'],
+            totalCount: 8,
           },
         ],
       }),
-    ).toContainEqual(
-      expect.objectContaining({
-        kind: 'frequent_tool_workflow',
-        strength: 'weak',
-      }),
-    );
+    ).toEqual([]);
   });
 
   /**

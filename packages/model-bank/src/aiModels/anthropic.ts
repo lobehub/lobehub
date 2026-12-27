@@ -11,6 +11,97 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_000_000,
     description:
+      'Claude Opus 5.6 is built for long-running agentic coding and knowledge work, improving substantially on Opus 5.5 at the same price, with 3D scenes, simulations, and animated explainers written as code.',
+    displayName: 'Claude Opus 5.6',
+    enabled: true,
+    family: 'claude-opus',
+    generation: 'claude-5.6',
+    id: 'claude-opus-5-6',
+    isOfficial: true,
+    knowledgeCutoff: '2026-10',
+    maxOutput: 128_000,
+    // https://platform.claude.com/docs/en/models/opus-5-6/overview
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
+        {
+          lookup: { prices: { '1h': 8, '5m': 5 }, pricingParams: ['ttl'] },
+          name: 'textInput_cacheWrite',
+          strategy: 'lookup',
+          unit: 'millionTokens',
+        },
+      ],
+    },
+    releasedAt: '2026-12-21',
+    // Same thinking, effort and tool choice contract as Opus 5.5: adaptive thinking is always on,
+    // so the `enableAdaptiveThinking` toggle is intentionally omitted.
+    // https://platform.claude.com/docs/en/models/opus-5-6/migration-guide#request-requirements
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      extendParams: ['disableContextCaching'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      searchImpl: 'params',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      search: true,
+      structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
+      'Claude Sonnet 5.6 offers the best combination of speed and intelligence for well-scoped coding, agent, and enterprise workloads, greatly improving on Sonnet 5.5 at the same price.',
+    displayName: 'Claude Sonnet 5.6',
+    enabled: true,
+    family: 'claude-sonnet',
+    generation: 'claude-5.6',
+    id: 'claude-sonnet-5-6',
+    isOfficial: true,
+    knowledgeCutoff: '2026-10',
+    maxOutput: 128_000,
+    // https://platform.claude.com/docs/en/models/sonnet-5-6/overview
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        {
+          lookup: { prices: { '1h': 4, '5m': 2.5 }, pricingParams: ['ttl'] },
+          name: 'textInput_cacheWrite',
+          strategy: 'lookup',
+          unit: 'millionTokens',
+        },
+      ],
+    },
+    releasedAt: '2026-12-21',
+    // Thinking is always on (400 on any non-adaptive `thinking.type`), so the
+    // `enableAdaptiveThinking` toggle is intentionally omitted. Unlike Sonnet 5.5 (`high`), the
+    // default effort is `medium`.
+    // https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      extendParams: ['disableContextCaching'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      searchImpl: 'params',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      search: true,
+      structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
       "Claude Fable 5.2 is Anthropic's latest model for demanding reasoning and long-horizon agentic work, priced below Fable 5.1.",
     displayName: 'Claude Fable 5.2',
     enabled: true,
@@ -39,7 +130,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/fable-5-2/overview
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching'],
+      extendParams: ['disableContextCaching'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -158,7 +249,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide#thinking-runs-by-default
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching'],
+      extendParams: ['disableContextCaching'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -202,7 +293,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5#breaking-changes
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching'],
+      extendParams: ['disableContextCaching'],
       reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -246,7 +337,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/fable-5-1/migration-guide
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching'],
+      extendParams: ['disableContextCaching'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -287,7 +378,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-06-09',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -328,7 +419,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-07-24',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -372,7 +463,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-06-30',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -413,7 +504,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-05-28',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -454,7 +545,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-04-16',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -493,7 +584,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-05',
     settings: {
-      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high', 'max'] },
       searchImpl: 'params',
     },
@@ -533,7 +624,6 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-02-17',
     settings: {
       extendParams: [
-        'contextCachingTTL',
         'disableContextCaching',
         'enableAdaptiveThinking',
         'enableReasoning',
@@ -576,12 +666,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-11-24',
     settings: {
-      extendParams: [
-        'contextCachingTTL',
-        'disableContextCaching',
-        'enableReasoning',
-        'reasoningBudgetToken',
-      ],
+      extendParams: ['disableContextCaching', 'enableReasoning', 'reasoningBudgetToken'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -618,12 +703,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-09-29',
     settings: {
-      extendParams: [
-        'contextCachingTTL',
-        'disableContextCaching',
-        'enableReasoning',
-        'reasoningBudgetToken',
-      ],
+      extendParams: ['disableContextCaching', 'enableReasoning', 'reasoningBudgetToken'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -662,12 +742,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-10-16',
     settings: {
-      extendParams: [
-        'contextCachingTTL',
-        'disableContextCaching',
-        'enableReasoning',
-        'reasoningBudgetToken',
-      ],
+      extendParams: ['disableContextCaching', 'enableReasoning', 'reasoningBudgetToken'],
       searchImpl: 'params',
     },
     type: 'chat',

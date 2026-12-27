@@ -11,8 +11,10 @@ import type { App } from '@/core/App';
 import { getRemoteTerminalDeps } from '@/modules/terminal/remote';
 import { updaterConfig } from '@/modules/updater/configs';
 import { createRemoteAppUpdateDeps } from '@/modules/updater/remoteUpdate';
+import DeviceSecretSrv from '@/services/deviceSecretSrv';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { createLogger } from '@/utils/logger';
+import { relaunchApp } from '@/utils/relaunchApp';
 
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import LocalFileCtr from './LocalFileCtr';
@@ -28,12 +30,17 @@ const logger = createLogger('controllers:GatewayConnectionCtr');
 export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
   const localFileCtr = () => app.getController(LocalFileCtr);
   const service = () => app.getService(GatewayConnectionService);
+  const deviceSecret = () => app.getService(DeviceSecretSrv).gatewayDeps();
 
   // Provider credentials for heterogeneous agent runs. The store is shared with
   // `lh connect` on this machine, and `executeGatewayAgentRun` applies it.
-  const credentialStore = () => ({
-    rootDir: defaultAgentCredentialRootDir(electronApp.getPath('home')),
-  });
+  const credentialStore = () => {
+    const homeDir = electronApp.getPath('home');
+    return {
+      homeDir,
+      rootDir: defaultAgentCredentialRootDir(homeDir),
+    };
+  };
 
   return {
     approveProjectRoot: async (root) => {
@@ -45,6 +52,14 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
     },
     // Workspace share (server-driven enroll/unenroll RPCs): the service owns
     // the gateway connections, so both handlers route straight to it.
+    // One-time device secrets (ASC/1): this device signs requests and types what arrives sealed.
+    deviceSecret: {
+      cancel: (params) => deviceSecret().cancel(params),
+      create: (params) => deviceSecret().create(params),
+      deliver: (params) => deviceSecret().deliver(params),
+      pair: (params) => deviceSecret().pair(params),
+      type: (params) => deviceSecret().type(params),
+    },
     enrollWorkspace: (params) => service().enrollWorkspace(params),
     // File RPCs refuse paths inside the store (and moving the trees around it).
     // The terminal and agent tools are not file RPCs and are not covered.
@@ -77,6 +92,7 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
       currentVersion: electronApp.getVersion(),
       enabled: updaterConfig.enableAppUpdate,
       getUpdater: () => app.getUpdaterManager(),
+      relaunch: () => relaunchApp(app),
     }),
     ...getRemoteTerminalDeps(),
   };

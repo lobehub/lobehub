@@ -32,7 +32,7 @@ function expected(): Array<
     ['completeFlow', 'mutation', 13],
     ['deleteFlow', 'mutation', 13],
     ['ensure', 'mutation', 13],
-    ['getBundle', 'query', 7],
+    ['getBundle', 'query', 8],
     ['getBySubject', 'query', 12],
     ['getOriginConversation', 'query', 12],
     ['linkPullRequest', 'mutation', 13],

@@ -1,11 +1,18 @@
 'use client';
 
+import {
+  TOOL_RESULT_IMAGE_MAX_HEIGHT,
+  ToolResult,
+  ToolResultImages,
+  ToolResultList,
+  ToolResultOutput,
+  ToolResultRow,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRender, BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox, Highlighter, Image, PreviewGroup, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { Icon } from '@lobehub/ui';
 import { Globe } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   BROWSER_MCP_TOOL_NAMES,
@@ -14,17 +21,6 @@ import {
   parseBrowserMcpApi,
 } from '../Inspector/browserMcpLabels';
 import { type IntrinsicImageSize, reservedImageProps } from './reservedImageProps';
-
-const styles = stylex.create({
-  row: {
-    paddingBlock: '6px',
-    paddingInline: '10px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: '8px',
-  },
-});
 
 /**
  * A screenshot echoed back by the in-app browser. The MCP handler returns the
@@ -43,8 +39,6 @@ interface BrowserMcpPluginState {
   images?: BrowserMcpImage[];
 }
 
-const SCREENSHOT_MAX_HEIGHT = 600;
-
 type BrowserMcpRenderProps = BuiltinRenderProps<unknown, BrowserMcpPluginState, string>;
 
 const uploadedImages = (pluginState?: BrowserMcpPluginState): BrowserMcpImage[] =>
@@ -60,10 +54,11 @@ const PageRow = memo<{ content?: string }>(({ content }) => {
   if (!content) return null;
 
   return (
-    <Flexbox horizontal align={'center'} className={stylex.props(styles.row).className} gap={6}>
-      <Globe size="1em" />
-      <Text ellipsis>{content}</Text>
-    </Flexbox>
+    <ToolResult>
+      <ToolResultList>
+        <ToolResultRow wrap icon={<Icon icon={Globe} />} title={content} />
+      </ToolResultList>
+    </ToolResult>
   );
 });
 
@@ -83,38 +78,18 @@ PageAction.displayName = 'ClaudeCodeBrowserPageAction';
  * content, so fall back to the text rather than rendering an empty card.
  */
 const Screenshot = memo<BrowserMcpRenderProps>(({ content, pluginState }) => {
+  const { t } = useTranslation('plugin');
   const images = uploadedImages(pluginState);
-
-  if (images.length === 0) return content ? <PageRow content={content} /> : null;
+  if (images.length === 0) return <PageRow content={content} />;
 
   return (
-    <PreviewGroup>
-      <Flexbox gap={8}>
-        {images.map((image, index) => (
-          <Block
-            key={image.fileId || image.url || index}
-            // The border frames the capture, so it has to sit on the image's edge:
-            // any padding reads as a mat around the screenshot rather than a frame.
-            // `display: flex` also kills the inline-image baseline gap, which would
-            // otherwise leave a sliver of background under the picture.
-            style={{ alignSelf: 'flex-start', display: 'flex', overflow: 'hidden', padding: 0 }}
-            variant={'outlined'}
-          >
-            {/* A full-page capture of the sidebar browser is tall (e.g. 720×1620), so
-                bound the height and let the user click through to the preview for the
-                full view — same treatment as an image `Read`. Never stretch to the card
-                width either: upscaling a narrow capture just makes it blurry. */}
-            <Image
-              alt={'Browser screenshot'}
-              maxHeight={SCREENSHOT_MAX_HEIGHT}
-              src={image.url}
-              style={{ maxWidth: '100%' }}
-              {...reservedImageProps(image, SCREENSHOT_MAX_HEIGHT)}
-            />
-          </Block>
-        ))}
-      </Flexbox>
-    </PreviewGroup>
+    <ToolResultImages
+      alt={t('builtins.lobe-browser.apiName.screenshot')}
+      images={images.map((image) => ({
+        url: image.url,
+        ...reservedImageProps(image, TOOL_RESULT_IMAGE_MAX_HEIGHT),
+      }))}
+    />
   );
 });
 
@@ -129,15 +104,9 @@ const PageDump = memo<BrowserMcpRenderProps>(({ content }) => {
   if (!content) return null;
 
   return (
-    <Highlighter
-      wrap
-      language={'text'}
-      showLanguage={false}
-      style={{ maxHeight: 240, overflow: 'auto' }}
-      variant={'borderless'}
-    >
-      {content}
-    </Highlighter>
+    <ToolResult>
+      <ToolResultOutput>{content}</ToolResultOutput>
+    </ToolResult>
   );
 });
 
@@ -145,7 +114,9 @@ PageDump.displayName = 'ClaudeCodeBrowserPageDump';
 
 const RENDER_BY_API: Record<BrowserMcpApi, BuiltinRender> = {
   click: PageAction as BuiltinRender,
+  closeTab: PageAction as BuiltinRender,
   fill: PageAction as BuiltinRender,
+  listTabs: PageDump as BuiltinRender,
   navigate: PageAction as BuiltinRender,
   press: PageAction as BuiltinRender,
   readPage: PageDump as BuiltinRender,
@@ -153,6 +124,7 @@ const RENDER_BY_API: Record<BrowserMcpApi, BuiltinRender> = {
   scroll: PageAction as BuiltinRender,
   setViewport: PageAction as BuiltinRender,
   snapshot: PageDump as BuiltinRender,
+  switchTab: PageAction as BuiltinRender,
 };
 
 const renderFor = (apiName: string): BuiltinRender | undefined => {

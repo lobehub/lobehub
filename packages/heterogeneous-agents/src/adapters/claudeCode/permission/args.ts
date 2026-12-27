@@ -1,25 +1,44 @@
 import type { HeteroPermissionMode } from '@lobechat/types';
 
 import { ASK_USER_TOOL_FULL_NAME } from '../../../askUser/constants';
+import {
+  LOBE_CC_MCP_ALLOW_PATTERN,
+  LOBEHUB_SEARCH_TOOL_FULL_NAME,
+} from '../../../builtinMcp/constants';
 import { resolveClaudeCodePermissionMode } from './mode';
 
 export { resolveClaudeCodePermissionMode } from './mode';
 
 /**
- * Tools pre-approved for a root run with the lab off, where nobody can answer a
- * prompt. Never with a mode: an allow rule outlives a later switch to a
- * stricter mode (`set_permission_mode` keeps it), so it would silently approve
- * what the user then asked to be asked about.
+ * Tools pre-approved for a root run without interactive permission prompts,
+ * where nobody can answer a prompt. Never with a stricter mode: an allow rule
+ * outlives a later switch to a stricter mode (`set_permission_mode` keeps it),
+ * so it would silently approve what the user then asked to be asked about.
+ *
+ * Uses the explicit `mcp__lobe_cc__*` server prefix because Claude Code allow
+ * rules ignore bare `mcp__*` wildcards and deny builtin MCP tools in print mode.
  */
-const ROOT_PRE_APPROVED_TOOLS = 'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__*';
+const ROOT_PRE_APPROVED_TOOLS = [
+  'Bash',
+  'Read',
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'WebSearch',
+  LOBE_CC_MCP_ALLOW_PATTERN,
+].join(',');
 
 /**
  * Tools allowed in every mode whenever the host answers prompts. LobeHub's own
- * question tool already hands the decision to the user, so a permission prompt
- * before it would only ask them twice. Unlike `mcp__*` above, this rule
+ * question tool already hands the decision to the user, and `lobehub_search` is
+ * read-only catalog discovery (while side-effecting `lobehub_exec` stays gated
+ * by the active permission mode). Unlike `mcp__lobe_cc__*` above, these rules
  * surviving a switch to a stricter mode is intended.
  */
-export const CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS = [ASK_USER_TOOL_FULL_NAME] as const;
+export const CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS = [
+  ASK_USER_TOOL_FULL_NAME,
+  LOBEHUB_SEARCH_TOOL_FULL_NAME,
+] as const;
 
 /** Claude Code refuses `bypassPermissions` as root (a cloud sandbox). */
 export const isRunningAsRoot = (): boolean => process.getuid?.() === 0;

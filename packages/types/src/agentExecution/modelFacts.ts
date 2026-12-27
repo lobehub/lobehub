@@ -1,12 +1,15 @@
 import type {
-  AiModelReasoningConfig,
+  AiModelChatConfig,
   AiModelReasoningEffortSettings,
+  AiModelSettings,
   ModelAbilities,
 } from 'model-bank';
 
 /** The subset of a model card the model-parameter rules read (bundled bank or user-enabled list). */
 export interface ModelCardFacts {
   abilities?: ModelAbilities | null;
+  /** Input + output window; the server runtime reads it to decide how much output a step may reserve. */
+  contextWindowTokens?: number | null;
   /** Deployment alias some providers address the model by. */
   deploymentName?: string | null;
   displayName?: string | null;
@@ -26,6 +29,10 @@ export interface ModelCardFacts {
 export interface UserModelRowFacts {
   /** Stored as untyped JSON; a non-empty object replaces the card's abilities. */
   abilities?: unknown;
+  /** Provider-specific prompt cache lifetime. An absent value keeps automatic selection. */
+  contextCachingTTL?: AiModelSettings['contextCachingTTL'];
+  /** The window the user set on the model; it wins over the card's when compression picks its threshold. */
+  contextWindowTokens?: number | null;
   /**
    * User-configured deployment alias (`ai_models.config.deploymentName`).
    * Deployment-catalog providers (Azure, Volcengine Ark, Spark) address the
@@ -61,7 +68,7 @@ export interface FrozenModelFacts {
   /** The model the facts were read for; a mismatch (e.g. a compression model) means resolve live. */
   model: string;
   provider: string;
-  /** Absent when the model cannot consume reasoning params at all. */
-  reasoningConfig?: AiModelReasoningConfig;
+  /** Absent when the model consumes none of the user's per-model chat settings. */
+  reasoningConfig?: AiModelChatConfig;
   userModelRow?: UserModelRowFacts;
 }

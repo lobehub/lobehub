@@ -567,6 +567,9 @@ export async function acknowledgeAgentInterventionProducerResolution(
  * Review-create boundary: the provider-neutral batch must already exist (or
  * have been idempotently observed). A rejection means persistence did not
  * succeed and is intentionally fatal/retryable to the parked lifecycle.
+ * A context that does not describe its operation row rejects with
+ * `AgentInterventionNotificationMismatchError` (see agentInterventionIdentity):
+ * that one is deterministic, and a producer may drop the review instead of retrying.
  *
  * Push / Live Activity fanout happens only after that create boundary and must
  * be caught, logged, or durably retried inside the Cloud implementation. A

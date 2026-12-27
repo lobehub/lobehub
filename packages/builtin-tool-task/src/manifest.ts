@@ -468,6 +468,11 @@ export const TaskManifest: BuiltinToolManifest = {
               'Cap on the number of scheduled executions for this task. Pass null to remove the cap (run indefinitely).',
             type: ['number', 'null'],
           },
+          notifyOnSuccess: {
+            description:
+              'Whether the user is notified each time a scheduled run of this task succeeds. Default: true, unless the task has a channelDelivery, then false (the run answer already posts to the Channel). Pass false when the user does not want a ping for every successful run; pass true to keep it; failed runs always notify regardless.',
+            type: 'boolean',
+          },
           schedulePattern: {
             description:
               'Standard 5-field cron expression "minute hour day-of-month month day-of-week" for scheduled mode, e.g. "0 9 * * *" (every day at 09:00), "30 9 * * 1-5" (weekdays at 09:30) or "0 10 27 9 *" (Sep 27 at 10:00; pair with maxExecutions=1 for a one-off). Invalid patterns are rejected; on success the result lists the next run times — check them against what the user asked for. Pass null to clear the pattern.',
@@ -540,6 +545,16 @@ export const TaskManifest: BuiltinToolManifest = {
     },
     {
       description:
+        'Report that the current run of a recurring task (automationMode "schedule" or "heartbeat") had nothing to do this time — e.g. the instruction says to act only when something changed and nothing did. Only callable from inside that run; it takes no arguments. The run is recorded as skipped instead of completed when it finishes: the user gets no success notification for it, no result brief or Channel post is made, and it does not count against maxExecutions. The schedule keeps running — this is NOT a way to stop or complete the task. Call it at most once, then end your turn with a one-line note of why there was nothing to do. Do not call it when this run did real work or has something the user should see.',
+      name: TaskApiName.skipTaskRun,
+      parameters: {
+        properties: {},
+        required: [],
+        type: 'object',
+      },
+    },
+    {
+      description:
         "Update a task's status. Use to mark tasks as completed, canceled, paused, resumed, or failed. To START a task (transition into running), use runTask — it actually launches the agent. updateTaskStatus only flips the status flag without execution. If identifier is omitted, this only works when there is a current task context.",
       name: TaskApiName.updateTaskStatus,
       parameters: {
@@ -588,7 +603,8 @@ export const TaskManifest: BuiltinToolManifest = {
   identifier: TaskIdentifier,
   meta: {
     avatar: '\uD83D\uDCCB',
-    description: 'Create, list, edit, comment on, and delete tasks with dependencies',
+    description:
+      'Create, list, edit, comment on, and delete tasks with dependencies, and schedule them: a task can run automatically on a cron schedule or a fixed interval (once at a set time, daily, weekly, every N hours), optionally posting each result to a Channel. Activate this tool whenever the user asks for a scheduled, timed, recurring or periodic job (e.g. "every morning at 9", "daily report", "remind me tomorrow").',
     title: 'Task Tools',
   },
   systemRole: systemPrompt,

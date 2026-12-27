@@ -1,5 +1,5 @@
 /** Permanent: stored in message history. */
-export const WorkIdentifier = 'lobe-work';
+export const WorkIdentifier = 'builtin-work';
 
 export const WorkApiName = {
   createWork: 'createWork',

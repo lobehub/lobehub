@@ -1,5 +1,8 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import { toAgentShareVisitorIds } from '@lobechat/types';
 import debug from 'debug';
+
+import { assertVisitorBilling } from '@/business/server/agent-share/visitorBilling';
 
 import { type AgentExecutionResult } from '../types';
 import type { AgentRuntimeDelegate, AgentRuntimeServiceContext } from './types';
@@ -22,11 +25,14 @@ export async function isShareRunRevoked(
   stepIndex: number,
   agentState: AgentState,
 ): Promise<boolean> {
-  if (!verify) return false;
-  const shareMarker = agentState.principal?.actor?.shareVisitor as
-    { agentId?: string; shareId?: string; visitorUserId?: string } | undefined;
+  const shareMarker = agentState.principal?.actor?.shareVisitor;
   if (!shareMarker?.agentId || !shareMarker.shareId) return false;
   try {
+    if (shareMarker.visitorScope) {
+      const { provider, workspaceId } = shareMarker.visitorScope;
+      await assertVisitorBilling({ ...toAgentShareVisitorIds(shareMarker), workspaceId }, provider);
+    }
+    if (!verify) return false;
     return !(await verify({
       agentId: shareMarker.agentId,
       shareId: shareMarker.shareId,
@@ -38,9 +44,13 @@ export async function isShareRunRevoked(
   }
 }
 
+/** Why a run is being ended from outside before its next step. */
+export type RunRevocationReason = 'owner-banned' | 'share-revoked';
+
 /**
- * Terminate an Agent Share visitor run whose authorization was revoked
- * mid-flight (see the per-step check in `executeStep`).
+ * Terminate a run whose authorization was revoked mid-flight (see the
+ * per-step checks in `executeStep`): an Agent Share visitor run whose share
+ * was revoked, or any run whose owner was banned.
  *
  * Persists `interrupted` onto the already-loaded state — the same terminal
  * status a visitor's own Stop produces — so the client's stream settles
@@ -60,8 +70,9 @@ export async function buildShareAbortResult(
   deps: ShareRunGateDeps,
   operationId: string,
   state: AgentState | null | undefined,
+  reason: RunRevocationReason = 'share-revoked',
 ): Promise<AgentExecutionResult> {
-  log('[%s] Aborting share visitor run — the share is no longer authorized', operationId);
+  log('[%s] Aborting run — no longer authorized (%s)', operationId, reason);
 
   try {
     if (state) {
@@ -78,11 +89,7 @@ export async function buildShareAbortResult(
       await deps.interruptOperation(operationId);
     }
   } catch (error) {
-    log(
-      '[%s] Failed to persist interrupted state for an aborted share run: %O',
-      operationId,
-      error,
-    );
+    log('[%s] Failed to persist interrupted state for an aborted run: %O', operationId, error);
   }
 
   return {

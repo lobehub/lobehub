@@ -153,16 +153,11 @@ describe('HeterogeneousPersistenceHandler content never moves backwards', () => 
   // snapshot. The late flush then rolled the message back to older text.
   it('ignores a late flush whose snapshot is older than the stored one', async () => {
     const h = createHarness(anchor());
-    // Replica B stores a newer snapshot while this (older) request is in flight:
-    // after both state refreshes (loading the state and the batch's own; each ends
-    // with the spine lookup) and before the request's own flush.
-    const realSpine = h.messageModel.getLatestSpineMessageId.getMockImplementation()!;
-    let spineLookups = 0;
+    // Replica B stores a newer snapshot after this request restores its state
+    // but before the older request flushes its own event.
     let overtaken = false;
-    h.messageModel.getLatestSpineMessageId.mockImplementation(async (...args: [any]) => {
-      spineLookups += 1;
-      const spine = await realSpine(...args);
-      if (spineLookups >= 2 && !overtaken) {
+    const beforeApply = () => {
+      if (!overtaken) {
         overtaken = true;
         h.messages.set('asst-1', {
           ...h.messages.get('asst-1')!,
@@ -170,10 +165,10 @@ describe('HeterogeneousPersistenceHandler content never moves backwards', () => 
           metadata: { heteroTextSnapshotSeq: 9 },
         });
       }
-      return spine;
-    });
+    };
 
     await h.handler.ingest({
+      beforeApply,
       events: [snapshot('text', 'older text', 3)],
       operationId: 'op-1',
       topicId: 'topic-1',

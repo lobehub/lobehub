@@ -121,3 +121,29 @@ export const deriveAgentInterventionActivityKey = (params: {
   const value = digest.join('');
   return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
 };
+
+export const AGENT_INTERVENTION_NOTIFICATION_OPERATION_MISMATCH =
+  'AGENT_INTERVENTION_NOTIFICATION_OPERATION_MISMATCH';
+
+/**
+ * The producer's notification context does not describe its operation row.
+ * Deterministic: replaying the same notification fails the same way, so a
+ * producer must not retry it. `fields` names what disagreed (never values).
+ */
+export class AgentInterventionNotificationMismatchError extends Error {
+  readonly code = AGENT_INTERVENTION_NOTIFICATION_OPERATION_MISMATCH;
+  readonly fields: string[];
+
+  constructor(fields: string[]) {
+    super(`${AGENT_INTERVENTION_NOTIFICATION_OPERATION_MISMATCH}: ${fields.join(',')}`);
+    this.name = 'AgentInterventionNotificationMismatchError';
+    this.fields = fields;
+  }
+}
+
+/** Matched by `code`, so an error thrown by another module copy still counts. */
+export const isAgentInterventionNotificationMismatchError = (
+  error: unknown,
+): error is AgentInterventionNotificationMismatchError =>
+  error instanceof Error &&
+  (error as { code?: unknown }).code === AGENT_INTERVENTION_NOTIFICATION_OPERATION_MISMATCH;

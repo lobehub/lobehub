@@ -17,6 +17,22 @@ import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:ConnectorOAuthCtr');
 
+/** Origins a server's connector callback may use: official API and app origins differ. */
+const callbackOriginsOf = (remoteOrigin: string) =>
+  [OFFICIAL_CLOUD_URL, OFFICIAL_URL].includes(remoteOrigin)
+    ? [OFFICIAL_CLOUD_URL, OFFICIAL_URL]
+    : [remoteOrigin];
+
+/** `origin + pathname` of a URL, or `undefined` when it does not parse. */
+const callbackKey = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.origin + url.pathname;
+  } catch {
+    return undefined;
+  }
+};
+
 interface PendingAuthorization {
   cancel: () => void;
   canceled: boolean;
@@ -26,6 +42,17 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
   static override readonly groupName = 'connectorOAuth';
 
   #pendingAuthorizations = new Map<string, PendingAuthorization>();
+  /**
+   * Callback URLs (`origin + pathname`) of the windows open now, with how many
+   * use each. One listener on the shared partition serves them all: a listener
+   * per window would replace the one an earlier, still-open window relies on.
+   */
+  #activeCallbacks = new Map<string, number>();
+
+  @IpcMethod()
+  async acceptsCallbackUrl(): Promise<boolean> {
+    return true;
+  }
 
   @IpcMethod()
   async authorize(params: ConnectorOAuthRequest): Promise<ConnectorOAuthResult> {
@@ -48,6 +75,52 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     this.#pendingAuthorizations.get(requestId)?.cancel();
   }
 
+  /**
+   * The window has none of the app's cookies, so the server only knows who is
+   * finishing the authorization from the app's access token: send it to the
+   * callback of an open window, and to nothing else. Returns the release for
+   * when the window is done.
+   */
+  #sendAccessTokenTo(session: Electron.Session, callbackUrl: URL): () => void {
+    const key = callbackUrl.origin + callbackUrl.pathname;
+    this.#activeCallbacks.set(key, (this.#activeCallbacks.get(key) ?? 0) + 1);
+    const remoteServerConfig = this.app.getController(RemoteServerConfigCtr);
+    session.webRequest.onBeforeSendHeaders((details, callback) => {
+      const requestKey = callbackKey(details.url);
+      if (!requestKey || !this.#activeCallbacks.has(requestKey)) {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      // The token belongs to the server the app uses now. If the user switched
+      // servers while the window was open, it is not the callback's to receive.
+      void Promise.all([
+        remoteServerConfig.getRemoteServerUrl(),
+        remoteServerConfig.getAccessToken(),
+      ])
+        .then(([remoteUrl, token]) =>
+          token &&
+          callbackOriginsOf(new URL(remoteUrl).origin).includes(new URL(details.url).origin)
+            ? token
+            : null,
+        )
+        .catch(() => null)
+        .then((token) => {
+          const requestHeaders = { ...details.requestHeaders };
+          if (token) requestHeaders['Oidc-Auth'] = token;
+          callback({ requestHeaders });
+        });
+    });
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const count = (this.#activeCallbacks.get(key) ?? 1) - 1;
+      if (count > 0) this.#activeCallbacks.set(key, count);
+      else this.#activeCallbacks.delete(key);
+    };
+  }
+
   async #authorizeWindow(
     params: ConnectorOAuthRequest,
     pending: PendingAuthorization,
@@ -55,14 +128,14 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     const authorizationUrl = new URL(params.authorizationUrl);
     const remoteUrl = await this.app.getController(RemoteServerConfigCtr).getRemoteServerUrl();
     if (pending.canceled) return 'dismissed';
-    const remoteOrigin = new URL(remoteUrl).origin;
-    // Official API and app origins differ; self-hosted servers trust only their own origin.
-    const callbackOrigins = [OFFICIAL_CLOUD_URL, OFFICIAL_URL].includes(remoteOrigin)
-      ? [OFFICIAL_CLOUD_URL, OFFICIAL_URL]
-      : [remoteOrigin];
-    const callbackUrl = callbackOrigins
+    // The registered redirect URI may be another address that passes the browser on, so the
+    // server names the page it ends at. Only the server's own callback gets the access token
+    // and reports the result; self-hosted servers trust only their own origin.
+    const expectedCallback =
+      params.callbackUrl ?? authorizationUrl.searchParams.get('redirect_uri');
+    const callbackUrl = callbackOriginsOf(new URL(remoteUrl).origin)
       .map((origin) => new URL('/oauth/connector/callback', origin))
-      .find((url) => url.href === authorizationUrl.searchParams.get('redirect_uri'));
+      .find((url) => url.href === expectedCallback);
     const state = authorizationUrl.searchParams.get('state');
     if (!['https:', 'http:'].includes(authorizationUrl.protocol) || !callbackUrl || !state) {
       return 'failed';
@@ -94,6 +167,7 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     );
     popup.webContents.session.setPermissionCheckHandler(() => false);
     popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    const releaseCallback = this.#sendAccessTokenTo(popup.webContents.session, callbackUrl);
     const guardNavigation = (event: Electron.Event, url: string) => {
       if (!['https:', 'http:'].includes(new URL(url).protocol)) event.preventDefault();
     };
@@ -105,6 +179,7 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
       const finish = (result: ConnectorOAuthResult) => {
         if (settled) return;
         settled = true;
+        releaseCallback();
         clearTimeout(timer);
         parent.removeListener('closed', onParentClosed);
         if (!popup.isDestroyed()) popup.destroy();

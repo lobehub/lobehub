@@ -71,7 +71,7 @@ describe('markTopicRead', () => {
    * on another device: the server keeps `running`, so nothing writes `active`.
    */
   it('never writes active itself and mirrors the server status when the topic moved on', async () => {
-    vi.mocked(topicService.markTopicRead).mockResolvedValue(null);
+    vi.mocked(topicService.markTopicRead).mockResolvedValue(null as any);
     vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue({
       id: TOPIC_ID,
       status: 'running',
@@ -91,7 +91,7 @@ describe('markTopicRead', () => {
    * dot stayed on the conversation the user was reading.
    */
   it('drops a stale local unread when the server already has the topic read', async () => {
-    vi.mocked(topicService.markTopicRead).mockResolvedValue(null);
+    vi.mocked(topicService.markTopicRead).mockResolvedValue(null as any);
     vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue({
       id: TOPIC_ID,
       status: 'active',
@@ -105,7 +105,7 @@ describe('markTopicRead', () => {
   });
 
   it('keeps the local unread when the server still reports it unread', async () => {
-    vi.mocked(topicService.markTopicRead).mockResolvedValue(null);
+    vi.mocked(topicService.markTopicRead).mockResolvedValue(null as any);
     vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue({
       id: TOPIC_ID,
       status: 'unread',

@@ -21,6 +21,7 @@ const toModelCard = (item: LobeDefaultAiModelListItem): ModelCardFacts => {
       : undefined;
   return {
     abilities: item.abilities,
+    contextWindowTokens: 'contextWindowTokens' in item ? item.contextWindowTokens : undefined,
     deploymentName: item.config?.deploymentName,
     displayName: item.displayName,
     extendParams: settings?.extendParams ?? undefined,
@@ -37,6 +38,7 @@ const toModelCard = (item: LobeDefaultAiModelListItem): ModelCardFacts => {
 interface UserModelRow {
   abilities?: UserModelRowFacts['abilities'] | null;
   config?: unknown;
+  contextWindowTokens?: number | null;
   displayName?: string | null;
   settings?: AiModelSettings | null;
 }
@@ -48,6 +50,8 @@ interface UserModelRow {
  */
 export const toUserModelRowFacts = (row: UserModelRow): UserModelRowFacts => ({
   abilities: row.abilities ?? undefined,
+  contextCachingTTL: row.settings?.contextCachingTTL,
+  contextWindowTokens: row.contextWindowTokens,
   // Deployment-catalog providers resolve the request model by this alias
   // (merged over the bundled card when the facts freeze); without it the
   // transport injects the catalog default instead of the user's endpoint.

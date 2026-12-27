@@ -60,6 +60,34 @@ describe('uploadFileBuffer', () => {
     });
   });
 
+  it('puts the bytes of a buffer over shared memory, not its text', async () => {
+    // What sharp's WebAssembly build returns: a view into its growable shared memory.
+    const memory = new SharedArrayBuffer(64, { maxByteLength: 128 });
+    const buffer = Buffer.from(memory, 8, 10).fill(0xff);
+    const sent: number[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        const body = await new Request(url, { body: init.body, method: 'PUT' }).arrayBuffer();
+        sent.push(body.byteLength);
+        return { ok: true };
+      }),
+    );
+    const client = {
+      file: {
+        checkFileHash: { mutate: vi.fn().mockResolvedValue({ isExist: false }) },
+        createFile: { mutate: vi.fn().mockResolvedValue({ id: 'file-1' }) },
+      },
+      upload: {
+        createS3PreSignedUrl: { mutate: vi.fn().mockResolvedValue('https://s3/presigned') },
+      },
+    } as unknown as Parameters<typeof uploadFileBuffer>[0];
+
+    await uploadFileBuffer(client, { buffer, fileName: 'a.jpg', fileType: 'image/jpeg' });
+
+    expect(sent).toEqual([10]);
+  });
+
   it('names the socket-level cause when the storage PUT fails at the network layer', async () => {
     const networkError = Object.assign(new TypeError('fetch failed'), {
       cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),

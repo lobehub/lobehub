@@ -88,9 +88,9 @@ describe('SkillDetail localization helpers', () => {
   });
 
   it('localizes the no-permissions title for builtin tools only', () => {
-    const t = createTranslator({ 'tools.builtins.lobe-calculator.title': '计算器' });
+    const t = createTranslator({ 'tools.builtins.builtin-calculator.title': '计算器' });
 
-    expect(getNoPermissionsTitle('lobe-calculator', 'builtin', t)).toBe('计算器');
+    expect(getNoPermissionsTitle('builtin-calculator', 'builtin', t)).toBe('计算器');
     expect(getNoPermissionsTitle('custom-http', 'mcp-connector', t)).toBe('custom-http');
     expect(t).toHaveBeenCalledTimes(1);
   });

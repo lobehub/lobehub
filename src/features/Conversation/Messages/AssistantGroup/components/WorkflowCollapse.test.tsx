@@ -757,6 +757,46 @@ describe('WorkflowCollapse', () => {
     expect(iconNames).not.toContain('TriangleAlert');
   });
 
+  it('shows green check when workflowChromeComplete is true even while the run is still generating', () => {
+    mockIsGenerating = true;
+    const blocks: AssistantContentBlock[] = [
+      {
+        content: '',
+        id: 'block-1',
+        tools: [
+          {
+            apiName: 'search',
+            arguments: '{}',
+            id: 'tool-1',
+            identifier: 'search',
+            result: { content: 'ok' },
+            type: 'builtin',
+          } as any,
+          {
+            apiName: 'calculate',
+            arguments: '{}',
+            id: 'tool-2',
+            identifier: 'calculate',
+            result: { content: '42' },
+            type: 'builtin',
+          } as any,
+        ],
+      } as AssistantContentBlock,
+    ];
+
+    render(
+      <WorkflowCollapse
+        workflowChromeComplete
+        assistantMessageId="msg-1"
+        blocks={blocks}
+        defaultWorkflowExpandLevel={{ streaming: 'collapsed' }}
+      />,
+    );
+
+    const icon = screen.getByTestId('icon');
+    expect(icon).toHaveAttribute('data-icon', 'Check');
+  });
+
   it('shows red x when all tools fail after completion', () => {
     mockIsGenerating = false;
     const blocks: AssistantContentBlock[] = [
@@ -787,5 +827,20 @@ describe('WorkflowCollapse', () => {
     render(<WorkflowCollapse assistantMessageId="msg-1" blocks={blocks} />);
     const icon = screen.getByTestId('icon');
     expect(icon).toHaveAttribute('data-icon', 'X');
+  });
+
+  it('settles a tool-less reasoning workflow once generation finishes instead of staying in working state', () => {
+    mockIsGenerating = false;
+    const blocks: AssistantContentBlock[] = [
+      {
+        content: '',
+        id: 'block-reasoning',
+        reasoning: { content: 'Thinking through the caption.', duration: 21_000 },
+      } as AssistantContentBlock,
+    ];
+
+    render(<WorkflowCollapse assistantMessageId="msg-1" blocks={blocks} />);
+    expect(screen.queryByText('Working...')).not.toBeInTheDocument();
+    expect(screen.getByTestId('icon')).toHaveAttribute('data-icon', 'Check');
   });
 });

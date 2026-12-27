@@ -3,6 +3,7 @@ import { RequestTrigger } from '@lobechat/types';
 import { ConnectorModel } from '@/database/models/connector';
 import { TopicModel } from '@/database/models/topic';
 import { getMcpEventErrorName } from '@/libs/mcp/events/errors';
+import { connectorSessionOwner } from '@/server/services/connector/sessionOwner';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
 import { mcpService } from '@/server/services/mcp';
 
@@ -67,7 +68,9 @@ export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
         try {
           const kindCtx = { db, featureEnabled: true, model, row };
           const { fresh } = await connectorAsSubscriber(kindCtx);
-          const available = await mcpService.listEvents(buildConnectorMcpParams(fresh));
+          const available = await mcpService.listEvents(buildConnectorMcpParams(fresh), {
+            owner: connectorSessionOwner(fresh, row),
+          });
           if (
             available.some(
               (event) => event.name === row.config.eventName && event.delivery.includes('webhook'),

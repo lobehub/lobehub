@@ -5,7 +5,10 @@ import {
   type LocalHeterogeneousAgentType,
   type LocalRuntimeHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
+import {
+  readHeterogeneousErrorContext,
+  toHeterogeneousRunError,
+} from '@lobechat/heterogeneous-agents/errors';
 import {
   classifyHeteroProcessFailure,
   isHeteroStatusGuideErrorData,
@@ -14,7 +17,12 @@ import {
   HETERO_TEXT_SPLICE_CAPABILITY,
   type HeteroResyncChannel,
 } from '@lobechat/heterogeneous-agents/textSnapshot';
-import { type ChatMessageError, ThreadStatus, ThreadType } from '@lobechat/types';
+import {
+  AgentRuntimeErrorType,
+  type ChatMessageError,
+  ThreadStatus,
+  ThreadType,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -27,6 +35,7 @@ import {
   type HeteroIngestRejectionMarker,
   type HeteroIngestRejectionReason,
 } from '@/database/models/agentOperation';
+import { AgentOperationTotalsModel } from '@/database/models/agentOperationTotals';
 import { MessageModel } from '@/database/models/message';
 import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
@@ -43,13 +52,20 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import { settleHeteroTrace, toOperationTotals, writePreparedHeteroTrace } from './finalizeTrace';
 import {
   HeterogeneousPersistenceHandler,
   StaleHeteroOperationError,
 } from './HeterogeneousPersistenceHandler';
-import { type HeteroTraceLog, HeteroTraceRecorder } from './HeteroTraceRecorder';
+import {
+  type HeteroTraceLog,
+  HeteroTraceRecorder,
+  type HeteroTraceTotals,
+} from './HeteroTraceRecorder';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
+import { resolveRunMeterSignal } from './runMeterSignal';
+import { endHeteroRun, signalHeteroRun } from './runReport';
 
 const log = debug('lobe-server:hetero-agent-service');
 
@@ -165,17 +181,17 @@ export const normalizeHeterogeneousFinishError = (
   error: HeterogeneousFinishError | undefined,
 ): HeterogeneousFinishError | undefined => {
   if (!error) return error;
-  const normalized = normalizeHeterogeneousMessageError(
-    { ...error, type: 'AgentRuntimeError' },
+  const type = AgentRuntimeErrorType.HeteroAgentRuntimeError;
+  const normalized = toHeterogeneousRunError({ ...error, type }, agentType);
+  if (readHeterogeneousErrorContext(normalized))
+    return { ...normalized, message: normalized.message ?? error.message, type };
+
+  // Nothing claimed it. CLIs released before the dedicated type send the generic one.
+  const unclassified = toHeterogeneousRunError(
+    error as ChatMessageError,
     agentType,
-  );
-  if (normalized.errorRef)
-    return {
-      ...normalized,
-      message: normalized.message ?? error.message,
-      type: 'AgentRuntimeError',
-    };
-  if (isHeteroStatusGuideErrorData(error.body)) return error;
+  ) as HeterogeneousFinishError;
+  if (isHeteroStatusGuideErrorData(error.body)) return unclassified;
 
   const body = error.body;
   const bodyDetails = body
@@ -186,12 +202,12 @@ export const normalizeHeterogeneousFinishError = (
   const detail = [error.message, bodyDetails].filter(Boolean).join('\n');
   const classified = classifyHeteroProcessFailure({ agentType, detail });
 
-  if (!classified) return error;
+  if (!classified) return unclassified;
 
-  return normalizeHeterogeneousMessageError({
+  return toHeterogeneousRunError({
     body: { ...classified },
     message: classified.message,
-    type: 'AgentRuntimeError',
+    type,
   }) as HeterogeneousFinishError;
 };
 
@@ -212,7 +228,7 @@ const buildIngestRejectionError = (
     rejection.reason === 'stale-operation'
       ? 'This run was replaced while it was still working, so its output was not saved. Send the message again.'
       : 'This run had already been closed when its output arrived, so nothing was saved. Send the message again.',
-  type: 'AgentRuntimeError',
+  type: AgentRuntimeErrorType.HeteroAgentRuntimeError,
 });
 
 export interface HeterogeneousAgentServiceOptions {
@@ -356,6 +372,15 @@ export class HeterogeneousAgentService {
       return this.rejectIngest(operationId, 'operation-not-running', events.length);
     }
 
+    const meterSignal = resolveRunMeterSignal(events);
+    if (meterSignal) {
+      const { userId, workspaceId } = this;
+      const signal = { ...meterSignal, operationId, userId, workspaceId };
+      void signalHeteroRun(signal, this.agentOperationModel);
+    }
+
+    await this.trackCallerToolCalls(operationId, events);
+
     // Record the execution trace WHILE the batch is persisted and published,
     // and answer only once it is written. The device sends its next batch only
     // after this one is acked, so every R2 round trip here delayed everything
@@ -382,6 +407,23 @@ export class HeterogeneousAgentService {
     } finally {
       if (!resynced) startTracing();
       await tracing;
+    }
+  }
+
+  private async trackCallerToolCalls(operationId: string, events: AgentStreamEvent[]) {
+    for (const event of events) {
+      const data = (event.data ?? {}) as Record<string, unknown>;
+      if (typeof data.toolCallId !== 'string') continue;
+      if (event.type === 'caller_tool_request') {
+        await redisService.heteroCallerTools.add(operationId, {
+          arguments: typeof data.arguments === 'string' ? data.arguments : '{}',
+          createdAt: event.timestamp,
+          id: data.toolCallId,
+          name: String(data.name ?? ''),
+        });
+      } else if (event.type === 'caller_tool_response' && data.cancelled === true) {
+        await redisService.heteroCallerTools.take(operationId, [data.toolCallId]);
+      }
     }
   }
 
@@ -650,6 +692,9 @@ export class HeterogeneousAgentService {
       result,
       topicId,
     });
+    await redisService.heteroCallerTools
+      .clear(operationId)
+      .catch((err) => log('heteroFinish: clear caller tool calls (non-fatal): %O', err));
     // `cancelled` is followed by the terminal callback, which settles this.
     if (result !== 'cancelled') {
       await settlePermissionModeReport(this.topicModel, {
@@ -667,6 +712,9 @@ export class HeterogeneousAgentService {
     // Where the user's follow-ups queue: unknown (and never drained) until the
     // operation row says this is a top-level run.
     let steerScope: SteerQueueScope | undefined;
+    // When the run started, so the terminal row keeps its processing time (and the
+    // Agent's deliveries their working time) instead of writing it as null.
+    let operationStartedAt: Date | undefined;
 
     // The operation row is the durable lifecycle owner. The frontend may have
     // already consumed the in-stream terminal event and cleared the topic's
@@ -680,6 +728,7 @@ export class HeterogeneousAgentService {
         assistantMessageId = metadata.assistantMessageId;
       }
       isolationThreadId = operation?.threadId ?? undefined;
+      operationStartedAt = operation?.startedAt ?? operation?.createdAt ?? undefined;
       // A child run (group member, sub-agent) is not where the user types.
       if (operation && !operation.parentOperationId) {
         steerScope = { threadId: operation.threadId ?? null, topicId, userId: this.userId };
@@ -752,6 +801,12 @@ export class HeterogeneousAgentService {
       } catch (err) {
         log('heteroFinish: failed to settle stale operation row (non-fatal): %O', err);
       }
+      const { userId, workspaceId } = this;
+      await endHeteroRun({ operationId, reason: completionReason, userId, workspaceId });
+      const stalePrepared = await tracePrepared;
+      if (stalePrepared)
+        await writePreparedHeteroTrace(this.operationOwner(operationId), stalePrepared);
+      if (result === 'success') await this.backfillFinishedTotals(operationId, 'done', null, false);
       await this.streamEventManager.publishStreamEvent(operationId, {
         data: endData,
         stepIndex: 0,
@@ -760,8 +815,9 @@ export class HeterogeneousAgentService {
       return;
     }
 
+    // A new session id also spends what a machine move left for this run to restore.
     const resumeBindingUpdate = sessionId
-      ? { heteroSessionId: sessionId }
+      ? { heteroSessionCarryover: undefined, heteroSessionId: sessionId }
       : result === 'error' && resumeSessionInvalidated
         ? { heteroSessionId: undefined }
         : undefined;
@@ -807,7 +863,15 @@ export class HeterogeneousAgentService {
     // no-op for the task lifecycle anyway — onTopicComplete has no interrupted
     // branch — and suppresses a spurious bot "stopped" message before the real
     // result lands.)
-    if (result === 'cancelled') return;
+    if (result === 'cancelled') {
+      await settleHeteroTrace({
+        ...this.operationOwner(operationId),
+        keepSources: true,
+        params: { agentId, completionReason: 'interrupted', topicId },
+        recorder: this.traceRecorder,
+      });
+      return;
+    }
 
     // Upload the trace snapshot (the terminal op row is written by
     // CompletionLifecycle.persistCompletion below) while the rest of the
@@ -957,6 +1021,7 @@ export class HeterogeneousAgentService {
         provider: totals?.provider ?? assistantProvider,
         serializedHooks,
         shareVisitor: this.shareVisitor,
+        startedAt: operationStartedAt,
         stepCount: totals?.stepCount ?? null,
         topicId,
         usage: {
@@ -986,6 +1051,12 @@ export class HeterogeneousAgentService {
         traceUploaded = (await traceWritten) === true;
       }
       await lifecycle.completeOperation({ ...completionInput, worksRegistered }, completionReason);
+      await this.backfillFinishedTotals(
+        operationId,
+        completionReason,
+        preparedTrace?.totals ?? null,
+        traceUploaded,
+      );
       // The run is settled, so what the roll-up was built from can go. Off the
       // request: it is storage round trips (~1 s on R2) nobody waits for, and a
       // failure only leaves data that expires (the log within a day).
@@ -1019,6 +1090,39 @@ export class HeterogeneousAgentService {
         await this.startQueuedFollowUp(operationId, steerScope);
     } finally {
       await traceWritten;
+    }
+  }
+
+  private operationOwner(operationId: string) {
+    return { db: this.db, operationId, userId: this.userId, workspaceId: this.workspaceId };
+  }
+
+  // `recordCompletion` refuses a finish that lands on a row another ending
+  // already settled (a stop that raced the run's own end), so its totals go
+  // through here instead of being lost with it.
+  private async backfillFinishedTotals(
+    operationId: string,
+    completionReason: 'done' | 'error' | 'interrupted',
+    totals: HeteroTraceTotals | null,
+    uploaded: boolean,
+  ): Promise<void> {
+    try {
+      const row = await this.agentOperationModel.findById(operationId);
+      const refused = !!row?.status && row.status !== completionReason;
+      const cancelledAfterFinish =
+        refused && row?.status === 'interrupted' && completionReason === 'done';
+      if (!totals && !cancelledAfterFinish) return;
+      await new AgentOperationTotalsModel(this.db, this.userId, this.workspaceId).backfill(
+        operationId,
+        !totals
+          ? {}
+          : refused
+            ? toOperationTotals(totals, uploaded)
+            : { firstTurnMs: totals.firstTurnMs },
+        { cancelledAfterFinish },
+      );
+    } catch (err) {
+      log('heteroFinish: backfilling operation totals failed (non-fatal): %O', err);
     }
   }
 

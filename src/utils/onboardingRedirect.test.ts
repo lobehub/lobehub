@@ -118,6 +118,25 @@ describe('buildOnboardingRedirectUrl', () => {
   });
 });
 
+describe('website deep links through sign-up and onboarding', () => {
+  // The website links new visitors to these; the proxy turns them into an absolute
+  // `callbackUrl`, sign-up nests it in the onboarding URL, and onboarding returns to it.
+  it.each([
+    '/marketplace/mcp/github?install=1',
+    '/community/mcp/github?install=1&utm_source=lobehub.com',
+    '/agent/inbox?model=claude-sonnet-4-5&provider=anthropic',
+    '/agent/inbox?model=gpt-5&message=Hello%20world',
+  ])('lands on %s with every query parameter', (target) => {
+    const proxyCallbackUrl = `${window.location.origin}${target}`;
+    const onboardingUrl = new URL(buildOnboardingRedirectUrl(proxyCallbackUrl), 'http://x');
+
+    expect(onboardingUrl.pathname).toBe('/onboarding');
+    stashOnboardingCallbackUrl(onboardingUrl.search);
+
+    expect(resolvePostOnboardingTargetUrl()).toBe(target);
+  });
+});
+
 describe('stash/peek/consumeOnboardingCallbackUrl', () => {
   it('should stash the callbackUrl from a location search string', () => {
     stashOnboardingCallbackUrl('?callbackUrl=%2Fagent%2Fabc%3Fmessage%3Dhi');

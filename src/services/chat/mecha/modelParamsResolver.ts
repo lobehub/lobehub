@@ -82,6 +82,7 @@ export const createBrowserModelParamsProviders = ({
     const extendParams = aiModelSelectors.modelExtendParams(m, p)(state);
     if (!own && extendParams === undefined) return null;
     return {
+      contextCachingTTL: own?.settings?.contextCachingTTL,
       displayName: own?.displayName,
       extendParams,
       reasoningEffort: own?.settings?.reasoningEffort,

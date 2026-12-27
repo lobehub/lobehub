@@ -1,18 +1,22 @@
 import { getLibrarySkillMode } from '@lobechat/types';
-import { ActionIcon } from '@lobehub/ui';
+import { ActionIcon, confirmModal, Icon, toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { SettingsIcon } from 'lucide-react';
+import { SettingsIcon, Trash2Icon } from 'lucide-react';
 import type React from 'react';
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { openAgentSkillDetailModal } from '@/features/AgentSkillDetail/openAgentSkillDetailModal';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import {
   filterSkillItems,
   type SkillListItem,
+  SkillRowActions,
   SkillSection,
   SkillsList,
 } from '@/features/SkillsList';
+import { usePermission } from '@/hooks/usePermission';
+import { useResourceManageableChecker } from '@/hooks/useResourceManageable';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useToolStore } from '@/store/tool';
@@ -78,9 +82,71 @@ interface UserLevelSkillsProps {
   searchQuery?: string;
 }
 
+/**
+ * Row actions for library skills: preview opens the skill's detail, and the
+ * menu uninstalls it from the library (the same confirm as Settings → Skills)
+ * for whoever may manage that skill.
+ */
+const useUserSkillRowActions = () => {
+  const { t } = useTranslation('plugin');
+  const agentSkills = useToolStore(agentSkillsSelectors.getAgentSkills, isEqual);
+  const deleteAgentSkill = useToolStore((s) => s.deleteAgentSkill);
+  const { allowed: canEdit } = usePermission('edit_own_content');
+  const canManageRow = useResourceManageableChecker();
+
+  // Rows are keyed by identifier; actions need the library row.
+  const byIdentifier = useMemo(
+    () => new Map(agentSkills.map((skill) => [skill.identifier, skill])),
+    [agentSkills],
+  );
+
+  return useCallback(
+    (item: SkillListItem) => {
+      const skill = byIdentifier.get(item.id);
+      if (!skill) return null;
+
+      const uninstall = () =>
+        confirmModal({
+          content: t('store.actions.confirmUninstall'),
+          okButtonProps: { danger: true },
+          okText: t('store.actions.uninstall'),
+          onOk: async () => {
+            try {
+              await deleteAgentSkill(skill.id);
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : String(error));
+            }
+          },
+          title: t('store.actions.uninstall'),
+        });
+
+      return (
+        <SkillRowActions
+          menuItems={
+            canEdit && canManageRow(skill.userId)
+              ? [
+                  {
+                    danger: true,
+                    icon: <Icon icon={Trash2Icon} />,
+                    key: 'uninstall',
+                    label: t('store.actions.uninstall'),
+                    onClick: uninstall,
+                  },
+                ]
+              : undefined
+          }
+          onPreview={() => openAgentSkillDetailModal(skill.id)}
+        />
+      );
+    },
+    [byIdentifier, canEdit, canManageRow, deleteAgentSkill, t],
+  );
+};
+
 const UserLevelSkills = memo<UserLevelSkillsProps>(({ hideHeader, onManage, searchQuery = '' }) => {
   const { t } = useTranslation('chat');
   const onSelectSkill = useSelectSkill('skill');
+  const renderSkillExtra = useUserSkillRowActions();
 
   const userItems = useUserSkills();
   const items = useMemo(() => filterSkillItems(userItems, searchQuery), [userItems, searchQuery]);
@@ -90,6 +156,7 @@ const UserLevelSkills = memo<UserLevelSkillsProps>(({ hideHeader, onManage, sear
     <SkillsList
       compact
       items={items}
+      renderSkillExtra={renderSkillExtra}
       onSelectSkill={onSelectSkill}
       onSkillDragStart={handleSkillDragStart}
     />

@@ -483,6 +483,12 @@ export interface AgentInstructionCompressContext extends AgentInstructionBase {
     keepRecentTokens?: number;
     /** Messages to compress */
     messages: any[];
+    /**
+     * Assistant that produced the turn being continued. Carried through so a
+     * skipped compression still anchors the next assistant onto it instead of
+     * persisting the next step with a NULL parent.
+     */
+    parentMessageId?: string;
     /** The interrupted request, present only while the cache is warm. */
     prefix?: CompressionPrefixSource;
   };

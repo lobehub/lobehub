@@ -15,8 +15,16 @@ type WireResult = ToolCallResponseMessage['result'];
 const COMPLETION_OBSERVATION_TIMEOUT_MS = 600_000;
 
 export interface CompletionReplyOptions {
+  /** Runs a tool where the watched command runs; this process by default. */
+  executeTool?: (
+    apiName: string,
+    argumentsJson: string,
+    timeout: number,
+  ) => ReturnType<typeof executeToolCall>;
   getReporter: () => CompletionReporter | null | undefined;
   getToolAuth: () => Parameters<typeof executeToolCall>[3];
+  /** Marks the watch as running work; the returned function ends it. */
+  hold: () => () => void;
   logger: {
     error: (...args: any[]) => void;
     info: (...args: any[]) => void;
@@ -31,27 +39,34 @@ export interface CompletionReplyOptions {
  * once the process exits — the server parks the run instead of the model
  * polling.
  *
- * The watch runs outside `maintenance.run` on purpose: a command can run for
- * hours, and a CLI restart must not wait on it. A restart loses the watch; the
- * server's own deadline then closes the call.
+ * The watch stays in the work queue until the server took the result, so an
+ * automatic CLI update waits for it. A restart someone asked for does not: it
+ * loses the watch, and the server's own deadline then closes the call.
  */
 export const prepareCompletionReply = (
   request: ToolCallRequestMessage,
   result: WireResult,
-  { getReporter, getToolAuth, logger }: CompletionReplyOptions,
+  {
+    getReporter,
+    getToolAuth,
+    executeTool = (apiName, argumentsJson, timeout) =>
+      executeToolCall(apiName, argumentsJson, timeout, getToolAuth()),
+    hold,
+    logger,
+  }: CompletionReplyOptions,
 ): WireResult => {
   const shellId = resolveWatchableShell(request, result);
   if (!shellId || !request.operationId || !request.completion) return result;
 
+  const release = hold();
   void watchToolCallCompletion({
     getReporter,
     logger,
     observe: async () => {
-      const output = await executeToolCall(
+      const output = await executeTool(
         'getCommandOutput',
         JSON.stringify({ shell_id: shellId, timeout: COMPLETION_OBSERVATION_TIMEOUT_MS }),
         COMPLETION_OBSERVATION_TIMEOUT_MS,
-        getToolAuth(),
       );
       const running = (output.state as { running?: unknown } | undefined)?.running === true;
       const final: WireResult = { content: output.content, success: output.success };
@@ -61,11 +76,13 @@ export const prepareCompletionReply = (
     },
     operationId: request.operationId,
     toolCallId: request.completion.toolCallId,
-  }).catch((err) => {
-    logger.error(
-      `Completion watch for ${shellId} failed: ${err instanceof Error ? err.message : err}`,
-    );
-  });
+  })
+    .catch((err) => {
+      logger.error(
+        `Completion watch for ${shellId} failed: ${err instanceof Error ? err.message : err}`,
+      );
+    })
+    .finally(release);
 
   return withCompletionWatch(result);
 };

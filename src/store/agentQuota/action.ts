@@ -588,7 +588,12 @@ export class ActionImpl {
     // Attribute the login to this machine, so the pool counts it as a device
     // holding the account (without it only the account row is created).
     const deviceId = (await getElectronStoreState().resolveGatewayDeviceId()) ?? undefined;
-    await agentQuotaService.ingestClaudeSnapshot({ deviceId, identity, readings });
+    await agentQuotaService.ingestClaudeSnapshot({
+      configDir: account.configDir,
+      deviceId,
+      identity,
+      readings,
+    });
     if (known) await this.readQuotaReadings(known.id, { fresh: true }).catch(() => []);
     return true;
   };

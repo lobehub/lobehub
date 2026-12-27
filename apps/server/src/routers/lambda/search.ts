@@ -107,6 +107,14 @@ export const searchRouter = router({
         locale: z.string().optional(),
         offset: z.number().optional(),
         query: z.string(),
+        sort: z.enum(['recent', 'relevance']).optional(),
+        timeRange: z
+          .object({
+            end: z.coerce.date().optional(),
+            field: z.enum(['createdAt', 'updatedAt']).default('updatedAt'),
+            start: z.coerce.date().optional(),
+          })
+          .optional(),
         type: z
           .enum([
             'agent',
@@ -175,8 +183,10 @@ export const searchRouter = router({
       if (!type || type === 'task') {
         searchPromises.push(
           new TaskSearchRepo(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).search({
+            endDate: input.timeRange?.end,
             limit: limitPerType,
             query,
+            startDate: input.timeRange?.start,
           }),
         );
       }
@@ -185,8 +195,10 @@ export const searchRouter = router({
       if (type === 'goal' || (!type && input.includeGoals)) {
         searchPromises.push(
           new GoalSearchRepo(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).search({
+            endDate: input.timeRange?.end,
             limit: limitPerType,
             query,
+            startDate: input.timeRange?.start,
           }),
         );
       }

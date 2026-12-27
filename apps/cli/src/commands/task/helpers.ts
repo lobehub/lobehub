@@ -27,6 +27,10 @@ export function statusBadge(status: string): string {
     case 'canceled': {
       return pc.dim(`⊘ ${pad('canceled')}`);
     }
+    // A recurring run that found nothing to do.
+    case 'skipped': {
+      return pc.dim(`↷ ${pad('skipped')}`);
+    }
     default: {
       return status;
     }

@@ -41,9 +41,11 @@ const VIEW_MIN_WIDTH: PortalWidths = {
   [PortalViewType.GoalNorthStar]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.GoalReport]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.GoalReportChapter]: CHAT_PORTAL_TOOL_UI_WIDTH,
+  [PortalViewType.SkillDetail]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.TaskDetail]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.TaskResult]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.Thread]: CHAT_PORTAL_TOOL_UI_WIDTH,
+  [PortalViewType.ToolCall]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.ToolUI]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.Topic]: CHAT_PORTAL_TOOL_UI_WIDTH,
 };
@@ -71,8 +73,12 @@ const VIEW_DEFAULT_WIDTH: PortalWidths = {
   // out a path with its branches.
   [PortalViewType.GoalReport]: CHAT_PORTAL_WIDE_WIDTH,
   [PortalViewType.GoalReportChapter]: CHAT_PORTAL_WIDE_WIDTH,
+  // The file tree sits beside the document, so the reading column alone is too narrow.
+  [PortalViewType.SkillDetail]: CHAT_PORTAL_TASK_WIDTH,
   [PortalViewType.TaskDetail]: CHAT_PORTAL_TASK_WIDTH,
   [PortalViewType.TaskResult]: CHAT_PORTAL_TASK_WIDTH,
+  // Shows what a tool draws while it draws it: a deck, a page.
+  [PortalViewType.ToolCall]: CHAT_PORTAL_WIDE_WIDTH,
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);

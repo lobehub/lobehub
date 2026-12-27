@@ -56,6 +56,13 @@ const wrapper = ({ children }: PropsWithChildren) =>
 const agentSkillItems = (items: any[]) =>
   items.filter((item) => item.metadata?.category === 'agentSkill');
 
+const querySlashItems = (items: ReturnType<typeof useSlashActionItems>) => {
+  if (typeof items !== 'function') {
+    throw new TypeError('Expected useSlashActionItems to return a loader function');
+  }
+  return items(null);
+};
+
 describe('useSlashActionItems · agent-document skills', () => {
   const listDocuments = () => vi.mocked(agentDocumentService.listDocuments);
   let listOwned: ReturnType<typeof vi.spyOn>;
@@ -83,9 +90,11 @@ describe('useSlashActionItems · agent-document skills', () => {
         agentSkillItems(useToolStore.getState().agentDocumentSkillsMap['agent-1'] ?? []),
       ).toBeDefined(),
     );
-    await waitFor(async () => expect(agentSkillItems(await result.current(null))).toHaveLength(1));
+    await waitFor(async () =>
+      expect(agentSkillItems(await querySlashItems(result.current))).toHaveLength(1),
+    );
 
-    const [skill] = agentSkillItems(await result.current(null));
+    const [skill] = agentSkillItems(await querySlashItems(result.current));
     expect(skill).toMatchObject({
       key: 'agent-skill-agent-skills:release-notes',
       label: 'Release notes',
@@ -97,7 +106,9 @@ describe('useSlashActionItems · agent-document skills', () => {
     listDocuments().mockResolvedValue([skillDoc('release-notes', 'Release notes')] as any);
 
     const { result } = renderHook(() => useSlashActionItems(), { wrapper });
-    await waitFor(async () => expect(agentSkillItems(await result.current(null))).toHaveLength(1));
+    await waitFor(async () =>
+      expect(agentSkillItems(await querySlashItems(result.current))).toHaveLength(1),
+    );
 
     // The user converts another document into a skill bundle elsewhere in the app.
     listDocuments().mockResolvedValue([
@@ -107,10 +118,9 @@ describe('useSlashActionItems · agent-document skills', () => {
     await act(() => invalidateDocumentMutation({ agentId: 'agent-1' }));
 
     await waitFor(async () =>
-      expect(agentSkillItems(await result.current(null)).map((item: any) => item.label)).toEqual([
-        'Release notes',
-        'Support triage',
-      ]),
+      expect(
+        agentSkillItems(await querySlashItems(result.current)).map((item: any) => item.label),
+      ).toEqual(['Release notes', 'Support triage']),
     );
   });
 
@@ -130,9 +140,11 @@ describe('useSlashActionItems · agent-document skills', () => {
     ] as any);
 
     const { result } = renderHook(() => useSlashActionItems(), { wrapper });
-    await waitFor(async () => expect(agentSkillItems(await result.current(null))).toHaveLength(2));
+    await waitFor(async () =>
+      expect(agentSkillItems(await querySlashItems(result.current))).toHaveLength(2),
+    );
 
-    const items = agentSkillItems(await result.current(null));
+    const items = agentSkillItems(await querySlashItems(result.current));
     expect(listOwned).toHaveBeenCalledWith('agent-1');
     expect(items.map((item: any) => [item.label, item.metadata.type])).toEqual([
       ['release-notes', 'agent-skills:release-notes'],
