@@ -1,9 +1,14 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+import {
+  CODEX_HOSTED_LOGIN_ENV,
+  serializeCodexHostedLogin,
+} from '@lobechat/heterogeneous-agents/codexHostedLogin';
 import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import type {
   AgentRunAnthropicRelaySecret,
+  AgentRunChatGPTTokensSecret,
   AgentRunClaudeOAuthSecret,
   AgentRunCredential,
   AgentRunGeminiRelaySecret,
@@ -216,6 +221,24 @@ const codexRelaySpawnEnv = (secret: AgentRunOpenAIRelaySecret, codexHome: string
   }) satisfies AgentCredentialSpawnEnv;
 
 /**
+ * Spawn env for Codex on the ChatGPT login LobeHub keeps for the run's owner. It runs in the
+ * device's own `CODEX_HOME`, so config, skills and sessions carry over, while a login saved there
+ * is neither used nor changed. `lh hetero exec` hands the token to Codex over its protocol.
+ */
+const codexHostedLoginSpawnEnv = (secret: AgentRunChatGPTTokensSecret) =>
+  ({
+    env: {
+      [CODEX_HOSTED_LOGIN_ENV]: serializeCodexHostedLogin({
+        accessToken: secret.token,
+        chatgptAccountId: secret.accountId,
+        ...(secret.planType && { chatgptPlanType: secret.planType }),
+      }),
+    },
+    kind: 'spawn',
+    unsetEnv: [...CODEX_CREDENTIAL_OVERRIDDEN_ENV],
+  }) satisfies AgentCredentialSpawnEnv;
+
+/**
  * Spawn env for Antigravity on a Gemini relay credential: an isolated
  * `--gemini-dir` (handed through `ANTIGRAVITY_RELAY_GEMINI_DIR_ENV` and
  * stripped before spawning `agy`) whose `antigravity-cli/settings.json` pins
@@ -255,6 +278,7 @@ const isRelayBaseUrl = (value: unknown): value is string => {
 
 type RunSecret =
   | { secret: AgentRunAnthropicRelaySecret; type: 'anthropic-relay' }
+  | { secret: AgentRunChatGPTTokensSecret; type: 'chatgpt-auth-tokens' }
   | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' }
   | { secret: AgentRunGeminiRelaySecret; type: 'gemini-relay' }
   | { secret: AgentRunOpenAIRelaySecret; type: 'openai-relay' };
@@ -293,6 +317,19 @@ const parseRunSecret = (
       : undefined;
   }
   if (agentType === 'codex') {
+    if (secret.type === 'chatgpt-auth-tokens') {
+      if (typeof secret.accountId !== 'string' || !secret.accountId) return undefined;
+      return {
+        secret: {
+          accountId: secret.accountId,
+          expiresAt,
+          ...(typeof secret.planType === 'string' && { planType: secret.planType }),
+          token,
+          type: 'chatgpt-auth-tokens',
+        },
+        type: 'chatgpt-auth-tokens',
+      };
+    }
     return secret.type === 'openai-relay' && isRelayBaseUrl(secret.baseUrl)
       ? {
           secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'openai-relay' },
@@ -323,6 +360,8 @@ const parseRunSecret = (
  *   and the account credential stays on the server.
  * - `openai-relay`: Codex runs against the relay with a run token, through a
  *   provider defined in a `CODEX_HOME` kept for relay runs.
+ * - `chatgpt-auth-tokens`: Codex signs in with the access token over its
+ *   app-server protocol, in the device's own `CODEX_HOME`.
  * - `gemini-relay`: Antigravity runs against the relay with a run token,
  *   through an isolated `--gemini-dir` pinning `modelProvider: "gemini"`.
  *
@@ -370,6 +409,8 @@ export const resolveRunCredentialSpawnEnv = async (
       };
     }
   }
+
+  if (parsed.type === 'chatgpt-auth-tokens') return codexHostedLoginSpawnEnv(parsed.secret);
 
   if (parsed.type === 'openai-relay') {
     try {
