@@ -1,9 +1,10 @@
 'use client';
 
 import { MARKDOWN_MIME_TYPES } from '@lobechat/const';
+import { getModelFormat } from '@lobechat/utils/modelPreview';
 import { Center, Spin } from '@lobehub/ui';
 import type { CSSProperties, JSXElementConstructor, ReactNode } from 'react';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
 
 import AsyncError from '@/components/AsyncError';
 import { isHtmlFile } from '@/components/HtmlPreview';
@@ -20,6 +21,8 @@ import MSDocViewer from './Renderer/MSDoc';
 import type { PDFViewerProps } from './Renderer/PDF';
 import { preloadPDFRenderer } from './Renderer/PDF/loader';
 import VideoViewer from './Renderer/Video';
+
+const ModelViewer = lazy(() => import('./Renderer/Model'));
 
 // File type definitions
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
@@ -156,6 +159,24 @@ const FileViewer = memo<FileViewerProps>((props) => {
   const { id, style, fileType, url, name, imageTools, onClose, showChunkHighlights } = props;
   const isPDF = isPdfFile({ fileName: name, fileType, path: url });
   const { retry: retryPDFRenderer, state: pdfRendererState } = usePDFRenderer(isPDF);
+
+  const format = getModelFormat(name, fileType);
+  if (format && url)
+    return (
+      <Suspense
+        fallback={
+          <Center height="100%">
+            <Spin />
+          </Center>
+        }
+      >
+        <ModelViewer
+          fallback={(tooLarge) => <NotSupport fileName={name} tooLarge={tooLarge} url={url} />}
+          format={format}
+          source={url}
+        />
+      </Suspense>
+    );
 
   // PDF files
   if (isPDF) {

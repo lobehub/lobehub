@@ -1,4 +1,5 @@
 import { isDesktop } from '@lobechat/const';
+import { getModelFormat } from '@lobechat/utils/modelPreview';
 import type { MarkdownProps } from '@lobehub/ui';
 import {
   Center,
@@ -67,6 +68,7 @@ import PreviewToolbar, { ToolbarActionButton, toolbarToggleClassNames } from './
 import UnsupportedPreview from './UnsupportedPreview';
 import VideoPreview from './VideoPreview';
 
+const ModelViewer = lazy(() => import('@/features/FileViewer/Renderer/Model'));
 // Deferred: pulls in react-pdf, only needed once a binary document is opened.
 const DocumentPreview = lazy(() => import('@/features/FileViewer/Renderer/Document'));
 
@@ -693,6 +695,25 @@ const ActiveFileView = memo<ActiveFileViewProps>(
             )}
           />
         </Center>
+      );
+    }
+
+    const format = getModelFormat(filename);
+    if (preview.type === 'model' && format) {
+      return (
+        <Suspense fallback={<Loading />}>
+          <ModelViewer
+            format={format}
+            source={preview.blob}
+            fallback={(oversized) => (
+              <UnsupportedPreview
+                filePath={filePath}
+                isLocalFile={isDesktop && !deviceId && !sandboxTopicId}
+                oversized={oversized}
+              />
+            )}
+          />
+        </Suspense>
       );
     }
 
