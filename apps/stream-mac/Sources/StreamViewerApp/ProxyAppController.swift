@@ -5,7 +5,8 @@ import StreamProtocol
 /// A remote app as a local one (design "代理 app"): its windows on the remote Mac become fusion
 /// windows here, under this app's own name and Dock icon. Opened from the Dock or Spotlight it starts
 /// the remote app and takes its windows; opened for a popped-out window it takes that one. ⌘Q quits
-/// the remote app. New windows of the app are picked up as they appear.
+/// the remote app. New windows of the app appear here as they open there (window-opened), its menus
+/// and popovers beside the window they belong to.
 public final class ProxyAppController: NSObject {
   public let session: RemoteSession
   private let link: ViewerLinkClient
@@ -14,14 +15,10 @@ public final class ProxyAppController: NSObject {
   private let relayOnly: Bool
   private var fusion: [Int: FusionWindow] = [:]
   private var asked: Set<Int>
-  private var refresh: Timer?
   private var started = false
   /// Windows the person closed here: a list that still has them (closing takes a moment) does not reopen them.
   private var closedHere: Set<Int> = []
   public var onEnded: ((String?) -> Void)?
-
-  /// How often the remote app's windows are listed, to pick up new ones.
-  static let refreshInterval: TimeInterval = 2
 
   public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int]) {
     self.link = link
@@ -79,9 +76,6 @@ public final class ProxyAppController: NSObject {
     } else {
       for windowId in asked { open(windowId) }
     }
-    refresh = Timer.scheduledTimer(withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
-      self?.send(.listWindows)
-    }
   }
 
   private func control(_ message: ControlMessage) {
@@ -90,6 +84,14 @@ public final class ProxyAppController: NSObject {
       let mine = list.windows.filter { $0.bundleId == bundleId }
       closedHere.formIntersection(mine.map(\.id))
       for window in mine where fusion[window.id] == nil && !closedHere.contains(window.id) { open(window.id, title: window.title) }
+    case let .windowOpened(opened) where opened.window.bundleId == bundleId:
+      // A menu or popover goes with its window; one whose window is not here is not shown.
+      if let parentId = opened.parentId {
+        guard let parent = fusion[parentId] else { return }
+        open(opened.window.id, title: opened.window.title, parent: parent)
+      } else {
+        open(opened.window.id, title: opened.window.title)
+      }
     case let .windowFrame(change): fusion[change.windowId]?.follow(change.frame)
     case let .windowClosed(ref):
       fusion.removeValue(forKey: ref.windowId)?.close()
@@ -99,9 +101,10 @@ public final class ProxyAppController: NSObject {
     }
   }
 
-  private func open(_ windowId: Int, title: String = "") {
+  private func open(_ windowId: Int, title: String = "", parent: FusionWindow? = nil) {
     guard fusion[windowId] == nil else { return }
     let window = FusionWindow(windowId: windowId, title: title)
+    if let parent { window.attach(to: parent) }
     window.onInput = { [session] in session.input($0) }
     window.onResized = { [weak self] size in
       self?.send(.resizeWindow(.init(windowId: windowId, width: Double(size.width), height: Double(size.height))))
@@ -121,7 +124,6 @@ public final class ProxyAppController: NSObject {
   }
 
   private func ended(_ reason: String?) {
-    refresh?.invalidate()
     for window in fusion.values { window.close() }
     fusion = [:]
     onEnded?(reason)

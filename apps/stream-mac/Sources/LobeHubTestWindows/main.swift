@@ -3,7 +3,8 @@ import AppKit
 // Test windows for the multi-window streaming tests: opens --count windows (default 2) titled
 // "<--title, default Test Window> 1"… in --hue (0..1, default spread), each repainting a moving bar 30 times a second so a capture always has frames,
 // then prints {"windows":[{"id":<CGWindowID>,"title":…,"pid":…}]} on stdout. Lines on stdin:
-// "close <id>" closes one; EOF quits.
+// "close <id>" closes one; "new" opens one more and "panel" a floating panel over the first, each
+// printing {"opened":<id>}; EOF quits.
 
 final class Painter: NSView {
   var tick = 0
@@ -26,7 +27,7 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 var windows: [NSWindow] = []
 var painters: [Painter] = []
-for index in 0..<count {
+func makeWindow(_ index: Int) -> NSWindow {
   let window = NSWindow(contentRect: NSRect(x: 80 + index * 60, y: 120 + index * 60, width: 480, height: 300),
                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
   window.title = "\(titlePrefix) \(index + 1)"
@@ -36,6 +37,11 @@ for index in 0..<count {
   window.orderFrontRegardless()
   windows.append(window)
   painters.append(painter)
+  return window
+}
+for index in 0..<count { _ = makeWindow(index) }
+func report(_ id: Int) {
+  FileHandle.standardOutput.write(Data("{\"opened\":\(id)}\n".utf8))
 }
 Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in
   for painter in painters { painter.tick += 1; painter.needsDisplay = true }
@@ -55,6 +61,19 @@ if stdinIsPipe { Thread.detachNewThread {
     let parts = line.split(separator: " ")
     if parts.first == "close", parts.count == 2, let id = Int(parts[1]) {
       DispatchQueue.main.async { windows.first { $0.windowNumber == id }?.close() }
+    } else if parts.first == "new" {
+      DispatchQueue.main.async { report(makeWindow(windows.count).windowNumber) }
+    } else if parts.first == "panel" {
+      DispatchQueue.main.async {
+        guard let first = windows.first else { return }
+        let panel = NSPanel(contentRect: NSRect(x: first.frame.minX + 40, y: first.frame.minY + 40, width: 220, height: 160),
+                            styleMask: [.nonactivatingPanel, .titled], backing: .buffered, defer: false)
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.orderFrontRegardless()
+        windows.append(panel)
+        report(panel.windowNumber)
+      }
     }
   }
   exit(0)

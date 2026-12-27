@@ -204,9 +204,22 @@ static constexpr int kAudioBitrate = 64'000;
     _bundleId = [NSString stringWithUTF8String:info.bundleId.c_str()] ?: @"";
     _title = [NSString stringWithUTF8String:info.title.c_str()] ?: @"";
     _frame = info.frame;
+    _layer = info.layer;
   }
   return self;
 }
+@end
+
+@implementation LHWindowObserver {
+  std::unique_ptr<WindowObserver> _observer;
+}
+- (instancetype)initWithPid:(pid_t)pid onChange:(void (^)(void))onChange {
+  if ((self = [super init])) _observer = std::make_unique<WindowObserver>(pid, onChange);
+  return self;
+}
+- (BOOL)started { return _observer && _observer->Started(); }
+- (void)stop { if (_observer) _observer->Stop(); }
+- (void)dealloc { [self stop]; }
 @end
 
 @implementation LHWindows
@@ -232,6 +245,14 @@ static constexpr int kAudioBitrate = 64'000;
 }
 
 + (BOOL)focusWindow:(uint32_t)windowId { return FocusWindow(windowId); }
++ (NSArray<LHWindowInfo *> *)windowsOfProcesses:(NSArray<NSNumber *> *)pids {
+  std::vector<int> list;
+  for (NSNumber *pid in pids) list.push_back(pid.intValue);
+  NSMutableArray<LHWindowInfo *> *out = [NSMutableArray array];
+  for (const WindowInfo &info : WindowsOfProcesses(list)) [out addObject:[[LHWindowInfo alloc] initWithInfo:info]];
+  return out;
+}
++ (pid_t)ownerOfWindow:(uint32_t)windowId { return WindowOwner(windowId); }
 + (BOOL)setFrameOfWindow:(uint32_t)windowId frame:(CGRect)frame { return SetWindowFrame(windowId, frame); }
 + (BOOL)performAction:(NSInteger)action onWindow:(uint32_t)windowId {
   if (action < 0 || action > 2) return NO;

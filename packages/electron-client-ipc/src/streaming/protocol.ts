@@ -89,7 +89,13 @@ const windowingSchemas = [
     width: z.number().int().positive(),
     windowId,
   }),
-  z.object({ frame: windowFrame, type: z.literal('window-opened'), window: windowEntry }),
+  /** A new window of a followed app; `parentId`: it belongs to that window (a menu, popover, panel). */
+  z.object({
+    frame: windowFrame,
+    parentId: windowId.optional(),
+    type: z.literal('window-opened'),
+    window: windowEntry,
+  }),
   z.object({ type: z.literal('window-closed'), windowId }),
   z.object({ frame: windowFrame, type: z.literal('window-frame'), windowId }),
 ] as const;

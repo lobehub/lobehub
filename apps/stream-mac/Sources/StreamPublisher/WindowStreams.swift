@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import MacMediaFacade
@@ -55,12 +56,18 @@ final class WindowStreams: @unchecked Sendable {
   private var focused: UInt32?
   private var total = 4_000_000
   private var timer: DispatchSourceTimer?
+  private var tracker: WindowTracker!
+  /// The process of each streamed window: their apps are followed for new windows.
+  private var owners: [UInt32: pid_t] = [:]
   /// The main source's share of the budget, which the publisher applies to its own capture.
   var onMainShare: ((Int) -> Void)?
 
   init(session: PublisherSession, queue: DispatchQueue) {
     self.session = session
     self.queue = queue
+    tracker = WindowTracker(queue: queue, streamed: { [weak self] in
+      self.map { Dictionary(uniqueKeysWithValues: $0.streams.map { ($0.key, $0.value.frame) }) } ?? [:]
+    }, onEvent: { [weak self] event in self?.tracked(event) })
   }
 
   var isEmpty: Bool { streams.isEmpty }
@@ -82,6 +89,9 @@ final class WindowStreams: @unchecked Sendable {
     }
     rebalance()
     startWatching()
+    let owner = LHWindows.owner(ofWindow: windowId)
+    if owner > 0 { owners[windowId] = owner }
+    tracker.follow(Set(owners.values))
     session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
   }
 
@@ -91,6 +101,8 @@ final class WindowStreams: @unchecked Sendable {
     stream.capture.close()
     session.removeStream(ssrc: stream.ssrc)
     if focused == windowId { focused = nil }
+    owners[windowId] = nil
+    tracker.follow(Set(owners.values))
     if notify { session.sendControl(.windowClosed(.init(windowId: Int(windowId)))) }
     if streams.isEmpty { timer?.cancel(); timer = nil }
     rebalance()
@@ -98,6 +110,7 @@ final class WindowStreams: @unchecked Sendable {
 
   func closeAll() {
     for windowId in Array(streams.keys) { close(windowId, notify: false) }
+    tracker.stop()
   }
 
   /// The viewer brought this window to the front: it gets the largest share.
@@ -129,6 +142,19 @@ final class WindowStreams: @unchecked Sendable {
   }
 
   // MARK: -
+
+  /// A new window of a followed app: the viewer's proxy for that app decides to show it.
+  private func tracked(_ event: WindowTracker.Event) {
+    guard case let .opened(window, parent) = event else { return }
+    var title: NSString?
+    var frame = window.frame
+    _ = LHWindows.frameOfWindow(window.id, frame: &frame, title: &title)
+    let app = NSRunningApplication(processIdentifier: window.pid)
+    let entry = DesktopPublisher.entry(app: app?.localizedName ?? "", id: Int(window.id), title: (title as String?) ?? "",
+                                       bundleId: app?.bundleIdentifier)
+    session.sendControl(.windowOpened(.init(window: entry, frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
+                                            parentId: parent.map(Int.init))))
+  }
 
   enum Failure: Error { case gone, ssrc, tooMany }
 

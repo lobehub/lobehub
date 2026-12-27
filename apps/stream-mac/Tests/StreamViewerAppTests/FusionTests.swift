@@ -10,6 +10,13 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   #expect(frame == CGRect(x: 100, y: 900 - 80 - 300, width: 500, height: 300))
 }
 
+@Test func aChildStaysAsFarFromItsParentsTopLeftAsThere() {
+  let parentRemote = WindowFrame(x: 100, y: 80, width: 500, height: 300)
+  let parentLocal = CGRect(x: 300, y: 400, width: 500, height: 300) // top at 700
+  let menu = FusionWindow.childFrame(WindowFrame(x: 140, y: 110, width: 200, height: 120), parentRemote: parentRemote, parentLocal: parentLocal)
+  #expect(menu == CGRect(x: 340, y: 700 - 30 - 120, width: 200, height: 120))
+}
+
 @Test func aRemoteWindowOffThisScreenIsKeptOnIt() {
   // Further right and lower than this screen reaches (a bigger remote display).
   let frame = FusionWindow.localFrame(WindowFrame(x: 2400, y: 1300, width: 600, height: 400), screen: screen)

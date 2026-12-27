@@ -98,6 +98,16 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 @property(nonatomic, readonly) NSString *title;
 /** Global coordinates, in points. */
 @property(nonatomic, readonly) CGRect frame;
+/** 0 for normal windows; menus, popovers and panels sit higher. */
+@property(nonatomic, readonly) NSInteger layer;
+@end
+
+/** Tells when accessibility reports a window of a process created, moved, resized, retitled,
+ minimized or focused. Needs Accessibility; `started` is NO without it. */
+@interface LHWindowObserver : NSObject
+- (instancetype)initWithPid:(pid_t)pid onChange:(void (^)(void))onChange;
+@property(nonatomic, readonly) BOOL started;
+- (void)stop;
 @end
 
 @interface LHWindows : NSObject
@@ -109,6 +119,10 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
                 title:(NSString *_Nullable *_Nullable)title NS_SWIFT_NAME(frameOfWindow(_:frame:title:));
 /** Brings the window and its app to the front. Needs Accessibility. */
 + (BOOL)focusWindow:(uint32_t)windowId NS_SWIFT_NAME(focusWindow(_:));
+/** Every on-screen window of these processes, any layer, front to back; no titles. Works while locked. */
++ (NSArray<LHWindowInfo *> *)windowsOfProcesses:(NSArray<NSNumber *> *)pids NS_SWIFT_NAME(windows(ofProcesses:));
+/** The process that owns a window; 0 when it is gone. */
++ (pid_t)ownerOfWindow:(uint32_t)windowId NS_SWIFT_NAME(owner(ofWindow:));
 /** Moves and resizes a window (global points, origin top left) through accessibility. */
 + (BOOL)setFrameOfWindow:(uint32_t)windowId frame:(CGRect)frame NS_SWIFT_NAME(setFrame(ofWindow:frame:));
 /** Presses a window's close (0), minimize (1) or zoom (2) button. */

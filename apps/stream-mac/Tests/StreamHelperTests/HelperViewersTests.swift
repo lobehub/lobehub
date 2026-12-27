@@ -2,6 +2,7 @@ import Foundation
 import StreamGateway
 import StreamLink
 import StreamPublisher
+import StreamProtocol
 import Testing
 @testable import StreamHelper
 
@@ -228,6 +229,9 @@ private final class TestWindows: @unchecked Sendable {
   private let input = Pipe()
   private(set) var ids: [Int] = []
 
+  private let lock = NSLock()
+  private var opened: [Int] = []
+
   init(count: Int) throws {
     let binary = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent(".build/debug/LobeHubTestWindows")
@@ -237,12 +241,35 @@ private final class TestWindows: @unchecked Sendable {
     process.standardOutput = output
     process.standardInput = input
     try process.run()
-    let line = output.fileHandleForReading.availableData
-    let object = try JSONSerialization.jsonObject(with: line) as? [String: Any]
+    let reader = output.fileHandleForReading
+    var buffer = Data()
+    while !buffer.contains(0x0A) { buffer.append(reader.availableData) }
+    let first = buffer.prefix(while: { $0 != 0x0A })
+    let object = try JSONSerialization.jsonObject(with: first) as? [String: Any]
     ids = ((object?["windows"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? Int }
+    let rest = Data(buffer.drop(while: { $0 != 0x0A }).dropFirst())
+    Thread.detachNewThread { [weak self] in
+      var pending = rest
+      while true {
+        while let newline = pending.firstIndex(of: 0x0A) {
+          let line = pending[pending.startIndex..<newline]
+          pending.removeSubrange(pending.startIndex...newline)
+          if let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let id = object["opened"] as? Int {
+            self?.lock.withLock { self?.opened.append(id) }
+          }
+        }
+        let chunk = reader.availableData
+        if chunk.isEmpty { return }
+        pending.append(chunk)
+      }
+    }
   }
 
-  func close(_ id: Int) { input.fileHandleForWriting.write(Data("close \(id)\n".utf8)) }
+  /// Windows opened after the start ("new", "panel"), in order.
+  var openedLater: [Int] { lock.withLock { opened } }
+
+  func send(_ command: String) { input.fileHandleForWriting.write(Data("\(command)\n".utf8)) }
+  func close(_ id: Int) { send("close \(id)") }
   func stop() { process.terminate() }
 }
 
@@ -363,4 +390,53 @@ private final class PopOuts: @unchecked Sendable {
   private var items: [HelperViewers.PopOut] = []
   func add(_ item: HelperViewers.PopOut) { lock.withLock { items.append(item) } }
   var all: [HelperViewers.PopOut] { lock.withLock { items } }
+}
+
+@Test func newWindowsOfAStreamedAppAreAnnouncedAndItsPanelsBelongToTheirWindow() async throws {
+  let windows = try TestWindows(count: 1)
+  defer { windows.stop() }
+  let w1 = UInt32(try #require(windows.ids.first))
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "proxy")))
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+  defer { app.close() }
+  func control(_ json: String) -> ViewerLinkFrame { ViewerLinkMessage(type: "control", message: JSONObject(Data(json.utf8))).frame() }
+  func opened() -> [ControlMessage.WindowOpened] {
+    received.messages.compactMap { message -> ControlMessage.WindowOpened? in
+      guard message.type == "control", let data = message.message?.data, case let .windowOpened(opened)? = StreamProtocol.parseControl(data) else { return nil }
+      return opened
+    }
+  }
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false).frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  app.send(control(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"windows":true}"#))
+  app.send(control(#"{"type":"open-window","windowId":\#(w1)}"#))
+  try await eventually(15) { windowFrames(received, w1).contains { $0.key } }
+
+  windows.send("new")
+  try await eventually(5) { windows.openedLater.count == 1 }
+  let second = windows.openedLater[0]
+  try await eventually(5) { opened().contains { $0.window.id == second } }
+  #expect(opened().first { $0.window.id == second }?.parentId == nil)
+
+  windows.send("panel")
+  try await eventually(5) { windows.openedLater.count == 2 }
+  let panel = windows.openedLater[1]
+  try await eventually(5) { opened().contains { $0.window.id == panel } }
+  #expect(opened().first { $0.window.id == panel }?.parentId == Int(w1))
 }

@@ -62,7 +62,7 @@ let executables: [Target] = [
 let tests: [Target] = [
   .testTarget(name: "StreamProtocolTests", dependencies: ["StreamProtocol"]),
   .testTarget(name: "StreamGatewayTests", dependencies: ["StreamGateway"]),
-  .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper", "StreamGateway", "StreamPublisher", "LobeHubTestWindows"]),
+  .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper", "StreamGateway", "StreamPublisher", "StreamProtocol", "LobeHubTestWindows"]),
   .testTarget(name: "StreamPublisherTests", dependencies: ["StreamPublisher", "LobeHubTestWindows"]),
   .testTarget(name: "StreamViewerTests", dependencies: ["StreamViewer", "StreamPublisher", "StreamProtocol"]),
   .testTarget(name: "StreamLinkTests", dependencies: ["StreamLink"]),

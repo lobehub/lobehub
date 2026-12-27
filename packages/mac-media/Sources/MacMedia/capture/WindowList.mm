@@ -165,6 +165,104 @@ bool PerformWindowAction(uint32_t windowId, WindowAction action) {
   });
 }
 
+std::vector<WindowInfo> WindowsOfProcesses(const std::vector<int> &pids) {
+  std::vector<WindowInfo> windows;
+  CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+  if (!list) return windows;
+  for (NSDictionary *info in (__bridge NSArray *)list) {
+    const int pid = [info[(__bridge NSString *)kCGWindowOwnerPID] intValue];
+    if (std::find(pids.begin(), pids.end(), pid) == pids.end()) continue;
+    if ([info[(__bridge NSString *)kCGWindowAlpha] doubleValue] <= 0) continue;
+    CGRect bounds;
+    NSDictionary *rect = info[(__bridge NSString *)kCGWindowBounds];
+    if (!rect || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)rect, &bounds)) continue;
+    if (bounds.size.width < 8 || bounds.size.height < 8) continue;
+    WindowInfo window;
+    window.id = [info[(__bridge NSString *)kCGWindowNumber] unsignedIntValue];
+    window.pid = pid;
+    window.app = Utf8(info[(__bridge NSString *)kCGWindowOwnerName]);
+    window.frame = bounds;
+    window.layer = [info[(__bridge NSString *)kCGWindowLayer] intValue];
+    windows.push_back(window);
+  }
+  CFRelease(list);
+  return windows;
+}
+
+int WindowOwner(uint32_t windowId) { return OwnerPid(windowId); }
+
+namespace {
+
+/** One thread whose run loop carries every window observer's source. */
+CFRunLoopRef ObserverRunLoop() {
+  static CFRunLoopRef loop = nullptr;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+    NSThread *thread = [[NSThread alloc] initWithBlock:^{
+      loop = CFRunLoopGetCurrent();
+      // A source that never fires keeps the run loop from returning at once.
+      CFRunLoopSourceContext context = {};
+      CFRunLoopSourceRef keep = CFRunLoopSourceCreate(nullptr, 0, &context);
+      CFRunLoopAddSource(loop, keep, kCFRunLoopDefaultMode);
+      dispatch_semaphore_signal(ready);
+      CFRunLoopRun();
+    }];
+    thread.name = @"lobehub.window-observer";
+    [thread start];
+    dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
+  });
+  return loop;
+}
+
+void ObserverCallback(AXObserverRef, AXUIElementRef, CFStringRef, void *refcon) {
+  auto block = (__bridge void (^)())refcon;
+  block();
+}
+
+}  // namespace
+
+WindowObserver::WindowObserver(int pid, void (^onChange)()) : pid_(pid), onChange_([onChange copy]) {
+  if (AXObserverCreate(pid, ObserverCallback, &observer_) != kAXErrorSuccess) {
+    observer_ = nullptr;
+    return;
+  }
+  app_ = AXUIElementCreateApplication(pid);
+  for (CFStringRef name : {kAXWindowCreatedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification,
+                           kAXTitleChangedNotification, kAXWindowMiniaturizedNotification, kAXFocusedWindowChangedNotification}) {
+    AXObserverAddNotification(observer_, app_, name, (__bridge void *)onChange_);
+  }
+  CFRunLoopSourceRef source = AXObserverGetRunLoopSource(observer_);
+  CFRunLoopRef loop = ObserverRunLoop();
+  CFRetain(source);
+  CFRunLoopPerformBlock(loop, kCFRunLoopDefaultMode, ^{
+    CFRunLoopAddSource(loop, source, kCFRunLoopDefaultMode);
+    CFRelease(source);
+  });
+  CFRunLoopWakeUp(loop);
+}
+
+void WindowObserver::Stop() {
+  if (!observer_) return;
+  CFRunLoopSourceRef source = AXObserverGetRunLoopSource(observer_);
+  CFRunLoopRef loop = ObserverRunLoop();
+  AXObserverRef observer = observer_;
+  AXUIElementRef app = app_;
+  void (^onChange)() = onChange_;
+  observer_ = nullptr;
+  app_ = nullptr;
+  // Removed on the observer thread, so no callback runs after the objects are gone.
+  CFRunLoopPerformBlock(loop, kCFRunLoopDefaultMode, ^{
+    CFRunLoopRemoveSource(loop, source, kCFRunLoopDefaultMode);
+    CFRelease(observer);
+    if (app) CFRelease(app);
+    (void)onChange;
+  });
+  CFRunLoopWakeUp(loop);
+}
+
+WindowObserver::~WindowObserver() { Stop(); }
+
 bool FocusWindow(uint32_t windowId) {
   int pid = OwnerPid(windowId);
   if (pid <= 0) return false;

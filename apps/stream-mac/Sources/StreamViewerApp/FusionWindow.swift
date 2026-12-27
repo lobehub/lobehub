@@ -32,7 +32,15 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   public var onQuit: (() -> Void)?
   public var onNeedKeyframe: (() -> Void)?
   /// The remote window's last frame (global points, top left), to follow its moves.
-  private var remoteFrame: WindowFrame?
+  private(set) var remoteFrame: WindowFrame?
+  /// The window this one belongs to (a menu or popover of it), placed relative to it.
+  private weak var parent: FusionWindow?
+
+  /// Shows this one as part of `parent`: placed and moved with it, no title bar to drag.
+  public func attach(to parent: FusionWindow) {
+    self.parent = parent
+    view.localDragBand = 0
+  }
 
   public init(windowId: Int, title: String) {
     self.windowId = windowId
@@ -101,7 +109,18 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     return CGRect(x: x, y: y, width: width, height: height)
   }
 
+  /// Where a child goes here: as far from its parent's top left as it is there.
+  static func childFrame(_ frame: WindowFrame, parentRemote: WindowFrame, parentLocal: CGRect) -> CGRect {
+    CGRect(x: parentLocal.minX + frame.x - parentRemote.x, y: parentLocal.maxY - (frame.y - parentRemote.y) - frame.height,
+           width: frame.width, height: frame.height)
+  }
+
   private func place(_ frame: WindowFrame) {
+    if let parent, let parentRemote = parent.remoteFrame {
+      window.setFrame(Self.childFrame(frame, parentRemote: parentRemote, parentLocal: parent.window.frame), display: true)
+      parent.window.addChildWindow(window, ordered: .above)
+      return
+    }
     let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
     window.setFrame(Self.localFrame(frame, screen: screen), display: true)
   }

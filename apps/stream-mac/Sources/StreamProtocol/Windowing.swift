@@ -61,8 +61,10 @@ extension ControlMessage {
   /// publisher → viewer: a window of a streamed app appeared.
   public struct WindowOpened: Codable, Equatable, Sendable {
     public var frame: WindowFrame
+    /// It belongs to this window (a menu, popover, panel).
+    public var parentId: Int?
     public var window: WindowEntry
-    public init(window: WindowEntry, frame: WindowFrame) { self.window = window; self.frame = frame }
+    public init(window: WindowEntry, frame: WindowFrame, parentId: Int? = nil) { self.window = window; self.frame = frame; self.parentId = parentId }
   }
   /// publisher → viewer: a streamed window moved or changed size.
   public struct WindowFrameChanged: Codable, Equatable, Sendable {
@@ -86,7 +88,7 @@ extension ControlMessage {
     case let .appIconData(p): return bundleId(p.bundleId) && p.png.within(524_288)
     case let .windowStream(p):
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
-    case let .windowOpened(p): return p.window.isValid && p.frame.isValid
+    case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true)
     case let .windowFrame(p): return windowId(p.windowId) && p.frame.isValid
     default: return nil
     }
