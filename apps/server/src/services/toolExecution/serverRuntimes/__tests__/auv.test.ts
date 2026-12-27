@@ -70,15 +70,22 @@ describe('auvRuntime', () => {
     expect(executeToolCallMock).not.toHaveBeenCalled();
   });
 
-  it('answers a guessed command name with the commands that exist', async () => {
+  it('answers a guessed command name with the commands of that device', async () => {
     const stderr = 'error: unknown invoke command input.type; use `auv invoke --help`';
-    executeToolCallMock.mockResolvedValue({ content: '{}', error: stderr, success: false });
+    const help =
+      'Commands:\n  display.list   yes  yes  yes  List.\n  input.typeText yes  yes  yes  Type.';
+    executeToolCallMock.mockImplementation(async (_target, { arguments: args }) =>
+      JSON.parse(args).argv[1] === '--help'
+        ? { content: JSON.stringify({ exitCode: 0, output: help }), success: true }
+        : { content: '{}', error: stderr, success: false },
+    );
 
     const runtime = auvRuntime.factory(baseContext);
     const result = await runtime.runCommand({ argv: ['invoke', 'input.type', 'hello'] });
 
+    expect(executeToolCallMock).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({
-      content: expect.stringContaining('input.* commands: input.focusText, input.typeText'),
+      content: expect.stringContaining('on this device are: input.typeText, display.list.'),
       error: { kind: 'stop', message: stderr },
       success: false,
     });

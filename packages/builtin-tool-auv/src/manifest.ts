@@ -1,6 +1,5 @@
 import { type BuiltinToolManifest } from '@lobechat/types';
 
-import { AUV_COMMANDS } from './commands';
 import { systemPrompt } from './systemRole';
 import { AuvApiName, AuvIdentifier } from './types';
 
@@ -12,7 +11,8 @@ export const AuvManifest: BuiltinToolManifest = {
   api: [
     {
       defaultTimeoutMs: 120_000,
-      description: `Use the computer by running a typed AUV CLI invoke command on the active desktop device. Pass arguments after the auv executable, for example ["invoke", "display.list"]. Commands: ${AUV_COMMANDS.join(', ')}. No other names exist; do not guess one. Use ["invoke", "display.capture", "--help"] to inspect a command's options, or ["invoke", "--help"] for what each command does on this device. Results include exitCode and parsed output, preserving structured failures on nonzero exits and artifacts[].file_path for captured images. A zero exit code does not verify the intended UI effect.`,
+      description:
+        'Use the computer by running a typed AUV CLI invoke command on the active desktop device. Pass arguments after the auv executable, for example ["invoke", "display.list"]. Command names differ between AUV versions: before the first other command, read ["invoke", "--help"] for the names on this device, and never guess one. Use ["invoke", "display.capture", "--help"] for the options of a command. Results include exitCode and parsed output, preserving structured failures on nonzero exits and artifacts[].file_path for captured images. A zero exit code does not verify the intended UI effect.',
       humanIntervention: 'required',
       name: AuvApiName.runCommand,
       parameters: {

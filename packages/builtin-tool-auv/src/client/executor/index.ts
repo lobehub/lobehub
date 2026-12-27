@@ -1,7 +1,7 @@
 import type { BuiltinToolResult } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
 
-import { withAuvCommandHint } from '../../commands';
+import { AUV_HELP_ARGV, withAuvCommandHint } from '../../commands';
 import { AuvApiName, AuvIdentifier, type AuvRunCommandParams } from '../../types';
 
 class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
@@ -12,11 +12,14 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
    * Triggering workflow: {@link BaseExecutor.invoke} -> `runCommand`
    * -> Electron `auv.runCommand`; preserve CLI failures in the tool result.
    */
-  runCommand = async (params: AuvRunCommandParams): Promise<BuiltinToolResult> => {
+  runCommand = async (params: AuvRunCommandParams): Promise<BuiltinToolResult> =>
+    withAuvCommandHint(await this.run(params), () => this.run({ argv: AUV_HELP_ARGV }));
+
+  private async run(params: AuvRunCommandParams): Promise<BuiltinToolResult & { content: string }> {
     try {
       const { electronAuvService } = await import('@/services/electron/auv');
       const result = await electronAuvService.runCommand(params);
-      return withAuvCommandHint({
+      return {
         content: JSON.stringify(result),
         ...(result.exitCode !== 0 && {
           error: {
@@ -27,7 +30,7 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
         }),
         state: result,
         success: result.exitCode === 0,
-      });
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {
@@ -36,7 +39,7 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
         success: false,
       };
     }
-  };
+  }
 }
 
 export const auvExecutor = new AuvExecutor();
