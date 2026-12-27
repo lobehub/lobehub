@@ -7,7 +7,7 @@ import { PluginModel } from '@/database/models/plugin';
 import { users } from '@/database/schemas';
 import type { ComposioAccountFlow } from '@/server/services/redis/connectorOAuth';
 
-import { removeComposioAccount } from '../_helpers/deleteConnector';
+import { deleteConnectorEntirely, removeComposioAccount } from '../_helpers/deleteConnector';
 import { composioRouter } from '../composio';
 import { connectorRouter } from '../connector';
 
@@ -15,11 +15,13 @@ const composio = vi.hoisted(() => ({
   delete: vi.fn(),
   get: vi.fn(),
   link: vi.fn(),
+  tools: vi.fn(),
 }));
 vi.mock('@/libs/composio', () => ({
   getComposioClient: () => ({
     authConfigs: { list: async () => ({ items: [{ id: 'ac_1', toolkit: { slug: 'gmail' } }] }) },
     connectedAccounts: composio,
+    tools: { getRawComposioTools: composio.tools },
   }),
   isComposioClientAvailable: () => true,
 }));
@@ -241,22 +243,51 @@ describe('accounts of a Composio connector', () => {
     await removeComposioAccount(helperCtx, row, 'ca_2');
   });
 
+  /** The model, with an account connected right before the row is deleted. */
+  const racing = (id: string) => {
+    const accounts = model.getComposioAccountModel();
+    const { deleteWithAccounts } = accounts;
+    let connected = false;
+    accounts.deleteWithAccounts = async (...args) => {
+      if (!connected) await connect(id, 'ca_2', 'Work');
+      connected = true;
+      return deleteWithAccounts(...args);
+    };
+    return Object.create(model, { getComposioAccountModel: { value: () => accounts } });
+  };
+
   it('keeps an account connected while the last one was being removed', async () => {
     const { id } = await create();
-    const accounts = model.getComposioAccountModel();
-    const { deleteWithOnlyAccount } = accounts;
-    accounts.deleteWithOnlyAccount = async (...args) => {
-      await connect(id, 'ca_2', 'Work');
-      return deleteWithOnlyAccount(...args);
-    };
-    const racing = Object.create(model, { getComposioAccountModel: { value: () => accounts } });
     await removeComposioAccount(
-      { ...helperCtx, connectorModel: racing },
+      { ...helperCtx, connectorModel: racing(id) },
       (await model.findById(id))!,
       'ca_1',
     );
 
     expect(composio.delete.mock.calls).toEqual([['ca_1']]);
     expect(await accountsOf(id)).toEqual([['Work', 'connected']]);
+  });
+
+  it('removes an account connected while the whole connector was being removed', async () => {
+    const { id } = await create();
+    await deleteConnectorEntirely(
+      { ...helperCtx, connectorModel: racing(id) },
+      (await model.findById(id))!,
+    );
+    expect(composio.delete.mock.calls.flat().sort()).toEqual(['ca_1', 'ca_2']);
+    expect(await model.findById(id)).toBeNull();
+  });
+
+  it('lists the tools of an app that had none when an account is connected', async () => {
+    const { id } = await create();
+    composio.tools.mockResolvedValue({ items: [{ inputParameters: {}, slug: 'GMAIL_SEND' }] });
+    await connect(id, 'ca_2');
+    const toolsOf = async () =>
+      (await caller.list()).find((c) => c.id === id)?.tools.map((tool) => tool.toolName);
+    expect(await toolsOf()).toEqual(['GMAIL_SEND']);
+
+    // It has them now: another account changes nothing
+    await connect(id, 'ca_3');
+    expect(composio.tools).toHaveBeenCalledOnce();
   });
 });

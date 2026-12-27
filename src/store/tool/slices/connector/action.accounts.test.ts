@@ -287,6 +287,18 @@ describe('connector account store actions', () => {
       expect(refreshComposioConnections).not.toHaveBeenCalled();
     });
 
+    it('leaves the lists alone once the user moved to another workspace', async () => {
+      const scope = vi.spyOn(cacheScope, 'get');
+      vi.mocked(lambdaClient.connector.deleteLink.mutate).mockImplementationOnce((async () => {
+        scope.mockReturnValue('user:other-workspace');
+      }) as never);
+      vi.mocked(lambdaClient.connector.list.query).mockResolvedValue([]);
+      await useToolStore.getState().removeConnectorAccount('c1', 'a');
+      scope.mockRestore();
+      expect(forgetComposioConnection).not.toHaveBeenCalled();
+      expect(refreshComposioConnections).not.toHaveBeenCalled();
+    });
+
     it("leaves the user's own entry alone for an agent's connection", async () => {
       vi.mocked(lambdaClient.connector.list.query).mockResolvedValue([
         composioApp(['a', 'b'], { agentId: 'agent-1' }),

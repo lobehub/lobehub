@@ -295,30 +295,42 @@ describe('readers and writers that know one account', () => {
     });
   });
 
-  it('deletes the connector with its only account, not once another was connected', async () => {
+  it('deletes the connector with its accounts, not once another was connected', async () => {
     const { id } = await create();
     await add(id, 'ca_second');
-    expect(await accounts.deleteWithOnlyAccount(id, 'ca_first')).toBe(false);
+    expect(await accounts.deleteWithAccounts(id, ['ca_first'])).toEqual({
+      accountIds: ['ca_first', 'ca_second'],
+      deleted: false,
+    });
     expect((await stored(id)).accounts).toHaveLength(2);
 
-    await accounts.remove(id, 'ca_second');
-    expect(await new ComposioAccountModel(db, 'bob').deleteWithOnlyAccount(id, 'ca_first')).toBe(
-      true,
-    );
-    expect((await stored(id)).accounts).toHaveLength(1);
-    expect(await accounts.deleteWithOnlyAccount(id, 'ca_first')).toBe(true);
+    await new ComposioAccountModel(db, 'bob').deleteWithAccounts(id, ['ca_first', 'ca_second']);
+    expect((await stored(id)).accounts).toHaveLength(2);
+    expect(await accounts.deleteWithAccounts(id, ['ca_first', 'ca_second'])).toEqual({
+      accountIds: ['ca_first', 'ca_second'],
+      deleted: true,
+    });
     expect((await stored(id)).row).toBeNull();
   });
 
   it('drops the projection with the connector, unless another one runs the account', async () => {
     const { id } = await create();
-    await accounts.deleteWithOnlyAccount(id, 'ca_first', { keepProjection: true });
+    await accounts.deleteWithAccounts(id, ['ca_first'], { sharedAccountIds: ['ca_first'] });
     expect(await projectedAccount()).toBe('ca_first');
 
     await plugins.delete('gmail');
     const again = await create();
-    await accounts.deleteWithOnlyAccount(again.id, 'ca_first');
+    await accounts.deleteWithAccounts(again.id, ['ca_first']);
     expect(await projectedAccount()).toBeUndefined();
+  });
+
+  it('lists the tools of a connection in its projection', async () => {
+    const { id } = await create();
+    const api = [{ description: 'Send', name: 'GMAIL_SEND', parameters: { type: 'object' } }];
+    await new ComposioAccountModel(db, 'bob').projectTools(id, api);
+    expect((await plugins.findById('gmail'))?.manifest?.api).not.toEqual(api);
+    await accounts.projectTools(id, api);
+    expect((await plugins.findById('gmail'))?.manifest?.api).toEqual(api);
   });
 
   it.each([['ca_second'], [undefined]])(

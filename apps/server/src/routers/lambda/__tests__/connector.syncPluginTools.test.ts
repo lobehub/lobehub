@@ -617,6 +617,12 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
       delete: vi.fn().mockResolvedValue(undefined),
       findById: vi.fn(),
       // The Composio rows below run their own account and no other row does.
+      getComposioAccountModel: () => ({
+        deleteWithAccounts: async (_id: string, accountIds: string[]) => ({
+          accountIds,
+          deleted: true,
+        }),
+      }),
       queryComposioAccountHolders: vi
         .fn()
         .mockResolvedValue([

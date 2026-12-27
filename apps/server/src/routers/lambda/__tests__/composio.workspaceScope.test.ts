@@ -76,9 +76,9 @@ describe('composioRouter — workspace scoping (workspace-agent connector bug)',
       delete: vi.fn().mockResolvedValue(undefined),
       // Every row here holds one account, so removing it removes the connection.
       getComposioAccountModel: () => ({
-        deleteWithOnlyAccount: async (id: string) => {
+        deleteWithAccounts: async (id: string, accountIds: string[]) => {
           await connectorModelMock.delete(id);
-          return true;
+          return { accountIds, deleted: true };
         },
         remove: async () => 'last',
       }),

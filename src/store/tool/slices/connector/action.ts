@@ -628,8 +628,9 @@ export class ConnectorActionImpl {
   /** Remove an account and refresh its connector, including last-account disconnection. */
   removeConnectorAccount = async (connectorId: string, linkId: string): Promise<void> => {
     const connector = this.#findConnector(connectorId);
+    const scope = cacheScope.get();
     await lambdaClient.connector.deleteLink.mutate({ id: connectorId, linkId });
-    await this.#refreshAfterAccountChange(connectorId, connector);
+    await this.#refreshAfterAccountChange(connectorId, connector, scope);
   };
 
   #findConnector = (id: string): ConnectorWithTools | undefined => {
@@ -644,12 +645,16 @@ export class ConnectorActionImpl {
   /**
    * A Composio app also has an entry in the Composio list, made from its first
    * account. The app goes with its last account, and its entry with it.
+   * `scope` is the one the change was made in: after a switch, the lists are
+   * another workspace's, whose connection of the same app must not be dropped.
    */
   #refreshAfterAccountChange = async (
     connectorId: string,
     before = this.#findConnector(connectorId),
+    scope = cacheScope.get(),
   ): Promise<void> => {
     await this.#refreshConnectorLists();
+    if (cacheScope.get() !== scope) return;
     if (!before?.metadata?.composio || before.agentId) return;
     if (this.#findConnector(connectorId))
       // The account change is stored either way: a failed re-read is not its failure

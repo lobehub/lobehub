@@ -29,16 +29,17 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { deleteRemoteComposioAccounts } from '@/server/services/composio/accounts';
 import { resolveComposioAuthConfigId } from '@/server/services/composio/authConfig';
 
-import {
-  findComposioAccountConflict,
-  listExclusiveComposioAccountIds,
-} from './_helpers/composioAccountBinding';
+import { findComposioAccountConflict } from './_helpers/composioAccountBinding';
 import {
   redactForeignComposioLinks,
   removeComposioProjection,
 } from './_helpers/composioProjection';
 import { assertConnectorMaintainable } from './_helpers/connectorManagePolicy';
-import { removeComposioAccount } from './_helpers/deleteConnector';
+import {
+  deleteComposioConnectorRow,
+  deleteConnectorEntirely,
+  removeComposioAccount,
+} from './_helpers/deleteConnector';
 
 const composioDbProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -503,22 +504,19 @@ export const composioRouter = router({
         );
         return { success: true };
       }
-      await deleteRemoteComposioAccounts([
-        input.connectedAccountId,
-        ...(await listExclusiveComposioAccountIds(ctx, existing)),
-      ]);
-
-      // Agent connections have no plugin-table row; only remove the base plugin
-      // projection for personal connections.
-      if (!input.agentId) {
-        await removeComposioProjection(ctx.pluginModel, {
-          connectedAccountId: input.connectedAccountId,
-          identifier: input.identifier,
-          visibility: existing?.visibility,
-        });
+      if (existing)
+        await deleteConnectorEntirely(ctx, { ...existing, identifier: input.identifier });
+      if (!holdsComposioAccount(existing?.metadata?.composio, input.connectedAccountId)) {
+        await deleteRemoteComposioAccounts([input.connectedAccountId]);
+        // Agent connections have no plugin-table row; only remove the base plugin
+        // projection for personal connections.
+        if (!input.agentId)
+          await removeComposioProjection(ctx.pluginModel, {
+            connectedAccountId: input.connectedAccountId,
+            identifier: input.identifier,
+            visibility: existing?.visibility,
+          });
       }
-      // Tools cascade.
-      if (existing) await ctx.connectorModel.delete(existing.id);
 
       return { success: true };
     }),
@@ -600,10 +598,8 @@ export const composioRouter = router({
         // The caller removes the first account at Composio itself; it does not
         // know of the further ones, which would stay authorized there.
         const first = existing.metadata?.composio?.connectedAccountId;
-        await deleteRemoteComposioAccounts(
-          (await listExclusiveComposioAccountIds(ctx, existing)).filter((id) => id !== first),
-        );
-        await ctx.connectorModel.delete(existing.id);
+        const accountIds = (await deleteComposioConnectorRow(ctx, existing)) ?? [];
+        await deleteRemoteComposioAccounts(accountIds.filter((id) => id !== first));
       }
       return { success: true };
     }),

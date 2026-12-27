@@ -5,6 +5,7 @@ import type { ConnectorModel, DecryptedConnector } from '@/database/models/conne
 import { ConnectorLinkNotFoundError } from '@/database/models/connectorLink';
 import type { PluginModel } from '@/database/models/plugin';
 import type { LobeChatDatabase } from '@/database/type';
+import { listComposioAccountIds } from '@/database/utils/composioAccounts';
 import { deleteRemoteComposioAccounts } from '@/server/services/composio/accounts';
 import { removeByConnector } from '@/server/services/inboundWebhook/lifecycle';
 
@@ -29,6 +30,40 @@ interface DeleteConnectorCtx {
 }
 
 /**
+ * Delete a Composio connector's row, and return the accounts to remove at
+ * Composio with it. An account connected meanwhile is one of them: a sign-in
+ * finishing after this finds no connector, and cleans up after itself.
+ *
+ * An account may also be held by other rows: a teammate's private connector, or
+ * one the caller may not maintain. Then the remote account and its projection
+ * are not this row's to remove; the row itself still goes.
+ *
+ * With `onlyAccountId` it goes only while that is the one account it holds;
+ * undefined when another was connected meanwhile, and nothing was removed.
+ */
+export const deleteComposioConnectorRow = async (
+  ctx: Pick<DeleteConnectorCtx, 'connectorModel' | 'userId' | 'workspaceId' | 'workspaceRole'> &
+    Parameters<typeof listExclusiveComposioAccountIds>[0],
+  target: Pick<ConnectorToDelete, 'id' | 'metadata'>,
+  onlyAccountId?: string,
+): Promise<string[] | undefined> => {
+  let accountIds = onlyAccountId
+    ? [onlyAccountId]
+    : listComposioAccountIds(target.metadata?.composio);
+  for (;;) {
+    const exclusive = await listExclusiveComposioAccountIds(ctx, target, accountIds);
+    const current = await ctx.connectorModel
+      .getComposioAccountModel()
+      .deleteWithAccounts(target.id, accountIds, {
+        sharedAccountIds: accountIds.filter((id) => !exclusive.includes(id)),
+      });
+    if (current.deleted) return exclusive;
+    if (onlyAccountId) return;
+    accountIds = current.accountIds;
+  }
+};
+
+/**
  * Remove a connector the caller may maintain, with everything that hangs on
  * it: its Composio accounts, their legacy projection, its subscriptions and
  * the pin on the agent that owns it.
@@ -41,20 +76,10 @@ export const deleteConnectorEntirely = async (
   target: ConnectorToDelete,
   onlyAccountId?: string,
 ): Promise<boolean> => {
-  // The accounts this row names may also be held by other rows: a teammate's
-  // private connector, or one the caller may not maintain. Then the remote
-  // account and its projection are not this row's to remove; the row itself
-  // still goes.
-  const accountIds = await listExclusiveComposioAccountIds(ctx, target);
-  if (
-    onlyAccountId &&
-    !(await ctx.connectorModel
-      .getComposioAccountModel()
-      .deleteWithOnlyAccount(target.id, onlyAccountId, {
-        keepProjection: !accountIds.includes(onlyAccountId),
-      }))
-  )
-    return false;
+  const accountIds = target.metadata?.composio
+    ? await deleteComposioConnectorRow(ctx, target, onlyAccountId)
+    : [];
+  if (!accountIds) return false;
   await deleteRemoteComposioAccounts(accountIds);
 
   // Personal Composio connections still carry the legacy plugin projection.

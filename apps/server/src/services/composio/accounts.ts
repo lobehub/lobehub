@@ -7,8 +7,11 @@ import {
   ConnectorLinkNotFoundError,
   type ConnectorLinkTarget,
 } from '@/database/models/connectorLink';
+import { ConnectorToolModel } from '@/database/models/connectorTool';
 import type { LobeChatDatabase } from '@/database/type';
 import { getComposioClient } from '@/libs/composio';
+import { listComposioToolkitActions } from '@/libs/composio/toolkitTools';
+import { inferCrudType } from '@/libs/mcp/utils';
 import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallbackAccess';
 import { getAppConnectorOAuthIdentity } from '@/server/services/connector/oauthIdentity';
 import {
@@ -103,6 +106,41 @@ const readProfile = (account: { state?: unknown }): ConnectorLinkProfile | undef
   return { name: displayName.trim() };
 };
 
+/**
+ * An app connected before Composio could list its tools has none, and offers
+ * nothing to a run. Its tools are the app's, not the account's, so one that has
+ * them keeps them.
+ */
+const syncMissingTools = async (
+  db: LobeChatDatabase,
+  connector: DecryptedConnector,
+  { lobeUserId, workspaceId }: ComposioAccountFlow,
+) => {
+  const toolModel = new ConnectorToolModel(db, lobeUserId, workspaceId);
+  const existing = await toolModel.queryByConnector(connector.id, { includeUnavailable: true });
+  const appSlug = connector.metadata?.composio?.appSlug;
+  if (existing.length > 0 || !appSlug) return;
+
+  const actions = await listComposioToolkitActions(getComposioClient(), appSlug);
+  await toolModel.upsertMany(
+    connector.id,
+    actions.map(({ description, inputSchema, name }) => ({
+      crudType: inferCrudType(name),
+      description,
+      inputSchema,
+      toolName: name,
+    })),
+  );
+  await new ConnectorModel(db, lobeUserId, workspaceId).getComposioAccountModel().projectTools(
+    connector.id,
+    actions.map(({ description, inputSchema, name }) => ({
+      description,
+      name,
+      parameters: inputSchema,
+    })),
+  );
+};
+
 export type ComposioAccountFlowResult =
   | ({ connectorId: string; status: 'finished' } & ConnectorLinkAuthorizationResult)
   | { reason: string; status: 'failed' }
@@ -174,6 +212,10 @@ export const finishComposioAccountFlow = async (
     (await connectorModel.queryComposioAccountHolders(replacedAccountId)).length === 0
   )
     await deleteRemoteComposioAccounts([replacedAccountId]);
+
+  await syncMissingTools(db, connector, flow).catch((error) =>
+    console.warn('[Composio] Failed to list the tools of a connected app:', error),
+  );
 
   // The account is stored: a window that misses the callback only loses its
   // toast if this fails, and the flow expires by itself.

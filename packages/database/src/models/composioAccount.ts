@@ -2,6 +2,7 @@ import type {
   ComposioAccountRecord,
   ComposioConnectorMetadata,
   ConnectorLinkProfile,
+  LobeChatPluginApi,
 } from '@lobechat/types';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
@@ -236,7 +237,7 @@ export class ComposioAccountModel {
 
   /**
    * Remove one of several accounts. `last` when it is the only one: nothing is
-   * changed then, as the connection goes with it ({@link deleteWithOnlyAccount}).
+   * changed then, as the connection goes with it ({@link deleteWithAccounts}).
    */
   remove = (
     connectorId: string,
@@ -252,37 +253,56 @@ export class ComposioAccountModel {
     });
 
   /**
-   * Delete the connector together with its only account. False when it holds
-   * another one by now (one connected meanwhile): nothing is deleted then.
+   * Delete the connector together with its accounts, while `accountIds` are all
+   * it holds. When it holds another one by now (one connected meanwhile),
+   * nothing is deleted and the accounts it holds are returned.
    *
-   * The account's projection goes in the same transaction, unless another row
-   * runs the account (`keepProjection`): one left without its connector reads
+   * The accounts' projection goes in the same transaction, except of those
+   * another row runs (`sharedAccountIds`): one left without its connector reads
    * as a legacy connection, which the whole workspace may run.
    */
-  deleteWithOnlyAccount = (
+  deleteWithAccounts = (
     connectorId: string,
-    connectedAccountId: string,
-    { keepProjection = false }: { keepProjection?: boolean } = {},
-  ): Promise<boolean> =>
+    accountIds: string[],
+    { sharedAccountIds = [] }: { sharedAccountIds?: string[] } = {},
+  ): Promise<{ accountIds: string[]; deleted: boolean }> =>
     this.db.transaction(async (tx) => {
       const [row] = await tx
         .select()
         .from(userConnectors)
         .where(this.inReach(tx, connectorId))
         .for('update');
-      if (!row) return true;
-      if (
-        readComposioAccounts(row).some(
-          (account) => account.connectedAccountId !== connectedAccountId,
-        )
-      )
-        return false;
-      if (!row.agentId && !keepProjection)
-        await tx
-          .delete(userInstalledPlugins)
-          .where(this.projectionOf(row.identifier, [connectedAccountId]));
+      if (!row) return { accountIds: [], deleted: true };
+
+      const held = readComposioAccounts(row).map((account) => account.connectedAccountId);
+      if (held.some((id) => !accountIds.includes(id))) return { accountIds: held, deleted: false };
+
+      const own = held.filter((id) => !sharedAccountIds.includes(id));
+      if (!row.agentId && own.length > 0)
+        await tx.delete(userInstalledPlugins).where(this.projectionOf(row.identifier, own));
       await tx.delete(userConnectors).where(eq(userConnectors.id, row.id));
-      return true;
+      return { accountIds: held, deleted: true };
+    });
+
+  /** List the tools of a connection in its projection, which clients read them from. */
+  projectTools = (connectorId: string, api: LobeChatPluginApi[]): Promise<void> =>
+    this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(userConnectors)
+        .where(this.inReach(tx, connectorId))
+        .for('update');
+      const held = row
+        ? readComposioAccounts(row).map((account) => account.connectedAccountId)
+        : [];
+      if (!row || row.agentId || held.length === 0) return;
+      await tx
+        .update(userInstalledPlugins)
+        .set({
+          manifest: sql`jsonb_set(${userInstalledPlugins.manifest}, '{api}', ${JSON.stringify(api)}::jsonb)`,
+          updatedAt: new Date(),
+        })
+        .where(this.projectionOf(row.identifier, held));
     });
 
   /** Mark one account as gone at Composio; the others keep the connection working. */

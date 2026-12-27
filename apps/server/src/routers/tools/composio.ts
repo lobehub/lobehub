@@ -10,7 +10,7 @@ import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { ConnectorToolPermission } from '@/database/schemas';
 import { getComposioClient, isComposioConnectedAccountNotFoundError } from '@/libs/composio';
-import { listComposioToolkitTools } from '@/libs/composio/toolkitTools';
+import { listComposioToolkitActions, listComposioToolkitTools } from '@/libs/composio/toolkitTools';
 import { buildBlockedToolResponse } from '@/libs/mcp/connectorPermissionCheck';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -200,23 +200,7 @@ export const composioToolsRouter = router({
   listActions: composioProcedure
     .input(z.object({ appSlug: z.string() }))
     .query(async ({ ctx, input }) => {
-      // Use getRawComposioTools (raw tool defs with slug/inputParameters), NOT
-      // tools.get() — the latter returns provider-wrapped (OpenAI-format) tools
-      // whose name/params live under `.function`, so slug/name/inputSchema come
-      // back empty and every tool collapses to the same `${identifier}____` name.
-      const items = await listComposioToolkitTools(ctx.composioClient, input.appSlug);
-      const tools = Array.isArray(items)
-        ? items.map((tool: any) => ({
-            description: tool.description || '',
-            inputSchema: tool.inputParameters ||
-              tool.inputSchema || {
-                properties: {},
-                type: 'object',
-              },
-            name: tool.slug || tool.name || '',
-          }))
-        : [];
-
+      const tools = await listComposioToolkitActions(ctx.composioClient, input.appSlug);
       return { tools };
     }),
 });

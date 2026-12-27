@@ -56,9 +56,9 @@ vi.mock('@/database/models/connector', () => ({
     return {
       // Every row here holds one account, so removing it removes the connection.
       getComposioAccountModel: () => ({
-        deleteWithOnlyAccount: async (id: string) => {
+        deleteWithAccounts: async (id: string, accountIds: string[]) => {
           mocks.connectorDelete(id);
-          return true;
+          return { accountIds, deleted: true };
         },
         remove: async () => 'last',
       }),
