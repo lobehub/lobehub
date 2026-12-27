@@ -39,7 +39,7 @@ export const AuvManifest: BuiltinToolManifest = {
   meta: {
     avatar: '🖱️',
     description:
-      'Uses the active desktop device, including from Web through a connected device. Activate lobe-computer-use with activateTools only when the task needs native application controls, mouse or keyboard input, or screenshots. Do not activate for ordinary conversation, web research, or file and shell operations.',
+      "Uses the active desktop device, including from Web through a connected device. Activate lobe-computer-use with activateTools only when the task needs native application controls, mouse or keyboard input, or screenshots, including reading or sending messages in the user's own desktop chat apps (WeChat 微信, QQ, Slack, Feishu 飞书, Telegram and others). Do not activate for ordinary conversation, web research, or file and shell operations.",
     readme:
       'Interact with desktop applications, use mouse and keyboard controls, enter text, and capture the screen on the active device. View captured images to inspect the result of each step.',
     title: 'Computer Use',

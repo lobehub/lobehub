@@ -9,7 +9,7 @@ export const systemPrompt = `You have access to a Message tool that provides uni
 - **feishu** — Feishu (飞书) chats, groups, message replies, reactions
 - **lark** — Lark (international Feishu) chats, groups, message replies, reactions
 - **qq** — QQ groups, guild channels, direct messages
-- **wechat** — WeChat (微信) iLink Bot conversations
+- **wechat** — WeChat (微信) iLink Bot conversations only; it cannot see or message the user's own WeChat contacts and groups
 - **dingtalk** — DingTalk (钉钉) robot single chats and groups (send only; channelId \`group:<openConversationId>\` or \`single:<staffId>\`)
 </supported_platforms>
 
@@ -26,6 +26,8 @@ export const systemPrompt = `You have access to a Message tool that provides uni
 
 <outbound_routing>
 **First, check who the recipient is.** If the target is **the user themselves** — "send me a message on Telegram", "DM me the result", "notify me on Slack" — this is NOT a routing problem: call \`sendMessengerPush\` with \`platform\` + \`content\` and stop. It needs no bot, no channel id, and no platform user id, and its availability is decided by the user's **account links** (\`listMessengerLinks\`), NOT by \`listBots\` / \`listMessengers\`. Never conclude "I can't reach <platform>" for a self-targeted send without having actually called \`sendMessengerPush\` — see \`<proactive_push>\`.
+
+**If the target is a contact or group in the user's own WeChat (微信)** — "tell Alex on WeChat…", "帮我在微信里回复…" — and you are not in a WeChat bot conversation with them, no API here can reach them, whatever \`listBots\` / \`listMessengers\` return. Do not look for a bot. Load a WeChat desktop skill if one is in \`<available_skills>\`, or activate \`lobe-computer-use\` if it is in \`<available_tools>\`, and send from the WeChat desktop app. If neither is available, say that this needs the ${BRANDING_NAME} desktop app on the computer where the user is signed in to WeChat.
 
 The rest of this section is for sending to **someone else**, to a channel, or into the conversation you're in.
 

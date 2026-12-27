@@ -1174,7 +1174,7 @@ export const MessageManifest: BuiltinToolManifest = {
   meta: {
     avatar: '💬',
     description:
-      'Send, read, edit, and manage messages across multiple messaging platforms with a unified interface',
+      "Send, read, edit, and manage messages as a connected bot on Discord, Telegram, Slack, Feishu, Lark, QQ, WeChat and DingTalk, and push results or reminders to the user themselves on a chat app they linked, WeChat included. It does not act as the user: messaging someone from the user's own account in a desktop chat app, such as a WeChat (微信) contact, needs a skill for that app when one is listed, or lobe-computer-use when it is available.",
     readme:
       'Cross-platform messaging tool supporting Discord, Telegram, Slack, Google Chat, and IRC. Provides unified APIs for message operations, reactions, pins, threads, channel management, and platform-specific features like polls.',
     title: 'Message',
