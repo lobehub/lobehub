@@ -47,32 +47,44 @@ const styles = stylex.create({
 /** The dots beside the text already say that work goes on, so the chat drops the ones in it. */
 const withoutDots = (text: string) => text.replace(/(?:…|\.{3})+\s*$/u, '');
 
-/** The line above a group chat's input while the agent replies, as the chat itself shows it. */
-const WorkingStatusPreview = memo<{ agentId: string; text: string }>(({ agentId, text }) => {
+/**
+ * The line above a group chat's input while the agent replies, as the chat itself shows it: one
+ * line per text, of which each reply takes one.
+ */
+const WorkingStatusPreview = memo<{ agentId: string; texts: string[] }>(({ agentId, texts }) => {
   const { t } = useTranslation('setting');
   const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId));
   const name = agentDisplayName(meta);
-  const status = withoutDots(text.trim()) || t('settingOpening.workingStatusText.placeholder');
+  const statuses = [...new Set(texts.map(withoutDots).filter(Boolean))];
+  const lines = statuses.length ? statuses : [t('settingOpening.workingStatusText.placeholder')];
 
   return (
     <Flexbox gap={8} {...stylex.props(styles.frame)}>
-      <div {...stylex.props(styles.caption)}>{t('settingOpening.workingStatusText.preview')}</div>
-      <Flexbox horizontal align={'center'} gap={6} {...stylex.props(styles.line)}>
-        <AgentAvatar
-          agentId={agentId}
-          avatar={meta.avatar}
-          background={meta.backgroundColor}
-          name={name}
-          shape={'circle'}
-          size={16}
-        />
-        <span {...stylex.props(styles.label)}>{[name, status].filter(Boolean).join(' · ')}</span>
-        <Flexbox aria-hidden horizontal align={'center'} flex={'none'} gap={3}>
-          {[0, 1, 2].map((index) => (
-            <span key={index} {...stylex.props(styles.dot, styles.delay(index))} />
-          ))}
+      <div {...stylex.props(styles.caption)}>
+        {t(
+          lines.length > 1
+            ? 'settingOpening.workingStatusText.previewRandom'
+            : 'settingOpening.workingStatusText.preview',
+        )}
+      </div>
+      {lines.map((status) => (
+        <Flexbox horizontal align={'center'} gap={6} key={status} {...stylex.props(styles.line)}>
+          <AgentAvatar
+            agentId={agentId}
+            avatar={meta.avatar}
+            background={meta.backgroundColor}
+            name={name}
+            shape={'circle'}
+            size={16}
+          />
+          <span {...stylex.props(styles.label)}>{[name, status].filter(Boolean).join(' · ')}</span>
+          <Flexbox aria-hidden horizontal align={'center'} flex={'none'} gap={3}>
+            {[0, 1, 2].map((index) => (
+              <span key={index} {...stylex.props(styles.dot, styles.delay(index))} />
+            ))}
+          </Flexbox>
         </Flexbox>
-      </Flexbox>
+      ))}
       <div aria-hidden {...stylex.props(styles.composer)} />
     </Flexbox>
   );

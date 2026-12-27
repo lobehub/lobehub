@@ -2402,9 +2402,10 @@ export default {
   'settingOpening.openingQuestions.title': 'Opening questions',
   'settingOpening.title': 'Opening settings',
   'settingOpening.workingStatusText.desc':
-    'Shown above the input of a group chat while this agent replies. Leave empty to show "Working".',
+    'Shown above the input of a group chat while this agent replies. Separate several with "|" and each reply shows a random one. Leave empty to show "Working".',
   'settingOpening.workingStatusText.placeholder': 'Working',
   'settingOpening.workingStatusText.preview': 'In a group chat',
+  'settingOpening.workingStatusText.previewRandom': 'In a group chat, a random one per reply',
   'settingOpening.workingStatusText.title': 'Replying text',
   'settingPlugin.title': 'Tool list',
   'settingGraphRuntime.enabled.desc':
