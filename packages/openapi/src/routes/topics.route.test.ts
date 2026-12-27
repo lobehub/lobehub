@@ -248,6 +248,18 @@ describe('GET / without an agent filter', () => {
     });
   });
 
+  // Regression: a lone value reaches the schema as a string and answered 400.
+  it('takes a single trigger, repeated triggers or a comma-separated list', async () => {
+    const withoutCron = { ids: ['tpc_chat', 'tpc_group', TOPIC].sort(), total: 3 };
+    expect(await listOf('?excludeTriggers=cron')).toEqual(withoutCron);
+    expect(await listOf('?excludeTriggers=cron,eval')).toEqual(withoutCron);
+
+    const chatAndCron = { ids: ['tpc_chat', 'tpc_cron'], total: 2 };
+    expect(await listOf('?includeTriggers=chat')).toEqual({ ids: ['tpc_chat'], total: 1 });
+    expect(await listOf('?includeTriggers=chat,cron')).toEqual(chatAndCron);
+    expect(await listOf('?includeTriggers=chat&includeTriggers=cron')).toEqual(chatAndCron);
+  });
+
   it('answers only the named triggers under includeTriggers, never a Channel run', async () => {
     expect(await listOf('?includeTriggers=chat&includeTriggers=channel')).toEqual({
       ids: ['tpc_chat'],

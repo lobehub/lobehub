@@ -6,6 +6,8 @@ import type { FileItem, SessionItem, TopicItem } from '@/database/schemas';
 import { messages, messagesFiles } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
+import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
+import { notChannelTopicRef } from '@/database/utils/topicVisibility';
 import {
   assertCanViewTopicTargets,
   createConversationViewFilter,
@@ -35,6 +37,14 @@ import type {
 import { ChatService } from './chat.service';
 
 type MessageViewRow = Parameters<typeof messageViewRef>[0];
+
+/**
+ * What a search across conversations leaves out, as the app's own search does:
+ * share visitors' conversations and Channel runs. Both carry the account's
+ * `userId`, so ownership alone matches them.
+ */
+const inSearchableConversation = () =>
+  and(notShareVisitorMessage(), notChannelTopicRef(messages.topicId));
 
 /**
  * Message count result type
@@ -232,7 +242,8 @@ export class MessageService extends BaseService {
   }
 
   /**
-   * Fuzzy search messages and corresponding topics by keyword
+   * Fuzzy search messages and corresponding topics by keyword. Share visitors'
+   * conversations and Channel runs are left out.
    * @param searchRequest Search request parameters
    * @returns Result list containing message and topic information
    */
@@ -255,7 +266,7 @@ export class MessageService extends BaseService {
       const { keyword, limit = 20, offset = 0 } = searchRequest;
 
       // Build query conditions
-      const conditions = [this.buildWorkspaceWhere(messages)];
+      const conditions = [this.buildWorkspaceWhere(messages), inSearchableConversation()];
 
       const contentMatchedMessages = await this.db
         .select({ id: messages.id })
@@ -354,6 +365,7 @@ export class MessageService extends BaseService {
 
       if (request.keyword) {
         conditions.push(ilike(messages.content, `%${request.keyword}%`));
+        if (!request.topicId) conditions.push(inSearchableConversation());
       }
 
       // Calculate offset
