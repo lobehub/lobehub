@@ -266,6 +266,13 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
   const isRunning = async (id: string) =>
     (await operationsOf(db)).some((run) => run.agentId === id);
   const said = async (content: string) => (await rowsOf(db)).some((row) => row.content === content);
+  const hasResult = async (callId: string) => {
+    const calls = await db
+      .select()
+      .from(messagePlugins)
+      .where(eq(messagePlugins.toolCallId, callId));
+    return (await rowsOf(db)).some(({ content, id }) => content && calls.some((c) => c.id === id));
+  };
   const approve = async ({ send, waitingCalls }: Stage, id: string, inGroup = false) => {
     const { messageId, toolCallId } = (await waitingCalls()).find((one) => one.toolCallId === id)!;
     return send({
@@ -393,15 +400,12 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
                 }),
                 a3: start('a3', () => until(() => started.has('b2'))),
                 // Alpha has its summary, and is at work again.
-                b1: start('b1', async () => {
-                  await until(() => summaries === 1 && started.has('a3'));
-                  started.add('b1 done');
-                }),
+                b1: start('b1', () => until(() => summaries === 1 && started.has('a3'))),
                 // A row has the time its tool ended in the previous engine, and
                 // the time it began in Go. Results are in a summary by that.
-                b1b: () => until(() => started.has('b1 done')),
+                b1b: () => until(() => hasResult('b1')),
                 b2: start('b2', () => {}),
-                b2b: () => until(() => started.has('b2')),
+                b2b: () => until(() => hasResult('b2')),
               },
               script: threeSteps(),
               toolResults: {
