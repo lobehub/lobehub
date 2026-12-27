@@ -151,7 +151,11 @@ const treeOf = async (db: LobeChatDatabase) => {
           },
           shown: metadata?.activeBranchIndex,
           steer: metadata?.steer,
-          steerRunOf: speakers.get(metadata?.steerOperationId as string),
+          // Null says that it joined no run, which is not the same as not saying.
+          steerRunOf:
+            metadata?.steerOperationId === null
+              ? null
+              : speakers.get(metadata?.steerOperationId as string),
           targetId: row.targetId,
           tools: row.tools,
         };
@@ -223,9 +227,9 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
   const compare = async (
     scenario: () => Play,
     asked: Partial<Record<string, number>>,
-    known?: Parameters<Players['compare']>[1],
+    options?: Parameters<Players['compare']>[1],
   ) => {
-    const { requests } = await players.compare(() => {
+    const { onlyInPrevious, requests } = await players.compare(() => {
       const { agent, during = {}, script, toolResults = {}, window, ...rest } = scenario();
       // The first member answers once the other one is there as well.
       if (script.ALPHA && script.BETA)
@@ -253,11 +257,11 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
         speakerOf,
         ...rest,
       };
-    }, known);
+    }, options);
     const counts: Record<string, number> = {};
     for (const { body } of requests) counts[speakerOf(body)] = (counts[speakerOf(body)] ?? 0) + 1;
     expect(counts).toEqual(asked);
-    return requests;
+    return Object.assign(requests, { onlyInPrevious });
   };
 
   const until = (condition: () => Promise<unknown> | unknown) =>
@@ -301,21 +305,23 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
   };
 
   /**
-   * The previous engine starts another run after a decision, which reads whatever
-   * the conversation says by then. In Go the turn goes on with what it has.
+   * The accepted difference: the previous engine reads the conversation again when
+   * a run goes on after a decision or after its members, and finds what others
+   * wrote meanwhile. In Go the turn goes on with what it has. Says which requests
+   * of a speaker bring such a message in the previous engine only.
    */
-  const heardAfterApproval = (body: string, speaker?: string) => {
-    if (speaker !== 'ALPHA') return body;
-    const { messages, ...rest } = JSON.parse(body);
-    return JSON.stringify({
-      messages: messages.filter(({ content }: { content: unknown }) => content !== 'NOT FOR YOU'),
-      ...rest,
-    });
+  const rereadBy = (requests: Awaited<ReturnType<typeof compare>>, speaker: Speaker) => {
+    for (const { message, request } of requests.onlyInPrevious) {
+      expect(message).toMatchObject({ role: 'user' });
+      expect(JSON.stringify(message)).toContain('NOT FOR YOU');
+      expect(speakerOf(requests[request].body)).toBe(speaker);
+    }
+    return requests.flatMap(({ body }, index) =>
+      speakerOf(body) === speaker
+        ? [requests.onlyInPrevious.some(({ request }) => request === index)]
+        : [],
+    );
   };
-  const heardBy = (requests: { body: string }[], speaker: string) =>
-    requests
-      .filter(({ body }) => speakerOf(body) === speaker)
-      .map(({ body }) => body.includes('NOT FOR YOU'));
 
   const inGroup = {
     act: () => until(async () => (await said('supervisor done')) && all('done')),
@@ -524,10 +530,49 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
           send: { ...inGroup.send, userInterventionConfig: { approvalMode: 'manual' } },
         }),
         { ALPHA: 3, BETA: 1, SUPERVISOR: 2 },
-        heardAfterApproval,
+        { reread: true },
       );
-      // Of the previous engine. Go never brings it to the member.
-      expect(heardBy(requests, 'ALPHA')).toEqual([false, heard, heard]);
+      expect(rereadBy(requests, 'ALPHA')).toEqual([false, heard, heard]);
+    });
+
+    it.each([
+      ['a question below an answer', 'alpha done', {}, true],
+      ['a message to another run', 'alpha done', { steer: true, steerOperationId: 'op_x' }, true],
+      ['a question below its own step', 'please speak', {}, true],
+      // The conversation goes on past these two without them.
+      ['a question below a step of a member', 'beta one', {}, false],
+      ['a question below the one it answers', 'question', {}, false],
+    ])('give the supervisor its answer past %s', async (_, below, metadata, heard) => {
+      const requests = await compare(
+        () => ({
+          ...inGroup,
+          act: async ({ send }) => {
+            await inGroup.act();
+            await send({ appContext: { groupId, topicId }, prompt: 'And now?' });
+          },
+          during: {
+            // One of the two has its answer, the other one is still at work.
+            b1: async () => {
+              await until(() => said('alpha done'));
+              await toOthers(below, metadata, true);
+            },
+          },
+          script: {
+            ALPHA: [{ text: 'alpha done' }],
+            BETA: [{ calls: [search('b1')], text: 'beta one' }, { text: 'beta done' }],
+            SUPERVISOR: [
+              bothSpeak[0],
+              { calls: [search('2'), search('2b')], text: 'sup two' },
+              { text: 'supervisor done' },
+              { text: 'later' },
+            ],
+          },
+        }),
+        { ALPHA: 1, BETA: 2, SUPERVISOR: 4 },
+        { reread: true },
+      );
+      // The next question finds the same with both.
+      expect(rereadBy(requests, 'SUPERVISOR')).toEqual([false, heard, heard, false]);
     });
 
     it.each([
@@ -819,9 +864,9 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
           send: { ...unstored.send, userInterventionConfig: { approvalMode: 'manual' } },
         }),
         { ALPHA: 3 },
-        heardAfterApproval,
+        { reread: true },
       );
-      expect(heardBy(requests, 'ALPHA')).toEqual([false, false, true]);
+      expect(rereadBy(requests, 'ALPHA')).toEqual([false, false, true]);
     });
 
     it('is not joined by what the user tells a member of the group', async () => {
@@ -933,6 +978,38 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
         { ALPHA: 3 },
       );
     });
+  });
+
+  it('tells what was sent at once from what joined a run', { timeout: 120_000 }, async () => {
+    const requests = await compare(
+      () => ({
+        act: async (stage) => {
+          await stage.until('done');
+          // "Send now" starts a turn of its own.
+          await stage.send({ prompt: 'SEND NOW', steer: true });
+          await stage.until('done');
+          await stage.send({ prompt: 'And now?' });
+          await stage.until('done');
+          const [joined, now] = (await rowsOf(db)).filter(({ metadata }) => metadata?.steer);
+          expect(joined.metadata!.steerOperationId).toBe(stage.operationId);
+          expect(now.metadata!.steerOperationId).toBeNull();
+        },
+        during: { '1a': () => players.queue('STEER be brief') },
+        read: treeOf,
+        script: {
+          ALPHA: [
+            { calls: [search('1a')], text: 'S1' },
+            { text: 'S2' },
+            { calls: [search('2'), search('2b')], text: 'S3' },
+            { text: 'S4' },
+            { text: 'S5' },
+          ],
+        },
+        send: { prompt: 'question' },
+      }),
+      { ALPHA: 5 },
+    );
+    expect(requests[4].body).toContain('SEND NOW');
   });
 
   describe('a conversation that changes its engine', { timeout: 180_000 }, () => {

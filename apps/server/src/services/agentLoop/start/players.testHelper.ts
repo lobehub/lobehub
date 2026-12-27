@@ -5,6 +5,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
@@ -217,11 +218,33 @@ export async function openPlayers(
     };
   };
 
-  /** `known` takes from the requests of the previous engine what only it sends. */
-  const compare = async (
-    scenario: () => Scenario,
-    known = (body: string, _speaker?: string) => body,
-  ) => {
+  /**
+   * What the previous engine says and Go does not, when that is one message more
+   * and every other byte is the same.
+   */
+  const onlyPrevious = (previous: string, now: string) => {
+    if (previous === now) return;
+    const said = JSON.parse(previous);
+    const { messages } = JSON.parse(now);
+    const at = said.messages.findIndex(
+      (message: unknown, index: number) => !isDeepStrictEqual(message, messages[index]),
+    );
+    const message = said.messages[at];
+    // On failure the test shows where the two really differ.
+    expect(JSON.stringify({ ...said, messages: messages.toSpliced(at, 0, message) })).toBe(
+      previous,
+    );
+    expect(JSON.stringify({ ...said, messages })).toBe(now);
+    return message;
+  };
+
+  /**
+   * Both engines have to ask the same. A turn does not read its history again, so
+   * what others write meanwhile reaches only the previous engine: with `reread`
+   * such messages are not a failure but returned, for the test to say which it
+   * expects. Nothing is taken out of a request before it is compared.
+   */
+  const compare = async (scenario: () => Scenario, { reread = false } = {}) => {
     const expected = await play(scenario(), 'legacy');
     worker.log.length = 0;
     const actual = await play(scenario(), 'go-v1').catch((error) => {
@@ -235,14 +258,16 @@ export async function openPlayers(
         ),
         JSON.stringify({ actual, expected, log: worker.log.join('') }, null, 1),
       );
-    expect(actual.requests).toEqual(
-      expected.requests.map((request) => ({
-        ...request,
-        body: known(request.body, (request as { speaker?: string }).speaker),
-      })),
-    );
+    if (!reread) expect(actual.requests).toEqual(expected.requests);
+    expect(actual.requests).toHaveLength(expected.requests.length);
+    const onlyInPrevious = actual.requests.flatMap((request, index) => {
+      const { body, ...rest } = expected.requests[index];
+      expect(request).toMatchObject(rest);
+      const message = onlyPrevious(body, request.body);
+      return message ? [{ message, request: index }] : [];
+    });
     expect(actual.stored).toEqual(expected.stored);
-    return expected;
+    return { ...expected, onlyInPrevious };
   };
 
   /** Sends a message while a run is at work or waits. */
