@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { ModelProvider } from '../const/modelProvider';
 import {
   type ModelParamsSchema,
   type MusicModelParamsSchema,
@@ -433,9 +434,22 @@ export const pickReasoningConfig = (
  * the reasoning picks plus settings that topics do not pin.
  */
 export interface AiModelChatConfig extends AiModelReasoningConfig {
-  /** Replay historical reasoning. Set per model: agents and topics have no say. */
+  /**
+   * Replay historical reasoning. Set per model: agents and topics have no say.
+   * Unset means the default, see `resolvePreserveThinkingSetting`.
+   */
   preserveThinking?: boolean;
 }
+
+/**
+ * Whether a model that declares `preserveThinking` replays historical reasoning:
+ * the user's saved choice, else on. The official provider has no default, since
+ * its deployment decides how each model is served; `undefined` sends nothing.
+ */
+export const resolvePreserveThinkingSetting = (
+  saved: boolean | undefined,
+  provider: string,
+): boolean | undefined => saved ?? (provider === ModelProvider.LobeHub ? undefined : true);
 
 export const AiModelChatConfigWriteSchema = z.intersection(
   AiModelReasoningConfigWriteSchema,

@@ -33,13 +33,24 @@ describe('preserveThinking on the bundled model cards', () => {
     ['minimax', 'MiniMax-M4'],
     ['minimaxcodingplan', 'MiniMax-M4'],
     ['xiaomimimo', 'mimo-v2.6-pro'],
-  ])('%s/%s stays off until the user turns it on', async (provider, model) => {
+  ])('%s/%s is on until the user turns it off', async (provider, model) => {
     expect(await resolve(model, provider)).toMatchObject({
+      preserveThinkingForPayload: true,
+      shouldReplayAssistantReasoning: true,
+    });
+    expect(await resolve(model, provider, false)).toMatchObject({
+      preserveThinkingForPayload: false,
+      shouldReplayAssistantReasoning: false,
+    });
+  });
+
+  it('stays off on the official provider until the user turns it on', async () => {
+    // Its cards come from the deployment; without one, the origin card's params apply.
+    expect(await resolve('MiniMax-M3', 'lobehub')).toMatchObject({
       preserveThinkingForPayload: undefined,
       shouldReplayAssistantReasoning: false,
     });
-    expect(await resolve(model, provider, true)).toMatchObject({
-      preserveThinkingForPayload: true,
+    expect(await resolve('MiniMax-M3', 'lobehub', true)).toMatchObject({
       shouldReplayAssistantReasoning: true,
     });
   });

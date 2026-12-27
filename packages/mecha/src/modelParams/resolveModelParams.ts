@@ -16,6 +16,7 @@ import {
   type AiModelReasoningConfig,
   type ExtendParamsType,
   pickReasoningConfig,
+  resolvePreserveThinkingSetting,
   resolveReasoningEffortLevel,
   resolveReasoningEffortSettings,
 } from 'model-bank';
@@ -328,9 +329,18 @@ export const resolveModelParams = async (
 
   const subAgentChatConfigOverride = request.agent.subAgentChatConfigOverride ?? undefined;
   const { preserveThinkingOverride } = request.agent;
+  // The default needs the provider's own declaration (user row or card). Params inherited
+  // from another provider's card say nothing about this upstream, and the settings page
+  // shows no switch for them.
+  const declaresPreserveThinking = !!(
+    userModelRow?.extendParams ?? modelCard?.extendParams
+  )?.includes('preserveThinking');
+  const savedPreserveThinking = modelChatConfig?.preserveThinking;
   const preserveThinkingConfigured =
     preserveThinkingOverride === undefined
-      ? modelChatConfig?.preserveThinking
+      ? declaresPreserveThinking
+        ? resolvePreserveThinkingSetting(savedPreserveThinking, provider)
+        : savedPreserveThinking
       : (preserveThinkingOverride ?? undefined);
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.
