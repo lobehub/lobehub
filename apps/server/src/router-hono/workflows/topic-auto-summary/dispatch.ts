@@ -64,22 +64,19 @@ export const dispatchTopicAutoSummary = async (
   const remaining = Math.max(maxTopics - processed, 0);
   if (remaining === 0) return { processed, scheduled: 0, truncated: true };
 
-  // `runStep` types the result the way the workflow receives it after Upstash's JSON round trip, so
-  // `lastMessageUpdatedAt` reads as the ISO string it actually is rather than the model's `Date`.
   const listCandidates = async (cursor: DispatchTopicAutoSummaryPayload['cursor'], limit: number) =>
     runStep(context, `topic-auto-summary:list:${cursor?.id ?? 'root'}`, async () => {
+      // Checked only, then passed on as text: a `Date` would drop the microseconds and list the
+      // cursor topic a second time.
+      if (cursor)
+        parseWorkflowDate(
+          cursor.lastMessageUpdatedAt,
+          'Invalid topic auto summary cursor timestamp',
+        );
       const db = await getServerDB();
 
       return new TopicSummaryModel(db).listCandidates({
-        cursor: cursor
-          ? {
-              id: cursor.id,
-              lastMessageUpdatedAt: parseWorkflowDate(
-                cursor.lastMessageUpdatedAt,
-                'Invalid topic auto summary cursor timestamp',
-              ),
-            }
-          : undefined,
+        cursor,
         force: payload.force,
         idleBefore: new Date(now - idleMinutes * 60_000),
         limit,

@@ -66,9 +66,7 @@ describe('dispatchTopicAutoSummary', () => {
     const createCandidates = (start: number, count: number) =>
       Array.from({ length: count }, (_, index) => ({
         id: `topic-${start + index}`,
-        lastMessageUpdatedAt: new Date(
-          `2026-07-31T10:${String(start + index).padStart(2, '0')}:00Z`,
-        ),
+        lastMessageUpdatedAt: `2026-07-31T10:${String(start + index).padStart(2, '0')}:00.402483Z`,
         userId: 'user-1',
         workspaceId: null,
       }));
@@ -85,7 +83,7 @@ describe('dispatchTopicAutoSummary', () => {
     expect(mocks.listCandidates).toHaveBeenCalledTimes(3);
     expect(mocks.listCandidates.mock.calls[1][0].cursor).toEqual({
       id: 'topic-1',
-      lastMessageUpdatedAt: new Date('2026-07-31T10:01:00.000Z'),
+      lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
     });
     expect(mocks.triggerDispatch).not.toHaveBeenCalled();
     expect(mocks.triggerExecute).not.toHaveBeenCalled();
@@ -94,7 +92,7 @@ describe('dispatchTopicAutoSummary', () => {
   it('reports when a dry run is truncated by maxTopics', async () => {
     const candidate = (id: string, minute: number) => ({
       id,
-      lastMessageUpdatedAt: new Date(`2026-07-31T10:0${minute}:00Z`),
+      lastMessageUpdatedAt: `2026-07-31T10:0${minute}:00.402483Z`,
       userId: 'user-1',
       workspaceId: null,
     });
@@ -114,13 +112,13 @@ describe('dispatchTopicAutoSummary', () => {
     const candidates = [
       {
         id: 'topic-1',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.402483Z',
         userId: 'user-1',
         workspaceId: null,
       },
       {
         id: 'topic-2',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:01:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
         userId: 'user-2',
         workspaceId: 'workspace-2',
       },
@@ -150,7 +148,7 @@ describe('dispatchTopicAutoSummary', () => {
     });
     expect(mocks.triggerDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        cursor: { id: 'topic-2', lastMessageUpdatedAt: '2026-07-31T10:01:00.000Z' },
+        cursor: { id: 'topic-2', lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z' },
         processed: 2,
       }),
     );
@@ -159,7 +157,7 @@ describe('dispatchTopicAutoSummary', () => {
   describe('budget', () => {
     const candidate = (id: string, userId: string, workspaceId: string | null = null) => ({
       id,
-      lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+      lastMessageUpdatedAt: '2026-07-31T10:00:00.402483Z',
       userId,
       workspaceId,
     });
