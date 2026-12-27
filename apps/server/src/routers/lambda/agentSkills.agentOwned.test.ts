@@ -190,6 +190,36 @@ describe('agentSkills.getAgentOwned', () => {
     ]);
   });
 
+  it('shows people the summary of a version, and the note only where there is none', async () => {
+    const version = { createdAt: null, origin: { kind: 'agent' }, skillId: 'skill-1' };
+    mocks.getAgentSkill.mockResolvedValue({
+      ...ownedSkill,
+      versions: [
+        {
+          ...version,
+          id: 'v2',
+          note: 'generalize: add pre-authorization to triage.md',
+          summary: '修好的 issue 会直接关闭，不再先问你。',
+          version: 2,
+        },
+        {
+          ...version,
+          id: 'v1',
+          note: 'generalize: 去掉署名行 · correct: 修复查询',
+          summary: null,
+          version: 1,
+        },
+      ],
+    });
+
+    const { versions } = await caller().getAgentOwned({ agentId: 'agent-1', id: 'skill-1' });
+
+    expect(versions.map((item) => item.note)).toEqual([
+      '修好的 issue 会直接关闭，不再先问你。',
+      '去掉署名行 · 修复查询',
+    ]);
+  });
+
   it('takes the title from the leading heading of SKILL.md', async () => {
     mocks.getAgentSkill.mockResolvedValue({
       ...ownedSkill,

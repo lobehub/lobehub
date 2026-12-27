@@ -83,6 +83,8 @@ export const agentSkillRegistryRouter = router({
         name: z.string(),
         note: z.string().trim().min(1),
         operationId: z.string().optional(),
+        // Optional: released clients send a note alone.
+        summary: z.string().trim().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -117,6 +119,8 @@ export const agentSkillRegistryRouter = router({
           .optional(),
         note: z.string().trim().min(1),
         operationId: z.string().optional(),
+        // Optional: released clients send a note alone.
+        summary: z.string().trim().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
