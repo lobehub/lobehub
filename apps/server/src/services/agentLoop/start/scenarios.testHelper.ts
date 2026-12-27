@@ -68,7 +68,7 @@ export interface Scenario {
 }
 
 const call = (id: string, name: string, args: unknown): Reply => ({ calls: [{ args, id, name }] });
-const activate = (id: string, ...identifiers: string[]) =>
+export const activate = (id: string, ...identifiers: string[]) =>
   call(id, 'lobe-activator____activateTools', { identifiers });
 export const calculate = (id: string): Reply => ({
   ...call(id, 'builtin-calculator____calculate', { expression: '6 * 7' }),

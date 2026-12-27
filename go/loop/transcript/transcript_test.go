@@ -61,7 +61,7 @@ func TestAConversationReadsAsLobeHubStoresIt(t *testing.T) {
 			t.Fatalf("case %d: %d rows, want %d", count, len(flat), len(stored))
 		}
 		for i := range flat {
-			for _, key := range []string{"id", "role", "parentId", "tool_call_id", "content"} {
+			for _, key := range []string{"id", "role", "parentId", "tool_call_id", "content", "model", "provider"} {
 				got, want := string(js.Stringify(obj(flat[i]).Get(key))), string(js.Stringify(obj(stored[i]).Get(key)))
 				if key == "content" && want == "null" {
 					want = `""`

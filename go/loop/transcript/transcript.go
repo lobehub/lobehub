@@ -226,6 +226,17 @@ func flat(out, messages []any) []any {
 				message = message.Without("error", "search") // Those are of the first step.
 			}
 			row := message.Without("children", "metadata", "usage", "performance", "signalCallbacks").Assign(block)
+			// The group names a model for all of its steps, even for one that has none.
+			extra := obj(row.Get("extra"))
+			for _, key := range []string{"model", "provider"} {
+				if !block.Has(key) && row.Has(key) {
+					row.Set(key, nil)
+				}
+				if extra.Has(key) {
+					extra = extra.With(key, row.Get(key))
+					row.Set("extra", extra)
+				}
+			}
 			row.Set("role", "assistant").Set("parentId", parent)
 			parent = block.Get("id")
 			if tools := list(block.Get("tools")); len(tools) > 0 {
@@ -369,9 +380,6 @@ func blocks(chain []any) []any {
 		}
 		usage, performance, other := splitMetadata(obj(answer.Get("metadata")))
 		block := js.Obj("content", js.Or(answer.Get("content"), ""), "id", answer.Get("id"))
-		if created := answer.Get("createdAt"); !js.IsUndefined(created) {
-			block.Set("createdAt", created)
-		}
 		put := func(key string, value any) {
 			if l, ok := js.AsArray(value); js.Truthy(value) && (!ok || len(l) > 0) {
 				block.Set(key, value)
@@ -381,6 +389,9 @@ func blocks(chain []any) []any {
 		put("fileList", answer.Get("fileList"))
 		put("imageList", answer.Get("imageList"))
 		put("performance", js.Or(answer.Get("performance"), performance))
+		// Signed reasoning goes back only to the kind of model it is of.
+		put("model", answer.Get("model"))
+		put("provider", answer.Get("provider"))
 		put("reasoning", answer.Get("reasoning"))
 		var tools []any
 		for _, tool := range list(answer.Get("tools")) {
@@ -392,6 +403,9 @@ func blocks(chain []any) []any {
 		put("tools", tools)
 		put("usage", js.Or(answer.Get("usage"), usage))
 		put("metadata", other)
+		if created := answer.Get("createdAt"); !js.IsUndefined(created) {
+			block.Set("createdAt", created)
+		}
 		out = append(out, block)
 	}
 	return out
@@ -508,6 +522,18 @@ func group(first *js.Object, children []any) *js.Object {
 	out := first.With("children", children, "content", "", "role", "assistantGroup")
 	for _, key := range []string{"imageList", "metadata", "reasoning", "tools"} {
 		out.Delete(key)
+	}
+	// Those of the first step, else of the last one that has any.
+	for _, key := range []string{"model", "provider"} {
+		if js.Truthy(obj(children[0]).Get(key)) {
+			continue
+		}
+		for _, c := range slices.Backward(children) {
+			if value := obj(c).Get(key); js.Truthy(value) {
+				out.Set(key, value)
+				break
+			}
+		}
 	}
 	if performance != nil {
 		out.Set("performance", performance)

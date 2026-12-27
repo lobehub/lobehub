@@ -180,6 +180,9 @@ w.ToolExecutionService.prototype.executeTool = async (call: Any) => {
   clock.now += 20;
   const result = await seen.spec.tool(call);
   if (seen.spec.stopAt?.(call)) {
+    // The other calls of the step end first. Whether one of them has begun when
+    // the user stops would be left to chance.
+    await new Promise((resolve) => setTimeout(resolve, 100));
     seen.before.push({ stop: {} });
     await seen.stop!();
   }

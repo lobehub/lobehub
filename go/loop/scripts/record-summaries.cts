@@ -68,7 +68,7 @@ const conversation = async (db: any, lines: string[]) => {
     });
     const usage = maybe({ cost: () => int(1000) / 1e5, totalInputTokens: () => int(5000), totalOutputTokens: () => int(500), totalTokens: () => int(5000) });
     const answer = await insert('assistant', {
-      favorite: chance(0.05), model: 'm', provider: 'p', ...(calls && { tools }),
+      favorite: chance(0.05), ...pick([{ model: 'm', provider: 'p' }, { model: 'claude-n', provider: 'q' }]), ...(calls && { tools }),
       ...maybe({ metadata: () => ({ ...(marks && { isSupervisor: true, orchestrationRole: 'supervisor' }), ...maybe({ finishType: () => 'stop', operationId: () => operationId, performance: () => maybe({ duration: () => int(4000), latency: () => int(4000), tps: () => int(90), ttft: () => int(900) }) }) }), reasoning: () => ({ content: words(9) }), usage: () => usage }),
       ...maybe({ error: () => ({ message: 'y', type: 'x' }) }, 0.05),
     });

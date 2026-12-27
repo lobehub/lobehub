@@ -71,8 +71,9 @@ const turn = (parent: string | null, pending: boolean) => {
       id: `call_${next}_${i}`, apiName: 'run', arguments: '{}', identifier: 'tool', type: 'builtin',
     }));
     const answer: any = row('assistant', last, {
-      model: 'm', provider: 'p', metadata: metadata(),
-      reasoning: pick([null, undefined, { content: 'why' }]),
+      ...pick([{ model: 'm', provider: 'p' }, { model: 'claude-n', provider: 'q' }, { model: null, provider: null }]),
+      metadata: metadata(),
+      reasoning: pick([null, undefined, { content: 'why' }, { content: 'why', signature: 's' }]),
       ...(calls ? { tools } : pick([{}, { tools: null }, { tools: [] }])),
       ...(chance(0.1) ? { error: { type: 'x', message: 'y' } } : {}),
       ...(chance(0.1) ? { imageList: [{ id: 'i', url: 'u', alt: 'a' }] } : {}),

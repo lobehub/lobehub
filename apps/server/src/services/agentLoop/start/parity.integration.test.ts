@@ -32,6 +32,7 @@ import { AiAgentService } from '@/server/services/aiAgent';
 
 import type * as Look from './look';
 import {
+  activate,
   addFile,
   answer,
   basics,
@@ -335,6 +336,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
         content: messages.content,
         model: messages.model,
         provider: messages.provider,
+        reasoning: messages.reasoning,
         usage: messages.usage,
       })
       .from(messages)
@@ -366,7 +368,11 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       looked: { ...looked },
       showing: scenario.showing,
       summaries: scenario.summaries ?? 0,
-      requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
+      requests: vendor.requests.map(({ beta, path }, index) => ({
+        beta,
+        body: bodies[index],
+        path,
+      })),
     };
   };
 
@@ -606,6 +612,176 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       await compare(route, thought(route));
     });
   });
+
+  // Claude signs what it thinks. Newer models check that it still follows what it followed.
+  describe('what Claude thought in earlier answers', { timeout: 120_000 }, () => {
+    const checked = ['anthropic', 'claude-opus-5-6'] as const;
+    const unchecked = ['anthropic', 'claude-sonnet-4-5-20250929'] as const;
+    const settings = {
+      'by default': undefined,
+      'and may drop what no longer fits': {
+        dropMismatchedThinking: true,
+        preserveThinking: true,
+      },
+      'and may not drop it': { dropMismatchedThinking: false, preserveThinking: true },
+      'and is told not to replay it': { dropMismatchedThinking: true, preserveThinking: false },
+    };
+    type Setting = keyof typeof settings;
+    const signed = (thinking: string) => JSON.stringify(`signed ${thinking}`);
+
+    /** What the user chose for the model, and an answer it once thought about. */
+    const before =
+      (setting: Setting, scenario: Omit<Scenario, 'prepare'>, author: Route = checked) =>
+      (place: Place): Scenario => ({
+        ...scenario,
+        prepare: async () => {
+          await earlier(place);
+          const [provider, model] = author;
+          await place.db
+            .update(messages)
+            .set({
+              model,
+              provider,
+              reasoning: { content: 'They are polite.', signature: 'signed They are polite.' },
+            })
+            .where(and(eq(messages.topicId, place.topicId), eq(messages.role, 'assistant')));
+          for (const route of [checked, unchecked])
+            await custom(place, route, {
+              abilities: { functionCall: true, reasoning: true },
+              config: { chatConfig: settings[setting] },
+              source: 'builtin',
+            });
+        },
+      });
+    const thinks = (...thoughts: string[]) => ({ ...calculate('call_0'), thoughts });
+    const again = 'And 6 times 8?';
+
+    describe.each([
+      ['a model that checks', checked],
+      ['a model that does not', unchecked],
+    ] as const)('%s', (_name, route) => {
+      it.each(Object.keys(settings) as Setting[])('%s', async (setting) => {
+        const requests = await compare(
+          route,
+          before(setting, {
+            next: { prompt: again },
+            replies: [thinks('One thought.'), answer, { text: 'It is 48.' }],
+          }),
+        );
+        const replays = setting !== 'and is told not to replay it';
+        const [first, , last] = requests;
+        expect(first.body.includes(signed('They are polite.'))).toBe(replays);
+        expect(last.body.includes(signed('One thought.'))).toBe(replays);
+        const drops = route === checked && replays && setting !== 'and may not drop it';
+        for (const { beta, body } of requests) {
+          expect(body.includes('"block_binding"')).toBe(
+            Boolean(beta?.includes('thinking-binding-controls')),
+          );
+          expect(body).not.toContain('dropMismatchedThinking');
+        }
+        if (!drops) expect(first.body).not.toContain('"block_binding"');
+        if (setting === 'and may drop what no longer fits' && drops)
+          expect(first.body).toContain('"block_binding"');
+      });
+    });
+
+    it('is left out of an answer with several blocks, whose signatures cannot be kept', async () => {
+      const [, , last] = await compare(
+        checked,
+        before('by default', {
+          next: { prompt: again },
+          replies: [thinks('One thought.', 'Another one.'), answer, { text: 'It is 48.' }],
+        }),
+      );
+      expect(last.body).toContain(signed('They are polite.'));
+      expect(last.body).not.toMatch(/One thought|Another one/);
+    });
+
+    it.each([
+      ['another model of Claude', checked, unchecked],
+      ['a model that checks', unchecked, checked],
+    ] as const)('goes on with %s', async (_name, from, [provider, model]) => {
+      await compare(
+        from,
+        before(
+          'and may drop what no longer fits',
+          {
+            next: { model, prompt: again, provider },
+            replies: [thinks('One thought.'), answer, thinks('More.'), { text: 'It is 48.' }],
+          },
+          from,
+        ),
+      );
+    });
+
+    it('came from another vendor', async () => {
+      await compare(
+        checked,
+        before('by default', { replies: [thinks('One thought.'), answer] }, ['openai', 'gpt-5']),
+      );
+    });
+
+    describe('where tools are declared inside of the conversation', () => {
+      beforeAll(() => {
+        serving.options.defaultHeaders = { 'anthropic-beta': 'inline-tools-2026-09-15' };
+      });
+      afterAll(() => {
+        delete serving.options.defaultHeaders;
+      });
+      it.each(Object.keys(settings) as Setting[])('%s', async (setting) => {
+        const route = ['lobehub', 'claude-opus-5-6'] as const;
+        const [first, second] = await compare(route, (place) => {
+          const scenario = before(
+            setting,
+            {
+              replies: [
+                { ...activate('call_0', 'builtin-calculator'), thoughts: ['One thought.'] },
+                calculate('call_1'),
+                answer,
+              ],
+            },
+            route,
+          )(place);
+          return {
+            ...scenario,
+            prepare: async () => {
+              await scenario.prepare!();
+              await custom(place, route, {
+                abilities: { functionCall: true, reasoning: true },
+                config: { chatConfig: settings[setting] },
+                // LobeHub's own card says for which model there is a choice.
+                settings: { extendParams: ['preserveThinking'] },
+                source: 'builtin',
+              });
+            },
+          };
+        });
+        expect(second.body).toContain('"tool_addition"');
+        // Without a choice of the user there is no default here.
+        const replays = settings[setting]?.preserveThinking === true;
+        expect(second.body.includes(signed('One thought.'))).toBe(replays);
+        expect(Boolean(first.beta?.includes('thinking-binding-controls'))).toBe(
+          setting === 'and may drop what no longer fits',
+        );
+        expect(first.beta).toContain('inline-tools-2026-09-15');
+      });
+    });
+  });
+
+  it.each([
+    ['openai', 'gpt-4o'],
+    ['openai', 'gpt-5'],
+  ] as const)(
+    'an answer that %s %s declined is in the history',
+    { timeout: 120_000 },
+    async (...route) => {
+      const [, last] = await compare(route, () => ({
+        next: { prompt: 'Why not?' },
+        replies: [{ refusal: 'I cannot help with that.' }, answer],
+      }));
+      expect(last.body).toContain('I cannot help with that.');
+    },
+  );
 
   // Half of the window may be used before older messages are summarized.
   describe('a model whose window only the user knows', { timeout: 120_000 }, () => {

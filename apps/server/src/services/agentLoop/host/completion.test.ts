@@ -168,6 +168,17 @@ describe('what an ended turn hands to the rest of the product', () => {
     },
   );
 
+  it('tells what an answer without a reply says, so that no one is notified of it', async () => {
+    await ended();
+    await db.update(messages).set({ content: 'NO_REPLY' }).where(eq(messages.id, 'host-answer'));
+
+    await finish('done');
+
+    expect(notifyAgentRunCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({ lastAssistantContent: 'NO_REPLY' }),
+    );
+  });
+
   it('closes the round of a repair that failed, and does not call the user back', async () => {
     const error = { message: 'provider failed', type: 'AgentRuntimeError' };
     await ended({ completionReason: 'error', error: error as never, status: 'error' });

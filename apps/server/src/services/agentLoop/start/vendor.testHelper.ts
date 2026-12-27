@@ -12,21 +12,27 @@ export interface Reply {
   hold?: Promise<unknown>;
   /** What else happens while the model answers. */
   meanwhile?: () => Promise<unknown>;
+  /** Declines in the field that OpenAI has for it. */
+  refusal?: string;
   /** Refuses the request with this status and the text as its message. */
   status?: number;
   text?: string;
+  /** What Claude thinks first, one block for each. */
+  thoughts?: string[];
   /** How long an answer in the format of Anthropic says it is. */
   tokens?: number;
 }
 
 export interface Captured {
+  /** The features of Anthropic that the request turns on. */
+  beta?: string;
   body: string;
   path: string;
 }
 
 const usage = { completion_tokens: 5, prompt_tokens: 10, total_tokens: 15 };
 
-const chat = ({ calls, text }: Reply) => {
+const chat = ({ calls, refusal, text }: Reply) => {
   const chunk = (delta: unknown, finish: string | null = null) => ({
     choices: [{ delta, finish_reason: finish, index: 0 }],
     created: 1,
@@ -34,7 +40,9 @@ const chat = ({ calls, text }: Reply) => {
     model: 'served',
     object: 'chat.completion.chunk',
   });
-  const items: unknown[] = [chunk({ content: text ?? '', role: 'assistant' })];
+  const items: unknown[] = [
+    chunk({ content: text ?? '', role: 'assistant', ...(refusal && { refusal }) }),
+  ];
   for (const [index, { args, id, name }] of (calls ?? []).entries())
     items.push(
       chunk({
@@ -51,12 +59,15 @@ const chat = ({ calls, text }: Reply) => {
   return items.map((item) => ['', item] as const);
 };
 
-const responses = ({ calls, text }: Reply) => {
+const responses = ({ calls, refusal, text }: Reply) => {
+  const said = refusal
+    ? { refusal, type: 'refusal' }
+    : { annotations: [], text, type: 'output_text' };
   const output = [
-    ...(text
+    ...(text || refusal
       ? [
           {
-            content: [{ annotations: [], text, type: 'output_text' }],
+            content: [said],
             id: 'msg_1',
             role: 'assistant',
             status: 'completed',
@@ -89,10 +100,15 @@ const responses = ({ calls, text }: Reply) => {
         {
           ...at,
           content_index: 0,
-          part: { annotations: [], text: '', type: 'output_text' },
+          part: { ...said, [refusal ? 'refusal' : 'text']: '' },
           type: 'response.content_part.added',
         },
-        { ...at, content_index: 0, delta: text, type: 'response.output_text.delta' },
+        {
+          ...at,
+          content_index: 0,
+          delta: refusal ?? text,
+          type: `response.${said.type}.delta`,
+        },
       );
     else
       events.push(
@@ -120,7 +136,7 @@ const responses = ({ calls, text }: Reply) => {
   return events.map((event) => [event.type as string, event] as const);
 };
 
-const claude = ({ calls, text, tokens }: Reply) => {
+const claude = ({ calls, text, thoughts, tokens }: Reply) => {
   const events: Record<string, unknown>[] = [
     {
       message: {
@@ -137,6 +153,14 @@ const claude = ({ calls, text, tokens }: Reply) => {
     },
   ];
   const blocks = [
+    ...(thoughts ?? []).map(
+      (thinking) =>
+        [
+          { signature: '', thinking: '', type: 'thinking' },
+          { thinking, type: 'thinking_delta' },
+          { signature: `signed ${thinking}`, type: 'signature_delta' },
+        ] as const,
+    ),
     ...(text
       ? [
           [
@@ -153,10 +177,10 @@ const claude = ({ calls, text, tokens }: Reply) => {
         ] as const,
     ),
   ];
-  for (const [index, [block, delta]] of blocks.entries())
+  for (const [index, [block, ...deltas]] of blocks.entries())
     events.push(
       { content_block: block, index, type: 'content_block_start' },
-      { delta, index, type: 'content_block_delta' },
+      ...deltas.map((delta) => ({ delta, index, type: 'content_block_delta' })),
       { index, type: 'content_block_stop' },
     );
   events.push(
@@ -313,7 +337,7 @@ export async function openVendor(port?: number) {
         .end(JSON.stringify(deviceAnswer(path, body, devices)));
     const format = formatOf(path);
     if (!format) return response.writeHead(404).end();
-    requests.push({ body, path });
+    requests.push({ beta: request.headers['anthropic-beta']?.toString(), body, path });
     const reply = replyTo?.(body) ?? script.shift() ?? { text: 'Nothing was planned.' };
     if (reply.status)
       return response

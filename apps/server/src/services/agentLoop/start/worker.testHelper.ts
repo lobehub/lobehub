@@ -28,9 +28,13 @@ const freePort = () =>
 
 /** The model gateway of a deployment that pays for a model: it only sends the request on. */
 const passOn = async (request: IncomingMessage, response: ServerResponse) => {
+  const beta = request.headers['anthropic-beta'];
   const answer = await fetch(String(request.headers['loop-upstream-url']), {
     body: await bodyOf(request),
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(beta && { 'anthropic-beta': String(beta) }),
+    },
     method: 'POST',
   });
   response.writeHead(answer.status, { 'content-type': answer.headers.get('content-type')! });

@@ -457,7 +457,7 @@ const SETS: Record<string, CallSet> = {
     ),
   },
   'deepseek': {
-    env: [...VISION, 'DEEPSEEK_TOOL_ANCHORING', 'ANTHROPIC_MAX_USES', 'ANTHROPIC_ENABLE_INLINE_TOOLS'],
+    env: [...VISION, 'DEEPSEEK_TOOL_ANCHORING', 'ANTHROPIC_BETA_HEADERS', 'ANTHROPIC_MAX_USES', 'ANTHROPIC_ENABLE_INLINE_TOOLS'],
     models: ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-flash', 'deepseek/deepseek-flash', 'deepseek-reasoner', 'deepseek-chat'],
     routes: routes('deepseek', ['https://api.deepseek.com/v1', 'https://api.deepseek.com/anthropic', 'https://relay.test/anthropic/', 'https://relay.test/v1/messages', ...RELAYS], SDK_TYPES),
   },
@@ -467,11 +467,11 @@ const SETS: Record<string, CallSet> = {
   },
   'meta': { env: VISION, models: ['muse-spark', 'gpt-4o'], routes: routes('meta', RELAYS) },
   'minimax': {
-    env: [...VISION, 'ANTHROPIC_MAX_USES', 'ANTHROPIC_ENABLE_INLINE_TOOLS'], models: ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7', 'MiniMax-M2', 'unknown'],
+    env: [...VISION, 'ANTHROPIC_BETA_HEADERS', 'ANTHROPIC_MAX_USES', 'ANTHROPIC_ENABLE_INLINE_TOOLS'], models: ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7', 'MiniMax-M2', 'unknown'],
     routes: routes('minimax', ['https://api.minimax.io/anthropic', ...RELAYS], SDK_TYPES),
   },
   'moonshot': {
-    env: [...VISION, 'ANTHROPIC_MAX_USES', 'ANTHROPIC_ENABLE_INLINE_TOOLS'],
+    env: [...VISION, 'ANTHROPIC_BETA_HEADERS', 'ANTHROPIC_MAX_USES', 'ANTHROPIC_ENABLE_INLINE_TOOLS'],
     models: ['kimi-k3', 'moonshotai/kimi-k3.1-turbo', 'kimi-k2.7-code', 'kimi-k2.6', 'kimi-k2.5', 'kimi-k2-thinking', 'kimi-k2-0711-preview', 'kimi-latest', 'moonshot-v1-8k'],
     routes: routes('moonshot', ['https://api.moonshot.cn/anthropic', 'https://relay.test/v1/messages', ...RELAYS], SDK_TYPES),
   },
