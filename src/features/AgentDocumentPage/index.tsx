@@ -13,6 +13,7 @@ import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
 import FloatingChatPanel from '@/features/FloatingChatPanel';
 import { useDocumentChatTopic } from '@/features/FloatingChatPanel/useDocumentChatTopic';
 import { PageEditor } from '@/features/PageEditor';
+import { useReadingView } from '@/features/PageEditor/readingView';
 import SourceEditor from '@/features/Portal/Document/SourceEditor';
 import RightPanel from '@/features/RightPanel';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -117,6 +118,9 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   const renderMode = item && getDocumentRenderMode(item).mode;
   const isFile = renderMode === 'file';
   const isSource = renderMode === 'highlight';
+  const { reading, startEditing } = useReadingView();
+  // An original upload and an HTML page are only ever previewed.
+  const canStartEditing = reading && (renderMode === 'editor' || isSource);
 
   const header = useMemo(
     () => (
@@ -126,12 +130,14 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
         documentId={documentId}
         fileBacked={isFile}
         itemError={itemError}
+        reading={reading}
         sourceFile={isSource}
         title={title}
         topicPanelExpand={hasTopicPanel ? topicPanelExpand : undefined}
         updatedAt={item?.updatedAt}
         onBack={backToChat}
         onDeleted={backToDocs}
+        onStartEditing={canStartEditing ? startEditing : undefined}
         onToggleTopicPanel={toggleTopicPanel}
       />
     ),
@@ -145,6 +151,9 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
       itemError,
       isFile,
       isSource,
+      reading,
+      canStartEditing,
+      startEditing,
       title,
       hasTopicPanel,
       topicPanelExpand,
@@ -182,7 +191,7 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
               <CharLimitBanner documentId={documentId} />
             </Flexbox>
             <Flexbox flex={1} style={{ minHeight: 0 }}>
-              <SourceEditor documentId={documentId} key={documentId} />
+              <SourceEditor documentId={documentId} key={documentId} readOnly={reading} />
             </Flexbox>
           </EditorProvider>
         ) : (
@@ -197,6 +206,7 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
             // bundle (and the bundle rename API rejects managed skill docs anyway).
             metaReadOnly={isSkillIndex}
             pageId={documentId}
+            reading={reading}
             rightPanel={false}
             syncPageAgentActiveState={false}
             title={title}

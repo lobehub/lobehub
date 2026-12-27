@@ -1,11 +1,13 @@
 'use client';
 
 import { ActionIcon } from '@lobehub/ui';
-import { Maximize2Icon, SquarePenIcon } from 'lucide-react';
+import { Maximize2Icon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { buildAgentDocumentsPath } from '@/features/AgentDocumentPage/navigation';
+import { withReadingView } from '@/features/PageEditor/readingView';
+import StartEditingButton from '@/features/PageEditor/StartEditingButton';
 import PortalChromeHeader from '@/features/Portal/components/Header';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
@@ -18,13 +20,13 @@ import { usePortalDocumentTitleState } from './titleContext';
 import { usePortalDocumentHeaderActions } from './usePortalDocumentHeader';
 
 /**
- * Opens the document as a full page, then collapses the portal so returning to chat lands on a
- * clean conversation. The panel is for reading, so for a document that can be edited this is
- * also how editing starts.
+ * The panel is for reading. Both actions leave it for the document's full page: one keeps reading
+ * there, the other edits. They collapse the portal so returning to chat lands on a clean
+ * conversation.
  */
-const OpenAsPageAction = memo(() => {
+const FullPageActions = memo(() => {
   const headerActionSize = useHeaderActionSize(true);
-  const { t } = useTranslation(['chat', 'common']);
+  const { t } = useTranslation('chat');
   const { bodyEditable, isLoading } = usePortalDocumentTitleState();
   const { path } = usePortalDocumentHeaderActions();
   const navigate = useWorkspaceAwareNavigate();
@@ -32,16 +34,21 @@ const OpenAsPageAction = memo(() => {
 
   if (!path || isLoading) return null;
 
+  const open = (to: string) => {
+    navigate(to);
+    clearPortalStack();
+  };
+
   return (
-    <ActionIcon
-      icon={bodyEditable ? SquarePenIcon : Maximize2Icon}
-      size={headerActionSize}
-      title={bodyEditable ? t('edit', { ns: 'common' }) : t('agentDocument.openAsPage')}
-      onClick={() => {
-        navigate(path);
-        clearPortalStack();
-      }}
-    />
+    <>
+      {bodyEditable && <StartEditingButton onClick={() => open(path)} />}
+      <ActionIcon
+        icon={Maximize2Icon}
+        size={headerActionSize}
+        title={t('agentDocument.openAsPage')}
+        onClick={() => open(withReadingView(path))}
+      />
+    </>
   );
 });
 
@@ -60,7 +67,7 @@ const PortalHeader = () => {
 
   return (
     <PortalChromeHeader
-      rightExtra={<OpenAsPageAction />}
+      rightExtra={<FullPageActions />}
       title={<DocumentTitle onOpenDocumentsIndex={openDocumentsIndex} />}
     />
   );
