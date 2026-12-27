@@ -76,7 +76,7 @@ allowBuilds:
 # write `catalog:` and resolve here. @lobehub/editor depends on an exact Lexical,
 # so move these entries together. bun reads the top-level `catalog` in
 # package.json instead; keep the two the same. A workspace that includes this
-# repository (LobeHub Cloud) resolves `catalog:` from its own catalog.
+# repository resolves `catalog:` from its own catalog instead.
 catalog:
   '@lexical/list': 0.54.0
   '@lexical/rich-text': 0.54.0
