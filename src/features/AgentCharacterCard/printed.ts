@@ -9,11 +9,13 @@ import { paper } from './paper.stylex';
 export const printed = stylex.createTheme(paper, {
   accent: '#cf5a1f',
   faint: 'rgb(34 38 42 / 38%)',
-  fill: 'rgb(34 38 42 / 9%)',
   heading: '#0f7b78',
   ink: '#22262a',
   line: '#22262a',
   outlineFocus: 'rgb(34 38 42 / 45%)',
   outlineHover: 'rgb(34 38 42 / 18%)',
   secondary: '#4d5a5c',
+  // A tint of the accent: see-through ink turns grey on coloured paper.
+  tag: '#a04214',
+  tagFill: 'rgb(207 90 31 / 12%)',
 });

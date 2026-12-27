@@ -5,11 +5,12 @@ import * as stylex from '@stylexjs/stylex';
 export const paper = stylex.defineVars({
   accent: cssVar.colorText,
   faint: cssVar.colorTextQuaternary,
-  fill: cssVar.colorFillSecondary,
   heading: cssVar.colorText,
   ink: cssVar.colorText,
   line: cssVar.colorBorder,
   outlineFocus: cssVar.colorBorder,
   outlineHover: cssVar.colorBorderSecondary,
   secondary: cssVar.colorTextSecondary,
+  tag: cssVar.colorText,
+  tagFill: cssVar.colorFillTertiary,
 });
