@@ -35,7 +35,8 @@ export interface ToolRowChanges {
 /**
  * The message model a tool runs with. Go owns the tool rows of a turn, so
  * writes to the call's own row and to the anchors below it are kept for the
- * reply. Everything else, reads included, reaches the database.
+ * reply. What others have to read before that is stored at once as well.
+ * Everything else, reads included, reaches the database.
  */
 export function captureToolRow(model: MessageModel, dispatchId: string, toolMessageId: string) {
   const changes: ToolRowChanges = { anchors: [] };
@@ -62,6 +63,8 @@ export function captureToolRow(model: MessageModel, dispatchId: string, toolMess
     updateMetadata: (async (id: string, metadata: Record<string, unknown>) => {
       if (id !== toolMessageId) return model.updateMetadata(id, metadata);
       changes.metadata = { ...changes.metadata, ...metadata };
+      // Tells the members, who read the row as they start, that it is theirs.
+      await model.updateMetadata(id, metadata);
     }) as MessageModel['updateMetadata'],
     updatePluginState: (async (id: string, state: Record<string, unknown>) => {
       const row = anchor(id);
@@ -69,8 +72,10 @@ export function captureToolRow(model: MessageModel, dispatchId: string, toolMess
       else if (id === toolMessageId) {
         changes.state = { ...changes.state, ...state };
         // The next background call counts the running ones by this flag, and it
-        // has to be there before the child can finish.
-        if (state.background === true) await model.updatePluginState(id, state);
+        // has to be there before the child can finish. A member of a group reads
+        // the row as soon as it starts, and has to see that it still waits.
+        if (state.background === true || state.status === 'pending')
+          await model.updatePluginState(id, state);
       } else await model.updatePluginState(id, state);
     }) as MessageModel['updatePluginState'],
     updateToolMessage: (async (id: string, value: ToolMessageUpdate) => {

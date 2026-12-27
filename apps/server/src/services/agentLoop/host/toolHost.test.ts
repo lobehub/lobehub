@@ -464,8 +464,8 @@ describe('waiting for children', () => {
       expect.objectContaining({ turnId: childTurnId('dispatch') }),
       expect.objectContaining({ dispatchId: 'dispatch' }),
     );
-    // The row is Go's.
-    expect((await toolRow(db)).state).toBeNull();
+    // Go stores the rest.
+    expect((await toolRow(db)).state).toEqual({ status: 'pending' });
     await deferred(host, await request(undefined, { step: { attempt: 2 } }));
     expect(startSubAgent.mock.calls[1][0].turnId).toBe(childTurnId('dispatch'));
   });
@@ -629,6 +629,21 @@ describe('a group action', () => {
       role: 'assistant',
       topicId: ids.topic,
       userId: ids.user,
+    });
+  });
+
+  // A member reads the conversation as soon as it starts, the call included.
+  it('says that it waits before a member starts', async () => {
+    let seen: Awaited<ReturnType<typeof toolRow>> | undefined;
+    const signal = vi.fn(async () =>
+      create(SignalResponseSchema, { status: SignalStatus.ACCEPTED }),
+    );
+    await start(memoryStore(), signal, async () => {
+      seen = await toolRow(db);
+    });
+    expect(seen).toMatchObject({
+      metadata: { agentCouncil: true },
+      state: { expectedMembers: 3, onComplete: 'resume', status: 'pending' },
     });
   });
 
