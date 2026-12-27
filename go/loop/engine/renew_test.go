@@ -83,6 +83,41 @@ func TestADecisionBringsAnotherPlan(t *testing.T) {
 	w.equal(js.ToString(w.requests[0].Payload.Get("model")), "m")
 }
 
+// Members of a group that answer side by side can wait for decisions at the same
+// time. The one that goes on last reads what the others said meanwhile, where
+// they began to say it. The instruction to it, which is not stored, is gone.
+func TestWhatOthersSaidWhileATurnWaited(t *testing.T) {
+	for name, begin := range map[string]func(*loopv1.StartRequest) *loopv1.StartRequest{
+		"a member": instructed,
+		"another":  func(r *loopv1.StartRequest) *loopv1.StartRequest { return r },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			started := make(chan struct{})
+			w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+				close(started)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}, says("done")}
+			w.start(begin(w.request()))
+			_, kill := w.engine()
+			card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+			next := changed()
+			next.MaterialsJson = strings.Replace(next.MaterialsJson, `{`, `{"overheard":[
+				{"after":"q","message":{"id":"b1","role":"assistant","content":"I am first."}},
+				{"after":"b1","message":{"id":"c1","role":"assistant","content":"I am second."}},
+				{"after":"q","message":{"id":"a1","role":"assistant","content":"known"}}],`, 1)
+			w.signal("d", approval(card, next))
+			<-started
+			kill()
+			w.engine()
+			w.finished("done", "done")
+			w.equal(w.sent(1), "system: Be loud.\nuser: hi\nassistant: I am first.\nassistant: I am second.\nassistant:  +1\ntool: User reject this tool calling without reason")
+			w.equal(w.sent(2), w.sent(1))
+		})
+	}
+}
+
 func TestAModelChosenAfterTheDecisionCounts(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `remove {}`), says("done")}

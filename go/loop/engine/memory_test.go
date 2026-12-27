@@ -90,6 +90,38 @@ func TestASummaryAndAnInstructionThatIsNotStored(t *testing.T) {
 	}
 }
 
+// Members that answer side by side share a history. One may have put it into a
+// summary by the time another needs to. That summary stands for it there too,
+// and the new one covers the rest. While it is not written, its messages stay.
+func TestAHistoryThatAnotherMemberSummarized(t *testing.T) {
+	for content, order := range map[string][]string{
+		"they met": {"they met", "they talked", "user: hi", "user: Compute."},
+		"...":      {"user: 0 words", "assistant: 3 words", "they talked", "user: hi", "user: Compute."},
+	} {
+		t.Run(content, func(t *testing.T) {
+			last := survives(t, func(w *world) *loopv1.StartRequest {
+				r := instructed(w.long(byHistory(says("done"))))
+				w.exec(`INSERT INTO message_groups (id, topic_id, user_id, type, content) VALUES ('g0', 'tpc', 'u', 'compression', $1)`, content)
+				w.exec(`UPDATE messages SET message_group_id = 'g0' WHERE id BETWEEN 'h00' AND 'h03'`)
+				return r
+			}, func(w *world) {
+				w.is(`4`, `SELECT count(*) FROM messages WHERE message_group_id = 'g0'`)
+			}, "done", "done")
+			at := 0
+			for _, part := range order {
+				found := strings.Index(last[at:], part)
+				if found < 0 {
+					t.Fatalf("%q is not where it belongs in\n%s", part, last)
+				}
+				at += found
+			}
+			if strings.Contains(last, "user: 0 words") != (content == "...") || strings.Contains(last, "user: 4 words") {
+				t.Fatal(last)
+			}
+		})
+	}
+}
+
 // Whoever takes a message back before it joined changes nothing.
 func TestAMessageWithdrawnBesidesAnInstructionThatIsNotStored(t *testing.T) {
 	w := newWorld(t)
