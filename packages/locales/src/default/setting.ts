@@ -61,14 +61,13 @@ export default {
   'devices.titleBarIndicator.desc':
     "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
   'devices.titleBarIndicator.title': 'Show device gateway in title bar',
-  'marketSubmission.entry': 'Publish',
-  'marketSubmission.title': 'Publish to Market',
+  'marketSubmission.title': 'Publish to Marketplace',
   'marketSubmission.submit': 'Publish',
   'marketSubmission.confirm':
-    '“{{name}}” will become a public agent when published to Market. Make sure its profile and prompt contain no private information or secrets.',
+    '“{{name}}” will become a public agent when published to the Marketplace. Make sure its profile and prompt contain no private information or secrets.',
   'marketSubmission.required': 'Add an agent name and prompt before publishing.',
   'marketSubmission.success':
-    'Submitted. Your agent is under review and will appear in Market after approval.',
+    'Submitted. Your agent is under review and will appear in the Marketplace after approval.',
   'marketSubmission.failed': 'Could not submit. Please try again.',
   'marketSubmission.linkFailed':
     'Submitted, but could not save the Market link locally ({{identifier}}). Keep this identifier and avoid resubmitting as a new agent.',
@@ -1716,6 +1715,7 @@ export default {
   'settingAgent.export.dialogTitle': 'Export agent profile',
   'settingAgent.export.enabledPlugins': 'Enabled tools',
   'settingAgent.export.error': 'Failed to export the agent profile',
+  'settingAgent.export.markdown': 'Export as Markdown',
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
   'settingAgent.export.provider': 'Provider',
