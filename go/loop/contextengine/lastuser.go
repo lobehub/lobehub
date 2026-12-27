@@ -597,23 +597,30 @@ func topicReferences(topics []any) string {
 		}
 		return tag
 	}
+	excerpt := func(recent []any) string {
+		return mapText(recent, "\n\n", func(m object) string {
+			who := text(m.Get("role"))
+			switch who {
+			case "user":
+				who = "User"
+			case "assistant":
+				who = "Assistant"
+			}
+			return "**" + who + "**: " + text(m.Get("content"))
+		})
+	}
 	var pending []string
 	for _, item := range topics {
 		topic := obj(item)
 		recent := list(topic.Get("recentMessages"))
 		if summary := topic.Get("summary"); js.Truthy(summary) {
-			lines = append(lines, open(topic)+` type="summary">`, text(summary), "</topic>")
+			lines = append(lines, open(topic)+` type="summary">`, text(summary))
+			if len(recent) > 0 {
+				lines = append(lines, "", "Latest messages, sent after this summary was written:", "", excerpt(recent))
+			}
+			lines = append(lines, "</topic>")
 		} else if len(recent) > 0 {
-			lines = append(lines, open(topic)+` type="recent_messages">`, mapText(recent, "\n\n", func(m object) string {
-				who := text(m.Get("role"))
-				switch who {
-				case "user":
-					who = "User"
-				case "assistant":
-					who = "Assistant"
-				}
-				return "**" + who + "**: " + text(m.Get("content"))
-			}), "</topic>")
+			lines = append(lines, open(topic)+` type="recent_messages">`, excerpt(recent), "</topic>")
 		} else {
 			pending = append(pending, open(topic)+" />")
 		}
