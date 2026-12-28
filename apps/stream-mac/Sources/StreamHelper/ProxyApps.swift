@@ -96,6 +96,24 @@ public final class ProxyApps: @unchecked Sendable {
     return app(in: "\(Self.folderName(spec.macName)) (\(short))")
   }
 
+  /// After an update: apps made from an older template are made again from this one, keeping their
+  /// names and icons. One still running is left for the next time LobeHub opens it.
+  public func refreshStale(isRunning: (String) -> Bool = { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }) {
+    guard let version = try? templateVersion() else { return }
+    let stale = lock.withLock { records.values.filter { $0.templateVersion != version } }
+    for record in stale {
+      let url = URL(fileURLWithPath: record.path)
+      guard let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")) as? [String: Any],
+            let identifier = info["CFBundleIdentifier"] as? String, !isRunning(identifier),
+            let macName = info["LHRemoteName"] as? String else { continue }
+      let shown = info["CFBundleDisplayName"] as? String
+      let appName = record.bundleId == nil ? nil : shown.map { $0.replacingOccurrences(of: " — \(macName)", with: "") }
+      let icns = try? Data(contentsOf: url.appendingPathComponent("Contents/Resources/AppIcon.icns"))
+      let spec = Spec(deviceId: record.deviceId, macName: macName, bundleId: record.bundleId, appName: appName)
+      try? make(spec, at: url, version: version, kept: icns.map { ($0, record.iconDigest) })
+    }
+  }
+
   /// The bundle id: com.lobehub.remote.<Mac short id>[.<remote bundle id>].
   public static func bundleIdentifier(_ spec: Spec) -> String {
     let short = String(spec.deviceId.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(12))
@@ -127,15 +145,16 @@ public final class ProxyApps: @unchecked Sendable {
     return info["LHTemplateVersion"] as? String ?? "0"
   }
 
-  private func make(_ spec: Spec, at url: URL, version: String) throws {
+  /// `kept`: the icon an app made before had (its .icns and the digest of the icon it came from).
+  private func make(_ spec: Spec, at url: URL, version: String, kept: (icns: Data, digest: String?)? = nil) throws {
     let files = FileManager.default
     try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     // Built beside it and swapped in, so a running copy keeps its files until it quits.
     let staging = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).app")
     try files.copyItem(at: template, to: staging)
     do {
-      try writeInfo(spec, in: staging, version: version)
-      if let icon = spec.icon, let icns = Self.badgedIcon(icon) {
+      try writeInfo(spec, in: staging, version: version, icon: spec.icon != nil || kept != nil)
+      if let icns = kept?.icns ?? spec.icon.flatMap(Self.badgedIcon) {
         try icns.write(to: staging.appendingPathComponent("Contents/Resources/AppIcon.icns"))
       }
       Self.stripQuarantine(staging)
@@ -152,14 +171,14 @@ public final class ProxyApps: @unchecked Sendable {
     let cdhashes = try Self.cdhashes(url)
     lock.withLock {
       records[url.path] = Record(path: url.path, cdhashes: cdhashes, deviceId: spec.deviceId, bundleId: spec.bundleId,
-                                 templateVersion: version, iconDigest: spec.icon.map(Self.digest))
+                                 templateVersion: version, iconDigest: spec.icon.map(Self.digest) ?? kept?.digest)
     }
     save()
     // Spotlight and Launch Services learn about it now rather than on their next scan.
     LSRegisterURL(url as CFURL, true)
   }
 
-  private func writeInfo(_ spec: Spec, in app: URL, version: String) throws {
+  private func writeInfo(_ spec: Spec, in app: URL, version: String, icon: Bool) throws {
     let plist = app.appendingPathComponent("Contents/Info.plist")
     guard var info = NSDictionary(contentsOf: plist) as? [String: Any] else { throw Failure.template("The viewer template has no Info.plist.") }
     info["CFBundleIdentifier"] = Self.bundleIdentifier(spec)
@@ -171,7 +190,7 @@ public final class ProxyApps: @unchecked Sendable {
     info["LHRemoteBundleId"] = spec.bundleId
     info["LHViewerSocket"] = viewerSocket
     info["LHTemplateVersion"] = version
-    if spec.icon != nil { info["CFBundleIconFile"] = "AppIcon" }
+    if icon { info["CFBundleIconFile"] = "AppIcon" }
     try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
     guard (info as NSDictionary).write(to: plist, atomically: true) else { throw Failure.template("Could not write the viewer's Info.plist.") }
   }

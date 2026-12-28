@@ -75,6 +75,8 @@ bundle "LobeHub Stream" "LobeHub Stream" LobeHubStreamHelper "$PREFIX.stream-hel
   <key>NSLocalNetworkUsageDescription</key><string>LobeHub streams this Mac to your other Macs on the same network.</string>
   <key>NSAudioCaptureUsageDescription</key><string>LobeHub sends the sound of this Mac to the Mac viewing it.</string>' \
 lobehub-drop
+# Viewer apps made from an older viewer are made again: the template's version is its binary's.
+TEMPLATE_VERSION="$(shasum -a 256 "$BIN/LobeHubRemote" | cut -c1-16)"
 bundle "LobeHub Remote" LobeHubRemote LobeHubRemote "$PREFIX.remote" \
-'  <key>NSLocalNetworkUsageDescription</key><string>LobeHub shows your other Macs on the same network.</string>
-  <key>LHTemplateVersion</key><string>1</string>'
+"  <key>NSLocalNetworkUsageDescription</key><string>LobeHub shows your other Macs on the same network.</string>
+  <key>LHTemplateVersion</key><string>$TEMPLATE_VERSION</string>"

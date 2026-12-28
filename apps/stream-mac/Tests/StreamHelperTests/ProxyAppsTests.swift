@@ -113,6 +113,30 @@ private func run(_ tool: String, _ args: [String]) throws -> Int32 {
   #expect(apps.cdhashes.count >= 2)
 }
 
+@Test func afterAnUpdateTheViewerAppsNotOpenAreMadeAgainKeepingTheirNameAndIcon() throws {
+  let dir = temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let registry = dir.appendingPathComponent("proxy-apps.json")
+  var template = try makeTemplate(in: dir, version: "1")
+  let root = dir.appendingPathComponent("Remote")
+  let before = ProxyApps(template: template, root: root, registry: registry, viewerSocket: "/tmp/v.sock")
+  let xcode = try before.ensure(.init(deviceId: "air", macName: "Air", bundleId: "com.apple.dt.Xcode", appName: "Xcode", icon: iconPng()))
+  let mac = try before.ensure(.init(deviceId: "air", macName: "Air"))
+
+  // LobeHub was updated; the Mac's own viewer is open, Xcode's is not.
+  template = try makeTemplate(in: dir, version: "2")
+  let after = ProxyApps(template: template, root: root, registry: registry, viewerSocket: "/tmp/v.sock")
+  after.refreshStale(isRunning: { $0 == "com.lobehub.remote.air" })
+  let info = NSDictionary(contentsOf: xcode.appendingPathComponent("Contents/Info.plist"))
+  #expect(info?["LHTemplateVersion"] as? String == "2")
+  #expect(info?["CFBundleDisplayName"] as? String == "Xcode — Air")
+  #expect(info?["LHRemoteBundleId"] as? String == "com.apple.dt.Xcode")
+  #expect(FileManager.default.fileExists(atPath: xcode.appendingPathComponent("Contents/Resources/AppIcon.icns").path))
+  #expect(try run("/usr/bin/codesign", ["--verify", "--strict", xcode.path]) == 0)
+  // The open one waits for its next open from LobeHub.
+  #expect(NSDictionary(contentsOf: mac.appendingPathComponent("Contents/Info.plist"))?["LHTemplateVersion"] as? String == "1")
+}
+
 @Test func aProxyAppIsMadeAgainOnlyWhenTheTemplateChanges() throws {
   let dir = temporary()
   defer { try? FileManager.default.removeItem(at: dir) }

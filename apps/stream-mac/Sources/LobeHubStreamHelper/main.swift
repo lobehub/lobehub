@@ -84,6 +84,8 @@ viewers.onShowingChanged = { runtime.viewingChanged() }
 // Macs that allowed this device from now on let its viewer apps in without asking.
 viewers.credential = { runtime.viewerCredential(for: $0) }
 viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: $1) }
+// After an update, the viewer apps not open now get the new viewer (an open one on its next open).
+DispatchQueue.global(qos: .utility).async { proxies.refreshStale() }
 runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
   DispatchQueue.main.async {
     do {
