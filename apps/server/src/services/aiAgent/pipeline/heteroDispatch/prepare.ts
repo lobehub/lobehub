@@ -510,7 +510,7 @@ export const prepareHeteroRun = async (
     // (refused in `index.ts`).
     denyToolPermissions: shareGate ? true : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
-    // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
+    // narrows it (`forDeviceRuntime`), and the cloud sandbox does not take it.
     collaborationMode: await collaborationModePromise,
     githubToken,
     imageList: heteroImageList,
