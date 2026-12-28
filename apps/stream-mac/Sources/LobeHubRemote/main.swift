@@ -57,6 +57,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                           object: Bundle.main.bundleIdentifier, queue: .main) { note in
         if let udid = note.userInfo?["udid"] as? String { remote.select(.simulator(udid: udid)) }
       }
+      // Development only, with the LHRemoteTestInput default set: a click without the pointer.
+      DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.test-click"),
+                                                          object: Bundle.main.bundleIdentifier, queue: .main) { note in
+        guard UserDefaults.standard.bool(forKey: "LHRemoteTestInput"),
+              let x = note.userInfo?["x"] as? Double, let y = note.userInfo?["y"] as? Double,
+              let top = NSScreen.screens.first?.frame.maxY else { return }
+        remote.click(atScreen: NSPoint(x: x, y: top - y))
+      }
       remote.start()
     }
     NSApp.activate()

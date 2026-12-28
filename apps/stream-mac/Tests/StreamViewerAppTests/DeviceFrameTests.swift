@@ -66,6 +66,12 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSE
   #expect(sent.count == 3)
 }
 
+@Test func theWindowTakesTheDevicesShapeAtItsHeight() {
+  #expect(RemoteWindow.fitted(NSSize(width: 1280, height: 800), aspect: NSSize(width: 1060, height: 790), narrowest: 500) == NSSize(width: 1073, height: 800))
+  // A phone: as narrow as the title bar allows, the body in the middle.
+  #expect(RemoteWindow.fitted(NSSize(width: 1280, height: 800), aspect: NSSize(width: 468, height: 940), narrowest: 500) == NSSize(width: 500, height: 800))
+}
+
 @Test func aPhoneHasBackAndRecentAppsASimulatorDoesNot() {
   #expect(RemoteControls.buttons(for: .android(serial: "x")).map(\.1) == [.back, .home, .appSwitch, .lock, .volumeUp, .volumeDown])
   #expect(RemoteControls.buttons(for: .simulator(udid: "x")).map(\.1) == [.home, .lock, .volumeUp, .volumeDown])

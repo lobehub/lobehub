@@ -167,6 +167,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       default:
         view.touchMode = false
         view.deviceBody = nil
+        window.titleVisibility = .visible
         controls.show(foldable: false, unfolded: false)
       }
       if case let .simulator(udid) = selected.source, let body = bodies[udid] { view.deviceBody = body }
@@ -212,8 +213,42 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private func showBody(_ body: DeviceBody, picture: CGSize) {
     let unfolded = DeviceFrameLayout.unfolded(body, picture: picture)
     let size = unfolded ? CGSize(width: body.fold!.width, height: body.fold!.height) : CGSize(width: body.width, height: body.height)
-    window.contentAspectRatio = NSSize(width: size.width + 30, height: size.height + 30)
+    let aspect = NSSize(width: size.width + 30, height: size.height + 30)
+    // The window takes the device's shape now, at the height it has, as wide as its title bar needs.
+    let content = window.contentRect(forFrameRect: window.frame)
+    // The device's name is in the source menu: the title would only crowd a narrow title bar.
+    window.titleVisibility = .hidden
+    let narrowest = controls.width + Self.trafficLights
+    let fitted = Self.fitted(content.size, aspect: aspect, narrowest: narrowest)
+    if fitted.width > narrowest {
+      window.contentAspectRatio = aspect
+    } else {
+      window.contentResizeIncrements = NSSize(width: 1, height: 1)  // no fixed shape: the body sits in the middle
+    }
+    window.setContentSize(fitted)
     controls.show(foldable: body.fold != nil, unfolded: unfolded)
+  }
+
+  /// A left click at this point of the screen (Cocoa coordinates), through AppKit as a real one goes:
+  /// for end-to-end runs that must not move the pointer of the Mac they run on.
+  public func click(atScreen point: NSPoint) {
+    let inWindow = window.convertPoint(fromScreen: point)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      guard let event = NSEvent.mouseEvent(with: type, location: inWindow, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+      else { continue }
+      window.sendEvent(event)
+    }
+  }
+
+  /// The title bar's close, minimise and zoom buttons with their margins.
+  static let trafficLights: CGFloat = 90
+
+  /// A content size of `aspect`'s shape and `current`'s height, never narrower than `narrowest`
+  /// (what the title bar needs).
+  static func fitted(_ current: NSSize, aspect: NSSize, narrowest: CGFloat) -> NSSize {
+    guard aspect.height > 0 else { return current }
+    return NSSize(width: max(narrowest, (current.height * aspect.width / aspect.height).rounded()), height: current.height)
   }
 
   /// Shows this source now (LobeHub asked for one of the other Mac's Simulators).

@@ -11,6 +11,8 @@ import Foundation
 //                     a click posted to a process gets no hit test, so it names its window
 //   press <title>     presses that app's button of that title through accessibility (a click posted
 //                     to a process does not reach AppKit's buttons)
+//   tap <x> <y>       asks a native viewer to click there (global, top-left origin) through AppKit; it
+//                     must have the LHRemoteTestInput default
 //   nudge             a pointer move of no distance through the HID tap: "someone is at this Mac",
 //                     with nothing typed and the pointer where it was
 func runKeys(_ arguments: [String]) -> Never {
@@ -67,6 +69,10 @@ func runKeys(_ arguments: [String]) -> Never {
       exit(1)
     }
     exit(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success ? 0 : 1)
+  case "tap":
+    guard arguments.count >= 4, let x = Double(arguments[2]), let y = Double(arguments[3]), let id = app.bundleIdentifier else { exit(2) }
+    DistributedNotificationCenter.default().postNotificationName(
+      Notification.Name("com.lobehub.remote.test-click"), object: id, userInfo: ["x": x, "y": y], deliverImmediately: true)
   case "click":
     guard arguments.count >= 5, let window = Int64(arguments[2]), let x = Double(arguments[3]), let y = Double(arguments[4]) else { exit(2) }
     let point = CGPoint(x: x, y: y)

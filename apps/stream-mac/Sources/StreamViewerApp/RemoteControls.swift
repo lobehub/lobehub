@@ -81,6 +81,7 @@ final class RemoteControls: NSObject, NSMenuDelegate {
     accessory.view = stack
     accessory.layoutAttribute = .trailing
     rebuildSources()
+    fit()
   }
 
   func show(windows next: [WindowEntry]) {
@@ -103,6 +104,7 @@ final class RemoteControls: NSObject, NSMenuDelegate {
     quality.isHidden = !deviceButtons.isEmpty
     popOut.isHidden = !deviceButtons.isEmpty
     if deviceButtons.isEmpty { fold.isHidden = true }
+    fit()
   }
 
   func show(simulators nextSimulators: [SimulatorEntry], phones nextPhones: [AndroidEntry]) {
@@ -116,6 +118,15 @@ final class RemoteControls: NSObject, NSMenuDelegate {
     unfolded = next
     fold.title = next ? String(localized: "Fold") : String(localized: "Unfold")
     fold.isHidden = !foldable
+    fit()
+  }
+
+  /// How wide the controls are, all of each label shown.
+  var width: CGFloat { accessory.view.frame.width }
+
+  private func fit() {
+    accessory.view.layoutSubtreeIfNeeded()
+    accessory.view.setFrameSize(NSSize(width: accessory.view.fittingSize.width, height: 28))
   }
 
   func menuWillOpen(_ menu: NSMenu) { onListWindows?() }

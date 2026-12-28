@@ -145,7 +145,11 @@ public final class RemoteView: NSView {
       // One finger, the left button's; a press outside the screen touches nothing.
       guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return }
       if phase == .down {
-        guard let p = mapper.normalized(convert(event.locationInWindow, from: nil), clamp: false) else { return }
+        guard let p = mapper.normalized(convert(event.locationInWindow, from: nil), clamp: false) else {
+          RemoteWindow.log.info("touch: down outside the screen")
+          return
+        }
+        RemoteWindow.log.info("touch: down at \(p.x, privacy: .public), \(p.y, privacy: .public)")
         touching = true
         emit(.touch(.init(phase: .down, points: [.init(x: p.x, y: p.y)])))
       } else if touching, let p = point(event) {
