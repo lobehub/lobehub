@@ -40,9 +40,9 @@ describe('chainGenerateBrief', () => {
 });
 
 describe('GENERATE_BRIEF_SCHEMA', () => {
-  it('only requires title + summary — emit was moved to chainJudgeBriefEmit', () => {
-    expect(GENERATE_BRIEF_SCHEMA.required).toEqual(['title', 'summary']);
-    expect(Object.keys(GENERATE_BRIEF_SCHEMA.properties)).toEqual(['summary', 'title']);
+  it('requires title, summary and noChange — emit was moved to chainJudgeBriefEmit', () => {
+    expect(GENERATE_BRIEF_SCHEMA.required).toEqual(['title', 'summary', 'noChange']);
+    expect(Object.keys(GENERATE_BRIEF_SCHEMA.properties)).toEqual(['noChange', 'summary', 'title']);
     expect((GENERATE_BRIEF_SCHEMA.properties as any).emit).toBeUndefined();
   });
 });
