@@ -48,9 +48,7 @@ export async function stopTurn(
 
 /** Without the Go engine nobody runs the turn, so it ends here. */
 const stop = (db: LobeChatDatabase, turnId: string, actorId: string) =>
-  readLoopDeployment()
-    ? stopTurn(turnServices(db), turnId, { actorId })
-    : endLeftTurn(db, turnId);
+  readLoopDeployment() ? stopTurn(turnServices(db), turnId, { actorId }) : endLeftTurn(db, turnId);
 
 const stopped = (operationId: string) => ({ operationId, success: true });
 

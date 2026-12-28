@@ -84,11 +84,7 @@ export const resolveRunEngine = async (
     return { agent, engine: external ? 'legacy' : 'go-v1', replayOnly: false };
   if (
     !external &&
-    (bound ||
-      (!topic &&
-        opens &&
-        opensOnGo(agentConfig) &&
-        !params.functionTools?.length))
+    (bound || (!topic && opens && opensOnGo(agentConfig) && !params.functionTools?.length))
   )
     return { agent, engine: 'go-v1', replayOnly: false };
 
@@ -98,7 +94,8 @@ export const resolveRunEngine = async (
   // neither did a server without the Go engine.
   const retryKey =
     opens && (bound || !topic) && readLoopDeployment()
-      ? directCommandId(params, resolvedAgentId, shareGate) : undefined;
+      ? directCommandId(params, resolvedAgentId, shareGate)
+      : undefined;
   const { db, userId, workspaceId } = deps;
   const replayOnly = retryKey ? await wasAccepted({ db, userId, workspaceId }, retryKey) : false;
   return { agent, engine: replayOnly ? 'go-v1' : 'legacy', replayOnly };

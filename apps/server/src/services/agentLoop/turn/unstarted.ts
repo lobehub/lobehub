@@ -218,9 +218,7 @@ export async function endUnstarted(
       .where(eq(agentOperations.id, turnId));
     const inner = tx as unknown as LobeChatDatabase;
     // The answer of a turn that waits is complete.
-    const answerId = held.status.startsWith('waiting')
-      ? undefined
-      : await readAnswer(inner, held);
+    const answerId = held.status.startsWith('waiting') ? undefined : await readAnswer(inner, held);
     if (answerId)
       await tx
         .update(messages)

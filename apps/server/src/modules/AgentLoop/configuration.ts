@@ -14,20 +14,19 @@ const endpoint = z
 
 const secret = z.string().refine((s) => Buffer.byteLength(s) >= 32 && s.trim() === s);
 
-const deploymentSchema = z
-  .object({
-    LOOP_ADMIN_TOKEN: secret.optional(),
-    /** Where this server reaches the device gateway, when that is not where devices do. */
-    LOOP_DEVICE_GATEWAY_INTERNAL_URL: endpoint.optional(),
-    LOOP_DEVICE_GATEWAY_URL: endpoint.optional(),
-    LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
-    LOOP_DEVICE_GRANT_TOKEN: secret.optional(),
-    LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
-    LOOP_GATEWAY_JWT_SECRET: secret,
-    LOOP_GATEWAY_URL: endpoint,
-    LOOP_SERVICE_TOKEN: secret,
-    LOOP_WORKER_URL: endpoint,
-  });
+const deploymentSchema = z.object({
+  LOOP_ADMIN_TOKEN: secret.optional(),
+  /** Where this server reaches the device gateway, when that is not where devices do. */
+  LOOP_DEVICE_GATEWAY_INTERNAL_URL: endpoint.optional(),
+  LOOP_DEVICE_GATEWAY_URL: endpoint.optional(),
+  LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
+  LOOP_DEVICE_GRANT_TOKEN: secret.optional(),
+  LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
+  LOOP_GATEWAY_JWT_SECRET: secret,
+  LOOP_GATEWAY_URL: endpoint,
+  LOOP_SERVICE_TOKEN: secret,
+  LOOP_WORKER_URL: endpoint,
+});
 
 /** Who may call this server's port for internal calls, by token. */
 const internalCallers = ({ INTERNAL_RPC_TOKENS = '' }: Record<string, string | undefined>) =>

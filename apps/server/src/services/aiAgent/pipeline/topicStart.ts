@@ -119,11 +119,7 @@ const takeOverLeftTurn = async (
 ): Promise<void> => {
   if (ENDED_STATUSES.has(holder.status)) return;
   // A server of the same database that still has the engine refreshes the lease of its turns.
-  if (
-    holder.userId !== deps.userId &&
-    holder.status === 'running' &&
-    isOperationLeaseFresh(holder)
-  )
+  if (holder.userId !== deps.userId && holder.status === 'running' && isOperationLeaseFresh(holder))
     throw new ForeignLiveRunError(
       `Topic ${topicId} is driven by another member's running operation ${holder.id}`,
     );
@@ -131,10 +127,7 @@ const takeOverLeftTurn = async (
   const isAnswered = isAnswer(params) && holder.status.startsWith('waiting');
   log('execAgent: ending the turn %s the Go engine left on topic %s', holder.id, topicId);
   await deps.endLeftTurn(holder.id, isAnswered ? 'answered' : 'stopped');
-  await releaseAgentRunSlot(
-    { userId: holder.userId, workspaceId: deps.workspaceId },
-    holder.id,
-  );
+  await releaseAgentRunSlot({ userId: holder.userId, workspaceId: deps.workspaceId }, holder.id);
   deps.runFacts?.invalidateTopic(topicId);
 };
 
