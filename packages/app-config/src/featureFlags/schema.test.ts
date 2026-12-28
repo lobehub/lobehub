@@ -397,6 +397,17 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableTopicPreview).toBe(false);
   });
 
+  it('should keep the tRPC WebSocket off by default and enable it for listed users', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableTrpcWebSocket).toBe(
+      false,
+    );
+
+    const config = { trpc_websocket: ['user-123'] };
+
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableTrpcWebSocket).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableTrpcWebSocket).toBe(false);
+  });
+
   it('should keep dashboards off by default and enable them per user or globally', () => {
     expect(DEFAULT_FEATURE_FLAGS.dashboard).toBe(false);
     expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableDashboard).toBe(false);

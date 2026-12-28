@@ -17,6 +17,7 @@ import superjson from 'superjson';
 import { isDesktop } from '@/const/version';
 import { type LambdaRouter } from '@/server/routers/lambda';
 
+import { closeSocket, createSocketFetch, isSocketReady } from './socketFetch';
 import {
   detectUnreadableServerResponse,
   findUnreadableServerResponseError,
@@ -357,13 +358,45 @@ const buildBatchedHttpLinks = (options: typeof linkOptions) =>
     true: httpLink({ ...options, methodOverride: 'POST' }),
   });
 
+// Answers with `Set-Cookie`, which only an HTTP response can deliver.
+const COOKIE_WRITING_PROCEDURE = 'market.registerM2MToken';
+
+/**
+ * Runtime flag `trpc_websocket`: a query leaves over the tab's WebSocket when one is open, so it is
+ * answered as soon as it is ready instead of with the slowest read of its batch. Mutations and
+ * everything below keep HTTP. Checked per query, because the flag arrives after this module loads.
+ */
+const shouldUseSocket = (op: { path: string; type: string }) =>
+  op.type === 'query' &&
+  op.path !== COOKIE_WRITING_PROCEDURE &&
+  !LARGE_INPUT_QUERY_PROCEDURES.has(op.path) &&
+  isSocketReady();
+
+const cookieWritingFetch: typeof linkOptions.fetch = async (input, init) => {
+  const response = await linkOptions.fetch(input, init);
+  // The open socket still carries the cookies from before this answer.
+  closeSocket();
+  return response;
+};
+
+const buildSocketOrHttpLinks = (options: typeof linkOptions) =>
+  splitLink({
+    condition: shouldUseSocket,
+    false: splitLink({
+      condition: (op) => op.path === COOKIE_WRITING_PROCEDURE,
+      false: buildBatchedHttpLinks(options),
+      true: httpLink({ ...options, fetch: cookieWritingFetch }),
+    }),
+    true: httpLink({ ...options, fetch: createSocketFetch(options.fetch) }),
+  });
+
 const buildHttpLinks = (options: typeof linkOptions) =>
   splitLink({
     condition: (op) => !!getLlmRelayHeaders(op),
     false: splitLink({
       // Source snapshots can exceed the serverless buffered-response limit.
       condition: (op) => op.path === 'canvas.getProject',
-      false: buildBatchedHttpLinks(options),
+      false: buildSocketOrHttpLinks(options),
       true: httpBatchStreamLink({ ...options, maxItems: 1 }),
     }),
     true: httpLink({

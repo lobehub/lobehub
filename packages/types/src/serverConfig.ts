@@ -98,6 +98,8 @@ export type IFeatureFlagsState = {
   enableSlimAgentState: boolean | undefined;
   /** Hover previews of a topic's final answer (`topic_preview`). */
   enableTopicPreview: boolean | undefined;
+  /** tRPC queries travel over one WebSocket instead of HTTP batches (`trpc_websocket`). */
+  enableTrpcWebSocket: boolean | undefined;
   /**
    * @deprecated The `voice_dictation` flag is retired: dictation is on wherever
    * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value

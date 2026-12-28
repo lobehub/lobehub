@@ -63,6 +63,7 @@ export const startStandalone = async (
     // Last, and within the same timeout: a request of the application may need a service that calls
     // back.
     onDrained: internal?.close,
+    socketTunnel: true,
   });
 
   await closePreviousServer(standaloneGlobal.__lobeHonoStandaloneServer);
