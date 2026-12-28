@@ -43,6 +43,7 @@ import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineeri
 import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
+  heldAgentDocuments,
   loadContextReplays,
   logContextLoss,
   revokedContextSources,
@@ -344,6 +345,14 @@ export const buildServerCallLlmContext = async ({
         ).listHiddenDocumentIds(attachedFileIds, agentId)
       : [],
   );
+  const documentAccess = {
+    agentId: documentAgentId,
+    db: ctx.serverDB,
+    shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+    topicId,
+    userId: ctx.userId!,
+    workspaceId: ctx.workspaceId,
+  };
   const contextEngineInput = {
     ...(replayContext && {
       contextReplay: {
@@ -357,18 +366,8 @@ export const buildServerCallLlmContext = async ({
             : [],
           TaskManagerContextInjector: state.origin?.taskId ? [`task:${state.origin.taskId}`] : [],
         },
-        validateSources: (ids: string[]) =>
-          revokedContextSources(
-            {
-              db: ctx.serverDB,
-              userId: ctx.userId!,
-              workspaceId: ctx.workspaceId,
-              agentId: documentAgentId,
-              shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
-              topicId,
-            },
-            ids,
-          ),
+        findHeldDocuments: (ids: string[]) => heldAgentDocuments(documentAccess, ids),
+        validateSources: (ids: string[]) => revokedContextSources(documentAccess, ids),
         committedSnapshot: snapshots[replayContext.invocationId],
         onHistoryReset: (reset: ContextReplayHistoryReset) =>
           logContextLoss({
