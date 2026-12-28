@@ -17,7 +17,9 @@ import { buildGoogleMessage, buildGoogleMessages, GEMINI_MAGIC_THOUGHT_SIGNATURE
 vi.mock('../../utils/uriParser', () => ({
   isPublicExternalUrl: vi.fn().mockReturnValue(false),
   parseDataUri: vi.fn(),
-  validateExternalUrl: vi.fn().mockResolvedValue({ isValid: false, reason: 'mocked' }),
+  validateExternalUrl: vi
+    .fn()
+    .mockResolvedValue({ contentLength: 0, contentType: '', isValid: false, reason: 'mocked' }),
 }));
 
 vi.mock('../../utils/imageToBase64', () => ({
@@ -39,7 +41,12 @@ describe('google thoughtSignature role scoping', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(isPublicExternalUrl).mockReturnValue(false);
-    vi.mocked(validateExternalUrl).mockResolvedValue({ isValid: false, reason: 'mocked' });
+    vi.mocked(validateExternalUrl).mockResolvedValue({
+      contentLength: 0,
+      contentType: '',
+      isValid: false,
+      reason: 'mocked',
+    });
   });
 
   describe('user role omits thoughtSignature', () => {
