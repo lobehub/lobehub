@@ -354,6 +354,14 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   private struct SourceFailure: Error { var code: String; var message: String }
 
+  /// The codec the session sends: a source that fails to start puts back the one before it.
+  var codecInUse: VideoCodec?
+
+  func useCodec(_ codec: VideoCodec) {
+    codecInUse = codec
+    session.useCodec(codec)
+  }
+
   private func open(_ source: StreamSource) throws -> Active {
     if case let .simulator(udid) = source { return try openSimulator(udid) }
     guard ScreenCapture.hasScreenRecordingAccess || LHDisplay.requestScreenRecordingAccess() else {
@@ -361,7 +369,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       throw SourceFailure(code: "screen_recording_denied", message: "LobeHub is not allowed to record the screen of the streamed Mac. Allow it under Privacy & Security → Screen Recording there.")
     }
     let codec: VideoCodec = hello?.decoders.hevc == true ? .h265 : .h264
-    session.useCodec(codec)
+    useCodec(codec)
     link = session.link
     aimd = AimdController(bitrateLimits())
     let viewport = CaptureSize.viewport(link: link, viewport: hello?.viewport.map { .init(width: $0.width, height: $0.height) },

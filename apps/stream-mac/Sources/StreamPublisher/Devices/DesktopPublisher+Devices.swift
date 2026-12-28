@@ -60,11 +60,19 @@ extension DesktopPublisher {
     let bitrate = AimdController(Bitrate.profile(.simulator, link: session.link)).current
     let source = StreamSource.android(serial: serial)
     let selected = SelectedOnce(session: session, codec: .h264, source: source)
-    session.useCodec(.h264)
+    // The phone's first frames must not be dropped: H.264 from now, and back if it does not start.
+    let previous = codecInUse
+    useCodec(.h264)
     Task.detached { [weak self, session] in
       guard let self else { return }
+      let failed = { (code: String, message: String) in
+        self.queue.async {
+          if current == self.generation, let previous { self.useCodec(previous) }
+          self.sendError(code, message)
+        }
+      }
       guard let adb = Adb.find() else {
-        self.queue.async { self.sendError("adb_missing", "adb was not found on the streamed computer. Install Android Platform Tools there.") }
+        failed("adb_missing", "adb was not found on the streamed computer. Install Android Platform Tools there.")
         return
       }
       let stream: AndroidStream
@@ -77,7 +85,7 @@ extension DesktopPublisher {
           _ = session.sendVideo(frame.data, codec: .h264, paramSets: frame.paramSets, captureUs: frame.captureUs)
         }, onStopped: { [weak self] message in self?.queue.async { self?.captureStopped(source, message) } })
       } catch {
-        self.queue.async { self.sendError("source_unavailable", "\(error)") }
+        failed("source_unavailable", "\(error)")
         return
       }
       self.queue.async {
@@ -123,7 +131,7 @@ extension DesktopPublisher {
 
   func openSimulator(_ udid: String) throws -> Active {
     let codec: VideoCodec = hello?.decoders.hevc == true ? .h265 : .h264
-    session.useCodec(codec)
+    useCodec(codec)
     link = session.link
     aimd = AimdController(Bitrate.profile(.simulator, link: link))
     let developerDir = Simulators.developerDir()
