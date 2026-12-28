@@ -108,8 +108,20 @@ const hello = (url: string) => ({
 });
 
 describe('lh connect with a gateway and server that send no newer fields', () => {
-  it('logs in with the message they know', async () => {
+  // Today's gateway reads `capabilities.streaming` of this message and ignores any other key.
+  it('logs in with the message they know, and adds nothing but the two MCP capabilities', async () => {
     const { frames, url } = await connectDevice();
+    expect(frames).toEqual([
+      { ...hello(url), capabilities: { loopMcpV1: true, toolCallCancelV1: true } },
+    ]);
+  });
+
+  it.each([
+    ['a managed device', { getToolAuth: () => undefined }],
+    ['a Brain-only node', { brainOnly: true }],
+    ['an external-only connection', { externalOnly: true }],
+  ])('logs in %s with exactly the message they know', async (_, changes) => {
+    const { frames, url } = await connectDevice(changes);
     expect(frames).toEqual([hello(url)]);
   });
 

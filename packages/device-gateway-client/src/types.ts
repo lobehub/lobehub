@@ -80,6 +80,8 @@ export interface DeviceSystemInfo {
 // Client → Server
 /** What this client can do beyond tool calls, declared in the auth message. */
 export interface DeviceCapabilities {
+  /** Takes the ticket of an MCP call and fetches the call from the LobeHub server itself. */
+  loopMcpV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
   streaming?: { desktop: boolean; simulator: boolean };
   /** Stops a tool call when the gateway sends `tool_call_cancel`. */

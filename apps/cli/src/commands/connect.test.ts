@@ -216,6 +216,7 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
       }),
       reconnect: vi.fn().mockResolvedValue(undefined),
       reportMetrics: clientReportMetrics,
+      setCapabilities: vi.fn(),
       sendRpcResponse: vi.fn(),
       sendSystemInfoResponse: vi.fn().mockImplementation((data: any) => {
         lastSentSystemInfoResponse = data;
