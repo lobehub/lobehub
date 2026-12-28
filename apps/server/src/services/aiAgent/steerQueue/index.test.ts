@@ -490,6 +490,19 @@ describe('startQueuedFollowUp', () => {
     );
   });
 
+  it('starts the first follow-up even when returning the ones behind it fails', async () => {
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'queue' as const },
+      followUp('b', 2, {}),
+    ]);
+    settle.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }))).resolves.toEqual({
+      operationId: 'op-2',
+    });
+    expect(startComposerRun).toHaveBeenCalledTimes(1);
+  });
+
   it('reads a drain back once with the same id when its response was lost', async () => {
     drain
       .mockRejectedValueOnce(new Error('command timed out'))
