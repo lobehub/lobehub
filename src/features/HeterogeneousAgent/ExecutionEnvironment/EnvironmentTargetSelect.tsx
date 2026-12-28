@@ -69,6 +69,9 @@ const styles = stylex.create({
   // Lets a long name shorten instead of pushing the status out of the list.
   itemText: { minWidth: 0 },
   groupHint: { color: cssVar.colorTextTertiary, fontWeight: 400, marginInlineStart: 8 },
+  // The Select sets its fixed width as an inline min-width too, which would beat
+  // the popup's max-width and push the row ends off a phone screen.
+  popup: { minWidth: '0 !important' },
   select: { flex: '1', minWidth: 200 },
 });
 
@@ -76,7 +79,7 @@ const styles = stylex.create({
 // instead of the taller one the two-line pickers need.
 const selectClassNames = {
   itemText: stylex.props(styles.itemText).className,
-  popup: executionTargetSelectClassNames.popup,
+  popup: `${executionTargetSelectClassNames.popup} ${stylex.props(styles.popup).className}`,
   value: executionTargetSelectClassNames.value,
 };
 
@@ -167,8 +170,8 @@ const EnvironmentTargetSelect = ({
     </Flexbox>
   );
 
-  // The status is only a dot on the icon. Some statuses share a colour (offline
-  // and being deleted, say), so hovering the row names it.
+  // The status is a dot on the icon, named on hover. Only a machine with a
+  // problem also says so in words.
   const renderDevice = (device: DeviceListItem) => {
     const status = getEnvironmentDeviceStatus(device);
 
@@ -179,11 +182,21 @@ const EnvironmentTargetSelect = ({
         target={'device'}
       />,
       deviceName(device),
-      isCodingPlanDevice(device) && (
-        <Tag color={'purple'} size={'small'} style={{ flex: 'none' }}>
-          {t('chat:heteroAgent.executionTarget.codingPlanTag')}
-        </Tag>
-      ),
+      <>
+        {isCodingPlanDevice(device) && (
+          <Tag color={'purple'} size={'small'} style={{ flex: 'none' }}>
+            {t('chat:heteroAgent.executionTarget.codingPlanTag')}
+          </Tag>
+        )}
+        {status.isProblem && (
+          <Text
+            fontSize={12}
+            style={{ color: status.color, flex: 'none', marginInlineStart: 'auto' }}
+          >
+            {t(status.labelKey)}
+          </Text>
+        )}
+      </>,
       { color: status.color, label: t(status.labelKey) },
     );
   };
