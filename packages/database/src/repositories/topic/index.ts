@@ -184,6 +184,7 @@ export class TopicRepository {
         childScope: (table) =>
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table),
         executor: tx,
+        goTopicIds: toGo ? [topicId] : undefined,
         groupId: source.groupId,
         messageIdPairs,
         targetIdExpr: sql`${messages.targetId}`,
@@ -191,7 +192,6 @@ export class TopicRepository {
         targetWorkspaceId: this.workspaceId ?? null,
         // Thread rows on the chain join the branch's main conversation.
         threadIdPairs: [],
-        toGo,
         topicIdPairs: [[topicId, branch.id]],
       });
       await pruneCopiedGroups(tx, branch.id);

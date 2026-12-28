@@ -5,6 +5,7 @@ import debug from 'debug';
 import { deriveAgentInterventionContinuationOperationId } from '@/business/server/agent-run/agentInterventionIdentity';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { TopicModel } from '@/database/models/topic';
+import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 // Imported from the module itself: tests mock the `agentRuntime` barrel.
 import {
@@ -115,6 +116,8 @@ const retireTurn = async (
   if (!replaced && (holder.status !== 'running' || !isComposerSupersedableTrigger(holder.trigger)))
     conversationBusy(params, reason);
 
+  // A server without the engine cannot stop the turn of another one.
+  requireLoopDeployment();
   if (deps.mayStop && !(await deps.mayStop(holder.id))) return;
   log('execAgent: superseding running turn %s on topic %s', holder.id, topicId);
   await deps.interruptTask({ operationId: holder.id, topicId });

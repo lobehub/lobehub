@@ -5,6 +5,9 @@ import { TRPCError } from '@trpc/server';
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
+import { opensOnGo, servesGo } from '@/database/utils/agentEngine';
+
+import { assertNoVisitorTargets } from './shareVisitorTargetGuard';
 
 type PendingSend = Partial<
   Pick<SendMessageGatewayHandoff, 'agentId' | 'topicId' | 'userMessageId'>
@@ -58,29 +61,47 @@ export async function assertLegacyNewTopic(
   agentId?: string | null,
   pending?: Omit<PendingSend, 'agentId'>,
 ) {
-  if (!agentId) return;
-  const agent = await agentModel.getAgentToolPolicy(agentId);
-  if (agent?.chatConfig?.newTopicHarness === 'go-v1' && !runsExternalAgent(agent))
+  // Asked before every new conversation, so nothing is read without that engine.
+  if (!agentId || !servesGo()) return;
+  if (opensOnGo(await agentModel.getAgentToolPolicy(agentId)))
     requiresGateway({ ...pending, agentId });
+}
+
+type GuardContext = { db: LobeChatDatabase; userId: string; workspaceId?: string | null };
+
+/**
+ * The Go topics among these. Like `assertCreatorTopicTargets` it refuses a
+ * visitor's topic, with the same read, as it runs before every message a client
+ * writes itself.
+ */
+export async function readGoTopics(ctx: GuardContext, topicIds: string[]) {
+  const topics = await new TopicModel(
+    ctx.db,
+    ctx.userId,
+    ctx.workspaceId ?? undefined,
+  ).findGuardedTopics([...new Set(topicIds)]);
+  assertNoVisitorTargets(
+    topics.filter((topic) => topic.visitor).map((topic) => topic.id),
+    'topic',
+  );
+  return topics;
 }
 
 /** Old clients can also append directly through createMessage or a batch. */
 export async function assertLegacyMessageTargets(
-  ctx: { db: LobeChatDatabase; userId: string; workspaceId?: string | null },
+  ctx: GuardContext,
   targets: { agentId?: string | null; topicId: string }[],
 ) {
-  if (!targets.length) return;
-  const workspaceId = ctx.workspaceId ?? undefined;
-  const topics = await new TopicModel(ctx.db, ctx.userId, workspaceId).findByIds([
-    ...new Set(targets.map((target) => target.topicId)),
-  ]);
-  const agentModel = new AgentModel(ctx.db, ctx.userId, workspaceId);
+  const topics = await readGoTopics(
+    ctx,
+    targets.map((target) => target.topicId),
+  );
+  const agentModel = new AgentModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);
   for (const topic of topics) {
-    if (topic.metadata?.harness !== 'go-v1') continue;
     const agentIds = targets
       .filter((target) => target.topicId === topic.id)
       .map((target) => target.agentId ?? topic.agentId);
     for (const agentId of new Set(agentIds))
-      if (!(await legacyRunsAgent(agentModel, agentId))) assertLegacyTopic(topic.metadata);
+      if (!(await legacyRunsAgent(agentModel, agentId))) requiresGateway();
   }
 }

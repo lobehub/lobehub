@@ -111,10 +111,10 @@ describe('Docker startup migrations', () => {
 });
 
 describe('Docker signals', () => {
-  it('passes SIGTERM on and exits with the code of the server, once it is done', async () => {
+  const start = async (env: Record<string, string>) => {
     const source = await readFile(launcher, 'utf8');
     const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
-    const host = Object.assign(new EventEmitter(), { env: {}, exit: vi.fn() });
+    const host = Object.assign(new EventEmitter(), { env, exit: vi.fn() });
     const modules: Record<string, unknown> = {
       'node:child_process': { spawn: () => child },
       'node:dns': { promises: { getServers: () => [] } },
@@ -128,12 +128,21 @@ describe('Docker signals', () => {
       require: (name: string) =>
         modules[name] ?? { checkDeprecatedAuth: () => undefined, checkGatewayConfig: () => [] },
     });
-    await vi.waitFor(() => expect(host.listenerCount('SIGTERM')).toBe(1));
+    await vi.waitFor(() => expect(child.listenerCount('close')).toBe(1));
+    return { child, host };
+  };
 
+  it('passes SIGTERM on and exits with the code of the server, once it is done', async () => {
+    const { child, host } = await start({ LOOP_DEPLOYMENT_ID: 'local' });
     host.emit('SIGTERM', 'SIGTERM');
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(host.exit).not.toHaveBeenCalled();
     child.emit('close', 0);
     expect(host.exit).toHaveBeenCalledWith(0);
+  });
+
+  it('leaves the signal alone where the Go engine is not deployed', async () => {
+    const { host } = await start({});
+    expect(host.listenerCount('SIGTERM')).toBe(0);
   });
 });

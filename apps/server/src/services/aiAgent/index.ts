@@ -42,6 +42,7 @@ import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
 import { branchHead } from '@/database/utils/loopBranch';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -612,6 +613,8 @@ export class AiAgentService {
     const requestedTopic = inputParams.appContext?.topicId;
     if (
       requestedTopic &&
+      // Without the Go engine this read tells a send nothing it does not read below.
+      readLoopDeployment() &&
       !inputParams.isolatedVisitorUserId &&
       (inputParams.commandId ||
         inputParams.appContext?.newThread ||

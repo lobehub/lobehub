@@ -151,6 +151,9 @@ export const copyGroupConversationHistory = async (
     agentIdExpr: sql`_amap.new_id`,
     agentIdPairs: [...agentIdMap.entries()],
     executor,
+    goTopicIds: sourceTopics
+      .filter((topic) => topic.metadata?.harness === 'go-v1')
+      .map((topic) => topic.id),
     groupId: newGroupId,
     messageIdPairs,
     childScope: (table) =>

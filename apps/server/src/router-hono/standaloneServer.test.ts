@@ -43,7 +43,7 @@ describe('resolveStandaloneOptions', () => {
     expect(resolveStandaloneOptions({})).toMatchObject({
       keepAliveTimeoutMs: 65_000,
       port: 3011,
-      shutdownTimeoutMs: 3_570_000,
+      shutdownTimeoutMs: 10_000,
     });
     // KEEP_ALIVE_TIMEOUT is the name the Next standalone server read and production still sets
     // (above the ALB's 1800 s idle timeout).
@@ -54,7 +54,16 @@ describe('resolveStandaloneOptions', () => {
         KEEP_ALIVE_TIMEOUT: '1830000',
         PORT: '5000',
       }),
-    ).toMatchObject({ keepAliveTimeoutMs: 1_830_000, port: 4000, shutdownTimeoutMs: 3_570_000 });
+    ).toMatchObject({ keepAliveTimeoutMs: 1_830_000, port: 4000, shutdownTimeoutMs: 10_000 });
+  });
+
+  // Its tools run in this process, and one that is cut off cannot be run again.
+  it('waits longer only where the Go engine is deployed', () => {
+    const env = { LOOP_DEPLOYMENT_ID: 'local' };
+    expect(resolveStandaloneOptions(env).shutdownTimeoutMs).toBe(3_570_000);
+    expect(
+      resolveStandaloneOptions({ ...env, HONO_SHUTDOWN_TIMEOUT_MS: '500' }).shutdownTimeoutMs,
+    ).toBe(500);
   });
 });
 

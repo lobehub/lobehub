@@ -15,7 +15,8 @@ export const withoutLoopFields = <T extends object>(metadata: T) => {
 // public update that merged against an earlier version of this row.
 export const preserveLoopFields = (current: SQL, merged: object) =>
   sql`${JSON.stringify(withoutLoopFields(merged))}::jsonb || coalesce(
-    (select jsonb_object_agg(e.key,e.value) from jsonb_each(${current}) as e
+    (select jsonb_object_agg(e.key,e.value)
+      from jsonb_each(case when jsonb_typeof(${current})='object' then ${current} end) as e
       where e.key = any(${loopFieldNames})), '{}'::jsonb)`;
 
 export const loopFieldNames = sql`array[${sql.join(

@@ -128,13 +128,15 @@ const runScript = (scriptPath, useProxy = false, args = []) => {
   return new Promise((resolve, reject) => {
     const child = spawn(command.shift(), command, { stdio: 'inherit' });
     // Container runtimes only signal this launcher. A terminal sends SIGINT to
-    // the whole process group by itself.
+    // the whole process group by itself. The Go engine needs the tools it runs in
+    // the server to end by themselves; other servers keep serving until the
+    // runtime kills them, as nothing here takes them out of a load balancer first.
     let stopping = false;
     const forward = () => {
       stopping = true;
       child.kill('SIGTERM');
     };
-    process.on('SIGTERM', forward);
+    if (process.env.LOOP_DEPLOYMENT_ID) process.on('SIGTERM', forward);
     child.on('error', reject);
     child.on('close', (code) => {
       process.off('SIGTERM', forward);

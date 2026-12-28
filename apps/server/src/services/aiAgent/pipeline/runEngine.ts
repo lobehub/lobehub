@@ -1,6 +1,8 @@
 import { runsExternalAgent } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 
+import { opensOnGo } from '@/database/utils/agentEngine';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { directCommandId } from '@/server/services/agentLoop/identity';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
 
@@ -39,7 +41,8 @@ const opensConversation = (params: InternalExecAgentParams) =>
 /**
  * Resolve the agent of a run and the engine that executes it.
  *
- * An existing topic names its engine, a new one takes the agent's default. An
+ * An existing topic names its engine, a new one takes the agent's default where
+ * the Go engine is deployed. An
  * external agent (Claude Code, Codex, …) decides its own steps, so there is no
  * loop to run for it: it always takes the previous engine's path, also on a
  * topic bound to the Go engine, whose binding stays for the agents that need it.
@@ -84,16 +87,18 @@ export const resolveRunEngine = async (
     (bound ||
       (!topic &&
         opens &&
-        agentConfig.chatConfig?.newTopicHarness === 'go-v1' &&
+        opensOnGo(agentConfig) &&
         !params.functionTools?.length))
   )
     return { agent, engine: 'go-v1', replayOnly: false };
 
   // A lost reply must not turn the original Go command into a second send, also
   // after the default or the agent's kind changed. This check applies without
-  // client-provided topic ids. A topic of the previous engine never ran one.
+  // client-provided topic ids. A topic of the previous engine never ran one, and
+  // neither did a server without the Go engine.
   const retryKey =
-    opens && (bound || !topic) ? directCommandId(params, resolvedAgentId, shareGate) : undefined;
+    opens && (bound || !topic) && readLoopDeployment()
+      ? directCommandId(params, resolvedAgentId, shareGate) : undefined;
   const { db, userId, workspaceId } = deps;
   const replayOnly = retryKey ? await wasAccepted({ db, userId, workspaceId }, retryKey) : false;
   return { agent, engine: replayOnly ? 'go-v1' : 'legacy', replayOnly };

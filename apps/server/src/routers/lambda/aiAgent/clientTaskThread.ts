@@ -5,6 +5,7 @@ import debug from 'debug';
 import { z } from 'zod';
 
 import { router } from '@/libs/trpc/lambda';
+import { servesGo } from '@/database/utils/agentEngine';
 import { assertLegacyMessageTargets } from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
@@ -109,8 +110,10 @@ export const clientTaskThreadRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
-        // The client would run the agent itself.
-        await assertLegacyMessageTargets(
+        // The client would run the agent itself. It writes the messages of such a
+        // run through guarded calls, so a server without the Go engine reads nothing.
+        if (servesGo())
+          await assertLegacyMessageTargets(
           { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
           [{ agentId: subAgentId, topicId }],
         );
@@ -224,8 +227,10 @@ export const clientTaskThreadRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
-        // The client would run the agent itself.
-        await assertLegacyMessageTargets(
+        // The client would run the agent itself. It writes the messages of such a
+        // run through guarded calls, so a server without the Go engine reads nothing.
+        if (servesGo())
+          await assertLegacyMessageTargets(
           { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
           [{ agentId, topicId }],
         );

@@ -16,6 +16,7 @@ import {
   validateApprovalDecisions,
   validateToolResultResume,
 } from '@/server/services/aiAgent/pipeline/approvalResume';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resumeParent';
 
 import type { HostOperation } from '../host/operation';
@@ -154,8 +155,14 @@ export async function decideByRun(
       : [];
   const target = approvalDecisions[0] ?? resumeToolResult;
   if (!target) return;
-  const asked = (await messageModel.findMessagePlugin(target.parentMessageId))?.intervention;
-  if (!isTurn(params.approvalSourceOperationId ?? asked?.operationId)) return;
+  // Every answer comes by here, so read only what may name a turn.
+  if (params.approvalSourceOperationId) {
+    if (!isTurn(params.approvalSourceOperationId)) return;
+  } else {
+    if (!readLoopDeployment()) return;
+    const plugin = await messageModel.findMessagePlugin(target.parentMessageId);
+    if (!isTurn(plugin?.intervention?.operationId)) return;
+  }
 
   const input = {
     appContext: params.appContext,

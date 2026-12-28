@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { isLoopDeploymentAllowed } from '@/business/server/agent-run/loopDeployment';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agents } from '@/database/schemas';
+import { registerGoEngine } from '@/database/utils/agentEngine';
 import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
 
 const endpoint = z
@@ -118,6 +119,9 @@ export function readLoopDeployment(env: Record<string, string | undefined> = pro
   const answers = env.INTERNAL_RPC_PORT?.trim() && [...callers.values()].includes('loop');
   return answers && !callers.has(result.data.LOOP_SERVICE_TOKEN) ? result.data : undefined;
 }
+
+// An agent's preference for new topics counts only where the Go engine is there to run them.
+registerGoEngine(() => !!readLoopDeployment());
 
 /**
  * The Go gateway serves the devices of a deployment that has no other device gateway. When both
