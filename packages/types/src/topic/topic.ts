@@ -175,15 +175,28 @@ export interface TopicSkillCaptureState {
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
+    /** Set with `failedAt` when temporary failures used up the retries. */
+    attemptCount?: number;
     /**
      * Set when the summary model rejected the request for a reason only the user
-     * can fix (invalid key, no balance, missing model). The watermark still moves,
-     * so the topic is retried only after a new message.
+     * can fix (invalid key, no balance, missing model), or when it kept failing
+     * until the retries ran out. The watermark still moves, so the topic is
+     * retried only after a new message.
      */
     failedAt?: string;
     failureReason?: string;
-    lastMessageId: string;
-    lastMessageUpdatedAt: string;
+    /** The watermark. Absent while the first summary is still being retried. */
+    lastMessageId?: string;
+    lastMessageUpdatedAt?: string;
+    /** Temporary failures on the current messages; the watermark has not moved. */
+    retry?: {
+      attemptCount: number;
+      failedAt: string;
+      failureReason: string;
+      /** The attempts count for this snapshot only: a new message starts over. */
+      lastMessageUpdatedAt: string;
+      nextAttemptAt: string;
+    };
     /** Absent until a summary has been written for this topic. */
     summarizedAt?: string;
     version: number;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import { TopicSummaryModel } from '@/database/models/topicSummary';
 import { messages, topics, users } from '@/database/schemas';
+import { createMemoryRedis } from '@/server/services/redis/memoryRedis.fake';
 
 import { TopicAutoSummaryService } from './index';
 
@@ -26,19 +27,6 @@ vi.mock('@/server/services/aiGeneration', () => ({
 vi.mock('@/server/services/redis/client', () => ({
   getRedisServiceClient: async () => mocks.redis,
 }));
-
-const createMemoryRedis = () => {
-  const store = new Map<string, string>();
-  return {
-    eval: async (_script: string, _keys: number, key: string, token: string) =>
-      store.get(key) === token ? Number(store.delete(key)) : 0,
-    set: async (key: string, value: string) => {
-      if (store.has(key)) return null;
-      store.set(key, value);
-      return 'OK';
-    },
-  };
-};
 
 const db = await getTestDB();
 const userId = 'topic-summary-redelivery-user';

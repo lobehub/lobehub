@@ -3,7 +3,10 @@ import pMap from 'p-map';
 
 import { type TopicSummaryCandidate, TopicSummaryModel } from '@/database/models/topicSummary';
 import { getServerDB } from '@/database/server';
-import { TopicAutoSummaryService } from '@/server/services/topicAutoSummary';
+import {
+  type TopicAutoSummaryPayerStatus,
+  TopicAutoSummaryService,
+} from '@/server/services/topicAutoSummary';
 import { parseWorkflowDate, runStep } from '@/server/workflows/step';
 import {
   type DispatchTopicAutoSummaryPayload,
@@ -18,7 +21,7 @@ const MAX_IDLE_MINUTES = 7 * 24 * 60;
 const MAX_LOOKBACK_HOURS = 7 * 24;
 const HARD_MAX_TOPICS = 2000;
 const HARD_MAX_PAGE_SIZE = 200;
-const BUDGET_CHECK_CONCURRENCY = 10;
+const PAYER_CHECK_CONCURRENCY = 10;
 
 const boundedInteger = (value: number | undefined, fallback: number, max: number) =>
   Math.min(Math.max(Math.floor(value ?? fallback), 1), max);
@@ -37,24 +40,26 @@ const cursorOf = ({
 
 const payerKeyOf = ({ userId, workspaceId }: Payer) => `${userId}:${workspaceId ?? ''}`;
 
-/** Keys of the payers on this page with nothing left to spend, each checked once. */
-const findPayersWithoutBudget = async (candidates: Payer[]): Promise<string[]> => {
+/** Which payers on this page can be scheduled, each checked once. */
+const checkPayers = async (
+  candidates: Payer[],
+  force?: boolean,
+): Promise<[key: string, status: TopicAutoSummaryPayerStatus][]> => {
   const db = await getServerDB();
   const payers = new Map(candidates.map((candidate) => [payerKeyOf(candidate), candidate]));
-  const checked = await pMap(
+  return pMap(
     payers,
     async ([key, { userId, workspaceId }]) => {
       const service = new TopicAutoSummaryService(db, userId, workspaceId ?? undefined);
       // One payer's failed check must not stop the page; the execute step checks again.
-      const hasBudget = await service.hasBudget().catch((error) => {
-        console.error('[topic-auto-summary] budget check failed for %s:', key, error);
-        return true;
+      const status = await service.payerStatus({ force }).catch((error) => {
+        console.error('[topic-auto-summary] payer check failed for %s:', key, error);
+        return 'ready' as const;
       });
-      return hasBudget ? [] : [key];
+      return [key, status];
     },
-    { concurrency: BUDGET_CHECK_CONCURRENCY },
+    { concurrency: PAYER_CHECK_CONCURRENCY },
   );
-  return checked.flat();
 };
 
 export const dispatchTopicAutoSummary = async (
@@ -124,23 +129,45 @@ export const dispatchTopicAutoSummary = async (
   }
 
   // Always a full page: one sized by the few topics left to schedule would crawl through a backlog
-  // without budget a topic at a time.
+  // of skipped topics one at a time.
   const candidates = await listCandidates(payload.cursor, pageSize);
 
   // A topic skipped here stays a candidate for later runs, so it must not count towards `maxTopics`:
-  // the oldest topics come first, and a backlog without budget would use up every run.
+  // the oldest topics come first, and one payer's skipped backlog would use up every run.
   const withoutBudget = new Set(payload.payersWithoutBudget);
+  const paused = new Set(payload.pausedPayers);
   // One payer's backlog can fill several pages, so the answer is kept for the rest of the run. It is
-  // not kept longer: the next run is an hour away and must notice a budget that came back.
-  const unchecked = candidates.filter((candidate) => !withoutBudget.has(payerKeyOf(candidate)));
+  // not kept longer: the next run is an hour away and must notice a budget or a provider that came
+  // back.
+  const unchecked = candidates.filter((candidate) => {
+    const key = payerKeyOf(candidate);
+    return !withoutBudget.has(key) && !paused.has(key);
+  });
+  const probing = new Set<string>();
   if (unchecked.length > 0) {
-    const found = await runStep(context, 'topic-auto-summary:check-budget', () =>
-      findPayersWithoutBudget(unchecked),
+    const statuses = await runStep(context, 'topic-auto-summary:check-payers', () =>
+      checkPayers(unchecked, payload.force),
     );
-    for (const key of found) withoutBudget.add(key);
+    for (const [key, status] of statuses) {
+      if (status === 'no-budget') withoutBudget.add(key);
+      if (status === 'paused') paused.add(key);
+      if (status === 'probe') probing.add(key);
+    }
   }
-  const affordable = candidates.filter((candidate) => !withoutBudget.has(payerKeyOf(candidate)));
-  const scheduled = affordable.slice(0, remaining);
+
+  const scheduled: TopicSummaryCandidate[] = [];
+  let skippedWithoutBudget = payload.skippedWithoutBudget ?? 0;
+  let skippedPaused = payload.skippedPaused ?? 0;
+  for (const candidate of candidates) {
+    const key = payerKeyOf(candidate);
+    if (withoutBudget.has(key)) skippedWithoutBudget += 1;
+    else if (paused.has(key)) skippedPaused += 1;
+    else if (scheduled.length < remaining) {
+      scheduled.push(candidate);
+      // One topic tests the model; the others would only be turned away and cost run slots.
+      if (probing.has(key)) paused.add(key);
+    }
+  }
 
   await Promise.all(
     scheduled.map((candidate) =>
@@ -156,8 +183,6 @@ export const dispatchTopicAutoSummary = async (
   );
 
   const nextProcessed = processed + scheduled.length;
-  const skippedWithoutBudget =
-    (payload.skippedWithoutBudget ?? 0) + candidates.length - affordable.length;
   const last = candidates.at(-1);
   const hasNextPage = candidates.length === pageSize && nextProcessed < maxTopics;
   if (last && hasNextPage) {
@@ -165,8 +190,10 @@ export const dispatchTopicAutoSummary = async (
       TopicAutoSummaryWorkflow.triggerDispatch({
         ...payload,
         cursor: cursorOf(last),
+        pausedPayers: [...paused],
         payersWithoutBudget: [...withoutBudget],
         processed: nextProcessed,
+        skippedPaused,
         skippedWithoutBudget,
       }),
     );
@@ -176,9 +203,11 @@ export const dispatchTopicAutoSummary = async (
     const line = JSON.stringify({
       event: 'topic_auto_summary.dispatch_finished',
       maxTopics,
+      pausedPayers: paused.size,
       payersWithoutBudget: withoutBudget.size,
       reachedMaxTopics: nextProcessed >= maxTopics,
       scheduled: nextProcessed,
+      skippedPaused,
       skippedWithoutBudget,
     });
     console.info(`[topic-auto-summary] ${line}`);
@@ -188,6 +217,7 @@ export const dispatchTopicAutoSummary = async (
     hasNextPage,
     processed: nextProcessed,
     scheduled: scheduled.length,
+    skippedPaused,
     skippedWithoutBudget,
   };
 };
