@@ -30,6 +30,7 @@ import {
   rowsOf,
   type Scenario,
   type Stage,
+  storedIn,
   topicId,
   userId,
 } from './flow.testHelper';
@@ -177,6 +178,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     });
   };
   const withConnector = (permission: 'auto' | 'needs_approval'): Partial<Scenario> => ({
+    agent: { plugins: ['notes'] },
     prepare: (db) => connect(db, permission),
   });
   const find = (id: string) => ({ args: {}, id, name: 'notes____find' });
@@ -185,6 +187,14 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     it('go on with their tools and connectors, and back on Go later', async () => {
       await players.compare(() => ({
         ...withConnector('auto'),
+        // Only the previous engine keeps who may answer the questions of a connector there.
+        read: async (db) =>
+          JSON.parse(
+            JSON.stringify(await storedIn(db)).replaceAll(
+              /,"mcpInvocation(?:Deadline":\d+|OperationId":"\w+")/g,
+              '',
+            ),
+          ),
         act: async (stage) => {
           await stage.until('done');
           // Each engine keeps the context it added for itself, for an hour at most.
