@@ -7,9 +7,9 @@
 import { randomUUID } from 'node:crypto';
 
 import type { RecentItem } from '@lobechat/types';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -579,5 +579,44 @@ describe('docs home list replica', () => {
 
     await waitFor(() => expect(result.current.isHydrated).toBe(true));
     expect(homeRecentSelectors.docsHome('recent')(useHomeStore.getState())).toBeUndefined();
+  });
+});
+
+describe('Activity hide and reveal deduping', () => {
+  const flushAnimationFrame = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve, 20));
+    });
+
+  it('dedupes sidebar recents revalidation on reveal', async () => {
+    const getAll = vi.spyOn(recentService, 'getAll').mockResolvedValue([item('a', 'One')]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchRecents)(true, 10);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getAll).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(() => flushAnimationFrame());
+
+    expect(getAll).toHaveBeenCalledTimes(1);
+    expect(latest.isValidating).toBe(false);
   });
 });

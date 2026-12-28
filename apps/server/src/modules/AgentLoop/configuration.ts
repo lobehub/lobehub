@@ -32,6 +32,10 @@ const deploymentSchema = z.object({
   AGENT_RUNTIME_DEVICE_GATEWAY_URL: endpoint.optional(),
   AGENT_RUNTIME_DEVICE_GRANT_TOKEN: secret.optional(),
   AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: secret.optional(),
+  /**
+   * Where clients follow turns. They go through the agent gateway they already use, which is
+   * bridged to Go, unless a deployment lets them reach the Go gateway itself.
+   */
   AGENT_RUNTIME_GATEWAY_URL: endpoint,
   AGENT_RUNTIME_SERVICE_TOKEN: secret,
   AGENT_RUNTIME_WORKER_URL: endpoint,
@@ -91,7 +95,10 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
   deployment?: LoopDeployment;
   problems: string[];
 } {
-  const result = deploymentSchema.safeParse(env);
+  const result = deploymentSchema.safeParse({
+    ...env,
+    AGENT_RUNTIME_GATEWAY_URL: env.AGENT_RUNTIME_GATEWAY_URL || env.AGENT_GATEWAY_URL,
+  });
   const problems = new Set(result.error?.issues.map(({ path }) => String(path[0])));
   for (const name of separateSecrets) {
     const isReused = separateSecrets.some((other) => other !== name && env[other] === env[name]);
@@ -154,7 +161,10 @@ export function goServesDevices(env: Record<string, string | undefined> = proces
 
 /** For what only the Go engine does. */
 export function requireLoopDeployment(deployment = readLoopDeployment()) {
-  if (!deployment) throw new LoopRefusedError('This conversation requires the Go agent gateway.');
+  if (!deployment)
+    throw new LoopRefusedError(
+      'This conversation uses the new agent engine, which is not available on this server.',
+    );
   return deployment;
 }
 

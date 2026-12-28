@@ -27,6 +27,7 @@ import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { followsAgentEngine } from '@/server/modules/AgentLoop/admission';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 import {
   assertCanUseConversationTargets,
@@ -277,7 +278,9 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
-        if (!directMention)
+        // A client that knows the Go engine is told to send there. Any other goes on here.
+        const followAgentEngine = await followsAgentEngine(ctx.clientCapabilities);
+        if (!directMention && followAgentEngine)
           await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
             topicId: input.newTopic.id,
             userMessageId: input.newUserMessage.id,
@@ -298,7 +301,7 @@ export const aiChatRouter = router({
             const payload = {
               agentId: input.agentId,
               // Without a turn of its own, the topic takes the engine its agent is set to.
-              creationContext: directMention ? undefined : ('admitted-turn' as const),
+              followAgentEngine: directMention && followAgentEngine,
               groupId: input.groupId,
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,
@@ -371,7 +374,10 @@ export const aiChatRouter = router({
           if (
             error instanceof TRPCError &&
             error.code === 'PRECONDITION_FAILED' &&
-            (await legacyRunsAgent(ctx.agentModel, input.agentId))
+            ((await legacyRunsAgent(ctx.agentModel, input.agentId)) ||
+              // Nothing has been said in it, so a client without that engine can still have it.
+              (!ctx.clientCapabilities?.includes('go-v1') &&
+                (await topicModel.releaseUnusedHarness(topicId)).length > 0))
           )
             return topicModel.resolveConversationMode(topicId, defaultMode);
           throw error;

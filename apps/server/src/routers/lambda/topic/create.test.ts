@@ -74,7 +74,11 @@ describe('topic.batchCreateTopics', () => {
 
     expect(result).toEqual({ added: 12, ids: [], skips: [], success: true });
     expect(mockTopicBatchCreate).toHaveBeenCalledWith(
-      input.map((item, index) => ({ ...item, sessionId: `session-${index}` })),
+      input.map((item, index) => ({
+        ...item,
+        followAgentEngine: false,
+        sessionId: `session-${index}`,
+      })),
     );
     expect(maxInFlight).toBeGreaterThan(1);
     expect(maxInFlight).toBeLessThanOrEqual(5);

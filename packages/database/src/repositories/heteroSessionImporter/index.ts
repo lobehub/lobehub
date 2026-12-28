@@ -21,6 +21,8 @@ const IMPORT_CLIENT_ID_PREFIXES = ['claude-code-session-', 'codex-session-'];
 
 export interface ImportHeteroSessionsParams {
   agentId: string;
+  /** See `CreateTopicParams.followAgentEngine`. */
+  followAgentEngine?: boolean;
   groupId?: string | null;
   /** normalized payloads produced by `@lobechat/heterogeneous-agents/transcript` */
   sessions: HeteroSessionImportPayload[];
@@ -94,7 +96,12 @@ export class HeteroSessionImporterRepo {
     const heteroType = await this.resolveHeteroType(params.agentId);
     // one transaction per session: a corrupt session must not roll back the batch
     for (const session of params.sessions) {
-      results.push(await this.importSession(session, params.agentId, params.groupId, heteroType));
+      results.push(
+        await this.importSession(session, params.agentId, params.groupId, {
+          followAgentEngine: params.followAgentEngine,
+          heteroType,
+        }),
+      );
     }
     return results;
   };
@@ -103,7 +110,10 @@ export class HeteroSessionImporterRepo {
     session: HeteroSessionImportPayload,
     agentId: string,
     groupId?: string | null,
-    heteroType?: string | null,
+    {
+      followAgentEngine,
+      heteroType,
+    }: { followAgentEngine?: boolean; heteroType?: string | null } = {},
   ): Promise<HeteroSessionImportResult> =>
     this.db.transaction(async (tx) => {
       // the source transcript's last raw-record timestamp — the picker compares it
@@ -181,7 +191,7 @@ export class HeteroSessionImporterRepo {
           // The agent picks the engine of the topic, not the imported metadata.
           metadata: newTopicMetadata(
             { userId: this.userId, workspaceId: this.workspaceId },
-            agentId,
+            { agentId, followAgentEngine, groupId },
             { ...withoutEngine(session.metadata), ...metadataPatch },
           ),
           // An imported CLI session has no pinned model — the transcript's own

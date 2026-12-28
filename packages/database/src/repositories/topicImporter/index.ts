@@ -12,6 +12,8 @@ export interface ImportTopicParams {
   agentId: string;
   /** JSON string or parsed object */
   data: ExportedTopic | ImportedMessage[] | string;
+  /** See `CreateTopicParams.followAgentEngine`. */
+  followAgentEngine?: boolean;
   groupId?: string | null;
 }
 
@@ -69,7 +71,7 @@ export class TopicImporterRepo {
    * Import messages as a new topic
    */
   importTopic = async (params: ImportTopicParams): Promise<ImportTopicResult> => {
-    const { agentId, groupId, data } = params;
+    const { agentId, followAgentEngine, groupId, data } = params;
 
     // Parse data if it's a string
     const parsedData = typeof data === 'string' ? JSON.parse(data) : data;
@@ -100,7 +102,10 @@ export class TopicImporterRepo {
         agentId,
         groupId: groupId || null,
         id: topicId,
-        metadata: newTopicMetadata({ userId: this.userId, workspaceId: this.workspaceId }, agentId),
+        metadata: newTopicMetadata(
+          { userId: this.userId, workspaceId: this.workspaceId },
+          { agentId, followAgentEngine, groupId },
+        ),
         title: title || 'Imported Topic',
         userId: this.userId,
         workspaceId: this.workspaceId ?? null,

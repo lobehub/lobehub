@@ -2,7 +2,7 @@ import type { AiModelReasoningConfig } from 'model-bank';
 import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
-import type { AgentHarness } from '../agent/chatConfig';
+import type { AgentHarness, HarnessChange } from '../agent/chatConfig';
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
 import type {
   HeterogeneousReasoningEffort,
@@ -249,6 +249,8 @@ export interface ChatTopicMetadata {
   evalMemoryFixtures?: Record<string, string>;
   /** Owner of future sends. A topic may move from legacy to go-v1 only. */
   harness?: AgentHarness;
+  /** Set when an existing topic was moved to go-v1. A topic that started there has none. */
+  harnessUpgrade?: HarnessChange;
   /**
    * Scoped pointer to the currently active assistant message for a running
    * heterogeneous agent operation. Includes `operationId` so cold-start

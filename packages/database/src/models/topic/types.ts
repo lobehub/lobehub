@@ -99,10 +99,13 @@ export interface VisitorTopicItem {
 
 export interface CreateTopicParams {
   agentId?: string | null;
-  /** Internal callers only. An admitted turn has already selected its engine.
-   * System supervision threads are never user-created Agent chats. */
-  creationContext?: 'admitted-turn' | 'goal-supervision';
   favorite?: boolean;
+  /**
+   * Bind the topic to the engine its agent is set to. Only for callers whose turns can run
+   * there; for any other the topic stays on the previous engine. A caller that has chosen
+   * the engine of its turn passes `metadata.harness` instead.
+   */
+  followAgentEngine?: boolean;
   groupId?: string | null;
   messages?: string[];
   metadata?: ChatTopicMetadata;

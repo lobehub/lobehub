@@ -10,6 +10,7 @@ import { idGenerator } from '@/database/utils/idGenerator';
 import { notShareVisitorTopic } from '@/database/utils/shareVisitor';
 import { topicLiveStatus } from '@/database/utils/topicRunStartedAt';
 import { notChannelTopic } from '@/database/utils/topicVisibility';
+import { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
 import {
   assertCanUseTopicTargets,
   canViewTopic,
@@ -24,12 +25,13 @@ import { TrashService } from '@/server/services/trash';
 import { BaseService } from '../common/base.service';
 import { processPaginationConditions } from '../helpers/pagination';
 import { projectPublicTopic, projectPublicUser } from '../helpers/public-fields';
-import type {
-  TopicCreateRequest,
-  TopicListQuery,
-  TopicListResponse,
-  TopicResponse,
-  TopicUpdateRequest,
+import {
+  type TopicCreateRequest,
+  type TopicListQuery,
+  type TopicListResponse,
+  type TopicResponse,
+  TopicUpdateMetadataSchema,
+  type TopicUpdateRequest,
 } from '../types/topic.type';
 
 interface TopicStatusOptions {
@@ -324,7 +326,11 @@ export class TopicService extends BaseService {
           favorite: favorite ?? false,
           groupId: groupId ?? null,
           id: idGenerator('topics'),
-          metadata: newTopicMetadata(this.guardCtx, agentId),
+          metadata: newTopicMetadata(this.guardCtx, {
+            agentId,
+            followAgentEngine: await admitsNewTopics(),
+            groupId,
+          }),
           sessionId: effectiveSessionId,
           title,
           ...this.buildWorkspacePayload({}),
@@ -361,7 +367,7 @@ export class TopicService extends BaseService {
       const permissionWhere = this.buildPermissionWhere(topics, permissionResult.condition);
       if (permissionWhere) whereConditions.push(permissionWhere);
 
-      const { model, provider, ...fields } = payload;
+      const { metadata, model, provider, ...fields } = payload;
       // Same co-editing gates as tRPC `updateTopicModel`: `use` access on the
       // conversation, and never a share visitor's topic.
       if (model && provider) {
@@ -371,7 +377,16 @@ export class TopicService extends BaseService {
       }
       const [updatedTopic] = await this.db
         .update(topics)
-        .set({ ...fields, updatedAt: new Date() })
+        .set({
+          ...fields,
+          // The server keeps the engine and the live turn of the topic next to what a caller sets.
+          ...(metadata && {
+            metadata: sql`(coalesce(${topics.metadata}, '{}'::jsonb) - ${sql.param(
+              Object.keys(TopicUpdateMetadataSchema.shape),
+            )}::text[]) || ${JSON.stringify(metadata)}::jsonb`,
+          }),
+          updatedAt: new Date(),
+        })
         .where(and(...whereConditions))
         .returning();
 

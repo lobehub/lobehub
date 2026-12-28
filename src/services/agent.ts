@@ -292,6 +292,13 @@ class AgentService {
     });
   };
 
+  /** The engine of this agent's new topics. No other write to the agent changes it. */
+  setAgentHarness = async (agentId: string, enabled: boolean) =>
+    lambdaClient.agent.setAgentHarness.mutate(
+      { agentId, enabled },
+      { context: { showNotification: false } },
+    );
+
   updateAgentConfig = async (
     agentId: string,
     config: PartialDeep<LobeAgentConfig>,

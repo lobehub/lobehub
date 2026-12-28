@@ -4,6 +4,7 @@ import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../../models/agentCop
 import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../../models/agentTransferJob';
 import type { AgentItem, NewChatGroupAgent } from '../../schemas';
 import { agents, chatGroups, chatGroupsAgents } from '../../schemas';
+import { withoutHarness } from '../../utils/agentEngine';
 import { GROUP_SUPERVISOR_ROLE, resolveGroupMembershipType } from '../../utils/groupMembership';
 import { AGENT_GROUP_COPY_SOURCE_MOVED, GROUP_HAS_INACCESSIBLE_MEMBER } from './constants';
 import { copyGroupConversationHistory } from './copyHistory';
@@ -142,7 +143,7 @@ export const duplicateGroup = async (
         avatar: member.agent.avatar,
         backgroundColor: member.agent.backgroundColor,
         // Config
-        chatConfig: member.agent.chatConfig,
+        chatConfig: withoutHarness(member.agent.chatConfig),
         description: member.agent.description,
         fewShots: member.agent.fewShots,
 

@@ -17,6 +17,7 @@ import { agents } from '@/database/schemas';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { followsAgentEngine } from '@/server/modules/AgentLoop/admission';
 import {
   createAgentConfigResolver,
   resolvePrecreatedTopicSnapshot,
@@ -213,6 +214,7 @@ export const projectWorkingDirectoryRouter = router({
         data: await ctx.topicModel.create({
           ...snapshot,
           agentId: input.agentId,
+          followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
           metadata: { ...snapshot.metadata, ...sandbox },
           projectId: input.projectId,
           title: input.title,
@@ -542,6 +544,7 @@ export const projectWorkingDirectoryRouter = router({
         data: await ctx.topicModel.create({
           ...snapshot,
           agentId: input.agentId,
+          followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
           // The reasoning snapshot lives in `metadata` too, so merge rather than
           // replace it with the directory pin.
           metadata: {

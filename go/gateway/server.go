@@ -75,7 +75,7 @@ type Server struct {
 	mu          sync.Mutex
 	connections sync.WaitGroup
 	users       map[string]map[*browser]struct{}
-	windows     map[windowOwner]int
+	windows     map[string]int
 	// Includes subscriptions that race ahead of the Worker's open.
 	subscribers           map[string]map[*browser]struct{}
 	writers               map[string]writerSlot
@@ -136,7 +136,7 @@ func New(cfg Config) (*Server, error) {
 		cfg: cfg, mux: http.NewServeMux(), ctx: ctx, cancel: cancel,
 		ops:         make(map[string]*operation),
 		users:       make(map[string]map[*browser]struct{}),
-		windows:     make(map[windowOwner]int),
+		windows:     make(map[string]int),
 		subscribers: make(map[string]map[*browser]struct{}),
 		startedAt:   time.Now().UnixMilli(),
 	}

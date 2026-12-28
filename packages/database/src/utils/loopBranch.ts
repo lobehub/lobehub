@@ -31,7 +31,7 @@ export function withoutBranch<T>(value: T): T {
 
 /** The metadata of a topic without its binding to the Go engine, for a copy that is not bound. */
 export function withoutEngine(metadata?: ChatTopicMetadata | null): ChatTopicMetadata {
-  const { harness: _harness, ...rest } = withoutBranch(metadata) ?? {};
+  const { harness: _harness, harnessUpgrade: _upgrade, ...rest } = withoutBranch(metadata) ?? {};
   // An imported topic is not checked, so the field may miss.
   if (isGoOperation(rest.runningOperation?.operationId)) delete rest.runningOperation;
   return rest;
