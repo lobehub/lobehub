@@ -75,6 +75,17 @@ describe('runLoroRoomJob routing by size', () => {
     });
   });
 
+  it("uses a caller's deadline in place of the job's own", async () => {
+    await runLoroRoomJob(
+      { editorData: smallPage, kind: 'loroSeed', title: 'Long' },
+      { bodyBytes: MiB, timeoutMs: 30_000 },
+    );
+
+    expect(pool.run).toHaveBeenCalledWith(expect.objectContaining({ kind: 'loroSeed' }), {
+      timeoutMs: 30_000,
+    });
+  });
+
   it('projects the room of a long page on a worker within 25 s', async () => {
     pool.run.mockResolvedValue({ markdown: '', threadId: 7 });
 

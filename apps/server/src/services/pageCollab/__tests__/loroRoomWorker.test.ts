@@ -10,7 +10,10 @@ import { buildFileParseWorker } from '../../../../../../scripts/buildFileParseWo
 
 // The real build artifact in real threads: what a deployment runs.
 const BUILD_TIMEOUT_MS = 180_000;
-const TEST_TIMEOUT_MS = 60_000;
+const TEST_TIMEOUT_MS = 120_000;
+// A cold thread on a loaded CI runner can take longer than the deployment deadline; these
+// tests check which thread runs each job, not how long it takes.
+const JOB_TIMEOUT_MS = 30_000;
 const WORKER_PATH_ENV = 'LORO_ROOM_WORKER_PATH';
 
 const editorDataOf = (markdown: string) => {
@@ -82,7 +85,10 @@ describe('Loro room jobs on disposable worker threads', () => {
       const seeds = [];
       for (let i = 0; i < 4; i++) {
         seeds.push(
-          await loaded.runLoroRoomJob({ editorData, kind: 'loroSeed', title: `Plan ${i}` }),
+          await loaded.runLoroRoomJob(
+            { editorData, kind: 'loroSeed', title: `Plan ${i}` },
+            { timeoutMs: JOB_TIMEOUT_MS },
+          ),
         );
       }
 
@@ -92,10 +98,10 @@ describe('Loro room jobs on disposable worker threads', () => {
       expect(new Set(threadIds).size).toBe(threadIds.length);
       expect(await allThreadsGone()).toBe(true);
 
-      const projected = await loaded.runLoroRoomJob({
-        kind: 'loroProject',
-        state: seeds[3].update,
-      });
+      const projected = await loaded.runLoroRoomJob(
+        { kind: 'loroProject', state: seeds[3].update },
+        { timeoutMs: JOB_TIMEOUT_MS },
+      );
       expect(projected.threadId).toBeGreaterThan(0);
       expect(projected.threadId).not.toBe(threadIds[3]);
       expect(projected.markdown).toContain('## Section 0');
@@ -112,7 +118,10 @@ describe('Loro room jobs on disposable worker threads', () => {
       loaded = await loadRunner(workerPath);
 
       // Short pages run on the request thread; sized as long ones, they take the threads.
-      const long = { bodyBytes: loaded.LORO_ROOM_IN_PROCESS_MAX_BODY_BYTES };
+      const long = {
+        bodyBytes: loaded.LORO_ROOM_IN_PROCESS_MAX_BODY_BYTES,
+        timeoutMs: JOB_TIMEOUT_MS,
+      };
       const results = await Promise.all(
         ['one', 'two', 'three'].map((word) =>
           loaded!.runLoroRoomJob(

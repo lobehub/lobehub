@@ -45,6 +45,11 @@ export interface RunLoroRoomJobOptions {
    * measures its editor data; a projection estimates them from the room state.
    */
   bodyBytes?: number;
+  /**
+   * Overrides the job's deadline on a worker thread ({@link LORO_ROOM_JOB_TIMEOUT_MS}). For
+   * tests on loaded runners, where a cold thread may take longer than a deployment does.
+   */
+  timeoutMs?: number;
 }
 
 const bodyBytesOf = (job: LoroRoomJob, { bodyBytes }: RunLoroRoomJobOptions) => {
@@ -120,7 +125,9 @@ export const runLoroRoomJob = async <J extends LoroRoomJob>(
       : undefined;
   if (pool) {
     try {
-      return await pool.run(job, { timeoutMs: LORO_ROOM_JOB_TIMEOUT_MS[job.kind] });
+      return await pool.run(job, {
+        timeoutMs: options.timeoutMs ?? LORO_ROOM_JOB_TIMEOUT_MS[job.kind],
+      });
     } catch (error) {
       if (!isHeadlessEditorUnavailableError(error) || !RUNS_HERE_INSTEAD.has(error.reason)) {
         throw error;
