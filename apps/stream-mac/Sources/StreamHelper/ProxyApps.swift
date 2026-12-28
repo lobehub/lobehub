@@ -73,8 +73,7 @@ public final class ProxyApps: @unchecked Sendable {
   @discardableResult
   public func ensure(_ spec: Spec) throws -> URL {
     let version = try templateVersion()
-    let url = root.appendingPathComponent(Self.folderName(spec.macName), isDirectory: true)
-      .appendingPathComponent(Self.folderName(spec.displayName) + ".app", isDirectory: true)
+    let url = place(spec)
     let recorded = lock.withLock { records[url.path] }
     if let recorded, recorded.templateVersion == version, recorded.deviceId == spec.deviceId, recorded.bundleId == spec.bundleId,
        spec.icon.map({ Self.digest($0) == recorded.iconDigest }) ?? true, FileManager.default.fileExists(atPath: url.path) {
@@ -82,6 +81,19 @@ public final class ProxyApps: @unchecked Sendable {
     }
     try make(spec, at: url, version: version)
     return url
+  }
+
+  /// <root>/<Mac name>/<app name>.app; a second Mac of the same name gets "<Mac name> (<short id>)"
+  /// rather than taking over the first one's app.
+  private func place(_ spec: Spec) -> URL {
+    func app(in folder: String) -> URL {
+      root.appendingPathComponent(folder, isDirectory: true)
+        .appendingPathComponent(Self.folderName(spec.displayName) + ".app", isDirectory: true)
+    }
+    let plain = app(in: Self.folderName(spec.macName))
+    guard let owner = lock.withLock({ records[plain.path]?.deviceId }), owner != spec.deviceId else { return plain }
+    let short = String(spec.deviceId.filter { $0.isLetter || $0.isNumber }.prefix(8))
+    return app(in: "\(Self.folderName(spec.macName)) (\(short))")
   }
 
   /// The bundle id: com.lobehub.remote.<Mac short id>[.<remote bundle id>].

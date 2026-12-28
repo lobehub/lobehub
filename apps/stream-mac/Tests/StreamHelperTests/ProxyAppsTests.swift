@@ -96,6 +96,23 @@ private func run(_ tool: String, _ args: [String]) throws -> Int32 {
   #expect((NSDictionary(contentsOf: screen.appendingPathComponent("Contents/Info.plist"))?["CFBundleIdentifier"] as? String) == "com.lobehub.remote.d3v1cestudio")
 }
 
+@Test func twoMacsOfTheSameNameEachKeepTheirOwnViewerApp() throws {
+  let dir = temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let template = try makeTemplate(in: dir, version: "1")
+  let apps = ProxyApps(template: template, root: dir.appendingPathComponent("Remote"), registry: dir.appendingPathComponent("proxy-apps.json"),
+                       viewerSocket: "/tmp/v.sock")
+  let first = try apps.ensure(.init(deviceId: "device-one", macName: "MacBook Pro"))
+  let second = try apps.ensure(.init(deviceId: "device-two", macName: "MacBook Pro"))
+  #expect(first != second)
+  // Each is its own Mac's, opening the first again leaves it as it was.
+  #expect(try apps.ensure(.init(deviceId: "device-one", macName: "MacBook Pro")) == first)
+  #expect(try apps.ensure(.init(deviceId: "device-two", macName: "MacBook Pro")) == second)
+  #expect((NSDictionary(contentsOf: first.appendingPathComponent("Contents/Info.plist"))?["CFBundleIdentifier"] as? String)
+    == "com.lobehub.remote.deviceone")
+  #expect(apps.cdhashes.count >= 2)
+}
+
 @Test func aProxyAppIsMadeAgainOnlyWhenTheTemplateChanges() throws {
   let dir = temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
