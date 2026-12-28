@@ -21,7 +21,7 @@ const item = {
   createdAt: new Date('2026-01-01T00:00:00Z'),
   files: [{ id: 'file', fileType: 'text/plain', name: 'notes', size: 7, url: 'private-url' }],
   id: 'u',
-  metadata: { activeBranchIndex: 1, loopRoute: 'private-route' },
+  metadata: { activeBranchIndex: 1, customRoute: 'private-route' },
   role: 'user',
   threadId: null,
   toolCallId: null,

@@ -18,6 +18,16 @@ import type {
 } from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import { readSkillMarkdownTitle } from '@/utils/skillMarkdown';
+
+export interface SkillLocation {
+  /** The agent whose own skill it is; a library skill has none. */
+  agentId?: string;
+  description?: string | null;
+  id: string;
+  name: string;
+  title?: string;
+}
 
 class AgentSkillService {
   // ===== Create =====
@@ -130,9 +140,26 @@ class AgentSkillService {
     return lambdaClient.agentSkills.listAllAgentOwned.query();
   }
 
-  /** Which agent owns a skill, for a link that carries only its id (`/skills/:id`). */
+  /** Which agent owns a skill; rejects with NOT_FOUND for one in the library. */
   locateAgentOwned(id: string) {
     return lambdaClient.agentSkills.locateAgentOwned.query({ id });
+  }
+
+  /**
+   * Where a skill lives, for a link that carries only its id (`/skills/:id`): in
+   * the library, or with one agent. The library goes first because it answers a
+   * miss with nothing, while the owner lookup rejects.
+   */
+  async locate(id: string): Promise<SkillLocation> {
+    const skill = await this.getById(id);
+    if (!skill) return this.locateAgentOwned(id);
+
+    return {
+      description: skill.description,
+      id: skill.id,
+      name: skill.name,
+      title: readSkillMarkdownTitle(skill.content),
+    };
   }
 
   /** One of an agent's own skills, with its `SKILL.md`, files and versions. */
