@@ -1,8 +1,9 @@
+import { matchDocumentIds } from '@lobechat/context-engine';
 import type { ContextReplaySnapshot } from '@lobechat/types';
-import { inArray } from 'drizzle-orm';
+import { and, eq, inArray, min, sql } from 'drizzle-orm';
 
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { messages } from '@/database/schemas';
+import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { isUuid } from '@/database/utils/uuid';
 import { redisService } from '@/server/services/redis';
@@ -16,25 +17,50 @@ const UNBOUNDED_PROVIDERS = new Set([
   'AgentDocumentMessageInjector',
 ]);
 
-const DOCUMENT_ID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|docs_\w+/gi;
-
 const bindingIdOf = (source: string) => {
   if (!source.startsWith('document:')) return undefined;
   const id = source.slice('document:'.length);
   return isUuid(id) ? id : undefined;
 };
 
-/** Every document or binding id the model was shown by these snapshots. */
+/** Every document, file or binding id these snapshots show the model. */
 const idsShown = (snapshots: ContextReplaySnapshot[]) =>
-  new Set(
-    snapshots
-      .flatMap(({ changes, system }) => [
-        ...(system ?? []),
-        ...changes.flatMap((change) => change.messages),
-      ])
-      .flatMap(({ content }) => JSON.stringify(content).match(DOCUMENT_ID) ?? [])
-      .map((id) => id.toLowerCase()),
-  );
+  snapshots
+    .flatMap(({ changes, system }) => [
+      ...(system ?? []),
+      ...changes.flatMap((change) => change.messages),
+    ])
+    .flatMap(({ content }) => matchDocumentIds(JSON.stringify(content)));
+
+/**
+ * What the whole conversation holds: when it started, which agents took part, and every
+ * document-like id its tools named. Read by topic, since a caller only loads the newest part of
+ * a long or compressed conversation, while the snapshots inherit from all of it.
+ */
+const conversationFacts = async (db: LobeChatDatabase, topicIds: string[]) => {
+  const inTopics = inArray(messages.topicId, topicIds);
+  const named = sql<string>`regexp_matches(
+    concat_ws(' ', ${messages.content}, ${messagePlugins.arguments}, ${messagePlugins.state}::text),
+    '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:docs|file)_[0-9A-Za-z_]+', 'g'
+  )`;
+  const [byAgent, toolIds] = await Promise.all([
+    db
+      .select({ agentId: messages.agentId, startedAt: min(messages.createdAt) })
+      .from(messages)
+      .where(inTopics)
+      .groupBy(messages.agentId),
+    db
+      .selectDistinct({ match: sql<string>`(${named})[1]` })
+      .from(messages)
+      .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(and(inTopics, eq(messages.role, 'tool'))),
+  ]);
+  return {
+    agentIds: byAgent.flatMap(({ agentId }) => agentId ?? []),
+    startedAt: new Date(Math.min(...byAgent.map(({ startedAt }) => startedAt!.getTime()))),
+    toolIds: toolIds.flatMap(({ match }) => matchDocumentIds(match)),
+  };
+};
 
 /**
  * Shortens the source lists of snapshots written when every document of the agent counted as a
@@ -43,18 +69,16 @@ const idsShown = (snapshots: ContextReplaySnapshot[]) =>
  * long as it stays active.
  *
  * A document is dropped only when its content cannot have been in a prompt: it is readable now,
- * has been progressive since before the conversation's first message, no snapshot shows its id,
- * and no other provider named it. Everything else stays and is checked as before, so a document
- * that was injected still resets the history when access to it is lost. A failed lookup throws,
- * like any other access check.
- *
- * Expects:
- * - `snapshots` are the ones the caller loaded for `messageIds`, the whole conversation.
+ * has been progressive since it was created or since before the conversation's first message,
+ * and neither a snapshot, another provider nor a tool of the conversation named it. Everything
+ * else stays and is checked as before, so a document that was injected still resets the history
+ * when access to it is lost. A failed lookup throws, like any other access check.
  */
 export const narrowLegacyDocumentSources = async (
   ctx: { agentId?: string; db: LobeChatDatabase; userId: string; workspaceId?: string },
-  messageIds: string[],
   snapshots: Record<string, ContextReplaySnapshot>,
+  /** False when the store could not be read: what was loaded may be older than what it holds. */
+  { persist }: { persist: boolean },
 ): Promise<Record<string, ContextReplaySnapshot>> => {
   const legacy = Object.values(snapshots).filter((snapshot) => !snapshot.injectedSourcesOnly);
   const isLong = ({ sourceIds }: ContextReplaySnapshot) =>
@@ -62,8 +86,22 @@ export const narrowLegacyDocumentSources = async (
     sourceIds.filter(bindingIdOf).length > LEGACY_DOCUMENT_SOURCE_LIMIT;
   if (!legacy.some(isLong)) return snapshots;
 
+  const written = await ctx.db
+    .select({ id: messages.id, topicId: messages.topicId })
+    .from(messages)
+    .where(
+      inArray(
+        messages.id,
+        legacy.map((snapshot) => snapshot.invocationId),
+      ),
+    );
+  const topicIds = [...new Set(written.flatMap(({ topicId }) => topicId ?? []))];
+  // Without a topic for each, there is no telling what else their conversation contained.
+  if (written.length < legacy.length || written.some(({ topicId }) => !topicId)) return snapshots;
+  const conversation = await conversationFacts(ctx.db, topicIds);
+
   const all = Object.values(snapshots);
-  const shown = idsShown(all);
+  const shown = new Set([...idsShown(all), ...conversation.toolIds]);
   const named = new Set(
     all.flatMap(({ changes }) =>
       changes
@@ -80,25 +118,15 @@ export const narrowLegacyDocumentSources = async (
     ),
   );
 
-  const rows = await ctx.db
-    .select({ agentId: messages.agentId, createdAt: messages.createdAt, id: messages.id })
-    .from(messages)
-    .where(inArray(messages.id, [...new Set(messageIds)]));
-  const found = new Set(rows.map((row) => row.id));
-  // Without the time of every snapshot there is nothing to compare a document's last change to.
-  if (legacy.some((snapshot) => !found.has(snapshot.invocationId))) return snapshots;
-
   const kept = new Set(
     await new AgentDocumentModel(
       ctx.db,
       ctx.userId,
       ctx.workspaceId,
     ).listPossiblyInjectedBindingIds([...unseen], {
-      agentIds: [
-        ...new Set([ctx.agentId, ...rows.map((row) => row.agentId)].filter((id) => !!id)),
-      ] as string[],
-      listedDocumentIds: [...shown].filter((id) => id.startsWith('docs_')),
-      unchangedSince: new Date(Math.min(...rows.map((row) => row.createdAt.getTime()))),
+      agentIds: [...new Set([...(ctx.agentId ? [ctx.agentId] : []), ...conversation.agentIds])],
+      listedDocumentIds: [...shown].filter((id) => !isUuid(id)),
+      unchangedSince: conversation.startedAt,
     }),
   );
   const keep = (source: string) => {
@@ -114,7 +142,7 @@ export const narrowLegacyDocumentSources = async (
     injectedSourcesOnly: true,
     sourceIds: snapshot.sourceIds.filter(keep),
   }));
-  await redisService.contextReplay.replace(ctx.userId, narrowed);
+  if (persist) await redisService.contextReplay.replace(ctx.userId, narrowed);
 
   return {
     ...snapshots,

@@ -1,16 +1,25 @@
 // @vitest-environment node
 import { MessagesEngine, withContextReplays } from '@lobechat/context-engine';
 import type { ContextReplaySnapshot, UIChatMessage } from '@lobechat/types';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
-import { agentDocuments, agents, documents, messages, topics, users } from '@/database/schemas';
+import {
+  agentDocuments,
+  agents,
+  documents,
+  files,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 import { redisService } from '@/server/services/redis';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
-import { loadContextReplays, revokedContextSources } from './index';
+import { heldAgentDocuments, loadContextReplays, revokedContextSources } from './index';
 
 const db = await getTestDB();
 const userId = 'document-sources-user';
@@ -45,27 +54,23 @@ afterEach(async () => {
 
 /** Bulk progressive documents; a higher index is more recently updated. */
 const seed = async (count: number) => {
-  const rows = Array.from({ length: count }, (_, index) => ({
-    fileType: 'markdown',
-    filename: `bulk-${index}.md`,
-    id: `docs_sources_${index}`,
-    source: `test://bulk-${index}`,
-    sourceType: 'agent' as const,
-    title: `Bulk ${index}`,
-    totalCharCount: 10,
-    totalLineCount: 1,
-    userId,
-  }));
-  await db.insert(documents).values(rows);
-  await db.insert(agentDocuments).values(
-    rows.map(({ id }, index) => ({
-      agentId,
-      documentId: id,
-      policyLoad: PolicyLoad.PROGRESSIVE,
-      updatedAt: new Date(seededAt.getTime() + index * 1000),
-      userId,
-    })),
-  );
+  await db.execute(sql`
+    INSERT INTO documents
+      (id, file_type, filename, source, source_type, title, total_char_count, total_line_count,
+        user_id)
+    SELECT 'docs_sources_' || n, 'markdown', 'bulk-' || n || '.md', 'test://bulk-' || n, 'agent',
+      'Bulk ' || n, 10, 1, ${userId}
+    FROM generate_series(0, ${count - 1}::int) n
+  `);
+  await db.execute(sql`
+    INSERT INTO agent_documents (agent_id, document_id, policy_load, updated_at, user_id)
+    SELECT ${agentId}, 'docs_sources_' || n, ${PolicyLoad.PROGRESSIVE},
+      ${seededAt.toISOString()}::timestamptz + n * interval '1 second', ${userId}
+    FROM generate_series(0, ${count - 1}::int) n
+  `);
+  // Tables filled a moment ago have no statistics, and the planner guesses wrong without them.
+  await db.execute(sql`ANALYZE ${agentDocuments}`);
+  await db.execute(sql`ANALYZE ${documents}`);
 };
 /** A raw `always` document: its body is injected, its id is not. */
 const createRules = async () => {
@@ -85,10 +90,39 @@ const message = (id: string) =>
     role: id.startsWith('u') ? 'user' : 'assistant',
   }) as UIChatMessage;
 
+/** A search that quotes `ids`, as the tool row that follows the assistant message `parent`. */
+const searchResult = (parent: string, ids: string[]) =>
+  ({
+    content: ids.map((id) => `<document id="${id}">EXCERPT OF ${id}</document>`).join('\n'),
+    id: `document-sources-${parent}-tool`,
+    plugin: {
+      apiName: 'searchKnowledgeBase',
+      arguments: '{"query":"plan"}',
+      identifier: 'builtin-knowledge-base',
+      type: 'builtin',
+    },
+    pluginState: { documents: ids.map((documentId) => ({ documentId })) },
+    role: 'tool',
+    tool_call_id: `call-${parent}`,
+  }) as unknown as UIChatMessage;
+const calling = (id: string) =>
+  ({
+    ...message(id),
+    tools: [
+      {
+        apiName: 'searchKnowledgeBase',
+        arguments: '{"query":"plan"}',
+        id: `call-${id}`,
+        identifier: 'builtin-knowledge-base',
+        type: 'builtin',
+      },
+    ],
+  }) as UIChatMessage;
+
 /** One model call: load the snapshots, build the prompt, check it again before dispatch. */
-const step = async (history: string[], invocation: string) => {
+const step = async (history: (string | UIChatMessage)[], invocation: string) => {
   const invocationId = `document-sources-${invocation}`;
-  const conversation = history.map(message);
+  const conversation = history.map((item) => (typeof item === 'string' ? message(item) : item));
   const { snapshots } = await loadContextReplays(ctx, [
     ...conversation.map(({ id }) => id),
     invocationId,
@@ -96,6 +130,7 @@ const step = async (history: string[], invocation: string) => {
   const result = await new MessagesEngine({
     agentDocuments: toAgentContextDocuments(await model.findContextByAgent(agentId)),
     contextReplay: {
+      findHeldDocuments: (ids) => heldAgentDocuments(ctx, ids),
       invocationId,
       validateSources: (ids) => revokedContextSources(ctx, ids),
     },
@@ -275,5 +310,175 @@ describe('agent documents as context sources', () => {
 
     await expect(step(['u1', 'a1', 'u2'], 'a2')).rejects.toThrow('connection reset');
     expect(stored.get(legacy.invocationId)).toEqual(legacy);
+  });
+
+  describe('documents reached through a tool', () => {
+    const unlisted = 'docs_sources_0';
+    const bindingOf = async (documentId: string) =>
+      (await db.select().from(agentDocuments).where(eq(agentDocuments.documentId, documentId)))[0]
+        .id;
+    const revocations = [
+      ['lost READ access', (id: string) => setAccess(id, 0)],
+      [
+        'was permanently deleted',
+        (id: string) => db.delete(agentDocuments).where(eq(agentDocuments.id, id)),
+      ],
+    ] as const;
+
+    it.each(revocations)(
+      'drops answers built on an excerpt of an unlisted document which %s',
+      async (_case, revoke) => {
+        await seed(300);
+        const stored = store();
+        const asked = ['u1', calling('a1'), searchResult('a1', [unlisted])];
+        const answered = await step(asked, 'a2');
+        expect(answered.snapshot.sourceIds).toContain(`document:${await bindingOf(unlisted)}`);
+        stored.set(answered.snapshot.invocationId, answered.snapshot);
+
+        await revoke(await bindingOf(unlisted));
+        const next = await step([...asked, 'a2', 'u2'], 'a3');
+
+        expect(next.text).not.toContain('ANSWER a2');
+        expect(next.text).not.toContain('EXCERPT OF');
+        expect(next.text).toContain('question u2');
+      },
+    );
+
+    it.each(revocations)(
+      'drops the excerpt itself mid-run when its document %s',
+      async (_case, revoke) => {
+        await seed(300);
+        const stored = store();
+        const asked = [
+          'u1',
+          calling('a1'),
+          searchResult('a1', [unlisted]),
+          calling('a2'),
+          searchResult('a2', ['docs_sources_299']),
+        ];
+        const second = await step(asked.slice(0, 3), 'a2');
+        stored.set(second.snapshot.invocationId, second.snapshot);
+
+        await revoke(await bindingOf(unlisted));
+        const next = await step(asked, 'a3');
+
+        expect(next.text).not.toContain(`EXCERPT OF ${unlisted}`);
+        expect(next.text).toContain('question u1');
+      },
+    );
+
+    it('keeps the history when the document was only removed, or never was the agent’s', async () => {
+      await seed(300);
+      const page = 'docs_LibraryPage';
+      await db.insert(documents).values({
+        fileType: 'markdown',
+        filename: 'page.md',
+        id: page,
+        source: 'test://page',
+        sourceType: 'agent',
+        title: 'Page',
+        totalCharCount: 1,
+        totalLineCount: 1,
+        userId,
+      });
+      const stored = store();
+      const asked = ['u1', calling('a1'), searchResult('a1', [unlisted, page])];
+      const answered = await step(asked, 'a2');
+      expect(JSON.stringify(answered.snapshot.sourceIds)).not.toContain(page);
+      stored.set(answered.snapshot.invocationId, answered.snapshot);
+
+      await db
+        .update(agentDocuments)
+        .set({ deletedAt: new Date(), policyLoad: PolicyLoad.DISABLED })
+        .where(eq(agentDocuments.documentId, unlisted));
+      const next = await step([...asked, 'a2', 'u2'], 'a3');
+
+      expect(next.text).toContain('ANSWER a2');
+    });
+
+    it('recognises a document by the uploaded file a search quotes', async () => {
+      await seed(300);
+      await db
+        .insert(files)
+        .values({ fileType: 'pdf', id: 'file_Sources', name: 'a.pdf', size: 1, url: 'a', userId });
+      await db.update(documents).set({ fileId: 'file_Sources' }).where(eq(documents.id, unlisted));
+      store();
+
+      const { snapshot } = await step(
+        ['u1', calling('a1'), searchResult('a1', ['file_Sources'])],
+        'a2',
+      );
+      expect(snapshot.sourceIds).toContain(`document:${await bindingOf(unlisted)}`);
+    });
+
+    it('keeps documents the conversation’s tools named when it shortens a legacy snapshot', async () => {
+      await seed(1000);
+      // The tool row is in the conversation but outside the window the caller loaded.
+      await db.insert(messages).values({
+        agentId,
+        content: `<document id="docs_sources_1">x</document>`,
+        createdAt: startedAt,
+        id: 'document-sources-t0',
+        role: 'tool',
+        topicId,
+        userId,
+      });
+      await db.insert(messagePlugins).values({
+        id: 'document-sources-t0',
+        state: { id: await bindingOf('docs_sources_2') },
+        userId,
+      });
+      store();
+      const first = await step(['u1'], 'a1');
+      const stored = store(await asLegacy(first.snapshot));
+
+      await step(['u1', 'a1', 'u2'], 'a2');
+
+      const kept = stored.get(first.snapshot.invocationId)!.sourceIds;
+      expect(kept).toHaveLength(102);
+      expect(kept).toContain(`document:${await bindingOf('docs_sources_1')}`);
+      expect(kept).toContain(`document:${await bindingOf('docs_sources_2')}`);
+    });
+  });
+
+  it('compares a legacy list with the start of the conversation, not of the loaded window', async () => {
+    await seed(1000);
+    const rules = await createRules();
+    store();
+    const first = await step(['u1'], 'a1');
+    const stored = store(await asLegacy(first.snapshot));
+    // An earlier message the caller did not load; `rules` became progressive in between.
+    await db.insert(messages).values({
+      agentId,
+      content: 'earlier',
+      createdAt: new Date('2025-12-01T00:00:00Z'),
+      id: 'document-sources-u0',
+      role: 'user',
+      topicId,
+      userId,
+    });
+    await db
+      .update(agentDocuments)
+      .set({ policyLoad: PolicyLoad.PROGRESSIVE, updatedAt: new Date('2025-12-15T00:00:00Z') })
+      .where(eq(agentDocuments.id, rules.id));
+
+    await step(['u1', 'a1', 'u2'], 'a2');
+    expect(stored.get(first.snapshot.invocationId)?.sourceIds).toContain(`document:${rules.id}`);
+  });
+
+  it('does not store snapshots it could not read from the store', async () => {
+    await seed(300);
+    store();
+    const first = await step(['u1'], 'a1');
+    const legacy = await asLegacy(first.snapshot);
+    vi.spyOn(redisService.contextReplay, 'getMany').mockResolvedValue({
+      snapshots: { [legacy.invocationId]: legacy },
+      storeFailed: true,
+    });
+    const replace = vi.spyOn(redisService.contextReplay, 'replace').mockResolvedValue();
+
+    const next = await step(['u1', 'a1', 'u2'], 'a2');
+    expect(next.snapshot.sourceIds).toHaveLength(100);
+    expect(replace).not.toHaveBeenCalled();
   });
 });

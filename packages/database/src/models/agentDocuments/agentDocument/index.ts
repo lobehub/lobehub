@@ -390,6 +390,11 @@ export class AgentDocumentModel {
     return queries.listUnreadableRefs(this.ctx, agentId, refs);
   }
 
+  /** Which of these binding, document or file ids are the agent's documents, with their binding ids. */
+  async findBindingIdsByRefs(agentId: string, ids: string[]): Promise<Record<string, string[]>> {
+    return queries.findBindingIdsByRefs(this.ctx, agentId, ids);
+  }
+
   /** Which of these binding ids earlier prompts of a conversation may have shown. */
   async listPossiblyInjectedBindingIds(
     bindingIds: string[],

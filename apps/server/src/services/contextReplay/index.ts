@@ -41,11 +41,14 @@ interface ReplayAccessContext {
   workspaceId?: string;
 }
 
+const documentScopeOf = ({ shareVisitor, topicId }: ReplayAccessContext) =>
+  shareVisitor
+    ? agentShareDocumentAccessScope({ ...shareVisitor, topicId: topicId ?? '' })
+    : ordinaryDocumentAccessScope;
+
 /** Re-check old dependencies, not merely the resources selected for this turn. */
 export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds: string[]) => {
-  const documentScope = ctx.shareVisitor
-    ? agentShareDocumentAccessScope({ ...ctx.shareVisitor, topicId: ctx.topicId ?? '' })
-    : ordinaryDocumentAccessScope;
+  const documentScope = documentScopeOf(ctx);
   const documents = new AgentDocumentsService(
     ctx.db,
     ctx.userId,
@@ -200,6 +203,20 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
   return sourceIds.filter((source) => revoked.has(source));
 };
 
+/** Which of these ids are documents of the conversation's agent, mapped to their binding ids. */
+export const heldAgentDocuments = async (
+  ctx: ReplayAccessContext,
+  ids: string[],
+): Promise<Record<string, string[]>> =>
+  ctx.agentId
+    ? new AgentDocumentModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId,
+        documentScopeOf(ctx),
+      ).findBindingIdsByRefs(ctx.agentId, ids)
+    : {};
+
 export const redactRevokedSnapshots = (
   snapshots: Record<string, ContextReplaySnapshot>,
   revoked: string[],
@@ -235,7 +252,7 @@ export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]
   if (!Object.keys(stored).length)
     return { invalidatedBy: [] as string[], snapshots: stored, storeFailed };
   await assertCanViewMessageTargets(ctx, Object.keys(stored));
-  const snapshots = await narrowLegacyDocumentSources(ctx, ids, stored);
+  const snapshots = await narrowLegacyDocumentSources(ctx, stored, { persist: !storeFailed });
   const revoked = await revokedContextSources(
     ctx,
     Object.values(snapshots).flatMap((snapshot) => snapshot.sourceIds),

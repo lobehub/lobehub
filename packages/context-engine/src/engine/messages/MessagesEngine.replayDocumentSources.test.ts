@@ -80,14 +80,14 @@ describe('agent documents recorded as replay sources', () => {
     expect(checkedDocuments).not.toContain('document:binding-0');
   });
 
-  it('records a collapsed folder by its own id instead of every document inside', async () => {
+  it('records none of the documents inside a collapsed folder, nor the folder', async () => {
     const inFolder = Array.from({ length: 500 }, (_, index) =>
       progressive(index, { folderTitle: 'Archive', parentId: 'docs_folder', parentKind: 'folder' }),
     );
     const { checkedDocuments, text } = await run({ agentDocuments: inFolder });
 
     expect(text).toContain('Archive');
-    expect(checkedDocuments).toEqual(['document:docs_folder']);
+    expect(checkedDocuments).toEqual([]);
   });
 
   it('records full documents at every position and skips what is never injected', async () => {
@@ -155,12 +155,63 @@ describe('agent documents recorded as replay sources', () => {
     expect(snapshotDocuments).not.toContain('document:binding-129');
   });
 
-  it('withholds a folder row when the folder is revoked', async () => {
+  it('withholds the row of a document with nested documents when that document is revoked', async () => {
     const agentDocuments = [0, 1].map((index) =>
-      progressive(index, { folderTitle: 'SECRET', parentId: 'docs_folder', parentKind: 'folder' }),
+      progressive(index, { folderTitle: 'SECRET', parentId: 'docs_Flow', parentKind: 'document' }),
     );
-    const { text } = await run({ agentDocuments }, (source) => source === 'document:docs_folder');
+    expect((await run({ agentDocuments })).text).toContain('SECRET');
+    const { checkedDocuments, text } = await run(
+      { agentDocuments },
+      (source) => source === 'document:docs_Flow',
+    );
+    expect(checkedDocuments).toEqual(['document:docs_Flow']);
     expect(text).not.toContain('SECRET');
+  });
+
+  it('keeps later results of a run whose earlier answers were dropped', async () => {
+    const result = (id: string, documentId: string) =>
+      ({
+        content: `RESULT ${id} ${documentId}`,
+        id,
+        plugin: { apiName: 'searchKnowledgeBase', identifier: 'builtin-knowledge-base' },
+        role: 'tool',
+        tool_call_id: `call-${id}`,
+      }) as unknown as UIChatMessage;
+    const call = (id: string, tool: string, invalidated: boolean) =>
+      ({
+        content: `CALL ${id}`,
+        id,
+        metadata: {
+          contextReplay: {
+            changes: [],
+            invalidated,
+            invocationId: id,
+            sessionKey: 's',
+            sourceIds: [],
+            version: 1,
+          },
+        },
+        role: 'assistant',
+        tools: [{ apiName: 'searchKnowledgeBase', id: `call-${tool}`, identifier: 'x' }],
+      }) as unknown as UIChatMessage;
+
+    const { text } = await run({
+      contextReplay: { findHeldDocuments: async () => ({}), invocationId: 'a4' },
+      messages: [
+        user('u1'),
+        call('a1', 't1', false),
+        result('t1', 'docs_Gone'),
+        call('a2', 't2', true),
+        result('t2', 'docs_Other'),
+        call('a3', 't3', false),
+        result('t3', 'docs_Library'),
+      ],
+    });
+
+    // `a2` answered from a revoked document, and `t1` names one that is no longer the agent's.
+    expect(text).not.toContain('RESULT t1');
+    expect(text).not.toContain('RESULT t2');
+    expect(text).toContain('RESULT t3');
   });
 
   it('drops the history that depended on an injected document once it is revoked', async () => {

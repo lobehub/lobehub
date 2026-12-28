@@ -17,6 +17,7 @@ import {
   type SQL,
   sql,
 } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 
 import {
   AGENT_SKILL_TEMPLATE_ID,
@@ -456,22 +457,77 @@ export async function listUnreadableRefs(
 }
 
 /**
+ * Which of `ids` are documents of `agentId`, and through which binding.
+ *
+ * Use when:
+ * - Working out which of the ids a conversation mentions are the agent's own documents. An id
+ *   may be a binding, a document, or an uploaded file behind a document.
+ *
+ * Returns:
+ * - Each id that matches, with its binding ids (a file can back several). Removed, paused and unreadable bindings count,
+ *   and so do `private` ones the conversation cannot see: whether the document may still be
+ *   used is a separate question ({@link listUnreadableRefs}). Folders have no content and do not.
+ */
+export async function findBindingIdsByRefs(
+  ctx: AgentDocumentContext,
+  agentId: string,
+  ids: string[],
+): Promise<Record<string, string[]>> {
+  const unique = [...new Set(ids)];
+  // One lookup per id type, each through its own index; an OR over all three reads every
+  // document of the agent instead.
+  const lookup = async (values: string[], column: PgColumn) =>
+    values.length === 0
+      ? []
+      : ctx.db
+          .select({ bindingId: agentDocuments.id, ref: column })
+          .from(agentDocuments)
+          .innerJoin(documents, eq(agentDocuments.documentId, documents.id))
+          .where(
+            and(
+              inArray(column, values),
+              agentDocOwnership(withPrivateDocuments(ctx)),
+              eq(agentDocuments.agentId, agentId),
+              ne(documents.fileType, DOCUMENT_FOLDER_TYPE),
+            ),
+          );
+  const rows = await Promise.all([
+    lookup(
+      unique.filter((id) => isUuid(id)),
+      agentDocuments.id,
+    ),
+    lookup(
+      unique.filter((id) => id.startsWith('docs_')),
+      agentDocuments.documentId,
+    ),
+    lookup(
+      unique.filter((id) => id.startsWith('file_')),
+      documents.fileId,
+    ),
+  ]);
+  const held: Record<string, string[]> = {};
+  for (const { bindingId, ref } of rows.flat()) (held[ref as string] ??= []).push(bindingId);
+  return held;
+}
+
+/**
  * Which of these bindings an earlier prompt may have shown, given what it is known to have listed.
  *
  * Use when:
  * - Reducing a recorded list of every document an agent had to what its prompts could contain.
- *   A document that stayed progressive only ever appears as an index row; its body is read
- *   through a tool, which records its own source.
+ *   A document that stayed progressive only ever appears as an index row, or in the result of a
+ *   tool that names it.
  *
  * Expects:
  * - `agentIds` are the agents whose documents the list may hold.
- * - `listedDocumentIds` are `documents.id` values the prompts name, such as a folder row.
+ * - `listedDocumentIds` are `documents.id` and `documents.file_id` values the prompts or the
+ *   tool results of the conversation name.
  * - `unchangedSince` is no later than the first of those prompts.
  *
  * Returns:
  * - Every id that is not provably unseen: `always` or disabled now, changed since
- *   `unchangedSince` (the load policy may be what changed), backing a listed document, no
- *   longer readable, or gone.
+ *   `unchangedSince` other than by being created (the load policy may be what changed),
+ *   backing a listed document, no longer readable, or gone.
  */
 export async function listPossiblyInjectedBindingIds(
   ctx: AgentDocumentContext,
@@ -481,6 +537,7 @@ export async function listPossiblyInjectedBindingIds(
   const ids = [...new Set(bindingIds)];
   if (ids.length === 0 || options.agentIds.length === 0) return ids;
 
+  const listedFileIds = options.listedDocumentIds.filter((id) => id.startsWith('file_'));
   const unseen = ctx.db
     .select({ id: agentDocuments.id })
     .from(agentDocuments)
@@ -490,10 +547,23 @@ export async function listPossiblyInjectedBindingIds(
         agentDocOwnership(ctx),
         inArray(agentDocuments.agentId, options.agentIds),
         eq(agentDocuments.policyLoad, PolicyLoad.PROGRESSIVE),
-        lt(agentDocuments.updatedAt, options.unchangedSince),
+        or(
+          lt(agentDocuments.updatedAt, options.unchangedSince),
+          // Created during the conversation and never changed: progressive from the start.
+          eq(agentDocuments.updatedAt, agentDocuments.createdAt),
+        ),
         isReadableBinding(),
         options.listedDocumentIds.length > 0
           ? notInArray(agentDocuments.documentId, options.listedDocumentIds)
+          : undefined,
+        listedFileIds.length > 0
+          ? notInArray(
+              agentDocuments.documentId,
+              ctx.db
+                .select({ id: documents.id })
+                .from(documents)
+                .where(inArray(documents.fileId, listedFileIds)),
+            )
           : undefined,
       ),
     );

@@ -29,8 +29,9 @@ export interface ContextReplaySnapshot {
   executionBinding?: ContextReplayExecutionBinding;
   historyStartId?: string;
   /**
-   * Its sources, inherited ones included, name only what a prompt showed. Absent on snapshots
-   * that may still list every document of the agent.
+   * Its sources, inherited ones included, are limited to documents a prompt showed or a tool
+   * named, plus the few a shortened older list could not rule out. Absent on snapshots that may
+   * still list every document of the agent.
    */
   injectedSourcesOnly?: boolean;
   invalidated?: boolean;
@@ -61,9 +62,15 @@ export interface ContextReplayInput {
   actorId?: string;
   committedSnapshot?: ContextReplaySnapshot;
   executionBinding?: ContextReplayExecutionBinding;
+  /**
+   * Which of these ids are documents of the agent: a binding id, or the id of the document or
+   * uploaded file behind it. Maps each to its binding ids and leaves out the rest. Readable or
+   * not: `validateSources` judges that.
+   */
+  findHeldDocuments?: (ids: string[]) => Promise<Record<string, string[]>>;
   historyStartId?: string;
   /**
-   * Agent document and folder ids this build checked and may inject. Set by the engine, never
+   * Agent document and parent document ids this build checked and may inject. Set by the engine, never
    * by the host; the document injectors render nothing outside it.
    */
   injectableDocumentRefs?: ReadonlySet<string>;

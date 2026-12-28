@@ -13,6 +13,7 @@ import {
   contextReplaySnapshots,
 } from '../../../utils/contextReplayMessages';
 import { filterMemorySources, memorySourceIds } from '../../../utils/memorySources';
+import { collectNamedDocumentIds } from '../../../utils/namedDocumentIds';
 import type { MessagesEngineParams } from '../types';
 
 // Losing these changes what the next call may say, not who may read the conversation.
@@ -31,8 +32,8 @@ export const isWithholdableContextSource = (source: string) =>
 
 /**
  * The agent documents each injector puts into this prompt. Documents the prompt does not show
- * (past the index caps, inside a collapsed folder, at a manual position) are not sources: there
- * is nothing of them to withhold, and a read of one is tracked by its own `document-read:`.
+ * (past the index caps, inside a collapsed folder, at a manual position) are not its sources.
+ * One that a tool returned instead is recorded as `ToolNamedDocuments`.
  */
 const agentDocumentSources = (params: MessagesEngineParams, messages: UIChatMessage[]) => {
   const documents = params.agentDocuments ?? [];
@@ -44,7 +45,8 @@ const agentDocumentSources = (params: MessagesEngineParams, messages: UIChatMess
       ? collectInjectedDocumentRefs(documents, positions, context).map((ref) => `document:${ref}`)
       : [];
 
-  // A change note names documents the index may no longer list.
+  // A change note names documents the index may no longer list. One that is no longer among the
+  // agent's documents either has only its title in the note, and that stays.
   const known = new Set(documents.map((doc) => doc.id));
   const noted = enabled
     ? messages
@@ -76,6 +78,8 @@ export const prepareContextReplay = async (
     : -1;
   const visibleMessages = start >= 0 ? params.messages.slice(start) : params.messages;
   const documents = agentDocumentSources(params, visibleMessages);
+  const namedIds = replay.findHeldDocuments ? collectNamedDocumentIds(visibleMessages) : [];
+  const heldDocuments = (namedIds.length > 0 && (await replay.findHeldDocuments?.(namedIds))) || {};
   const knowledge = [
     ...(params.knowledge?.fileContents ?? []).map((file) => `file:${file.fileId}`),
     ...(params.knowledge?.knowledgeBases ?? []).map((kb) => `knowledgeBase:${kb.id}`),
@@ -87,6 +91,9 @@ export const prepareContextReplay = async (
       (read) => `document-read:${read.documentId}`,
     ),
     ...documents,
+    ToolNamedDocuments: [...new Set(Object.values(heldDocuments).flat())].map(
+      (id) => `document:${id}`,
+    ),
     ActiveTopicDocumentContextInjector: initial?.activeTopicDocument
       ? [
           `document:${initial.activeTopicDocument.agentDocumentId ?? initial.activeTopicDocument.documentId}`,
@@ -258,19 +265,35 @@ export const prepareContextReplay = async (
   // assistant and tool messages. Without them every step of the run sees the same input
   // and repeats the same tool call until the repeat guard stops it. Output that depended
   // on a revoked source still goes, with every tool result of the same call.
-  const dependsOnRevoked = (message: UIChatMessage) =>
+  const answeredFromRevoked = (message: UIChatMessage) =>
     contextReplaySnapshots([message]).some(
       (snapshot) =>
         snapshot.invalidated || snapshot.sourceIds.some((source) => revoked.has(source)),
-    ) ||
+    );
+  const dependsOnRevoked = (message: UIChatMessage) =>
+    answeredFromRevoked(message) ||
     collectDocumentReads([message]).some(
       ({ documentId }) =>
         revoked.has(`document-read:${documentId}`) || revoked.has(`document:${documentId}`),
     );
   const currentTurn = (messages: UIChatMessage[]) => {
+    const lastRevokedAnswer = messages.findLastIndex(answeredFromRevoked);
+    // The binding of a deleted document cannot be looked up any more. So a result an answer from
+    // a revoked source could see goes when it names any id that is not a document of the agent
+    // now. Later results stay: dropping them on every step would make the run repeat its calls.
+    const namesRevokedDocument = (message: UIChatMessage, index: number) =>
+      collectNamedDocumentIds([message]).some((id) =>
+        heldDocuments[id]
+          ? heldDocuments[id].some((bindingId) => revoked.has(`document:${bindingId}`))
+          : !!replay.findHeldDocuments && index < lastRevokedAnswer,
+      );
     const revokedCalls = new Set(
       messages
-        .filter((message) => message.role === 'tool' && dependsOnRevoked(message))
+        .filter(
+          (message, index) =>
+            message.role === 'tool' &&
+            (dependsOnRevoked(message) || namesRevokedDocument(message, index)),
+        )
         .flatMap((message) => (message.tool_call_id ? [message.tool_call_id] : [])),
     );
     const droppedCalls = new Set<string>();

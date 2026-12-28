@@ -65,8 +65,8 @@ export interface AgentDocumentFilterContext {
   currentTime?: Date;
   currentUserMessage?: string;
   /**
-   * The document and folder ids whose access was checked for this request. When set, a
-   * document or folder row outside it is not rendered, so nothing reaches the model that was
+   * The document ids whose access was checked for this request. When set, a document, or the
+   * row of a parent document, outside it is not rendered, so nothing reaches the model that was
    * not also recorded as a source ({@link collectInjectedDocumentRefs}). Rows left out are
    * counted as not listed.
    */
@@ -430,7 +430,7 @@ function selectIndexRows(
     AGENT_DOCUMENT_INDEX_MAX_ROWS,
   );
   const folders = partitioned.folders
-    .filter((folder) => isInjectable(folder.parentId, context))
+    .filter((folder) => folder.kind === 'folder' || isInjectable(folder.parentId, context))
     .map((folder) => ({ folder, time: newestTime(folder.docs) }))
     .sort((a, b) => b.time - a.time)
     .slice(0, AGENT_DOCUMENT_INDEX_MAX_FOLDERS)
@@ -447,8 +447,10 @@ function selectIndexRows(
 
 /**
  * Ids of what the injectors for `positions` put into the prompt, with the same filters and
- * caps they render with: every full document, every document the index lists, and the folder
- * of every collapsed row (its title is shown; the documents inside are only counted).
+ * caps they render with: every full document, every document the index lists, and the parent
+ * document of every collapsed row (its title is shown; the documents inside are only counted).
+ * A plain folder is not a document: deleting an emptied one must not cost the conversation its
+ * history.
  *
  * An agent can hold tens of thousands of progressive documents. Only what is returned here
  * needs its access checked, so that cost follows the prompt and not the agent's library.
@@ -465,7 +467,7 @@ export function collectInjectedDocumentRefs(
     return [
       ...docs.filter((doc) => doc.policyLoad === 'always').flatMap((doc) => doc.id ?? []),
       ...flat.flatMap((doc) => doc.id ?? []),
-      ...folders.map((folder) => folder.parentId),
+      ...folders.flatMap((folder) => (folder.kind === 'document' ? folder.parentId : [])),
     ];
   });
 }
