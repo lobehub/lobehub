@@ -25,6 +25,8 @@ const (
 	Result   Kind = "result"
 	Input    Kind = "input"
 	Claiming Kind = "claim"
+	// Ready says that a client can run a model call the turn waits with.
+	Ready Kind = "ready"
 )
 
 type Signal struct {

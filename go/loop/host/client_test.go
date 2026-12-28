@@ -16,6 +16,7 @@ import (
 )
 
 type fake struct {
+	model func(context.Context, *loopv1.RelayModelCallRequest, *connect.ServerStream[loopv1.RelayModelCallEvent]) error
 	tool  func(context.Context, *loopv1.ExecuteToolRequest, *connect.ServerStream[loopv1.ExecuteToolEvent]) error
 	event func(*loopv1.TurnEvent) error
 	seen  []string
@@ -31,6 +32,12 @@ func (f *fake) OnTurnEvent(ctx context.Context, r *loopv1.TurnEvent) (*loopv1.Tu
 	call, _ := connect.CallInfoForHandlerContext(ctx)
 	f.seen = append(f.seen, call.RequestHeader().Get("Authorization"))
 	return &loopv1.TurnEventAck{}, f.event(r)
+}
+
+func (f *fake) RelayModelCall(ctx context.Context, r *loopv1.RelayModelCallRequest, s *connect.ServerStream[loopv1.RelayModelCallEvent]) error {
+	call, _ := connect.CallInfoForHandlerContext(ctx)
+	f.seen = append(f.seen, call.RequestHeader().Get("Authorization"))
+	return f.model(ctx, r, s)
 }
 
 func serve(t *testing.T, f *fake) *Client {
@@ -73,6 +80,36 @@ func TestEventsArriveWhileAToolRuns(t *testing.T) {
 	}
 	if f.seen[0] != "Bearer secret" {
 		t.Fatalf("authorization is %q", f.seen[0])
+	}
+}
+
+// The host tells the device to stop once nobody listens any more.
+func TestARelayedCallEndsWithItsReader(t *testing.T) {
+	over := make(chan struct{})
+	large := strings.Repeat("x", 20<<20)
+	f := &fake{model: func(ctx context.Context, r *loopv1.RelayModelCallRequest, s *connect.ServerStream[loopv1.RelayModelCallEvent]) error {
+		defer close(over)
+		if err := s.Send(&loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Chunks{Chunks: &loopv1.RelayedChunks{Chunks: []*loopv1.RelayedChunk{{Type: "text", DataJson: r.GetPayloadJson()}}}}}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return errors.New("the connection stayed")
+		}
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	text := ""
+	err := serve(t, f).RelayModelCall(ctx, &loopv1.RelayModelCallRequest{PayloadJson: large}, func(e *loopv1.RelayModelCallEvent) error {
+		text = e.GetChunks().GetChunks()[0].GetDataJson()
+		cancel()
+		return nil
+	})
+	<-over
+	if connect.CodeOf(err) != connect.CodeCanceled || text != large || f.seen[0] != "Bearer secret" {
+		t.Fatalf("%v, %d bytes, %v", err, len(text), f.seen)
 	}
 }
 

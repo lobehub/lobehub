@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -322,12 +323,13 @@ func (t *turn) discovery(found object) object {
 
 // request sends the prompt until a model answers or the error is final.
 func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, error) {
-	for {
+	t.partial = nil
+	for away := firstAway; ; {
 		if err := t.stillReadable(ctx, p.sources); err != nil {
 			return nil, err
 		}
 		started := t.Now()
-		t.Call = &llmCall{ID: t.NewID(), Started: started.UnixMilli(), Epoch: t.claim.Epoch, Model: t.model()}
+		t.Call = t.name(t.plan.route, llmCall{ID: t.NewID(), Started: started.UnixMilli(), Epoch: t.claim.Epoch, Model: t.model()}, t.Failed+1)
 		if err := t.commit(ctx); err != nil {
 			t.Call = nil
 			return nil, err
@@ -351,6 +353,23 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 			t.asked("failed", completion, nil, "stopped", true)
 			t.interrupted(p, completion, started)
 			return nil, err
+		}
+		var gone *hostGoneError
+		if errors.As(err, &gone) {
+			t.asked("unknown", completion, nil)
+			if err = t.hostAway(ctx, &away, gone); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if relays(t.plan.route) && completion != nil && completion.Content+completion.Thinking != "" {
+			t.partial = completion
+		}
+		var missing *noClientError
+		if errors.As(err, &missing) {
+			t.Failed++
+			t.asked("failed", completion, err)
+			return nil, t.waitForClient(ctx, missing)
 		}
 		if err = t.retry(ctx, p, completion, err); err != nil {
 			return nil, err
@@ -395,10 +414,10 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*provider
 	executors := obj(t.plan.tools.Get("executorMap"))
 	check := time.NewTicker(accessTime)
 	defer check.Stop()
-	clock := t.clock
+	clock, send := t.clock, t.caller(request)
 	go func() {
 		var calls provider.ToolCalls
-		completion, err := t.Models.Call(ctx, request, func(event provider.Event) error {
+		completion, err := send(ctx, request, func(event provider.Event) error {
 			clock.first.CompareAndSwap(0, t.millis())
 			if t.Viewer == nil || request.Summary {
 				return nil
@@ -458,7 +477,11 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *provider.Comple
 	delay, again := rules.ModelRetryDelay(t.model().Provider, value, t.Failed)
 	if !again {
 		t.countCall(nil, t.Failed)
-		if failed.Type == "ModelOutputLimitReached" && completion != nil {
+		if relays(t.plan.route) {
+			if t.partial != nil && (strings.HasPrefix(failed.Type, "ClientLlm") || failed.Type == "ModelOutputLimitReached") {
+				t.keepAnswer(cutShort(t.partial), nil)
+			}
+		} else if failed.Type == "ModelOutputLimitReached" && completion != nil {
 			t.cutOff(completion)
 		}
 		return &failure{value}
@@ -500,7 +523,7 @@ func (t *turn) pause(ctx context.Context, wait time.Duration) error {
 // failureValue is a failed call as the rules read it: what the runtime threw,
 // or the error of a stream that had begun.
 func failureValue(f *provider.Failure, begun bool) any {
-	if !begun && f.Type != "" {
+	if f.Thrown || !begun && f.Type != "" {
 		return f.Detail
 	}
 	fields := f.Detail.Clone()
@@ -529,10 +552,13 @@ func buildFailed(ctx context.Context, err error) error {
 func (t *turn) output(p *prompt, c *provider.Completion, started time.Time) *rules.Output {
 	out := &rules.Output{
 		Content: c.Content, Thinking: c.Thinking, Reasoning: c.Reasoning, Usage: c.Usage, Speed: c.Speed,
-		Salvaged: c.AnswerFromThinking, FinishReason: c.FinishReason, Grounding: c.Grounding,
+		Salvaged: c.AnswerFromThinking, UsageEstimated: c.UsageEstimated, FinishReason: c.FinishReason, Grounding: c.Grounding,
 	}
 	if c.Grounding == nil {
 		out.Grounding = nil
+	}
+	if relays(t.plan.route) {
+		out.ExecutionSite = "client"
 	}
 	out.ContentParts, out.HasContentImages = parts(c.ContentParts)
 	out.ReasoningParts, out.HasReasoningImages = parts(c.ReasoningParts)
@@ -632,7 +658,7 @@ func (t *turn) answered(ctx context.Context, p *prompt, completion *provider.Com
 		Answer: t.Answer, Sent: js.Array(out.ToolCalls), Calls: js.Array(out.Calls), Refused: refused, Offered: p.offer.Names(),
 	}
 	t.Parent, t.Answer, t.Call, t.Failed, t.Next, t.Begun, t.Summarized = t.Answer, "", nil, 0, acting, false, false
-	t.Fresh = false
+	t.Fresh, t.WaitUntil = false, 0
 	t.change.Progress = true
 	return nil
 }

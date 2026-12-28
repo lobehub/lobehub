@@ -66,6 +66,22 @@ func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 	return stream.Err()
 }
 
+// RelayModelCall passes on what a device of the user answers. The host has the
+// device stop when ctx ends.
+func (c *Client) RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	stream, err := c.host.RelayModelCall(c.authorize(ctx), request)
+	if err != nil {
+		return err
+	}
+	defer stream.Close()
+	for stream.Receive() {
+		if err := receive(stream.Msg()); err != nil {
+			return err
+		}
+	}
+	return stream.Err()
+}
+
 func (c *Client) OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error {
 	_, err := c.host.OnTurnEvent(c.authorize(ctx), event)
 	return err

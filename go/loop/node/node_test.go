@@ -60,6 +60,7 @@ func ok(t *testing.T, err error) {
 // lobehub is everything around a worker: the server, a provider, the gateway
 // and the stores.
 type lobehub struct {
+	loopv1connect.UnimplementedHostServiceHandler
 	t *testing.T
 	// account may do less than the owner of the tables.
 	sql, account *pgxpool.Pool

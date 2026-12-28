@@ -21,6 +21,536 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type RelayModelCallRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Names one attempt. No two attempts share it, wherever they come from.
+	CallId string `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	// A call of the same turn whose worker or host is gone. It is withdrawn
+	// first.
+	PreviousCallId string     `protobuf:"bytes,2,opt,name=previous_call_id,json=previousCallId,proto3" json:"previous_call_id,omitempty"`
+	TurnId         string     `protobuf:"bytes,3,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Scope          *TurnScope `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
+	Epoch          uint64     `protobuf:"varint,5,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	StepIndex      uint32     `protobuf:"varint,6,opt,name=step_index,json=stepIndex,proto3" json:"step_index,omitempty"`
+	Attempt        uint32     `protobuf:"varint,7,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// The row that the answer is written to.
+	AssistantMessageId string `protobuf:"bytes,8,opt,name=assistant_message_id,json=assistantMessageId,proto3" json:"assistant_message_id,omitempty"`
+	Provider           string `protobuf:"bytes,9,opt,name=provider,proto3" json:"provider,omitempty"`
+	RuntimeProvider    string `protobuf:"bytes,10,opt,name=runtime_provider,json=runtimeProvider,proto3" json:"runtime_provider,omitempty"`
+	Model              string `protobuf:"bytes,11,opt,name=model,proto3" json:"model,omitempty"`
+	// The request as the device gets it, byte for byte.
+	PayloadJson string `protobuf:"bytes,12,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	// As the client declared it. Empty when the run has none.
+	LlmExecutorJson string `protobuf:"bytes,13,opt,name=llm_executor_json,json=llmExecutorJson,proto3" json:"llm_executor_json,omitempty"`
+	// A turn does not wait for a client to have its history summarized.
+	Summary bool `protobuf:"varint,14,opt,name=summary,proto3" json:"summary,omitempty"`
+	// When the wait that this call follows ends. Zero without one.
+	WaitUntilMs   int64 `protobuf:"varint,15,opt,name=wait_until_ms,json=waitUntilMs,proto3" json:"wait_until_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RelayModelCallRequest) Reset() {
+	*x = RelayModelCallRequest{}
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RelayModelCallRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RelayModelCallRequest) ProtoMessage() {}
+
+func (x *RelayModelCallRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RelayModelCallRequest.ProtoReflect.Descriptor instead.
+func (*RelayModelCallRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *RelayModelCallRequest) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetPreviousCallId() string {
+	if x != nil {
+		return x.PreviousCallId
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetScope() *TurnScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *RelayModelCallRequest) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *RelayModelCallRequest) GetStepIndex() uint32 {
+	if x != nil {
+		return x.StepIndex
+	}
+	return 0
+}
+
+func (x *RelayModelCallRequest) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+func (x *RelayModelCallRequest) GetAssistantMessageId() string {
+	if x != nil {
+		return x.AssistantMessageId
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetRuntimeProvider() string {
+	if x != nil {
+		return x.RuntimeProvider
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetPayloadJson() string {
+	if x != nil {
+		return x.PayloadJson
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetLlmExecutorJson() string {
+	if x != nil {
+		return x.LlmExecutorJson
+	}
+	return ""
+}
+
+func (x *RelayModelCallRequest) GetSummary() bool {
+	if x != nil {
+		return x.Summary
+	}
+	return false
+}
+
+func (x *RelayModelCallRequest) GetWaitUntilMs() int64 {
+	if x != nil {
+		return x.WaitUntilMs
+	}
+	return 0
+}
+
+type RelayModelCallEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Kind:
+	//
+	//	*RelayModelCallEvent_Chunks
+	//	*RelayModelCallEvent_End
+	//	*RelayModelCallEvent_Failed
+	Kind          isRelayModelCallEvent_Kind `protobuf_oneof:"kind"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RelayModelCallEvent) Reset() {
+	*x = RelayModelCallEvent{}
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RelayModelCallEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RelayModelCallEvent) ProtoMessage() {}
+
+func (x *RelayModelCallEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RelayModelCallEvent.ProtoReflect.Descriptor instead.
+func (*RelayModelCallEvent) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *RelayModelCallEvent) GetKind() isRelayModelCallEvent_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return nil
+}
+
+func (x *RelayModelCallEvent) GetChunks() *RelayedChunks {
+	if x != nil {
+		if x, ok := x.Kind.(*RelayModelCallEvent_Chunks); ok {
+			return x.Chunks
+		}
+	}
+	return nil
+}
+
+func (x *RelayModelCallEvent) GetEnd() *RelayedEnd {
+	if x != nil {
+		if x, ok := x.Kind.(*RelayModelCallEvent_End); ok {
+			return x.End
+		}
+	}
+	return nil
+}
+
+func (x *RelayModelCallEvent) GetFailed() *RelayFailed {
+	if x != nil {
+		if x, ok := x.Kind.(*RelayModelCallEvent_Failed); ok {
+			return x.Failed
+		}
+	}
+	return nil
+}
+
+type isRelayModelCallEvent_Kind interface {
+	isRelayModelCallEvent_Kind()
+}
+
+type RelayModelCallEvent_Chunks struct {
+	// Empty ones only say that the call goes on.
+	Chunks *RelayedChunks `protobuf:"bytes,1,opt,name=chunks,proto3,oneof"`
+}
+
+type RelayModelCallEvent_End struct {
+	End *RelayedEnd `protobuf:"bytes,2,opt,name=end,proto3,oneof"`
+}
+
+type RelayModelCallEvent_Failed struct {
+	Failed *RelayFailed `protobuf:"bytes,3,opt,name=failed,proto3,oneof"`
+}
+
+func (*RelayModelCallEvent_Chunks) isRelayModelCallEvent_Kind() {}
+
+func (*RelayModelCallEvent_End) isRelayModelCallEvent_Kind() {}
+
+func (*RelayModelCallEvent_Failed) isRelayModelCallEvent_Kind() {}
+
+type RelayedChunks struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Chunks        []*RelayedChunk        `protobuf:"bytes,1,rep,name=chunks,proto3" json:"chunks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RelayedChunks) Reset() {
+	*x = RelayedChunks{}
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RelayedChunks) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RelayedChunks) ProtoMessage() {}
+
+func (x *RelayedChunks) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RelayedChunks.ProtoReflect.Descriptor instead.
+func (*RelayedChunks) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *RelayedChunks) GetChunks() []*RelayedChunk {
+	if x != nil {
+		return x.Chunks
+	}
+	return nil
+}
+
+// One event of the model stream, normalized by the device.
+type RelayedChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	DataJson      string                 `protobuf:"bytes,3,opt,name=data_json,json=dataJson,proto3" json:"data_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RelayedChunk) Reset() {
+	*x = RelayedChunk{}
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RelayedChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RelayedChunk) ProtoMessage() {}
+
+func (x *RelayedChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RelayedChunk.ProtoReflect.Descriptor instead.
+func (*RelayedChunk) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *RelayedChunk) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *RelayedChunk) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RelayedChunk) GetDataJson() string {
+	if x != nil {
+		return x.DataJson
+	}
+	return ""
+}
+
+// The stream of the device is complete. An error of the model is one of its
+// chunks.
+type RelayedEnd struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The device reported no usage. The one in the chunks is an estimate.
+	UsageEstimated bool `protobuf:"varint,1,opt,name=usage_estimated,json=usageEstimated,proto3" json:"usage_estimated,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RelayedEnd) Reset() {
+	*x = RelayedEnd{}
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RelayedEnd) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RelayedEnd) ProtoMessage() {}
+
+func (x *RelayedEnd) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RelayedEnd.ProtoReflect.Descriptor instead.
+func (*RelayedEnd) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RelayedEnd) GetUsageEstimated() bool {
+	if x != nil {
+		return x.UsageEstimated
+	}
+	return false
+}
+
+type RelayFailed struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What the previous engine threw.
+	ErrorJson string `protobuf:"bytes,1,opt,name=error_json,json=errorJson,proto3" json:"error_json,omitempty"`
+	// Set when a client of the user can still take the call.
+	Wait          *ClientWait `protobuf:"bytes,2,opt,name=wait,proto3" json:"wait,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RelayFailed) Reset() {
+	*x = RelayFailed{}
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RelayFailed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RelayFailed) ProtoMessage() {}
+
+func (x *RelayFailed) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RelayFailed.ProtoReflect.Descriptor instead.
+func (*RelayFailed) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RelayFailed) GetErrorJson() string {
+	if x != nil {
+		return x.ErrorJson
+	}
+	return ""
+}
+
+func (x *RelayFailed) GetWait() *ClientWait {
+	if x != nil {
+		return x.Wait
+	}
+	return nil
+}
+
+type ClientWait struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ExpiresAtMs int64                  `protobuf:"varint,1,opt,name=expires_at_ms,json=expiresAtMs,proto3" json:"expires_at_ms,omitempty"`
+	// The errors that the row of the answer shows until then and afterwards.
+	NoticeJson       string `protobuf:"bytes,2,opt,name=notice_json,json=noticeJson,proto3" json:"notice_json,omitempty"`
+	ExpiredErrorJson string `protobuf:"bytes,3,opt,name=expired_error_json,json=expiredErrorJson,proto3" json:"expired_error_json,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ClientWait) Reset() {
+	*x = ClientWait{}
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientWait) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientWait) ProtoMessage() {}
+
+func (x *ClientWait) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientWait.ProtoReflect.Descriptor instead.
+func (*ClientWait) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ClientWait) GetExpiresAtMs() int64 {
+	if x != nil {
+		return x.ExpiresAtMs
+	}
+	return 0
+}
+
+func (x *ClientWait) GetNoticeJson() string {
+	if x != nil {
+		return x.NoticeJson
+	}
+	return ""
+}
+
+func (x *ClientWait) GetExpiredErrorJson() string {
+	if x != nil {
+		return x.ExpiredErrorJson
+	}
+	return ""
+}
+
 type ExecuteToolRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	DispatchId         string                 `protobuf:"bytes,1,opt,name=dispatch_id,json=dispatchId,proto3" json:"dispatch_id,omitempty"`
@@ -52,7 +582,7 @@ type ExecuteToolRequest struct {
 
 func (x *ExecuteToolRequest) Reset() {
 	*x = ExecuteToolRequest{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[0]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64,7 +594,7 @@ func (x *ExecuteToolRequest) String() string {
 func (*ExecuteToolRequest) ProtoMessage() {}
 
 func (x *ExecuteToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[0]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77,7 +607,7 @@ func (x *ExecuteToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteToolRequest.ProtoReflect.Descriptor instead.
 func (*ExecuteToolRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{0}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ExecuteToolRequest) GetDispatchId() string {
@@ -221,7 +751,7 @@ type ExecuteToolEvent struct {
 
 func (x *ExecuteToolEvent) Reset() {
 	*x = ExecuteToolEvent{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[1]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -233,7 +763,7 @@ func (x *ExecuteToolEvent) String() string {
 func (*ExecuteToolEvent) ProtoMessage() {}
 
 func (x *ExecuteToolEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[1]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -246,7 +776,7 @@ func (x *ExecuteToolEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteToolEvent.ProtoReflect.Descriptor instead.
 func (*ExecuteToolEvent) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{1}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ExecuteToolEvent) GetKind() isExecuteToolEvent_Kind {
@@ -329,7 +859,7 @@ type Accepted struct {
 
 func (x *Accepted) Reset() {
 	*x = Accepted{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[2]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -341,7 +871,7 @@ func (x *Accepted) String() string {
 func (*Accepted) ProtoMessage() {}
 
 func (x *Accepted) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[2]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -354,7 +884,7 @@ func (x *Accepted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Accepted.ProtoReflect.Descriptor instead.
 func (*Accepted) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{2}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{9}
 }
 
 type Progress struct {
@@ -369,7 +899,7 @@ type Progress struct {
 
 func (x *Progress) Reset() {
 	*x = Progress{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[3]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -381,7 +911,7 @@ func (x *Progress) String() string {
 func (*Progress) ProtoMessage() {}
 
 func (x *Progress) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[3]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -394,7 +924,7 @@ func (x *Progress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Progress.ProtoReflect.Descriptor instead.
 func (*Progress) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{3}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Progress) GetContent() string {
@@ -427,7 +957,7 @@ type Deferred struct {
 
 func (x *Deferred) Reset() {
 	*x = Deferred{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[4]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -439,7 +969,7 @@ func (x *Deferred) String() string {
 func (*Deferred) ProtoMessage() {}
 
 func (x *Deferred) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[4]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -452,7 +982,7 @@ func (x *Deferred) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deferred.ProtoReflect.Descriptor instead.
 func (*Deferred) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{4}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Deferred) GetReason() string {
@@ -512,7 +1042,7 @@ type TurnEvent struct {
 
 func (x *TurnEvent) Reset() {
 	*x = TurnEvent{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[5]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +1054,7 @@ func (x *TurnEvent) String() string {
 func (*TurnEvent) ProtoMessage() {}
 
 func (x *TurnEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[5]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +1067,7 @@ func (x *TurnEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEvent.ProtoReflect.Descriptor instead.
 func (*TurnEvent) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{5}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TurnEvent) GetEventId() string {
@@ -684,7 +1214,7 @@ type TurnEventAck struct {
 
 func (x *TurnEventAck) Reset() {
 	*x = TurnEventAck{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[6]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -696,7 +1226,7 @@ func (x *TurnEventAck) String() string {
 func (*TurnEventAck) ProtoMessage() {}
 
 func (x *TurnEventAck) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[6]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -709,7 +1239,7 @@ func (x *TurnEventAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEventAck.ProtoReflect.Descriptor instead.
 func (*TurnEventAck) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{6}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{13}
 }
 
 type ApprovalRequested struct {
@@ -726,7 +1256,7 @@ type ApprovalRequested struct {
 
 func (x *ApprovalRequested) Reset() {
 	*x = ApprovalRequested{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[7]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -738,7 +1268,7 @@ func (x *ApprovalRequested) String() string {
 func (*ApprovalRequested) ProtoMessage() {}
 
 func (x *ApprovalRequested) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[7]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -751,7 +1281,7 @@ func (x *ApprovalRequested) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApprovalRequested.ProtoReflect.Descriptor instead.
 func (*ApprovalRequested) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{7}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ApprovalRequested) GetAssistantMessageId() string {
@@ -793,7 +1323,7 @@ type Parked struct {
 
 func (x *Parked) Reset() {
 	*x = Parked{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[8]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -805,7 +1335,7 @@ func (x *Parked) String() string {
 func (*Parked) ProtoMessage() {}
 
 func (x *Parked) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[8]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -818,7 +1348,7 @@ func (x *Parked) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Parked.ProtoReflect.Descriptor instead.
 func (*Parked) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{8}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Parked) GetParkId() string {
@@ -844,7 +1374,7 @@ type Resumed struct {
 
 func (x *Resumed) Reset() {
 	*x = Resumed{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[9]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -856,7 +1386,7 @@ func (x *Resumed) String() string {
 func (*Resumed) ProtoMessage() {}
 
 func (x *Resumed) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[9]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -869,7 +1399,7 @@ func (x *Resumed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resumed.ProtoReflect.Descriptor instead.
 func (*Resumed) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{9}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Resumed) GetParkId() string {
@@ -889,7 +1419,7 @@ type ToolCancelled struct {
 
 func (x *ToolCancelled) Reset() {
 	*x = ToolCancelled{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[10]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +1431,7 @@ func (x *ToolCancelled) String() string {
 func (*ToolCancelled) ProtoMessage() {}
 
 func (x *ToolCancelled) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[10]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +1444,7 @@ func (x *ToolCancelled) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCancelled.ProtoReflect.Descriptor instead.
 func (*ToolCancelled) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{10}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ToolCancelled) GetDispatchIds() []string {
@@ -951,7 +1481,7 @@ type Finished struct {
 
 func (x *Finished) Reset() {
 	*x = Finished{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[11]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -963,7 +1493,7 @@ func (x *Finished) String() string {
 func (*Finished) ProtoMessage() {}
 
 func (x *Finished) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[11]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -976,7 +1506,7 @@ func (x *Finished) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Finished.ProtoReflect.Descriptor instead.
 func (*Finished) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{11}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Finished) GetStatus() string {
@@ -1058,7 +1588,7 @@ type StepCompleted struct {
 
 func (x *StepCompleted) Reset() {
 	*x = StepCompleted{}
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[12]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +1600,7 @@ func (x *StepCompleted) String() string {
 func (*StepCompleted) ProtoMessage() {}
 
 func (x *StepCompleted) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_host_proto_msgTypes[12]
+	mi := &file_lobehub_loop_v1_host_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +1613,7 @@ func (x *StepCompleted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepCompleted.ProtoReflect.Descriptor instead.
 func (*StepCompleted) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{12}
+	return file_lobehub_loop_v1_host_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *StepCompleted) GetStepIndex() uint32 {
@@ -1118,7 +1648,49 @@ var File_lobehub_loop_v1_host_proto protoreflect.FileDescriptor
 
 const file_lobehub_loop_v1_host_proto_rawDesc = "" +
 	"\n" +
-	"\x1alobehub/loop/v1/host.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\x1a\x1clobehub/loop/v1/signal.proto\"\xf5\x04\n" +
+	"\x1alobehub/loop/v1/host.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\x1a\x1clobehub/loop/v1/signal.proto\"\x90\x04\n" +
+	"\x15RelayModelCallRequest\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\x12(\n" +
+	"\x10previous_call_id\x18\x02 \x01(\tR\x0epreviousCallId\x12\x17\n" +
+	"\aturn_id\x18\x03 \x01(\tR\x06turnId\x120\n" +
+	"\x05scope\x18\x04 \x01(\v2\x1a.lobehub.loop.v1.TurnScopeR\x05scope\x12\x14\n" +
+	"\x05epoch\x18\x05 \x01(\x04R\x05epoch\x12\x1d\n" +
+	"\n" +
+	"step_index\x18\x06 \x01(\rR\tstepIndex\x12\x18\n" +
+	"\aattempt\x18\a \x01(\rR\aattempt\x120\n" +
+	"\x14assistant_message_id\x18\b \x01(\tR\x12assistantMessageId\x12\x1a\n" +
+	"\bprovider\x18\t \x01(\tR\bprovider\x12)\n" +
+	"\x10runtime_provider\x18\n" +
+	" \x01(\tR\x0fruntimeProvider\x12\x14\n" +
+	"\x05model\x18\v \x01(\tR\x05model\x12!\n" +
+	"\fpayload_json\x18\f \x01(\tR\vpayloadJson\x12*\n" +
+	"\x11llm_executor_json\x18\r \x01(\tR\x0fllmExecutorJson\x12\x18\n" +
+	"\asummary\x18\x0e \x01(\bR\asummary\x12\"\n" +
+	"\rwait_until_ms\x18\x0f \x01(\x03R\vwaitUntilMs\"\xc0\x01\n" +
+	"\x13RelayModelCallEvent\x128\n" +
+	"\x06chunks\x18\x01 \x01(\v2\x1e.lobehub.loop.v1.RelayedChunksH\x00R\x06chunks\x12/\n" +
+	"\x03end\x18\x02 \x01(\v2\x1b.lobehub.loop.v1.RelayedEndH\x00R\x03end\x126\n" +
+	"\x06failed\x18\x03 \x01(\v2\x1c.lobehub.loop.v1.RelayFailedH\x00R\x06failedB\x06\n" +
+	"\x04kind\"F\n" +
+	"\rRelayedChunks\x125\n" +
+	"\x06chunks\x18\x01 \x03(\v2\x1d.lobehub.loop.v1.RelayedChunkR\x06chunks\"O\n" +
+	"\fRelayedChunk\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1b\n" +
+	"\tdata_json\x18\x03 \x01(\tR\bdataJson\"5\n" +
+	"\n" +
+	"RelayedEnd\x12'\n" +
+	"\x0fusage_estimated\x18\x01 \x01(\bR\x0eusageEstimated\"]\n" +
+	"\vRelayFailed\x12\x1d\n" +
+	"\n" +
+	"error_json\x18\x01 \x01(\tR\terrorJson\x12/\n" +
+	"\x04wait\x18\x02 \x01(\v2\x1b.lobehub.loop.v1.ClientWaitR\x04wait\"\x7f\n" +
+	"\n" +
+	"ClientWait\x12\"\n" +
+	"\rexpires_at_ms\x18\x01 \x01(\x03R\vexpiresAtMs\x12\x1f\n" +
+	"\vnotice_json\x18\x02 \x01(\tR\n" +
+	"noticeJson\x12,\n" +
+	"\x12expired_error_json\x18\x03 \x01(\tR\x10expiredErrorJson\"\xf5\x04\n" +
 	"\x12ExecuteToolRequest\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12\x17\n" +
@@ -1210,10 +1782,11 @@ const file_lobehub_loop_v1_host_proto_rawDesc = "" +
 	"step_index\x18\x01 \x01(\rR\tstepIndex\x12'\n" +
 	"\x0fshould_continue\x18\x02 \x01(\bR\x0eshouldContinue\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12+\n" +
-	"\x11presentation_json\x18\x04 \x01(\tR\x10presentationJson2\xb0\x01\n" +
+	"\x11presentation_json\x18\x04 \x01(\tR\x10presentationJson2\x92\x02\n" +
 	"\vHostService\x12W\n" +
 	"\vExecuteTool\x12#.lobehub.loop.v1.ExecuteToolRequest\x1a!.lobehub.loop.v1.ExecuteToolEvent0\x01\x12H\n" +
-	"\vOnTurnEvent\x12\x1a.lobehub.loop.v1.TurnEvent\x1a\x1d.lobehub.loop.v1.TurnEventAckB\xb8\x01\n" +
+	"\vOnTurnEvent\x12\x1a.lobehub.loop.v1.TurnEvent\x1a\x1d.lobehub.loop.v1.TurnEventAck\x12`\n" +
+	"\x0eRelayModelCall\x12&.lobehub.loop.v1.RelayModelCallRequest\x1a$.lobehub.loop.v1.RelayModelCallEvent0\x01B\xb8\x01\n" +
 	"\x13com.lobehub.loop.v1B\tHostProtoP\x01Z8github.com/lobehub/lobehub/go/gen/lobehub/loop/v1;loopv1\xa2\x02\x03LLX\xaa\x02\x0fLobehub.Loop.V1\xca\x02\x0fLobehub\\Loop\\V1\xe2\x02\x1bLobehub\\Loop\\V1\\GPBMetadata\xea\x02\x11Lobehub::Loop::V1b\x06proto3"
 
 var (
@@ -1228,50 +1801,65 @@ func file_lobehub_loop_v1_host_proto_rawDescGZIP() []byte {
 	return file_lobehub_loop_v1_host_proto_rawDescData
 }
 
-var file_lobehub_loop_v1_host_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_lobehub_loop_v1_host_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_lobehub_loop_v1_host_proto_goTypes = []any{
-	(*ExecuteToolRequest)(nil), // 0: lobehub.loop.v1.ExecuteToolRequest
-	(*ExecuteToolEvent)(nil),   // 1: lobehub.loop.v1.ExecuteToolEvent
-	(*Accepted)(nil),           // 2: lobehub.loop.v1.Accepted
-	(*Progress)(nil),           // 3: lobehub.loop.v1.Progress
-	(*Deferred)(nil),           // 4: lobehub.loop.v1.Deferred
-	(*TurnEvent)(nil),          // 5: lobehub.loop.v1.TurnEvent
-	(*TurnEventAck)(nil),       // 6: lobehub.loop.v1.TurnEventAck
-	(*ApprovalRequested)(nil),  // 7: lobehub.loop.v1.ApprovalRequested
-	(*Parked)(nil),             // 8: lobehub.loop.v1.Parked
-	(*Resumed)(nil),            // 9: lobehub.loop.v1.Resumed
-	(*ToolCancelled)(nil),      // 10: lobehub.loop.v1.ToolCancelled
-	(*Finished)(nil),           // 11: lobehub.loop.v1.Finished
-	(*StepCompleted)(nil),      // 12: lobehub.loop.v1.StepCompleted
-	(*TurnScope)(nil),          // 13: lobehub.loop.v1.TurnScope
-	(*ToolResult)(nil),         // 14: lobehub.loop.v1.ToolResult
-	(*Approval)(nil),           // 15: lobehub.loop.v1.Approval
-	(*Steer)(nil),              // 16: lobehub.loop.v1.Steer
+	(*RelayModelCallRequest)(nil), // 0: lobehub.loop.v1.RelayModelCallRequest
+	(*RelayModelCallEvent)(nil),   // 1: lobehub.loop.v1.RelayModelCallEvent
+	(*RelayedChunks)(nil),         // 2: lobehub.loop.v1.RelayedChunks
+	(*RelayedChunk)(nil),          // 3: lobehub.loop.v1.RelayedChunk
+	(*RelayedEnd)(nil),            // 4: lobehub.loop.v1.RelayedEnd
+	(*RelayFailed)(nil),           // 5: lobehub.loop.v1.RelayFailed
+	(*ClientWait)(nil),            // 6: lobehub.loop.v1.ClientWait
+	(*ExecuteToolRequest)(nil),    // 7: lobehub.loop.v1.ExecuteToolRequest
+	(*ExecuteToolEvent)(nil),      // 8: lobehub.loop.v1.ExecuteToolEvent
+	(*Accepted)(nil),              // 9: lobehub.loop.v1.Accepted
+	(*Progress)(nil),              // 10: lobehub.loop.v1.Progress
+	(*Deferred)(nil),              // 11: lobehub.loop.v1.Deferred
+	(*TurnEvent)(nil),             // 12: lobehub.loop.v1.TurnEvent
+	(*TurnEventAck)(nil),          // 13: lobehub.loop.v1.TurnEventAck
+	(*ApprovalRequested)(nil),     // 14: lobehub.loop.v1.ApprovalRequested
+	(*Parked)(nil),                // 15: lobehub.loop.v1.Parked
+	(*Resumed)(nil),               // 16: lobehub.loop.v1.Resumed
+	(*ToolCancelled)(nil),         // 17: lobehub.loop.v1.ToolCancelled
+	(*Finished)(nil),              // 18: lobehub.loop.v1.Finished
+	(*StepCompleted)(nil),         // 19: lobehub.loop.v1.StepCompleted
+	(*TurnScope)(nil),             // 20: lobehub.loop.v1.TurnScope
+	(*ToolResult)(nil),            // 21: lobehub.loop.v1.ToolResult
+	(*Approval)(nil),              // 22: lobehub.loop.v1.Approval
+	(*Steer)(nil),                 // 23: lobehub.loop.v1.Steer
 }
 var file_lobehub_loop_v1_host_proto_depIdxs = []int32{
-	13, // 0: lobehub.loop.v1.ExecuteToolRequest.scope:type_name -> lobehub.loop.v1.TurnScope
-	2,  // 1: lobehub.loop.v1.ExecuteToolEvent.accepted:type_name -> lobehub.loop.v1.Accepted
-	3,  // 2: lobehub.loop.v1.ExecuteToolEvent.progress:type_name -> lobehub.loop.v1.Progress
-	14, // 3: lobehub.loop.v1.ExecuteToolEvent.result:type_name -> lobehub.loop.v1.ToolResult
-	4,  // 4: lobehub.loop.v1.ExecuteToolEvent.deferred:type_name -> lobehub.loop.v1.Deferred
-	13, // 5: lobehub.loop.v1.TurnEvent.scope:type_name -> lobehub.loop.v1.TurnScope
-	7,  // 6: lobehub.loop.v1.TurnEvent.approval_requested:type_name -> lobehub.loop.v1.ApprovalRequested
-	8,  // 7: lobehub.loop.v1.TurnEvent.parked:type_name -> lobehub.loop.v1.Parked
-	9,  // 8: lobehub.loop.v1.TurnEvent.resumed:type_name -> lobehub.loop.v1.Resumed
-	10, // 9: lobehub.loop.v1.TurnEvent.tool_cancelled:type_name -> lobehub.loop.v1.ToolCancelled
-	11, // 10: lobehub.loop.v1.TurnEvent.finished:type_name -> lobehub.loop.v1.Finished
-	12, // 11: lobehub.loop.v1.TurnEvent.step_completed:type_name -> lobehub.loop.v1.StepCompleted
-	15, // 12: lobehub.loop.v1.ApprovalRequested.approval:type_name -> lobehub.loop.v1.Approval
-	16, // 13: lobehub.loop.v1.Finished.steers:type_name -> lobehub.loop.v1.Steer
-	0,  // 14: lobehub.loop.v1.HostService.ExecuteTool:input_type -> lobehub.loop.v1.ExecuteToolRequest
-	5,  // 15: lobehub.loop.v1.HostService.OnTurnEvent:input_type -> lobehub.loop.v1.TurnEvent
-	1,  // 16: lobehub.loop.v1.HostService.ExecuteTool:output_type -> lobehub.loop.v1.ExecuteToolEvent
-	6,  // 17: lobehub.loop.v1.HostService.OnTurnEvent:output_type -> lobehub.loop.v1.TurnEventAck
-	16, // [16:18] is the sub-list for method output_type
-	14, // [14:16] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	20, // 0: lobehub.loop.v1.RelayModelCallRequest.scope:type_name -> lobehub.loop.v1.TurnScope
+	2,  // 1: lobehub.loop.v1.RelayModelCallEvent.chunks:type_name -> lobehub.loop.v1.RelayedChunks
+	4,  // 2: lobehub.loop.v1.RelayModelCallEvent.end:type_name -> lobehub.loop.v1.RelayedEnd
+	5,  // 3: lobehub.loop.v1.RelayModelCallEvent.failed:type_name -> lobehub.loop.v1.RelayFailed
+	3,  // 4: lobehub.loop.v1.RelayedChunks.chunks:type_name -> lobehub.loop.v1.RelayedChunk
+	6,  // 5: lobehub.loop.v1.RelayFailed.wait:type_name -> lobehub.loop.v1.ClientWait
+	20, // 6: lobehub.loop.v1.ExecuteToolRequest.scope:type_name -> lobehub.loop.v1.TurnScope
+	9,  // 7: lobehub.loop.v1.ExecuteToolEvent.accepted:type_name -> lobehub.loop.v1.Accepted
+	10, // 8: lobehub.loop.v1.ExecuteToolEvent.progress:type_name -> lobehub.loop.v1.Progress
+	21, // 9: lobehub.loop.v1.ExecuteToolEvent.result:type_name -> lobehub.loop.v1.ToolResult
+	11, // 10: lobehub.loop.v1.ExecuteToolEvent.deferred:type_name -> lobehub.loop.v1.Deferred
+	20, // 11: lobehub.loop.v1.TurnEvent.scope:type_name -> lobehub.loop.v1.TurnScope
+	14, // 12: lobehub.loop.v1.TurnEvent.approval_requested:type_name -> lobehub.loop.v1.ApprovalRequested
+	15, // 13: lobehub.loop.v1.TurnEvent.parked:type_name -> lobehub.loop.v1.Parked
+	16, // 14: lobehub.loop.v1.TurnEvent.resumed:type_name -> lobehub.loop.v1.Resumed
+	17, // 15: lobehub.loop.v1.TurnEvent.tool_cancelled:type_name -> lobehub.loop.v1.ToolCancelled
+	18, // 16: lobehub.loop.v1.TurnEvent.finished:type_name -> lobehub.loop.v1.Finished
+	19, // 17: lobehub.loop.v1.TurnEvent.step_completed:type_name -> lobehub.loop.v1.StepCompleted
+	22, // 18: lobehub.loop.v1.ApprovalRequested.approval:type_name -> lobehub.loop.v1.Approval
+	23, // 19: lobehub.loop.v1.Finished.steers:type_name -> lobehub.loop.v1.Steer
+	7,  // 20: lobehub.loop.v1.HostService.ExecuteTool:input_type -> lobehub.loop.v1.ExecuteToolRequest
+	12, // 21: lobehub.loop.v1.HostService.OnTurnEvent:input_type -> lobehub.loop.v1.TurnEvent
+	0,  // 22: lobehub.loop.v1.HostService.RelayModelCall:input_type -> lobehub.loop.v1.RelayModelCallRequest
+	8,  // 23: lobehub.loop.v1.HostService.ExecuteTool:output_type -> lobehub.loop.v1.ExecuteToolEvent
+	13, // 24: lobehub.loop.v1.HostService.OnTurnEvent:output_type -> lobehub.loop.v1.TurnEventAck
+	1,  // 25: lobehub.loop.v1.HostService.RelayModelCall:output_type -> lobehub.loop.v1.RelayModelCallEvent
+	23, // [23:26] is the sub-list for method output_type
+	20, // [20:23] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_loop_v1_host_proto_init() }
@@ -1282,12 +1870,17 @@ func file_lobehub_loop_v1_host_proto_init() {
 	file_lobehub_loop_v1_input_proto_init()
 	file_lobehub_loop_v1_signal_proto_init()
 	file_lobehub_loop_v1_host_proto_msgTypes[1].OneofWrappers = []any{
+		(*RelayModelCallEvent_Chunks)(nil),
+		(*RelayModelCallEvent_End)(nil),
+		(*RelayModelCallEvent_Failed)(nil),
+	}
+	file_lobehub_loop_v1_host_proto_msgTypes[8].OneofWrappers = []any{
 		(*ExecuteToolEvent_Accepted)(nil),
 		(*ExecuteToolEvent_Progress)(nil),
 		(*ExecuteToolEvent_Result)(nil),
 		(*ExecuteToolEvent_Deferred)(nil),
 	}
-	file_lobehub_loop_v1_host_proto_msgTypes[5].OneofWrappers = []any{
+	file_lobehub_loop_v1_host_proto_msgTypes[12].OneofWrappers = []any{
 		(*TurnEvent_ApprovalRequested)(nil),
 		(*TurnEvent_Parked)(nil),
 		(*TurnEvent_Resumed)(nil),
@@ -1301,7 +1894,7 @@ func file_lobehub_loop_v1_host_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_loop_v1_host_proto_rawDesc), len(file_lobehub_loop_v1_host_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

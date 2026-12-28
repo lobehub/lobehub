@@ -1,0 +1,402 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/agent/ledger"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+)
+
+// relaying is a request to a model that only a device of the user reaches.
+func (w *world) relaying() *loopv1.StartRequest {
+	w.t.Helper()
+	w.replies = []reply{func(context.Context, *Request) (*completion, error) {
+		return nil, errors.New("the worker asked the model itself")
+	}}
+	r := w.request()
+	r.Route.Relay, r.LlmExecutorJson = &loopv1.Relay{RuntimeProvider: "ollama"}, `{"clientId":"tab"}`
+	return r
+}
+
+func chunks(pairs ...string) *loopv1.RelayModelCallEvent {
+	out := &loopv1.RelayedChunks{}
+	for i := 0; i < len(pairs); i += 2 {
+		out.Chunks = append(out.Chunks, &loopv1.RelayedChunk{Type: pairs[i], DataJson: pairs[i+1]})
+	}
+	return &loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Chunks{Chunks: out}}
+}
+
+func relayEnd(estimated bool) *loopv1.RelayModelCallEvent {
+	return &loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_End{End: &loopv1.RelayedEnd{UsageEstimated: estimated}}}
+}
+
+func relayFailed(kind, detail string, wait *loopv1.ClientWait) *loopv1.RelayModelCallEvent {
+	return &loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Failed{Failed: &loopv1.RelayFailed{
+		ErrorJson: fmt.Sprintf(`{"error":%s,"errorType":%q,"provider":"p"}`, detail, kind), Wait: wait,
+	}}}
+}
+
+// device answers with these events.
+func device(events ...*loopv1.RelayModelCallEvent) relayed {
+	return func(_ context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+		for _, event := range events {
+			if err := receive(event); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+const usage = `{"cost":0,"totalInputTokens":10,"totalOutputTokens":5,"totalTokens":15}`
+
+func deviceSays(text string) relayed {
+	return device(chunks("text", string(js.Stringify(text)), "usage", usage, "stop", `"stop"`), relayEnd(false))
+}
+
+func noClient(wait time.Duration) *loopv1.RelayModelCallEvent {
+	return relayFailed("ClientLlmExecutorUnavailable", `{"reason":"not_delivered","recoverable":true}`, &loopv1.ClientWait{
+		ExpiresAtMs:      time.Now().Add(wait).UnixMilli(),
+		NoticeJson:       `{"type":"ClientLlmExecutorUnavailable","message":"Waiting","body":{"waitingForClient":true}}`,
+		ExpiredErrorJson: `{"error":{"reason":"wait_timeout","recoverable":true},"errorType":"ClientLlmExecutorUnavailable","provider":"p"}`,
+	})
+}
+
+func (w *world) ready(call string) ledger.Status {
+	w.t.Helper()
+	return w.try(&loopv1.SignalRequest{SignalId: "client:" + call, Kind: &loopv1.SignalRequest_ClientReady{
+		ClientReady: &loopv1.ClientReady{CallId: call, LlmExecutorJson: `{"clientId":"other"}`},
+	}})
+}
+
+func (w *world) waitsForClient() {
+	w.t.Helper()
+	event(w, func(e *loopv1.TurnEvent) *loopv1.Parked {
+		if e.GetParked().GetStatus() == "waiting_for_client" {
+			return e.GetParked()
+		}
+		return nil
+	})
+}
+
+func TestADeviceOfTheUserAnswers(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{
+		device(chunks("reasoning", `"hm"`), chunks(),
+			chunks("tool_calls", `[{"id":"c1","index":0,"type":"function","function":{"name":"files____read____builtin","arguments":"{\"path\":"}}]`),
+			chunks("tool_calls", `[{"index":0,"function":{"arguments":"\"a\"}"}}]`, "usage", usage, "stop", `"tool_calls"`), relayEnd(true)),
+		deviceSays("done"),
+	}
+	w.tools["read"] = gives("x")
+	w.start(w.relaying())
+	w.engine()
+	w.finished("done", "done")
+	first, second := w.relays[0], w.relays[1]
+	w.equal(first.GetLlmExecutorJson(), `{"clientId":"tab"}`)
+	w.equal([]any{first.GetTurnId(), first.GetProvider(), first.GetRuntimeProvider(), first.GetModel(), first.GetAttempt(), first.GetStepIndex(), first.GetAssistantMessageId(), first.GetPreviousCallId()},
+		[]any{"op", "p", "ollama", "m", 1, 0, "a1", ""})
+	w.equal(strings.HasPrefix(first.GetCallId(), "op:0:") && strings.HasSuffix(first.GetCallId(), ":1"), true)
+	w.equal(second.GetStepIndex(), 2)
+	w.equal(strings.HasPrefix(first.GetPayloadJson(), `{"messages":[{`), true)
+	w.equal(w.calls[0].GetArgumentsJson(), `{"path":"a"}`)
+	w.is(`{"site":"client","estimated":true,"reasoning":"hm"}`, `SELECT jsonb_build_object('site', metadata -> 'executionSite', 'estimated', metadata -> 'usageEstimated', 'reasoning', reasoning -> 'content') FROM messages WHERE id = 'a1'`)
+	w.is(`{"c":"done","site":"client","estimated":null}`, `SELECT jsonb_build_object('c', content, 'site', metadata -> 'executionSite', 'estimated', metadata -> 'usageEstimated') FROM messages WHERE role = 'assistant' AND id <> 'a1'`)
+	w.is(`2`, `SELECT to_jsonb(llm_calls) FROM agent_operations WHERE id = 'op'`)
+}
+
+// Clients that show the output of their own model drop what comes back.
+func TestTextOfADeviceNamesItsCall(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{deviceSays("hello")}
+	w.start(w.relaying())
+	w.engine()
+	w.finished("done", "done")
+	for _, u := range w.shown {
+		if u.Kind == "stream_chunk" {
+			w.equal(u.Relay, w.relays[0].GetCallId())
+			return
+		}
+	}
+	t.Fatal("no text was shown")
+}
+
+func TestTheErrorOfTheModelOnTheDevice(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{device(chunks("error", `{"errorType":"InvalidProviderAPIKey","message":"no key","provider":"p"}`), relayEnd(false))}
+	w.start(w.relaying())
+	w.engine()
+	w.finished("error", "error")
+	w.equal(len(w.relays), 1)
+	w.is(`"InvalidProviderAPIKey"`, `SELECT error -> 'type' FROM messages WHERE id = 'a1'`)
+}
+
+// A device that vanished is replaced twice, one that is slow to begin once.
+// What the last one that wrote anything had written stays.
+func TestADeviceThatVanishes(t *testing.T) {
+	for kind, attempts := range map[string]int{"ClientLlmExecutorLost": 3, "ClientLlmTimeout": 2} {
+		t.Run(kind, func(t *testing.T) {
+			w := newWorld(t)
+			w.quick = true
+			detail := map[string]string{"ClientLlmExecutorLost": `{"reason":"idle"}`, "ClientLlmTimeout": `{"stage":"first_chunk"}`}[kind]
+			w.devices = []relayed{device(chunks("text", `"half"`), relayFailed(kind, detail, nil)), device(relayFailed(kind, detail, nil))}
+			w.start(w.relaying())
+			w.engine()
+			w.finished("error", "error")
+			w.equal(len(w.relays), attempts)
+			w.equal(w.relays[1].GetAttempt(), 2)
+			w.equal(w.relays[1].GetCallId() != w.relays[0].GetCallId(), true)
+			w.is(fmt.Sprintf(`{"c":"half","t":%q,"site":"client","cut":true}`, kind),
+				`SELECT jsonb_build_object('c', content, 't', error -> 'type', 'site', metadata -> 'executionSite', 'cut', metadata -> 'interruptedMidStream') FROM messages WHERE id = 'a1'`)
+		})
+	}
+}
+
+func TestATurnWaitsForAClient(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{device(noClient(time.Minute)), deviceSays("hello")}
+	w.start(w.relaying())
+	w.engine()
+	w.waitsForClient()
+	w.is(`{"s":"waiting_for_client","steps":1}`, `SELECT jsonb_build_object('s', status, 'steps', step_count) FROM agent_operations WHERE id = 'op'`)
+	w.is(`{"c":"...","w":true}`, `SELECT jsonb_build_object('c', content, 'w', error #> '{body,waitingForClient}') FROM messages WHERE id = 'a1'`)
+	w.until("free slot", func() bool { return w.free() })
+
+	w.equal(w.ready(w.relays[0].GetCallId()), ledger.Accepted)
+	w.finished("done", "done")
+	w.equal(len(w.relays), 2)
+	w.equal(w.relays[1].GetLlmExecutorJson(), `{"clientId":"other"}`)
+	w.equal(w.relays[1].GetPayloadJson() == w.relays[0].GetPayloadJson(), true)
+	w.equal([]any{w.relays[1].GetAttempt(), w.relays[1].GetStepIndex(), w.relays[1].GetWaitUntilMs() > 0}, []any{1, 0, true})
+	w.is(`{"c":"hello","e":null}`, `SELECT jsonb_build_object('c', content, 'e', error) FROM messages WHERE id = 'a1'`)
+	w.is(`1`, `SELECT to_jsonb(step_count) FROM agent_operations WHERE id = 'op'`)
+}
+
+// Several windows come back at once. One of them gets the call.
+func TestOneClientTakesTheWaitingCall(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{device(noClient(time.Minute)), deviceSays("hello")}
+	w.start(w.relaying())
+	_, kill := w.engine()
+	w.waitsForClient()
+	kill()
+	call := w.relays[0].GetCallId()
+	w.equal(w.ready(call), ledger.Accepted)
+	w.equal(w.ready(call), ledger.Duplicate)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.relays), 2)
+}
+
+func TestNobodyComes(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{device(noClient(300 * time.Millisecond))}
+	w.start(w.relaying())
+	w.engine()
+	w.finished("error", "error")
+	w.equal(len(w.relays), 1)
+	w.is(`{"t":"ClientLlmExecutorUnavailable","r":"wait_timeout","w":null}`,
+		`SELECT jsonb_build_object('t', error -> 'type', 'r', error #> '{body,reason}', 'w', error #> '{body,waitingForClient}') FROM messages WHERE id = 'a1'`)
+	late := w.ready(w.relays[0].GetCallId())
+	w.equal(late == ledger.Ended || late == ledger.Missing, true)
+}
+
+func TestAWaitingTurnIsStopped(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{device(noClient(time.Minute))}
+	w.start(w.relaying())
+	w.engine()
+	w.waitsForClient()
+	w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+	w.finished("interrupted", "interrupted")
+	w.equal(len(w.relays), 1)
+	w.is(`null`, `SELECT error FROM messages WHERE id = 'a1'`)
+}
+
+// Whoever takes the turn over names the call of the worker that is gone.
+func TestAnotherWorkerAsksAgain(t *testing.T) {
+	w := newWorld(t)
+	reached := make(chan struct{})
+	w.devices = []relayed{func(ctx context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+		_ = receive(chunks("text", `"late"`))
+		close(reached)
+		<-ctx.Done()
+		return ctx.Err()
+	}, deviceSays("hello")}
+	w.start(w.relaying())
+	_, kill := w.engine()
+	<-reached
+	kill()
+	w.engine()
+	w.finished("done", "done")
+	w.equal(w.relays[1].GetPreviousCallId(), w.relays[0].GetCallId())
+	w.equal(w.relays[1].GetCallId() != w.relays[0].GetCallId(), true)
+	w.equal(w.relays[1].GetAttempt(), 1)
+	w.is(`"hello"`, `SELECT content FROM messages WHERE id = 'a1'`)
+}
+
+// The host can go away in the middle of a call, as often as it is replaced.
+func TestTheHostGoesAway(t *testing.T) {
+	for name, gone := range map[string]error{"broken": connect.NewError(connect.CodeUnavailable, errors.New("gone")), "cut short": nil} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.quick = true
+			away := func(_ context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+				_ = receive(chunks("text", `"half"`))
+				return gone
+			}
+			for range 7 {
+				w.devices = append(w.devices, away)
+			}
+			w.devices = append(w.devices, deviceSays("hello"))
+			w.start(w.relaying())
+			w.engine()
+			w.finished("done", "done")
+			w.equal(w.relays[7].GetPreviousCallId(), w.relays[6].GetCallId())
+			w.equal(w.relays[7].GetAttempt(), 1)
+			w.is(`"hello"`, `SELECT content FROM messages WHERE id = 'a1'`)
+		})
+	}
+}
+
+func TestStoppingARelayedCall(t *testing.T) {
+	w := newWorld(t)
+	ended := make(chan struct{})
+	w.devices = []relayed{func(ctx context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+		_ = receive(chunks("text", `"so far"`))
+		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+		<-ctx.Done()
+		close(ended)
+		return ctx.Err()
+	}}
+	w.start(w.relaying())
+	w.engine()
+	w.finished("interrupted", "interrupted")
+	<-ended
+	w.is(`{"c":"so far","site":"client","cut":true}`, `SELECT jsonb_build_object('c', content, 'site', metadata -> 'executionSite', 'cut', metadata -> 'interruptedMidStream') FROM messages WHERE id = 'a1'`)
+}
+
+func TestAHostThatRefusesARelayedCall(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{func(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("not yours"))
+	}}
+	w.start(w.relaying())
+	w.engine()
+	w.finished("error", "error")
+	w.equal(len(w.relays), 1)
+}
+
+// The next request goes where the new model is, whichever side that is.
+func TestSwitchingToAndFromADevice(t *testing.T) {
+	for _, toDevice := range []bool{true, false} {
+		t.Run(fmt.Sprint(toDevice), func(t *testing.T) {
+			w := newWorld(t)
+			r := w.relaying()
+			next := &loopv1.ModelRoute{Provider: "p2", Model: "m2", CardJson: `{"id":"m2","providerId":"p2"}`}
+			if toDevice {
+				r.Route.Relay, next.Relay = nil, &loopv1.Relay{RuntimeProvider: "lmstudio"}
+				w.replies = []reply{says("", `read {}`)}
+				w.devices = []relayed{deviceSays("done")}
+			} else {
+				w.devices = []relayed{device(chunks("tool_calls", `[{"id":"c1","index":0,"type":"function","function":{"name":"files____read____builtin","arguments":"{}"}}]`), relayEnd(false))}
+				w.replies = []reply{says("done")}
+			}
+			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+				w.signal("switch", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{Route: next}}})
+				return gives("x")(ctx, r, receive)
+			}
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			w.equal([]int{len(w.relays), len(w.requests)}, []int{1, 1})
+			w.is(`{"m":"m2","site":`+map[bool]string{true: `"client"`, false: "null"}[toDevice]+`}`,
+				`SELECT jsonb_build_object('m', model, 'site', metadata -> 'executionSite') FROM messages WHERE role = 'assistant' AND id <> 'a1'`)
+		})
+	}
+}
+
+// History is summarized on the device as well. Without one the request goes
+// out whole, and waits.
+func TestADeviceSummarizes(t *testing.T) {
+	for _, there := range []bool{true, false} {
+		t.Run(fmt.Sprint(there), func(t *testing.T) {
+			w := newWorld(t)
+			r := w.long(says("unused"))
+			r.Route.Relay = &loopv1.Relay{RuntimeProvider: "ollama"}
+			r.Compression.SummaryRoute.Relay = r.Route.Relay
+			w.devices = []relayed{deviceSays("the summary"), deviceSays("hello")}
+			if !there {
+				gone := noClient(time.Minute)
+				w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+					if r.GetSummary() {
+						return receive(relayFailed("ClientLlmExecutorUnavailable", `{"reason":"no_executor"}`, nil))
+					}
+					return receive(gone)
+				}}
+			}
+			w.start(r)
+			w.engine()
+			if !there {
+				w.waitsForClient()
+				w.equal([]bool{w.relays[0].GetSummary(), w.relays[len(w.relays)-1].GetSummary()}, []bool{true, false})
+				return
+			}
+			w.finished("done", "done")
+			w.equal([]bool{w.relays[0].GetSummary(), w.relays[1].GetSummary()}, []bool{true, false})
+			w.is(`"the summary"`, `SELECT content FROM message_groups`)
+			w.equal(len(w.requests), 0)
+		})
+	}
+}
+
+// Whoever approves a call runs the models of what follows.
+func TestADecisionBringsItsClient(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{
+		device(chunks("tool_calls", `[{"id":"c1","index":0,"type":"function","function":{"name":"files____remove____builtin","arguments":"{}"}}]`), relayEnd(false)),
+		deviceSays("done"),
+	}
+	w.tools["remove"] = gives("removed")
+	r := w.relaying()
+	w.start(r)
+	w.engine()
+	card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+	w.signal("s", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
+		Kind: "approve", ToolMessageId: card, ResolutionId: "r", Plan: &loopv1.Plan{
+			MaterialsJson: r.Context.MaterialsJson, Toolset: r.Toolset, Route: r.Route, LlmExecutorJson: `{"clientId":"phone"}`,
+		},
+	}}})
+	w.finished("done", "done")
+	w.equal(w.relays[1].GetLlmExecutorJson(), `{"clientId":"phone"}`)
+}
+
+// Every change of the database is a place where the worker can vanish.
+func TestAWaitSurvivesItsWorker(t *testing.T) {
+	for cut := 1; cut <= 10; cut++ {
+		t.Run(fmt.Sprint(cut), func(t *testing.T) {
+			w := newWorld(t)
+			w.cut, w.revive = cut, true
+			w.devices = []relayed{device(noClient(time.Minute)), deviceSays("hello")}
+			var call string
+			w.devices[0] = func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+				call = r.GetCallId()
+				return receive(noClient(time.Minute))
+			}
+			w.start(w.relaying())
+			w.engine()
+			w.waitsForClient()
+			w.equal(w.ready(call), ledger.Accepted)
+			w.finished("done", "done")
+			w.is(`{"c":"hello","e":null}`, `SELECT jsonb_build_object('c', content, 'e', error) FROM messages WHERE id = 'a1'`)
+			w.equal(len(w.relays), 2)
+		})
+	}
+}

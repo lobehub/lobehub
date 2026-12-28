@@ -474,6 +474,12 @@ func (p *player) Call(ctx context.Context, request *engine.Request, _ func(provi
 
 // ExecuteTool answers a call. The recording has one result for a call, however
 // often the engine tried.
+// RelayModelCall is never asked for: a recording has the answers of its models,
+// wherever they came from.
+func (p *player) RelayModelCall(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+	return errors.New("a recording has no devices")
+}
+
 func (p *player) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
 	done := func(result *loopv1.ToolResult) error {
 		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: result}})

@@ -230,6 +230,8 @@ func TestSignal(t *testing.T) {
 		{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: "d", StateJson: "{"}}},
 		{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{Route: &loopv1.ModelRoute{Provider: "p"}}}},
 		{Kind: &loopv1.SignalRequest_ClaimClientTool{ClaimClientTool: &loopv1.ClaimClientTool{DispatchId: "d"}}},
+		{Kind: &loopv1.SignalRequest_ClientReady{ClientReady: &loopv1.ClientReady{LlmExecutorJson: "{}"}}},
+		{Kind: &loopv1.SignalRequest_ClientReady{ClientReady: &loopv1.ClientReady{CallId: "c", LlmExecutorJson: "[]"}}},
 	} {
 		if got := status(fmt.Sprint("bad", i), bad); got != "invalid_argument" {
 			t.Errorf("%d: %s", i, got)
