@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testpeer"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // Exercise independent role selection against real edge peers. Both routes
@@ -24,18 +24,10 @@ import (
 func TestLocalIndependentGatewayRoles(t *testing.T) {
 	testpeer.Fixtures(t)
 	secret := func() string { return rand.Text() + rand.Text() }
-	key := secret()
-	agent := &testpeer.Start(t, testpeer.Options{Role: "agent", TicketSecret: key}).Config
+	agent := &testpeer.Start(t, testpeer.Options{Role: "agent"}).Config
 	devicePeer := &testpeer.Start(t, testpeer.Options{Role: "device"}).Config
 	target := device.Target{UserID: "owner", DeviceID: "laptop"}
-	now := time.Now().Unix()
-	ticket, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": ticketIssuer, "aud": ticketIssuer + ":device", "sub": target.UserID, "deviceId": target.DeviceID,
-		"iat": now, "exp": now + 240,
-	}).SignedString([]byte(key))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ticket := testticket.Device(t, target.UserID, target.DeviceID)
 	endpoint := "/ws?engine=go-v1&deviceId=laptop&userId=owner"
 	ensureDisabled := func(t *testing.T, url string) {
 		t.Helper()
@@ -44,7 +36,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 			t.Fatal("unexpected local authority")
 		}
 	}
-	cfg := Config{Mode: "hybrid", JWTSecret: key, ServiceToken: secret(), AdminToken: secret(), AgentBridge: agent,
+	cfg := Config{Mode: "hybrid", Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret(), AgentBridge: agent,
 		CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: "http://127.0.0.1:1", ReceiptToken: secret()}
 	s := replica(t, cfg)
 	ensureDisabled(t, s.url+browserPath)
@@ -73,7 +65,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 	if json.Unmarshal(auth, &grant) != nil || grant.Token == "" {
 		t.Fatal("missing edge grant")
 	}
-	if _, ok := s.authClaims(grant.Token); ok {
+	if _, err := s.authClaims(t.Context(), grant.Token); err == nil {
 		t.Fatal("observer grant can act as an unrestricted user")
 	}
 	observer, _, err := websocket.Dial(t.Context(), agent.URL+browserPath+"?token="+grant.Token, nil)
@@ -91,7 +83,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 	}
 	read(t, observer, "resume_complete")
 
-	other := Config{Mode: "hybrid", JWTSecret: key, ServiceToken: secret(), DeviceBridge: devicePeer,
+	other := Config{Mode: "hybrid", Keys: testticket.Keys(), ServiceToken: secret(), DeviceBridge: devicePeer,
 		AllowedOrigins: []string{"https://example.test"}}
 	d := replica(t, other)
 	ensureDisabled(t, d.url+endpoint)

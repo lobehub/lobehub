@@ -19,12 +19,12 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/engine"
 )
@@ -34,7 +34,6 @@ type world struct {
 	t      *testing.T
 	hub    *device.Hub
 	client device.Client
-	secret string
 
 	mu     sync.Mutex
 	hosted []*loopv1.ExecuteToolRequest
@@ -53,7 +52,7 @@ func newWorld(t *testing.T) *world {
 	lobehub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	t.Cleanup(lobehub.Close)
 	secret := func() string { return rand.Text() + rand.Text() }
-	config := device.Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: lobehub.URL, ServiceToken: secret(), ReceiptToken: secret(), JWTSecret: secret()}
+	config := device.Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: lobehub.URL, ServiceToken: secret(), ReceiptToken: secret(), Keys: testticket.Keys()}
 	hub, err := device.New(config)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +72,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { db.Close() })
 	return &world{
-		t: t, hub: hub, client: device.Client{BaseURL: server.URL, ServiceToken: config.ServiceToken}, secret: config.JWTSecret,
+		t: t, hub: hub, client: device.Client{BaseURL: server.URL, ServiceToken: config.ServiceToken},
 		access: access{owner: Enrollment{UserID: "alice"}}, routes: SharedRoutes{db, config.DeploymentID},
 	}
 }
@@ -129,13 +128,7 @@ func (w *world) connect() *laptop { return w.connectAs("desktop") }
 
 func (w *world) connectAs(channel string) *laptop {
 	w.t.Helper()
-	now := time.Now()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": "urn:lobehub:loop", "aud": "urn:lobehub:loop:device", "sub": "alice", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "deviceId": "laptop",
-	}).SignedString([]byte(w.secret))
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	token := testticket.Device(w.t, "alice", "laptop")
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		ws, _, err := websocket.Dial(w.t.Context(), w.client.BaseURL+"/ws?userId=alice&deviceId=laptop&platform=test&connectionId="+channel+"&channel="+channel, nil)
 		if err != nil {

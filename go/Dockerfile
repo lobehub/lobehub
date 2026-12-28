@@ -14,6 +14,7 @@ USER 65532:65532
 
 FROM runtime AS gateway
 COPY --from=build /out/gateway /gateway
+# For LobeHub's own services. Clients get a port of their own, LOOP_GATEWAY_PUBLIC_ADDR.
 EXPOSE 8081
 ENTRYPOINT ["/gateway"]
 

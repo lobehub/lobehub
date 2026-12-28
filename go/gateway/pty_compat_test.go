@@ -13,10 +13,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 // Devices that connect to this gateway itself, in a deployment without the
@@ -24,8 +25,7 @@ import (
 // authorized directory marker needs the explicit opt-in of the connection.
 func TestDirectoryAndTerminalTransports(t *testing.T) {
 	secret := func() string { return rand.Text() + rand.Text() }
-	key := secret()
-	cfg := Config{Mode: "standalone", JWTSecret: key, ServiceToken: secret(), AdminToken: secret()}
+	cfg := Config{Mode: "standalone", Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret()}
 	cfg.CheckpointRedisURL, cfg.DeploymentID = testredis.URL(t), rand.Text()
 	cfg.HostURL = "http://127.0.0.1:1"
 	cfg.ReceiptToken = secret()
@@ -33,18 +33,9 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	endpoint := gw.url
 	target := device.Target{UserID: "pty-user", DeviceID: "test-machine"}
 	client := device.Client{BaseURL: gw.url, ServiceToken: cfg.ServiceToken}
-	proof := func(aud, body string) string {
-		now := time.Now().Unix()
-		claims := jwt.MapClaims{"iss": ticketIssuer, "aud": ticketIssuer + ":" + aud, "sub": target.UserID, "deviceId": target.DeviceID, "iat": now, "exp": now + 30, "jti": rand.Text()}
-		if body != "" {
-			s := sha256.Sum256([]byte(body))
-			claims["bodyDigest"] = hex.EncodeToString(s[:])
-		}
-		auth, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(key))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return auth
+	proof := func(kind verify.Expect, body string) string {
+		s := sha256.Sum256([]byte(body))
+		return testticket.Sign(t, kind, target.UserID, map[string]any{"device_id": target.DeviceID, "body_digest": hex.EncodeToString(s[:])})
 	}
 	connect := func(capabilities map[string]any) *websocket.Conn {
 		ws, _, err := websocket.Dial(t.Context(), endpoint+"/ws?engine=go-v1&deviceId="+target.DeviceID+"&userId="+target.UserID+"&channel=cli", nil)
@@ -52,7 +43,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ws.CloseNow() })
-		write(t, ws, map[string]any{"type": "auth", "tokenType": "jwt", "token": proof("device", ""), "capabilities": capabilities})
+		write(t, ws, map[string]any{"type": "auth", "tokenType": "jwt", "token": testticket.Device(t, target.UserID, target.DeviceID), "capabilities": capabilities})
 		read(t, ws, "auth_success")
 		return ws
 	}
@@ -103,7 +94,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	if _, err := client.Dispatch(ctx, grant()); err == nil || ctx.Err() != nil {
 		t.Fatal("directory dispatch was not explicitly rejected on older client", err)
 	}
-	if status, _ := post(proof("terminal-rpc", body)); status != 412 {
+	if status, _ := post(proof(verify.LoopTerminalRPC, body)); status != 412 {
 		t.Fatal("ungated terminal", status)
 	}
 	old.CloseNow()
@@ -123,7 +114,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	if got := <-completed; got.Status != "completed" {
 		t.Fatal("valid directory invocation failed", got.Status)
 	}
-	token := proof("terminal-rpc", body)
+	token := proof(verify.LoopTerminalRPC, body)
 	result := make(chan bool, 1)
 	go func() { code, id := post(token); result <- code == 200 && strings.HasPrefix(id, "pty_") }()
 	msg := read(t, ws, "rpc_request")

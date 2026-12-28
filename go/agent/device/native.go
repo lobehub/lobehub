@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 // Offers carry no authority and no executable arguments. A native device must
@@ -38,8 +40,12 @@ func (h *Hub) offer(s *session, r Request, kind string) bool {
 }
 
 func (h *Hub) newSession(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.verify(bearer(r), deviceAudience)
-	if !ok || r.PathValue("id") != c.DeviceID {
+	c, err := h.verify(r.Context(), bearer(r), verify.LoopDevice)
+	if err != nil {
+		refuse(w, r, err)
+		return
+	}
+	if r.PathValue("id") != c.DeviceID {
 		http.Error(w, "unauthorized", 401)
 		return
 	}

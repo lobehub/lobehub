@@ -23,11 +23,11 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
@@ -139,7 +139,7 @@ func newLobehub(t *testing.T) *lobehub {
 		}
 	})
 
-	gate, err := gateway.New(gateway.Config{ServiceToken: l.config.GatewayToken, JWTSecret: secret + secret, AllowedOrigins: []string{"https://lobehub.test"}})
+	gate, err := gateway.New(gateway.Config{ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), AllowedOrigins: []string{"https://lobehub.test"}})
 	ok(t, err)
 	server := httptest.NewServer(l.marked(gate))
 	t.Cleanup(func() { _ = gate.Close(); server.Close() })
@@ -273,13 +273,7 @@ func (l *lobehub) finished() *loopv1.Finished {
 // the turn ends.
 func (l *lobehub) watch() <-chan []string {
 	l.t.Helper()
-	now := time.Now()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Issuer: "urn:lobehub:loop", Audience: jwt.ClaimStrings{"urn:lobehub:loop:gateway"}, Subject: "u",
-		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
-	}).SignedString([]byte(secret + secret))
-	ok(l.t, err)
-	conn, _, err := websocket.Dial(l.t.Context(), l.gate+"/v2/ws?clientId=c&token="+token, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://lobehub.test"}}})
+	conn, _, err := websocket.Dial(l.t.Context(), l.gate+"/v2/ws?clientId=c&token="+testticket.Browser(l.t, "u"), &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://lobehub.test"}}})
 	ok(l.t, err)
 	conn.SetReadLimit(4 << 20)
 	ok(l.t, wsjson.Write(l.t.Context(), conn, map[string]any{"type": "subscribe", "operationId": "op_go_1"}))

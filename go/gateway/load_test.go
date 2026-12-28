@@ -18,9 +18,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // loadStreams is how many turns publish at once.
@@ -82,23 +82,12 @@ func parallelLoad(t *testing.T, from, to int, f func(int) error) {
 	}
 }
 
-func clientPair(ctx context.Context, cfg Config, windowURL, deviceURL string, n int) ([2]*websocket.Conn, error) {
+func clientPair(ctx context.Context, t testing.TB, windowURL, deviceURL string, n int) ([2]*websocket.Conn, error) {
 	var pair [2]*websocket.Conn
 	id := "idle-" + strconv.Itoa(n)
+	tickets := [2]string{testticket.Browser(t, id), testticket.Device(t, id, "test")}
 	for role, base := range []string{windowURL, deviceURL} {
-		claims := validClaims(id)
-		var data jwt.Claims = claims
-		if role == 1 {
-			claims.Audience = jwt.ClaimStrings{ticketIssuer + ":device"}
-			data = struct {
-				jwt.RegisteredClaims
-				Device string `json:"deviceId"`
-			}{claims, "test"}
-		}
-		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, data).SignedString([]byte(cfg.JWTSecret))
-		if err != nil {
-			return pair, err
-		}
+		token := tickets[role]
 		path := browserPath + "?clientId=test&token=" + token
 		expected := "ready"
 		if role == 1 {
@@ -165,7 +154,7 @@ type loadHarness struct {
 
 func newLoadHarness(t *testing.T, count, listeners int) *loadHarness {
 	t.Helper()
-	cfg := Config{ServiceToken: rand.Text() + rand.Text(), JWTSecret: rand.Text() + rand.Text(), CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), ReceiptToken: rand.Text() + rand.Text(), HostURL: "http://127.0.0.1:1"}
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), ReceiptToken: rand.Text() + rand.Text(), HostURL: "http://127.0.0.1:1"}
 	gw, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +205,7 @@ func (h *loadHarness) connect(t *testing.T, from, to, round int, subscribe bool)
 			old = [2]*websocket.Conn{}
 			h.clients[i] = old
 		}
-		pair, err := clientPair(ctx, h.gw.cfg, endpoint[0], endpoint[1], i)
+		pair, err := clientPair(ctx, t, endpoint[0], endpoint[1], i)
 		if err != nil {
 			closeLoadPair(pair)
 			return err

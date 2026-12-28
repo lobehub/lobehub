@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -14,9 +15,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
+
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/gateway"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 func main() {
@@ -27,11 +31,50 @@ func main() {
 	}
 }
 
+// ticketKeys are what the tickets are checked with. The OIDC service signs them,
+// or LobeHub Server in a deployment without it.
+func ticketKeys() (*verify.Verifier, error) {
+	service, token, published := os.Getenv("OIDC_SERVICE_URL"), os.Getenv("OIDC_SERVICE_TOKEN"), os.Getenv("LOOP_GATEWAY_JWKS_URL")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var fetch verify.Fetch
+	switch {
+	case (service == "") == (published == ""):
+		return nil, errors.New("set either OIDC_SERVICE_URL, or LOOP_GATEWAY_JWKS_URL without the OIDC service")
+	case service != "" && token == "":
+		return nil, errors.New("OIDC_SERVICE_TOKEN is missing")
+	case service != "":
+		fetch = verify.InternalKeys(verify.Client(client, service, token))
+	default:
+		var err error
+		if fetch, err = verify.PublishedKeys(client, published); err != nil {
+			return nil, fmt.Errorf("LOOP_GATEWAY_JWKS_URL: %w", err)
+		}
+	}
+	return verify.New(func(ctx context.Context) (jose.JSONWebKeySet, error) {
+		set, err := fetch(ctx)
+		if err != nil {
+			log.Printf("The public keys of the gateway tickets could not be loaded: %v", err)
+		}
+		return set, err
+	}), nil
+}
+
+func listen(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 32 << 10,
+	}
+}
+
 func run(ctx context.Context) error {
+	keys, err := ticketKeys()
+	if err != nil {
+		return err
+	}
 	cfg := gateway.Config{
+		Keys:               keys,
 		Mode:               os.Getenv("LOOP_GATEWAY_MODE"),
 		ServiceToken:       os.Getenv("LOOP_GATEWAY_SERVICE_TOKEN"),
-		JWTSecret:          os.Getenv("LOOP_GATEWAY_JWT_SECRET"),
 		AdminToken:         os.Getenv("LOOP_GATEWAY_ADMIN_TOKEN"),
 		CheckpointRedisURL: os.Getenv("LOOP_CHECKPOINT_REDIS_URL"), DeploymentID: os.Getenv("LOOP_DEPLOYMENT_ID"),
 		ReceiptToken: os.Getenv("LOOP_DEVICE_RECEIPT_TOKEN"),
@@ -95,13 +138,19 @@ func run(ctx context.Context) error {
 	if addr == "" {
 		addr = ":8081"
 	}
-	server := &http.Server{
-		Addr: addr, Handler: gw, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 32 << 10,
+	// The gateway also carries what the workers publish, so it starts without the
+	// keys. Until it has them it turns clients and devices away.
+	go func() { _ = keys.Load(ctx) }()
+	servers := []*http.Server{listen(addr, gw)}
+	log.Printf("Standalone gateway on %s, for LobeHub's services", addr)
+	if public := os.Getenv("LOOP_GATEWAY_PUBLIC_ADDR"); public != "" {
+		servers = append(servers, listen(public, gw.Public()))
+		log.Printf("Clients and devices connect on %s", public)
 	}
-	errc := make(chan error, 1)
-	go func() { errc <- server.ListenAndServe() }()
-	log.Printf("Standalone gateway on %s", addr)
+	errc := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() { errc <- server.ListenAndServe() }()
+	}
 	select {
 	case err := <-errc:
 		if errors.Is(err, http.ErrServerClosed) {
@@ -118,6 +167,9 @@ func run(ctx context.Context) error {
 		closed := gw.Close()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return errors.Join(closed, server.Shutdown(shutdown))
+		for _, server := range servers {
+			closed = errors.Join(closed, server.Shutdown(shutdown))
+		}
+		return closed
 	}
 }

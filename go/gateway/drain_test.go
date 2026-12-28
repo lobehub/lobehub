@@ -13,10 +13,11 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 func TestDrainRejectsNewWorkAndFinishesAcceptedStreams(t *testing.T) {
-	cfg := Config{ServiceToken: rand.Text() + rand.Text(), JWTSecret: rand.Text() + rand.Text(), MaxWindows: 1, MaxPublishers: 1, AllowedOrigins: []string{"https://example.test"}}
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), MaxWindows: 1, MaxPublishers: 1, AllowedOrigins: []string{"https://example.test"}}
 	s := replica(t, cfg)
 	browser := s.dial(t, "owner")
 	ws, res, err := websocket.Dial(t.Context(), s.url+browserPath, nil)
@@ -57,7 +58,7 @@ func TestDrainRejectsNewWorkAndFinishesAcceptedStreams(t *testing.T) {
 }
 
 func TestRoutingRejectsPureDOAndWrongRevision(t *testing.T) {
-	cfg := Config{Mode: "do", ServiceToken: rand.Text() + rand.Text(), JWTSecret: rand.Text() + rand.Text()}
+	cfg := Config{Mode: "do", ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys()}
 	if gw, err := New(cfg); err == nil {
 		gw.Close()
 		t.Fatal("go-v1 pure DO accepted")

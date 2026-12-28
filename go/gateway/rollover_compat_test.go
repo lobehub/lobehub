@@ -10,6 +10,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testpeer"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // Use the same local object storage across three independent peer starts.
@@ -18,7 +19,7 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 	testpeer.Fixtures(t)
 	secret := func() string { return rand.Text() + rand.Text() }
 	agentState, deviceState := t.TempDir(), t.TempDir()
-	key, users := secret(), testpeer.NewUsers(t)
+	users := testpeer.NewUsers(t)
 	target := device.Target{DeviceID: "laptop", UserID: "owner"}
 	origin := Init{AgentAuthority: "edge", OperationID: "op_go_rollover", StreamID: "stream", UserID: target.UserID, TopicID: "topic", AgentID: "agent", RouteVersion: 1, Epoch: 1}
 	data := func(operation, typ string) json.RawMessage {
@@ -27,9 +28,9 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 	var req device.Request
 	for step, revision := range []uint64{1, 2, 1} {
 		if !t.Run([]string{"before", "cutover", "rollback"}[step], func(t *testing.T) {
-			agent := testpeer.Start(t, testpeer.Options{Role: "agent", TicketSecret: key, Dir: agentState, Version: revision})
+			agent := testpeer.Start(t, testpeer.Options{Role: "agent", Dir: agentState, Version: revision})
 			dev := testpeer.Start(t, testpeer.Options{Role: "device", Users: users, Dir: deviceState, Version: revision})
-			s := replica(t, Config{Mode: "hybrid", ServiceToken: secret(), JWTSecret: key, AgentBridge: &agent.Config, DeviceBridge: &dev.Config})
+			s := replica(t, Config{Mode: "hybrid", ServiceToken: secret(), Keys: testticket.Keys(), AgentBridge: &agent.Config, DeviceBridge: &dev.Config})
 			client := device.Client{BaseURL: s.url, ServiceToken: s.cfg.ServiceToken}
 			route := s.routeDescriptor()
 			if route.AgentRouteVersion != revision || route.DeviceRouteVersion != revision {
@@ -52,7 +53,7 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 				if err := pub.End(t.Context(), "last", data(origin.OperationID, "agent_runtime_end")); err != nil {
 					t.Fatal(err)
 				}
-				token := sign(t, validClaims(target.UserID), key)
+				token := testticket.Browser(t, target.UserID)
 				page, _, err := websocket.Dial(t.Context(), agent.URL+browserPath+"?clientId=returning&token="+token, nil)
 				if err != nil {
 					t.Fatal(err)

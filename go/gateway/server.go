@@ -19,13 +19,12 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 const (
-	browserPath    = "/v2/ws"
-	publishPath    = "/internal/v1/publish"
-	ticketIssuer   = "urn:lobehub:loop"
-	ticketAudience = "urn:lobehub:loop:gateway"
+	browserPath = "/v2/ws"
+	publishPath = "/internal/v1/publish"
 
 	writeTimeout     = 10 * time.Second
 	maxFrameSize     = 1 << 20
@@ -52,10 +51,10 @@ type Config struct {
 	// How many windows one user may have open here, by default maxUserWindows.
 	MaxUserWindows int
 	Cluster        *ClusterConfig
-	// The Worker authenticates with a separate bearer credential. Only the
-	// host issuing short-lived browser tickets shares JWTSecret.
+	// Keys check the short-lived tickets of clients and devices. The gateway
+	// cannot issue one. The Worker has a separate bearer credential.
+	Keys         *verify.Verifier
 	ServiceToken string
-	JWTSecret    string
 	// Absolute, exact HTTP(S) origins. Empty permits same-host clients only.
 	AllowedOrigins []string
 	// Optional. Public ingress must never expose the management routes.
@@ -118,9 +117,11 @@ func New(cfg Config) (*Server, error) {
 	if cfg.MaxWindows < 1 || cfg.MaxPublishers < 1 || cfg.MaxUserWindows < 1 {
 		return nil, errors.New("gateway admission limits must be positive")
 	}
-	if len(cfg.JWTSecret) < 32 || len(cfg.ServiceToken) < 32 || cfg.JWTSecret == cfg.ServiceToken ||
-		strings.TrimSpace(cfg.JWTSecret) != cfg.JWTSecret || strings.TrimSpace(cfg.ServiceToken) != cfg.ServiceToken {
-		return nil, errors.New("configure distinct gateway ticket and service secrets of at least 32 bytes")
+	if cfg.Keys == nil {
+		return nil, errors.New("the gateway has no keys to check tickets with")
+	}
+	if len(cfg.ServiceToken) < 32 || strings.TrimSpace(cfg.ServiceToken) != cfg.ServiceToken {
+		return nil, errors.New("configure a gateway service token of at least 32 bytes")
 	}
 	cfg.AllowedOrigins = append([]string(nil), cfg.AllowedOrigins...)
 	for i, origin := range cfg.AllowedOrigins {
@@ -133,7 +134,7 @@ func New(cfg Config) (*Server, error) {
 		}
 		cfg.AllowedOrigins[i] = origin
 	}
-	if cfg.AdminToken != "" && (len(cfg.AdminToken) < 32 || cfg.AdminToken == cfg.ServiceToken || cfg.AdminToken == cfg.JWTSecret || cfg.AdminToken == cfg.ReceiptToken || cfg.AdminToken == cfg.GrantToken) {
+	if cfg.AdminToken != "" && (len(cfg.AdminToken) < 32 || cfg.AdminToken == cfg.ServiceToken || cfg.AdminToken == cfg.ReceiptToken || cfg.AdminToken == cfg.GrantToken) {
 		return nil, errors.New("configure a separate admin token of at least 32 bytes")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -160,13 +161,13 @@ func New(cfg Config) (*Server, error) {
 		var err error
 		var peers *device.ClusterConfig
 		if cfg.Cluster != nil {
-			if slices.Contains([]string{cfg.ServiceToken, cfg.AdminToken, cfg.JWTSecret, cfg.ReceiptToken, cfg.GrantToken}, cfg.Cluster.PeerToken) || cfg.AgentBridge != nil && cfg.Cluster.PeerToken == cfg.AgentBridge.Token {
+			if slices.Contains([]string{cfg.ServiceToken, cfg.AdminToken, cfg.ReceiptToken, cfg.GrantToken}, cfg.Cluster.PeerToken) || cfg.AgentBridge != nil && cfg.Cluster.PeerToken == cfg.AgentBridge.Token {
 				_ = s.Close()
 				return nil, errors.New("dedicated peer identity required")
 			}
 			peers = &device.ClusterConfig{DB: s.cluster.db, Namespace: s.cluster.prefix, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
 		}
-		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, JWTSecret: cfg.JWTSecret, AllowedOrigins: cfg.AllowedOrigins})
+		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
 		if err != nil {
 			_ = s.Close()
 			return nil, err
@@ -197,12 +198,43 @@ func New(cfg Config) (*Server, error) {
 // bodyTimeout is how long the body of a request may take to arrive.
 const bodyTimeout = 8 * time.Second
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// It also ends the wait for a body that nobody reads. The time does not
-	// count any more once all of it is here.
+// expectBody also ends the wait for a body that nobody reads. The time does not
+// count any more once all of it is here.
+func expectBody(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
 		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTimeout))
 	}
+}
+
+// publicRoutes are what clients and devices connect to.
+var publicRoutes = []string{
+	"GET " + browserPath,
+	"GET /ws",
+	"POST /loop/v1/devices/{id}/sessions",
+	"GET /loop/v1/devices/{id}/tasks",
+	"POST /loop/v1/devices/{id}/heartbeat",
+	"POST /loop/v1/devices/{id}/progress",
+	"POST /loop/v1/devices/{id}/receipt",
+	"POST /api/exec/open",
+	"GET /loop/v1/terminals/{id}",
+}
+
+// Public serves only what clients and devices need, for the address that is open
+// to the internet. What it does not name is not there, also what comes later.
+func (s *Server) Public() http.Handler {
+	routes := http.NewServeMux()
+	for _, route := range publicRoutes {
+		routes.Handle(route, s)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		expectBody(w, r)
+		routes.ServeHTTP(w, r)
+	})
+}
+
+// ServeHTTP serves everything, including what is for LobeHub's own services.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	expectBody(w, r)
 	release, ok := s.admit(r, w)
 	if !ok {
 		return
@@ -274,45 +306,53 @@ func (s *Server) acceptBrowser(w http.ResponseWriter, r *http.Request) {
 	r.URL.RawQuery = ""
 	r.RequestURI = r.URL.Path
 	s.accept(w, r, func(ctx context.Context, ws *websocket.Conn) {
-		principal, ok := s.authClaims(token)
-		if !ok && s.cfg.AdminToken != "" {
-			principal, ok = s.observer(token)
-		}
+		principal, ok := s.observer(token)
 		if !ok {
-			_ = ws.Close(4401, "auth_failed")
-			return
+			var err error
+			if principal, err = s.authClaims(ctx, token); errors.Is(err, verify.ErrInvalid) {
+				_ = ws.Close(4401, "auth_failed")
+				return
+			} else if err != nil {
+				// The page tries again with the same ticket. It gives up after a few
+				// of the other ones.
+				_ = ws.Close(websocket.StatusTryAgainLater, "tickets_unavailable")
+				return
+			}
 		}
 		s.runBrowser(ctx, ws, principal)
 	})
 }
 
-func (s *Server) authUser(token string) (string, bool) {
-	c, ok := s.authClaims(token)
-	return c.Subject, ok
-}
-
+// userClaims are what a window may see: all runs of its subject, or only one of
+// them. Scope is the view of a run, and empty for the owner.
 type userClaims struct {
 	jwt.RegisteredClaims
 	Scope       string `json:"scope,omitempty"`
 	OperationID string `json:"operationId,omitempty"`
 }
 
-func (s *Server) authClaims(token string) (userClaims, bool) {
+// authClaims returns what a ticket says. Only verify.ErrInvalid is about the
+// ticket: without the public keys nothing is known about it.
+func (s *Server) authClaims(ctx context.Context, token string) (userClaims, error) {
+	var c userClaims
 	if token == "" || len(token) > 4096 {
-		return userClaims{}, false
+		return c, verify.ErrInvalid
 	}
-	claims := &userClaims{}
-	_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return []byte(s.cfg.JWTSecret), nil },
-		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(ticketIssuer), jwt.WithAudience(ticketAudience),
-		jwt.WithExpirationRequired(), jwt.WithIssuedAt())
-	if err != nil || claims.IssuedAt == nil || !claims.ExpiresAt.After(claims.IssuedAt.Time) ||
-		claims.ExpiresAt.Sub(claims.IssuedAt.Time) > 5*time.Minute || !validID(claims.Subject) {
-		return userClaims{}, false
+	found, err := s.cfg.Keys.Verify(ctx, token, verify.LoopBrowser)
+	if err != nil {
+		return c, err
 	}
-	if len(claims.Audience) != 1 || (claims.Scope != "" || claims.OperationID != "") && (!validID(claims.Scope) || !validID(claims.OperationID)) {
-		return userClaims{}, false
+	if err := found.Decode(&c.RegisteredClaims); err != nil {
+		return c, err
 	}
-	return *claims, true
+	c.OperationID, c.Scope = found.String("operation_id"), found.String("view")
+	if !validID(c.Subject) || c.OperationID != "" && !validID(c.OperationID) {
+		return userClaims{}, verify.ErrInvalid
+	}
+	if c.Scope == "owner" {
+		c.Scope = ""
+	}
+	return c, nil
 }
 
 func (s *Server) acceptPublisher(w http.ResponseWriter, r *http.Request) {

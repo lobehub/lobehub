@@ -1,30 +1,30 @@
 package device
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 func (f *fixture) ptyTicket(t *testing.T, target Target, subject, revision, body string) string {
 	t.Helper()
-	now := time.Now().Truncate(time.Second)
-	c := claims{RegisteredClaims: jwt.RegisteredClaims{Issuer: issuer, Subject: subject, Audience: jwt.ClaimStrings{ptyAudience}, ID: rand.Text(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(30 * time.Second))}, DeviceID: target.DeviceID, WorkspaceID: target.WorkspaceID, BodyDigest: digest([]byte(body))}
+	return requestTicket(t, verify.LoopTerminalRPC, target, subject, revision, body)
+}
+
+// requestTicket is for one request with this body.
+func requestTicket(t *testing.T, kind verify.Expect, target Target, subject, revision, body string) string {
+	t.Helper()
+	claims := map[string]any{"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID, "body_digest": digest([]byte(body))}
 	if revision != "" {
-		c.DeviceOwnerID = target.UserID
-		c.DeviceGrantRevision = revision
+		claims["device_owner_id"], claims["device_grant_revision"] = target.UserID, revision
 	}
-	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(f.cfg.JWTSecret))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
+	return testticket.Sign(t, kind, subject, claims)
 }
 
 func TestInteractivePTY(t *testing.T) {

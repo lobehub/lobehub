@@ -21,19 +21,41 @@ Keep the browser and device addresses separate from the Worker's internal gatewa
 
 ### Common configuration
 
-| Variable                                                | Purpose                                                                                      |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `LOOP_GATEWAY_ADDR`                                     | Listener address, default `:8081`                                                            |
-| `LOOP_GATEWAY_SERVICE_TOKEN`                            | Private Worker bearer for publication, device requests and revocation                        |
-| `LOOP_GATEWAY_JWT_SECRET`                               | Host ticket verification key                                                                 |
-| `LOOP_GATEWAY_ADMIN_TOKEN`                              | Optional private management credential                                                       |
-| `LOOP_GATEWAY_ALLOWED_ORIGINS`                          | Comma-separated exact HTTP(S) origins for browser traffic                                    |
-| `LOOP_GATEWAY_MAX_WINDOWS`                              | Concurrent v2 connections, default 32,768                                                    |
-| `LOOP_GATEWAY_MAX_PUBLISHERS`                           | Concurrent publishing operations and separate device RPC admission limit, each default 4,096 |
-| `GATEWAY_REQUEST_SECRET`                                | Optional. Sent as `x-lobe-gateway-secret` when a bridge connects, for a proxy or WAF there   |
-| `LOOP_AGENT_ROUTE_VERSION`, `LOOP_DEVICE_ROUTE_VERSION` | Positive integers up to 2^53 − 1. Each defaults to its bridge version or 1                   |
+| Variable                                                | Purpose                                                                                                                                 |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `LOOP_GATEWAY_ADDR`                                     | Private listener with every route, default `:8081`                                                                                      |
+| `LOOP_GATEWAY_SERVICE_TOKEN`                            | Private Worker bearer for publication, device requests and revocation                                                                   |
+| `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN`                | The [OIDC service](../README.md), which signs the tickets, and the gateway's own credential in its `OIDC_SERVICE_TOKENS`                |
+| `LOOP_GATEWAY_JWKS_URL`                                 | Instead of these two, without the OIDC service: the keys that LobeHub Server publishes, such as `https://lobehub.example.com/oidc/jwks` |
+| `LOOP_GATEWAY_PUBLIC_ADDR`                              | Second listener with only what clients and devices connect to, such as `:8083`. Off when empty                                          |
+| `LOOP_GATEWAY_ADMIN_TOKEN`                              | Optional private management credential                                                                                                  |
+| `LOOP_GATEWAY_ALLOWED_ORIGINS`                          | Comma-separated exact HTTP(S) origins for browser traffic                                                                               |
+| `LOOP_GATEWAY_MAX_WINDOWS`                              | Concurrent v2 connections, default 32,768                                                                                               |
+| `LOOP_GATEWAY_MAX_PUBLISHERS`                           | Concurrent publishing operations and separate device RPC admission limit, each default 4,096                                            |
+| `GATEWAY_REQUEST_SECRET`                                | Optional. Sent as `x-lobe-gateway-secret` when a bridge connects, for a proxy or WAF there                                              |
+| `LOOP_AGENT_ROUTE_VERSION`, `LOOP_DEVICE_ROUTE_VERSION` | Positive integers up to 2^53 − 1. Each defaults to its bridge version or 1                                                              |
 
-Use separate random credentials of at least 32 bytes for each purpose. Serve public routes over TLS. Deny public access to `/internal/*`. Scrub URLs, query strings and authorization headers in ingress and request logs. Browser mux tickets use HS256, issuer `urn:lobehub:loop`, audience `urn:lobehub:loop:gateway` and a lifetime of at most five minutes. Device and terminal tickets have audiences ending in `:device` and `:terminal`.
+Use separate random credentials of at least 32 bytes for each purpose. Scrub URLs, query strings and authorization headers in ingress and request logs.
+
+### Public address
+
+Point the public ingress at `LOOP_GATEWAY_PUBLIC_ADDR` only, over TLS. It serves `/v2/ws`, `/ws`, `/loop/v1/devices/{id}/*`, `/api/exec/open` and `/loop/v1/terminals/{id}`, and answers everything else with 404: `/internal/*` with publication, metrics and administration, the health checks, and the requests that LobeHub Server sends on behalf of a user. Workers, LobeHub Server, other replicas and probes use `LOOP_GATEWAY_ADDR`, which must stay private. Give LobeHub Server that address as `LOOP_DEVICE_GATEWAY_INTERNAL_URL` when devices connect to this gateway.
+
+### Tickets
+
+Clients and devices show short-lived tickets. The OIDC service signs them for LobeHub Server, or LobeHub Server does so itself with `JWKS_KEY`. The gateway has only the public keys and cannot issue a ticket. All have the issuer `urn:lobehub:internal`, a `sub` and a `jti`. Each kind has a `purpose` and an audience of its own, and none is good for another one. [`verify/loop.go`](../verify/loop.go) defines them for the service and the gateway.
+
+| `purpose`                   | Audience                        | Longest | Says                                                                                                         |
+| --------------------------- | ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `loop-gateway-browser`      | `urn:lobehub:loop:gateway`      | 5 min   | `view`: `owner`, `workspace` or `visitor`. With `operation_id` only this run, which the last two always have |
+| `loop-gateway-device`       | `urn:lobehub:loop:device`       | 5 min   | `device_id`, `device_workspace_id`                                                                           |
+| `loop-gateway-terminal`     | `urn:lobehub:loop:terminal`     | 5 min   | The device, `terminal_id`, `access` (`read` or `write`), `device_grant_revision`                             |
+| `loop-gateway-terminal-rpc` | `urn:lobehub:loop:terminal-rpc` | 30 s    | The device, `body_digest`, `device_owner_id`, `device_grant_revision`                                        |
+| `loop-gateway-file-version` | `urn:lobehub:loop:file-version` | 30 s    | The same                                                                                                     |
+
+A ticket says who somebody is and how much they may see. Whether a run belongs to them, the gateway checks for every subscription. The ticket of a visitor names the visitor and one run, and not whose agent it is.
+
+The gateway finds the key by `kid`. It loads the keys at the start, every ten minutes, and for a key it does not know, at most every 15 seconds. When they cannot be loaded, the keys it has stay good. Without any, it starts and carries what the workers publish, and turns clients and devices away with 1013 or 503, so that they try again. It refuses a bad ticket with 4401, `auth_failed` or 401. To change a key, follow [the steps for `JWKS_KEY`](../README.md). The clock of the issuer may be up to ten seconds ahead.
 
 One user has at most 512 windows on a gateway, and one ticket for a single run opens at most 512 as well. A window over the limit is closed with 1013, and the client connects again later.
 
@@ -75,7 +97,7 @@ A shared terminal grant alone cannot authorize a private skill.
 
 ### File approvals
 
-For `writeFile`, `editFile` and `moveFiles` the application obtains a fresh device fingerprint before showing an approval. Only authenticated `engine=go-v1` sockets declaring both `loopDirectoryV1: true` and `loopFileVersionV1: true` support these mutations. The host sends a signed POST to `/loop/v1/file-version` using audience `urn:lobehub:loop:file-version`. The one-time ticket binds the exact body, device, actor and grant with a 30-second maximum lifetime. It cannot be used on the terminal endpoint.
+For `writeFile`, `editFile` and `moveFiles` the application obtains a fresh device fingerprint before showing an approval. Only authenticated `engine=go-v1` sockets declaring both `loopDirectoryV1: true` and `loopFileVersionV1: true` support these mutations. The host sends a signed POST to `/loop/v1/file-version` with a `loop-gateway-file-version` ticket. The one-time ticket binds the exact body, device, actor and grant with a 30-second maximum lifetime. It cannot be used on the terminal endpoint.
 
 The only query sent to the device is `getFileVersion` with the registered root, effective directory and canonical paths. Queries exclude the write contents and edits. The request limit is 256 KiB with at most 32 move pairs and 4,096 UTF-8 bytes per path. The gateway returns only the combined fingerprint. A claimed write must carry that approved value in `__loopDirectory.resourceVersion`. The endpoint rechecks the actual files before mutation. A failed read, unsupported client or changed resource requires a fresh approval before proceeding.
 
@@ -83,7 +105,7 @@ The only query sent to the device is `getFileVersion` with the registered root, 
 
 The client advertises `terminalRpc: true` on the authenticated device socket and selects one of `cli`, `cli-dev`, `desktop` or `desktop-dev` in the channel query. The directory exposes that channel as `loopPtyV1` only when the device and gateway both support these operations. `loopDirectoryV1: true` separately indicates support for enforcing the authorized working directory. Neither field confers permission. Missing capabilities keep the affected controls unavailable. There is no fallback to the legacy device endpoint.
 
-Each terminal operation passes through the host's authenticated device router and current grant checks. The host sends one POST to `/loop/v1/terminal-rpc` at the configured Device Gateway, over HTTPS outside loopback. A dedicated HS256 audience `urn:lobehub:loop:terminal-rpc` uses the existing `LOOP_GATEWAY_JWT_SECRET`. The ticket lasts at most 30 seconds and binds a unique `jti`, actor, device, workspace and the lowercase SHA-256 digest of the exact request bytes in `bodyDigest`. When the actor and enrolling user differ, the host includes `deviceOwnerId` and the current `deviceGrantRevision`. An exec ticket cannot invoke these methods.
+Each terminal operation passes through the host's authenticated device router and current grant checks. The host sends one POST to `/loop/v1/terminal-rpc` at the configured Device Gateway, over HTTPS outside loopback. A `loop-gateway-terminal-rpc` ticket lasts at most 30 seconds and binds a unique `jti`, actor, device, workspace and the lowercase SHA-256 digest of the exact request bytes in `body_digest`. When the actor and enrolling user differ, the host includes `device_owner_id` and the current `device_grant_revision`. An exec ticket cannot invoke these methods.
 
 Only `createTerminalSession`, `writeTerminal`, `readTerminal`, `resizeTerminal` and `closeTerminal` reach the enrolled device. The gateway consumes the nonce before sending, binds an opaque PTY ID to the current connection, actor and grant revision, and admits at most one mutation at a time per PTY. The device owns shell state and output. Read from the last confirmed cursor. A lost create or write response leaves its effect unknown. Do not automatically repeat that command. The device client controls shell lifetime after a disconnect and a replacement socket cannot use the old handle.
 
@@ -184,7 +206,7 @@ The admin bearer enables `/internal/v1/admin/stats`, `metrics`, `operations`, pe
 
 Bridge totals use the `loop_gateway_bridge_` prefix. The corresponding `loop_gateway_peer_` metrics have a single `role` label for each configured edge. Frame and window capacity are sums of negotiated limits on live sockets. The byte counters include serialized application envelopes only. The frame counters exclude handshake and control frames. `acknowledged_total` counts successful logical calls. `rejected_total` counts local backpressure and `declined_total` counts unsupported operations or explicit peer rejections. Idle milliseconds accumulate when a socket is reused, closed or expires.
 
-Edge sessions cannot be enumerated by the Go proxy. For a known operation, DC first resolves the owner at the host. Go asks the agent authority via the scoped `observe` bridge request and returns a five-minute observer ticket for that operation only. Set the browser gateway to the edge ingress in this configuration. The edge uses the browser verification key and the distinct `urn:lobehub:loop:gateway:observer` audience. It checks ownership again at connection and subscription, excludes visitor sessions and never joins the user's hub. Keep the DC admin token solely on the Go side.
+Edge sessions cannot be enumerated by the Go proxy. For a known operation, DC first resolves the owner at the host. Go asks the agent authority via the scoped `observe` bridge request and returns a five-minute observer ticket for that operation only. Set the browser gateway to the edge ingress in this configuration. Observer tickets are not from the OIDC service: Go signs them with HS256, issuer `urn:lobehub:loop` and audience `urn:lobehub:loop:gateway:observer`, using `LOOP_AGENT_BRIDGE_TOKEN`, which only it and the edge have. A standalone gateway uses its admin token. It checks ownership again at connection and subscription, excludes visitor sessions and never joins the user's hub. Keep the DC admin token solely on the Go side.
 
 To exercise PTY creation and capability discovery on a gateway that devices connect to directly, run `go test -race -count=1 -run TestDirectoryAndTerminalTransports ./gateway`. The local fixture signs synthetic requests and uses a scripted device. It does not start a shell.
 
