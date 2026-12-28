@@ -32,6 +32,8 @@ type end struct {
 	Steers [][]byte `json:"steers,omitempty"`
 	// Reported is set once the hooks of the run heard of the last step.
 	Reported bool `json:"reported,omitempty"`
+	// Waited is set for a turn that was stopped while it waited.
+	Waited bool `json:"waited,omitempty"`
 }
 
 func (t *turn) end(e end) {
@@ -84,8 +86,8 @@ func (t *turn) mark(failure, metadata object) {
 	}
 }
 
-// interrupt ends a turn that the user stopped.
-func (t *turn) interrupt() {
+// interrupt ends a turn that the user stopped, maybe while it waited.
+func (t *turn) interrupt(waited bool) {
 	var interruption object
 	if t.Waiting != nil {
 		interruption = obj(t.interruption())
@@ -94,7 +96,7 @@ func (t *turn) interrupt() {
 	t.countProgress()
 	t.mark(nil, js.Obj("interruptedMidStream", true))
 	t.show("interrupted", js.Obj("reason", t.Stop.Reason))
-	t.end(end{Status: "interrupted", Reason: "interrupted", Interruption: interruption})
+	t.end(end{Status: "interrupted", Reason: "interrupted", Interruption: interruption, Waited: waited})
 }
 
 // withdraw closes every call that has no result, and gives up a summary that
@@ -260,7 +262,7 @@ func (t *turn) commitEnd(ctx context.Context) error {
 // it. A turn that did not hold the conversation has only the one it began with.
 func (t *turn) finished(status, reason string, rev uint64) ([]byte, error) {
 	e := t.End
-	done := &loopv1.Finished{Status: status, Reason: reason, FinalMessageId: t.lastAnswer(), HistoryRev: orElse(rev, t.plan.start.GetScope().GetHistoryRev())}
+	done := &loopv1.Finished{Status: status, Reason: reason, FinalMessageId: t.lastAnswer(), HistoryRev: orElse(rev, t.plan.start.GetScope().GetHistoryRev()), Waited: e.Waited}
 	if e.Error != nil {
 		done.ErrorJson = string(js.Stringify(e.Error))
 	}

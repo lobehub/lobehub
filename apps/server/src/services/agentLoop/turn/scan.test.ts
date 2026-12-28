@@ -78,15 +78,14 @@ describe('running turns', () => {
       [ids.user, 'op_1798459200000_agt_a_tpc_alone_go_0123456789abcdef'],
       [ids.user, 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef'],
     ]);
-    expect(meter.signal.mock.calls.map(([params]) => params)).toEqual([
+    // One of them may wait by now. Saying that it works would measure its wait.
+    expect(meter.signal.mock.calls.map(([params]) => params)).toStrictEqual([
       {
         operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
-        state: 'working',
         userId: ids.user,
       },
       {
         operationId: 'op_1798459200000_agt_a_tpc_alone_go_0123456789abcdef',
-        state: 'working',
         userId: ids.user,
       },
     ]);

@@ -945,8 +945,10 @@ type Finished struct {
 	// The entry that asked the turn to finish early, if it did.
 	FinishEarlyEntryId    string   `protobuf:"bytes,8,opt,name=finish_early_entry_id,json=finishEarlyEntryId,proto3" json:"finish_early_entry_id,omitempty"`
 	PendingToolMessageIds []string `protobuf:"bytes,9,rep,name=pending_tool_message_ids,json=pendingToolMessageIds,proto3" json:"pending_tool_message_ids,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// It was stopped while it waited for a person or for calls that end later.
+	Waited        bool `protobuf:"varint,10,opt,name=waited,proto3" json:"waited,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Finished) Reset() {
@@ -1040,6 +1042,13 @@ func (x *Finished) GetPendingToolMessageIds() []string {
 		return x.PendingToolMessageIds
 	}
 	return nil
+}
+
+func (x *Finished) GetWaited() bool {
+	if x != nil {
+		return x.Waited
+	}
+	return false
 }
 
 // Only sent when the start asked for it.
@@ -1191,7 +1200,7 @@ const file_lobehub_loop_v1_host_proto_rawDesc = "" +
 	"\apark_id\x18\x01 \x01(\tR\x06parkId\"J\n" +
 	"\rToolCancelled\x12!\n" +
 	"\fdispatch_ids\x18\x01 \x03(\tR\vdispatchIds\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xdf\x02\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xf7\x02\n" +
 	"\bFinished\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1d\n" +
@@ -1204,7 +1213,9 @@ const file_lobehub_loop_v1_host_proto_rawDesc = "" +
 	"elapsed_ms\x18\x06 \x01(\x03R\telapsedMs\x12.\n" +
 	"\x06steers\x18\a \x03(\v2\x16.lobehub.loop.v1.SteerR\x06steers\x121\n" +
 	"\x15finish_early_entry_id\x18\b \x01(\tR\x12finishEarlyEntryId\x127\n" +
-	"\x18pending_tool_message_ids\x18\t \x03(\tR\x15pendingToolMessageIds\"\x9c\x01\n" +
+	"\x18pending_tool_message_ids\x18\t \x03(\tR\x15pendingToolMessageIds\x12\x16\n" +
+	"\x06waited\x18\n" +
+	" \x01(\bR\x06waited\"\x9c\x01\n" +
 	"\rStepCompleted\x12\x1d\n" +
 	"\n" +
 	"step_index\x18\x01 \x01(\rR\tstepIndex\x12'\n" +
