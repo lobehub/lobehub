@@ -150,7 +150,7 @@ func (l *laptop) raw(t *testing.T) (all map[string]any, f frame) {
 }
 
 func numbered(r *loopv1.ExecuteToolRequest, id string) *loopv1.ExecuteToolRequest {
-	r.DispatchId, r.TurnId = id, "op_go_"+id
+	r.DispatchId, r.TurnId = id, "op_1798459200000_agt_a_tpc_b_go_"+id
 	return r
 }
 
@@ -212,9 +212,9 @@ func TestWorker(t *testing.T) {
 			t.Fatal(w.redeemed)
 		}
 		ticket := js.AsObject(field(w.redeemed[0]))
-		facts := facts{turn: "op_go_mcp", dispatch: "mcp", id: "laptop"}
+		facts := facts{turn: "op_1798459200000_agt_a_tpc_mcp_go_0123456789abcdef", dispatch: "mcp", id: "laptop"}
 		expires, _ := ticket.Get("expiresAtMs").(float64)
-		if want := facts.ticket([]byte("key"), int64(expires)); ticket.Get("proof") != want.Get("proof") || ticket.Get("turnId") != "op_go_mcp" || ticket.Get("userId") != "alice" || ticket.Get("deviceId") != "laptop" || ticket.Get("toolCallId") != "mcp" {
+		if want := facts.ticket([]byte("key"), int64(expires)); ticket.Get("proof") != want.Get("proof") || ticket.Get("turnId") != "op_1798459200000_agt_a_tpc_mcp_go_0123456789abcdef" || ticket.Get("userId") != "alice" || ticket.Get("deviceId") != "laptop" || ticket.Get("toolCallId") != "mcp" {
 			t.Error(w.redeemed)
 		}
 	})
@@ -242,7 +242,7 @@ func TestWorker(t *testing.T) {
 		w.inbox.Lock()
 		receipts := strings.Join(w.receipts, "\n")
 		w.inbox.Unlock()
-		if want := `{"actionId":"long","deviceId":"laptop","dispatchId":"long","engine":"go-v1","operationId":"op_go_long","toolCallId":"long","userId":"alice","result":{"success":true,"content":"built","state":{"exitCode":0}}}`; receipts != want {
+		if want := `{"actionId":"long","deviceId":"laptop","dispatchId":"long","engine":"go-v1","operationId":"op_1798459200000_agt_a_tpc_long_go_0123456789abcdef","toolCallId":"long","userId":"alice","result":{"success":true,"content":"built","state":{"exitCode":0}}}`; receipts != want {
 			t.Error(receipts)
 		}
 		next := numbered(request(localSystem, "runCommand", `{"command":"make"}`), "long")
@@ -269,7 +269,7 @@ func TestWorker(t *testing.T) {
 			t.Error(got.err)
 		}
 		l.answer(f.RequestID, `{"content":"finished anyway","success":true}`)
-		name := device.Request{Target: device.Target{UserID: "alice", DeviceID: "laptop"}, OperationID: "op_go_stop-old", ToolCallID: "stop-old", ActionID: "stop-old", DispatchID: "stop-old"}
+		name := device.Request{Target: device.Target{UserID: "alice", DeviceID: "laptop"}, OperationID: "op_1798459200000_agt_a_tpc_stop-old_go_0123456789abcdef", ToolCallID: "stop-old", ActionID: "stop-old", DispatchID: "stop-old"}
 		for end := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if late, err := w.client.Probe(t.Context(), name); err == nil && late.Status == "completed" {
 				break

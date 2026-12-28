@@ -31,7 +31,7 @@ type Row = Partial<typeof agentOperations.$inferInsert>;
 const add = (name: string, ageMinutes: number, loop: object, values: Row = {}) =>
   db.insert(agentOperations).values({
     createdAt: new Date(Date.now() - ageMinutes * minute),
-    id: `op_go_${name}`,
+    id: `op_1798459200000_agt_a_tpc_${name}_go_0123456789abcdef`,
     metadata: { loop: { deploymentId, ...loop } } as never,
     status: 'running',
     userId: ids.user,
@@ -61,7 +61,12 @@ afterAll(() => clean(db));
 describe('running turns', () => {
   it('keeps the place and the meter of every turn the engine has', async () => {
     await add('parent', 30, working, { status: 'waiting_for_async_tool' });
-    await add('child', 20, { ...working, epoch: 3 }, { parentOperationId: 'op_go_parent' });
+    await add(
+      'child',
+      20,
+      { ...working, epoch: 3 },
+      { parentOperationId: 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef' },
+    );
     await add('alone', 10, working);
     await add('waiting', 10, waiting);
     await add('parked', 10, working, { status: 'waiting_for_human' });
@@ -70,12 +75,20 @@ describe('running turns', () => {
 
     await setup().scan();
     expect(meter.renew.mock.calls.sort()).toEqual([
-      [ids.user, 'op_go_alone'],
-      [ids.user, 'op_go_parent'],
+      [ids.user, 'op_1798459200000_agt_a_tpc_alone_go_0123456789abcdef'],
+      [ids.user, 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef'],
     ]);
     expect(meter.signal.mock.calls.map(([params]) => params)).toEqual([
-      { operationId: 'op_go_child', state: 'working', userId: ids.user },
-      { operationId: 'op_go_alone', state: 'working', userId: ids.user },
+      {
+        operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
+        state: 'working',
+        userId: ids.user,
+      },
+      {
+        operationId: 'op_1798459200000_agt_a_tpc_alone_go_0123456789abcdef',
+        state: 'working',
+        userId: ids.user,
+      },
     ]);
   });
 
@@ -84,7 +97,7 @@ describe('running turns', () => {
     await db.insert(agentOperations).values(
       Array.from({ length: 501 }, (_, index) => ({
         createdAt: createdAt as never,
-        id: `op_go_${String(index).padStart(4, '0')}`,
+        id: `op_1798459200000_agt_a_tpc_b_go_${String(index).padStart(16, '0')}`,
         metadata: { loop: { deploymentId, ...working } } as never,
         status: 'running' as const,
         userId: ids.user,
@@ -104,7 +117,11 @@ describe('running turns', () => {
     try {
       await add('shared', 10, working, { workspaceId });
       await setup().scan();
-      expect(meter.renewWorkspace).toHaveBeenCalledWith(workspaceId, 'op_go_shared', undefined);
+      expect(meter.renewWorkspace).toHaveBeenCalledWith(
+        workspaceId,
+        'op_1798459200000_agt_a_tpc_shared_go_0123456789abcdef',
+        undefined,
+      );
       expect(meter.renew).not.toHaveBeenCalled();
     } finally {
       await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
@@ -133,7 +150,10 @@ describe('turns nobody started', () => {
     const { restart, scan } = setup();
     restart.mockRejectedValueOnce(new Error('engine away'));
     await scan();
-    expect(restart.mock.calls).toEqual([['op_go_lost'], ['op_go_lost2']]);
+    expect(restart.mock.calls).toEqual([
+      ['op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'],
+      ['op_1798459200000_agt_a_tpc_lost2_go_0123456789abcdef'],
+    ]);
   });
 });
 
@@ -150,7 +170,7 @@ describe('ends nobody heard of', () => {
     const second = setup();
     await second.scan();
     expect(second.report.mock.calls.map(([event]) => event.eventId)).toEqual([
-      'op_go_unheard/finished',
+      'op_1798459200000_agt_a_tpc_unheard_go_0123456789abcdef/finished',
     ]);
     const third = setup();
     await third.scan();
@@ -158,7 +178,9 @@ describe('ends nobody heard of', () => {
     const [row] = await db
       .select()
       .from(agentOperations)
-      .where(inArray(agentOperations.id, ['op_go_unheard']));
+      .where(
+        inArray(agentOperations.id, ['op_1798459200000_agt_a_tpc_unheard_go_0123456789abcdef']),
+      );
     expect(row.metadata?.loop).toEqual({ commitId: 'unstarted', deploymentId });
   });
 });

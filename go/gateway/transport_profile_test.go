@@ -272,7 +272,7 @@ func profileGatewayTransport(t *testing.T) {
 			defer front.Close()
 			var publishers []*Publisher
 			for i := range 2 {
-				id := "op_go_profile_" + strconv.Itoa(i)
+				id := "op_1798459200000_agt_a_tpc_profile_" + strconv.Itoa(i) + "_go_0123456789abcdef"
 				start := time.Now()
 				p, err := Open(t.Context(), front.URL, service, "", Init{OperationID: id, StreamID: id, UserID: "owner", Epoch: 1})
 				if err != nil {
@@ -306,7 +306,7 @@ func profileGatewayTransport(t *testing.T) {
 			edge.report(t, "gateway_to_receiver")
 			mu.Lock()
 			defer mu.Unlock()
-			if seen["op_go_profile_0"] != 102 || seen["op_go_profile_1"] != 102 || len(seen) != 2 || upstream.requests.Load() != 2 || upstream.upgrades.Load() != 2 {
+			if seen["op_1798459200000_agt_a_tpc_profile_0_go_0123456789abcdef"] != 102 || seen["op_1798459200000_agt_a_tpc_profile_1_go_0123456789abcdef"] != 102 || len(seen) != 2 || upstream.requests.Load() != 2 || upstream.upgrades.Load() != 2 {
 				t.Fatal(seen)
 			}
 			b := pool.Budget()

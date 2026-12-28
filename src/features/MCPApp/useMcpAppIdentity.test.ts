@@ -81,7 +81,7 @@ describe('useMcpAppInvocationSource', () => {
   });
 
   it('keeps the id of a turn of the Go engine, whose rows say nothing else', () => {
-    const operationId = `op_go_${'a'.repeat(32)}`;
+    const operationId = `op_1798459200000_agt_a_tpc_b_go_${'a'.repeat(32)}`;
     seed({ operationId });
 
     const { result } = renderHook(() => useMcpAppInvocationSource('tool-1', 'call_1'));

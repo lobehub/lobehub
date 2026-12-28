@@ -56,12 +56,29 @@ describe('findCredentialRun', () => {
   });
 
   it('refuses a turn of the Go engine whose topic is in the recycle bin', async () => {
-    await db
-      .insert(agentOperations)
-      .values({ id: 'op_go_run', status: 'running', topicId: 'credential-topic', userId });
-    expect(await findCredentialRun(db, userId, undefined, 'op_go_run')).toBeDefined();
+    await db.insert(agentOperations).values({
+      id: 'op_1798459200000_agt_a_tpc_run_go_0123456789abcdef',
+      status: 'running',
+      topicId: 'credential-topic',
+      userId,
+    });
+    expect(
+      await findCredentialRun(
+        db,
+        userId,
+        undefined,
+        'op_1798459200000_agt_a_tpc_run_go_0123456789abcdef',
+      ),
+    ).toBeDefined();
 
     await db.update(topics).set({ isDeleted: true }).where(eq(topics.id, 'credential-topic'));
-    expect(await findCredentialRun(db, userId, undefined, 'op_go_run')).toBeUndefined();
+    expect(
+      await findCredentialRun(
+        db,
+        userId,
+        undefined,
+        'op_1798459200000_agt_a_tpc_run_go_0123456789abcdef',
+      ),
+    ).toBeUndefined();
   });
 });

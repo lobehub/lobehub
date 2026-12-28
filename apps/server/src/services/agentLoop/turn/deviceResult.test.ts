@@ -341,7 +341,14 @@ describe('the entry points of the previous gateways', () => {
     expect(JSON.parse(signal.stateJson)).toEqual(done.state);
 
     expect((await post(toolResult, { ...body, toolCallId: 'other' })).status).toBe(404);
-    expect((await post(toolResult, { ...body, operationId: 'op_go_none' })).status).toBe(404);
+    expect(
+      (
+        await post(toolResult, {
+          ...body,
+          operationId: 'op_1798459200000_agt_a_tpc_none_go_0123456789abcdef',
+        })
+      ).status,
+    ).toBe(404);
   });
 });
 

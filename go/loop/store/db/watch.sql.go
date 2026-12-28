@@ -196,7 +196,7 @@ const unfinishedOperations = `-- name: UnfinishedOperations :many
 SELECT id, created_at, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch
 FROM agent_operations
 WHERE status = $1::text
-  AND starts_with(id, 'op_go_')
+  AND id ~ '^op_[0-9]{13}_[!-~]+_go_[0-9a-f]{16,64}$'
   AND topic_id IS NOT NULL
   AND metadata #>> '{loop,deploymentId}' = $2::text
   AND created_at < $3 AND created_at >= $4
@@ -221,10 +221,11 @@ type UnfinishedOperationsRow struct {
 }
 
 // The turns of this engine that the database believes to be running or waiting.
-// Their IDs tell the engine. Pages follow the order of the index on status and
-// creation time. Deployments can share a database, and each has its own
-// execution state. LobeHub writes the deployment with every turn; a record
-// without one belongs to none, here as in its own scan (turn/scan.ts).
+// Their IDs tell the engine, by the rule in packages/const/src/operationId.
+// Pages follow the order of the index on status and creation time. Deployments
+// can share a database, and each has its own execution state. LobeHub writes the
+// deployment with every turn; a record without one belongs to none, here as in
+// its own scan (turn/scan.ts).
 func (q *Queries) UnfinishedOperations(ctx context.Context, arg UnfinishedOperationsParams) ([]UnfinishedOperationsRow, error) {
 	rows, err := q.db.Query(ctx, unfinishedOperations,
 		arg.Status,

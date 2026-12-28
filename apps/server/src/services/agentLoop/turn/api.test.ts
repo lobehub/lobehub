@@ -146,7 +146,7 @@ describe('the ticket of a visitor', () => {
 
   it.each([
     { agentId: 'other' },
-    { operationId: 'op_go_other' },
+    { operationId: 'op_1798459200000_agt_a_tpc_other_go_0123456789abcdef' },
     { shareId: 'other' },
     { topicId: 'other' },
     { visitorUserId: 'other' },

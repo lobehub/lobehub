@@ -108,7 +108,11 @@ describe('aiAgentRouter.interruptTask — by topic', () => {
 
   it('keeps stopping the remaining runs when a Go turn cannot be stopped', async () => {
     const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.findOwnLiveRuns.mockResolvedValue(['op_go_a', 'op-b', 'op_go_c']);
+    mocks.findOwnLiveRuns.mockResolvedValue([
+      'op_1798459200000_agt_a_tpc_a_go_0123456789abcdef',
+      'op-b',
+      'op_1798459200000_agt_a_tpc_c_go_0123456789abcdef',
+    ]);
     mocks.stopLoopTurn.mockRejectedValueOnce(new Error('worker unavailable'));
 
     expect(await caller().interruptTask({ topicId })).toMatchObject({

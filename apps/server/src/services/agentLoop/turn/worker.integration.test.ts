@@ -125,7 +125,7 @@ const send = async (prompt: string, params: Partial<InternalExecAgentParams> = {
     userInterventionConfig: { approvalMode: 'headless' },
     ...params,
   });
-  expect(operationId).toMatch(/^op_go_/);
+  expect(operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
   return operationId;
 };
 const steer = (id: string, prompt: string) =>
@@ -374,7 +374,10 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
     await asked(3);
     const runs = () => db.select().from(agentOperations).where(eq(agentOperations.userId, userId));
     const child = (await runs()).find(({ parentOperationId }) => parentOperationId === turnId)!;
-    expect(child).toMatchObject({ id: expect.stringMatching(/^op_go_/), status: 'running' });
+    expect(child).toMatchObject({
+      id: expect.stringMatching(/^op_\d{13}_.+_go_[\da-f]{32}$/),
+      status: 'running',
+    });
 
     await new AiAgentService(db, userId).interruptTask({ operationId: turnId, topicId });
     await vi.waitFor(async () => {

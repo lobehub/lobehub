@@ -83,7 +83,7 @@ describe.skipIf(!process.env.AGENT_RUNTIME_TEST_WORKSPACE_ID)('Shared harness bi
       client.topic.updateTopicMetadata.mutate({ id, metadata: { harness: 'go-v1' } });
     const marker = 'LOOPTEST' + randomUUID();
     const verifyTurn = async (id: string, operationId: string | undefined, prompt: string) => {
-      expect(operationId).toMatch(/^op_go_/);
+      expect(operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       await vi.waitFor(
         async () => {
           const topic = await member.topic.getTopicDetail.query({ id });

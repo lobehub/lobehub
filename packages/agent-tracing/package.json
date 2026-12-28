@@ -19,6 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@lobechat/const": "workspace:*",
     "@lobechat/eval-rubric": "workspace:*",
     "commander": "^13.1.0",
     "gpt-tokenizer": "^3.4.0",

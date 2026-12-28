@@ -18,7 +18,7 @@ vi.mock('../../../api/http', () => ({
 }));
 vi.mock('./snapshot', () => ({ resolveSnapshotOrExit: mocks.full }));
 
-const operationId = 'op_go_' + 'c'.repeat(32);
+const operationId = 'op_1798459200000_agt_a_tpc_b_go_' + 'c'.repeat(32);
 it('looks past the first page and rejects repeated cursors', async () => {
   mocks.find
     .mockResolvedValueOnce({ data: [{ operationId: 'op_1' }], nextCursor: 'op_1' })

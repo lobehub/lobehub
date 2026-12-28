@@ -16,9 +16,13 @@ export function hostCommandId(source: HostSource, agentId: string) {
   return source.kind + ':' + sha256(key);
 }
 
-export function hostTurnId(owner: Scope, commandId: string) {
-  return 'op_go_' + sha256(JSON.stringify([scopeKey(owner), commandId])).slice(0, 32);
-}
+/** Ends the ID of the turn a command starts, and finds it again. */
+export const commandKey = (owner: Scope, commandId: string) =>
+  sha256(JSON.stringify([scopeKey(owner), commandId])).slice(0, 32);
+
+/** The same call always starts the same child, however often it is sent. */
+export const childKey = (dispatchId: string, index = 0) =>
+  sha256(JSON.stringify(['child', dispatchId, index])).slice(0, 32);
 
 export function directCommandId(
   params: Pick<InternalExecAgentParams, 'loopSource' | 'commandId'>,

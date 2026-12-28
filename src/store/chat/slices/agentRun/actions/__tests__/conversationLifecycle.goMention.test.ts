@@ -106,7 +106,7 @@ it('asks a mentioned agent in a topic of the Go engine', async () => {
   const run = vi.spyOn(aiAgentService, 'execSubAgentTask').mockResolvedValue({
     assistantMessageId: 'thread-answer',
     engine: 'go-v1',
-    operationId: 'op_go_child',
+    operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
     success: true,
     threadId: 'thread',
   });
@@ -129,7 +129,7 @@ it('asks a mentioned agent in a topic of the Go engine', async () => {
     expect.objectContaining({
       engine: 'go-v1',
       gatewayUrl: 'https://go.example',
-      operationId: 'op_go_child',
+      operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
       threadId: 'thread',
     }),
   );

@@ -487,7 +487,7 @@ describe('ParkedInterventionExpiry (real database)', () => {
   });
 
   describe('a turn of the Go engine', () => {
-    const turn = 'op_go_0123456789abcdef0123456789abcdef';
+    const turn = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
     const sweep = () => new ParkedInterventionExpiry(db).sweep();
     const taken = (status = SignalStatus.ACCEPTED) => create(SignalResponseSchema, { status });
     beforeEach(() => go.signal.mockResolvedValue(taken()));

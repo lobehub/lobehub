@@ -810,7 +810,7 @@ describe('AI Agent Router Integration Tests', () => {
             runningOperation: {
               assistantMessageId: 'msg-1',
               engine: 'go-v1',
-              operationId: 'op_go_1',
+              operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
               startedAt: new Date().toISOString(),
             },
           },

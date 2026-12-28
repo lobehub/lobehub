@@ -43,7 +43,7 @@ const failure = { message: 'rate limited', type: 'ProviderBizError' };
 const anchorOf = (members: Member[], index: number) =>
   members.length > 1 ? `anchor-${index}` : ids.tool;
 const operationOf = (index: number, { external }: Member) =>
-  `${external ? 'op_external' : 'op_go'}_member${index}`;
+  `op_1798459200000_agt_a_tpc_member${index}_${external ? 'external' : 'go_0123456789abcdef'}`;
 const threadOf = (index: number, { isolated }: Member) =>
   isolated ? `member-thread-${index}` : undefined;
 const metadataOf = (index: number) => ({

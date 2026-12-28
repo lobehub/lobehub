@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
@@ -31,7 +32,7 @@ export function withoutBranch<T>(value: T): T {
 export function withoutEngine(metadata?: ChatTopicMetadata | null): ChatTopicMetadata {
   const { harness: _harness, ...rest } = withoutBranch(metadata) ?? {};
   // An imported topic is not checked, so the field may miss.
-  if (String(rest.runningOperation?.operationId).startsWith('op_go_')) delete rest.runningOperation;
+  if (isGoOperation(rest.runningOperation?.operationId)) delete rest.runningOperation;
   return rest;
 }
 

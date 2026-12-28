@@ -1,21 +1,22 @@
 import type { McpElicitationResponse } from '@lobechat/mcp-elicitation/types';
 import { SignalStatus } from '@lobechat/proto/loop/signal';
 import type { PendingMcpElicitation } from '@lobechat/types';
-import { and, eq, inArray, isNull, like, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
+import { goOperation } from '@/database/utils/operationSource';
 import type { HostKey } from '@/server/services/redis/loopHost';
 
 import { keptQuestion, readAnswers } from '../host/question';
 import { openOwnTurn, type TurnCaller, visitorOf } from './access';
-import { turnPrefix } from './identity';
+import { isTurn } from './identity';
 import type { TurnServices } from './services';
 import { readView } from './view';
 
 const separator = '|';
 
 /** Whether a question of the user's MCP servers was asked by a turn of the Go engine. */
-export const isTurnQuestion = (itemId: string) => itemId.startsWith(turnPrefix);
+export const isTurnQuestion = (itemId: string) => isTurn(itemId.split(separator, 1)[0]);
 
 /** The questions the turns of this branch wait for, as the previous engine lists them. */
 export async function listQuestions(
@@ -34,7 +35,7 @@ export async function listQuestions(
         workspaceId
           ? eq(agentOperations.workspaceId, workspaceId)
           : isNull(agentOperations.workspaceId),
-        like(agentOperations.id, `${turnPrefix.replaceAll('_', '\\_')}%`),
+        goOperation(),
         notInArray(agentOperations.status, ['abandoned', 'done', 'error', 'interrupted']),
       ),
     );

@@ -68,7 +68,7 @@ func TestLocalPeerRevoke(t *testing.T) {
 	defer srv.Close()
 	defer gw.Close()
 	s := testServer{Server: gw, url: srv.URL}
-	init := Init{OperationID: "op_go_revoke", UserID: "owner", StreamID: "s", Epoch: 1}
+	init := Init{OperationID: "op_1798459200000_agt_a_tpc_revoke_go_0123456789abcdef", UserID: "owner", StreamID: "s", Epoch: 1}
 	p := s.publisher(t, init)
 	defer p.Close()
 	token := viewTicket(t, "member", "workspace", init.OperationID)

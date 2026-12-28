@@ -12,7 +12,7 @@ const call = () => ({
     apiName: 'form',
     assistantMessageId: 'assistant',
     identifier: 'asker',
-    operationId: 'op_go_1',
+    operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
     toolCallId: 'call_1',
     toolMessageId: 'tool',
   },

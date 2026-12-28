@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { isGoOperation } from '@lobechat/const/operationId';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
@@ -137,7 +138,7 @@ export async function openPlayers(
       userInterventionConfig: { approvalMode: 'headless' },
       ...scenario.send,
     });
-    expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1' && !scenario.before);
+    expect(isGoOperation(operationId)).toBe(engine === 'go-v1' && !scenario.before);
     const noted: unknown[] = [];
     await scenario.act?.({
       db,
@@ -150,7 +151,7 @@ export async function openPlayers(
         for (const { id } of rows) await redisService.contextReplay.discard(userId, id);
         const kept = await redis.keys(`agent:context:*:${userId}:*`);
         const [run] = (await operations()).slice(-1);
-        if (run.id.startsWith('op_go_')) expect(kept).not.toHaveLength(0);
+        if (isGoOperation(run.id)) expect(kept).not.toHaveLength(0);
         if (kept.length > 0) await redis.del(...kept);
       },
       moveTopic: async () => {

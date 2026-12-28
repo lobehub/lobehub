@@ -24,8 +24,7 @@ export const goCommand = (
     : undefined;
 
 /** Runs of Go name themselves. A topic can still hold some after the engine is gone. */
-export const isGoOperation = (operationId: string | null | undefined): boolean =>
-  !!operationId?.startsWith('op_go_');
+export { isGoOperation } from '@lobechat/const/operationId';
 
 /** Existing topics never inherit a later change to the agent's default. */
 export const routesThroughGo = (

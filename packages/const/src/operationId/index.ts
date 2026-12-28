@@ -16,8 +16,11 @@ export const GO_OPERATION_PATTERN = '^op_[0-9]{13}_[!-~]+_go_[0-9a-f]{16,64}$';
 const goOperation = new RegExp(GO_OPERATION_PATTERN);
 
 /** Whether the Go engine runs this operation. */
-export const isGoOperation = (operationId: string | null | undefined): operationId is string =>
-  !!operationId && goOperation.test(operationId);
+export function isGoOperation(operationId: string): boolean;
+export function isGoOperation(operationId: string | null | undefined): operationId is string;
+export function isGoOperation(operationId: string | null | undefined) {
+  return !!operationId && goOperation.test(operationId);
+}
 
 export interface GoOperationParts {
   agentId: string;

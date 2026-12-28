@@ -252,7 +252,11 @@ describe('RealtimeHub with the gateway of a second engine', () => {
     hub.subscribe({ kind: 'operation', topicId: 't' }, heard.run);
     return heard;
   };
-  const running = { meta: { topicId: 't' }, operationId: 'op_go_1', status: 'running' };
+  const running = {
+    meta: { topicId: 't' },
+    operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+    status: 'running',
+  };
 
   it('has one status for everything while there is no second gateway', () => {
     const mux = fakeMux();
@@ -278,7 +282,10 @@ describe('RealtimeHub with the gateway of a second engine', () => {
       second.emit('lifecycle', running);
       vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
 
-      expect(run.mock.calls.map(([event]) => event.operationId)).toEqual(['op_go_1', 'op_go_1']);
+      expect(run.mock.calls.map(([event]) => event.operationId)).toEqual([
+        'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+        'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      ]);
       expect(channel).not.toHaveBeenCalled();
     }
     vi.useRealTimers();

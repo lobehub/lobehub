@@ -104,7 +104,7 @@ describe('submitWorktreeTurn', () => {
     expect(topic.metadata!.harness).toBe('go-v1');
     const run = topic.metadata!.scheduledRun as { operationId: string };
     // The engine accepts no other form.
-    expect(run.operationId).toMatch(/^op_go_[\da-f]{32}$/);
+    expect(run.operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
     expect(await topicModel.findById(input.topicId)).toMatchObject({
       metadata: { harness: 'go-v1', scheduledRun: run },
       status: 'scheduled',

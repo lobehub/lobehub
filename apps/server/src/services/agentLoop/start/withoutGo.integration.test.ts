@@ -7,6 +7,7 @@
  *
  * Runs like parity.integration.test.ts.
  */
+import { isGoOperation } from '@lobechat/const/operationId';
 import { and, eq } from 'drizzle-orm';
 import Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -125,10 +126,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     if (engine === 'go-v1') delete process.env.AGENT_RUNTIME_WORKER_URL;
   };
   const engines = async () =>
-    (await operationsOf(db)).map(({ id, status }) => [
-      id.startsWith('op_go_') ? 'go' : 'ts',
-      status,
-    ]);
+    (await operationsOf(db)).map(({ id, status }) => [isGoOperation(id) ? 'go' : 'ts', status]);
   const metadata = async () =>
     (await db.select().from(topics).where(eq(topics.id, topicId)))[0].metadata!;
 

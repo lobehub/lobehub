@@ -185,7 +185,7 @@ describe('MCP event admission', () => {
     expect(ops[0]).toMatchObject({
       trigger: RequestTrigger.McpEvent,
       topic: topicId,
-      operationId: expect.stringMatching(/^op_go_/),
+      operationId: expect.stringMatching(/^op_\d{13}_.+_go_[\da-f]{32}$/),
     });
     const decisions = await db
       .select({ op: signalDecisions.operationId, outcome: signalDecisions.outcome })
@@ -276,7 +276,7 @@ describe('MCP event admission', () => {
     });
     expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
     const [op] = await operations();
-    expect(op.operationId).toMatch(/^op_go_/);
+    expect(op.operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
     expect(op.topic).not.toBe(topicId);
     expect(op.trigger).toBe(RequestTrigger.Webhook);
     expect(await pending()).toEqual([{ status: 'processed', attempts: 1 }]);
@@ -325,7 +325,7 @@ describe('MCP event admission', () => {
         .where(eq(agents.id, agentId));
       expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
       const [op] = await operations();
-      expect(op.operationId).toMatch(/^op_go_/);
+      expect(op.operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       const runtime = new WebhookDeliveryServerRuntime({
         agentId,
         db,

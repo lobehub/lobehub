@@ -32,7 +32,7 @@ func (h *loadHarness) publish(t *testing.T) (end func()) {
 	t.Helper()
 	var open []*Publisher
 	for range loadStreams {
-		id := "op_go_" + rand.Text()
+		id := "op_1798459200000_agt_a_tpc_b_go_" + rand.Text()
 		p, err := Open(t.Context(), h.listeners[0][0]+"/", h.gw.cfg.ServiceToken, "", Init{OperationID: id, StreamID: rand.Text(), Epoch: 1, UserID: "active", TopicID: id})
 		if err != nil {
 			t.Fatal(err)
@@ -215,7 +215,7 @@ func (h *loadHarness) connect(t *testing.T, from, to, round int, subscribe bool)
 		if !subscribe {
 			return nil
 		}
-		req := request{Type: "subscribe", OperationID: fmt.Sprintf("op_go_idle_%d", i)}
+		req := request{Type: "subscribe", OperationID: fmt.Sprintf("op_1798459200000_agt_a_tpc_idle__go_0123456789abcdef%d", i)}
 		if err := wsjson.Write(ctx, pair[0], req); err != nil {
 			return err
 		}

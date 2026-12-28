@@ -12,6 +12,20 @@ describe('the engine of an operation ID', () => {
     expect(isGoOperation(id)).toBe(go);
   });
 
+  // Its IDs end with an underscore and eight characters, too few for a digest,
+  // whatever the agent and the topic are called.
+  it('takes no ID of the previous engine for one of the Go engine', () => {
+    const letters = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    const random = (length: number) =>
+      Array.from({ length }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+    const parts = [() => `agt_${random(12)}`, () => 'agt_go_1', () => `x_go_${'a'.repeat(16)}`];
+    for (let index = 0; index < 2000; index++) {
+      const part = parts[index % parts.length];
+      const id = `op_${1_700_000_000_000 + index}_${part()}_${part()}_${random(8)}`;
+      expect(isGoOperation(id), id).toBe(false);
+    }
+  });
+
   it('takes a missing ID', () => {
     expect(isGoOperation(undefined)).toBe(false);
     expect(isGoOperation(null)).toBe(false);

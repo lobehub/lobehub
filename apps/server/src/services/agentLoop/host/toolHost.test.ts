@@ -30,6 +30,7 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 import { afterTaskStats, drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { childKey } from '../identity';
 import type { ChildLauncher } from './children';
 import {
   call,
@@ -47,7 +48,7 @@ import {
   services,
   toolRow,
 } from './host.testHelper';
-import { childAnchorId, childTurnId, type HostOperation } from './operation';
+import { childAnchorId, type HostOperation } from './operation';
 import { materialsAfterChild } from './refresh';
 import { toolRunFacts } from './runtime';
 import { type HostServices, ToolHost } from './toolHost';
@@ -460,8 +461,8 @@ describe('waiting for children', () => {
   };
 
   it('starts one sub-agent per call with an ID made from the call', async () => {
-    const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => ({
-      operationId: turnId,
+    const startSubAgent = vi.fn(async ({ key }: { key: string }) => ({
+      operationId: `op_${key}`,
       success: true,
       threadId: 'thread',
     }));
@@ -486,16 +487,16 @@ describe('waiting for children', () => {
       }),
       deployment,
     );
-    expect(reply).toMatchObject({ childTurnId: childTurnId('dispatch'), reason: 'child' });
+    expect(reply).toMatchObject({ childTurnId: `op_${childKey('dispatch')}`, reason: 'child' });
     expect(parse(reply.requestJson).state).toMatchObject({ status: 'pending' });
     expect(startSubAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ turnId: childTurnId('dispatch') }),
+      expect.objectContaining({ key: childKey('dispatch') }),
       expect.objectContaining({ dispatchId: 'dispatch' }),
     );
     // Go stores the rest.
     expect((await toolRow(db)).state).toEqual({ status: 'pending' });
     await deferred(host, await request(undefined, { step: { attempt: 2 } }));
-    expect(startSubAgent.mock.calls[1][0].turnId).toBe(childTurnId('dispatch'));
+    expect(startSubAgent.mock.calls[1][0].key).toBe(childKey('dispatch'));
   });
 
   describe('of a call that is cancelled', () => {
@@ -519,10 +520,10 @@ describe('waiting for children', () => {
       run();
       const starting = Promise.withResolvers<void>();
       const row = Promise.withResolvers<void>();
-      const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => {
+      const startSubAgent = vi.fn(async ({ key }: { key: string }) => {
         starting.resolve();
         await row.promise;
-        return { operationId: turnId, success: true, threadId: 'thread' };
+        return { operationId: `op_${key}`, success: true, threadId: 'thread' };
       });
       const stopStarted = vi.fn(async () => {});
       const store = memoryStore();
@@ -560,8 +561,8 @@ describe('waiting for children', () => {
 
     it('leaves the child of a call alone that goes on', async () => {
       run();
-      const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => ({
-        operationId: turnId,
+      const startSubAgent = vi.fn(async ({ key }: { key: string }) => ({
+        operationId: `op_${key}`,
         success: true,
         threadId: 'thread',
       }));
@@ -609,9 +610,9 @@ describe('a group action', () => {
       });
       return { content: '', deferred: true, state: { type: 'broadcast' }, success: true };
     });
-    const startMember = vi.fn(async ({ agentId }: { agentId: string }) => {
+    const startMember = vi.fn(async ({ agentId, key }: { agentId: string; key: string }) => {
       if (agentId === 'c') await ends();
-      return { started: agentId !== 'b' };
+      return agentId === 'b' ? { started: false } : { operationId: `op_${key}`, started: true };
     });
     const children = { ...noChildren, startMember } as never;
     await db.update(agentOperations).set({ chatGroupId: 'host-group' });
@@ -623,7 +624,7 @@ describe('a group action', () => {
     const { reportChild } = await import('./childResult');
     const child = {
       createdAt: new Date(1000),
-      id: childTurnId('dispatch', index),
+      id: `op_${childKey('dispatch', index)}`,
       metadata: {
         groupMemberBridge: {
           anchorMessageId: childAnchorId('dispatch', `${ids.toolCall}::m${index}`),
@@ -653,7 +654,7 @@ describe('a group action', () => {
     await db.insert(chatGroups).values({ id: 'host-group', userId: ids.user });
     await db.insert(messages).values({
       content: 'What the first one said',
-      metadata: { operationId: childTurnId('dispatch', 0) } as never,
+      metadata: { operationId: `op_${childKey('dispatch', 0)}` } as never,
       role: 'assistant',
       topicId: ids.topic,
       userId: ids.user,

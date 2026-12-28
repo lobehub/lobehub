@@ -18,7 +18,7 @@ import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handler
 const schema = { type: 'object', properties: {} };
 const request = (id: string): ToolCallRequestMessage => ({
   requestId: id,
-  operationId: 'op_go_local',
+  operationId: 'op_1798459200000_agt_a_tpc_local_go_0123456789abcdef',
   type: 'tool_call_request',
   timeout: 15000,
   completion: { toolCallId: 'call' },

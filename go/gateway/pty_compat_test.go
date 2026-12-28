@@ -83,7 +83,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 		}
 		return device.Request{
 			Target: target, SessionEpoch: info.SessionEpoch, CapabilitiesHash: info.CapabilitiesHash,
-			OperationID: "op_go_scoped", ActionID: "a", DispatchID: "d", ToolCallID: "t",
+			OperationID: "op_1798459200000_agt_a_tpc_scoped_go_0123456789abcdef", ActionID: "a", DispatchID: "d", ToolCallID: "t",
 			Identifier: "lobe-local-system", ToolName: "readFile",
 			Arguments:  json.RawMessage(`{"__loopDirectory":{"root":"/demo","path":"/demo/docs"},"path":"/demo/docs/readme"}`),
 			DeadlineMS: time.Now().Add(time.Minute).UnixMilli(),

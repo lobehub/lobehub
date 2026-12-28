@@ -8,7 +8,13 @@ import { createVisitorLoop } from './loopVisitor';
 
 const context = { agentId: 'agent', agentShareId: 'share', topicId: 'topic' };
 const event = (type: string, data: unknown): AgentStreamEvent =>
-  ({ data, operationId: 'op_go_1', stepIndex: 0, timestamp: 1, type }) as AgentStreamEvent;
+  ({
+    data,
+    operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+    stepIndex: 0,
+    timestamp: 1,
+    type,
+  }) as AgentStreamEvent;
 const updated = (status: string) =>
   event('loop_view', {
     baseRev: 1,
@@ -20,7 +26,7 @@ const updated = (status: string) =>
     kind: 'turn.updated',
     payload: { status },
     scope: 'visitor',
-    turn: 'op_go_1',
+    turn: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
     viewSeq: 1,
   });
 const chunk = (textOffset: number, content: string) =>
@@ -38,7 +44,11 @@ const visitor = () =>
         operations: { local: { context } },
         refreshMessages,
       }) as unknown as ChatStore,
-    { localOperationId: 'local', operationId: 'op_go_1', topicId: 'topic' },
+    {
+      localOperationId: 'local',
+      operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      topicId: 'topic',
+    },
     emit,
     onParked,
   );
@@ -96,12 +106,12 @@ describe('a share visitor on a go-v1 run', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(onParked).not.toHaveBeenCalled();
 
-    dbMessagesMap = { [key]: [card('op_go_other')] };
+    dbMessagesMap = { [key]: [card('op_1798459200000_agt_a_tpc_other_go_0123456789abcdef')] };
     accept(updated('waiting'));
     await vi.advanceTimersByTimeAsync(1000);
     expect(onParked).not.toHaveBeenCalled();
 
-    dbMessagesMap = { [key]: [card('op_go_1')] };
+    dbMessagesMap = { [key]: [card('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef')] };
     accept(updated('running'));
     await vi.advanceTimersByTimeAsync(1000);
     expect(onParked).not.toHaveBeenCalled();

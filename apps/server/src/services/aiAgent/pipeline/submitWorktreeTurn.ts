@@ -1,3 +1,4 @@
+import { goOperationId } from '@lobechat/const/operationId';
 import {
   type AgentSenderMetadata,
   allowsAgentWorkingDirectory,
@@ -18,7 +19,7 @@ import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDi
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import { sourceBinding } from '@/database/utils/operationSource';
-import { hostTurnId } from '@/server/services/agentLoop/identity';
+import { commandKey } from '@/server/services/agentLoop/identity';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
 import { toTitleText } from '@/utils/markdownToTxt';
 
@@ -255,7 +256,12 @@ export const submitWorktreeTurn = async (
     // of its own form.
     const bound = created.metadata?.harness === 'go-v1';
     const operationId = bound
-      ? hostTurnId({ userId, workspaceId }, `worktree:${topicId}`)
+      ? goOperationId({
+          agentId,
+          at: now.getTime(),
+          digest: commandKey({ userId, workspaceId }, `worktree:${topicId}`),
+          topicId,
+        })
       : legacyOperationId;
     const scheduledRun = { ...legacyRun, operationId };
     if (bound) await topics.armScheduledRun(topicId, scheduledRun);

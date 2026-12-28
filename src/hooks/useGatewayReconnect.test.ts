@@ -17,7 +17,11 @@ vi.mock('@/store/serverConfig', async (importOriginal) => ({
 const agentGatewayUrl = 'https://gateway.example';
 const goAgentGatewayUrl = 'https://go.example';
 const legacyRun = { assistantMessageId: 'reply', operationId: 'op_1' };
-const goRun = { assistantMessageId: 'reply', engine: 'go-v1' as const, operationId: 'op_go_1' };
+const goRun = {
+  assistantMessageId: 'reply',
+  engine: 'go-v1' as const,
+  operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+};
 
 const wrapper = ({ children }: PropsWithChildren) =>
   createElement(

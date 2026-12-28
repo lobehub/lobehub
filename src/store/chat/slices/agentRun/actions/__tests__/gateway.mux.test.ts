@@ -647,11 +647,13 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
 
       mux.emit('lifecycle', {
         at: 1,
-        operationId: 'op_go_elsewhere',
+        operationId: 'op_1798459200000_agt_a_tpc_elsewhere_go_0123456789abcdef',
         status: 'running',
         type: 'op_lifecycle',
       });
-      expect(Object.keys(state.gatewayFeed)).toEqual(['op_go_elsewhere']);
+      expect(Object.keys(state.gatewayFeed)).toEqual([
+        'op_1798459200000_agt_a_tpc_elsewhere_go_0123456789abcdef',
+      ]);
     });
 
     it('tells the views that follow a run elsewhere', () => {
@@ -664,13 +666,17 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       mux.emit('lifecycle', {
         at: 1,
         meta: { topicId: 'topic-1' },
-        operationId: 'op_go_watched',
+        operationId: 'op_1798459200000_agt_a_tpc_watched_go_0123456789abcdef',
         status: 'running',
         type: 'op_lifecycle',
       });
       stop();
 
-      expect(read).toHaveBeenCalledWith(expect.objectContaining({ operationId: 'op_go_watched' }));
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operationId: 'op_1798459200000_agt_a_tpc_watched_go_0123456789abcdef',
+        }),
+      );
     });
 
     it('is a no-op where Go is not deployed', () => {

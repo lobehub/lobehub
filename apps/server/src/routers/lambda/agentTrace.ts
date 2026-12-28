@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -180,7 +181,7 @@ export const agentTraceRouter = router({
         );
         return { data: { ...file, operationId: operation.id }, success: true as const };
       }
-      const key = operation.id.startsWith('op_go_') ? null : operation.traceS3Key;
+      const key = isGoOperation(operation.id) ? null : operation.traceS3Key;
 
       if (!key) {
         throw new TRPCError({
@@ -297,7 +298,7 @@ export const agentTraceRouter = router({
           // The key itself is an internal storage detail; callers only need to
           // know whether there is a snapshot to fetch.
           data: operations.map(({ completedAt, metadata, traceS3Key, updatedAt, ...operation }) => {
-            if (!operation.id.startsWith('op_go_'))
+            if (!isGoOperation(operation.id))
               return { ...operation, hasTrace: Boolean(traceS3Key) };
             const recorded = isRecorded({
               completedAt,
@@ -311,7 +312,7 @@ export const agentTraceRouter = router({
               ...operation,
               hasTrace,
               legacyTraceId: hasTrace
-                ? legacyTraceId(ctx, operation, input.topicId, (completedAt ?? updatedAt).getTime())
+                ? legacyTraceId(ctx, operation, (completedAt ?? updatedAt).getTime())
                 : undefined,
               ...(recorded &&
                 !completedAt && { archiveState: 'recording' as const, stageSnapshot: true }),

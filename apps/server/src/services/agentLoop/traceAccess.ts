@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -10,7 +11,7 @@ import { traceIndex, traceStep } from './traceArchive/read';
 const deploymentId = z.string().min(1).max(512);
 const position = z.number().int().nonnegative();
 const version = z.number().int().positive().optional();
-const id = z.string().startsWith('op_go_').max(256);
+const id = z.string().max(256).refine(isGoOperation);
 
 export const traceRequest = z.union([
   z.strictObject({

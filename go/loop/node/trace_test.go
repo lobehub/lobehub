@@ -33,7 +33,7 @@ func (l *lobehub) buckets() (recordings, finished *s3test.Server) {
 }
 
 func recorded() *loopv1.TracePolicy {
-	turn := sha256.Sum256([]byte("op_go_1"))
+	turn := sha256.Sum256([]byte("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))
 	return &loopv1.TracePolicy{Record: true, Prefix: "agent-traces/v1/" + strings.Repeat("a", 64) + "/" + hex.EncodeToString(turn[:]) + "/"}
 }
 
@@ -54,7 +54,7 @@ func TestTheTraceOfATurn(t *testing.T) {
 	l.finished()
 
 	attach := func(events string) error {
-		_, err := w.client.AttachTrace(t.Context(), &loopv1.AttachTraceRequest{TurnId: "op_go_1", EventId: "e", ResultJson: events})
+		_, err := w.client.AttachTrace(t.Context(), &loopv1.AttachTraceRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", EventId: "e", ResultJson: events})
 		return err
 	}
 	ok(t, attach(`[{"type":"signal"}]`))
