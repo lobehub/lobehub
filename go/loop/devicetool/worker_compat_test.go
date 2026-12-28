@@ -150,7 +150,7 @@ func (l *laptop) raw(t *testing.T) (all map[string]any, f frame) {
 }
 
 func numbered(r *loopv1.ExecuteToolRequest, id string) *loopv1.ExecuteToolRequest {
-	r.DispatchId, r.TurnId = id, "op_1798459200000_agt_a_tpc_b_go_"+id
+	r.DispatchId, r.TurnId = id, "op_1798459200000_agt_a_tpc_"+id+"_go_0123456789abcdef"
 	return r
 }
 

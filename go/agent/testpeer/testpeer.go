@@ -201,7 +201,8 @@ func Start(t *testing.T, o Options) *Peer {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+	var exit error // of the process, set once it is done
+	go func() { exit = cmd.Wait(); close(done) }()
 	peer.Stop = func() {
 		_ = cmd.Process.Signal(os.Interrupt)
 		select {
@@ -229,7 +230,7 @@ func Start(t *testing.T, o Options) *Peer {
 		case <-ctx.Done():
 			t.Fatalf("the %s gateway did not become ready", o.Role)
 		case <-done:
-			t.Fatalf("the %s gateway stopped", o.Role)
+			t.Fatalf("the %s gateway stopped: %v", o.Role, exit)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
