@@ -619,6 +619,30 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
       expect.objectContaining({ operationId: 'op-relay-ok', status: 'accepted' }),
     );
 
+    // Local loopback proxy credential is allowed for Claude Code brainExec
+    // (lh connect holds the real OAuth token in memory and only hands the CLI
+    // an ephemeral loopback URL and per-run random token).
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand',
+        handWorkingDirectory: '/Users/dev/app',
+        mode: 'local-system',
+      },
+      operationId: 'op-local-proxy-ok',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-local-proxy',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-local-proxy-ok', status: 'accepted' }),
+    );
+
     // Other local providers (e.g. Codex) are also allowed under brainExec.
     await handlers.agent_run_request({
       agentType: 'codex',
@@ -628,6 +652,6 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
     expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
       expect.objectContaining({ operationId: 'op-codex-exec', status: 'accepted' }),
     );
-    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(2);
+    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(3);
   });
 });

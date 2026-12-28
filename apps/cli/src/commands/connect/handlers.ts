@@ -110,14 +110,15 @@ const BRAIN_ONLY_REFUSAL =
   'This node is a platform-managed coding-plan Brain; direct terminal, file, exec, and unlocked agent operations are disabled.';
 
 const BRAIN_ONLY_RAW_OAUTH_REFUSAL =
-  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a short-lived relay credential instead.';
+  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a local-proxy or relay credential instead.';
 
 /**
  * Policy gate for `agent_run_request` on a `LOBEHUB_BRAIN_ONLY=1` node:
  * - Legacy MCP hand-proxy mode (`handTools` set): Claude Code only (native tools stripped).
  * - Converged `lh device exec` Brain-Hand mode (`brainExec` set): any local CLI provider,
  *   but defense-in-depth refuses raw `claude-oauth-token` credentials because the CLI retains
- *   Bash (only short-lived operation-scoped `anthropic-relay` tokens may enter its env).
+ *   Bash (only `claude-oauth-local-proxy`, intercepted by `lh connect` in memory over loopback,
+ *   or short-lived `anthropic-relay` tokens are allowed).
  */
 const checkBrainOnlyAgentRun = (
   request: AgentRunRequestMessage,

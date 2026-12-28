@@ -16,6 +16,7 @@ const {
   mockSaveActiveWorkspace,
 } = vi.hoisted(() => ({
   mockClient: {
+    auth: { getScope: { query: vi.fn() } },
     workspace: {
       create: { mutate: vi.fn() },
       getById: { query: vi.fn() },
@@ -75,6 +76,8 @@ describe('workspace command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env.LOBEHUB_WORKSPACE_ID;
+    // A key exported in the developer's shell must not change which scope applies.
+    vi.stubEnv('LOBEHUB_CLI_API_KEY', '');
     scopedTo(undefined);
     mockResolveIdentityFingerprint.mockReturnValue('user:u1');
     mockGetTrpcClient.mockResolvedValue(mockClient);
@@ -90,6 +93,7 @@ describe('workspace command', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     if (originalWorkspaceId === undefined) delete process.env.LOBEHUB_WORKSPACE_ID;
     else process.env.LOBEHUB_WORKSPACE_ID = originalWorkspaceId;
   });
@@ -671,6 +675,57 @@ describe('workspace command', () => {
 
       expect(consoleSpy.mock.calls.map((c) => String(c[0])).join('\n')).toContain('personal');
       expect(mockGetTrpcClient).not.toHaveBeenCalled();
+    });
+
+    describe('with an API key', () => {
+      beforeEach(() => {
+        vi.stubEnv('LOBEHUB_JWT', '');
+        vi.stubEnv('LOBEHUB_CLI_API_KEY', 'sk-lh-test');
+      });
+
+      it('names the workspace the key belongs to', async () => {
+        mockClient.auth.getScope.query.mockResolvedValue({
+          scope: 'workspace',
+          source: 'apiKey',
+          workspaceId: 'ws_key',
+        });
+        mockClient.workspace.getById.query.mockResolvedValue({
+          id: 'ws_key',
+          name: 'Acme',
+          slug: 'acme',
+        });
+
+        await run('workspace', 'current');
+
+        const output = consoleSpy.mock.calls.map((c) => String(c[0])).join('\n');
+        expect(output).toContain('ws_key');
+        expect(output).toContain('from the API key');
+        expect(output).toContain('Acme');
+      });
+
+      it('carries the key workspace into --json output', async () => {
+        mockClient.auth.getScope.query.mockResolvedValue({
+          scope: 'workspace',
+          source: 'apiKey',
+          workspaceId: 'ws_key',
+        });
+
+        await run('workspace', 'current', '--json');
+
+        expect(JSON.parse(String(consoleSpy.mock.calls.at(-1)![0]))).toEqual({
+          source: 'apiKey',
+          workspaceId: 'ws_key',
+        });
+      });
+
+      it('falls back to the local scope, with the reason, when the server does not answer', async () => {
+        mockClient.auth.getScope.query.mockRejectedValue(new Error('fetch failed'));
+
+        await run('workspace', 'current');
+
+        expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('fetch failed'));
+        expect(consoleSpy.mock.calls.map((c) => String(c[0])).join('\n')).toContain('personal');
+      });
     });
 
     it('names the active workspace and where the scope came from', async () => {
