@@ -222,7 +222,7 @@ export default {
   'subscription_one_time_expired_legacy_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expired_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expiring':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} on the plans page once it ends to get these benefits back, including its monthly cloud machine runtime.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} now on the plans page — the new period stacks after your current one so your limits and cloud machines stay uninterrupted.',
   'subscription_one_time_expiring_action': 'View plans',
   'subscription_one_time_expiring_final_action': 'View plans',
   'subscription_one_time_expiring_final_title': 'Your {{plan}} plan ends within 24 hours',
