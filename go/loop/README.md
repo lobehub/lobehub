@@ -147,9 +147,10 @@ such as the texts of many files, is compressed. One that is still that large is
 kept in the bucket of `AGENT_RUNTIME_S3_*` under `agent-content/v1/` until its turn
 ends. Without that bucket it stays in Redis. A message that waits for a running
 turn is compressed, but always stays in Redis: the end of the turn returns it
-there, and must not depend on the bucket. A start is refused, to be repeated,
-while its content cannot be stored. A turn that cannot read its content is tried
-again with growing pauses, and can be stopped at any time without the bucket.
+there, and must not depend on the bucket. Such messages may take 32 MiB for each
+turn. A start is refused, to be repeated, while its content cannot be stored. A
+turn that cannot read its content is tried again with growing pauses, and can be
+stopped at any time without the bucket.
 
 `Start` accepts up to 128 MiB. A worker allows four times that size for a large
 turn, and takes several of them together only while they fit into two thirds of

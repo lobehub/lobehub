@@ -266,6 +266,38 @@ func (c *Claim) Stopped(ctx context.Context) bool {
 	return err == nil && seq > c.Read
 }
 
+// uploads ends as soon as the user stops the turn: its end must not wait for the
+// object store. Without anything large there are none.
+func (c *Claim) uploads(ctx context.Context, set map[string][]byte) (context.Context, context.CancelFunc) {
+	uploads, cancel := context.WithCancel(ctx)
+	if c.l.cfg.Objects == nil || !slices.ContainsFunc(slices.Collect(maps.Values(set)), func(value []byte) bool { return len(value) >= large }) {
+		return uploads, cancel
+	}
+	stopped := func() bool {
+		ctx, cancel := context.WithTimeout(uploads, durable.Timeout)
+		defer cancel()
+		seq, err := c.l.db.HGet(ctx, c.l.key(c.Turn, "head"), "stop").Uint64()
+		return err == nil && seq > 0
+	}
+	if stopped() {
+		cancel()
+		return uploads, cancel
+	}
+	go func() {
+		for {
+			select {
+			case <-uploads.Done():
+				return
+			case <-time.After(stopCheck):
+			}
+			if stopped() {
+				cancel()
+			}
+		}
+	}()
+	return uploads, cancel
+}
+
 // Loaded lets go of the values that Open read. The names stay.
 func (c *Claim) Loaded() {
 	for name := range c.Parts {
@@ -427,8 +459,10 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 	}
 	objects := false
 	var set []any
+	uploads, done := c.uploads(ctx, change.Set)
+	defer done()
 	for _, k := range slices.Sorted(maps.Keys(change.Set)) {
-		stored, outside, err := c.l.pack(ctx, c.Turn, change.Set[k], moved)
+		stored, outside, err := c.l.pack(ctx, uploads, c.Turn, change.Set[k], moved)
 		if err != nil {
 			return errors.Join(ErrLost, err) // Only the end of the context gets here.
 		}

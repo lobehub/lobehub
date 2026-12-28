@@ -1,7 +1,14 @@
 -- signal ID, digest, body, kind, subject, queued, limit, client or grant, new
--- grant, batch, size of the batch, whether the body has objects
+-- grant, batch, size of the batch, mode, room for waiting messages
+--
+-- The mode is "objects" when the body names some, and "ask" without a body to hear
+-- whether the turn wants it. Then objects may follow, which are the turn's.
 local signal, digest, body, kind, subject = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5]
-local phase = get("phase")
+local phase, ask = get("phase"), ARGV[12] == "ask"
+local function wanted()
+  if kind ~= "steer" then set("objects", 1) end
+  return {"wanted"}
+end
 if not phase then return {"missing"} end
 
 local function seqOf(receipt) return tonumber(string.match(receipt, "^(%d+):")) end
@@ -42,11 +49,12 @@ if once then
     -- of them and had another refused gave up, so the calls are open again.
     local other = redis.call("HGET", inbox, "batch:" .. subject)
     if not other or other == batch or tonumber(redis.call("HGET", inbox, "missing:" .. other)) <= 0 then
-      redis.call("HSETNX", inbox, "disputed:" .. subject, body)
+      if ask and phase ~= "finished" and redis.call("HEXISTS", inbox, "disputed:" .. subject) == 0 then return wanted() end
+      if not ask then redis.call("HSETNX", inbox, "disputed:" .. subject, body) end
       return {"conflict", once}
     end
     -- One that gave up itself takes nothing away from the other.
-    if not void then redis.call("HSET", inbox, "void:" .. other, 1) end
+    if not void and not ask then redis.call("HSET", inbox, "void:" .. other, 1) end
   end
   if void then return {"conflict", "batch"} end
 end
@@ -60,6 +68,12 @@ end
 if kind == "steer" then
   if redis.call("HEXISTS", steers, subject) == 1 then return {"conflict", "withdrawn"} end
   if number("waiting") + tonumber(ARGV[6]) >= tonumber(ARGV[7]) then return {"full"} end
+  local taken = #body
+  for _, state in ipairs(redis.call("HVALS", steers)) do
+    local other = string.match(state, "^p(%d+)$")
+    if other then taken = taken + tonumber(redis.call("HGET", inbox, "room:" .. other) or "0") end
+  end
+  if taken > tonumber(ARGV[13]) then return {"full"} end
 elseif kind == "early" then
   if redis.call("HGET", steers, subject) == "withdrawn" then return {"conflict", "withdrawn"} end
 elseif kind == "withdraw" then
@@ -71,8 +85,10 @@ elseif kind == "withdraw" then
   end
 end
 
+if ask then return wanted() end
 local seq = number("accepted") + 1
 if kind == "steer" then
+  redis.call("HSET", inbox, "room:" .. seq, #body)
   redis.call("HSET", steers, subject, "p" .. seq)
   redis.call("HINCRBY", head, "waiting", 1)
 elseif kind == "withdraw" then
@@ -89,7 +105,7 @@ if kind == "decision" then
   end
 end
 set("accepted", seq)
-if ARGV[12] == "1" then set("objects", 1) end
+if ARGV[12] == "objects" then set("objects", 1) end
 if kind == "stop" then
   set("stop", seq)
   -- Also when the turn waits to be tried again.

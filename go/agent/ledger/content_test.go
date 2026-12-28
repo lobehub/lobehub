@@ -414,3 +414,130 @@ func TestTheObjectsOfATurnGoWithIt(t *testing.T) {
 		t.Fatal(left)
 	}
 }
+
+// Whoever controls the client of a tool can send its result again and again.
+func TestARefusedSignalUploadsNothing(t *testing.T) {
+	f, m := setup(t), newMemory()
+	l := f.storing("a", m)
+	f.start(l, "t")
+	result := Signal{Turn: "t", ID: "r", Kind: Result, Subject: "a", Body: []byte("small")}
+	f.signal(l, result, Accepted, "")
+	for range 3 {
+		result.Body = noise(large + 1)
+		f.signal(l, result, Conflict, "signal")
+		other := result
+		other.ID = "s"
+		f.signal(l, other, Conflict, "result:a")
+	}
+	// The first other one is kept, to tell what was in dispute.
+	if m.puts > 1 {
+		t.Fatal(m.puts, "uploads")
+	}
+	f.finish(l, "t", m)
+}
+
+// Another result can be faster than the upload.
+func TestAnUploadThatCameTooLateGoesWithTheTurn(t *testing.T) {
+	f, m := setup(t), newMemory()
+	l := f.storing("a", m)
+	f.start(l, "t")
+	first := sync.OnceFunc(func() {
+		f.signal(l, Signal{Turn: "t", ID: "r", Kind: Result, Subject: "a", Body: []byte("small")}, Accepted, "")
+	})
+	m.fail = func(op, _ string) error {
+		if op == "put" {
+			first()
+		}
+		return nil
+	}
+	f.signal(l, Signal{Turn: "t", ID: "r", Kind: Result, Subject: "a", Body: noise(large + 1)}, Conflict, "signal")
+	if len(m.names()) != 1 {
+		t.Fatal("nothing was uploaded")
+	}
+	f.finish(l, "t", m)
+}
+
+// finish ends a turn whose objects have to go then.
+func (f *fixture) finish(l *Ledger, turn string, m *memory) {
+	f.t.Helper()
+	c, err := l.Take(f.ctx, turn)
+	f.ok(err)
+	_, err = c.Signals(f.ctx)
+	f.ok(err)
+	f.ok(c.Seal(f.ctx, Change{}))
+	f.ok(c.Finish(f.ctx, []byte("end")))
+	_, err = f.confirm(l)
+	f.ok(err)
+	l.Cleared()
+	if left := m.names(); len(left) != 0 {
+		f.t.Fatalf("%q stay", left)
+	}
+}
+
+// stuck is a store that takes a request and never answers.
+type stuck struct {
+	*memory
+	asked chan struct{}
+}
+
+func (s stuck) Put(ctx context.Context, _ string, _ []byte) error {
+	select {
+	case s.asked <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestAStopDoesNotWaitForAnUpload(t *testing.T) {
+	f, s := setup(t), stuck{newMemory(), make(chan struct{}, 1)}
+	l := New(f.db, Config{Deployment: f.dep, Worker: "w", Objects: s})
+	f.start(l, "t")
+	c := f.claimed(l)
+	state := noise(large + 1)
+	saved := make(chan error, 1)
+	go func() { saved <- c.Save(f.ctx, Change{Set: map[string][]byte{"state": state}}) }()
+	<-s.asked
+	f.signal(l, Signal{Turn: "t", ID: "s", Kind: Stop, Body: []byte("stop")}, Accepted, "")
+	select {
+	case err := <-saved:
+		f.ok(err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("it still waits")
+	}
+	// Nor does what the turn saves once it knows.
+	_, err := c.Signals(f.ctx)
+	f.ok(err)
+	began := time.Now()
+	f.ok(c.Save(f.ctx, Change{Set: map[string][]byte{"end": noise(large + 1)}}))
+	if took := time.Since(began); took > time.Second {
+		t.Fatal("the end took", took)
+	}
+	f.lose(l, "t")
+	if c = f.claimed(l); !bytes.Equal(c.Parts["state"], state) {
+		t.Fatal("changed on the way")
+	}
+}
+
+// Waiting messages stay in Redis, so there is an end to what they take.
+func TestWaitingMessagesTakeLimitedRoom(t *testing.T) {
+	f := setup(t)
+	l := f.worker("w", "")
+	f.start(l, "t")
+	send := func(id string, want Status) {
+		t.Helper()
+		f.signal(l, Signal{Turn: "t", ID: id, Kind: Steer, Subject: id, Body: noise(SteerRoom / 3)}, want, "")
+	}
+	send("a", Accepted)
+	send("b", Accepted)
+	send("c", Full)
+	f.signal(l, Signal{Turn: "t", ID: "small", Kind: Steer, Subject: "small", Body: []byte("hi")}, Accepted, "")
+	f.signal(l, Signal{Turn: "t", ID: "w", Kind: Withdraw, Subject: "a"}, Accepted, "")
+	send("d", Accepted)
+	send("e", Full)
+	c := f.claimed(l)
+	_, err := c.Signals(f.ctx)
+	f.ok(err)
+	f.ok(c.Save(f.ctx, Change{Adopt: []string{"b"}}))
+	send("f", Accepted)
+}

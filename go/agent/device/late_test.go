@@ -86,6 +86,17 @@ func TestLateSyncReceipt(t *testing.T) {
 				if got := <-done; got.Status != "unknown" {
 					t.Fatal("invented evidence")
 				}
+				// Until the gateway notices that the caller left, a result
+				// is its answer, and the caller has to ask for it.
+				for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+					rec, err := caller.find(r.Target, r.DispatchID, r.OperationID, r.ToolCallID)
+					if err == nil && rec.Detached {
+						break
+					}
+					if time.Now().After(end) {
+						t.Fatal("the gateway did not notice that nobody waits", err)
+					}
+				}
 			case "result-first":
 				if err := send(edge.ctx, ws, late); err != nil {
 					t.Fatal(err)

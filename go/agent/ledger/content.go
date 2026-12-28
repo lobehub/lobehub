@@ -45,6 +45,8 @@ const (
 	putTries = 3
 	// storeTime limits one request to the object store.
 	storeTime = 45 * time.Second
+	// stopCheck is how often an upload looks whether its turn was stopped.
+	stopCheck = 500 * time.Millisecond
 	// deleteTime is how long the objects of a turn may take to go.
 	deleteTime = 30 * time.Second
 )
@@ -82,8 +84,9 @@ const (
 	strict
 )
 
-// pack returns what Redis keeps for a value, and whether that names objects.
-func (l *Ledger) pack(ctx context.Context, turn string, value []byte, to store) (stored []byte, objects bool, err error) {
+// pack returns what Redis keeps for a value, and whether that names objects. When
+// uploads ends before ctx does, the rest stays in Redis.
+func (l *Ledger) pack(ctx, uploads context.Context, turn string, value []byte, to store) (stored []byte, objects bool, err error) {
 	if len(value) < large && (len(value) == 0 || value[0] != packed) {
 		return value, false, nil
 	}
@@ -93,9 +96,9 @@ func (l *Ledger) pack(ctx context.Context, turn string, value []byte, to store) 
 		sum := sha256.Sum256(part)
 		one := piece{Sum: hex.EncodeToString(sum[:]), Size: len(part)}
 		body := packer.EncodeAll(part, nil)
-		if to != kept && len(body) >= large && l.cfg.Objects != nil {
+		if to != kept && len(body) >= large && l.cfg.Objects != nil && uploads.Err() == nil {
 			name := l.place(turn) + one.Sum + ".zst"
-			if err = l.put(ctx, name, body, to == strict); err == nil {
+			if err = l.put(uploads, name, body, to == strict); err == nil {
 				one.Object = name
 			} else if to == strict || ctx.Err() != nil {
 				return nil, false, fmt.Errorf("execution state: %w", err)
