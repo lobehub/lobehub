@@ -180,6 +180,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
   const withConnector = (permission: 'auto' | 'needs_approval'): Partial<Scenario> => ({
     agent: { plugins: ['notes'] },
     prepare: (db) => connect(db, permission),
+    // Until when a connector may ask is counted from the call itself.
+    read: async (db) =>
+      JSON.parse(
+        JSON.stringify(await storedIn(db)).replaceAll(/"mcpInvocationDeadline":\d+,?/g, ''),
+      ),
   });
   const find = (id: string) => ({ args: {}, id, name: 'notes____find' });
 

@@ -79,6 +79,20 @@ describe('documentAccess', () => {
     expect(resolveRoomAccess).not.toHaveBeenCalled();
   });
 
+  it('asks for the access of the Loro room when the room says it is one', async () => {
+    resolveRoomAccess.mockResolvedValue('edit');
+
+    await documentAccess(
+      buildContext({
+        headers: { 'X-Room-Crdt': 'loro' },
+        query: { documentId: 'doc_1', userId: 'u1' },
+      }),
+    );
+    await documentAccess(buildContext({ query: { documentId: 'doc_1', userId: 'u1' } }));
+
+    expect(resolveRoomAccess.mock.calls.map((call) => call[3])).toEqual(['loro', 'yjs']);
+  });
+
   it('returns the user access to the page', async () => {
     resolveRoomAccess.mockResolvedValue('view');
 
@@ -87,7 +101,7 @@ describe('documentAccess', () => {
     );
 
     expect(await res.json()).toEqual({ access: 'view' });
-    expect(resolveRoomAccess).toHaveBeenCalledWith({}, 'u1', 'doc_1');
+    expect(resolveRoomAccess).toHaveBeenCalledWith({}, 'u1', 'doc_1', 'yjs');
   });
 });
 
@@ -118,6 +132,23 @@ describe('documentProjection', () => {
     });
   });
 
+  it('persists the state of a Loro room as Loro', async () => {
+    const res = await documentProjection(
+      buildContext({
+        bytes: new Uint8Array([4, 5]),
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Room-Crdt': 'loro' },
+        query: { documentId: 'doc_1', epoch: 'e1' },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(persistPageState).toHaveBeenCalledWith({}, 'doc_1', new Uint8Array([4, 5]), {
+      crdt: 'loro',
+      history: { editorIds: undefined },
+      saveSource: 'autosave',
+    });
+  });
+
   it('persists without attribution when the room sends no actors', async () => {
     await project({ documentId: 'doc_1', update: '' });
 
@@ -134,6 +165,16 @@ describe('documentProjection', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
+  });
+
+  it('answers 403 ROOM_NOT_ALLOWED to a Yjs room of a page that moved to Loro', async () => {
+    const { PageRoomNotAllowedError } = await import('@/server/services/pageCollab/persist');
+    persistPageState.mockRejectedValue(new PageRoomNotAllowedError('doc_1'));
+
+    const res = await project({ documentId: 'doc_1', update: '' });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ROOM_NOT_ALLOWED' });
   });
 
   it('answers 409 PROJECTION_REJECTED when the projection would erase blocks the room holds', async () => {
@@ -376,6 +417,28 @@ describe('documentSeed', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
+  });
+
+  it('seeds a Loro room when the room asks with crdt=loro', async () => {
+    buildPageSeed.mockResolvedValue({
+      status: 'ok',
+      update: new Uint8Array([1]),
+      workspaceId: 'ws_1',
+    });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(200);
+    expect(buildPageSeed).toHaveBeenCalledWith({}, 'doc_1', 'loro');
+  });
+
+  it('answers 503 ROOM_BUSY while the page cannot leave its Yjs room yet', async () => {
+    buildPageSeed.mockResolvedValue({ status: 'busy' });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'ROOM_BUSY' });
   });
 
   it('answers 403 ROOM_NOT_ALLOWED for a page outside any workspace', async () => {

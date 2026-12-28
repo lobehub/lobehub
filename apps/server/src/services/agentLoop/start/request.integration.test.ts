@@ -48,14 +48,12 @@ import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { HostOperation } from '../host/operation';
-import type { ContextLook, FinishedCall } from '../host/refresh';
-import { openToolRuntime, type ToolStepFacts } from '../host/runtime';
+import { openToolRuntime } from '../host/runtime';
 import { readConversation } from './conversation';
 import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, restart } from './launch';
-import { contextLooker } from './look';
-import type { Materials, SandboxMaterials } from './materials';
-import { materialsMerger, materialsRefresher } from './refresh';
+import type { Materials } from './materials';
+import { materialsOfTurn } from './refresh.testHelper';
 
 const userId = 'user_start_request';
 const [agentId, otherId, topicId] = ['agt_start_request', 'agt_start_other', 'tpc_start_request'];
@@ -117,6 +115,7 @@ vi.mock('../turn/client', async (original) => ({
 }));
 
 const db = await getTestDB();
+const { before, finished, lookedAt, merged, question } = materialsOfTurn(db, deployment as never);
 const operationOf = async (id: string) =>
   (await db.select().from(agentOperations).where(eq(agentOperations.id, id)))[0] as HostOperation;
 
@@ -566,65 +565,11 @@ describe('a turn started again', () => {
 });
 
 describe('what a call changes', () => {
-  const refresh = materialsRefresher(db);
-  const finished = async (
-    { materials, operation }: Awaited<ReturnType<typeof begin>>,
-    call: Partial<FinishedCall['request']>,
-    result: Partial<FinishedCall['result']> = {},
-    step: Partial<ToolStepFacts> = {},
-    late?: boolean,
-  ) => {
-    const runtime = await openToolRuntime(
-      deployment,
-      operation.id,
-      JSON.stringify({
-        run: materials.toolRun,
-        step: { mode: 'single', model: 'gpt-4o', provider: 'openai', ...step },
-      }),
-    );
-    const patch = await refresh(
-      {
-        late,
-        operation,
-        request: {
-          apiName: 'calculate',
-          argumentsJson: '{}',
-          identifier: 'builtin-calculator',
-          source: 'builtin',
-          toolCallId: 'call_1',
-          ...call,
-        },
-        result: { content: 'done', success: true, ...result },
-        ...runtime,
-      },
-      deployment,
-    );
-    return patch as undefined | { input?: any; policy?: any; toolRun: string };
-  };
   /** The turn as the engine has it after a patch. */
   const after = (
     turn: Awaited<ReturnType<typeof begin>>,
     patch: { toolRun: string } | undefined,
   ) => ({ ...turn, materials: { ...turn.materials, ...(patch && { toolRun: patch.toolRun }) } });
-
-  const merge = materialsMerger(db);
-  /** One change in place of those of a batch, as the engine asks for it. */
-  const merged = async (
-    turn: Awaited<ReturnType<typeof begin>>,
-    patches: Record<string, any>[],
-    step: Partial<ToolStepFacts>,
-  ) => {
-    const runtime = await openToolRuntime(
-      deployment,
-      turn.operation.id,
-      JSON.stringify({
-        run: patches.at(-1)!.toolRun,
-        step: { mode: 'single', model: 'gpt-4o', provider: 'openai', ...step },
-      }),
-    );
-    const patch = await merge({ operation: turn.operation, patches, ...runtime }, deployment);
-    return patch as { input: any; policy?: any; toolRun: string };
-  };
 
   it('is nothing when nothing changed', async () => {
     const turn = await begin({}, { enableAgentMode: true });
@@ -1002,41 +947,7 @@ describe('what a call changes', () => {
 });
 
 describe('what changes without a call', () => {
-  const look = contextLooker(db);
   type Turn = Awaited<ReturnType<typeof begin>>;
-  const [before, question] = [
-    { createdAt: 1, id: 'msg_start_request_before', role: 'assistant' },
-    { createdAt: 2, id: 'msg_start_request_now', role: 'user' },
-  ];
-  /** The materials as the engine has them after it asked, or nothing if they stay. */
-  const lookedAt = async (
-    { materials, operation }: Turn,
-    asked: Partial<ContextLook> = {},
-  ): Promise<undefined | (Record<string, any> & { sandbox: SandboxMaterials })> => {
-    const runtime = await openToolRuntime(
-      deployment,
-      operation.id,
-      JSON.stringify({
-        run: materials.toolRun,
-        step: { mode: 'single', model: 'gpt-4o', provider: 'openai' },
-      }),
-    );
-    const patch = await look(
-      {
-        look: {
-          enabledToolIds: ['lobe-cloud-sandbox'],
-          messages: [before, question],
-          sandbox: materials.sandbox as ContextLook['sandbox'],
-          visibleMessageIds: [question.id],
-          ...asked,
-        },
-        operation,
-        ...runtime,
-      },
-      deployment,
-    );
-    return patch as never;
-  };
   const after = (turn: Turn, patch: object | undefined): Turn => ({
     ...turn,
     materials: { ...turn.materials, ...patch },
