@@ -9,6 +9,7 @@ import {
   documentProjectionUploadUrl,
   documentRoomStatus,
   documentSeed,
+  documentSize,
 } from '../documentCollab';
 
 const { buildPageSeed, getPageRoomStatus, persistPageState, resolveRoomAccess } = vi.hoisted(
@@ -21,6 +22,9 @@ const { buildPageSeed, getPageRoomStatus, persistPageState, resolveRoomAccess } 
 );
 
 vi.mock('@/server/services/pageCollab/seed', () => ({ buildPageSeed, getPageRoomStatus }));
+
+const { getStoredPageSize } = vi.hoisted(() => ({ getStoredPageSize: vi.fn() }));
+vi.mock('@/server/services/pageCollab/size', () => ({ getStoredPageSize }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => ({}) }));
 
@@ -105,10 +109,12 @@ describe('documentAccess', () => {
   });
 });
 
+const SIZE = { bodyBytes: 430_000, limit: 524_288, plan: 'free', state: 'warn' };
+
 describe('documentProjection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistPageState.mockResolvedValue(true);
+    persistPageState.mockResolvedValue({ size: SIZE });
   });
 
   const project = (body: unknown) => documentProjection(buildContext({ body }));
@@ -130,6 +136,14 @@ describe('documentProjection', () => {
       history: { editorIds: ['u1', 'u2'] },
       saveSource: 'autosave',
     });
+  });
+
+  // The room relays the stored page's size to the people editing it.
+  it('answers the size of the stored page', async () => {
+    const res = await project({ documentId: 'doc_1', update: '' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, size: SIZE });
   });
 
   it('persists the state of a Loro room as Loro', async () => {
@@ -159,7 +173,7 @@ describe('documentProjection', () => {
   });
 
   it('answers 404 DOCUMENT_NOT_FOUND for a page that no longer exists', async () => {
-    persistPageState.mockResolvedValue(false);
+    persistPageState.mockResolvedValue(undefined);
 
     const res = await project({ documentId: 'doc_1', update: '' });
 
@@ -240,14 +254,14 @@ describe('documentProjection', () => {
       new TRPCError({
         cause: {
           data: {
-            actual: 501_502,
-            code: 'DocumentCharLimitExceeded',
-            limit: 500_000,
+            bodyBytes: 5_767_169,
+            code: 'DocumentSizeLimitExceeded',
+            limit: 5_242_880,
             plan: 'plus',
           },
         },
         code: 'BAD_REQUEST',
-        message: 'Document is too long',
+        message: 'Document is too large',
       }),
     );
 
@@ -255,10 +269,10 @@ describe('documentProjection', () => {
 
     expect(res.status).toBe(422);
     expect(await res.json()).toEqual({
-      actual: 501_502,
-      code: 'DocumentCharLimitExceeded',
-      error: 'Document is too long',
-      limit: 500_000,
+      bodyBytes: 5_767_169,
+      code: 'DocumentSizeLimitExceeded',
+      error: 'Document is too large',
+      limit: 5_242_880,
       plan: 'plus',
     });
   });
@@ -429,7 +443,40 @@ describe('documentSeed', () => {
     const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
 
     expect(res.status).toBe(200);
-    expect(buildPageSeed).toHaveBeenCalledWith({}, 'doc_1', 'loro');
+    expect(buildPageSeed).toHaveBeenCalledWith({}, 'doc_1', 'loro', { roomCapBytes: undefined });
+  });
+
+  it('passes the room cap the room sends, ignoring a header that is not a size', async () => {
+    buildPageSeed.mockResolvedValue({ status: 'ok', update: new Uint8Array(), workspaceId: 'w' });
+
+    for (const value of ['4194304', 'lots', '-1', '0']) {
+      await documentSeed(
+        buildContext({
+          headers: { 'X-Room-Cap-Bytes': value },
+          query: { crdt: 'loro', documentId: 'doc_1' },
+        }),
+      );
+    }
+
+    expect(buildPageSeed.mock.calls.map((call) => call[3])).toEqual([
+      { roomCapBytes: 4_194_304 },
+      { roomCapBytes: undefined },
+      { roomCapBytes: undefined },
+      { roomCapBytes: undefined },
+    ]);
+  });
+
+  it('answers 413 DOC_TOO_LARGE when the page would not fit the room', async () => {
+    buildPageSeed.mockResolvedValue({
+      estimatedRoomBytes: 6_000_000,
+      roomCapBytes: 5_242_880,
+      status: 'too_large',
+    });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: 'DOC_TOO_LARGE' });
   });
 
   it('answers 503 ROOM_BUSY while the page cannot leave its Yjs room yet', async () => {
@@ -465,5 +512,36 @@ describe('documentRoomStatus', () => {
 
     expect(await res.json()).toEqual({ exists: true, inWorkspace: false, workspaceId: null });
     expect(getPageRoomStatus).toHaveBeenCalledWith({}, 'doc_1');
+  });
+});
+
+// The room asks again after a plan upgrade, when it has nothing to project.
+describe('documentSize', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('answers the stored page size against its plan', async () => {
+    const size = { bodyBytes: 600_000, limit: 524_288, plan: 'free', state: 'blocked' };
+    getStoredPageSize.mockResolvedValue(size);
+
+    const res = await documentSize(buildContext({ query: { documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ size });
+    expect(getStoredPageSize).toHaveBeenCalledWith({}, 'doc_1');
+  });
+
+  it('requires a document', async () => {
+    const res = await documentSize(buildContext({}));
+
+    expect(res.status).toBe(400);
+  });
+
+  it('answers 404 DOCUMENT_NOT_FOUND for a page that no longer exists', async () => {
+    getStoredPageSize.mockResolvedValue(undefined);
+
+    const res = await documentSize(buildContext({ query: { documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
   });
 });
