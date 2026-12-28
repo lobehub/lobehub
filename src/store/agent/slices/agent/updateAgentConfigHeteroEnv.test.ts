@@ -61,7 +61,7 @@ describe('updateAgentConfigById CLI environment variables', () => {
 
     await updateAgentConfigById('agent-1', {
       agencyConfig: {
-        heterogeneousProvider: null,
+        heterogeneousProvider: null as any,
         savedHeterogeneousProviders: {
           'claude-code': { env: { FLAG: '1' }, type: 'claude-code' },
         },
