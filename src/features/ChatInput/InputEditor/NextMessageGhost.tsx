@@ -5,15 +5,13 @@ import { memo } from 'react';
 const styles = stylex.create({
   // The key's name in words: the shared `Hotkey` draws Tab as an arrow, which few people read.
   key: {
-    borderColor: cssVar.colorBorder,
-    borderRadius: 4,
-    borderStyle: 'solid',
-    borderWidth: 1,
     flexShrink: 0,
+    paddingInline: 5,
+    borderRadius: 4,
+    backgroundColor: cssVar.colorFillTertiary,
     fontFamily: 'inherit',
     fontSize: 11,
     lineHeight: '16px',
-    paddingInline: 5,
   },
   root: { gap: 8, alignItems: 'center', display: 'flex' },
   // The input is two lines high at least, so a longer guess can be read before it is taken.
