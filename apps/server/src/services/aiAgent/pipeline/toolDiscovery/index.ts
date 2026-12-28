@@ -1,4 +1,5 @@
 import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
+import { BrowserIdentifier } from '@lobechat/builtin-tool-browser';
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier, isDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, isGoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
@@ -54,10 +55,7 @@ import {
   getShareGrantActivatedPluginIds,
   getShareGrantedExtensionIds,
 } from '@/business/server/agent-share/gate';
-import {
-  isBrowserSignInAvailable,
-  isSandboxBrowserAvailable,
-} from '@/business/server/browserSignIn';
+import { getDeploymentDisabledToolIds } from '@/business/server/deploymentToolGate';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
@@ -641,6 +639,14 @@ export const discoverTools = async (
     activeDeviceId = devicePlan.activeDeviceId;
     activeDeviceScope = devicePlan.activeDeviceScope;
     const { deviceCapable, deviceLocked, supportedDeviceTools } = devicePlan;
+    const executionEnv = executionPlanToManifestExecutionEnv(executionPlan, localDeviceId);
+    disabledPluginIds.push(
+      ...(await getDeploymentDisabledToolIds({
+        executionEnv,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      })),
+    );
 
     const group = await resolveOperationGroup(deps, ctx, botContext);
     const { isGroupSupervisor } = group;
@@ -700,15 +706,13 @@ export const discoverTools = async (
         (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
           ?.enableAgentKnowledgeSpace === true,
     });
-    const browserUser = { userId: deps.userId, workspaceId: deps.workspaceId };
     const sandboxBrowserReady =
       !shareGate &&
       canUseDevice &&
       usesSandboxBrowser(executionPlan) &&
-      (await isSandboxAvailableForUser(deps.db, deps.userId)) &&
-      (await isSandboxBrowserAvailable(browserUser));
+      !disabledPluginIds.includes(BrowserIdentifier) &&
+      (await isSandboxAvailableForUser(deps.db, deps.userId));
     const manifestContext: BuiltinToolResolveContext = {
-      browserSignIn: sandboxBrowserReady && (await isBrowserSignInAvailable(browserUser)),
       ...(botContext?.platform && {
         botPlatform: {
           id: botContext.platform,
@@ -718,11 +722,12 @@ export const discoverTools = async (
           ),
         },
       }),
-      executionEnv: executionPlanToManifestExecutionEnv(executionPlan, localDeviceId),
+      executionEnv,
       executionEnvUnroutedReason:
         executionPlan.kind === 'device-unrouted' ? executionPlan.reason : undefined,
       isSubAgent: appContext?.isSubAgent,
       libraryToolsMerged,
+      sandboxBrowser: sandboxBrowserReady,
       scope: appContext?.scope ?? undefined,
     };
 

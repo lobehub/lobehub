@@ -61,9 +61,6 @@ describe('customInteractionHandlers', () => {
       expect(isApprovalBackedInteraction(CredsIdentifier, CredsApiName.injectCredsToSandbox)).toBe(
         false,
       );
-      expect(isApprovalBackedInteraction('lobe-browser', 'signIn')).toBe(true);
-      expect(isCustomInteractionIdentifier('lobe-browser', 'signIn')).toBe(true);
-      expect(isCustomInteractionIdentifier('lobe-browser', 'forgetSignIns')).toBe(false);
     });
 
     it('turns submit into a plain approval that drops the payload', () => {

@@ -6,7 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { BrowserApiNameType } from '../../types';
-import { BrowserApiName, BrowserSignInApiName } from '../../types';
+import { BrowserApiName } from '../../types';
 
 interface BrowserArgs {
   dx?: number;
@@ -41,8 +41,7 @@ const formatScroll = ({ dx, dy }: BrowserArgs): string => {
 
 const getChipValue = (apiName: BrowserApiNameType, args: BrowserArgs): string => {
   switch (apiName) {
-    case BrowserApiName.navigate:
-    case BrowserSignInApiName.signIn: {
+    case BrowserApiName.navigate: {
       return args.url ? stripProtocol(args.url.trim()) : '';
     }
     case BrowserApiName.click: {
