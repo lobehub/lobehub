@@ -33,6 +33,16 @@ public final class RemoteView: NSView {
   public var deviceBody: DeviceBody? {
     didSet { needsLayout = true }
   }
+  /// The other Mac's cursor over the picture; nil shows the arrow (a device, or a shape not yet seen).
+  public var remoteCursor: NSCursor? {
+    didSet {
+      window?.invalidateCursorRects(for: self)
+      // Cursor rects apply on the next move; a shape that changes under a still pointer shows now.
+      if let window, window.isKeyWindow, bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+        (remoteCursor ?? .arrow).set()
+      }
+    }
+  }
   /// Held keys repeat on the other Mac (its desktop); a Simulator or phone repeats them itself.
   public var forwardsRepeats = true
   /// Non-modifier keys down on the other Mac, so leaving the window lets go of them too.
@@ -222,6 +232,10 @@ public final class RemoteView: NSView {
     let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
     chord.pointerPressed()
     emit(.wheel(.init(dx: -event.scrollingDeltaX * scale, dy: -event.scrollingDeltaY * scale, x: p.x, y: p.y)))
+  }
+
+  public override func resetCursorRects() {
+    addCursorRect(bounds, cursor: remoteCursor ?? .arrow)
   }
 
   public override func keyDown(with event: NSEvent) { key(event, .down) }

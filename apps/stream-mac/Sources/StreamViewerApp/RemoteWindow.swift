@@ -21,6 +21,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var keysMissing: String?
   private var keysNoticeDismissed = false
   private var keysNotice: SystemKeysNotice?
+  private let cursors = RemoteCursors()
+  private var lastCursor: ControlMessage.Cursor?
   private let link: ViewerLinkClient
   private let deviceId: String
   private let relayOnly: Bool
@@ -182,6 +184,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         controls.show(foldable: false, unfolded: false)
       }
       if case let .simulator(udid) = selected.source, let body = bodies[udid] { view.deviceBody = body }
+      showCursor()
       if let body = view.deviceBody { showBody(body, picture: CGSize(width: selected.width, height: selected.height)) }
     case let .windows(list):
       controls.show(windows: list.windows)
@@ -214,11 +217,23 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       case .booted: setStatus(nil)
       case .failed: setStatus(String(localized: "The Simulator did not start."))
       }
+    case let .cursor(cursor):
+      lastCursor = cursor
+      showCursor()
     case let .peerActivity(activity):
       if activity.active { showToast(String(localized: "Someone is using that Mac right now.")) }
     default: break
     }
   }
+
+  /// The other Mac's cursor at the picture's current size; a Simulator or phone keeps the arrow.
+  private func showCursor() {
+    guard !view.touchMode, let cursor = lastCursor else { view.remoteCursor = nil; return }
+    let shown = InputMapper(picture: view.picture, view: view.bounds.size).pictureRect.width
+    view.remoteCursor = cursors.cursor(for: cursor, shownWidth: shown)
+  }
+
+  public func windowDidResize(_ notification: Notification) { showCursor() }
 
   /// The window takes the device's shape (open or closed), the fold button its state.
   private func showBody(_ body: DeviceBody, picture: CGSize) {
