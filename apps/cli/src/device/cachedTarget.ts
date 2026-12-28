@@ -30,28 +30,57 @@ export const execTokenCacheKeyFor = (params: {
 }) =>
   `tok:${sha256Hex(`${params.auth.serverUrl}\0${sha256Hex(params.auth.token)}\0${params.workspaceId}\0${params.deviceId}`)}`;
 
-const computeTokenCacheTtlMs = (token: string, now = Date.now()): number => {
+const computeTokenCacheExpiresAt = (token: string, now = Date.now()): number | null => {
   try {
     const claims = decodeJwt(token);
+    // Single-use exec tokens are consumed by the gateway on their first session open and must
+    // never be placed in the reusable cache.
+    if (claims.single_use === true) return null;
     if (typeof claims.exp === 'number' && Number.isFinite(claims.exp)) {
-      const remaining = claims.exp * 1000 - EXEC_TOKEN_EXPIRY_SKEW_MS - now;
-      return Math.min(EXEC_TOKEN_MAX_TTL_MS, remaining);
+      const expiresAt = Math.min(
+        claims.exp * 1000 - EXEC_TOKEN_EXPIRY_SKEW_MS,
+        now + EXEC_TOKEN_MAX_TTL_MS,
+      );
+      return expiresAt - now >= MIN_CACHEABLE_TOKEN_TTL_MS ? expiresAt : null;
     }
   } catch {
     // Opaque token without JWT exp: cap conservatively.
   }
-  return EXEC_TOKEN_MAX_TTL_MS;
+  return now + EXEC_TOKEN_MAX_TTL_MS;
+};
+
+export interface CachedTargetEntry {
+  /** Absolute epoch ms deadline so delayed warming computes only the remaining TTL. */
+  expiresAt: number;
+  key: string;
+  minTtlMs?: number;
+  value: string;
+}
+
+const toLivePoolCacheEntries = (
+  entries: CachedTargetEntry[],
+  now = Date.now(),
+): PoolCacheEntry[] => {
+  const live: PoolCacheEntry[] = [];
+  for (const entry of entries) {
+    const ttlMs = entry.expiresAt - now;
+    if (ttlMs >= (entry.minTtlMs ?? 1)) {
+      live.push({ key: entry.key, ttlMs, value: entry.value });
+    }
+  }
+  return live;
 };
 
 export interface ResolveCachedDeviceTargetResult {
   /** Cache entries freshly resolved on a miss; write after the pool host is up. */
-  cacheEntries: PoolCacheEntry[];
+  cacheEntries: CachedTargetEntry[];
   gatewayUrl: string;
   token: string;
 }
 
 export interface ResolveCachedDeviceTargetDeps {
   getCache?: typeof getPoolCache;
+  now?: () => number;
   resolveExecTokenFn?: typeof resolveExecToken;
   resolveGatewayFn?: typeof resolveCliDeviceGateway;
   setCache?: typeof setPoolCache;
@@ -63,7 +92,8 @@ export interface ResolveCachedDeviceTargetDeps {
  * both `config.getGlobalConfig` gateway discovery and `mintDeviceExecToken` HTTP round trips.
  *
  * Short-lived exec tokens stay strictly in the local pool daemon's process memory
- * (never written to disk) and expire well before their JWT `exp`.
+ * (never written to disk) and expire well before their JWT `exp`. Single-use tokens
+ * (`single_use: true`) are never cached.
  */
 export async function resolveCachedDeviceTarget(
   params: {
@@ -81,6 +111,7 @@ export async function resolveCachedDeviceTarget(
 > {
   const getCache = deps.getCache ?? getPoolCache;
   const setCache = deps.setCache ?? setPoolCache;
+  const nowFn = deps.now ?? Date.now;
   const resolveGatewayFn = deps.resolveGatewayFn ?? resolveCliDeviceGateway;
   const resolveExecTokenFn = deps.resolveExecTokenFn ?? resolveExecToken;
 
@@ -96,7 +127,7 @@ export async function resolveCachedDeviceTarget(
   const lookupKeys = [gwKey, tokKey].filter((k): k is string => Boolean(k));
   const cached = lookupKeys.length > 0 ? await getCache(lookupKeys, params.poolOptions) : {};
 
-  const cacheEntries: PoolCacheEntry[] = [];
+  const cacheEntries: CachedTargetEntry[] = [];
 
   let gatewayUrl = gwKey ? cached[gwKey] : undefined;
   if (!gatewayUrl) {
@@ -115,7 +146,11 @@ export async function resolveCachedDeviceTarget(
     }
     gatewayUrl = gw.endpoint.url;
     if (gwKey) {
-      cacheEntries.push({ key: gwKey, ttlMs: GATEWAY_CACHE_TTL_MS, value: gatewayUrl });
+      cacheEntries.push({
+        expiresAt: nowFn() + GATEWAY_CACHE_TTL_MS,
+        key: gwKey,
+        value: gatewayUrl,
+      });
     }
   }
 
@@ -135,28 +170,36 @@ export async function resolveCachedDeviceTarget(
       };
     }
     if (tokKey) {
-      const ttlMs = computeTokenCacheTtlMs(token);
-      if (ttlMs >= MIN_CACHEABLE_TOKEN_TTL_MS) {
-        cacheEntries.push({ key: tokKey, ttlMs, value: token });
+      const expiresAt = computeTokenCacheExpiresAt(token, nowFn());
+      if (expiresAt !== null) {
+        cacheEntries.push({
+          expiresAt,
+          key: tokKey,
+          minTtlMs: MIN_CACHEABLE_TOKEN_TTL_MS,
+          value: token,
+        });
       }
     }
   }
 
   // Write immediately if the pool host is already up; callers also invoke
   // `warmDeviceTargetCache` after the first pooled call spawns the host.
-  if (cacheEntries.length > 0) {
-    void setCache(cacheEntries, params.poolOptions);
+  const liveEntries = toLivePoolCacheEntries(cacheEntries, nowFn());
+  if (liveEntries.length > 0) {
+    void setCache(liveEntries, params.poolOptions);
   }
 
   return { cacheEntries, gatewayUrl, ok: true, token };
 }
 
 export const warmDeviceTargetCache = async (
-  entries: PoolCacheEntry[],
+  entries: CachedTargetEntry[],
   poolOptions?: RbepPoolClientOptions,
+  deps: { now?: () => number; setCache?: typeof setPoolCache } = {},
 ): Promise<void> => {
-  if (entries.length === 0) return;
-  await setPoolCache(entries, poolOptions);
+  const liveEntries = toLivePoolCacheEntries(entries, (deps.now ?? Date.now)());
+  if (liveEntries.length === 0) return;
+  await (deps.setCache ?? setPoolCache)(liveEntries, poolOptions);
 };
 
 export const invalidateCachedDeviceTarget = async (

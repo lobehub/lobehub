@@ -14,8 +14,8 @@ import {
 } from './cachedTarget';
 import { getPoolCache, RbepPoolHost } from './rbepPool';
 
-const makeJwt = (expSecondsFromNow: number) =>
-  new SignJWT({ sub: 'user-1' })
+const makeJwt = (expSecondsFromNow: number, extraClaims: Record<string, unknown> = {}) =>
+  new SignJWT({ sub: 'user-1', ...extraClaims })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime(Math.floor(Date.now() / 1000) + expSecondsFromNow)
     .sign(new TextEncoder().encode('test-secret-key-for-cached-target-tests'));
@@ -135,5 +135,93 @@ describe('resolveCachedDeviceTarget', () => {
     if (result.ok) {
       expect(result.cacheEntries).toEqual([]);
     }
+  });
+
+  it('excludes single_use exec tokens from the reusable cache', async () => {
+    const auth = {
+      serverUrl: 'https://api.lobehub.com',
+      token: 'caller-jwt-token',
+      tokenType: 'jwt' as const,
+    };
+    const singleUseToken = await makeJwt(300, { single_use: true });
+    const setCache = vi.fn().mockResolvedValue(undefined);
+
+    const result = await resolveCachedDeviceTarget(
+      {
+        auth,
+        deviceId: 'dev-cloud-1',
+        gatewayOverride: 'https://gw.override.test',
+        workspaceId: 'ws-1',
+      },
+      {
+        getCache: vi.fn().mockResolvedValue({}),
+        resolveExecTokenFn: vi.fn().mockResolvedValue(singleUseToken),
+        resolveGatewayFn: vi.fn().mockResolvedValue({
+          endpoint: { source: 'override', url: 'https://gw.override.test' },
+          ok: true,
+        }),
+        setCache,
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.token).toBe(singleUseToken);
+      expect(result.cacheEntries).toEqual([]);
+    }
+    expect(setCache).not.toHaveBeenCalled();
+  });
+
+  it('computes remaining TTL from absolute expiresAt when warming cache after a long command', async () => {
+    const auth = {
+      serverUrl: 'https://api.lobehub.com',
+      token: 'caller-jwt-token',
+      tokenType: 'jwt' as const,
+    };
+    const baseNow = Date.now();
+    const mintedToken = await makeJwt(300);
+    const setCache = vi.fn().mockResolvedValue(undefined);
+
+    const result = await resolveCachedDeviceTarget(
+      {
+        auth,
+        deviceId: 'dev-cloud-1',
+        gatewayOverride: 'https://gw.override.test',
+        workspaceId: 'ws-1',
+      },
+      {
+        getCache: vi.fn().mockResolvedValue({}),
+        now: () => baseNow,
+        resolveExecTokenFn: vi.fn().mockResolvedValue(mintedToken),
+        resolveGatewayFn: vi.fn().mockResolvedValue({
+          endpoint: { source: 'override', url: 'https://gw.override.test' },
+          ok: true,
+        }),
+        setCache: vi.fn().mockResolvedValue(undefined),
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.cacheEntries).toHaveLength(1);
+
+    // After 2 minutes, only the remaining ~2 minutes should be stored.
+    await warmDeviceTargetCache(result.cacheEntries, undefined, {
+      now: () => baseNow + 120_000,
+      setCache,
+    });
+    expect(setCache).toHaveBeenCalledTimes(1);
+    const warmEntries = setCache.mock.calls[0]?.[0];
+    expect(warmEntries).toHaveLength(1);
+    expect(warmEntries[0].ttlMs).toBeGreaterThan(100_000);
+    expect(warmEntries[0].ttlMs).toBeLessThanOrEqual(120_000);
+
+    // After 6 minutes (past token expiry), warming skips writing the expired token entirely.
+    setCache.mockClear();
+    await warmDeviceTargetCache(result.cacheEntries, undefined, {
+      now: () => baseNow + 360_000,
+      setCache,
+    });
+    expect(setCache).not.toHaveBeenCalled();
   });
 });
