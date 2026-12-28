@@ -157,7 +157,10 @@ async function call(client: Client, request: StartRequest) {
 async function send(client: Client, request: StartRequest): Promise<boolean> {
   const { byteLength } = toBinary(StartRequestSchema, request);
   if (byteLength > mostBytes)
-    throw new Refused({ message: 'The conversation is too large to be sent to the model.' });
+    throw new Refused({
+      message: 'The conversation is too large to be sent to the model.',
+      outcome: 'too_large',
+    });
 
   const { turnId } = request;
   for (const pause of [...pausesMs, undefined])
@@ -171,7 +174,10 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
       const report = { code: Code[error.code], operationId: turnId };
       if (refusals.has(error.code)) {
         loopLog.error('A turn was refused', report);
-        throw new Refused({ message: 'The execution service cannot run this turn.' });
+        throw new Refused({
+          message: 'The execution service cannot run this turn.',
+          outcome: 'refused',
+        });
       }
       if (error.code === Code.AlreadyExists) {
         loopLog.error('A turn belongs to another conversation', report);

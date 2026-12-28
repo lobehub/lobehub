@@ -30,12 +30,20 @@ type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
 export type NewTopicOutcome =
   'chosen' | 'not_deployed' | 'switch_off' | 'switch_unreadable' | 'unsupported';
 
+/**
+ * Why a turn ended that this server accepted and the Go engine never had, so the engine reports
+ * nothing of it: it could not be prepared or sent (`failed`), the engine said no (`refused`), its
+ * context is too large to send (`too_large`), or somebody ended it first (`stopped`).
+ */
+export type UnstartedOutcome = 'failed' | 'refused' | 'stopped' | 'too_large';
+
 export interface HostObserver {
   /** A call of this server to the Go worker. `code` is `ok` or the name of a Connect code. */
   call?: (method: string, ms: number, code: string) => void;
   duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
   io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
   newTopic?: (outcome: NewTopicOutcome) => void;
+  unstarted?: (outcome: UnstartedOutcome) => void;
   volume: (kind: 'trace.download', size: number) => void;
 }
 export const hostBridge = globalThis as typeof globalThis & { [LOOP_HOST_OBSERVER]?: HostObserver };
@@ -62,6 +70,8 @@ export const hostCall = (method: string, ms: number, code: string) =>
  * a topic that was never meant to use it is no fallback.
  */
 export const countNewTopic = (outcome: NewTopicOutcome) => report((o) => o.newTopic?.(outcome));
+
+export const countUnstarted = (outcome: UnstartedOutcome) => report((o) => o.unstarted?.(outcome));
 
 function observeObjectIo(ms: number, bytes?: number) {
   const phase = (currentObservationScope()?.step as HostStep | undefined)?.[HOST_PHASE];

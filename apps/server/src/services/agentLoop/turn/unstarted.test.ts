@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { hostBridge, LOOP_HOST_OBSERVER } from '../../../utils/loopHostObservation';
 import { clean, ids, seed } from '../host/host.testHelper';
 import { endUnstarted, reportUnstarted } from './unstarted';
 
@@ -123,6 +124,40 @@ describe('endUnstarted with a failure', () => {
     expect(await endUnstarted(db, turnId, report, failure)).toBe(true);
     expect(await operation()).toMatchObject({ error: null, status: 'done' });
     expect(report).not.toHaveBeenCalled();
+  });
+});
+
+describe('how many turns end before Go has them', () => {
+  const unstarted = vi.fn();
+  beforeEach(() => {
+    unstarted.mockReset();
+    hostBridge[LOOP_HOST_OBSERVER] = { duration: vi.fn(), io: vi.fn(), unstarted, volume: vi.fn() };
+  });
+  afterEach(() => {
+    delete hostBridge[LOOP_HOST_OBSERVER];
+  });
+
+  it('counts each once, however often its end is repeated or its report is lost', async () => {
+    report.mockRejectedValueOnce(new Error('lost'));
+    await expect(endUnstarted(db, turnId, report, failure)).rejects.toThrow('lost');
+    await endUnstarted(db, turnId, report, failure);
+    await endUnstarted(db, turnId, report);
+    expect(unstarted.mock.calls).toEqual([['failed']]);
+  });
+
+  it('tells a stop and a refusal from a failure', async () => {
+    await endUnstarted(db, turnId, report);
+    await accept();
+    await endUnstarted(db, turnId, report, { ...failure, outcome: 'too_large' });
+    expect(unstarted.mock.calls).toEqual([['stopped'], ['too_large']]);
+  });
+
+  it('leaves out what Go has or what ended in another way', async () => {
+    await accept({ metadata: { loop: { epoch: 1, generation: 1 } } as never });
+    await endUnstarted(db, turnId, report, failure);
+    await accept({ completedAt: new Date(), completionReason: 'done', status: 'done' });
+    await endUnstarted(db, turnId, report, failure);
+    expect(unstarted).not.toHaveBeenCalled();
   });
 });
 

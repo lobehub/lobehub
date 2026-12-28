@@ -5,6 +5,7 @@ import {
   type HostObserver,
   LOOP_HOST_OBSERVER,
   type NewTopicOutcome,
+  type UnstartedOutcome,
 } from '../../../utils/loopHostObservation';
 
 const buckets = [
@@ -19,6 +20,7 @@ const outcomes: NewTopicOutcome[] = [
   'switch_unreadable',
   'unsupported',
 ];
+const unstartedOutcomes: UnstartedOutcome[] = ['failed', 'refused', 'stopped', 'too_large'];
 const engineOf = (outcome: NewTopicOutcome) => (outcome === 'chosen' ? 'go-v1' : 'legacy');
 
 export function installLoopHostMetrics(registers: Registry[]) {
@@ -67,8 +69,15 @@ export function installLoopHostMetrics(registers: Registry[]) {
     registers,
     labelNames: ['engine', 'reason'] as const,
   });
+  const unstarted = new Counter({
+    name: 'lobehub_loop_runs_not_started_total',
+    help: 'Runs that this server accepted and that ended before the Go engine had them. lobehub_agent_runs_stopped_total has none of these, for either engine.',
+    registers,
+    labelNames: ['outcome'] as const,
+  });
   // Rates and alerts need the zero before the first one.
   for (const reason of outcomes) newTopics.inc({ engine: engineOf(reason), reason }, 0);
+  for (const outcome of unstartedOutcomes) unstarted.inc({ outcome }, 0);
   const observe: HostObserver = {
     call: (method, ms, code) => calls.observe({ method, code }, ms / 1000),
     duration: (phase, ms, outcome) => phaseDuration.observe({ phase, outcome }, ms / 1000),
@@ -83,6 +92,7 @@ export function installLoopHostMetrics(registers: Registry[]) {
       }
     },
     newTopic: (reason) => newTopics.inc({ engine: engineOf(reason), reason }),
+    unstarted: (outcome) => unstarted.inc({ outcome }),
     volume: (stage, n) => traceBytes.inc({ stage }, n),
   };
   hostBridge[LOOP_HOST_OBSERVER] = observe;

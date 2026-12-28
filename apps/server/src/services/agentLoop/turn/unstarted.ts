@@ -4,6 +4,8 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { loopLog } from '@/server/utils/agentLoopLog';
+import { countUnstarted, type UnstartedOutcome } from '@/server/utils/loopHostObservation';
 
 import { type HostOperation, isEnded } from '../host/operation';
 
@@ -20,6 +22,8 @@ const loopOf = ({ metadata }: Pick<HostOperation, 'metadata'>) => metadata?.loop
 
 export interface StartFailure {
   message: string;
+  /** What it is counted as. Defaults to `failed`. */
+  outcome?: UnstartedOutcome;
   /** Defaults to the type the previous engine has for a run that cannot start. */
   type?: string;
 }
@@ -217,8 +221,16 @@ export async function endUnstarted(
         )
         .where(eq(messages.id, answerId));
     if (held.topicId) await release(inner, held, at, failure);
-    return 'ended';
+    return 'stored';
   });
-  if (outcome === 'ended') await reportUnstarted(db, turnId, report);
+  if (outcome === 'stored') {
+    const counted = failure ? (failure.outcome ?? 'failed') : 'stopped';
+    countUnstarted(counted);
+    loopLog.info('A turn ended before the engine had it', {
+      operationId: turnId,
+      outcome: counted,
+    });
+  }
+  if (outcome === 'stored' || outcome === 'ended') await reportUnstarted(db, turnId, report);
   return outcome !== 'started';
 }

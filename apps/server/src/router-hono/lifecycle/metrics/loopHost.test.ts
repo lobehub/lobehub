@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getAgentLoopObservation } from '../../../utils/agentLoopObservation/registry';
 import {
   countNewTopic,
+  countUnstarted,
   hostBridge,
   hostCall,
   hostPhase,
@@ -36,6 +37,20 @@ describe('Go turn host observation', () => {
       uninstall();
     }
     expect(() => countNewTopic('chosen')).not.toThrow();
+  });
+
+  it('counts turns that end before the Go engine has them', async () => {
+    const registry = new Registry();
+    const uninstall = installLoopHostMetrics([registry]);
+    try {
+      countUnstarted('failed');
+      const metrics = await registry.metrics();
+      expect(metrics).toContain('lobehub_loop_runs_not_started_total{outcome="failed"} 1');
+      for (const outcome of ['refused', 'stopped', 'too_large'])
+        expect(metrics).toContain(`lobehub_loop_runs_not_started_total{outcome="${outcome}"} 0`);
+    } finally {
+      uninstall();
+    }
   });
 
   it('attributes concurrent SQL, Redis and object timings to the innermost scope', async () => {
