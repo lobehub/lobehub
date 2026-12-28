@@ -28,13 +28,23 @@ bash "$ROOT/scripts/build-libdatachannel.sh" >/dev/null
 swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --product LobeHubStreamHelper >/dev/null
 swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --product LobeHubRemote >/dev/null
 BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --show-bin-path)"
+# lobehub-drop, the drop helper the Electron publisher uses too, rides in the helper's bundle.
+clang++ -std=c++17 -fobjc-arc -mmacosx-version-min=14.2 -framework AppKit -framework Foundation \
+  -framework ApplicationServices -framework CoreGraphics \
+  "$ROOT/../../packages/mac-media/tools/DropHelper.mm" -o "$BIN/lobehub-drop"
 
-# bundle <app name> <executable> <built product> <bundle id> <extra plist keys>
+# bundle <app name> <executable> <built product> <bundle id> <extra plist keys> [<more executables>]
 bundle() {
   local app="$OUT/$1.app"
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS"
   cp "$BIN/$3" "$app/Contents/MacOS/$2"
+  for tool in ${6:-}; do
+    cp "$BIN/$tool" "$app/Contents/MacOS/$tool"
+    # Nested code is signed before the bundle around it.
+    if [ "$IDENTITY" = "-" ]; then codesign --force --sign - "$app/Contents/MacOS/$tool" >/dev/null 2>&1
+    else codesign --force --options runtime --timestamp --sign "$IDENTITY" "$app/Contents/MacOS/$tool" >/dev/null; fi
+  done
   cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -63,7 +73,8 @@ PLIST
 bundle "LobeHub Stream" "LobeHub Stream" LobeHubStreamHelper "$PREFIX.stream-helper" \
 '  <key>LSUIElement</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>LobeHub streams this Mac to your other Macs on the same network.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>LobeHub sends the sound of this Mac to the Mac viewing it.</string>'
+  <key>NSAudioCaptureUsageDescription</key><string>LobeHub sends the sound of this Mac to the Mac viewing it.</string>' \
+lobehub-drop
 bundle "LobeHub Remote" LobeHubRemote LobeHubRemote "$PREFIX.remote" \
 '  <key>NSLocalNetworkUsageDescription</key><string>LobeHub shows your other Macs on the same network.</string>
   <key>LHTemplateVersion</key><string>1</string>'

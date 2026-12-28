@@ -28,8 +28,11 @@ let gateway = GatewayAdapter(connectionId: HelperFiles.connectionId(besideSocket
 final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
 let box = RuntimeBox()
 let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, makeOptions: {
-  DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
-                          onPermissionNeeded: { box.runtime?.reportPermissionNeeded($0) })
+  var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
+                                        onPermissionNeeded: { box.runtime?.reportPermissionNeeded($0) })
+  // Files a viewer lets go on a window or the desktop land there, as dragging them would.
+  if let drop = DropHelper.bundled { options.place = { files, point in await DropHelper.place(with: drop, files: files, at: point) } }
+  return options
 })
 sessions.log = { log($0) }
 // LOBEHUB_BIND_ADDRESS=127.0.0.1 keeps ICE on loopback (tests on a Mac with the Application Firewall on).
