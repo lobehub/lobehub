@@ -2,11 +2,22 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 
-import { type ExecStreamHandle, SessionClosed, signalToExitCode, StatusCode } from 'boxide';
+import {
+  type ExecStreamHandle,
+  openRemoteFs,
+  type RemoteFs,
+  SessionClosed,
+  signalToExitCode,
+  StatusCode,
+} from 'boxide';
 import { decodeJwt } from 'jose';
 import WebSocket from 'ws';
 
-import { AGENT_FILES_EXTENSION } from '../execAgentFiles';
+import {
+  AGENT_FILES_EXTENSION,
+  decodeAgentFilesResponse,
+  renderAgentFiles,
+} from '../execAgentFiles';
 import { type OpenedRbepClientSession, openRbepClientSession } from '../execRelay';
 import { readRemoteAgentFilesViaFs } from '../remoteContextFs';
 import { copyRemoteFile, editRemoteFile, readRemoteFiles, writeRemoteFile } from '../remoteFsOps';
@@ -42,6 +53,7 @@ const WORKSPACE_MAX_LIFETIME_MS = 5 * 60_000;
 const JWT_EXPIRY_SKEW_MS = 30_000;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_SESSIONS = 16;
+const MAX_FS_MOUNTS_PER_SESSION = 16;
 const MAX_CACHE_ENTRIES = 128;
 const MAX_CACHE_TTL_MS = 30 * 60_000;
 
@@ -64,6 +76,7 @@ interface PooledSessionEntry {
   closed: boolean;
   deviceId: string;
   expiresAt: number;
+  fsMounts: Map<string, Promise<RemoteFs>>;
   gatewayUrl: string;
   idleTimer?: NodeJS.Timeout;
   keepaliveTimer?: NodeJS.Timeout;
@@ -353,6 +366,18 @@ export class RbepPoolHost {
     if (this.sessions.get(entry.key) === entry) {
       this.sessions.delete(entry.key);
     }
+    for (const mountPromise of entry.fsMounts.values()) {
+      void mountPromise
+        .then((fsHandle) => {
+          try {
+            fsHandle.close();
+          } catch {
+            // Ignore already-closed mount.
+          }
+        })
+        .catch(() => {});
+    }
+    entry.fsMounts.clear();
     try {
       entry.client.close(StatusCode.OK, reason);
     } catch {
@@ -414,6 +439,7 @@ export class RbepPoolHost {
         closed: false,
         deviceId: target.deviceId,
         expiresAt,
+        fsMounts: new Map(),
         gatewayUrl: target.gatewayUrl,
         key,
         lastUsedAt: Date.now(),
@@ -467,6 +493,83 @@ export class RbepPoolHost {
       }
       this.scheduleHostIdleCheck();
     }
+  }
+
+  /**
+   * Reuses mounted `RemoteFs` streams across `fs_read|fs_edit|fs_write|fs_cp`
+   * calls on the same pooled RBEP session, saving a full `FsOpen` round-trip
+   * (~200ms over WAN) on every warm file operation.
+   */
+  private createPooledOpenFs(entry: PooledSessionEntry) {
+    return async (
+      client: OpenedRbepClientSession['client'],
+      root: string,
+      options?: { readOnly?: boolean },
+    ): Promise<RemoteFs> => {
+      const readOnly = Boolean(options?.readOnly);
+      const rwKey = `rw\0${root}`;
+      const roKey = `ro\0${root}`;
+      const cacheKey = readOnly ? roKey : rwKey;
+
+      let mountPromise =
+        entry.fsMounts.get(rwKey) ?? (readOnly ? entry.fsMounts.get(roKey) : undefined);
+      if (!mountPromise) {
+        if (entry.fsMounts.size >= MAX_FS_MOUNTS_PER_SESSION) {
+          const oldestKey = entry.fsMounts.keys().next().value;
+          if (oldestKey !== undefined) {
+            const oldest = entry.fsMounts.get(oldestKey);
+            entry.fsMounts.delete(oldestKey);
+            void oldest
+              ?.then((oldFs) => {
+                try {
+                  oldFs.close();
+                } catch {
+                  // ignore
+                }
+              })
+              .catch(() => {});
+          }
+        }
+        mountPromise = openRemoteFs(client, root, { readOnly }).catch((err) => {
+          if (entry.fsMounts.get(cacheKey) === mountPromise) {
+            entry.fsMounts.delete(cacheKey);
+          }
+          throw err;
+        });
+        entry.fsMounts.set(cacheKey, mountPromise);
+      }
+
+      const handle = await mountPromise;
+      // Borrowed proxy: caller's `finally { fs.close() }` keeps the pooled mount alive.
+      return new Proxy(handle, {
+        get(target, prop, receiver) {
+          if (prop === 'close') return () => {};
+          const value = Reflect.get(target, prop, receiver);
+          if (typeof value !== 'function') return value;
+          return (...args: unknown[]) => {
+            try {
+              const res = (value as (...a: unknown[]) => unknown).apply(target, args);
+              if (res && typeof (res as Promise<unknown>).catch === 'function') {
+                return (res as Promise<unknown>).catch((err) => {
+                  if (isSessionClosedError(err)) {
+                    entry.fsMounts.delete(rwKey);
+                    entry.fsMounts.delete(roKey);
+                  }
+                  throw err;
+                });
+              }
+              return res;
+            } catch (err) {
+              if (isSessionClosedError(err)) {
+                entry.fsMounts.delete(rwKey);
+                entry.fsMounts.delete(roKey);
+              }
+              throw err;
+            }
+          };
+        },
+      });
+    };
   }
 
   private async runWithPooledSession<T>(
@@ -631,6 +734,10 @@ export class RbepPoolHost {
       case 'shutdown': {
         return { stopping: true };
       }
+      case 'prewarm': {
+        const { reused } = await this.acquireSession(req.target, false);
+        return { reused, warmed: true };
+      }
       case 'cache_get': {
         const now = Date.now();
         const hits: Record<string, string> = {};
@@ -695,6 +802,7 @@ export class RbepPoolHost {
             imageDir: req.imageDir,
             limit: req.limit,
             offset: req.offset,
+            openFs: this.createPooledOpenFs(entry),
             raw: req.raw,
           }),
         );
@@ -706,6 +814,7 @@ export class RbepPoolHost {
             dryRun: req.dryRun,
             newString: req.newString,
             oldString: req.oldString,
+            openFs: this.createPooledOpenFs(entry),
             replaceAll: req.replaceAll,
           }),
         );
@@ -718,12 +827,16 @@ export class RbepPoolHost {
             content: bytes,
             cwd: req.cwd,
             mkdir: req.mkdir,
+            openFs: this.createPooledOpenFs(entry),
           }),
         );
       }
       case 'fs_cp': {
         return this.runWithPooledSession(req.target, (entry) =>
-          copyRemoteFile(entry.client, req.src, req.dst, { cwd: req.cwd }),
+          copyRemoteFile(entry.client, req.src, req.dst, {
+            cwd: req.cwd,
+            openFs: this.createPooledOpenFs(entry),
+          }),
         );
       }
       case 'fs_context': {
@@ -874,9 +987,20 @@ export class RbepPoolHost {
                     .then((extensions) => {
                       const raw = extensions[AGENT_FILES_EXTENSION];
                       if (raw) {
+                        let rendered: string | undefined;
+                        if (req.agentFilesSessionKey) {
+                          const decoded = decodeAgentFilesResponse(raw);
+                          if (decoded) {
+                            rendered = renderAgentFiles(decoded, {
+                              deviceId: req.target.deviceId,
+                              sessionKey: req.agentFilesSessionKey,
+                            });
+                          }
+                        }
                         sendFrame({
                           data: Buffer.from(raw).toString('base64'),
                           kind: 'agent_files',
+                          ...(rendered ? { rendered } : {}),
                         });
                       }
                     })

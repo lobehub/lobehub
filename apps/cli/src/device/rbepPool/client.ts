@@ -302,6 +302,21 @@ export const deletePoolCache = async (
   }
 };
 
+/**
+ * Ensures the RBEP pool host is running and opens (or refreshes) a warm RBEP
+ * session to `ctx.deviceId` in advance so the first remote tool call skips
+ * WebSocket + RBEP handshake latency. Best-effort: never throws.
+ */
+export const prewarmPoolSession = async (ctx: PooledFsTarget): Promise<boolean> => {
+  if (!isRbepPoolEnabled()) return false;
+  try {
+    await requestWithPoolHost({ op: 'prewarm', target: toPoolTarget(ctx) }, ctx.poolOptions);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const isPoolUnavailableError = (error: unknown): boolean =>
   error instanceof RbepPoolClientError &&
   (error.code === 'host_unavailable' || error.code === 'stopping');
@@ -603,6 +618,7 @@ export const pooledRunRemoteDeviceExec = async (
   try {
     await ensurePoolHost(options.poolOptions);
     const req: PoolRequest = {
+      ...(wantAgentFiles ? { agentFilesSessionKey: resolveAgentFilesSessionKey() } : {}),
       argv: options.argv,
       ...(options.cwd ? { cwd: options.cwd } : {}),
       ...(options.env ? { env: options.env } : {}),
@@ -679,18 +695,21 @@ export const pooledRunRemoteDeviceExec = async (
           break;
         }
         case 'agent_files': {
-          const raw = Buffer.from(frame.data, 'base64');
-          const decoded = decodeAgentFilesResponse(raw);
-          if (decoded) {
-            const text = renderAgentFiles(decoded, {
-              deviceId: options.deviceId,
-              sessionKey: resolveAgentFilesSessionKey(),
-            });
-            if (text) {
-              writeChain = writeChain.then(() =>
-                writeStreamChunk(process.stderr, Buffer.from(text, 'utf8')),
-              );
+          let text = frame.rendered;
+          if (text === undefined) {
+            const raw = Buffer.from(frame.data, 'base64');
+            const decoded = decodeAgentFilesResponse(raw);
+            if (decoded) {
+              text = renderAgentFiles(decoded, {
+                deviceId: options.deviceId,
+                sessionKey: resolveAgentFilesSessionKey(),
+              });
             }
+          }
+          if (text) {
+            writeChain = writeChain.then(() =>
+              writeStreamChunk(process.stderr, Buffer.from(text, 'utf8')),
+            );
           }
           break;
         }
