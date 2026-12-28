@@ -204,15 +204,20 @@ export function bindGatewayClientHandlers(
 
   // The MCP calls that this connection runs by ticket, by the request ID it got.
   const activeMcp = new Map<string, AbortController>();
-  if (!externalOnly) {
-    client.setCapabilities({ loopMcpV1: true, terminalRpc: true, toolCallCancelV1: true });
+  // Redeeming a ticket takes an account login, and a Brain-only node runs no MCP server.
+  const toolAuth = getToolAuth();
+  const takesMcpTickets =
+    !externalOnly && !brainOnly && !!toolAuth && toolAuth.tokenType !== 'serviceToken';
+  if (takesMcpTickets)
     client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
-  }
+  // `loopMcpV1` and `toolCallCancelV1` are left out: no server hands out tickets yet, and their
+  // format may still change. Declaring them would hold a released client to it.
+  if (!externalOnly) client.setCapabilities({ terminalRpc: true });
 
   const runMcpByTicket = async (request: ToolCallRequestMessage) => {
     const { requestId } = request;
     const deviceId = client.currentDeviceId;
-    if (externalOnly || !deviceId) throw new Error('Unsupported device.');
+    if (!deviceId) throw new Error('Unsupported device.');
     if (!requestId || activeMcp.has(requestId)) return;
     const stop = new AbortController();
     activeMcp.set(requestId, stop);
@@ -253,7 +258,7 @@ export function bindGatewayClientHandlers(
     const request = fenced?.request ?? received;
     const { operationId, requestId, timeout, toolCall } = request;
     // An MCP server runs on the machine itself, so no fenced call goes this way.
-    if (!fenced && toolCall.identifier === 'lobe-device-mcp') {
+    if (takesMcpTickets && !fenced && toolCall.identifier === 'lobe-device-mcp') {
       try {
         await runMcpByTicket(request);
       } catch {

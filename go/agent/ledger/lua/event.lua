@@ -46,6 +46,6 @@ if redis.call("LINDEX", events, 0) == ARGV[3] then
 end
 if redis.call("LLEN", events) == 0 then
   redis.call("ZREM", outbox, id)
-  if get("phase") == "finished" then redis.call("UNLINK", head) end
+  if get("phase") == "finished" then redis.call("UNLINK", head, inbox, steers) end
 end
 return {"ok"}

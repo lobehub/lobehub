@@ -38,12 +38,19 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 		}
 		for _, id := range missing {
 			snapshot := found[id]
-			if snapshot == nil {
-				if text := t.plan.start.GetContext().GetSnapshotsJson()[id]; text != "" {
-					if snapshot, err = parseObject(text, "context snapshot"); err != nil {
-						return nil, err
+			// The host also gives the ones stored here whose sources it shortened.
+			if text := t.plan.start.GetContext().GetSnapshotsJson()[id]; text != "" && !js.Truthy(snapshot.Get("injectedSourcesOnly")) {
+				given, err := parseObject(text, "context snapshot")
+				if err != nil {
+					return nil, err
+				}
+				if snapshot != nil && t.trial == nil {
+					// The next turn does it otherwise.
+					if err := t.Snapshots.Replace(ctx, scope.GetUserId(), id, given); err != nil {
+						t.log.Warn("a shortened context snapshot could not be stored", "error", err)
 					}
 				}
+				snapshot = given
 			}
 			t.snapshots[id] = snapshot
 		}

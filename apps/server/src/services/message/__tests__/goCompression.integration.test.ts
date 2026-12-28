@@ -69,6 +69,8 @@ afterEach(async () => {
 });
 
 describe('compacting a conversation of the Go engine', () => {
+  useGoDeployment();
+
   it('reports what the summary replaced and how much smaller it is', async () => {
     await setBranch({ generation: 3, historyRev: 7 });
     const { messageGroupId } = await start();

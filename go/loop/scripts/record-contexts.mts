@@ -4,19 +4,20 @@
  * line is one request; the snapshot of a step is part of the next one's input.
  * Lines with a "helper" are calls of the functions around the engine.
  *
- *   TZ=UTC tsx loop/scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] > contexts.jsonl
+ *   TZ=UTC tsx loop/scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] [documents] > contexts.jsonl
  *
  * With "full" every stage's messages are written instead of their digest, and
  * the result. "long" and "flood" record only histories that need trimming,
  * "edge" those whose size is close to where trimming starts. With "memory" a
  * message is not stored, and the steps have the form they have in memory then.
+ * With "documents" the agent loses documents while a turn runs that uses them.
  */
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
-import { Cases, effortRequests, SKILL_TEXT } from './context-cases.mts';
+import { Cases, DOCS, effortRequests, HELD, SKILL_TEXT } from './context-cases.mts';
 import { legacy } from './legacy-modules.mts';
 
 type Any = any;
@@ -159,19 +160,21 @@ const roundTrip = (value: Any) => (value === undefined ? undefined : JSON.parse(
 
 const withCapabilities = ({ capabilities, ...input }: Any) => ({ ...input, ...(capabilities && { capabilities: Object.fromEntries(Object.entries(capabilities).map(([key, can]) => [key, () => can])) }) });
 
-const build = async (input: Any, revoked: Set<string>) => {
+const build = async (input: Any, revoked: Set<string>, held?: Record<string, string[]>) => {
   const asked: string[][] = [];
+  const named: string[][] = [];
+  const findHeldDocuments = async (ids: string[]) => { named.push(ids); return Object.fromEntries(Object.entries(held!).filter(([id]) => ids.includes(id))); };
   let reset: Any;
   trace = [];
   literalMark = undefined;
   try {
     const result = await serverMessagesEngine({
       ...withCapabilities(input),
-      ...(input.contextReplay && { contextReplay: { ...input.contextReplay, onHistoryReset: (value: Any) => (reset = value), validateSources: async (ids: string[]) => { asked.push(ids); return ids.filter((id) => revoked.has(id)); } } }),
+      ...(input.contextReplay && { contextReplay: { ...input.contextReplay, ...(held && { findHeldDocuments }), onHistoryReset: (value: Any) => (reset = value), validateSources: async (ids: string[]) => { asked.push(ids); return ids.filter((id) => revoked.has(id)); } } }),
     });
-    return { asked, reset, result: roundTrip(result), mark: literalMark, trace };
+    return { asked, named, reset, result: roundTrip(result), mark: literalMark, trace };
   } catch (error) {
-    return { asked, error: String((error as Error).message), mark: literalMark, reset, trace };
+    return { asked, named, error: String((error as Error).message), mark: literalMark, reset, trace };
   }
 };
 
@@ -196,19 +199,22 @@ const inMemory = (message: Any): Any => {
 
 const conversation = async (cases: Cases, name: string) => {
   const memory = modes.includes('memory');
+  const losing = modes.includes('documents');
   const long = modes.includes('long') || cases.chance(0.12);
-  const replay = cases.chance(0.6);
+  const replay = losing || cases.chance(0.6);
   cases.webby = cases.chance(0.3);
   cases.files = cases.chance(0.4);
   if (modes.includes('flood')) cases.flood = 1;
   cases.linked = cases.chance(0.08);
-  cases.reading = cases.chance(0.08);
+  cases.reading = losing || cases.chance(0.08);
   cases.unwritten = cases.chance(0.4);
   const parts = cases.parts();
   const rich = cases.pick([0.03, 0.15, 0.15, 0.4]);
   let input = { ...cases.input(rich), renamedTools: renamedBuiltinTools() };
   if (cases.linked) input = { ...input, enableHistoryCount: true, historyCount: 1 + cases.int(4) };
   if (cases.reading) input = { ...input, revokedDocumentReads: cases.pick([[{ agentId: 'agt_three', documentIds: ['doc_1'] }], [{ documentIds: [] }], cases.revokedReads()]) };
+  const withDocuments = () => ({ agentDocuments: cases.chance(0.3) ? cases.library() : [...DOCS, 'doc_5', 'doc_6'].map((id) => ({ ...cases.document(), id, ...(cases.chance(0.7) && { policyLoad: cases.pick(['always', 'progressive']) }) })) });
+  if (losing) input = { ...input, ...withDocuments(), agentGroup: undefined, enableAgentMode: cases.chance(0.9) };
   const group = !!input.agentGroup;
   const size = long ? cases.pick([3000, 20_000]) : 0;
   let messages = cases.history(long ? 45 + cases.int(40) : cases.int(9), group, size);
@@ -223,6 +229,8 @@ const conversation = async (cases: Cases, name: string) => {
   if (memory) messages.push({ content: 'Speak next.', role: 'user' });
   const snapshots: Record<string, Any> = {};
   const revoked = new Set<string>();
+  // A deleted document cannot be looked up any more.
+  let held = replay && cases.chance(0.9) ? { ...HELD } : undefined;
   let resetHistory = false;
   const steps = 1 + cases.int(replay ? 7 : 3);
   const tools = cases.chance(0.3) ? cases.activatable() : undefined;
@@ -238,7 +246,7 @@ const conversation = async (cases: Cases, name: string) => {
       ...input,
       ...(cases.chance(0.15) && { skillChanges: cases.changesFor(messages, cases.skillChange) }),
       ...(cases.chance(0.15) && { sandboxChanges: cases.changesFor(messages, () => cases.words(3)) }),
-      ...(cases.chance(0.15) && { agentDocumentChanges: cases.changesFor(messages, cases.documentChange) }),
+      ...(cases.chance(losing ? 0.4 : 0.15) && { agentDocumentChanges: cases.changesFor(messages, cases.documentChange) }),
       messages: replay ? withContextReplays(messages, snapshots) : messages,
       ...(replay && {
         contextReplay: {
@@ -251,16 +259,16 @@ const conversation = async (cases: Cases, name: string) => {
     });
     resetHistory = false;
     const record = async (label: string, given: Any) => {
-      const { result, ...out }: Any = await build(given, revoked);
+      const { result, ...out }: Any = await build(given, revoked, held);
       const activation = tools && result && (await activationContext(given, result.messages, activated, cases.chance(0.95) ? initial : null));
       // The last digest covers the result.
-      const line = { name: `${name}.${step}${label}`, now, revoked: [...revoked], ...compact(given), ...out, ...(full && { result }), ...(activation && { activation }) };
+      const line = { name: `${name}.${step}${label}`, now, revoked: [...revoked], ...(held && { held }), ...compact(given), ...out, ...(full && { result }), ...(activation && { activation }) };
       process.stdout.write(`${JSON.stringify(line)}\n`);
       return { ...out, result };
     };
     const out: Any = await record('', given);
     if (cases.chance(0.2)) {
-      const dated = await build(withDates(given), revoked);
+      const dated = await build(withDates(given), revoked, held);
       const [a, b] = [out, dated as Any].map((built) => JSON.stringify(built.result?.messages ?? built.error));
       if (a !== b) {
         let at = 0;
@@ -288,7 +296,7 @@ const conversation = async (cases: Cases, name: string) => {
       activated.push(...(last.pluginState?.activatedTools ?? []).map((tool: Any) => ({ identifier: normalizeBuiltinToolIdentifier(tool.identifier) })).filter((tool: Any) => !activated.some((step) => step.id === tool.identifier)).map((tool: Any) => ({ afterToolCallId: cases.chance(0.95) ? last.tool_call_id : undefined, id: tool.identifier })));
     if (tools && cases.chance(0.06)) tools.change();
     if (tools) input = { ...input, toolsConfig: tools.config() };
-    if (cases.chance(0.4)) messages.push(cases.user(group));
+    if (cases.chance(losing ? 0.15 : 0.4)) messages.push(losing ? { ...cases.user(group), content: ` ${cases.pick(['hello', 'report', '2026'])} ${cases.words(3)}` } : cases.user(group));
     if (cases.chance(cases.reading ? 0.4 : 0.1)) messages.push(cases.special(group));
     if (cases.chance(0.05)) messages.splice(cases.int(messages.length), 1);
     if (cases.chance(0.05) && messages.length > 3) {
@@ -300,10 +308,12 @@ const conversation = async (cases: Cases, name: string) => {
       input = { ...input, [key]: cases.chance(0.25) ? undefined : parts[key]() };
     }
     if (cases.chance(0.06)) input = { ...input, ...cases.pick([{ model: 'other-model', provider: 'openai' }, { provider: 'anthropic' }, { forceFinish: true }]) };
-    if (cases.chance(0.1)) revoked.add(cases.pick(['doc_1', 'doc_2'].flatMap((id) => [`document:${id}`, `document-read:${id}`]).concat(['file:file_1', 'file:file_2', 'knowledgeBase:kb_1', 'memory:contexts:mem_2', 'topic:tpc_1', 'project:p1', 'task:t1', 'goal:goal_1', 'document-read:file_1', 'tool:lobe-message'])));
+    if (cases.chance(0.1)) revoked.add(cases.pick(['doc_1', 'doc_2'].flatMap((id) => [`document:${id}`, `document-read:${id}`]).concat([`document:${DOCS[3]}`, 'document:docs_3c', 'file:file_1', 'file:file_2', 'knowledgeBase:kb_1', 'memory:contexts:mem_2', 'topic:tpc_1', 'project:p1', 'task:t1', 'goal:goal_1', 'document-read:file_1', 'tool:lobe-message'])));
     const sources = out.asked?.flat() ?? [];
+    if (losing && cases.chance(0.4)) revoked.add(cases.pick([...DOCS, 'd3', 'd70'].map((id) => `document:${id}`)));
     if (cases.chance(0.05) && sources.length > 0) revoked.add(cases.pick(sources));
     if (cases.reading && cases.chance(0.3)) revoked.add(cases.pick(sources.filter((source: string) => source.startsWith('document-read:')).concat('document-read:doc_2')));
+    if (held) held = Object.fromEntries(Object.entries(held).filter(([, ids]) => !ids.some((id) => revoked.has(`document:${id}`)) || cases.chance(0.7)));
     if (cases.chance(0.02)) resetHistory = true;
   }
   if (cases.chance(0.5)) await helpers(cases, messages, snapshots);
@@ -318,7 +328,8 @@ const libraries = async (cases: Cases) => {
       ...Array.from({ length: loose }, (_, i) => document(`d${i}`)),
       ...Array.from({ length: folders * 2 }, (_, i) => document(`f${i}`, { folderTitle: `F${i % folders}`, parentId: `p${i % folders}`, sourceType: undefined, ...(i % 3 === 0 && { parentKind: 'document' }) })),
     ];
-    await helper('documents', [docs, cases.date(500)], (docs, runStartedAt) => combineDocuments(docs, { runStartedAt }));
+    const checked = cases.pick([undefined, [], [...docs.map(({ id }) => id), ...Array.from({ length: folders }, (_, i) => `p${i}`)].filter(() => cases.chance(0.9))]);
+    await helper('documents', [docs, cases.date(500), checked], (docs, runStartedAt, checked) => combineDocuments(docs, { injectableRefs: checked && new Set(checked), runStartedAt }));
     const kinds = cases.pick([['created'], ['edited', 'created'], ['created', 'deleted', 'edited']]);
     const change = (_: unknown, i: number) => ({ id: `d${i}`, kind: cases.pick(kinds), title: `T${i}`, ...cases.opt(0.8, { contentCharCount: () => cases.int(20_000), updatedAt: () => cases.date(cases.int(9e9)) }) });
     await helper('documentChanges', [Array.from({ length: changes }, change)], formatAgentDocumentChanges);

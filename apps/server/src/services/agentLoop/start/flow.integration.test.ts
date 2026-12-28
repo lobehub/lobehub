@@ -642,8 +642,9 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
                 second.letGo();
               }
               if (!one.stays) return answered([...one.before, ...(one.after ? [one.after] : [])]);
-              await pause();
-              expect(await left()).toEqual(one.before.map(([prompt]) => prompt));
+              // The user sees them all the time, also while the run ends.
+              for (const end = Date.now() + 1000; Date.now() < end;)
+                expect(await left()).toEqual(one.before.map(([prompt]) => prompt));
             },
             end: one.end,
             replies: [

@@ -31,7 +31,8 @@ const TopicSearchBar = memo<{ onClear?: () => void }>(({ onClear }) => {
 
   return (
     <SearchBar
-      autoFocus
+      // On a phone it heads the topic list, which the keyboard would cover.
+      autoFocus={!mobile}
       placeholder={t('searchPlaceholder')}
       spotlight={!mobile}
       value={tempValue}

@@ -16,6 +16,7 @@ const resourcePermissionMock = vi.hoisted(() => ({
   workspaceId: undefined as string | undefined,
 }));
 const wsNavigateMock = vi.hoisted(() => vi.fn());
+const surfaceMock = vi.hoisted(() => ({ mobile: false }));
 const favoriteMenuItemMock = vi.hoisted(() => vi.fn(() => null));
 const pageEditorState = vi.hoisted(() => ({ title: undefined as string | undefined }));
 const documentStoreMock = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
@@ -79,6 +80,7 @@ vi.mock('@/features/Favorites', () => ({
   useCurrentFavoritePath: () => '/favorite-path',
   useFavoriteMenuItem: favoriteMenuItemMock,
 }));
+vi.mock('@/utils/mobileSurface', () => ({ isMobileSurface: () => surfaceMock.mobile }));
 vi.mock('@/features/VisibilityConfirmContent', () => ({
   default: () => null,
 }));
@@ -266,6 +268,20 @@ describe('PageEditor header menu', () => {
     expect(getMenuItem(items, 'copy-link')).not.toMatchObject({ disabled: true });
     expect(getMenuItem(items, 'version-history')).not.toMatchObject({ disabled: true });
     expect(getMenuItem(items, 'export')).not.toMatchObject({ disabled: true });
+  });
+
+  // A phone mounts no side panel, so the default action would open nothing.
+  it('offers version history on a phone only when the surface can show it', () => {
+    surfaceMock.mobile = true;
+    try {
+      const { result: page } = renderHook(() => useMenu());
+      expect(getMenuItem(page.current.menuItems, 'version-history')).toBeUndefined();
+
+      const { result: modal } = renderHook(() => useMenu({ onOpenHistory: vi.fn() }));
+      expect(getMenuItem(modal.current.menuItems, 'version-history')).toBeDefined();
+    } finally {
+      surfaceMock.mobile = false;
+    }
   });
 
   it('uses surface-specific actions when provided', async () => {

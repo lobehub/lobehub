@@ -1,4 +1,11 @@
+import type { BuiltinToolResolveContext } from '@lobechat/types';
+
 export interface DeploymentToolGateContext {
+  /**
+   * Where the run executes, once that is decided. A tool can then be withheld from the runs of one
+   * place only. Absent when the question is about the user in general.
+   */
+  executionEnv?: BuiltinToolResolveContext['executionEnv'];
   /** The user the run executes as. */
   userId: string;
   /** The workspace the run belongs to. */

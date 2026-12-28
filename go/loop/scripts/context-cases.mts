@@ -303,6 +303,14 @@ export class Cases {
       ])) };
       if (this.chance(0.5)) content = `${String(content).slice(0, 5000)} ![shot](https://cdn.example.com/s.png) ![[x](https://cdn.example.com/s.png)`;
     }
+    // Tools name the documents whose text they return.
+    if (this.chance(this.reading ? 0.5 : 0.2)) {
+      const name = () => this.pick([...Object.keys(HELD), ...Object.keys(HELD), DOCS[3].toUpperCase(), 'docs_gone', 'file_gone', '6ba7b811-9dad-11d1-80b4-00c04fd430c8', 'DOCS_two', 'docs_', 'xdocs_two', '6ba7b810-9dad-11d1-80b4-00c04fd430c', `f${DOCS[3]}a`, 'ddocs_two-é', 'docs_twoé', '6ba7b810-9dad-11d1-80b4-6ba7b810-9dad-11d1-80b4-00c04fd430c8']);
+      const where = this.int(4);
+      if (where === 0 || where === 3) content = `${typeof content === 'string' ? content : ''} [${name()}](${name()})`;
+      if (where === 1 || where === 3) state = { ...state, hits: this.some(3, () => ({ id: name() })) };
+      if (where === 2) args = { ...args, value: name() };
+    }
     const json = JSON.stringify(args);
     const id = this.chance(0.95) ? this.id('call') : 'call_same';
     const tool = {
@@ -606,7 +614,13 @@ export class Cases {
     return Object.fromEntries(users.filter(() => this.chance(0.4)).map((message) => [message.id, make()]));
   };
   skillChange = () => this.some(4, () => { const { activated, content, description, ...skill } = this.skill(); return { ...skill, ...(this.chance(0.8) && { description }), kind: this.pick(['added', 'removed', 'updated']) }; });
-  documentChange = () => this.some(3, () => ({ id: this.pick(DOCS), kind: this.pick(['created', 'deleted', 'edited']), title: this.words(2), ...this.opt(0.6, { contentCharCount: () => this.int(20_000), folderTitle: () => 'Folder', updatedAt: () => this.date() }) }));
+  documentChange = () => (this.chance(0.15) ? Array.from({ length: 49 + this.int(12) }, (_, i) => ({ ...this.oneChange(), ...(this.chance(0.9) && { id: `d${i}` }) })) : this.some(3, this.oneChange));
+  oneChange = (): Any => ({ id: this.pick(DOCS), kind: this.pick(['created', 'deleted', 'edited']), title: this.words(2), ...this.opt(0.6, { contentCharCount: () => this.int(20_000), folderTitle: () => 'Folder', updatedAt: () => this.date() }) });
+  /** More documents than one request lists, some of them in folders. */
+  library = (): Any[] => [
+    ...Array.from({ length: 90 + this.int(20) }, (_, i) => ({ ...this.document(), id: `d${i}`, loadPosition: undefined, loadRules: undefined, policyLoad: 'progressive' })),
+    ...Array.from({ length: 2 * (45 + this.int(10)) }, (_, i) => ({ filename: 'run.md', folderTitle: 'Runs', id: `r${i}`, parentId: `d${i >> 1}`, parentKind: this.pick(['document', 'document', 'folder']), updatedAt: this.date(this.int(9e9)) })),
+  ];
 
   /** What a run knows about its model, and the agent's settings for it. */
   modelRequest = (): [Any, Any] => {
@@ -656,7 +670,7 @@ export class Cases {
     additionalContexts: () => this.some(4, this.fragment),
     agentAccountContext: () => ({ accounts: this.some(2, () => ({ capabilities: this.opt(0.5, { login: () => true, receive: () => true, send: () => true, sign: () => false }), identifier: 'a@example.com', kind: 'email', provider: 'mail', ...this.opt(0.5, { displayName: () => this.words(1) }) })), inbox: { unreadCount: this.pick([0, 0, 2]) }, toolAvailable: this.chance(0.5) }),
     agentBuilderContext: this.builder,
-    agentDocuments: () => (this.chance(0.3) ? this.some(14, () => { const { loadPosition, loadRules, policyLoad, ...rest } = this.document(); return { ...rest, ...(this.chance(0.7) && { parentId: this.pick(['fld_1', 'fld_2', 'fld_4']), folderTitle: this.pick(['Runs', 'W'.repeat(80)]), parentKind: this.pick(['document', 'folder', undefined]) }) }; }, 4) : this.some(6, this.document)),
+    agentDocuments: () => (this.chance(0.06) ? this.library() : this.chance(0.3) ? this.some(14, () => { const { loadPosition, loadRules, policyLoad, ...rest } = this.document(); return { ...rest, ...(this.chance(0.7) && { parentId: this.pick(['fld_1', 'fld_2', 'fld_4']), folderTitle: this.pick(['Runs', 'W'.repeat(80)]), parentKind: this.pick(['document', 'folder', undefined]) }) }; }, 4) : this.some(6, this.document)),
     agentGroup: this.group,
     agentIdentity: () => this.opt(0.7, { name: this.blankish, speakingStyle: this.style, title: this.blankish }),
     agentManagementContext: this.management,
@@ -699,7 +713,11 @@ export class Cases {
   };
 }
 
-export const DOCS = ['doc_1', 'doc_2', 'doc_3', 'doc_4'];
+export const DOCS = ['doc_1', 'doc_2', 'docs_3c', '0f8fad5b-d9cb-469f-a165-70867728950e'];
+/** What tools call a document, with the ids of its bindings. */
+export const HELD: Record<string, string[]> = {
+  '6ba7b810-9dad-11d1-80b4-00c04fd430c8': ['doc_1'], 'docs_two': ['doc_2', 'doc_other'], [DOCS[3]]: [DOCS[3]], 'file_2': [], 'docs_3c': ['docs_3c'], 'docs_Case': ['doc_other'],
+};
 export const FILE_IDS = ['file_1', 'file_2', 'file_3'];
 export const TOPICS = ['tpc_1', 'tpc_2'];
 export const SKILL_TEXT = '# Alpha\nUse {{date}} and $& carefully.';

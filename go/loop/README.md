@@ -43,7 +43,7 @@ each process with only its own secrets. Never expose them in client config.
 | `LOOP_GATEWAY_URL`                         | Host                                     | Where clients follow turns, only when they reach this gateway themselves. By default they use `AGENT_GATEWAY_URL`, which has to be bridged to it                                                                                                                               |
 | `LOOP_WORKER_URL`                          | Host                                     | Worker base URL                                                                                                                                                                                                                                                                |
 | `LOOP_DEPLOYMENT_ID`                       | Host, workers, watchdog, device gateways | Stable execution namespace shared by all replicas                                                                                                                                                                                                                              |
-| `LOOP_CHECKPOINT_REDIS_URL`                | Workers, watchdog, local device gateways | Required private durable Redis endpoint, TLS outside loopback                                                                                                                                                                                                                  |
+| `LOOP_CHECKPOINT_REDIS_URL`                | Workers, watchdog, local device gateways | Required private Redis endpoint, TLS outside loopback                                                                                                                                                                                                                          |
 | `LOOP_GATEWAY_ADMIN_TOKEN`                 | Gateway, operator                        | Optional private admin credential                                                                                                                                                                                                                                              |
 | `LOOP_ADMIN_TOKEN`                         | Host, operator                           | Separate credential for persistent administrative commands                                                                                                                                                                                                                     |
 | `LOOP_DEVICE_GATEWAY_INTERNAL_URL`         | Worker                                   | Private base of the gateway that serves devices. Without it the host makes the calls of devices                                                                                                                                                                                |
@@ -65,11 +65,9 @@ LobeHub server. Give the worker the values the host has:
 | `API_KEY_SELECT_MODE`                                         | How one of several comma-separated keys is chosen                                               |
 | `ANTHROPIC_CLIENT_TIMEOUT`                                    | How long an Anthropic endpoint may take to start its answer                                     |
 
-Configure the host's deployment identifier and test user and agent allowlists
-before sending a new conversation. With the current v1 host, explicitly
-setting either list to the empty string disables new configuration selections
-and keeps the gateway available to existing bindings. Previously selected
-Agent defaults still apply. Use a separate terminal for each service.
+The host offers the engine once `LOOP_WORKER_URL` and the other settings are
+there. Without that address every conversation runs on the TypeScript engine.
+Use a separate terminal for each service.
 
 ```sh
 go run ./cmd/gateway
@@ -90,12 +88,16 @@ browser subscriptions on `/v2/ws` and authenticated worker connections on
 `/internal/v1/publish`. Do not log request queries containing tickets.
 
 ```sh
-docker build --target gateway -t loop-gateway .
-docker build --target worker -t loop-worker .
-docker build --target watchdog -t loop-watchdog .
+docker build -t loop .
+docker run --env-file worker.env -p 8080:8080 loop /loop-worker
+docker run --env-file gateway.env -p 8081:8081 loop /loop-gateway
+docker run --env-file watchdog.env -p 8082:8082 loop /loop-watchdog
 ```
 
-The images run as UID 65532 with no writable volume. Protect the Redis
+One image contains the three services, and the command says which one starts.
+Without a command the container does not start. The services stay separate:
+give each its own variables and rights, and scale it on its own. They run as
+UID 65532 with no writable volume. Protect the Redis
 database and backups as sensitive application data. They can contain
 messages and tool results. A worker publishes a terminal event after the end
 of the turn is stored. The separate gateway keeps a
@@ -103,9 +105,24 @@ bounded replay window. A gap requires a fresh authorized host view.
 
 ## Durable execution
 
-Use a dedicated, private Redis 7+ with durable writes, no eviction and enough
-headroom for concurrent working sets. Use `rediss://` outside loopback. Keep
-it separate from the legacy Upstash service. For a disposable local test:
+Use a dedicated, private Redis 7+ or Valkey with enough headroom for concurrent
+working sets. Use `rediss://` outside loopback. Keep it separate from the legacy
+Upstash service. What it promises decides what a failure of Redis costs:
+
+- **Your own server (recommended settings):** `appendonly yes`,
+  `appendfsync always` and `maxmemory-policy noeviction`. A turn then continues
+  from its last recorded step after Redis restarts, and nothing is evicted.
+- **A serverless service, such as the ElastiCache Serverless for Valkey that
+  LobeHub Cloud uses:** neither setting can be chosen. Put the user name and the
+  password into the URL and use database 0. The service handles its own failovers,
+  but it can lose writes it has just confirmed. A turn may then continue from a
+  slightly earlier step, and the watchdog marks a turn as failed when all of its
+  state is gone. It is not started again. Messages already in PostgreSQL are not
+  affected. The service evicts only keys that expire. The keys of a running turn
+  do not, but the records of calls to devices do, so do not set a storage limit.
+  Watch the usage with an alert instead.
+
+For a disposable local test:
 
 ```sh
 docker run --rm -p 127.0.0.1:16388:6379 redis:7-alpine \

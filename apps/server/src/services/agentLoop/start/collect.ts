@@ -41,7 +41,7 @@ import {
 } from '@/server/services/aiAgent/pipeline/runInit';
 import type { RunFacts } from '@/server/services/aiAgent/runFacts';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import type { ReadContextSnapshots } from '@/server/services/contextReplay';
+import type { ContextSnapshotStore } from '@/server/services/contextReplay';
 
 import { hydrateConversation, storedMessages } from './conversation';
 
@@ -184,7 +184,7 @@ const attachmentPreviews = async (state: AgentState, tools: ServerCallLlmTooling
 export async function collectContext(
   { db, messageModel, workspaceId }: Pick<ExecAgentTurnDeps, 'db' | 'messageModel' | 'workspaceId'>,
   state: AgentState,
-  readSnapshots: ReadContextSnapshots,
+  snapshotStore: ContextSnapshotStore,
 ): Promise<CollectedRun> {
   const { modelRuntimeConfig, origin, plan, principal } = state;
   const { model, provider } = modelRuntimeConfig ?? {};
@@ -223,7 +223,7 @@ export async function collectContext(
     } as Parameters<typeof buildServerCallLlmContext>[0]['llmPayload'],
     model,
     provider,
-    readSnapshots,
+    snapshotStore,
     state,
     tooling,
   });

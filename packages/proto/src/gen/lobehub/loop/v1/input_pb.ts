@@ -147,8 +147,8 @@ export type TurnContext = Message<"lobehub.loop.v1.TurnContext"> & {
   materialsJson: string;
 
   /**
-   * Context snapshots that only the previous engine's store holds, by
-   * assistant message ID.
+   * Context snapshots that only the previous engine's store holds, and those of
+   * Go whose sources the host shortened, by assistant message ID.
    *
    * @generated from field: map<string, string> snapshots_json = 3;
    */

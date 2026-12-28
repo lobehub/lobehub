@@ -255,7 +255,12 @@ func (s *modelStream) responseItemAdded(item, at any, event func(string, any) Ev
 	if kind == "custom_tool_call" {
 		input, called = "input", "custom"
 	}
-	call := js.Obj("function", js.Obj("arguments", get(item, input), "name", tool.name))
+	given := get(item, input)
+	if js.Nullish(given) {
+		// Volcengine leaves the field out here and sends only the deltas.
+		given = ""
+	}
+	call := js.Obj("function", js.Obj("arguments", given, "name", tool.name))
 	if namespace := get(item, "namespace"); js.Truthy(namespace) {
 		call.Set("namespace", namespace)
 	}

@@ -31,6 +31,7 @@ export async function turnStatus(
         )
     : [{ count: 0 }];
   const { generation, historyRev } = acceptedTurn(operation) ?? {};
+  const failed = status === 'abandoned' || status === 'error';
   const totalSteps = stepCount ?? 0;
   const totalCost = owner ? Number(operation.totalCost ?? 0) : 0;
   return {
@@ -43,9 +44,9 @@ export async function turnStatus(
         operation.totalTokens !== null && {
           usage: usage ?? { llm: { tokens: { total: operation.totalTokens } } },
         }),
-      ...(status === 'error' && { error: operation.error?.message }),
+      ...(failed && { error: operation.error?.message }),
     },
-    hasError: status === 'error',
+    hasError: failed,
     isActive: !isEnded(operation),
     isCompleted: status === 'done',
     metadata: { engine: 'go-v1', generation, historyRev },

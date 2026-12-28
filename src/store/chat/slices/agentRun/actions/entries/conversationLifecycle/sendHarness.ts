@@ -1,8 +1,7 @@
-import { isHeterogeneousAgentModelId, runsExternalAgent } from '@lobechat/const';
+import { runsExternalAgent } from '@lobechat/const';
 import {
   type ChatTopic,
   type ConversationContext,
-  type LobeAgentAgencyConfig,
   type SendMessageGatewayHandoff,
 } from '@lobechat/types';
 
@@ -12,39 +11,9 @@ import { hasGoEngine } from '@/helpers/topicHarness';
 import { topicService } from '@/services/topic';
 import { getAgentStoreState } from '@/store/agent';
 import { topicSelectors } from '@/store/chat/selectors';
-import {
-  type RuntimeSelectionContext,
-  selectRuntimeType,
-} from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 import type { ChatStore } from '@/store/chat/store';
 
 import { pageConversationNeedsGateway } from '../pageConversation';
-
-export function resolveComposerRuntime(options: {
-  agencyConfig?: LobeAgentAgencyConfig;
-  forceRuntime?: RuntimeSelectionContext['parentRuntime'];
-  isGatewayMode: boolean;
-  isWorkspaceAgent: boolean;
-  model?: string;
-  workspaceScoped?: boolean;
-}) {
-  const { agencyConfig, forceRuntime, isGatewayMode, isWorkspaceAgent, model, workspaceScoped } =
-    options;
-  // Preserve legacy desktop selection for model-only CLIs.
-  const heterogeneousProvider =
-    agencyConfig?.heterogeneousProvider ??
-    (!isGatewayMode && isHeterogeneousAgentModelId(model) ? { type: model } : undefined);
-  const runtimeType = selectRuntimeType({
-    boundDeviceId: agencyConfig?.boundDeviceId,
-    executionTarget: agencyConfig?.executionTarget,
-    heterogeneousProvider,
-    isGatewayMode,
-    isWorkspaceAgent,
-    parentRuntime: forceRuntime,
-    workspaceScoped,
-  });
-  return { heterogeneousProvider, runtimeType };
-}
 
 /** Only a pre-write refusal for the very same pending send may move to the gateway.
  * Timeouts, arbitrary 412s and ordinary user retries are not handoffs. */

@@ -78,17 +78,16 @@ jobs:
       - name: Test all pictures
         run: go test -count=1 ./loop/picture
 
-  images:
-    name: Go Loop Images
+  image:
+    name: Go Loop Image
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [gateway, watchdog, worker]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
       - name: Build
-        run: docker build --target ${{ matrix.target }} go
+        run: docker build --tag loop go
+
+      - name: Check the commands
+        run: go/loop/scripts/check-image.sh loop

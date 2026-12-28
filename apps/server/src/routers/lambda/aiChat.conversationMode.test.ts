@@ -75,6 +75,7 @@ beforeEach(() => {
 
 describe('local execution conversation mode contract', () => {
   useGoDeployment();
+
   it('checks topic USE permission before committing a legacy mode', async () => {
     useTopic.mockRejectedValueOnce(new Error('USE denied'));
     await expect(

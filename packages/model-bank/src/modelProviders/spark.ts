@@ -11,6 +11,7 @@ const Spark: ModelProviderCard = {
   modelsUrl: 'https://xinghuo.xfyun.cn/spark',
   name: 'Spark',
   settings: {
+    acceptDeploymentName: true,
     disableBrowserRequest: true,
     responseAnimation: {
       speed: 2,

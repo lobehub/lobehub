@@ -154,6 +154,32 @@ describe('who a call belongs to', () => {
   });
 });
 
+it('gives the tool the definition its call was made from, with the account to choose', async () => {
+  const definition = {
+    accountParam: 'account',
+    api: [{ description: '', name: 'send', parameters: {} }],
+    identifier: 'gmail',
+    meta: {},
+    type: 'builtin',
+  };
+  let seen: unknown;
+  mockTool(({ toolManifestMap }) => {
+    seen = toolManifestMap?.gmail;
+    return ok;
+  });
+  await execute(
+    new ToolHost(services(db)),
+    await request(undefined, {
+      apiName: 'send',
+      argumentsJson: '{}',
+      identifier: 'gmail',
+      manifestJson: JSON.stringify(definition),
+      source: 'lobehubSkill',
+    }),
+  );
+  expect(seen).toEqual(definition);
+});
+
 describe('sending a call again', () => {
   it('joins the run that is going on, on this replica and on another one', async () => {
     const { finish, spy, started } = slowTool();
@@ -1045,6 +1071,26 @@ describe('calls Go makes for itself', () => {
 
     // Without an answer nothing may be sent to a model.
     check.mockRejectedValueOnce(new Error('database'));
+    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
+  });
+
+  it('says which documents of the agent a tool named, each time anew', async () => {
+    const find = vi.spyOn(replay, 'heldAgentDocuments');
+    const held = { docs_plan: ['binding', 'other'] };
+    find.mockResolvedValueOnce({}).mockResolvedValueOnce(held);
+    const host = new ToolHost(services(db));
+    const message = await internal('find_held_documents', { ids: ['docs_plan', 'docs_none'] });
+    const states = [await executeResult(host, message), await executeResult(host, message)].map(
+      ({ stateJson }) => parse(stateJson),
+    );
+    expect(states).toEqual([{ held: {} }, { held }]);
+    expect(find).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: ids.agent, topicId: ids.topic, userId: ids.user }),
+      ['docs_plan', 'docs_none'],
+    );
+
+    // Without an answer nothing may be sent to a model.
+    find.mockRejectedValueOnce(new Error('database'));
     expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
   });
 

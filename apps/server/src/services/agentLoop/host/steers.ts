@@ -40,6 +40,15 @@ export async function givenSteer(
 export const forgetSteer = (store: HostStore, conversation: Conversation, id: string) =>
   store.delete(key(conversation, id));
 
+const returnedKey = (turnId: string) => `steers-returned:${turnId}`;
+
+/**
+ * Go shows what a turn left until all that follows its end is done. The queue
+ * has it before that, and the user can take it out there.
+ */
+export const steersReturned = async (store: HostStore, turnId: string) =>
+  (await store.get(returnedKey(turnId))) !== null;
+
 /** A steer is only given to a turn with the same settings, so this is what was sent. */
 export function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowUp {
   const { agentSender } = JSON.parse(steer.metadataJson || '{}') as {
@@ -96,4 +105,5 @@ export async function returnSteers(
     await unwrittenFollowUps(db, scope, entries),
     operation.id,
   );
+  if (steers.length) await store.set(returnedKey(operation.id), '1', keepMs);
 }

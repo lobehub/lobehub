@@ -220,6 +220,17 @@ describe('the status somebody polls', () => {
     expect(seen.currentState).not.toHaveProperty('cost');
     expect(seen.currentState).not.toHaveProperty('usage');
   });
+
+  it('says that and why a turn was given up', async () => {
+    const message = 'Operation abandoned: lease_expired';
+    await operation({ error: { message, type: 'x' } as never, status: 'abandoned' });
+    expect(await turnStatus(db, caller, ids.turn)).toMatchObject({
+      currentState: { error: message, status: 'abandoned' },
+      hasError: true,
+      isActive: false,
+      isCompleted: false,
+    });
+  });
 });
 
 describe('the turn of a thread', () => {

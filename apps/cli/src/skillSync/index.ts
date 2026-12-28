@@ -116,6 +116,8 @@ export interface SyncOutcome {
   dir?: string;
   dryRun?: boolean;
   files?: string[];
+  /** The library skill a `push` wrote, or found to be the same. */
+  id?: string;
   name: string;
   reason?: string;
   version?: number;
@@ -462,6 +464,7 @@ export class SkillSync {
       return {
         action: result.status === 'unchanged' ? 'unchanged' : 'pushed',
         dir,
+        id: result.id,
         name: result.name,
         reason: joinReasons(reason, problem),
         version: result.version,
@@ -965,7 +968,13 @@ export class SkillSync {
     const sameDirs = dirs.length === linked.length && dirs.every((dir) => linked.includes(dir));
     if (!dryRun && !shadows && !sameDirs)
       this.remember(remote!, local!, await localFingerprint(local!), dirs.slice(1));
-    return { action: 'unchanged', dir: local!.dir, name, version: remote!.version };
+    return {
+      action: 'unchanged',
+      dir: local!.dir,
+      id: remote!.id,
+      name,
+      version: remote!.version,
+    };
   };
 
   /**

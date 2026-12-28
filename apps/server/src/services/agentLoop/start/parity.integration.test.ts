@@ -24,6 +24,7 @@ import {
   messages,
   topics,
   users,
+  userSettings,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -192,6 +193,38 @@ vi.mock('./look', async (original) => {
     },
   };
 });
+
+/** The sandbox of a conversation, with a browser that opens every page. */
+const inSandbox = vi.hoisted(() => ({ plays: [] as string[][][] }));
+vi.mock('@/server/services/toolExecution/serverRuntimes/conversationSandbox', () => ({
+  openConversationSandbox: async () => ({
+    sandbox: {
+      callTool: async (_name: string, { command }: { command: string }) => {
+        const [, batch] = /printf '%s' '(\[.*\])' \| agent-browser/.exec(command)!;
+        // A quote inside the argument is closed, escaped and opened again.
+        const commands: string[][] = JSON.parse(batch.replaceAll(String.raw`'\''`, "'"));
+        inSandbox.plays.at(-1)!.push(...commands);
+        const results = commands.map((command) => ({
+          command,
+          error: null,
+          result:
+            command[0] === 'open'
+              ? { title: 'Numbers', url: command[1] }
+              : { snapshot: '- heading "Six"' },
+          success: true,
+        }));
+        return {
+          result: {
+            exitCode: 0,
+            stderr: '',
+            stdout: `${JSON.stringify(results)}\nlobe-exit:0`,
+          },
+          success: true,
+        };
+      },
+    },
+  }),
+}));
 
 const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 
@@ -531,6 +564,47 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       } finally {
         Object.assign(serving, { apiType, options });
       }
+    });
+  });
+
+  describe('the browser of a run without a device', { timeout: 120_000 }, () => {
+    const browse = (id: string, api: string, args: object) => ({
+      calls: [{ args, id, name: `lobe-browser____${api}` }],
+    });
+    const browsing =
+      (market: object, replies: Scenario['replies']) =>
+      ({ db, userId }: Place): Scenario => ({
+        agent: {
+          agencyConfig: { executionTarget: 'sandbox' },
+          chatConfig: { enableAgentMode: true },
+          plugins: ['lobe-browser'],
+        },
+        prepare: async () => {
+          inSandbox.plays.push([]);
+          await db.insert(userSettings).values({ id: userId, market });
+        },
+        replies,
+      });
+    const url = 'https://numbers.test/';
+
+    it('is the one of its sandbox', async () => {
+      const requests = await compare(
+        vendors[0],
+        browsing({ accessToken: 'market' }, [
+          activate('call_0', 'lobe-browser'),
+          browse('call_1', 'navigate', { url }),
+          browse('call_2', 'snapshot', {}),
+          answer,
+        ]),
+      );
+      expect(requests[1].body).toContain('lobe-browser____navigate');
+      expect(requests[3].body).toContain('Opened https://numbers.test/');
+      expect(requests[3].body).toContain('heading \\"Six');
+      const [previous, go] = inSandbox.plays.splice(0);
+      expect(previous.map(([name]) => name)).toEqual(expect.arrayContaining(['open', 'snapshot']));
+      expect(go).toEqual(previous);
+      // Not a command of a device either.
+      expect(vendor.engineCalls).toEqual([]);
     });
   });
 

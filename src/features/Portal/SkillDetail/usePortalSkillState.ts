@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 
-import { useLocateAgentOwnedSkill } from '@/features/AgentOwnedSkillModal/useLocateAgentOwnedSkill';
+import { useLocateSkill } from '@/features/AgentOwnedSkillModal/useLocateSkill';
 import {
   type AgentOwnedSkillDetailViewStore,
   createDetailViewStore,
@@ -8,29 +8,48 @@ import {
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
 export interface PortalSkillState {
-  /** Undefined until the owner is known; the link may carry only the skill id. */
+  /** Undefined until the owner is known, as the link may carry only the skill id, and for a library skill. */
   agentId?: string;
-  /** Why the owner could not be found: the skill is gone, or the lookup itself failed. */
+  /** Why the skill could not be found: it is gone, or the lookup itself failed. */
   failure?: 'loadFailed' | 'notFound';
-  /** The skill's name as the owner lookup returned it, shown until the detail loads. */
+  /** No agent owns it: the library has it. */
+  inLibrary: boolean;
+  /** The skill's name as the lookup returned it, shown until the detail loads. */
   name?: string;
   retry: () => void;
   skillId: string;
+  /** The readable title of a library skill, when it has one. */
+  title?: string;
   viewStore: AgentOwnedSkillDetailViewStore;
 }
 
-/** One skill shown in the portal: its owner, looked up when the link did not name it. */
+/** One skill shown in the portal: where it lives, looked up when the link did not name its owner. */
 export const usePortalSkillState = (skillId: string, linkedAgentId?: string): PortalSkillState => {
   const [viewStore] = useState(createDetailViewStore);
-  const { data, error, mutate } = useLocateAgentOwnedSkill(linkedAgentId ? null : skillId);
+  const { data, error, mutate } = useLocateSkill(linkedAgentId ? null : skillId);
   const agentId = linkedAgentId ?? data?.agentId;
   const failure =
-    agentId || !error ? undefined : isTrpcErrorCode(error, 'NOT_FOUND') ? 'notFound' : 'loadFailed';
+    agentId || data || !error
+      ? undefined
+      : isTrpcErrorCode(error, 'NOT_FOUND')
+        ? 'notFound'
+        : 'loadFailed';
+  const inLibrary = !linkedAgentId && !!data && !data.agentId;
   const name = data?.name;
+  const title = data?.title;
 
   // A context value: a new object would rerender the header and the document with it.
   return useMemo(
-    () => ({ agentId, failure, name, retry: () => void mutate(), skillId, viewStore }),
-    [agentId, failure, mutate, name, skillId, viewStore],
+    () => ({
+      agentId,
+      failure,
+      inLibrary,
+      name,
+      retry: () => void mutate(),
+      skillId,
+      title,
+      viewStore,
+    }),
+    [agentId, failure, inLibrary, mutate, name, skillId, title, viewStore],
   );
 };
