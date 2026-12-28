@@ -146,6 +146,25 @@ describe('lambdaClient over the tRPC socket', () => {
     expect(socket.readyState).toBe(3);
   });
 
+  it('ignores answers to the old session once the signed-in user changed', async () => {
+    const socket = await openSocket();
+    const query = read();
+    const { id } = await nextCall(socket);
+    // A real close handshake takes a round trip, and answers can still arrive during it.
+    socket.close = () => {};
+
+    const { closeSocket } = await import('./socketFetch');
+    closeSocket();
+    socket.receive({
+      body: result('previous user'),
+      contentType: json['content-type'],
+      id,
+      status: 200,
+    });
+
+    await expect(query).resolves.toBe('http');
+  });
+
   it('keeps reconnecting after a connection that once worked', async () => {
     await openSocket();
     for (let i = 0; i < 5; i += 1) {

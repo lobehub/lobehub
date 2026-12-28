@@ -27,6 +27,7 @@ interface PendingCall {
 
 let socket: WebSocket | undefined;
 let pending = new Map<number, PendingCall>();
+let releaseSocket: (() => void) | undefined;
 let nextId = 1;
 let lastHeardAt = 0;
 let everOpened = false;
@@ -82,6 +83,7 @@ const connect = () => {
     // A dead connection reports `close` only after its own timeout.
     onClosed();
   }, LIVENESS_CHECK_MS);
+  releaseSocket = onClosed;
 
   current.addEventListener('open', () => {
     opened = true;
@@ -113,12 +115,14 @@ const connect = () => {
 };
 
 /**
- * Drops the connection. It carries the cookies of its handshake, so it must go when they change;
- * the next query opens a new one.
+ * Drops the connection. It carries the cookies of its handshake, so it must go when they or the
+ * signed-in user change. Running queries are repeated over HTTP at once: an answer still on its way
+ * belongs to the old cookies. The next query opens a new connection.
  */
 export const closeSocket = () => {
   const current = socket;
   socket = undefined;
+  releaseSocket?.();
   current?.close();
 };
 

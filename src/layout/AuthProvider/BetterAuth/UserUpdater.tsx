@@ -1,11 +1,12 @@
 'use client';
 
 import { Alert, Button, cssVar, Flexbox } from '@lobehub/ui';
-import { memo, type PropsWithChildren, useEffect, useLayoutEffect, useState } from 'react';
+import { memo, type PropsWithChildren, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DEFAULT_PREFERENCE } from '@/const/user';
 import { useSession } from '@/libs/better-auth/auth-client';
+import { closeSocket } from '@/libs/trpc/client/socketFetch';
 import { useAppPainted } from '@/spa/atoms/app';
 import { removeStaticLoadingScreen } from '@/spa/loadingScreen';
 import { useUserStore } from '@/store/user';
@@ -60,6 +61,15 @@ const UserUpdater = memo(({ children }: PropsWithChildren) => {
     }, delay);
     return () => clearTimeout(timer);
   }, [error, isPending, isRefetching, refetch, retryable, retryAttempt]);
+
+  // The tRPC socket keeps the session cookie of its handshake. Another tab can sign in as someone
+  // else, so drop the socket before the new user reaches the store and their queries start.
+  const sessionId = session?.session?.id;
+  const lastSessionId = useRef(sessionId);
+  useLayoutEffect(() => {
+    if (lastSessionId.current && lastSessionId.current !== sessionId) closeSocket();
+    lastSessionId.current = sessionId;
+  }, [sessionId]);
 
   // Sync user data from Better-Auth session to Zustand store.
   // Better-Auth refetches the session on tab focus (visibilitychange), which

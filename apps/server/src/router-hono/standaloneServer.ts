@@ -207,5 +207,5 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
       server.listen(options.port, options.host, () => resolve());
     });
 
-  return { close, listen, server };
+  return { close, drainSockets: socketTunnel?.drain, listen, server };
 };
