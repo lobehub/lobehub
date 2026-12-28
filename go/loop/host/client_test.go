@@ -113,6 +113,39 @@ func TestARelayedCallEndsWithItsReader(t *testing.T) {
 	}
 }
 
+// A process that hangs keeps its connection open. A host that works says every
+// now and then that the call goes on, however long the device thinks.
+func TestAHostThatFallsSilent(t *testing.T) {
+	for name, hangs := range map[string]bool{"hangs": true, "works": false} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake{model: func(ctx context.Context, _ *loopv1.RelayModelCallRequest, s *connect.ServerStream[loopv1.RelayModelCallEvent]) error {
+				for range 6 {
+					if err := s.Send(&loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Chunks{Chunks: &loopv1.RelayedChunks{}}}); err != nil {
+						return err
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+				if hangs {
+					<-ctx.Done()
+				}
+				return nil
+			}}
+			c := serve(t, f)
+			c.silence = 400 * time.Millisecond
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			events := 0
+			err := c.RelayModelCall(ctx, &loopv1.RelayModelCallRequest{}, func(*loopv1.RelayModelCallEvent) error {
+				events++
+				return nil
+			})
+			if ctx.Err() != nil || events != 6 || hangs && connect.CodeOf(err) != connect.CodeUnavailable || !hangs && err != nil {
+				t.Fatalf("%v after %d events, %v", err, events, ctx.Err())
+			}
+		})
+	}
+}
+
 func TestErrorsKeepTheirMeaning(t *testing.T) {
 	cut := &fake{tool: func(_ context.Context, _ *loopv1.ExecuteToolRequest, s *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
 		_ = s.Send(accepted())

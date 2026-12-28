@@ -358,7 +358,8 @@ A route with `relay` set asks for it.
   `previous_call_id` is the one it takes the place of: this server cancels it on
   the device and drops its output.
 - `chunks` are the normalized events of the model, in order. Empty ones say that
-  the call goes on. `end` or `failed` is always last. A stream that ends without
+  the call goes on. One comes at least every 15 seconds, and after a minute
+  without any the engine takes this server for lost. `end` or `failed` is always last. A stream that ends without
   either lost its host: send the request again under a new `call_id`, and do not
   count an attempt.
 - `failed.error_json` is what the previous engine threw. With `failed.wait`, park
