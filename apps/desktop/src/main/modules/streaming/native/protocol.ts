@@ -107,8 +107,6 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
     permission: z.enum(['accessibility', 'inputMonitoring', 'screen']),
     type: z.literal('permission-needed'),
   }),
-  /** The permissions are allowed but this LobeHub predates them: only a new process has them. */
-  z.object({ type: z.literal('restart-app') }),
   /** Another Mac allowed this device from now on: keep the credential it issued. */
   z.object({
     credential: z.string().min(1).max(128),

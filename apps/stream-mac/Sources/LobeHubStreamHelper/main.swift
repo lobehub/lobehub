@@ -16,6 +16,11 @@ func argument(_ flag: String) -> String? {
 
 func log(_ line: String) { FileHandle.standardError.write(Data("[stream-helper] \(line)\n".utf8)) }
 
+// This executable also runs as the system shortcuts' tap for a viewer window (see ChildKeyTap):
+// a new process is what reads a permission allowed since the helper started.
+if let target = argument("--key-tap").flatMap(Int32.init) { ChildKeyTap.runChild(target: target) }
+if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
+
 guard let socket = argument("--socket"), let version = argument("--version") else {
   FileHandle.standardError.write(Data("usage: LobeHubStreamHelper --socket <path> --version <app version>\n".utf8))
   exit(2)
@@ -50,9 +55,7 @@ gateway.onDisconnected = {
 }
 sessions.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
 viewers.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
-viewers.onAllowSystemKeys = { missing in
-  if missing == "restart" { box.runtime?.requestRestart() } else { box.runtime?.reportPermissionNeeded(missing) }
-}
+viewers.onAllowSystemKeys = { box.runtime?.reportPermissionNeeded($0) }
 // Warnings and up: libjuice reports a send macOS refused (Local Network privacy) only there.
 PublisherSession.log(level: 3, onLine: {
   sessions.libraryLogged($0)

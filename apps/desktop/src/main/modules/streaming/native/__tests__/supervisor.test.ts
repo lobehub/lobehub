@@ -37,7 +37,6 @@ let authorize: Mock<
 >;
 let onPublishing: Mock<(sessions: PublishingSessionInfo[]) => void>;
 let onPermissionNeeded: Mock<(permission: 'accessibility' | 'inputMonitoring' | 'screen') => void>;
-let onRestartApp: Mock<() => void>;
 let onViewerCredential: Mock<(deviceId: string, credential: string) => void>;
 
 const make = () =>
@@ -49,7 +48,6 @@ const make = () =>
     onLocalNetworkDenied: vi.fn(),
     onPermissionNeeded,
     onPublishing,
-    onRestartApp,
     onViewerCredential,
     retryDelayMs: 100,
     spawn,
@@ -67,7 +65,6 @@ beforeEach(() => {
   authorize = vi.fn(async (): Promise<DesktopConsentResult> => ({ granted: true }));
   onPublishing = vi.fn();
   onPermissionNeeded = vi.fn();
-  onRestartApp = vi.fn();
   onViewerCredential = vi.fn();
 });
 
@@ -90,7 +87,7 @@ describe('NativeHelperSupervisor', () => {
     expect(onPermissionNeeded).toHaveBeenCalledWith('accessibility');
   });
 
-  it('guides to Input Monitoring and restarts LobeHub when a viewer asks for the system keys', async () => {
+  it('guides to Input Monitoring when a viewer asks for the system keys', async () => {
     const link = fakeLink();
     connect.mockResolvedValueOnce(link);
     const supervisor = make();
@@ -104,8 +101,6 @@ describe('NativeHelperSupervisor', () => {
     });
     link.say({ permission: 'inputMonitoring', type: 'permission-needed' });
     expect(onPermissionNeeded).toHaveBeenCalledWith('inputMonitoring');
-    link.say({ type: 'restart-app' });
-    expect(onRestartApp).toHaveBeenCalledTimes(1);
   });
 
   it('gives the helper what other Macs issued this device, and keeps what one issues', async () => {

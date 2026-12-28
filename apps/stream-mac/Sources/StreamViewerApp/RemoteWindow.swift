@@ -430,19 +430,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     guard keysNotice == nil else { return }
     let notice = SystemKeysNotice(name: window.title)
     notice.onAllow = { [weak self] in
+      // The helper keeps trying: once allowed, the keys arrive and this goes away by itself.
       guard let self, let missing = self.keysMissing else { return }
-      if missing == "restart" {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Restart LobeHub?")
-        alert.informativeText = String(localized: "Input Monitoring and Accessibility are allowed, but LobeHub picks them up only after a restart. Remote views and agent runs in progress are interrupted.")
-        alert.addButton(withTitle: String(localized: "Restart"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.beginSheetModal(for: self.window) { [weak self] response in
-          if response == .alertFirstButtonReturn { self?.link.allowSystemKeys("restart") }
-        }
-      } else {
-        self.link.allowSystemKeys(missing)
-      }
+      self.link.allowSystemKeys(missing)
     }
     notice.onDismiss = { [weak self] in
       self?.keysNoticeDismissed = true

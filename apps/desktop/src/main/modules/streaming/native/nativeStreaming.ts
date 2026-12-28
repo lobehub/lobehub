@@ -46,7 +46,6 @@ export interface NativeStreamingDeps {
   onLocalNetworkDenied: () => void;
   onPermissionNeeded: (permission: 'accessibility' | 'inputMonitoring' | 'screen') => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
-  onRestartApp?: () => void;
   /** Runs `open` with these arguments. */
   openApp: (args: string[]) => void;
   resourcesPath: string;
@@ -80,7 +79,6 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
     onLocalNetworkDenied: deps.onLocalNetworkDenied,
     onPermissionNeeded: deps.onPermissionNeeded,
     onPublishing: deps.onPublishing,
-    onRestartApp: deps.onRestartApp,
     onViewerCredential: (deviceId, credential) => {
       deps.saveViewerCredential(deviceId, credential);
       supervisor.setViewerCredentials(deps.viewerCredentials());

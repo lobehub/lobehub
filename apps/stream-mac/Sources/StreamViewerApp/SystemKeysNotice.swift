@@ -18,7 +18,7 @@ final class SystemKeysNotice: NSVisualEffectView {
     let icon = NSImageView(image: NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil) ?? NSImage())
     let title = NSTextField(labelWithString: String(localized: "⌘Tab and ⌘Space still act on this Mac"))
     title.font = .systemFont(ofSize: 13, weight: .semibold)
-    detail.stringValue = String(localized: "Allow LobeHub to use Input Monitoring and Accessibility so every shortcut, ⌘Tab and ⌘Space included, goes to \(name). LobeHub may need a restart afterwards.")
+    detail.stringValue = String(localized: "Allow LobeHub to use Input Monitoring and Accessibility so every shortcut, ⌘Tab and ⌘Space included, goes to \(name).")
     detail.font = .systemFont(ofSize: 12)
     detail.textColor = .secondaryLabelColor
     let allow = NSButton(title: String(localized: "Allow"), target: self, action: #selector(allowed))

@@ -2,59 +2,182 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// Where the keys macOS keeps for itself come from: a session event tap, and the two permissions it
-/// needs. Behind a protocol so the hand-over logic is tested without taking anyone's keyboard.
+public enum KeyTapStart: Equatable, Sendable {
+  case started
+  /// `inputMonitoring` or `accessibility` still to allow.
+  case refused(missing: String)
+}
+
+/// Where the keys macOS keeps for itself come from: a session event tap. Behind a protocol so the
+/// hand-over logic is tested without taking anyone's keyboard.
 public protocol KeyTap: AnyObject {
-  var hasListenAccess: Bool { get }
-  var hasPostAccess: Bool { get }
-  /// Asks macOS for whichever is missing; this also lists the app in System Settings.
-  func requestAccess()
   /// Takes every key down and up from the system while `target` is the frontmost app and hands it
-  /// to `target`. False when the tap cannot be made.
-  func start(target: pid_t) -> Bool
+  /// to `target`.
+  func start(target: pid_t) -> KeyTapStart
   func stop()
+  /// Asks macOS for whichever permission is missing; this also lists LobeHub in System Settings.
+  func requestAccess()
 }
 
 /// The system shortcuts (⌘Tab, ⌘Space, Mission Control, screenshots) for the viewer window in
-/// front, as Screen Sharing does. The tap lives here, in the helper LobeHub starts, so macOS counts
-/// the permissions against LobeHub: one grant covers every viewer and proxy app, whose own ad-hoc
-/// identities would each need their own and lose it whenever their template changes.
+/// front, as Screen Sharing does. The tap is started on behalf of LobeHub, so one grant covers every
+/// viewer and proxy app (their own ad-hoc identities would each need theirs). macOS tells a running
+/// process about Input Monitoring only when it restarts, so each try is a new process and a refused
+/// window keeps trying: the keys arrive moments after the person allows them, with no restart.
 public final class SystemKeys {
   public enum Answer: Equatable, Sendable {
     case taken
-    /// `inputMonitoring` or `accessibility` still to allow, or `restart` when both read as allowed
-    /// but the tap still cannot be made (a grant made while LobeHub runs counts after a restart).
     case refused(missing: String)
   }
 
-  private let tap: KeyTap
-  private var holder: AnyHashable?
-  private var asked = false
+  /// A later answer for a window still waiting (the permission was allowed, or another is missing).
+  public var onChange: ((AnyHashable, Answer) -> Void)?
 
-  public init(tap: KeyTap) { self.tap = tap }
+  private let tap: KeyTap
+  private let retryEvery: TimeInterval
+  private let after: (TimeInterval, @escaping () -> Void) -> Void
+  private var holder: AnyHashable?
+  private var waiting: (owner: AnyHashable, pid: pid_t, missing: String)?
+  private var asked = false
+  private var generation = 0
+
+  public init(tap: KeyTap, retryEvery: TimeInterval = 2,
+              after: @escaping (TimeInterval, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }) {
+    self.tap = tap; self.retryEvery = retryEvery; self.after = after
+  }
 
   /// A live viewer window came to the front and wants the keys.
   public func want(owner: AnyHashable, pid: pid_t) -> Answer {
-    guard tap.hasListenAccess, tap.hasPostAccess else {
-      if !asked { asked = true; tap.requestAccess() }
-      return .refused(missing: tap.hasListenAccess ? "accessibility" : "inputMonitoring")
-    }
     if holder != nil { tap.stop(); holder = nil }
-    guard tap.start(target: pid) else { return .refused(missing: "restart") }
-    holder = owner
-    return .taken
+    waiting = nil
+    generation += 1
+    switch tap.start(target: pid) {
+    case .started:
+      holder = owner
+      return .taken
+    case let .refused(missing):
+      if !asked { asked = true; tap.requestAccess() }
+      waiting = (owner, pid, missing)
+      scheduleRetry()
+      return .refused(missing: missing)
+    }
   }
 
   /// The window went to the back, stopped streaming or closed.
   public func release(owner: AnyHashable) {
+    if waiting?.owner == owner { waiting = nil; generation += 1 }
     guard holder == owner else { return }
     holder = nil
     tap.stop()
   }
+
+  private func scheduleRetry() {
+    let current = generation
+    after(retryEvery) { [weak self] in
+      guard let self, current == self.generation, let waiting = self.waiting else { return }
+      switch self.tap.start(target: waiting.pid) {
+      case .started:
+        self.waiting = nil
+        self.holder = waiting.owner
+        self.onChange?(waiting.owner, .taken)
+      case let .refused(missing):
+        if missing != waiting.missing {
+          self.waiting?.missing = missing
+          self.onChange?(waiting.owner, .refused(missing: missing))
+        }
+        self.scheduleRetry()
+      }
+    }
+  }
 }
 
-/// The real tap: on its own thread, so a busy helper queue never times it out and stalls typing.
-public final class SessionKeyTap: KeyTap, @unchecked Sendable {
+/// The tap in a child process: this executable run with `--key-tap <pid>`. A new process reads the
+/// permissions as they are now, where this long-running helper would keep its first answer.
+public final class ChildKeyTap: KeyTap, @unchecked Sendable {
+  private let executable: URL
+  private var child: Process?
+  private var input: Pipe?
+
+  public init(executable: URL) { self.executable = executable }
+
+  public func start(target: pid_t) -> KeyTapStart {
+    stop()
+    let process = Process()
+    let output = Pipe()
+    let input = Pipe()
+    process.executableURL = executable
+    process.arguments = ["--key-tap", String(target)]
+    process.standardOutput = output
+    process.standardInput = input
+    do { try process.run() } catch { return .refused(missing: "accessibility") }
+    // The child answers at once: ok, or the permission it lacks.
+    let line = String(data: output.fileHandleForReading.availableLine(timeout: 2), encoding: .utf8)?
+      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard line == "ok" else {
+      process.terminate()
+      return .refused(missing: line.hasPrefix("missing ") ? String(line.dropFirst(8)) : "accessibility")
+    }
+    child = process
+    self.input = input
+    return .started
+  }
+
+  public func stop() {
+    // Closing its stdin ends the child; terminate in case it does not notice.
+    try? input?.fileHandleForWriting.close()
+    child?.terminate()
+    child = nil
+    input = nil
+  }
+
+  public func requestAccess() {
+    let process = Process()
+    process.executableURL = executable
+    process.arguments = ["--key-tap-request"]
+    try? process.run()
+  }
+
+  /// The child's side: answers on stdout, then keeps the keys until its stdin closes.
+  public static func runChild(target: pid_t) -> Never {
+    let out = FileHandle.standardOutput
+    guard CGPreflightListenEventAccess() else { out.write(Data("missing inputMonitoring\n".utf8)); exit(1) }
+    guard CGPreflightPostEventAccess() else { out.write(Data("missing accessibility\n".utf8)); exit(1) }
+    let tap = SessionKeyTap()
+    guard tap.start(target: target) else { out.write(Data("missing accessibility\n".utf8)); exit(1) }
+    out.write(Data("ok\n".utf8))
+    // The helper gone or done: stdin closes.
+    _ = FileHandle.standardInput.readDataToEndOfFile()
+    tap.stop()
+    exit(0)
+  }
+
+  public static func requestFromChild() -> Never {
+    if !CGPreflightListenEventAccess() { CGRequestListenEventAccess() }
+    if !CGPreflightPostEventAccess() { CGRequestPostEventAccess() }
+    exit(0)
+  }
+}
+
+extension FileHandle {
+  /// The first line written, or what came before `timeout` seconds passed.
+  func availableLine(timeout: TimeInterval) -> Data {
+    var data = Data()
+    let deadline = Date().addingTimeInterval(timeout)
+    let fd = fileDescriptor
+    var byte: UInt8 = 0
+    while Date() < deadline {
+      var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+      guard poll(&poller, 1, Int32(max(1, deadline.timeIntervalSinceNow * 1000))) > 0 else { break }
+      guard Darwin.read(fd, &byte, 1) == 1 else { break }
+      if byte == 10 { break }
+      data.append(byte)
+    }
+    return data
+  }
+}
+
+/// The real tap: on its own thread, so a busy loop never times it out and stalls typing.
+public final class SessionKeyTap: @unchecked Sendable {
   /// Stamped on the copies handed to the viewer, so the tap lets them through.
   static let mark: Int64 = 0x4c4f4245 // 'LOBE'
 
@@ -65,14 +188,6 @@ public final class SessionKeyTap: KeyTap, @unchecked Sendable {
   private var thread: Thread?
 
   public init() {}
-
-  public var hasListenAccess: Bool { CGPreflightListenEventAccess() }
-  public var hasPostAccess: Bool { CGPreflightPostEventAccess() }
-
-  public func requestAccess() {
-    if !CGPreflightListenEventAccess() { CGRequestListenEventAccess() }
-    if !CGPreflightPostEventAccess() { CGRequestPostEventAccess() }
-  }
 
   public func start(target: pid_t) -> Bool {
     stop()

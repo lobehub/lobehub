@@ -66,7 +66,9 @@ public final class HelperViewers: @unchecked Sendable {
   /// A viewer's "Allow" for the system shortcuts: `inputMonitoring`, `accessibility` or `restart`.
   public var onAllowSystemKeys: (@Sendable (String) -> Void)?
   /// The system shortcuts for the viewer window in front; touched on `queue` only.
-  public var systemKeys = SystemKeys(tap: SessionKeyTap())
+  public var systemKeys = SystemKeys(tap: ChildKeyTap(executable: Bundle.main.executableURL!)) {
+    didSet { wireSystemKeys() }
+  }
 
   public let queue = DispatchQueue(label: "lobehub.stream.helper.viewers")
   private let send: @Sendable (StreamSignal) -> Void
@@ -80,6 +82,20 @@ public final class HelperViewers: @unchecked Sendable {
 
   public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard) {
     self.send = send; self.timing = timing
+    systemKeys = SystemKeys(tap: ChildKeyTap(executable: Bundle.main.executableURL!), after: { [queue] delay, work in
+      queue.asyncAfter(deadline: .now() + delay, execute: work)
+    })
+  }
+
+  /// A window still waiting hears when the permission arrives.
+  private func wireSystemKeys() {
+    systemKeys.onChange = { [weak self] owner, answer in
+      guard let self, let key = owner as? ObjectIdentifier, let link = self.links[key] else { return }
+      switch answer {
+      case .taken: link.send(ViewerLinkMessage(type: "system-keys", taken: true).frame())
+      case let .refused(missing): link.send(ViewerLinkMessage(type: "system-keys", taken: false, missing: missing).frame())
+      }
+    }
   }
 
   /// A line libjuice logged. Local Network privacy refuses LAN sends with EHOSTUNREACH (65); ICE
