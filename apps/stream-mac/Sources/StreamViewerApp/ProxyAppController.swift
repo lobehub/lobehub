@@ -39,7 +39,13 @@ public final class ProxyAppController: NSObject {
     super.init()
     link.onControlOpen = { [weak self] in DispatchQueue.main.async { self?.connected() } }
     link.onControl = { [weak self] control in DispatchQueue.main.async { self?.control(control) } }
-    link.onWindowVideo = { [weak self] windowId, unit in DispatchQueue.main.async { self?.fusion[Int(windowId)]?.show(unit) } }
+    link.onWindowVideo = { [weak self] windowId, unit in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if self.lastOpened == Int(windowId) { self.lastOpened = nil }  // it has its picture
+        self.fusion[Int(windowId)]?.show(unit)
+      }
+    }
     link.onState = { [weak self] state, reason in
       guard state == "ended" else { return }
       DispatchQueue.main.async { self?.ended(reason) }
@@ -112,8 +118,24 @@ public final class ProxyAppController: NSObject {
       fusion.removeValue(forKey: ref.windowId)?.close()
     case let .consent(consent) where consent.state == .denied:
       ended("consent_denied")
+    case let .error(error) where error.code == "too_many_windows":
+      // Every app of that Mac hears it; the one that just asked takes its window away and says why.
+      guard let id = lastOpened else { return }
+      fusion.removeValue(forKey: id)?.close()
+      lastOpened = nil
+      Self.tooManyWindows()
     default: break
     }
+  }
+
+  /// The window opened last, until its first picture.
+  private var lastOpened: Int?
+
+  private static func tooManyWindows() {
+    let alert = NSAlert()
+    alert.messageText = String(localized: "That Mac is already showing as many windows as it can")
+    alert.informativeText = String(localized: "Close one of its windows here to open another.")
+    alert.runModal()
   }
 
   private func open(_ windowId: Int, title: String = "", parent: FusionWindow? = nil) {
@@ -148,6 +170,7 @@ public final class ProxyAppController: NSObject {
       }
     }
     fusion[windowId] = window
+    lastOpened = windowId
     send(.openWindow(.init(windowId: windowId)))
   }
 
