@@ -6,7 +6,13 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { COPIED, findUnfollowed, needsComparison, readReason, SHARED } from './go-engine-changes.mjs';
+import {
+  COPIED,
+  findUnfollowed,
+  needsComparison,
+  readReason,
+  SHARED,
+} from './go-engine-changes.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const engine = 'packages/agent-runtime/src/core/runtime.ts';
@@ -88,11 +94,15 @@ describe('the command', () => {
       cwd: directory,
     });
   const run = (command, env = {}) =>
-    spawnSync(process.execPath, [path.join(root, '.github/scripts/go-engine-changes.mjs'), command], {
-      cwd: directory,
-      encoding: 'utf8',
-      env: { ...process.env, GITHUB_OUTPUT: '', PR_BODY: '', ...env },
-    });
+    spawnSync(
+      process.execPath,
+      [path.join(root, '.github/scripts/go-engine-changes.mjs'), command],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        env: { ...process.env, GITHUB_OUTPUT: '', PR_BODY: '', ...env },
+      },
+    );
 
   it('reads what the pull request changes', () => {
     git('init', '-q');

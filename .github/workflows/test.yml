@@ -806,7 +806,16 @@ jobs:
     name: Test CI Gate
     if: always()
     needs:
-      [scope, lint, test-packages, test-app, test-windows-shell, test-desktop, test-server, test-databsae]
+      [
+        scope,
+        lint,
+        test-packages,
+        test-app,
+        test-windows-shell,
+        test-desktop,
+        test-server,
+        test-databsae,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Check the needed jobs
