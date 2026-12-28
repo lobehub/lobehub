@@ -44,6 +44,10 @@ export class NativeHelperSupervisor {
   private config?: HelperGatewayConfig;
   private link?: HelperLink;
   private quitting = false;
+  /** The last helper that answered spoke another protocol (it retired). */
+  private otherProtocol = false;
+  /** The helper this app starts speaks another protocol: streaming stays on Electron. */
+  private incompatible = false;
   private ready = false;
   private retryTimer?: NodeJS.Timeout;
   private spawnedAt?: number;
@@ -55,7 +59,7 @@ export class NativeHelperSupervisor {
 
   /** Whether a helper is connected (it shows other Macs in its viewer apps). */
   get isAttached() {
-    return this.link !== undefined;
+    return this.link !== undefined && !this.incompatible;
   }
 
   /** Whether stream opens currently reach the helper. */
@@ -114,7 +118,7 @@ export class NativeHelperSupervisor {
   }
 
   private async attempt() {
-    if (this.quitting || this.link) return;
+    if (this.quitting || this.link || this.incompatible) return;
     const link = await this.deps.connect();
     if (this.quitting) {
       link?.close();
@@ -161,7 +165,20 @@ export class NativeHelperSupervisor {
   private onMessage(link: HelperLink, message: HelperToApp) {
     switch (message.type) {
       case 'welcome': {
-        if (message.protocol !== NATIVE_HELPER_PROTOCOL) return; // It retires and hangs up.
+        if (message.protocol !== NATIVE_HELPER_PROTOCOL) {
+          // It retires and hangs up. The first may be one left from before an update; when the
+          // one this app starts speaks another protocol too (a core update changed it without a
+          // new app), starting it again would loop: the Electron streaming carries on alone.
+          if (this.otherProtocol) {
+            this.incompatible = true;
+            this.deps.log(
+              `native streaming helper speaks protocol ${message.protocol}, this app ${NATIVE_HELPER_PROTOCOL}: not using it`,
+            );
+          }
+          this.otherProtocol = true;
+          return;
+        }
+        this.otherProtocol = false;
         if (message.helperVersion !== this.deps.appVersion) {
           this.deps.log(
             `native streaming helper ${message.helperVersion} is outdated, retiring it`,

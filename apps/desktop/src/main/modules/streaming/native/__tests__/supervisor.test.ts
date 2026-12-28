@@ -170,6 +170,37 @@ describe('NativeHelperSupervisor', () => {
     expect(spawn).toHaveBeenCalledTimes(2);
   });
 
+  it('stays off the native helper when the one it starts speaks another protocol', async () => {
+    // A core update changed the app↔helper protocol; the helper inside the app is the old one.
+    const left = fakeLink();
+    const bundled = fakeLink();
+    connect
+      .mockResolvedValueOnce(left)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(bundled);
+    const supervisor = make();
+    supervisor.start();
+    await flush();
+    const other = {
+      helperVersion: 'core-2',
+      pid: 1,
+      protocol: NATIVE_HELPER_PROTOCOL + 1,
+      type: 'welcome',
+    } as const;
+    // One left running from before the update retires, and the app starts its own.
+    left.say(other);
+    left.hangUp();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(100);
+    // Its own speaks the other protocol too: no more helpers, streaming stays on Electron.
+    bundled.say(other);
+    bundled.hangUp();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(supervisor.isAttached).toBe(false);
+  });
+
   it('retires a helper started from other code', async () => {
     const link = fakeLink();
     connect.mockResolvedValueOnce(link);

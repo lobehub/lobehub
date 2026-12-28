@@ -30,10 +30,15 @@ const fakeApp = async (dir, name) => {
 };
 
 describe('streamMacApps', () => {
-  it('is bundled only on macOS with the switch set', () => {
-    expect(streamMacBundleEnabled({ LOBEHUB_NATIVE_STREAM_BUNDLE: '1' }, 'darwin')).toBe(true);
-    expect(streamMacBundleEnabled({}, 'darwin')).toBe(false);
-    expect(streamMacBundleEnabled({ LOBEHUB_NATIVE_STREAM_BUNDLE: '1' }, 'win32')).toBe(false);
+  it('is bundled on macOS when the repo says so, or a local build sets the switch', () => {
+    expect(streamMacBundleEnabled({ LOBEHUB_NATIVE_STREAM_BUNDLE: '1' }, 'darwin', false)).toBe(
+      true,
+    );
+    expect(streamMacBundleEnabled({}, 'darwin', false)).toBe(false);
+    expect(streamMacBundleEnabled({}, 'darwin', true)).toBe(true);
+    expect(streamMacBundleEnabled({ LOBEHUB_NATIVE_STREAM_BUNDLE: '1' }, 'win32', true)).toBe(
+      false,
+    );
   });
 
   it('builds both apps with the app id as bundle prefix and the app version', () => {
