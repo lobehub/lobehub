@@ -1,6 +1,11 @@
 import { escapeXmlAttr, escapeXmlContent } from '../search/xmlEscape';
 import type { AgentAvatarStyle } from './avatarStyles';
-import { AVATAR_STYLE_DIRECTIONS, isAgentAvatarStyle, keyColorOf } from './avatarStyles';
+import {
+  AVATAR_STYLE_COVER_DIRECTIONS,
+  AVATAR_STYLE_DIRECTIONS,
+  isAgentAvatarStyle,
+  keyColorOf,
+} from './avatarStyles';
 
 export {
   AGENT_AVATAR_STYLES,
@@ -8,11 +13,7 @@ export {
   artworkBackdropColor,
   isAgentAvatarStyle,
 } from './avatarStyles';
-export {
-  buildCharacterSheetPrompt,
-  CHARACTER_SHEET_PAPER_COLOR,
-  type CharacterSheetPromptInput,
-} from './characterSheet';
+export { buildCharacterSheetPrompt, type CharacterSheetPromptInput } from './characterSheet';
 
 export type AgentArtworkKind = 'avatar' | 'background';
 export type AgentArtworkComposition = 'avatar' | 'fullBody';
@@ -73,9 +74,58 @@ const CUT_OUT_STYLE_OVERRIDES: Record<SharedArtworkStyle, string> = {
  * no person portrait" frame. Cover generation swaps in these style-only
  * variants where the avatar wording would fight the cover composition.
  */
-const BACKGROUND_STYLE_OVERRIDES: Partial<Record<AgentArtworkStyle, string>> = {
+const BACKGROUND_STYLE_DIRECTIONS: Record<SharedArtworkStyle, string> = {
+  anime:
+    'Render it as a hand-painted background plate from a premium Japanese anime film: luminous sky, layered depth, soft light, and rich painted detail.',
+  lineArt:
+    'Render it as minimalist hand-drawn line art of a place, on a pure white background with one accent color.',
+  painterly:
+    'Render it as an oil painting in the manner of a premium animated fantasy series: broad visible brush strokes, thick paint, broken color, simplified angular shapes, dramatic warm and cool light.',
+  pixel:
+    'Render it as a pixel art landscape from a 16-bit console game: large square pixels that can be counted, stepped edges, a small palette, dithering instead of gradients.',
   lobe: 'Render it as a soft 3D cartoon world with smooth rounded matte forms, playful proportions, and one vivid saturated dominant color filling the frame.',
 };
+
+/**
+ * Left to choose, image models paint the same sunset over a bay for every agent, and naming it as
+ * the thing to avoid makes it more likely. So the place is picked here, one per generation.
+ */
+export const COVER_PLACES = [
+  'a wide meadow of small flowers under a bright midday sky with towering white clouds',
+  'a sea of clouds seen from above in clear morning light, a few mountain tops standing out of it',
+  'a huge pale moon low in a deep night sky, with petals drifting past it',
+  'a chain of small green islands in clear shallow water, seen straight from high above',
+  'a snowfield at blue hour with a line of dark pines and falling snow',
+  'a bamboo forest in light rain, with mist between the stems',
+  'the rooftops of an old town after rain, puddles and wires, under a washed-out sky',
+  'long dunes in raking light, with wind lifting sand off the ridges',
+  'terraced fields filled with water that mirror a hazy sky',
+  'an underwater reef with shafts of light coming down from the surface',
+  'a city at night seen from a hill, its windows and streets out of focus',
+  'a birch forest in autumn, leaves in the air, low light between the trunks',
+  'a tidal flat at low tide, rippled sand and thin sheets of water to the horizon',
+  'a long library hall with tall windows and dust in the light',
+  'a railway line through tall summer grass, with a storm building far behind',
+  'northern lights over a frozen lake',
+] as const;
+
+export const pickCoverPlace = (): string =>
+  COVER_PLACES[Math.floor(Math.random() * COVER_PLACES.length)];
+
+/**
+ * Every surface crops the cover to a strip, and the avatar stands on it already. A second person in
+ * it is cut off at the neck there, and a flat backdrop with objects leaves nothing to look at.
+ */
+const buildCoverCompositionDirection = (place?: string): string =>
+  `${place ? `Paint this place: ${place}.` : 'Paint one place that fits this agent, with depth, light and weather.'} It is shown as a banner six times as wide as it is tall, cut from the middle of this canvas: keep what is worth seeing in the middle third of the height, spread across the whole width, and let the top and bottom be more of the same scenery. Keep the lower left calm. It is scenery only, seen from a distance: nothing stands close to the viewer, no desk, furniture, computer, papers or tools. The place is empty: no people, faces, figures or silhouettes of anyone, near or far. No words, letters, logo, frame or border.`;
+
+const coverStyleDirectionOf = (style: AgentArtworkStyle): string =>
+  isAgentAvatarStyle(style)
+    ? `Render it as ${AVATAR_STYLE_COVER_DIRECTIONS[style]}. The medium fills the whole canvas, edge to edge.`
+    : BACKGROUND_STYLE_DIRECTIONS[style];
+
+const FOLLOW_REFERENCE_STYLE_DIRECTION =
+  'Render it in the same medium as the attached avatar, as the scenery of the world that character lives in: same line work, shading, texture, simplification and finish. The medium fills the whole canvas, edge to edge.';
 
 /** A character style in words, without the backdrop clause each preset ends with. */
 export const characterStyleDirectionOf = (style: AgentArtworkStyle): string =>
@@ -196,6 +246,8 @@ export interface AgentArtworkPromptInput {
   /** Non-image profile background value, such as a CSS color or gradient. */
   backgroundIdentity?: string | null;
   composition?: AgentArtworkComposition;
+  /** Covers only: what to paint, see {@link pickCoverPlace}. The user's own direction replaces it. */
+  coverPlace?: string;
   description?: string | null;
   /**
    * Free-text direction the user typed in the studio ("a boy with glasses",
@@ -205,6 +257,11 @@ export interface AgentArtworkPromptInput {
    * depends on.
    */
   direction?: string | null;
+  /**
+   * Covers only: draw the place the way the attached avatar is drawn, instead of in `style`. For a
+   * character whose preset is not known. Without an avatar `style` applies.
+   */
+  followReferenceStyle?: boolean;
   id: string;
   kind: AgentArtworkKind;
   name?: string | null;
@@ -286,11 +343,6 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
   });
   const style = input.style ?? DEFAULT_AGENT_ARTWORK_STYLE;
   const composition = input.composition ?? 'avatar';
-  const styleDirection =
-    input.kind === 'background'
-      ? (BACKGROUND_STYLE_OVERRIDES[style] ?? styleDirectionOf(style))
-      : characterStyleDirectionOf(style);
-
   const styleReferenceCount = countStyleReferences(input.styleReferenceImageUrls);
   const styleReferenceDirection = buildStyleReferenceDirection(
     styleReferenceCount,
@@ -305,6 +357,13 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
     input.styleReferenceSource === 'custom',
   );
   const counterpartReferenceUrl = styleReferenceCount > 0 ? undefined : input.referenceImageUrl;
+  const followsReferenceStyle = !!input.followReferenceStyle && !!counterpartReferenceUrl?.trim();
+  const styleDirection =
+    input.kind === 'avatar'
+      ? characterStyleDirectionOf(style)
+      : followsReferenceStyle
+        ? FOLLOW_REFERENCE_STYLE_DIRECTION
+        : coverStyleDirectionOf(style);
   const visualIdentityDirection = buildVisualIdentityDirection({
     avatarIdentity: input.avatarIdentity,
     backgroundIdentity,
@@ -346,14 +405,18 @@ Translate the agent's identity, purpose, and personality into one coherent visua
   }
 
   const referenceDirection = counterpartReferenceUrl?.trim()
-    ? `\n\nUse the attached existing avatar as the visual source of truth. Preserve its dominant color palette, materials, lighting, atmosphere, and recurring motifs, then expand that visual world into a wide environment. Do not enlarge, repeat, or place the avatar itself in the cover. The cover and avatar must feel designed as one identity system.`
+    ? `\n\nUse the attached existing avatar as the visual source of truth. Take only its color palette and mood, and paint the place in them; ${followsReferenceStyle ? 'how it is drawn follows the avatar' : 'how it is drawn follows the style named above, even where the avatar is drawn differently'}. The character in it does not appear in the cover, neither whole nor in part, and neither do its clothes or belongings laid out as a still life. The cover and avatar must feel designed as one identity system.`
     : '';
 
-  return `Create a wide cinematic profile cover for the AI agent described below.
+  // Named first and again last: described only in between, the medium drowns in the scenery and
+  // every style comes out as the same realistic painting.
+  return `${styleDirection} It is the wide profile cover of the AI agent described below.
 
 ${agentContext}
 
-Translate the agent's identity, purpose, and personality into an abstract environment. ${styleDirection} ${MOTIF_DIRECTION} Use generous negative space and a balanced composition. Do not use a person portrait, words, letters, a logo, or a border.${visualIdentityDirection}${styleReferenceDirection}${referenceDirection}${userDirection}`;
+${buildCoverCompositionDirection(input.direction?.trim() ? undefined : input.coverPlace)}${input.coverPlace ? '' : ` ${MOTIF_DIRECTION}`}${visualIdentityDirection}${styleReferenceDirection}${referenceDirection}${userDirection}
+
+The medium decides everything: ${styleDirection} Anyone must recognise it at the size of a thumbnail. Exaggerate it, build every part of the scenery out of it, and give up realism, fine detail and photographic light wherever they do not belong to it.`;
 };
 
 /**

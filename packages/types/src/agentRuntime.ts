@@ -60,6 +60,8 @@ export enum RequestTrigger {
   MultimodalAnalysis = 'multimodal_analysis',
   /** Text-to-music generation from a music generation topic. */
   Music = 'music',
+  /** The user's predicted next message, shown in the empty input after a reply. */
+  NextMessageSuggestion = 'next_message_suggestion',
   Notify = 'notify',
   Onboarding = 'onboarding',
   Openapi = 'openapi',
@@ -308,6 +310,8 @@ export const AgentRuntimeErrorType = {
   ModelNotFound: 'ModelNotFound',
 
   PermissionDenied: 'PermissionDenied',
+  /** The provider or relay only serves certain client apps, such as official coding clients. */
+  UnsupportedClient: 'UnsupportedClient',
   ExceededContextWindow: 'ExceededContextWindow',
 
   InvalidProviderAPIKey: 'InvalidProviderAPIKey',
@@ -318,8 +322,10 @@ export const AgentRuntimeErrorType = {
   ProviderServiceUnavailable: 'ProviderServiceUnavailable',
   /** Network timeout / connection drop talking to the provider. */
   ProviderNetworkError: 'ProviderNetworkError',
-  /** Provider timed out while downloading a remote image or file URL. */
+  /** Provider timed out while downloading a remote image or file URL; the next attempt may pass. */
   RemoteMediaDownloadTimeout: 'RemoteMediaDownloadTimeout',
+  /** Provider cannot fetch a remote image or file URL, or takes none; the same URL fails again. */
+  RemoteMediaDownloadFailed: 'RemoteMediaDownloadFailed',
   /** Proxy/router has no channel for the requested model (key pool exhausted, no upstream). */
   NoAvailableChannel: 'NoAvailableChannel',
   /** Upstream content-moderation / safety filter rejected the input or output. */
@@ -549,6 +555,13 @@ export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
  * older client ignores the ticket there, so an agent on it is told a key card would not help.
  */
 export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec --codex-app-server` signs Codex in with the
+ * access token sent with the run (`AgentRunChatGPTTokensSecret`). An older client rejects a secret
+ * type it does not know, so a hosted ChatGPT login only goes to a connection that advertises it.
+ */
+export const CODEX_HOSTED_LOGIN_RUNTIME = 'codex-hosted-login-v1';
 
 export type HeteroBuiltinTools = 'default' | 'none';
 

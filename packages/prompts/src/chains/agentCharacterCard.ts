@@ -4,7 +4,7 @@ import { AGENT_CHARACTER_NOTE_COUNT, MBTI_TYPES, ZODIAC_SIGNS } from '@lobechat/
 import { escapeXmlAttr, escapeXmlContent } from '../prompts/search/xmlEscape';
 
 /** Bump when editing the system prompt or the schema below. */
-export const AGENT_CHARACTER_CARD_PROMPT_VERSION = 'v1.0';
+export const AGENT_CHARACTER_CARD_PROMPT_VERSION = 'v1.2';
 
 export const AGENT_CHARACTER_CARD_SCHEMA_NAME = 'AgentCharacterCard';
 
@@ -16,6 +16,7 @@ export interface AgentCharacterCardResult {
   gender: 'female' | 'male' | 'neutral' | 'unknown';
   mbti: string;
   notes: { description: string; title: string }[];
+  traits: string[];
   zodiac: string;
 }
 
@@ -54,9 +55,15 @@ const AGENT_CHARACTER_CARD_SCHEMA = {
         },
         type: 'array',
       },
+      traits: {
+        description:
+          'Exactly 3 labels, each at most 2 words or 4 Chinese characters, no punctuation.',
+        items: { type: 'string' },
+        type: 'array',
+      },
       zodiac: { enum: [...ZODIAC_SIGNS], type: 'string' },
     },
-    required: ['catchphrase', 'gender', 'mbti', 'notes', 'zodiac'],
+    required: ['catchphrase', 'gender', 'mbti', 'notes', 'traits', 'zodiac'],
     type: 'object' as const,
   },
   strict: true,
@@ -66,7 +73,9 @@ const SYSTEM_PROMPT = `You write the text of a character card for an AI agent, t
 
 Rules:
 - Everything grows out of this agent's own job and way of working. A line that would fit any other agent is wrong.
+- <speaking_style> is how this agent talks, chosen by the user, and the card grows out of it. Ask of each line in it what kind of person says that so often, and let the habits and objects be the answer; a detail that explains no line is left out. The catchphrase is one of those lines word for word, spacing and missing punctuation included, or the shortest natural part of it; the notes are captions and keep standard punctuation. When the style is empty, work from the job alone.
 - A habit is something you could film. The first shows in how it deals with people, the second is its small flaw. Never write an adjective such as "professional", "reliable" or "efficient".
+- The traits are what a friend would call it to its face: blunt, a little teasing, at least one of them a flaw. Each says something different, and none is a praise word from a job advert.
 - The first object belongs to the job. The second has nothing to do with work and says who this is: a snack, a keepsake, a toy.
 - An object is a real, everyday thing with a silhouette that is easy to draw, worn or altered by use. Never a hologram, a glowing screen or a robot part.
 - Everything fits in a narrow column beside the drawing, so keep to the lengths in the schema and leave detail out: one fact per note is enough.
@@ -80,6 +89,8 @@ export interface AgentCharacterCardChainParams {
   locale: string;
   name?: string | null;
   profile?: AgentProfile;
+  /** How it talks. Set before the card is written, so the card explains the voice. */
+  speakingStyle?: string | null;
   systemRole?: string | null;
   title?: string | null;
 }
@@ -90,6 +101,7 @@ export const chainAgentCharacterCard = ({
   locale,
   name,
   profile,
+  speakingStyle,
   systemRole,
   title,
 }: AgentCharacterCardChainParams): {
@@ -122,6 +134,7 @@ export const chainAgentCharacterCard = ({
 <description>${escapeXmlContent(description?.trim() ?? '')}</description>
 <instruction>${escapeXmlContent(systemRole?.trim().slice(0, SYSTEM_ROLE_LIMIT) ?? '')}</instruction>
 </agent>
+<speaking_style>${escapeXmlContent(speakingStyle?.trim() ?? '')}</speaking_style>
 <known>${escapeXmlContent(JSON.stringify(known))}</known>
 
 Write the card in the language "${locale}".`,

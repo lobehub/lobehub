@@ -1,4 +1,5 @@
 import { getTrustedClientTokenForSession } from '@/libs/trusted-client';
+import { findTrustedClientUnavailable } from '@/libs/trusted-client/errors';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
 import { MarketService } from '@/server/services/market';
 import type { RouteRequest } from '@/server/utils/routeRequest';
@@ -206,7 +207,7 @@ const handleProxy = async (req: RouteRequest, context: RouteContext) => {
             message: error instanceof Error ? error.message : 'Unknown error',
             status: 'error',
           },
-          { status: 500 },
+          { status: findTrustedClientUnavailable(error) ? 503 : 500 },
         );
       }
     }

@@ -56,7 +56,12 @@ const createService = () => {
   return { service: new DeviceSecretSrv(app), store };
 };
 
-const sudoPrompt = { argv: ['sudo', '-v'], echo: false, foregroundCommand: '/usr/bin/sudo' };
+const sudoPrompt = {
+  argv: ['sudo', '-v'],
+  echo: false,
+  foregroundCommand: '/usr/bin/sudo',
+  lineMode: true,
+};
 const safariField = {
   app: { name: 'Safari', path: '/Applications/Safari.app' },
   focused: { role: 'AXTextField', subrole: 'AXSecureTextField' },
@@ -224,10 +229,37 @@ describe('DeviceSecretSrv', () => {
       argv: ['cat'],
       echo: true,
       foregroundCommand: 'cat',
+      lineMode: true,
     });
     await expect(
       service.requestForTerminal({ label: 'x', runId: 'op_1', terminalId: 't' }),
     ).rejects.toThrow(/not a password prompt/);
+  });
+
+  it('asks for the password of any command at a hidden prompt, from a paired client', async () => {
+    const { service } = createService();
+    platform.probeTerminalState.mockResolvedValue({
+      argv: ['/opt/bin/auv', 'devices', 'access', 'enrollments', 'add'],
+      echo: false,
+      foregroundCommand: '/opt/bin/auv',
+      lineMode: true,
+    });
+    const request = await service.requestForTerminal({
+      label: 'Mac login password',
+      runId: 'op_1',
+      terminalId: 't',
+    });
+    expect(request.target.kind).toBe('pty-prompt');
+    // The person judges the command, so the card names it and says it is not a standard one.
+    expect(request.purpose.systemObserved).toContain('/opt/bin/auv devices access enrollments add');
+    expect(request.purpose.systemObserved).toContain('only if you recognise the command');
+
+    const phone = await generateClientKey();
+    const seal = () => sealSecret({ request, secret: utf8Encode('pw'), sender: phone });
+    await expect(service.deliver(await seal())).rejects.toMatchObject({ code: 'UNKNOWN_SENDER' });
+    service.pairClient(phone.publicKey);
+    const { handle } = await service.deliver(await seal());
+    expect((await service.typeIntoTerminal(handle, 't')).ok).toBe(true);
   });
 
   it('takes a password-field secret only from a paired client, and types it only in the same app', async () => {

@@ -22,7 +22,8 @@
     "@lobechat/utils": "workspace:*"
   },
   "devDependencies": {
-    "@lobechat/types": "workspace:*"
+    "@lobechat/types": "workspace:*",
+    "@lobehub/editor": "catalog:"
   },
   "peerDependencies": {
     "@lobehub/editor": "^7.0.0",

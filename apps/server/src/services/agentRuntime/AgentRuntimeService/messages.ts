@@ -1,6 +1,8 @@
 import {
   type AgentState,
+  getRunIdentity,
   hasNonPersistedMessage,
+  mergePersistedMessages,
   omitToolWorkRegistration,
 } from '@lobechat/agent-runtime';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
@@ -9,7 +11,7 @@ import type { MessageRowCache } from '@/database/models/message';
 import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
-import { getRunIdentity, readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
+import { readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -224,12 +226,22 @@ const readRunMessages = (deps: MessagesDeps, state: AgentState, messages: UIChat
  * Reload the conversation messages from the database and flatten them for the
  * runtime. Used when resuming a parked op so the next LLM step sees tool
  * results written out-of-band (e.g. by a sub-agent completion bridge).
+ *
+ * A run holding a message with no DB row keeps its list and takes over only the
+ * rows it lacks (see `mergePersistedMessages`).
  */
 export async function refreshMessagesFromDB(
   deps: MessagesDeps,
   state: AgentState,
 ): Promise<AgentState['messages']> {
   const dbMessages = await deps.queryMessagesFromDB(state);
+  if (hasNonPersistedMessage(state.messages)) {
+    return mergePersistedMessages(
+      state.messages,
+      dbMessages as AgentState['messages'],
+      getRunIdentity(state),
+    );
+  }
 
   return (await readRunMessages(deps, state, dbMessages)) as AgentState['messages'];
 }

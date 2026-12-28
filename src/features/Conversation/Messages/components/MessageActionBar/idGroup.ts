@@ -3,8 +3,6 @@ import { DIVIDER_KEY, type MessageActionSlot } from './types';
 const ID_ACTIONS = ['copyMessageId', 'copyOperationId'];
 
 interface IdGroupOptions {
-  /** Further developer-facing actions for the submenu; a flat list leaves them out. */
-  advanced?: string[];
   /** List the ids directly instead of nesting them under Advanced. */
   flat: boolean;
 }
@@ -29,11 +27,11 @@ export const idGroupIndex = (keys: string[]): number => {
  */
 export const withIdGroup = (
   menu: MessageActionSlot[],
-  { advanced = [], flat }: IdGroupOptions,
+  { flat }: IdGroupOptions,
 ): MessageActionSlot[] => {
   const group: MessageActionSlot[] = flat
     ? ID_ACTIONS
-    : [{ children: [...ID_ACTIONS, ...advanced], key: 'advanced' }];
+    : [{ children: ID_ACTIONS, key: 'advanced' }];
   const index = idGroupIndex(menu.map((slot) => (typeof slot === 'string' ? slot : slot.key)));
 
   return [...menu.slice(0, index), DIVIDER_KEY, ...group, ...menu.slice(index)];

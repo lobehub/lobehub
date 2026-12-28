@@ -1,52 +1,6 @@
-import type { AgentState } from '@lobechat/agent-runtime';
+import { findRunRowIds, type RunIdentity } from '@lobechat/agent-runtime';
 import { type FlatMessage, hasDetachedBranch, parseRunHistory } from '@lobechat/conversation-flow';
 import type { UIChatMessage } from '@lobechat/types';
-
-/** What tells a run's own rows apart from the rest of the conversation. Fixed for its lifetime. */
-export interface RunIdentity {
-  /** The placeholder the run was started with. It carries no operation id until it is claimed. */
-  assistantMessageId?: string;
-  /**
-   * Set for a group member's run, see `RunPosition.memberSince`: when its
-   * operation was created, for reads its placeholder is missing from.
-   */
-  memberSince?: string;
-  operationId?: string;
-}
-
-export const getRunIdentity = (
-  state: Pick<AgentState, 'createdAt' | 'operationId' | 'origin'>,
-): RunIdentity => ({
-  assistantMessageId: state.origin?.assistantMessageId,
-  memberSince: state.origin?.lineage?.orchestrationRole === 'member' ? state.createdAt : undefined,
-  operationId: state.operationId,
-});
-
-/**
- * The rows the run is made of: the assistant steps it wrote and the messages that
- * joined it after one of them. Tool results come with their step.
- */
-export const findRunRowIds = (
-  messages: UIChatMessage[],
-  { assistantMessageId, operationId }: RunIdentity,
-): string[] => {
-  const ids = new Set<string>();
-  for (const { id, metadata, role } of messages) {
-    if (role !== 'assistant') continue;
-    if ((operationId && metadata?.operationId === operationId) || id === assistantMessageId)
-      ids.add(id);
-  }
-  for (const { id, metadata, parentId, role } of messages) {
-    if (role !== 'user' || !metadata?.steer) continue;
-    // A message steered in before `steerOperationId` was recorded is known by its place.
-    if (
-      (operationId && metadata.steerOperationId === operationId) ||
-      (parentId && ids.has(parentId))
-    )
-      ids.add(id);
-  }
-  return [...ids];
-};
 
 export interface ReadRunHistoryOptions {
   /**

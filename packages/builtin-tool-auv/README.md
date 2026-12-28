@@ -1,13 +1,14 @@
 # Computer Use builtin tool
 
-Provides `lobe-computer-use/runCommand` for typed native computer commands on the active desktop device.
+Provides `builtin-computer-use/runCommand` for typed native computer commands on the active desktop device.
 
 ## Activation
 
 Computer Use is available on demand through an active desktop device. By default it is not loaded in the initial tool set.
 Explicit user pins and tools already activated in the conversation retain their existing behavior.
 When a task needs native application controls, mouse/keyboard input, or screen capture,
-the agent calls `lobe-activator.activateTools` with `identifiers: ["lobe-computer-use"]`
+including reading or sending messages in the user's own desktop chat apps,
+the agent calls `lobe-activator.activateTools` with `identifiers: ["builtin-computer-use"]`
 and a short `reason`. The next model call receives the API schema and operation guidance.
 Ordinary conversation, web research, and file or shell work do not need this tool.
 
@@ -49,8 +50,9 @@ Preview command headers and lifecycle states in the Dev Dock's Render Gallery un
 Use Local System for shell commands or file operations. AUV does not accept shell syntax and needs
 a desktop client that supports its runtime.
 
-The public identifier is `lobe-computer-use`; the private package and desktop service keep
-the AUV backend name. Client, server, and Gateway routing use the new identifier. A read-only inspector
+The public identifier is `builtin-computer-use`; the private package and desktop service keep
+the AUV backend name. It was `lobe-computer-use` before: saved agent settings, approvals and
+messages under that id resolve to the current one when read. A read-only inspector
 alias preserves historical `lobe-auv` messages; it does not enable old execution requests. Local
 System image reads have a separate viewing label, including screenshot artifacts. They
 are called images because the read-file result does not identify screenshot provenance.
@@ -58,7 +60,9 @@ are called images because the read-file result does not identify screenshot prov
 ## Runtime and compatibility
 
 Desktop ships matching `@auv-js/cli` and `@auv-js/sdk` 0.0.16. The existing device
-system-info response advertises `supportedTools: ['lobe-computer-use']`; the server
+system-info response advertises `supportedTools: ['lobe-computer-use']`, and calls reach the
+device under that same name (`COMPUTER_USE_IDENTIFIER`). It is the device protocol's name and
+stays, because installed desktop apps and CLIs match it exactly. The server
 filters discovery/activation and checks again before forwarding a call. Older
 Gateway clients omit this field and do not receive Computer Use. Standalone Electron
 retains its existing in-process client execution path. Capability-query failures

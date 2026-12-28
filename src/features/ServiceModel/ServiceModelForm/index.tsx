@@ -61,11 +61,16 @@ type RowKey = typeof DEFAULT_AGENT_ROW | DisplaySlot;
 /**
  * Each tier is a top-level picker with the tasks that follow it folded under
  * it. 新建助理 lives in `defaultAgent`, not in a tier, but reads as a main-model
+ * task, and 话题自动摘要 keeps its own recommended model but reads as a Flash
  * task. A tier with a single task needs no 「高级」: the tier is that task.
  */
 const TIERS: { key: ServiceModelTier; modelKind: ModelKind; rows: RowKey[] }[] = [
   { key: 'main', modelKind: 'chat', rows: [DEFAULT_AGENT_ROW, ...SERVICE_MODEL_TIER_SLOTS.main] },
-  { key: 'flash', modelKind: 'chat', rows: SERVICE_MODEL_TIER_SLOTS.flash },
+  {
+    key: 'flash',
+    modelKind: 'chat',
+    rows: [...SERVICE_MODEL_TIER_SLOTS.flash, 'topicAutoSummary'],
+  },
   // The verifier reads screenshot evidence; a text-only model cannot judge it.
   { key: 'verify', modelKind: 'vision', rows: SERVICE_MODEL_TIER_SLOTS.verify },
   { key: 'embedding', modelKind: 'embedding', rows: SERVICE_MODEL_TIER_SLOTS.embedding },
@@ -88,6 +93,7 @@ const sectionOf = (row: RowKey | UserServiceModelConfigKey): Section => {
   if (row === ASR_ROW) return 'voice';
   if (row === FILE_EMBEDDING_ROW) return FILE_EMBEDDING_ROW;
   if (row === 'channelRouting') return 'channelRouting';
+  if (row === 'topicAutoSummary') return 'flash';
   return tierOfSlot(row) ?? 'main';
 };
 

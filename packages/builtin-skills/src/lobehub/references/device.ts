@@ -25,7 +25,7 @@ on a server). Reach one to run shell commands there.
 
 ## One-time passwords (Channel runs)
 
-- \`lh device secret ask --label <text> --terminal <terminalId> [--device <deviceId>] [--reason <text>] [--json]\` - Post a card asking the user for a one-time password (\`sudo\`, \`ssh\`) while an \`lh term\` session on that desktop is sitting at its password prompt; end your turn saying the card is there
+- \`lh device secret ask --label <text> --terminal <terminalId> [--device <deviceId>] [--reason <text>] [--json]\` - Post a card asking the user for a one-time password (\`sudo\`, \`ssh\` or any other command that hides what is typed) while an \`lh term\` session on that desktop is sitting at its password prompt; end your turn saying the card is there
 - \`lh device secret ask --label <text> --field [--device <deviceId>] [--reason <text>] [--json]\` - Same, for a password field that currently has focus on that desktop
 - \`lh device secret type <handle> [--terminal <terminalId>] [--device <deviceId>] [--json]\` - Type the one-time \`secret://…\` handle returned to your next run into the same target
 

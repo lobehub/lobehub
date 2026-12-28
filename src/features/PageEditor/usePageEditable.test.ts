@@ -53,4 +53,22 @@ describe('usePageEditable in a collaboration room', () => {
 
     expect(renderHook(() => usePageEditable()).result.current).toBe(false);
   });
+
+  it('stays read-only while the page is open for reading', () => {
+    editorState.value = { ...editorState.value, reading: true };
+
+    expect(renderHook(() => usePageEditable()).result.current).toBe(false);
+  });
+});
+
+describe('usePageEditable without a collaboration room', () => {
+  it.each([
+    [undefined, true],
+    [true, false],
+  ])('reading %s -> editable %s', (reading, editable) => {
+    lock.lockedByOther = false;
+    editorState.value = { documentId: 'doc_1', reading };
+
+    expect(renderHook(() => usePageEditable()).result.current).toBe(editable);
+  });
 });

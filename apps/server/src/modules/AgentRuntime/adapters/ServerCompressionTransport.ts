@@ -10,6 +10,7 @@ import type {
   CompressionPromptInput,
   CompressionPromptResult,
   CompressionTransport,
+  RunIdentity,
 } from '@lobechat/agent-runtime';
 import { resolveContextCompressionModel, USD_TO_CNY } from '@lobechat/const';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
@@ -25,7 +26,7 @@ import { appEnv } from '@/envs/app';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { MessageService } from '@/server/services/message';
 
-import { type RunIdentity, selectRunRows } from '../runHistory';
+import { selectRunRows } from '../runHistory';
 
 /**
  * Server {@link CompressionTransport} adapter — owns DB-backed compression

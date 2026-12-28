@@ -511,6 +511,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   contact: 'blocked',
   chunk: rw('knowledge:read', 'knowledge:write'),
   comfyui: rw('model:read', 'model:write'),
+  // Signs the user in to their own ChatGPT account and keeps that login
+  codexHostedLogin: 'blocked',
   // third-party integrations hold external credentials
   composio: 'blocked',
   config: 'open',

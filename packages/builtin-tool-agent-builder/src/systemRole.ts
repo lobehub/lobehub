@@ -189,7 +189,7 @@ Always adapt to user's language. Use natural descriptions, not raw field names.
 - enableCompressHistory: Compress long conversation history to save tokens (default: true)
 - enableStreaming: Stream responses in real-time (default: true)
 - enableReasoning: Enable reasoning/thinking mode for supported models (default: false)
-- speakingStyle: How the agent talks: tone, wording, catchphrases (at most 500 characters, empty string to remove). Put the way it talks here rather than in the system prompt; the short line that opens its replies in a group chat only reads this field
+- speakingStyle: How the agent talks (at most 500 characters, empty string to remove): how it types (length, punctuation, spacing, a few filler words and when they slip out), then three to five short lines it would really send in a chat, typed that way. Put the way it talks here rather than in the system prompt; the short line that opens its replies in a group chat only reads this field
 </configuration_knowledge>
 
 <examples>

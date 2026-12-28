@@ -59,7 +59,6 @@ export default {
   'navigation.noPages': 'No pages yet',
   'navigation.onboarding': 'Onboarding',
   'navigation.character': 'Character card',
-  'navigation.opening': 'Opening settings',
   'navigation.page': 'Page',
   'navigation.pages': 'Pages',
   'navigation.permission': 'Permissions',

@@ -3,6 +3,7 @@ import type {
   MessageTransport,
   QueryMessagesInput,
   QueryMessagesOptions,
+  RunIdentity,
   RuntimeMessageRef,
   RuntimeToolMessage,
   UpdateToolMessageInput,
@@ -25,7 +26,7 @@ import {
   isMidOperationReferenceMissingError,
 } from '../messagePersistErrors';
 import { unwrapPgError } from '../pgError';
-import { readRunHistory, type RunIdentity, selectRunRows } from '../runHistory';
+import { readRunHistory, selectRunRows } from '../runHistory';
 
 /**
  * Server {@link MessageTransport} adapter — delegates to `MessageModel` (DB).
@@ -110,6 +111,16 @@ export class ServerMessageTransport implements MessageTransport {
     // visitor turns run under the creator's identity, so the runtime must be able to
     // delete rows the creator-facing delete guard fails closed on.
     await this.messageModel.deleteMessage(id, { includeShareVisitor: true });
+  }
+
+  async queryMessageGroupIds(params: {
+    threadId?: string;
+    topicId: string;
+  }): Promise<Map<string, string>> {
+    const rows = await this.messageModel.queryTopicMessageTree(params);
+    return new Map(
+      rows.flatMap(({ id, messageGroupId }) => (messageGroupId ? [[id, messageGroupId]] : [])),
+    );
   }
 
   async findToolMessageIdByToolCallId(

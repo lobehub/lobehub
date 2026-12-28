@@ -23,6 +23,13 @@ const log = debug('context-engine:processor:RevokedDocumentResultFilter');
 const KNOWLEDGE_BASE_IDENTIFIER = 'builtin-knowledge-base';
 const AGENT_DOCUMENTS_IDENTIFIER = 'lobe-agent-documents';
 
+/** Whether every id such a tool returns names a document or an uploaded file. */
+export const isDocumentTool = (identifier?: string) =>
+  !!identifier &&
+  [KNOWLEDGE_BASE_IDENTIFIER, AGENT_DOCUMENTS_IDENTIFIER].includes(
+    normalizeBuiltinToolIdentifier(identifier),
+  );
+
 // History written before a tool was renamed carries its old id; missing it here
 // would let a deleted document's text back into the context.
 const isDocumentReadTool = (calledIdentifier?: string, apiName?: string) => {

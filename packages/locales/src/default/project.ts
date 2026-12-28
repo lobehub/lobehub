@@ -219,8 +219,6 @@ export default {
     'Enter a GitHub repository URL, such as https://github.com/owner/repo.',
   'createFromGithub.urlLabel': 'Or paste a repository URL',
   'createFromGithub.urlPlaceholder': 'https://github.com/owner/repo',
-  'disabled.action': 'Enable in Labs',
-  'disabled.title': 'Project workspaces are an alpha experiment',
   'delete.confirm.continue': 'Delete project',
   'delete.confirm.kept.files': "Files in the project's device folders",
   'delete.confirm.kept.work': 'Tasks, goals, topics and channels',
@@ -781,5 +779,5 @@ export default {
     "No project folder here, so it uses the device's default directory",
   'settings.agentDeviceAddDirectory': 'Add project folder',
   'settings.agentDevicesHint':
-    "These agents run on their own device and don't follow the order above. Without a project folder there, they use the agent's own working directory. While the device is offline, Claude Code and Codex use the cloud sandbox, and device-only agents stop and tell you why.",
+    "These agents run on their own device and don't follow the order above. Without a project folder there, they use the agent's own working directory. While the device is offline, Claude Code uses the cloud sandbox, and device-only agents stop and tell you why.",
 };

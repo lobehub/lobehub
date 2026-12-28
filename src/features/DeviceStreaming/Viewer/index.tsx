@@ -14,6 +14,7 @@ import { canvasPictureGeometry } from './pictureGeometry';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
+import SystemKeysNotice from './SystemKeysNotice';
 import UnlockPanel from './UnlockPanel';
 import { useRemoteCursor } from './useRemoteCursor';
 import ViewerActions from './ViewerActions';
@@ -171,6 +172,7 @@ const StreamViewer = memo<StreamViewerProps>(
             }}
           />
           <UnlockPanel deviceId={deviceId} deviceName={name} snapshot={snapshot} viewer={viewer} />
+          <SystemKeysNotice deviceName={name} snapshot={snapshot} />
           {!simulatorsOnly && (
             <FileTransfers
               deviceName={name}

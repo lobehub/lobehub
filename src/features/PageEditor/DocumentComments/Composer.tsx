@@ -2,6 +2,7 @@ import type { DocumentCommentJson, DocumentCommentSelectionAnchor } from '@lobec
 import { ChatInput, ChatInputActionBar, SendButton, useEditor } from '@lobehub/editor/react';
 import { Avatar, Button, Flexbox, toast } from '@lobehub/ui';
 import { nanoid } from 'nanoid';
+import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -268,6 +269,8 @@ export type ComposerAnchorMode = 'gutter' | 'inline' | 'none';
 
 interface ComposerProps {
   anchorMode?: ComposerAnchorMode;
+  /** One line that grows with the text and then scrolls, for a composer fixed at an edge. */
+  dock?: boolean;
   documentId: string;
   /**
    * Whether the gutter composer's card is positioned and visible. The gutter
@@ -275,11 +278,14 @@ interface ComposerProps {
    * take the caret, so the focus for a fresh selection waits on this.
    */
   focusReady?: boolean;
+  /** Shown inside the box, above the text. Only in the `dock` layout. */
+  header?: ReactNode;
   /** Dismiss a reply box: the draft is dropped and the caller closes it. */
   onCancel?: () => void;
-  onSubmit: (input: DocumentCommentSubmitInput) => Promise<void>;
+  onSubmit: (input: DocumentCommentSubmitInput) => Promise<unknown>;
   onSuccess?: () => void;
   parentCommentId?: string;
+  placeholder?: string;
   /**
    * The bare layout used beside the text: no avatar, no quote row, no
    * emphasis ring, actions underneath. The gutter composer always uses it;
@@ -291,12 +297,15 @@ interface ComposerProps {
 const Composer = memo<ComposerProps>(
   ({
     anchorMode = 'none',
+    dock = false,
     documentId,
     focusReady = true,
+    header,
     onCancel,
     onSubmit,
     onSuccess,
     parentCommentId,
+    placeholder,
     plain = false,
   }) => {
     const { t } = useTranslation('file');
@@ -320,6 +329,7 @@ const Composer = memo<ComposerProps>(
     const isRootComposer = !parentCommentId;
     const isGutterComposer = isRootComposer && anchorMode === 'gutter';
     const isPlain = isGutterComposer || plain;
+    const isFlush = isPlain || dock;
     const adoptsAnchor = isRootComposer && anchorMode !== 'none';
     // An anchor-adopting composer (gutter or inline) and the document-level
     // composer beside it can be open at the same time, so each keeps its own
@@ -516,6 +526,11 @@ const Composer = memo<ComposerProps>(
     const gutterPick = isGutterComposer && anchor ? pickVersion || 1 : 0;
     useGutterComposerFocus({ editorRef, pick: gutterPick, ready: focusReady, rootRef });
 
+    // A reply box opens under its comment, which can be past the edge of what is on screen.
+    useEffect(() => {
+      if (parentCommentId) rootRef.current?.scrollIntoView({ block: 'nearest' });
+    }, [parentCommentId]);
+
     const clearAnchor = useCallback(() => {
       setDraft((current) => ({ ...current, selectionAnchor: undefined }));
       setPendingCommentAnchor(undefined);
@@ -539,22 +554,22 @@ const Composer = memo<ComposerProps>(
     draftRef.current = draft;
     const cancelRef = useRef(cancel);
     cancelRef.current = cancel;
+    const dismissIfEmpty = useCallback(() => {
+      const current = draftRef.current;
+      const attachments = getEditorAttachmentStateFromJson(current.editorData);
+      if (
+        current.content.trim() ||
+        attachments.hasCompletedAttachments ||
+        attachments.hasIncompleteAttachments
+      )
+        return;
+      cancelRef.current();
+    }, []);
     useEffect(() => {
       if (!isGutterComposer || !bodyElement) return;
-      const handlePointerDown = () => {
-        const current = draftRef.current;
-        const attachments = getEditorAttachmentStateFromJson(current.editorData);
-        if (
-          current.content.trim() ||
-          attachments.hasCompletedAttachments ||
-          attachments.hasIncompleteAttachments
-        )
-          return;
-        cancelRef.current();
-      };
-      bodyElement.addEventListener('mousedown', handlePointerDown);
-      return () => bodyElement.removeEventListener('mousedown', handlePointerDown);
-    }, [bodyElement, isGutterComposer]);
+      bodyElement.addEventListener('mousedown', dismissIfEmpty);
+      return () => bodyElement.removeEventListener('mousedown', dismissIfEmpty);
+    }, [bodyElement, dismissIfEmpty, isGutterComposer]);
 
     const submit = useCallback(async () => {
       const editorValue = editorRef.current?.getValue() ?? {
@@ -678,18 +693,20 @@ const Composer = memo<ComposerProps>(
     const editorNode = (
       <DocumentCommentEditor
         autoFocus={Boolean(parentCommentId) || isGutterComposer}
+        compact={dock}
         disabled={submitting}
         editor={editor}
         entityId={draft.clientId}
-        flush={isPlain}
+        flush={isFlush}
         getPopupContainer={() => inputRef.current}
         initialContent={draft.content}
         initialEditorData={draft.editorData}
         ref={editorRef}
         placeholder={
-          parentCommentId
+          placeholder ??
+          (parentCommentId
             ? t('pageEditor.comments.replyPlaceholder')
-            : t('pageEditor.comments.placeholder')
+            : t('pageEditor.comments.placeholder'))
         }
         onChange={({ content, editorData }) => {
           setDraft((current) => ({ ...current, content, editorData }));
@@ -711,12 +728,58 @@ const Composer = memo<ComposerProps>(
       />
     );
 
+    if (dock) {
+      return (
+        <div ref={rootRef}>
+          <ChatInput
+            className={composerClassNames.dock}
+            maxHeight={COMMENT_INPUT_MAX_HEIGHT}
+            minHeight={0}
+            resize={false}
+            slashMenuRef={inputRef}
+            styles={{ body: { overflow: 'visible', padding: 0 } }}
+            header={
+              <>
+                {header}
+                {showTypoBar && <TypoBar editor={editor} />}
+              </>
+            }
+            onBodyClick={() => editor.focus()}
+          >
+            <Flexbox horizontal align={'flex-end'} className={composerClassNames.dockRow} gap={4}>
+              <div className={composerClassNames.dockMenu}>{attachmentMenu}</div>
+              <div className={composerClassNames.dockEditor}>{editorNode}</div>
+              <SendButton
+                className={composerClassNames.dockSend}
+                disabled={!canSend}
+                loading={submitting}
+                shape={'round'}
+                size={28}
+                title={t('pageEditor.comments.publish')}
+                type={'primary'}
+                onClick={() => void submit()}
+              />
+            </Flexbox>
+          </ChatInput>
+        </div>
+      );
+    }
+
     // Beside the text the selection is already visible in the body, so the
     // box is a plain input with its actions underneath — no quote row, no
     // avatar, no emphasis ring.
     if (isPlain) {
       return (
-        <Flexbox gap={8} ref={rootRef}>
+        <Flexbox
+          gap={8}
+          ref={rootRef}
+          // The editor keeps every Escape to itself. An open mention list is not
+          // affected: its trigger character is content.
+          onKeyDownCapture={(event) => {
+            if (isGutterComposer && event.key === 'Escape' && !event.nativeEvent.isComposing)
+              dismissIfEmpty();
+          }}
+        >
           <ChatInput
             className={composerClassNames.plain}
             header={showTypoBar ? <TypoBar editor={editor} /> : undefined}

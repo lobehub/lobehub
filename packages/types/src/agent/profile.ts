@@ -57,6 +57,10 @@ export interface AgentCharacterNote {
 /** Notes sit side by side under the sheet, which has room for this many. */
 export const AGENT_CHARACTER_NOTE_COUNT = 4;
 
+/** Labels stand in one row beside the name. */
+export const AGENT_PERSONA_TRAIT_COUNT = 5;
+export const AGENT_PERSONA_TRAIT_LENGTH = 20;
+
 /**
  * Who an agent *is*: the character sheet a user shapes and the artwork that
  * depicts it. One bag rather than a column per trait — none of this is ever a

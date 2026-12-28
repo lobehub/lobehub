@@ -41,6 +41,7 @@ import SkillListRow, {
   useSkillListVariant,
 } from './SkillListRow';
 import { styles } from './style';
+import { useDisconnectAccountsNote } from './useDisconnectAccountsNote';
 import { useLobehubSkillScope } from './useLobehubSkillScope';
 
 const POLL_INTERVAL_MS = 1000;
@@ -97,6 +98,7 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
 
     const checkStatus = useToolStore((s) => s.checkLobehubSkillStatus);
     const revokeConnect = useToolStore((s) => s.revokeLobehubSkill);
+    const accountsNote = useDisconnectAccountsNote(provider.id);
     const getAuthorizeUrl = useToolStore((s) => s.getLobehubSkillAuthorizeUrl);
     const setActionError = useToolStore((s) => s.setLobehubSkillError);
     const actionError = useToolStore(lobehubSkillStoreSelectors.getServerError(provider.id));
@@ -253,11 +255,14 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
 
     const handleDisconnect = () => {
       if (!canEdit) return;
+      const disconnectNotes = [accountsNote, scope.disconnectNote].filter((note) => !!note);
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
-        content: scope.disconnectNote ? (
+        content: disconnectNotes.length ? (
           <Flexbox gap={8}>
-            <span>{scope.disconnectNote}</span>
+            {disconnectNotes.map((note) => (
+              <span key={note}>{note}</span>
+            ))}
             <span>{t('tools.lobehubSkill.disconnectConfirm.desc', { name: provider.label })}</span>
           </Flexbox>
         ) : (

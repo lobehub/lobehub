@@ -121,7 +121,7 @@ describe('builtin tool registry', () => {
   });
 
   it('includes AUV in builtin identifiers', () => {
-    expect(AuvIdentifier).toBe('lobe-computer-use');
+    expect(AuvIdentifier).toBe('builtin-computer-use');
     expect(AuvManifest.meta.title).toBe('Computer Use');
     expect(AuvManifest.api[0].parameters.properties).toHaveProperty('reasoning');
     expect(AuvManifest.api[0].parameters.required).toEqual(['argv']);
@@ -135,7 +135,7 @@ describe('builtin tool registry', () => {
     // AUV was registered as a builtin without a matching inspector registration.
     // The chat therefore fell back to the API name and hid the command being invoked.
     // Registering the AUV inspector makes command context available in every lifecycle phase.
-    /** @example lobe-computer-use/runCommand resolves a component in the central registry. */
+    /** @example builtin-computer-use/runCommand resolves a component in the central registry. */
     expect(getBuiltinInspector(AuvIdentifier, AuvApiName.runCommand)).toBeDefined();
   });
 
@@ -156,7 +156,7 @@ describe('builtin tool registry', () => {
     /** @example A single "hello world" argument and an empty argument remain distinguishable. */
     expect(view.getByText('auv invoke input.typeText "hello world" ""')).toBeVisible();
     /** @example AUV uses a localized command label instead of the raw runCommand API name. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.input')).toBeVisible();
+    expect(view.getByText('builtins.builtin-computer-use.inspector.input')).toBeVisible();
   });
 
   /** @example Streaming begins with a label and progressively reveals the AUV command. */
@@ -167,7 +167,7 @@ describe('builtin tool registry', () => {
     const baseProps = { apiName: AuvApiName.runCommand, args: {}, identifier: AuvIdentifier };
     const view = render(createElement(Inspector, { ...baseProps, isArgumentsStreaming: true }));
     /** @example The empty streaming phase pulses a non-empty localized title. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.operate.loading')).toHaveClass(
+    expect(view.getByText('builtins.builtin-computer-use.inspector.operate.loading')).toHaveClass(
       shinyTextStyles.shinyText,
     );
 
@@ -192,7 +192,7 @@ describe('builtin tool registry', () => {
     /** @example Completed arguments supersede the partial command during execution. */
     expect(view.getByText('auv invoke display.list')).toBeVisible();
     /** @example Execution keeps the shared loading animation. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.inspect.loading')).toHaveClass(
+    expect(view.getByText('builtins.builtin-computer-use.inspector.inspect.loading')).toHaveClass(
       shinyTextStyles.shinyText,
     );
   });
@@ -213,7 +213,7 @@ describe('builtin tool registry', () => {
     /** @example The failed command is still identifiable in conversation history. */
     expect(view.getByText('auv invoke display.capture')).toBeVisible();
     /** @example A finished failure does not keep pulsing as if it were running. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.capture')).not.toHaveClass(
+    expect(view.getByText('builtins.builtin-computer-use.inspector.capture')).not.toHaveClass(
       shinyTextStyles.shinyText,
     );
   });
@@ -242,7 +242,7 @@ describe('builtin tool registry', () => {
       }),
     );
     expect(
-      view.getByText(`builtins.lobe-computer-use.inspector.${activity}.loading`),
+      view.getByText(`builtins.builtin-computer-use.inspector.${activity}.loading`),
     ).toBeVisible();
     expect(view.getByText('Find the search field')).toBeVisible();
     expect(view.queryByText(`auv invoke ${command}`)).toBeNull();
@@ -261,7 +261,7 @@ describe('builtin tool registry', () => {
         },
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.help.loading')).toBeVisible();
+    expect(view.getByText('builtins.builtin-computer-use.inspector.help.loading')).toBeVisible();
     expect(view.getByText('Check capture options')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
@@ -270,7 +270,7 @@ describe('builtin tool registry', () => {
         isLoading: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.preview.loading')).toBeVisible();
+    expect(view.getByText('builtins.builtin-computer-use.inspector.preview.loading')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
         ...base,
@@ -278,7 +278,7 @@ describe('builtin tool registry', () => {
         isLoading: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.input.loading')).toBeVisible();
+    expect(view.getByText('builtins.builtin-computer-use.inspector.input.loading')).toBeVisible();
   });
 
   it('distinguishes reading an image from reading a text file', () => {
@@ -326,7 +326,7 @@ describe('builtin tool registry', () => {
         toolCallId: 'computer-use-capture',
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.capture.loading')).toBeVisible();
+    expect(view.getByText('builtins.builtin-computer-use.inspector.capture.loading')).toBeVisible();
     expect(view.getByText('Check the search result')).toBeVisible();
   });
 
@@ -345,24 +345,27 @@ describe('builtin tool registry', () => {
     expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading')).toBeVisible();
   });
 
-  it('renders historical AUV calls without advertising the retired identifier', () => {
-    expect(getBuiltinInspector('lobe-auv', AuvApiName.runCommand)).toBe(
-      getBuiltinInspector(AuvIdentifier, AuvApiName.runCommand),
-    );
-    expect(builtinToolIdentifiers).not.toContain('lobe-auv');
-    const view = render(
-      createElement(ToolInspector, {
-        apiName: AuvApiName.runCommand,
-        arguments: JSON.stringify({ argv: ['invoke', 'input.pressKeys', 'return'] }),
-        identifier: 'lobe-auv',
-        isExpanded: false,
-        messageId: 'msg-historical-auv',
-        result: { content: null, error: { message: 'Input failed' } },
-        toolCallId: 'historical-auv',
-      }),
-    );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.keyboard')).toBeVisible();
-  });
+  it.each(['lobe-auv', 'lobe-computer-use'])(
+    'renders historical %s calls without advertising the retired identifier',
+    (identifier) => {
+      expect(getBuiltinInspector(identifier, AuvApiName.runCommand)).toBe(
+        getBuiltinInspector(AuvIdentifier, AuvApiName.runCommand),
+      );
+      expect(builtinToolIdentifiers).not.toContain(identifier);
+      const view = render(
+        createElement(ToolInspector, {
+          apiName: AuvApiName.runCommand,
+          arguments: JSON.stringify({ argv: ['invoke', 'input.pressKeys', 'return'] }),
+          identifier,
+          isExpanded: false,
+          messageId: 'msg-historical-auv',
+          result: { content: null, error: { message: 'Input failed' } },
+          toolCallId: 'historical-auv',
+        }),
+      );
+      expect(view.getByText('builtins.builtin-computer-use.inspector.keyboard')).toBeVisible();
+    },
+  );
 
   it('keeps Computer Use out of the always-on tools', () => {
     expect(alwaysOnToolIds).not.toContain(AuvIdentifier);

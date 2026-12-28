@@ -209,6 +209,25 @@ describe('Market connection in the browser', () => {
     expect(await response.text()).toContain('/oauth/callback/social?');
   });
 
+  it.each([
+    ['this app', APP],
+    ['a self-hosted app', 'http://192.168.1.5:3210'],
+  ])('tells %s that adding an account was denied', async (_name, origin) => {
+    const flow = await startFlow();
+    upstream.mockResolvedValueOnce(
+      Response.json({
+        redirectUrl: `${origin}/oauth/callback/success?provider=github&flow=account&oauth=error&error=denied`,
+        success: false,
+      }),
+    );
+
+    const response = await post(flow);
+
+    expect(await response.text()).toContain(
+      `content="0;url=${origin}/oauth/callback/success?provider=github&#38;flow=account&#38;oauth=error&#38;error=denied&#38;reason=market_connect_failed"`,
+    );
+  });
+
   it.each(['https://lobehub.com', 'https://app.lobehub.com'])(
     'completes on %s a connection of the official cloud started on either host',
     async (origin) => {

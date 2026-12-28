@@ -20,7 +20,6 @@ export type BuiltinAgentProfileTab =
   | 'instruction'
   | 'knowledge'
   | 'mail'
-  | 'opening'
   | 'permission'
   | 'profile'
   | 'self-evolving'
@@ -55,7 +54,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const PROFILE_SEGMENTS = [
-  'profile|character|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
+  'profile|character|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|graph|inbox',
   'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
   'deliveries|statistics|permission|share',
   ...businessAgentProfileTabs,
@@ -92,14 +91,12 @@ export const buildAgentProfileTabOptions = ({
   active,
   automationsSupported = false,
   canConfigure,
-  characterSupported = false,
   deliveriesSupported = false,
   graphSupported = false,
   hosted = false,
   instructionSupported,
   labels,
   mailSupported,
-  openingSupported = false,
   permissionSupported = false,
   selfLearningSupported,
   shareSupported,
@@ -110,8 +107,6 @@ export const buildAgentProfileTabOptions = ({
   /** Inbound webhooks are switched on for this member (`webhook`). */
   automationsSupported?: boolean;
   canConfigure: boolean;
-  /** This surface lists the character card; mobile has its own settings screen. */
-  characterSupported?: boolean;
   /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
   deliveriesSupported?: boolean;
   /** The Graph runtime option applies to this agent on this surface (`graph`). */
@@ -128,8 +123,6 @@ export const buildAgentProfileTabOptions = ({
   instructionSupported?: boolean;
   labels: Record<BuiltinAgentProfileTab, string>;
   mailSupported: boolean;
-  /** This surface lists the opening page; mobile has its own settings screen. */
-  openingSupported?: boolean;
   /** The agent lives in a workspace and this surface lists the page (`permission`). */
   permissionSupported?: boolean;
   selfLearningSupported: boolean;
@@ -143,7 +136,7 @@ export const buildAgentProfileTabOptions = ({
   webhookSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
-  const showCharacter = (canConfigure && characterSupported) || active === 'character';
+  const showCharacter = canConfigure || active === 'character';
   // Pages that edit the agent configuration share the Profile access gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
@@ -158,7 +151,6 @@ export const buildAgentProfileTabOptions = ({
   const showTools = (canConfigure && !heterogeneous) || active === 'tools';
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
   const showCredentials = (canConfigure && !heterogeneous) || active === 'credentials';
-  const showOpening = (canConfigure && openingSupported) || active === 'opening';
   const showGraph = (canConfigure && graphSupported) || active === 'graph';
   // A hosted agent already lives on its own platform, with its own presence there: LobeHub reaches
   // it through its inbox alone, so it gets no LobeHub mail address and no IM bots.
@@ -188,7 +180,6 @@ export const buildAgentProfileTabOptions = ({
     showCharacter ? { label: labels.character, value: 'character' as const } : null,
     showInstruction ? { label: labels.instruction, value: 'instruction' as const } : null,
     showKnowledge ? { label: labels.knowledge, value: 'knowledge' as const } : null,
-    showOpening ? { label: labels.opening, value: 'opening' as const } : null,
     showEngine ? { label: labels.engine, value: 'engine' as const } : null,
     showEnvironment ? { label: labels.environment, value: 'environment' as const } : null,
     showTools ? { label: labels.tools, value: 'tools' as const } : null,
@@ -229,7 +220,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
   tabs: BuiltinAgentProfileTab[];
 }[] = [
   { key: 'profile', tabs: ['profile'] },
-  { key: 'shape', tabs: ['character', 'instruction', 'knowledge', 'opening'] },
+  { key: 'shape', tabs: ['character', 'instruction', 'knowledge'] },
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills', 'credentials'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },

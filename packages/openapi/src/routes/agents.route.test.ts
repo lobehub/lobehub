@@ -203,6 +203,52 @@ describe('agent detail and deletion', () => {
   });
 });
 
+describe('agent names', () => {
+  const create = async (title: string, name?: string) => {
+    const agent = await json(await request('/', { body: { title }, method: 'POST' }));
+    if (name) await db.update(agents).set({ name }).where(eq(agents.id, agent.id));
+    return agent.id as string;
+  };
+  const search = async (keyword: string) => {
+    const page = await json(await request(`/?keyword=${encodeURIComponent(keyword)}`));
+    expect(() => AgentListSchema.parse(page)).not.toThrow();
+    expect(page.total).toBe(page.agents.length);
+    return page.agents.map((agent: any) => agent.id);
+  };
+
+  it('returns the name beside the title in the list and the detail', async () => {
+    const named = await create('Health Assistant', 'Alice');
+    const unnamed = await create('Writer');
+
+    const { agents: list } = await json(await request('/'));
+    const byId = Object.fromEntries(list.map((agent: any) => [agent.id, agent]));
+    expect(byId[named]).toMatchObject({ name: 'Alice', title: 'Health Assistant' });
+    expect(byId[unnamed]).toMatchObject({ name: null, title: 'Writer' });
+
+    const detail = await json(await request(`/${named}`));
+    expect(detail).toMatchObject({ name: 'Alice', title: 'Health Assistant' });
+    expect(() => AgentDetailSchema.parse(detail)).not.toThrow();
+  });
+
+  it('finds an agent by a keyword in its name or its title', async () => {
+    const named = await create('Health Assistant', 'Alice');
+    const unnamed = await create('Writer');
+
+    expect(await search('alic')).toEqual([named]);
+    expect(await search('health')).toEqual([named]);
+    expect(await search('writer')).toEqual([unnamed]);
+    expect(await search('nobody')).toEqual([]);
+  });
+
+  it('keeps the personal filter when the keyword matches a name', async () => {
+    await create('Health Assistant', 'Alice');
+
+    const page = await json(await request('/?keyword=alice&personal=true'));
+    expect(page.agents).toEqual([]);
+    expect(page.total).toBe(0);
+  });
+});
+
 describe('agent list pagination', () => {
   const seed = async (count: number) => {
     for (let i = 0; i < count; i++) {

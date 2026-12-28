@@ -17,6 +17,7 @@ import {
   fromBase64Url,
   generateIdentity,
   identityFromSeed,
+  isPasswordProgram,
   pairedClientsFrom,
   pairingCode,
   parseClientPublicKey,
@@ -344,8 +345,8 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
 
   /**
    * Ask for the password a terminal is prompting for: a device terminal, or an `lh term` session
-   * on this machine (see {@link resolveTerminal}). It must already sit at a password prompt (sudo,
-   * ssh…, echo off); the request names that exact command.
+   * on this machine (see {@link resolveTerminal}). It must already sit at a password prompt (the
+   * input is hidden); the request names that exact command, and the person decides.
    */
   async requestForTerminal(
     params: SecretRequestParams & { terminalId: string },
@@ -360,7 +361,7 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
       executorId: params.executorId,
       label: params.label,
       runId: params.runId,
-      systemObserved: `\`${target.argvDisplay}\` is waiting for a password in ${terminal.place}`,
+      systemObserved: `\`${target.argvDisplay}\` is waiting for a password in ${terminal.place}${isPasswordProgram(state.foregroundCommand) ? '' : '. It is not a standard password program such as sudo: answer only if you recognise the command'}`,
       target,
     });
     this.ensureSweep();

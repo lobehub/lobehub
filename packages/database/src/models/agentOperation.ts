@@ -113,6 +113,8 @@ export interface HeteroIngestRejectionMarker {
   /** Events discarded with the refusal that stamped this marker. */
   droppedEvents: number;
   reason: HeteroIngestRejectionReason;
+  /** The newer run that had taken over the topic, when that is why the batch was refused. */
+  supersededBy?: string;
 }
 
 const sameServerDefaultRelayInvocation = (

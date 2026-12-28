@@ -87,9 +87,8 @@ const projectRoutes: RouteObject[] = [
     path: 'projects',
   },
   // The desktop project workspace (home, topics, tasks, settings, goals,
-  // dashboards, acceptance) inside the mobile page layout. Its layout gates on
-  // `enableProjects`, loads the project and registers the project sidebar,
-  // which mobile opens as a drawer.
+  // dashboards, acceptance) inside the mobile page layout. Its layout loads
+  // the project and registers the project sidebar, which mobile opens as a drawer.
   {
     children: [
       {

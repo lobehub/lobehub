@@ -20,7 +20,6 @@ import {
   agentInstructionRouteMeta,
   agentKnowledgeRouteMeta,
   agentMailRouteMeta,
-  agentOpeningRouteMeta,
   agentPermissionRouteMeta,
   agentProfileRouteMeta,
   agentSelfLearningRouteMeta,
@@ -347,18 +346,16 @@ export const agentPageChildren: RouteObject[] = [
     handle: { meta: agentCharacterRouteMeta },
     path: 'character',
   },
-  // The speaking style used to be a page of its own; it now sits below the character card.
+  // The speaking style and the opening used to be pages of their own; both now sit below the
+  // character card.
   {
     element: redirectElement('../character'),
     handle: LEGACY_REDIRECT_HANDLE,
     path: 'speaking',
   },
   {
-    element: dynamicElement(
-      () => import('@/routes/(main)/agent/opening'),
-      'Desktop > Chat > Opening Settings',
-    ),
-    handle: { meta: agentOpeningRouteMeta },
+    element: redirectElement('../character'),
+    handle: LEGACY_REDIRECT_HANDLE,
     path: 'opening',
   },
   {

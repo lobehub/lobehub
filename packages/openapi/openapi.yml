@@ -448,6 +448,10 @@ components:
           type:
             - string
             - "null"
+        name:
+          type:
+            - string
+            - "null"
         params:
           anyOf:
             - type: object
@@ -488,6 +492,7 @@ components:
         - description
         - id
         - model
+        - name
         - params
         - personal
         - plugins
@@ -546,6 +551,10 @@ components:
           type:
             - string
             - "null"
+        name:
+          type:
+            - string
+            - "null"
         params:
           anyOf:
             - type: object
@@ -594,6 +603,7 @@ components:
         - description
         - id
         - model
+        - name
         - params
         - personal
         - plugins
@@ -21735,6 +21745,7 @@ paths:
                       description: Reviews pull requests and explains the risky parts.
                       id: agt_6sQwJ3dVbX1m
                       model: gpt-5.1
+                      name: null
                       params:
                         temperature: 0.3
                       personal: false
@@ -21925,6 +21936,7 @@ paths:
                   description: Reviews pull requests and explains the risky parts.
                   id: agt_6sQwJ3dVbX1m
                   model: gpt-5.1
+                  name: null
                   params:
                     temperature: 0.3
                   personal: false
@@ -26645,6 +26657,914 @@ paths:
                       minLength: 1
                     - type: "null"
               additionalProperties: false
+  /api/v1/anthropic/v1/messages:
+    post:
+      operationId: anthropic.createMessage
+      tags:
+        - anthropic
+      description: >-
+        Anthropic Messages API: point an Anthropic SDK or Claude Code at
+        `/api/v1/anthropic` with a LobeHub API key (`x-api-key` or
+        `Authorization: Bearer`; restricted keys need `model:invoke`). Any
+        enabled chat model can answer, not only Claude. Supported: `system`,
+        `messages` (text, images, tool use and results, thinking blocks),
+        `tools` / `tool_choice`, `max_tokens`, `temperature`, `top_p`,
+        `thinking` and `stream`; other fields are ignored. With `stream: true`
+        the body is `text/event-stream` with the Messages API events. Model ids
+        are `<provider>/<model>` (`lobehub/deepseek-flash`,
+        `openrouter/openai/gpt-4o`), one per enabled chat model of the caller's
+        enabled providers; providers only the caller's device reaches are left
+        out. A bare model id resolves to the first provider that offers it.
+
+
+        **API key scopes:** any API key (no scope needed).
+      summary: Create a message (Anthropic-compatible)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items:
+                      oneOf:
+                        - type: object
+                          properties:
+                            signature:
+                              type: string
+                            thinking:
+                              type: string
+                            type:
+                              type: string
+                              const: thinking
+                          required:
+                            - signature
+                            - thinking
+                            - type
+                        - type: object
+                          properties:
+                            text:
+                              type: string
+                            type:
+                              type: string
+                              const: text
+                          required:
+                            - text
+                            - type
+                        - type: object
+                          properties:
+                            id:
+                              type: string
+                            input: {}
+                            name:
+                              type: string
+                            type:
+                              type: string
+                              const: tool_use
+                          required:
+                            - id
+                            - input
+                            - name
+                            - type
+                  id:
+                    type: string
+                  model:
+                    type: string
+                    description: "`<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back
+                      as `model`."
+                  role:
+                    type: string
+                    const: assistant
+                  stop_reason:
+                    type: string
+                    enum:
+                      - end_turn
+                      - max_tokens
+                      - tool_use
+                  stop_sequence:
+                    type: "null"
+                  type:
+                    type: string
+                    const: message
+                  usage:
+                    type: object
+                    properties:
+                      cache_creation_input_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                      cache_read_input_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                      input_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                      output_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                    required:
+                      - input_tokens
+                      - output_tokens
+                    additionalProperties: false
+                required:
+                  - content
+                  - id
+                  - model
+                  - role
+                  - stop_reason
+                  - stop_sequence
+                  - type
+                  - usage
+                additionalProperties: false
+            text/event-stream:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                required:
+                  - type
+                additionalProperties: {}
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+        "400":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "402":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Payment required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "404":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Resource not found
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      x-required-scopes: []
+  /api/v1/anthropic/v1/models:
+    get:
+      operationId: anthropic.listModels
+      tags:
+        - anthropic
+      description: >-
+        Anthropic-compatible model list: point an Anthropic SDK at
+        `/api/v1/anthropic` and call `models.list()`. Pages with `limit`
+        (1–1000, default 20), `after_id` and `before_id`. Model ids are
+        `<provider>/<model>` (`lobehub/deepseek-flash`,
+        `openrouter/openai/gpt-4o`), one per enabled chat model of the caller's
+        enabled providers; providers only the caller's device reaches are left
+        out. A bare model id resolves to the first provider that offers it.
+
+
+        **API key scopes:** `model:read`.
+      summary: List models (Anthropic-compatible)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        created_at:
+                          type: string
+                          description: Release date (ISO 8601); the Unix epoch when unknown
+                        display_name:
+                          type: string
+                        id:
+                          type: string
+                          description: "`<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back
+                            as `model`."
+                        type:
+                          type: string
+                          const: model
+                      required:
+                        - created_at
+                        - display_name
+                        - id
+                        - type
+                      additionalProperties: false
+                  first_id:
+                    type:
+                      - string
+                      - "null"
+                  has_more:
+                    type: boolean
+                  last_id:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - data
+                  - first_id
+                  - has_more
+                  - last_id
+                additionalProperties: false
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      x-required-scopes:
+        - model:read
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+  /api/v1/anthropic/v1/models/{id}:
+    get:
+      operationId: anthropic.getModel
+      tags:
+        - anthropic
+      parameters:
+        - description: A model id from the list, e.g. `openrouter/openai/gpt-4o`
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/WorkspaceId"
+      summary: Get a model (Anthropic-compatible)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created_at:
+                    type: string
+                    description: Release date (ISO 8601); the Unix epoch when unknown
+                  display_name:
+                    type: string
+                  id:
+                    type: string
+                    description: "`<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back
+                      as `model`."
+                  type:
+                    type: string
+                    const: model
+                required:
+                  - created_at
+                  - display_name
+                  - id
+                  - type
+                additionalProperties: false
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "404":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Resource not found
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`, `billing_error`,
+                          …"
+                    required:
+                      - message
+                      - type
+                    additionalProperties: false
+                  request_id:
+                    type: string
+                  type:
+                    type: string
+                    const: error
+                required:
+                  - error
+                  - request_id
+                  - type
+                additionalProperties: false
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      x-required-scopes:
+        - model:read
+      description: "**API key scopes:** `model:read`."
   /api/v1/api-keys:
     get:
       operationId: apiKeys.list
@@ -60160,6 +61080,1369 @@ paths:
             minLength: 1
           required: true
           description: The application client id (`lca_…`).
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+  /api/v1/openai/v1/models:
+    get:
+      operationId: openai.listModels
+      tags:
+        - openai
+      description: >-
+        OpenAI-compatible model list: point an OpenAI SDK at `/api/v1/openai/v1`
+        and call `models.list()`. Model ids are `<provider>/<model>`
+        (`lobehub/deepseek-flash`, `openrouter/openai/gpt-4o`), one per enabled
+        chat model of the caller's enabled providers; providers only the
+        caller's device reaches are left out. A bare model id resolves to the
+        first provider that offers it.
+
+
+        **API key scopes:** `model:read`.
+      summary: List models (OpenAI-compatible)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        created:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                          description: Release date as a Unix timestamp; 0 when unknown
+                        id:
+                          type: string
+                          description: "`<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back
+                            as `model`."
+                        object:
+                          type: string
+                          const: model
+                        owned_by:
+                          type: string
+                          description: The LobeHub provider id
+                      required:
+                        - created
+                        - id
+                        - object
+                        - owned_by
+                      additionalProperties: false
+                  object:
+                    type: string
+                    const: list
+                required:
+                  - data
+                  - object
+                additionalProperties: false
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      x-required-scopes:
+        - model:read
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+  /api/v1/openai/v1/models/{id}:
+    get:
+      operationId: openai.getModel
+      tags:
+        - openai
+      parameters:
+        - description: A model id from the list, e.g. `openrouter/openai/gpt-4o`
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/WorkspaceId"
+      summary: Get a model (OpenAI-compatible)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                    description: Release date as a Unix timestamp; 0 when unknown
+                  id:
+                    type: string
+                    description: "`<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back
+                      as `model`."
+                  object:
+                    type: string
+                    const: model
+                  owned_by:
+                    type: string
+                    description: The LobeHub provider id
+                required:
+                  - created
+                  - id
+                  - object
+                  - owned_by
+                additionalProperties: false
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "404":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Resource not found
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      x-required-scopes:
+        - model:read
+      description: "**API key scopes:** `model:read`."
+  /api/v1/openai/v1/chat/completions:
+    post:
+      operationId: openai.createChatCompletion
+      tags:
+        - openai
+      description: >-
+        OpenAI Chat Completions: point an OpenAI SDK at `/api/v1/openai/v1` and
+        call `chat.completions.create`. Runs one turn on the caller's own
+        provider settings and credits, like the chat UI; nothing is stored.
+        Supported: `messages` (text and `image_url` parts, tool calls and
+        results), `tools` / `tool_choice`, `max_completion_tokens` (or
+        `max_tokens`), `temperature`, `top_p`, `frequency_penalty`,
+        `presence_penalty`, `reasoning_effort`, `response_format`, `stream` and
+        `stream_options.include_usage`; other fields are ignored. Reasoning
+        comes back as `reasoning_content`. With `stream: true` the body is
+        `text/event-stream`: `data:` chunks ending with `data: [DONE]`. Model
+        ids are `<provider>/<model>` (`lobehub/deepseek-flash`,
+        `openrouter/openai/gpt-4o`), one per enabled chat model of the caller's
+        enabled providers; providers only the caller's device reaches are left
+        out. A bare model id resolves to the first provider that offers it.
+
+
+        **API key scopes:** `model:invoke`.
+      summary: Create a chat completion (OpenAI-compatible)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  choices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        finish_reason:
+                          type: string
+                          enum:
+                            - length
+                            - stop
+                            - tool_calls
+                        index:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                        logprobs:
+                          type: "null"
+                        message:
+                          type: object
+                          properties:
+                            content:
+                              type:
+                                - string
+                                - "null"
+                            reasoning_content:
+                              type: string
+                            refusal:
+                              type: "null"
+                            role:
+                              type: string
+                              const: assistant
+                            tool_calls:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  function:
+                                    type: object
+                                    properties:
+                                      arguments:
+                                        type: string
+                                      name:
+                                        type: string
+                                    required:
+                                      - arguments
+                                      - name
+                                    additionalProperties: false
+                                  id:
+                                    type: string
+                                  type:
+                                    type: string
+                                    const: function
+                                required:
+                                  - function
+                                  - id
+                                  - type
+                                additionalProperties: false
+                          required:
+                            - content
+                            - refusal
+                            - role
+                          additionalProperties: false
+                      required:
+                        - finish_reason
+                        - index
+                        - logprobs
+                        - message
+                      additionalProperties: false
+                  created:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  id:
+                    type: string
+                  model:
+                    type: string
+                    description: "`<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back
+                      as `model`."
+                  object:
+                    type: string
+                    const: chat.completion
+                  usage:
+                    type: object
+                    properties:
+                      completion_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                      completion_tokens_details:
+                        type: object
+                        properties:
+                          reasoning_tokens:
+                            type: integer
+                            minimum: -9007199254740991
+                            maximum: 9007199254740991
+                        required:
+                          - reasoning_tokens
+                      prompt_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                      prompt_tokens_details:
+                        type: object
+                        properties:
+                          cached_tokens:
+                            type: integer
+                            minimum: -9007199254740991
+                            maximum: 9007199254740991
+                        required:
+                          - cached_tokens
+                      total_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                    required:
+                      - completion_tokens
+                      - prompt_tokens
+                      - prompt_tokens_details
+                      - total_tokens
+                    additionalProperties: false
+                required:
+                  - choices
+                  - created
+                  - id
+                  - model
+                  - object
+                  - usage
+                additionalProperties: false
+            text/event-stream:
+              schema:
+                type: object
+                properties:
+                  choices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        delta:
+                          type: object
+                          properties: {}
+                          additionalProperties: {}
+                        index:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                      required:
+                        - delta
+                        - index
+                      additionalProperties: {}
+                  created:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  id:
+                    type: string
+                  model:
+                    type: string
+                    description: "`<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back
+                      as `model`."
+                  object:
+                    type: string
+                    const: chat.completion.chunk
+                  usage:
+                    type: object
+                    properties:
+                      completion_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                      completion_tokens_details:
+                        type: object
+                        properties:
+                          reasoning_tokens:
+                            type: integer
+                            minimum: -9007199254740991
+                            maximum: 9007199254740991
+                        required:
+                          - reasoning_tokens
+                      prompt_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                      prompt_tokens_details:
+                        type: object
+                        properties:
+                          cached_tokens:
+                            type: integer
+                            minimum: -9007199254740991
+                            maximum: 9007199254740991
+                        required:
+                          - cached_tokens
+                      total_tokens:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                    required:
+                      - completion_tokens
+                      - prompt_tokens
+                      - prompt_tokens_details
+                      - total_tokens
+                    additionalProperties: false
+                required:
+                  - choices
+                  - created
+                  - id
+                  - model
+                  - object
+                additionalProperties: {}
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+        "400":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "402":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Payment required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "404":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Resource not found
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - approval_required
+                          - bad_request
+                          - conflict
+                          - feature_unavailable
+                          - forbidden
+                          - idempotency_conflict
+                          - insufficient_scope
+                          - internal_error
+                          - not_found
+                          - payload_too_large
+                          - payment_required
+                          - precondition_failed
+                          - rate_limited
+                          - service_unavailable
+                          - unauthorized
+                          - unprocessable_entity
+                          - upstream_error
+                          - validation_error
+                          - workspace_mismatch
+                      message:
+                        type: string
+                      param:
+                        type: "null"
+                      type:
+                        type: string
+                        description: "`invalid_request_error`, `authentication_error`,
+                          `not_found_error`, …"
+                    required:
+                      - code
+                      - message
+                      - param
+                      - type
+                    additionalProperties: false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - requestId
+                additionalProperties: false
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      x-required-scopes:
+        - model:invoke
+      parameters:
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/permissions:

@@ -981,6 +981,7 @@ export class ToolExecutionService {
       // classifier replay it (see withoutDeviceReplay).
       return withoutDeviceReplay({
         content: result.content,
+        deviceExecutionTime: result.deviceExecutionTime,
         error: result.errorData ?? {
           code: 'MCP_DEVICE_EXECUTION_ERROR',
           message: result.error || result.content,
@@ -1002,6 +1003,7 @@ export class ToolExecutionService {
     return {
       // The device gives the text of the content blocks only
       content: state ? toMcpModelContent({ content: result.content, state }) : result.content,
+      deviceExecutionTime: result.deviceExecutionTime,
       state: result.state ? state : undefined,
       toolMessageId: existingToolMessageId ?? undefined,
       success: true,

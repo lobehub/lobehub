@@ -6,6 +6,7 @@ import { filterBuiltinSkills } from '@/helpers/skillFilters';
 import { createReplicaState, type ReplicaState } from '@/libs/replica';
 
 export interface BuiltinToolState {
+  /** The bundled skills, followed by `providedSkills` once the server listed them. */
   builtinSkills: BuiltinSkillManifest[];
   builtinToolLoading: Record<string, boolean>;
   builtinTools: LobeBuiltinTool[];
@@ -16,6 +17,13 @@ export interface BuiltinToolState {
    * hydration from storage.
    */
   isUninstalledBuiltinToolsInit: boolean;
+  /**
+   * Skills the server provides on top of the bundled ones, the view of the
+   * `providedSkills` replica. Undefined until the first hydrate / replace.
+   */
+  providedSkills?: BuiltinSkillManifest[];
+  /** Replica bookkeeping for `providedSkills`. */
+  providedSkillsReplica: ReplicaState<BuiltinSkillManifest[]>;
   /**
    * List of uninstalled builtin tool identifiers — the view of the
    * `uninstalledBuiltinTools` replica.
@@ -28,11 +36,14 @@ export interface BuiltinToolState {
   uninstalledBuiltinToolsReplica: ReplicaState<string[]>;
 }
 
+export const bundledBuiltinSkills = filterBuiltinSkills(builtinSkillManifests);
+
 export const initialBuiltinToolState: BuiltinToolState = {
-  builtinSkills: filterBuiltinSkills(builtinSkillManifests),
+  builtinSkills: bundledBuiltinSkills,
   builtinToolLoading: {},
   builtinTools,
   isUninstalledBuiltinToolsInit: false,
+  providedSkillsReplica: createReplicaState(),
   uninstalledBuiltinTools: defaultUninstalledBuiltinTools,
   uninstalledBuiltinToolsReplica: createReplicaState(),
 };

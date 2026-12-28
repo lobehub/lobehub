@@ -11,4 +11,6 @@ export const paper = stylex.defineVars({
   outlineFocus: cssVar.colorBorder,
   outlineHover: cssVar.colorBorderSecondary,
   secondary: cssVar.colorTextSecondary,
+  tag: cssVar.colorText,
+  tagFill: cssVar.colorFillTertiary,
 });
