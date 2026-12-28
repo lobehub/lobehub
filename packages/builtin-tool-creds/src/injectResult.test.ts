@@ -53,6 +53,21 @@ describe('buildInjectCredsResult', () => {
     expect(result.content).toContain('- (unattributed) → A_1, B_1');
   });
 
+  it('says a key someone else allowed cannot reach the sandbox instead of asking for it again', () => {
+    const result = buildInjectCredsResult(['DC_CLI_TOKEN', 'missing'], {
+      grantedByOthers: ['DC_CLI_TOKEN'],
+      notFound: ['DC_CLI_TOKEN', 'missing'],
+    });
+
+    expect(result.content).toContain('Not found: missing. Please configure');
+    expect(result.content).toContain(
+      'Allowed by another person, but not usable here: DC_CLI_TOKEN.',
+    );
+    expect(result.content).toContain('do not ask for these keys again');
+    expect(result.injected).toEqual([]);
+    expect(result.notFound).toEqual(['DC_CLI_TOKEN', 'missing']);
+  });
+
   it('includes file paths and keeps the not-found and unsupported notes', () => {
     const result = buildInjectCredsResult(['gcp', 'missing', 'header'], {
       credentials: {

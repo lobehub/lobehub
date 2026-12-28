@@ -5,9 +5,19 @@ import { MarketService } from '@/server/services/market';
 import { type ToolExecutionContext } from '../../types';
 import { credsRuntime, ServerCredsService } from '../creds';
 
-const { getMember, resolveSandboxSessionConfig } = vi.hoisted(() => ({
+const { findOperation, getMember, resolveSandboxSessionConfig, resolveVault } = vi.hoisted(() => ({
+  findOperation: vi.fn(),
   getMember: vi.fn(),
   resolveSandboxSessionConfig: vi.fn(),
+  resolveVault: vi.fn(),
+}));
+
+vi.mock('@/business/server/credentialVault', () => ({ resolveCredentialVault: resolveVault }));
+
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: vi.fn().mockImplementation(function () {
+    return { findOwnOperationById: findOperation };
+  }),
 }));
 
 vi.mock('@/server/services/sandbox', () => ({
@@ -214,6 +224,55 @@ describe('credsRuntime', () => {
 
       expect(result.success).toBe(true);
       expect(inject).toHaveBeenCalledTimes(1);
+    });
+
+    // A member asked, another member allowed their own key on the card, and the
+    // sandbox answered "Not found. Please configure them": the agent asked for
+    // the same key again, and each new approval changed nothing.
+    describe('a key that was not found', () => {
+      const injectMissingKey = async () => {
+        const inject = mockInject();
+        inject.mockResolvedValue({ notFound: ['DC_CLI_TOKEN'], success: true });
+        const runtime = await credsRuntime.factory({
+          operationId: 'op-1',
+          serverDB,
+          toolManifestMap: {},
+          topicId: 'topic-1',
+          userId: 'requester',
+          workspaceId: 'workspace-1',
+        });
+        return (runtime as any).injectCredsToSandbox({ keys: ['DC_CLI_TOKEN'] });
+      };
+
+      beforeEach(() => {
+        findOperation.mockResolvedValue({ metadata: { attachedCredentials: ['DC_CLI_TOKEN'] } });
+        resolveVault.mockResolvedValue(undefined);
+      });
+
+      it('is explained when another member allowed it for the run', async () => {
+        resolveVault.mockResolvedValue({
+          credentialId: 7,
+          includePrivate: true,
+          userId: 'grantor',
+        });
+
+        const { content, state } = await injectMissingKey();
+
+        expect(content).toContain('Allowed by another person, but not usable here: DC_CLI_TOKEN.');
+        expect(content).not.toContain('Please configure them');
+        expect(state).toMatchObject({ injected: [], notFound: ['DC_CLI_TOKEN'], success: false });
+        // Explaining is not using: the grantor's list must not count it.
+        expect(resolveVault).toHaveBeenCalledWith(expect.objectContaining({ record: false }));
+      });
+
+      it('stays a missing key when nobody else allowed it', async () => {
+        expect((await injectMissingKey()).content).toContain('Not found: DC_CLI_TOKEN.');
+      });
+
+      it('stays a missing key when the permission cannot be checked', async () => {
+        findOperation.mockRejectedValue(new Error('database unavailable'));
+        expect((await injectMissingKey()).content).toContain('Not found: DC_CLI_TOKEN.');
+      });
     });
   });
 });

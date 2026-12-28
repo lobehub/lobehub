@@ -20,6 +20,12 @@ export interface InjectCredsResultInput {
    * injection can be attributed (every variable came from that key).
    */
   envVarsByKey?: Record<string, string[]>;
+  /**
+   * The keys of `notFound` that someone other than the requester allowed for
+   * this run. The sandbox receives only what the requester can use themselves,
+   * so asking for the key again cannot help.
+   */
+  grantedByOthers?: string[];
   notFound?: string[];
   unsupportedInSandbox?: string[];
 }
@@ -131,8 +137,13 @@ export const buildInjectCredsResult = (
   }
 
   let tail = '';
-  if (notFound.length > 0) {
-    tail += ` Not found: ${notFound.join(', ')}. Please configure them in Settings > Credentials.`;
+  const grantedByOthers = notFound.filter((key) => input.grantedByOthers?.includes(key));
+  const missing = notFound.filter((key) => !grantedByOthers.includes(key));
+  if (missing.length > 0) {
+    tail += ` Not found: ${missing.join(', ')}. Please configure them in Settings > Credentials.`;
+  }
+  if (grantedByOthers.length > 0) {
+    tail += ` Allowed by another person, but not usable here: ${grantedByOthers.join(', ')}. The cloud sandbox only receives credentials the requester can use themselves. The approval is in place, so do not ask for these keys again. Tell the user to run this on a managed cloud computer, or to have the person who allowed the key send the request.`;
   }
   if (unsupportedInSandbox.length > 0) {
     tail += ` Not supported in sandbox: ${unsupportedInSandbox.join(', ')}.`;

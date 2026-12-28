@@ -90,6 +90,8 @@ export const CredsManifest: BuiltinToolManifest = {
         required: ['keys'],
         type: 'object',
       } satisfies JSONSchema7,
+      // Commands of the same batch source what this writes, so they wait for it.
+      runsFirst: true,
     },
     {
       description:
