@@ -1,0 +1,36 @@
+import Foundation
+import StreamGateway
+import StreamLink
+import StreamProtocol
+import StreamPublisher
+import StreamViewer
+
+/// One viewing session of another Mac in the helper, and the links (the desktop viewer and remote
+/// apps' proxies) that show it.
+final class HelperViewerSession {
+  let id: String
+  let peer: String
+  var relayOnly: Bool
+  var viewer: ViewerSession?
+  var pending: [StreamSignalDelivery] = []
+  var links: [ObjectIdentifier: FrameSocket] = [:]
+  var state = "opening"
+  var connectTimer: DispatchWorkItem?
+  var disconnectTimer: DispatchWorkItem?
+  var relays: TurnRelays?
+  var localNetworkTimer: DispatchWorkItem?
+  /// Links that show the selected source; a proxy app showing windows only is not one.
+  var mainLinks: Set<ObjectIdentifier> = []
+  /// Which links opened each window, by window id; the publisher streams it while any does.
+  var windowLinks: [UInt32: Set<ObjectIdentifier>] = [:]
+  /// Which window each window stream's SSRC carries (window-stream).
+  var ssrcWindow: [UInt32: UInt32] = [:]
+  /// Links waiting for a window list (list-windows, launch-app), in order: each list goes to the next.
+  var windowsAskers: [ObjectIdentifier] = []
+  /// The app each proxy link stands for (open's bundleId), and which audio SSRC is which app's.
+  var linkBundles: [ObjectIdentifier: String] = [:]
+  var audioBundles: [UInt32: String] = [:]
+  /// The files channel every link shares.
+  var files = SharedFiles<ObjectIdentifier>()
+  init(id: String, peer: String, relayOnly: Bool) { self.id = id; self.peer = peer; self.relayOnly = relayOnly }
+}
