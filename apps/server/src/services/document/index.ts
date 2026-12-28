@@ -10,7 +10,6 @@ import {
 import { type LobeChatDatabase } from '@lobechat/database';
 import { type DocumentItem } from '@lobechat/database/schemas';
 import { documents, files } from '@lobechat/database/schemas';
-import type { FileDocument } from '@lobechat/file-loaders';
 import type { DocumentAccessScope, DocumentWriteSource, FileAccessScope } from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
@@ -1178,7 +1177,7 @@ export class DocumentService {
     const logPrefix = `[${file.name}]`;
     log(`${logPrefix} Starting to parse file, path: ${filePath}`);
 
-    let fileDocument: FileDocument;
+    let fileDocument: Awaited<ReturnType<typeof parseFileInWorker>>;
     try {
       // Parsed and capped on a worker thread: a heavy file must not hold this one.
       fileDocument = await parseFileInWorker(filePath, { fileId, mode: 'file' });
