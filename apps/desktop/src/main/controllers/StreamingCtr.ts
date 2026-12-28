@@ -89,8 +89,8 @@ export default class StreamingCtr extends ControllerModule {
     relayOnly?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
-    // Another Mac's desktop opens in the native viewer; Simulators stay in the Electron window.
-    if (this.native && !params.udid) return this.native.openViewer(params);
+    // Another Mac opens in its native viewer app, a Simulator of it too (shown first).
+    if (this.native) return this.native.openViewer(params);
     return this.streaming.openViewer(params);
   }
 

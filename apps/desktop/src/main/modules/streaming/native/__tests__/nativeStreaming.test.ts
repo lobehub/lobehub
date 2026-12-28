@@ -5,10 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNativeStreaming, mergePublishing, nativeStreamEnabled } from '../nativeStreaming';
 
 describe('nativeStreamEnabled', () => {
-  it('is on only on macOS with the switch set', () => {
-    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '1' }, 'darwin')).toBe(true);
-    expect(nativeStreamEnabled({}, 'darwin')).toBe(false);
-    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '1' }, 'win32')).toBe(false);
+  it('is on by default on a Mac whose app has the helper', () => {
+    const has = () => true;
+    expect(nativeStreamEnabled({}, 'darwin', has)).toBe(true);
+    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '1' }, 'darwin', has)).toBe(true);
+    // Turned off, or a build without the helper: the Electron streaming.
+    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '0' }, 'darwin', has)).toBe(false);
+    expect(nativeStreamEnabled({}, 'darwin', () => false)).toBe(false);
+    // Elsewhere there is no native streaming.
+    expect(nativeStreamEnabled({}, 'win32', has)).toBe(false);
   });
 });
 
@@ -67,6 +72,16 @@ describe('createNativeStreaming', () => {
     });
     expect(openViewer).toHaveBeenCalledWith({ deviceId: 'air', name: 'Air', relayOnly: true });
     expect(deps.openApp).not.toHaveBeenCalled();
+  });
+
+  it('opens another Mac at one of its Simulators', () => {
+    const { deps, native } = make();
+    const openViewer = vi.spyOn(native.supervisor, 'openViewer').mockReturnValue(true);
+    native.openViewer({ deviceId: 'air', deviceName: 'Air', udid: 'SIM-1' });
+    expect(openViewer).toHaveBeenCalledWith({ deviceId: 'air', name: 'Air', udid: 'SIM-1' });
+    openViewer.mockReturnValue(false);
+    native.openViewer({ deviceId: 'air', deviceName: 'Air', udid: 'SIM-1' });
+    expect(deps.openApp).toHaveBeenLastCalledWith(expect.arrayContaining(['--udid', 'SIM-1']));
   });
 
   it('opens the viewer template directly while there is no helper to ask', () => {

@@ -51,13 +51,13 @@ public enum AppToHelper: Codable, Equatable, Sendable {
   case consentResult(requestId: Int, granted: Bool, credential: String?)
   case endSession(String)
   /// Make (or refresh) the viewer app of another Mac and open it.
-  case openViewer(deviceId: String, name: String, relayOnly: Bool?)
+  case openViewer(deviceId: String, name: String, relayOnly: Bool?, udid: String? = nil)
   case keep
   case stop
   case retire
 
   private enum Keys: String, CodingKey {
-    case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly
+    case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly, udid
   }
 
   public init(from decoder: Decoder) throws {
@@ -72,7 +72,7 @@ public enum AppToHelper: Codable, Equatable, Sendable {
     case "end-session": self = .endSession(try c.decode(String.self, forKey: .sessionId))
     case "open-viewer":
       self = .openViewer(deviceId: try c.decode(String.self, forKey: .deviceId), name: try c.decode(String.self, forKey: .name),
-                         relayOnly: try c.decodeIfPresent(Bool.self, forKey: .relayOnly))
+                         relayOnly: try c.decodeIfPresent(Bool.self, forKey: .relayOnly), udid: try c.decodeIfPresent(String.self, forKey: .udid))
     case "keep": self = .keep
     case "stop": self = .stop
     case "retire": self = .retire
@@ -91,9 +91,9 @@ public enum AppToHelper: Codable, Equatable, Sendable {
       try c.encode("consent-result", forKey: .type); try c.encode(requestId, forKey: .requestId)
       try c.encode(granted, forKey: .granted); try c.encodeIfPresent(credential, forKey: .credential)
     case let .endSession(id): try c.encode("end-session", forKey: .type); try c.encode(id, forKey: .sessionId)
-    case let .openViewer(deviceId, name, relayOnly):
+    case let .openViewer(deviceId, name, relayOnly, udid):
       try c.encode("open-viewer", forKey: .type); try c.encode(deviceId, forKey: .deviceId); try c.encode(name, forKey: .name)
-      try c.encodeIfPresent(relayOnly, forKey: .relayOnly)
+      try c.encodeIfPresent(relayOnly, forKey: .relayOnly); try c.encodeIfPresent(udid, forKey: .udid)
     case .keep: try c.encode("keep", forKey: .type)
     case .stop: try c.encode("stop", forKey: .type)
     case .retire: try c.encode("retire", forKey: .type)

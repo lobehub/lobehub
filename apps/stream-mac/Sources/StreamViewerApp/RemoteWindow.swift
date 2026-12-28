@@ -32,7 +32,11 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public private(set) var state = "opening"
   public var onEnded: ((String?) -> Void)?
 
-  public init(link: ViewerLinkClient, deviceId: String, name: String, relayOnly: Bool) {
+  /// What to show first; the desktop unless asked (a Simulator opened from LobeHub).
+  private var first: StreamSource
+
+  public init(link: ViewerLinkClient, deviceId: String, name: String, relayOnly: Bool, first: StreamSource? = nil) {
+    self.first = first ?? .display
     self.link = link
     self.deviceId = deviceId
     self.relayOnly = relayOnly
@@ -147,7 +151,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       // Another app of this session (a proxy) said hello too: what is shown here stays.
       guard !selectedOnce else { return }
       selectedOnce = true
-      send(["type": "select", "source": ["kind": "display"]])
+      send(["type": "select", "source": Self.json(first)])
     case let .selected(selected):
       if selected.width > 0, selected.height > 0 {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
@@ -210,6 +214,16 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     let size = unfolded ? CGSize(width: body.fold!.width, height: body.fold!.height) : CGSize(width: body.width, height: body.height)
     window.contentAspectRatio = NSSize(width: size.width + 30, height: size.height + 30)
     controls.show(foldable: body.fold != nil, unfolded: unfolded)
+  }
+
+  /// Shows this source now (LobeHub asked for one of the other Mac's Simulators).
+  public func select(_ source: StreamSource) {
+    window.makeKeyAndOrderFront(nil)
+    guard selectedOnce else {
+      first = source
+      return
+    }
+    send(["type": "select", "source": Self.json(source)])
   }
 
   private func askToUnlock(again: Bool = false) {

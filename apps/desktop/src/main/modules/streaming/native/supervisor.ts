@@ -76,7 +76,7 @@ export class NativeHelperSupervisor {
   }
 
   /** Asks the helper to open the viewer app of another Mac; false while there is no helper to ask. */
-  openViewer(params: { deviceId: string; name: string; relayOnly?: boolean }) {
+  openViewer(params: { deviceId: string; name: string; relayOnly?: boolean; udid?: string }) {
     if (!this.link) return false;
     this.link.send({ ...params, type: 'open-viewer' });
     return true;

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+
 import type { DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
@@ -7,11 +9,16 @@ import { followSignIn, type SignInSource } from './signInFollower';
 import { nativeHelperPath, nativeViewerAppPath, nativeViewerOpenArgs } from './spawnHelper';
 import { NativeHelperSupervisor } from './supervisor';
 
-/** Development switch until the helper ships inside LobeHub.app: LOBEHUB_NATIVE_STREAM=1. */
+/**
+ * Streaming on a Mac goes through the native helper and viewer (apps/stream-mac) when the app has
+ * them; `LOBEHUB_NATIVE_STREAM=0` turns them off, and a build without them (a development one that
+ * did not build apps/stream-mac) keeps the Electron streaming.
+ */
 export const nativeStreamEnabled = (
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
-) => platform === 'darwin' && env.LOBEHUB_NATIVE_STREAM === '1';
+  helperExists: () => boolean = () => existsSync(nativeHelperPath(process.resourcesPath, env)),
+) => platform === 'darwin' && env.LOBEHUB_NATIVE_STREAM !== '0' && helperExists();
 
 /** The streaming indicator shows the Electron and the native publisher's viewers together. */
 export const mergePublishing = (
@@ -74,12 +81,18 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
      * Shows another Mac in its viewer app, which the helper makes for it (named for the Mac, in
      * ~/Applications/LobeHub Remote); without a helper yet, the template opens it directly.
      */
-    openViewer: (params: { deviceId: string; deviceName?: string; relayOnly?: boolean }) => {
+    openViewer: (params: {
+      deviceId: string;
+      deviceName?: string;
+      relayOnly?: boolean;
+      udid?: string;
+    }) => {
       const name = params.deviceName ?? params.deviceId;
       const asked = supervisor.openViewer({
         deviceId: params.deviceId,
         name,
         ...(params.relayOnly ? { relayOnly: true } : {}),
+        ...(params.udid ? { udid: params.udid } : {}),
       });
       if (asked) return { sessionId: `native:${params.deviceId}` };
       deps.openApp(
@@ -89,6 +102,7 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
           name,
           relayOnly: params.relayOnly,
           socket: viewerSocketPath(deps.userDataDir),
+          udid: params.udid,
         }),
       );
       return { sessionId: `native:${params.deviceId}` };

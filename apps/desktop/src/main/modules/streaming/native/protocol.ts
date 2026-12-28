@@ -51,6 +51,8 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
     name: z.string(),
     relayOnly: z.boolean().optional(),
     type: z.literal('open-viewer'),
+    /** One of its Simulators to show first. */
+    udid: z.string().min(1).max(64).optional(),
   }),
   /** The app is restarting (update, relaunch): keep the sessions until it is back. */
   z.object({ type: z.literal('keep') }),

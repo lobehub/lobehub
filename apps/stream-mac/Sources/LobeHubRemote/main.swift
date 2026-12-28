@@ -50,8 +50,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       proxy.start()
     } else {
-      let remote = RemoteWindow(link: link, deviceId: deviceId, name: name, relayOnly: relayOnly)
+      let remote = RemoteWindow(link: link, deviceId: deviceId, name: name, relayOnly: relayOnly,
+                                first: setting("--udid", "LHRemoteUdid").map { .simulator(udid: $0) })
       self.remote = remote
+      DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.select"),
+                                                          object: Bundle.main.bundleIdentifier, queue: .main) { note in
+        if let udid = note.userInfo?["udid"] as? String { remote.select(.simulator(udid: udid)) }
+      }
       remote.start()
     }
     NSApp.activate()

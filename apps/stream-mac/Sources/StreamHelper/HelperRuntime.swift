@@ -74,7 +74,7 @@ public final class HelperRuntime: @unchecked Sendable {
   /// The menu bar item's contents changed. Called on the runtime's queue.
   public var onIndicator: (@Sendable (HelperIndicator) -> Void)?
   /// The app asked to show another Mac (open-viewer).
-  public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool) -> Void)?
+  public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool, _ udid: String?) -> Void)?
 
   public init(socketPath: String, helperVersion: String, gateway: GatewayConnector, sessions: SessionHost,
               graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone,
@@ -184,7 +184,7 @@ public final class HelperRuntime: @unchecked Sendable {
       pendingViewers[id] = nil
       pending.removeValue(forKey: id)?.resume(returning: .init(granted: granted, credential: credential))
     case let .endSession(id): sessions.end(sessionId: id)
-    case let .openViewer(deviceId, name, relayOnly): onOpenViewer?(deviceId, name, relayOnly ?? false)
+    case let .openViewer(deviceId, name, relayOnly, udid): onOpenViewer?(deviceId, name, relayOnly ?? false, udid)
     case .keep: break // The app is restarting; the grace period covers its absence.
     case .stop:
       sessions.endAll(reason: "app_quit")

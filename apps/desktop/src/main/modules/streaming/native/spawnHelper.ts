@@ -31,6 +31,8 @@ export const nativeViewerOpenArgs = (options: {
   name: string;
   relayOnly?: boolean;
   socket: string;
+  /** A Simulator of that Mac to show first. */
+  udid?: string;
 }) => [
   '-n',
   options.app,
@@ -42,6 +44,7 @@ export const nativeViewerOpenArgs = (options: {
   '--name',
   options.name,
   ...(options.relayOnly ? ['--relay-only'] : []),
+  ...(options.udid ? ['--udid', options.udid] : []),
 ];
 
 /** Opens the native viewer through LaunchServices, so it is its own app in the Dock and ⌘Tab. */

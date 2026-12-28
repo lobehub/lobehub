@@ -75,12 +75,18 @@ let proxies = ProxyApps(
   root: ProcessInfo.processInfo.environment["LOBEHUB_REMOTE_APPS"].map { URL(fileURLWithPath: $0) } ?? ProxyApps.defaultRoot,
   registry: URL(fileURLWithPath: (socket as NSString).deletingLastPathComponent).appendingPathComponent("proxy-apps.json"),
   viewerSocket: viewerSocket)
-runtime.onOpenViewer = { deviceId, name, relayOnly in
+runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
   DispatchQueue.main.async {
     do {
       let app = try proxies.ensure(.init(deviceId: deviceId, macName: name))
+      // Open already: it shows the Simulator asked for (a launch would not reach it).
+      if let udid, let identifier = Bundle(url: app)?.bundleIdentifier,
+         !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty {
+        DistributedNotificationCenter.default().postNotificationName(
+          Notification.Name("com.lobehub.remote.select"), object: identifier, userInfo: ["udid": udid], deliverImmediately: true)
+      }
       let configuration = NSWorkspace.OpenConfiguration()
-      configuration.arguments = relayOnly ? ["--relay-only"] : []
+      configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? [])
       configuration.activates = true
       NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
         if let error { log("could not open the viewer of \(name): \(error.localizedDescription)") }
