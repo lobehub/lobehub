@@ -846,7 +846,7 @@ importers:
         version: 0.56.0(supports-color@9.4.0)(zod@4.6.5)
       '@lobehub/market-types':
         specifier: ^1.24.0
-        version: 1.25.0
+        version: 1.28.0
       '@lobehub/ui':
         specifier: ^6.0.4
         version: 6.0.4(@lobehub/fluent-emoji@5.0.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@lobehub/icons@6.0.0)(@shikijs/themes@4.5.0)(@types/mdast@4.0.4)(@types/react@19.3.0)(date-fns@4.4.0)(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@9.4.0))(motion@14.2.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(supports-color@9.4.0)
@@ -2522,9 +2522,6 @@ packages:
     resolution: {integrity: sha512-JqEvWTFu0fpdYjbDztZD7ANrVMSAw34kjUFl8P5fTEMgiEtfm5DWcR0mVyRr6bAQzfCaFzf+jkqFDbJ9wnTEgQ==}
     peerDependencies:
       zod: ^3.24.4
-
-  '@lobehub/market-types@1.25.0':
-    resolution: {integrity: sha512-ir4RSLjr4G6fOYsLBIh/lkkvy2poOurJnZvZ+FMKphvSfUV5JXfjEQypSQodggOJVMPDnCK+dB/3tWZrdBQKUA==}
 
   '@lobehub/market-types@1.28.0':
     resolution: {integrity: sha512-z5dy26lDc01wv4ajXgmg8tBjvKnBMLqd7AJCVRx5rUs54U7OO2N89W+eCFfZVAEW36baYXxFgj0ScobKhdlwFQ==}
@@ -7098,8 +7095,8 @@ packages:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
-  node-forge@1.4.0:
-    resolution: {integrity: sha512-LarFH0+6VfriEhqMMcLX2F7SwSXeWwnEAJEsYm5QKWchiVYVvJyV9v7UDvUv+w5HO23ZpQTXDv/GxdDdMyOuoQ==}
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
     engines: {node: '>= 6.13.0'}
 
   node-gyp@12.4.0:
@@ -9199,14 +9196,14 @@ snapshots:
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0
-      node-forge: 1.4.0
+      node-forge: 1.5.0
       zod: 3.25.76
 
   '@anthropic-ai/sandbox-runtime@0.0.78':
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0
-      node-forge: 1.4.0
+      node-forge: 1.5.0
       zod: 3.25.76
 
   '@anthropic-ai/sdk@0.93.0(zod@4.6.5)':
@@ -10345,7 +10342,7 @@ snapshots:
   '@lobehub/icons@6.0.0(@lobehub/ui@6.0.4)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@lobehub/ui': 6.0.4(@lobehub/fluent-emoji@5.0.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@lobehub/icons@6.0.0)(@shikijs/themes@4.5.0)(@types/mdast@4.0.4)(@types/react@19.3.0)(date-fns@4.4.0)(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@9.4.0))(motion@14.2.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(supports-color@9.4.0)
-      es-toolkit: 1.52.0
+      es-toolkit: 1.53.2
       lucide-react: 0.469.0(react@19.2.7)
       polished: 4.3.1
       react: 19.2.7
@@ -10361,10 +10358,6 @@ snapshots:
       zod: 4.6.5
     transitivePeerDependencies:
       - supports-color
-
-  '@lobehub/market-types@1.25.0':
-    dependencies:
-      zod: 3.25.76
 
   '@lobehub/market-types@1.28.0':
     dependencies:
@@ -10899,7 +10892,7 @@ snapshots:
 
   '@peculiar/webcrypto@1.7.1':
     dependencies:
-      '@peculiar/asn1-schema': 2.10.0
+      '@peculiar/asn1-schema': 2.11.1
       '@peculiar/json-schema': 1.1.12
       '@peculiar/utils': 2.0.3
       tslib: 2.8.1
@@ -15338,7 +15331,7 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
-  node-forge@1.4.0: {}
+  node-forge@1.5.0: {}
 
   node-gyp@12.4.0:
     dependencies:
@@ -17298,7 +17291,7 @@ snapshots:
 
   webcrypto-core@1.9.2:
     dependencies:
-      '@peculiar/asn1-schema': 2.10.0
+      '@peculiar/asn1-schema': 2.11.1
       '@peculiar/json-schema': 1.1.12
       '@peculiar/utils': 2.0.3
       asn1js: 3.0.10
