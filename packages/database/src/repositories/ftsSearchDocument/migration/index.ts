@@ -1,15 +1,17 @@
 import type { FtsSearchDocumentEntity } from '../zodSchema';
 import { initialSearchIndexes } from './0000-initial-search-indexes/mapping';
+import { agentName } from './0001-agent-name/mapping';
 import type { FtsSearchMappingMigration } from './types';
 
 /** Source-history batches, not a sequential migration executor. Register every batch explicitly. */
 export const FTS_SEARCH_MAPPING_MIGRATIONS = [
   initialSearchIndexes,
+  agentName,
 ] as const satisfies readonly FtsSearchMappingMigration[];
 
 /** Select the latest batch containing each entity; unaffected entities retain their prior batch. */
 export const FTS_SEARCH_CURRENT_MAPPING_MIGRATIONS = {
-  agents: initialSearchIndexes,
+  agents: agentName,
   chatGroups: initialSearchIndexes,
   documents: initialSearchIndexes,
   files: initialSearchIndexes,

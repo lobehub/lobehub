@@ -155,8 +155,8 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
 
   describe('search - basic search', () => {
     beforeEach(async () => {
-      // Create test agents
       const testAgents: NewAgent[] = [
+        { name: 'Garden Planner', userId },
         {
           description: 'A helpful React coding assistant',
           slug: 'react-helper',
@@ -209,12 +209,12 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
       await serverDB.insert(files).values(testFiles);
     });
 
-    it('should find agents by title', async () => {
-      const results = await ftsSearchRepo.search({ query: 'React Helper' });
-
-      const agentResults = results.filter((r) => r.type === 'agent');
-      expect(agentResults).toHaveLength(1);
-      expect(agentResults[0].title).toBe('React Helper');
+    it.each([
+      ['Garden', 'Garden Planner'],
+      ['React Helper', 'React Helper'],
+    ])('finds agents by name or title for %s', async (query, label) => {
+      const results = await ftsSearchRepo.search({ query, type: 'agent' });
+      expect(results.map((item) => item.title)).toEqual([label]);
     });
 
     it('should find topics by title', async () => {
