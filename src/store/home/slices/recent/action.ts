@@ -231,7 +231,10 @@ export class RecentActionImpl {
    * needed; read them with `homeRecentSelectors.query`.
    */
   useFetchRecents = (isLogin: boolean | undefined, limit: number = 10): ReplicaSyncResult =>
-    this.#recentList.useSync({ limit: limit + 1 }, { enabled: isLogin === true });
+    this.#recentList.useSync(
+      { limit: limit + 1 },
+      { dedupingInterval: RECENT_SYNC_DEDUPE_MS, enabled: isLogin === true },
+    );
 }
 
 export type RecentAction = Pick<RecentActionImpl, keyof RecentActionImpl>;

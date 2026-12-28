@@ -102,6 +102,14 @@ const getAutoSummaryWatermark = () =>
     topics.updatedAt,
   );
 
+/** The topic failed on exactly these messages and its next attempt is not due. */
+const isWaitingForRetry = (lastMessageUpdatedAt: SQLWrapper) => {
+  // The clock of the caller, which also set `nextAttemptAt`, not the one of Postgres.
+  const now = toTimestamptz(new Date().toISOString());
+  const retry = sql`${topics.metadata}->'autoSummary'->'retry'`;
+  return sql<boolean>`COALESCE((${retry}->>'lastMessageUpdatedAt')::timestamptz = ${lastMessageUpdatedAt} AND (${retry}->>'nextAttemptAt')::timestamptz > ${now}, false)`;
+};
+
 // Sorts last in the candidate list. Imported messages keep their old dates, so by date alone one
 // import of hundreds would go before everybody's conversations and use up the run.
 const isImportedTopic = sql<boolean>`COALESCE(jsonb_exists(${topics.metadata}, 'importedFrom'), false)`;
@@ -219,6 +227,7 @@ export class TopicSummaryModel {
         and(
           lte(lastMessageUpdatedAt, idleBefore),
           force ? undefined : ne(getAutoSummaryWatermark(), lastMessageUpdatedAt),
+          force ? undefined : not(isWaitingForRetry(lastMessageUpdatedAt)),
           cursorCondition,
         ),
       )
@@ -266,26 +275,56 @@ export class TopicSummaryModel {
   };
 
   /**
-   * Advance the watermark without a summary when the model failed for a reason
-   * only the user can fix, so the dispatch stops re-queueing the topic every run
-   * until a new message arrives. A summary written earlier is kept.
+   * Advance the watermark without a summary when another attempt is pointless
+   * (only the user can fix the cause, or the retries ran out), so the dispatch
+   * stops re-queueing the topic every run until a new message arrives. A summary
+   * written earlier is kept.
    */
-  markSummaryFailed = async (
-    input: TopicSummarySnapshot & { reason: string },
-  ): Promise<boolean> => {
-    const failure = {
+  markSummaryFailed = (
+    input: TopicSummarySnapshot & { attemptCount?: number; reason: string },
+  ): Promise<boolean> =>
+    this.mergeFailureMarker(input, {
+      // `undefined` would leave the count of an earlier failure in place.
+      attemptCount: input.attemptCount ?? null,
       failedAt: new Date().toISOString(),
       failureReason: input.reason,
       lastMessageId: input.lastMessageId,
       lastMessageUpdatedAt: input.lastMessageUpdatedAt,
+      retry: null,
       version: 1,
-    };
+    });
 
+  /**
+   * Record a temporary failure. The watermark stays, so the topic is still a
+   * candidate, but not before `nextAttemptAt`.
+   */
+  markSummaryRetry = (
+    input: TopicSummarySnapshot & { attemptCount: number; nextAttemptAt: Date; reason: string },
+  ): Promise<boolean> =>
+    this.mergeFailureMarker(input, {
+      retry: {
+        attemptCount: input.attemptCount,
+        failedAt: new Date().toISOString(),
+        failureReason: input.reason,
+        lastMessageUpdatedAt: input.lastMessageUpdatedAt,
+        nextAttemptAt: input.nextAttemptAt.toISOString(),
+      },
+      version: 1,
+    });
+
+  /** `null` removes a field. */
+  private mergeFailureMarker = async (
+    input: TopicSummarySnapshot,
+    marker: {
+      [K in keyof NonNullable<ChatTopicMetadata['autoSummary']>]:
+        NonNullable<ChatTopicMetadata['autoSummary']>[K] | null;
+    },
+  ): Promise<boolean> => {
     const rows = await this.db
       .update(topics)
       .set({
         // Merge into the existing marker: `summarizedAt` from an earlier summary survives.
-        metadata: sql`jsonb_set(COALESCE(${topics.metadata}, '{}'::jsonb), '{autoSummary}', COALESCE(${topics.metadata}->'autoSummary', '{}'::jsonb) || ${JSON.stringify(failure)}::jsonb)`,
+        metadata: sql`jsonb_set(COALESCE(${topics.metadata}, '{}'::jsonb), '{autoSummary}', jsonb_strip_nulls(COALESCE(${topics.metadata}->'autoSummary', '{}'::jsonb) || ${JSON.stringify(marker)}::jsonb))`,
         updatedAt: sql`${topics.updatedAt}`,
       })
       .where(

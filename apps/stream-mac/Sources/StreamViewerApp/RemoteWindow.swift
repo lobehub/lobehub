@@ -1,0 +1,524 @@
+import AppKit
+import os
+import MacMediaFacade
+import StreamLink
+import StreamProtocol
+import StreamPublisher
+
+/// One remote Mac in a window: opens it through the helper, says hello, streams its desktop or one
+/// of its windows, and carries keys (system shortcuts included), clipboard, dropped files, sound and
+/// unlocking. Connection state shows over the picture until frames arrive.
+public final class RemoteWindow: NSObject, NSWindowDelegate {
+  public let window: NSWindow
+  public let view: RemoteView
+  public let session: RemoteSession
+  private let toast = NoticePill()
+  let stage = StageOverlay()
+  let toolbar: ViewerToolbar
+  /// What the title bar shows; `refreshToolbar()` after changing it.
+  var bar = ViewerToolbarState()
+  let qualityStore: QualityPreference
+  /// The picture's size in pixels, what Fit to screen sizes the window for.
+  var sourcePixels: CGSize?
+  let statsLabel = NSTextField(labelWithString: "")
+  var statsPanel: NSView?
+  var menuBar: ViewerMenuBar?
+  var framesThisSecond = 0
+  var bytesThisSecond = 0
+  var unitsReceived = 0
+  var codecShown: String?
+  var rttMs: Double?
+  var statsTimer: Timer?
+  var encoder: ControlMessage.EncoderReport?
+  /// The system shortcuts: whether this window has asked the helper for them, what it still lacks,
+  /// and whether the person dismissed the notice for this window.
+  private var keysWanted = false
+  private var keysMissing: String?
+  private var keysNoticeDismissed = false
+  private var keysNotice: SystemKeysNotice?
+  private let cursors = RemoteCursors()
+  private var lastCursor: ControlMessage.Cursor?
+  let link: ViewerLinkClient
+  let deviceId: String
+  let relayOnly: Bool
+  var framesShown = 0
+  /// The new source's size in pixels: its first picture of that size lifts the cover.
+  var uncoverAt: CGSize?
+  private var keyUpMonitor: Any?
+  private var unlockShown = false
+  private var selectedOnce = false
+  private var reopen = Reopen()
+  private let outline = OutlineOverlay()
+  static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
+  private var outlineAsked = false
+  /// The display the last window list is of, for where its windows are on the picture.
+  var listedDisplay: WindowFrame?
+  var showing: StreamSource = .display
+  /// Device bodies by udid: one may come before its picture is selected.
+  var bodies: [String: DeviceBody] = [:]
+  public private(set) var state = "opening"
+  public var onEnded: ((String?) -> Void)?
+
+  /// What to show first; the desktop unless asked (a Simulator opened from LobeHub).
+  private var first: StreamSource
+
+  public init(link: ViewerLinkClient, deviceId: String, name: String, relayOnly: Bool, first: StreamSource? = nil) {
+    self.first = first ?? .display
+    self.link = link
+    self.deviceId = deviceId
+    self.relayOnly = relayOnly
+    session = RemoteSession(link: link)
+    toolbar = ViewerToolbar(deviceName: name)
+    qualityStore = QualityPreference(deviceId: deviceId)
+    view = RemoteView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
+    window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    super.init()
+    window.title = name
+    window.contentView = view
+    window.delegate = self
+    window.contentAspectRatio = NSSize(width: 16, height: 10)
+    // macOS's own unified toolbar: the Mac's name as the title, what is shown and how as the subtitle.
+    window.toolbar = toolbar.toolbar
+    window.toolbarStyle = .unified
+    window.titleVisibility = .visible
+    toolbar.window = window
+    window.center()
+    view.addSubview(stage)
+    view.addSubview(toast)
+    NSLayoutConstraint.activate([
+      stage.leadingAnchor.constraint(equalTo: view.leadingAnchor), stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      stage.topAnchor.constraint(equalTo: view.topAnchor), stage.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      toast.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      toast.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
+      toast.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
+    ])
+    view.onInput = { [session] in session.input($0) }
+    view.onNeedKeyframe = { [link] in link.requestKeyframe() }
+    view.onDropFiles = { [session] urls, point in session.drop(urls, x: point.x, y: point.y) }
+    outline.isHidden = true
+    outline.frame = view.bounds
+    outline.autoresizingMask = [.width, .height]
+    view.addSubview(outline)
+    outline.onDismiss = { [weak self] in self.map { $0.window.makeFirstResponder($0.view) } }
+    outline.onPopOut = { [weak self] entry in
+      guard let self, let bundleId = entry.bundleId else { return }
+      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title, at: self.screenTopLeft(of: entry))
+    }
+    view.onChord = { [weak self] in
+      // The outlines are of the whole screen's windows.
+      guard let self, case .display = self.showing else { return }
+      self.outlineAsked = true
+      Self.log.info("outline: chord, asking for the windows")
+      self.send(["type": "list-windows"])
+    }
+    wire()
+  }
+
+  /// Where `entry`'s top left is on this Mac's screen while the whole screen is shown: its popped-out
+  /// window starts there. nil for another source, or a window list without the display.
+  func screenTopLeft(of entry: WindowEntry) -> CGPoint? {
+    guard case .display = showing, let frame = entry.frame, let display = listedDisplay else { return nil }
+    let mapper = InputMapper(picture: view.picture, view: view.bounds.size)
+    let rect = OutlineOverlay.rect(of: frame, display: display, picture: mapper.pictureRect)
+    let onScreen = window.convertToScreen(view.convert(rect, to: nil))
+    return CGPoint(x: onScreen.minX, y: onScreen.maxY)
+  }
+
+  public func start() {
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(view)
+    setStatus(T("streaming.status.connecting", ["name": window.title]))
+    link.open(deviceId: deviceId, relayOnly: relayOnly)
+    // AppKit sends no key up for a key pressed with ⌘ held; without it the key would stay down there.
+    keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
+      guard let self, event.window === self.window, self.window.firstResponder === self.view,
+            event.modifierFlags.contains(.command) else { return event }
+      self.view.forwardKeyUp(event)
+      return nil
+    }
+  }
+
+  private func wire() {
+    link.onState = { [weak self] state, reason in DispatchQueue.main.async { self?.stateChanged(state, reason) } }
+    link.onControlOpen = { [weak self] in DispatchQueue.main.async { self?.hello() } }
+    link.onControl = { [weak self] control in DispatchQueue.main.async { self?.control(control) } }
+    link.onVideo = { [weak self] unit in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.view.show(unit)
+        // The new source's picture is up: the cover goes once the window has its shape.
+        if self.view.covered, let size = self.uncoverAt, self.view.picture == size {
+          self.uncoverAt = nil
+          self.view.uncover(after: 0.3)
+        }
+        self.framesShown += 1
+        self.framesThisSecond += 1
+        self.unitsReceived += 1
+        self.bytesThisSecond += unit.nalUnits.reduce(0) { $0 + $1.count }
+        self.codecShown = unit.codec == .h264 ? "H.264" : "HEVC"
+        if self.framesShown == 1 {
+          self.setStatus(nil)
+          self.reopen.connected()
+          // The first Mac this one ever shows: what is worth knowing, once.
+          if case .display = self.showing, WelcomeSheet.take() { WelcomeSheet.show(over: self.window, name: self.window.title) }
+        }
+      }
+    }
+    link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
+    link.onRtt = { [weak self] rtt in DispatchQueue.main.async { self?.rttMs = rtt } }
+    link.onSystemKeys = { [weak self] taken, missing in DispatchQueue.main.async { self?.systemKeysAnswered(taken, missing) } }
+    view.onPointerInside = { [weak self] _ in self?.updateSystemKeys() }
+    wireToolbar()
+    session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
+    session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
+    session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other Mac in time, so nothing was pasted.")) }
+  }
+
+  func send(_ json: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: json), let message = StreamProtocol.parseControl(data) else { return }
+    link.send(message)
+  }
+
+  private func hello() {
+    // As the Electron viewer: the screen's size, what the picture may at most fill.
+    let screen = (window.screen ?? NSScreen.main)?.frame.size ?? NSSize(width: 1440, height: 900)
+    let scale = window.backingScaleFactor
+    send([
+      "type": "hello", "protocol": 1, "viewerName": Host.current().localizedName ?? "Mac",
+      "decoders": ["h264": true, "hevc": true], "windows": true, "android": true,
+      "viewport": ["width": Int(screen.width * scale), "height": Int(screen.height * scale)],
+    ])
+    let quality = qualityStore.read()
+    bar.quality = quality
+    if quality != StreamQuality() { send(["type": "quality"].merging(Self.json(quality)) { a, _ in a }) }
+  }
+
+  private func control(_ message: ControlMessage) {
+    switch message {
+    case let .sources(sources):
+      toolbar.show(sources: sources)
+      bar.sources = .init(quality: sources.quality, scale: sources.scale)
+      refreshToolbar()
+      // Another app of this session (a proxy) said hello too: what is shown here stays.
+      guard !selectedOnce else { return }
+      selectedOnce = true
+      send(["type": "select", "source": Self.json(first)])
+    case let .selected(selected):
+      bar.source = selected.source
+      if selected.width > 0, selected.height > 0 {
+        window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
+        sourcePixels = CGSize(width: selected.width, height: selected.height)
+      }
+      toolbar.show(title: Self.title(of: selected.source, name: window.title))
+      if selected.source != showing {
+        if !view.covered { coverWhileSwitching() }
+        view.deviceBody = nil
+        view.releaseKeys()
+      }
+      if view.covered { uncoverAt = CGSize(width: selected.width, height: selected.height) }
+      showing = selected.source
+      // The desktop repeats a held key only when told; a Simulator or phone repeats it itself.
+      view.forwardsRepeats = selected.source.kind != .simulator && selected.source.kind != .android
+      switch selected.source {
+      case .simulator, .android:
+        view.touchMode = true
+        // A phone scrolls with the wheel; a Simulator has none.
+        view.touchWheel = selected.source.kind == .android
+      default:
+        view.touchMode = false
+        view.deviceBody = nil
+        bar.foldable = false
+        bar.unfolded = false
+        // The window takes the picture's shape at its own size, as the Electron viewer's does.
+        fitToScreen()
+      }
+      if case let .simulator(udid) = selected.source, let body = bodies[udid] { view.deviceBody = body }
+      showCursor()
+      if bar.bodyShown, let body = view.deviceBody { showBody(body, picture: CGSize(width: selected.width, height: selected.height)) }
+      toolbar.selectCurrent()
+      refreshToolbar()
+    case let .windows(list):
+      if list.display != nil { listedDisplay = list.display }
+      toolbar.show(windows: list.windows)
+      if outlineAsked { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
+      if outlineAsked, let display = list.display {
+        outlineAsked = false
+        let mapper = InputMapper(picture: view.picture, view: view.bounds.size)
+        outline.show(list.windows, display: display, picture: mapper.pictureRect)
+      }
+    case let .windowTitle(title): toolbar.show(title: title.window.title.isEmpty ? title.window.app : title.window.title)
+    case let .consent(consent):
+      bar.consentPending = consent.state == .pending
+      refreshToolbar()
+      if consent.state == .pending {
+        stage.show(.card(title: T("streaming.access.consent.title", ["name": window.title]), detail: T("streaming.access.consent.expires"),
+                         steps: [T("streaming.access.consent.stepFind"), T("streaming.access.consent.stepAllow")], actions: []))
+      }
+      if consent.state == .denied {
+        stage.show(.card(title: T("streaming.access.denied.title", ["name": window.title]), detail: T("streaming.access.denied.desc"),
+                         steps: [], actions: [.init(title: T("streaming.access.denied.retry"), primary: true) { [weak self] in self?.openAgain() }]))
+      }
+      if consent.state == .granted, framesShown == 0 { setStatus(T("streaming.status.waitingPicture")) }
+    case let .screenLock(lock): if lock.locked { askToUnlock() }
+    case let .unlockResult(result):
+      switch result.outcome {
+      case .unlocked: showToast(String(localized: "Unlocked."))
+      case .stillLocked: askToUnlock(again: true)
+      case .notAllowed: showToast(String(localized: "That Mac does not let LobeHub unlock it."))
+      }
+    case let .error(error): showError(error)
+    case let .deviceBody(message):
+      bodies[message.udid] = message.body
+      guard case let .simulator(udid) = showing, udid == message.udid, bar.bodyShown else { return }
+      view.deviceBody = message.body
+      showBody(message.body, picture: view.picture)
+    case let .bootProgress(progress):
+      switch progress.state {
+      case .booting: setStatus(T("streaming.status.booting", ["name": "Simulator"]))
+      case .booted: setStatus(nil)
+      case .failed: setStatus(T("streaming.error.boot_failed"))
+      }
+    case let .cursor(cursor):
+      lastCursor = cursor
+      showCursor()
+    case let .peerActivity(activity):
+      if activity.active { showToast(String(localized: "Someone is using that Mac right now.")) }
+    case let .audio(audio):
+      bar.sound = audio.enabled
+      session.setSound(audio.enabled)
+      refreshToolbar()
+    case let .encoder(report): encoder = report
+    default: break
+    }
+  }
+
+  /// The other Mac's cursor at the picture's current size; a Simulator or phone keeps the arrow.
+  private func showCursor() {
+    guard !view.touchMode, let cursor = lastCursor else { view.remoteCursor = nil; return }
+    view.remoteCursor = cursors.cursor(for: cursor)
+  }
+
+
+  /// The window takes the device's shape (open or closed), the fold button its state.
+  func showBody(_ body: DeviceBody, picture: CGSize) {
+    let unfolded = DeviceFrameLayout.unfolded(body, picture: picture)
+    let size = unfolded ? CGSize(width: body.fold!.width, height: body.fold!.height) : CGSize(width: body.width, height: body.height)
+    let aspect = NSSize(width: size.width + 30, height: size.height + 30)
+    // The window takes the device's shape now, at the height it has, as wide as its title bar needs.
+    let content = window.contentRect(forFrameRect: window.frame)
+    let narrowest = toolbar.minimumWidth
+    let fitted = Self.fitted(content.size, aspect: aspect, narrowest: narrowest)
+    if fitted.width > narrowest {
+      window.contentAspectRatio = aspect
+    } else {
+      window.contentResizeIncrements = NSSize(width: 1, height: 1)  // no fixed shape: the body sits in the middle
+    }
+    // From where the window is, about its centre, as fitToScreen does.
+    let target = window.frameRect(forContentRect: NSRect(origin: .zero, size: fitted))
+    let current = window.frame
+    var frame = NSRect(x: (current.midX - target.width / 2).rounded(), y: (current.midY - target.height / 2).rounded(),
+                       width: target.width, height: target.height)
+    if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
+      frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - frame.width)
+      frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - frame.height)
+    }
+    resize(to: frame)
+    bar.foldable = body.fold != nil
+    bar.unfolded = unfolded
+    refreshToolbar()
+  }
+
+  #if LOBEHUB_TEST_HOOKS
+  /// A left click at this point of the screen (Cocoa coordinates), through AppKit as a real one goes:
+  /// for end-to-end runs that must not move the pointer of the Mac they run on.
+  public func click(atScreen point: NSPoint) {
+    let inWindow = window.convertPoint(fromScreen: point)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      guard let event = NSEvent.mouseEvent(with: type, location: inWindow, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+      else { continue }
+      window.sendEvent(event)
+    }
+  }
+  #endif
+
+  /// A content size of `aspect`'s shape and `current`'s height, never narrower than `narrowest`
+  /// (what the title bar needs).
+  static func fitted(_ current: NSSize, aspect: NSSize, narrowest: CGFloat) -> NSSize {
+    guard aspect.height > 0 else { return current }
+    return NSSize(width: max(narrowest, (current.height * aspect.width / aspect.height).rounded()), height: current.height)
+  }
+
+  /// Shows this source now (LobeHub asked for one of the other Mac's Simulators).
+  public func select(_ source: StreamSource) {
+    window.makeKeyAndOrderFront(nil)
+    guard selectedOnce else {
+      first = source
+      return
+    }
+    send(["type": "select", "source": Self.json(source)])
+  }
+
+  private func askToUnlock(again: Bool = false) {
+    guard !unlockShown else { return }
+    unlockShown = true
+    let alert = NSAlert()
+    alert.messageText = again ? String(localized: "That password did not unlock it.") : String(localized: "That Mac is locked.")
+    alert.informativeText = String(localized: "Enter its login password to unlock it. LobeHub types it there and does not keep it.")
+    let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+    alert.accessoryView = field
+    alert.addButton(withTitle: String(localized: "Unlock"))
+    alert.addButton(withTitle: String(localized: "Cancel"))
+    alert.window.initialFirstResponder = field
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self else { return }
+      self.unlockShown = false
+      if response == .alertFirstButtonReturn, !field.stringValue.isEmpty {
+        self.send(["type": "unlock", "password": field.stringValue])
+      }
+    }
+  }
+
+  private func fileUpdated(_ update: FileTransferUpdate) {
+    switch update {
+    case let .sending(_, sent, size) where size > 0: showToast(String(localized: "Sending… \(Int(Double(sent) / Double(size) * 100))%"), hideAfter: nil)
+    case let .done(_, savedAs, placedIn):
+      if let placedIn, !placedIn.isEmpty { showToast(String(localized: "Dropped \(savedAs) into \(placedIn).")) }
+      else { showToast(String(localized: "Saved \(savedAs) to Downloads.")) }
+    case let .failed(_, reason, message): showToast(Self.describeFile(reason, message))
+    default: break
+    }
+  }
+
+  private func clipboardFailed(_ reason: ClipboardSyncFailure, _ message: String?) {
+    switch reason {
+    case .tooLarge: showToast(String(localized: "What was copied is over 10 MB, so it stayed on its Mac."))
+    case .outdated: showToast(String(localized: "The other Mac runs an older LobeHub: copying there does not reach this Mac."))
+    case .failed: showToast(message ?? String(localized: "The clipboard could not be shared."))
+    }
+  }
+
+  private func stateChanged(_ next: String, _ reason: String?) {
+    state = next
+    updateSystemKeys()
+    bar.connection = switch next {
+    case "connected": .connected
+    case "ended": reopen.until == nil ? .ended : .reconnecting
+    default: .connecting
+    }
+    refreshToolbar()
+    switch next {
+    case "connecting": if framesShown == 0 { setStatus(T("streaming.status.connecting", ["name": window.title])) }
+    case "ended":
+      if reopen.shouldReopen(after: reason) {
+        // The other Mac's helper made way for a new one: open again and show what was shown.
+        setStatus(T("streaming.status.reconnecting"))
+        bar.connection = .reconnecting
+        refreshToolbar()
+        framesShown = 0
+        selectedOnce = false
+        first = showing
+        DispatchQueue.main.asyncAfter(deadline: .now() + Reopen.delay) { [weak self] in
+          guard let self else { return }
+          self.link.open(deviceId: self.deviceId, relayOnly: self.relayOnly)
+        }
+        return
+      }
+      showEnded(reason)
+      session.close()
+      onEnded?(reason)
+    default: break
+    }
+  }
+
+  func setStatus(_ text: String?) { stage.show(text.map { .progress($0) }) }
+
+  /// Opens the session again (Send request again, Try again), to show what was shown.
+  func openAgain() {
+    framesShown = 0
+    selectedOnce = false
+    first = showing
+    setStatus(T("streaming.status.connecting", ["name": window.title]))
+    link.open(deviceId: deviceId, relayOnly: relayOnly)
+  }
+
+  private var toastGeneration = 0
+  func showToast(_ text: String, hideAfter seconds: Double? = 4) {
+    toast.show(text)
+    toastGeneration += 1
+    guard let seconds else { return }
+    let generation = toastGeneration
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+      if self?.toastGeneration == generation { self?.toast.show(nil) }
+    }
+  }
+
+  /// Blurs the last picture over the stream until the new source shows (at most a few seconds).
+  func coverWhileSwitching() {
+    guard view.coverWithLastPicture() else { return }
+    uncoverAt = nil
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+      guard let self, self.view.covered else { return }
+      self.uncoverAt = nil
+      self.view.uncover()
+    }
+  }
+
+  public func windowDidBecomeKey(_ notification: Notification) {
+    view.pointerInside = view.bounds.contains(view.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    // What is copied crosses over only when sync is on for this Mac (the Electron viewer's choice).
+    session.setInStream(clipboardSyncOn)
+    updateSystemKeys()
+  }
+
+  public func windowDidResignKey(_ notification: Notification) {
+    updateSystemKeys()
+    view.releaseKeys()
+    session.setInStream(false)
+  }
+
+  /// System shortcuts (⌘Tab, ⌘Space, screenshots) go to the other Mac while this window is in front,
+  /// its stream is up and the pointer is over the picture; otherwise they stay with this Mac. The
+  /// helper takes them from macOS.
+  private func updateSystemKeys() {
+    let want = window.isKeyWindow && state == "connected" && view.pointerInside
+    guard want != keysWanted else { return }
+    keysWanted = want
+    link.wantSystemKeys(want)
+    if !want { showKeysNotice(false) }
+  }
+
+  private func systemKeysAnswered(_ taken: Bool, _ missing: String?) {
+    keysMissing = taken ? nil : (missing ?? "accessibility")
+    showKeysNotice(!taken && keysWanted && !keysNoticeDismissed)
+  }
+
+  private func showKeysNotice(_ show: Bool) {
+    guard show else { keysNotice?.removeFromSuperview(); keysNotice = nil; return }
+    guard keysNotice == nil else { return }
+    let notice = SystemKeysNotice(name: window.title)
+    notice.onAllow = { [weak self] in
+      // The helper keeps trying: once allowed, the keys arrive and this goes away by itself.
+      guard let self, let missing = self.keysMissing else { return }
+      self.link.allowSystemKeys(missing)
+    }
+    notice.onDismiss = { [weak self] in
+      self?.keysNoticeDismissed = true
+      self?.showKeysNotice(false)
+    }
+    view.addSubview(notice)
+    NSLayoutConstraint.activate([
+      notice.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      notice.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+    ])
+    keysNotice = notice
+  }
+
+  public func windowWillClose(_ notification: Notification) {
+    if keysWanted { link.wantSystemKeys(false) }
+    if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }
+    statsTimer?.invalidate()
+    session.close()
+    link.close()
+  }
+}

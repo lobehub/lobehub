@@ -1,18 +1,24 @@
 import { readFileSync } from 'node:fs';
 
 import type { UserInterventionConfig } from '@lobechat/types';
-import { HETERO_PERMISSION_MODES, isHeteroPermissionMode } from '@lobechat/types';
+import {
+  HETERO_PERMISSION_MODES,
+  isHeteroPermissionMode,
+  isManagedCloudDevice,
+} from '@lobechat/types';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import { startCliTurn } from '../../api/agentLoop';
 import { getTrpcClient } from '../../api/client';
+import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import type { AgentRunOutcome } from '../../utils/agentRunOutcome';
 import { AGENT_RUN_EXIT_CODES } from '../../utils/agentRunOutcome';
 import { replayAgentEvents } from '../../utils/agentStream';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
 import { log, setVerbose } from '../../utils/logger';
+import { type WakeableDeviceRow, wakeManagedDeviceAndWait } from '../deviceWake';
 import { followLoopRun } from './followLoopRun';
 import { followAgentRun } from './followRun';
 import { pollAgentRunStatus, probeRunOutcome, RUN_POLL_INTERVAL_MS } from './runStatus';
@@ -28,7 +34,11 @@ export function registerAgentRunCommand(agent: Command) {
     .option('--no-auto-start', 'Do not auto-start the agent')
     .option(
       '--device <target>',
-      'Target device ID, or use "local" for the current connected device',
+      'Target device ID, or use "local" for the current connected device (sleeping managed cloud devices are woken automatically)',
+    )
+    .option(
+      '--account <accountId>',
+      'Coding plan purchase ID, or "device-login" to use the device’s own login, for a NEW topic (cannot be combined with --topic-id)',
     )
     .option(
       '--no-headless',
@@ -78,6 +88,7 @@ Exit codes:
     )
     .action(
       async (options: {
+        account?: string;
         agentId?: string;
         autoStart?: boolean;
         device?: string;
@@ -141,23 +152,44 @@ Exit codes:
             deviceId = options.device;
           }
 
-          const devices = await client.device.listDevices.query();
-          const matchedDevice = devices.find(
-            (device: { deviceId?: string; online?: boolean }) => device.deviceId === deviceId,
-          );
+          const listDevices = async (): Promise<WakeableDeviceRow[]> =>
+            (await client.device.listDevices.query()) as WakeableDeviceRow[];
+          const devices = await listDevices();
+          const matchedDevice = devices.find((device) => device.deviceId === deviceId);
           if (!matchedDevice) {
             log.error(`Device "${deviceId}" was not found. Check 'lh device list' and try again.`);
             process.exit(1);
             return;
           }
           if (!matchedDevice.online) {
-            log.error(
-              options.device === 'local'
-                ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
-                : `Device "${deviceId}" is not online. Bring it online and try again.`,
-            );
-            process.exit(1);
-            return;
+            if (isManagedCloudDevice(matchedDevice)) {
+              const workspaceRef = await resolveWorkspaceRef(undefined);
+              const wakeResult = await wakeManagedDeviceAndWait({
+                client,
+                deviceId,
+                listDevices,
+                onWaking: () => {
+                  if (!options.json) {
+                    process.stderr.write(pc.dim(`Waking cloud device ${deviceId}…\n`));
+                  }
+                },
+                row: matchedDevice,
+                workspaceRef,
+              });
+              if (!wakeResult.ok) {
+                log.error(wakeResult.error);
+                process.exit(1);
+                return;
+              }
+            } else {
+              log.error(
+                options.device === 'local'
+                  ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
+                  : `Device "${deviceId}" is not online. Bring it online and try again.`,
+              );
+              process.exit(1);
+              return;
+            }
           }
         }
 
@@ -181,10 +213,31 @@ Exit codes:
           if (options.topicId) {
             log.error('--permission-mode only applies to a new topic; drop --topic-id.');
             process.exit(1);
+            return;
           }
           input.appContext = {
             ...input.appContext,
-            initialTopicMetadata: { heteroPermissionMode: options.permissionMode },
+            initialTopicMetadata: {
+              ...input.appContext?.initialTopicMetadata,
+              heteroPermissionMode: options.permissionMode,
+            },
+          };
+        }
+        if (options.account) {
+          if (options.topicId) {
+            log.error('--account only applies to a new topic; drop --topic-id.');
+            process.exit(1);
+            return;
+          }
+          input.appContext = {
+            ...input.appContext,
+            initialTopicMetadata: {
+              ...input.appContext?.initialTopicMetadata,
+              heteroRunAccount: {
+                accountId: options.account,
+                deviceId: deviceId ?? '__agent__',
+              },
+            },
           };
         }
         if (options.autoStart === false) input.autoStart = false;

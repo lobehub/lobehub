@@ -247,6 +247,21 @@ describe('PermissionGuide', () => {
     expect(electronMock.app.exit).toHaveBeenCalledWith(0);
   });
 
+  it('needs no relaunch when a new process picks up Screen Recording on its own', async () => {
+    // The native streaming helper captures, not LobeHub: it makes way for a new helper itself.
+    await guide.open('screen', { relaunch: false });
+    statusMock.mockReturnValue('granted');
+
+    vi.advanceTimersByTime(POLL_INTERVAL_MS);
+    expect(lastState()).not.toMatchObject({ actionLabel: 'permissionGuide.relaunch.action' });
+    expect(broadcastToAllWindows).toHaveBeenLastCalledWith('permissionGuideChanged', {
+      permission: 'screen',
+      status: 'granted',
+    });
+    fire({ type: 'action' });
+    expect(electronMock.app.relaunch).not.toHaveBeenCalled();
+  });
+
   it('returns to the drag state when a drop raises no system prompt', async () => {
     await guide.open('accessibility');
 

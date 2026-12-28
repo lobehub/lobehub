@@ -75,6 +75,15 @@ describe('ViewerCredentials', () => {
     expect(backend.value).toEqual({});
   });
 
+  it("reads every Mac's credential for the native viewer apps", () => {
+    const backend = memory<string>();
+    const credentials = new ViewerCredentials(backend, codec());
+    credentials.save('air', 'secret-1');
+    credentials.save('mini', 'secret-2');
+    backend.value = { ...backend.value, broken: Buffer.from('garbage').toString('base64') };
+    expect(credentials.all()).toEqual({ air: 'secret-1', mini: 'secret-2' });
+  });
+
   it('drops a credential that no longer decrypts', () => {
     const backend = memory<string>();
     backend.value = { mac: Buffer.from('garbage').toString('base64') };
