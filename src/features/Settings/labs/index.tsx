@@ -15,6 +15,7 @@ import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors, preferenceSelectors } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { LAB_FEATURES, type LabFeatureItem, type LabStage } from './features';
 
@@ -152,13 +153,16 @@ const Page = ({ showSettingHeader = true }: PageProps) => {
     <>
       {showSettingHeader && <SettingHeader title={tLabs('title')} />}
       <Flexbox gap={16}>
-        <Alert
-          showIcon
-          icon={FlaskConicalIcon}
-          title={tLabs('description')}
-          type={'info'}
-          variant={'filled'}
-        />
+        {/* On a phone the form pads itself; the notice above it has to match. */}
+        <Flexbox padding={isMobileSurface() ? '16px 16px 0' : 0}>
+          <Alert
+            showIcon
+            icon={FlaskConicalIcon}
+            title={tLabs('description')}
+            type={'info'}
+            variant={'filled'}
+          />
+        </Flexbox>
         <LabsForm />
       </Flexbox>
     </>

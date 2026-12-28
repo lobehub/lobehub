@@ -141,6 +141,32 @@ export const contextReplay = {
     }
   },
 
+  /**
+   * Overwrites snapshots that are still stored with a smaller equivalent. Best effort: one that
+   * could not be written is read back unchanged next time. An expired one is not brought back.
+   */
+  async replace(userId: string, snapshots: ContextReplaySnapshot[]): Promise<void> {
+    const redis = await getClient();
+    await Promise.all(
+      snapshots.map(async (snapshot) => {
+        const key = keyOf(userId, snapshot.invocationId);
+        const value = JSON.stringify(snapshot);
+        if (!redis) {
+          if (recallFallback(key) !== undefined)
+            fallback.set(key, { renewedAt: Date.now(), value });
+          return;
+        }
+        try {
+          const writtenAt = Date.now();
+          const result = await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, xx: true });
+          if (result === 'OK') confirmWrite(key, value, writtenAt);
+        } catch (error) {
+          console.warn('[contextReplay] could not store a shortened snapshot:', error);
+        }
+      }),
+    );
+  },
+
   async getMany(
     userId: string,
     messageIds: string[],

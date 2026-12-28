@@ -54,6 +54,60 @@ export type QueueFollowUpResult =
   | { queued: false; reason: 'full' | 'idle' | 'unavailable' }
   | { id: string; length: number; queued: true; state: 'delivering' | 'queued' | 'taken' };
 
+type Behind = Pick<QueueFollowUpParams, 'behindOperationId' | 'scope'>;
+
+async function storeFollowUp(
+  ctx: FollowUpQueueContext,
+  params: Behind,
+  behindOperationId: string,
+  entry: QueuedFollowUp,
+): Promise<QueueFollowUpResult> {
+  const { scope } = params;
+
+  let length: Awaited<ReturnType<typeof redisService.steerQueue.append>>;
+  try {
+    length = await redisService.steerQueue.append(scope, entry, behindOperationId);
+  } catch (error) {
+    if (!(error instanceof SteerQueueWriteUnknownError)) throw error;
+    // Neither "queued" nor "send directly" is safe to answer; the client
+    // retries with the same entry id, which appends at most once.
+    throw new TRPCError({ cause: error, code: 'SERVICE_UNAVAILABLE', message: error.message });
+  }
+  // Taken back after its command failed: definitely not stored.
+  if (length === 'notStored') return { queued: false, reason: 'unavailable' };
+  // Redis is a deployment requirement, so no client is an outage: an earlier
+  // try of this id may have been stored. Unknown — the client keeps it the
+  // server's and retries the same id.
+  if (length === undefined)
+    throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Queue unavailable' });
+  if (length === 'full') return { queued: false, reason: 'full' };
+  // A retry of a write that landed and was already taken by its run: it is
+  // on its way, so the client must not send it again.
+  if (length === 'taken') return { id: entry.id, length: 0, queued: true, state: 'taken' };
+
+  // The run may have ended between the check above and the append, after its
+  // drain: then nothing would ever start this entry. Take it back and let the
+  // client send it. If the take-back loses, a drain already started it.
+  if (
+    !(await isRunAlive(
+      { db: ctx.db, workspaceId: ctx.workspaceId },
+      ctx.userId,
+      behindOperationId,
+    )) &&
+    (await redisService.steerQueue.remove(scope, entry.id))
+  )
+    return { queued: false, reason: 'idle' };
+
+  log(
+    'append: topic=%s thread=%s id=%s length=%d',
+    scope.topicId,
+    scope.threadId,
+    entry.id,
+    length,
+  );
+  return { id: entry.id, length, queued: true, state: 'queued' };
+}
+
 /**
  * Queue a follow-up behind the newest own live run on the conversation.
  *
@@ -119,45 +173,7 @@ export const queueFollowUp = async (
     userId: ctx.userId,
   };
 
-  let length: Awaited<ReturnType<typeof redisService.steerQueue.append>>;
-  try {
-    length = await redisService.steerQueue.append(scope, entry, behindOperationId);
-  } catch (error) {
-    if (!(error instanceof SteerQueueWriteUnknownError)) throw error;
-    // Neither "queued" nor "send directly" is safe to answer; the client
-    // retries with the same entry id, which appends at most once.
-    throw new TRPCError({ cause: error, code: 'SERVICE_UNAVAILABLE', message: error.message });
-  }
-  // Taken back after its command failed: definitely not stored.
-  if (length === 'notStored') return { queued: false, reason: 'unavailable' };
-  // Redis is a deployment requirement, so no client is an outage: an earlier
-  // try of this id may have been stored. Unknown — the client keeps it the
-  // server's and retries the same id.
-  if (length === undefined)
-    throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Queue unavailable' });
-  if (length === 'full') return { queued: false, reason: 'full' };
-  // A retry of a write that landed and was already taken by its run: it is
-  // on its way, so the client must not send it again.
-  if (length === 'taken') return { id: entry.id, length: 0, queued: true, state: 'taken' };
-
-  // The run may have ended between the check above and the append, after its
-  // drain: then nothing would ever start this entry. Take it back and let the
-  // client send it. If the take-back loses, a drain already started it.
-  if (
-    !(await isRunAlive({ db: ctx.db, workspaceId: ctx.workspaceId }, ctx.userId, behindOperationId))
-  ) {
-    const removed = await redisService.steerQueue.remove(scope, entry.id);
-    if (removed) return { queued: false, reason: 'idle' };
-  }
-
-  log(
-    'append: topic=%s thread=%s id=%s length=%d',
-    scope.topicId,
-    scope.threadId,
-    entry.id,
-    length,
-  );
-  return { id: entry.id, length, queued: true, state: 'queued' };
+  return storeFollowUp(ctx, params, behindOperationId, entry);
 };
 
 export interface ListedFollowUp {

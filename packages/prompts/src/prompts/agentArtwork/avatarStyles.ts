@@ -1,6 +1,6 @@
 /**
  * Avatar-only style presets, each a physical or drawn medium. Covers do not
- * offer them.
+ * offer them, but follow the one the agent's avatar has.
  *
  * Ids are the file names of the reference images (see `agentAvatarStyleImage`
  * in the client) and are saved on the agent profile — never rename one.
@@ -70,6 +70,49 @@ export const AVATAR_STYLE_DIRECTIONS: Record<AgentAvatarStyle, string> = {
     'a two-color rubber stamp print: deep blue and warm orange ink over a solid cream figure, every unprinted part of the face and clothes stays cream, hand-carved edges, slight misregistration, uneven ink pressure, bold simplified face',
   'tattoo-flash':
     'a tattoo flash illustration: bold black outlines, limited red, teal and cream fills, flat graphic shapes, slightly wobbly hand-drawn line, high contrast',
+};
+
+/**
+ * The same media for a cover, which shows a place and nobody in it. The palette is left out: it
+ * comes from the avatar.
+ */
+export const AVATAR_STYLE_COVER_DIRECTIONS: Record<AgentAvatarStyle, string> = {
+  'anime-cel':
+    'a background plate from a modern cel-shaded anime: crisp lineart, flat shadows, clear shapes',
+  'anime-soft':
+    'a background plate from a contemporary anime film: clean delicate lineart, soft shading, luminous color',
+  'colored-pencil':
+    'a colored pencil landscape: visible pencil strokes, layered color, gentle shading, picture-book feel',
+  'crochet':
+    'a miniature landscape crocheted from chunky yarn: visible loops and stitches on land, water, and sky, cozy and tactile',
+  'cyanotype':
+    'a cyanotype print of a landscape: strictly Prussian blue monochrome with cream highlights and no other color, high contrast',
+  'fashion-sketch':
+    'a loose editorial landscape sketch: expressive brush lines, elongated elegant shapes, broad washes of a few colors',
+  'flat-big-head':
+    'a flat cartoon landscape: thick black outlines, flat solid colors, minimal shading, bold graphic shapes',
+  'fuse-beads':
+    'a landscape mosaic of tiny fuse beads: visible melted bead grid, bold simplified shapes, playful and tactile',
+  'graffiti':
+    'a spray-painted landscape mural: bold spray outlines, soft airbrushed color, street art energy',
+  'halftone':
+    'an offset-printed landscape poster: visible halftone dots, bold flat color blocks, slight registration offset',
+  'ink-wash':
+    'an ink and watercolor landscape: loose black ink linework, a few transparent washes, open unpainted areas',
+  'monotype':
+    'a monotype print of a landscape: painterly smudged ink, soft wiped textures, one-off print feel',
+  'oil-pastel':
+    'a thick oil pastel landscape: bold waxy strokes, visible texture, rich saturated colors, simplified shapes',
+  'painted-canvas':
+    'a hand-painted acrylic landscape: visible brushstrokes, fine weave texture inside the paint, bold simplified shapes',
+  'painted-leather':
+    'a hand-painted landscape: fine leather-like grain inside the paint, bold hand-painted lines, handmade craft feel',
+  'papier-mache':
+    'a miniature landscape built from papier-mache: rough paper pulp texture, matte handmade surface, visible fibers',
+  'rubber-stamp':
+    'a two-color rubber stamp print of a landscape: hand-carved edges, slight misregistration, uneven ink pressure',
+  'tattoo-flash':
+    'a landscape in the manner of tattoo flash: bold black outlines, a few flat fills, slightly wobbly hand-drawn line',
 };
 
 const AVATAR_STYLE_SET = new Set<string>(AGENT_AVATAR_STYLES);

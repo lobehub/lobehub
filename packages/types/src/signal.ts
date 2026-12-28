@@ -220,6 +220,11 @@ export interface BotWakeDecisionItem {
   text: string | null;
   textPurged: boolean;
   toTag: string | null;
+  /**
+   * Why a rule on trial (`shadow`) would have kept the bot quiet, had it been enforced. Absent when
+   * none would have.
+   */
+  trialDeny?: string;
   /** The owner's current mark. */
   userLabel: { createdAt: Date; label: SignalDecisionLabel; note?: string } | null;
 }

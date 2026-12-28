@@ -146,6 +146,13 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   skillActivateMode?: 'auto' | 'manual';
 
   /**
+   * How the agent talks: its tone, wording and catchphrases ("dry humour, short sentences").
+   * Read by its replies and by the acknowledgement that opens one, which never sees the system
+   * role. Says nothing about what the agent does. Empty or unset adds nothing.
+   */
+  speakingStyle?: string;
+
+  /**
    * Output text verbosity control
    */
   textVerbosity?: 'low' | 'medium' | 'high';
@@ -186,13 +193,37 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   /**
    * The agent's own word for working (e.g. "Drafting"), shown in place of the default
    * "Working" wherever its reply in progress is described, such as a Channel's typing line.
-   * Empty or unset keeps the default.
+   * Empty or unset keeps the default. Several, separated by `|`, take a random one per reply; see
+   * {@link splitWorkingStatusTexts}.
    */
   workingStatusText?: string;
 }
 
-/** Longest `workingStatusText` an agent may set; it shares one line with the agent's name. */
+/** Longest text for working; it shares one line with the agent's name. */
 export const WORKING_STATUS_TEXT_MAX_LENGTH = 20;
+
+/** Most texts for working an agent may have, one of which stands on each reply. */
+export const WORKING_STATUS_TEXTS_MAX = 10;
+
+/** Longest `workingStatusText` value: every text at its longest, with a spaced separator each. */
+export const WORKING_STATUS_VALUE_MAX_LENGTH =
+  WORKING_STATUS_TEXTS_MAX * (WORKING_STATUS_TEXT_MAX_LENGTH + 3);
+
+/**
+ * The texts in a `workingStatusText`, separated by `|` or the full-width `｜` a Chinese keyboard
+ * types. A slash separates nothing: it belongs to texts such as "A/B 测试中".
+ */
+export const splitWorkingStatusTexts = (value?: string | null): string[] => {
+  const texts = (value ?? '')
+    .split(/[|｜]/)
+    .map((text) => [...text.trim()].slice(0, WORKING_STATUS_TEXT_MAX_LENGTH).join('').trim())
+    .filter(Boolean);
+
+  return [...new Set(texts)].slice(0, WORKING_STATUS_TEXTS_MAX);
+};
+
+/** Longest `speakingStyle` an agent may set; every reply and every opening line carries it. */
+export const SPEAKING_STYLE_MAX_LENGTH = 500;
 
 /**
  * Zod schema for RuntimeEnvConfig
@@ -255,6 +286,7 @@ export const AgentChatConfigSchema = z
       .optional(),
     searchMode: z.enum(['off', 'on', 'auto']).optional(),
     skillActivateMode: z.enum(['auto', 'manual']).optional(),
+    speakingStyle: z.string().max(SPEAKING_STYLE_MAX_LENGTH).optional(),
     textVerbosity: z.enum(['low', 'medium', 'high']).optional(),
     thinking: z.enum(['disabled', 'auto', 'enabled']).optional(),
     thinkingBudget: z.number().optional(),
@@ -265,7 +297,7 @@ export const AgentChatConfigSchema = z
     topicSources: z.array(z.string()).optional(),
     urlContext: z.boolean().optional(),
     useModelBuiltinSearch: z.boolean().optional(),
-    workingStatusText: z.string().max(WORKING_STATUS_TEXT_MAX_LENGTH).optional(),
+    workingStatusText: z.string().max(WORKING_STATUS_VALUE_MAX_LENGTH).optional(),
   })
   .merge(MemoryChatConfigSchema)
   .merge(SelfIterationChatConfigSchema);

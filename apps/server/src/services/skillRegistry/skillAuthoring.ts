@@ -46,6 +46,7 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
   versions: (skill.versions ?? []).map((item) => ({
     createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : undefined,
     note: item.note,
+    summary: item.summary,
     version: item.version,
   })),
 });
@@ -60,7 +61,7 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
 export const createSkillAuthoringService = (
   service: SkillRegistryService,
 ): SkillAuthoringService => ({
-  createSkill: async ({ agentId, body, description, files, name, note, origin }) =>
+  createSkill: async ({ agentId, body, description, files, name, note, origin, summary }) =>
     withUrl(
       service,
       await service.createAgentSkill({
@@ -71,6 +72,7 @@ export const createSkillAuthoringService = (
         name,
         note,
         origin,
+        summary,
       }),
     ),
   getSkill: async ({ agentId, id, name }) =>
@@ -93,6 +95,7 @@ export const createSkillAuthoringService = (
     name,
     note,
     origin,
+    summary,
   }) =>
     withUrl(
       service,
@@ -104,6 +107,7 @@ export const createSkillAuthoringService = (
         files,
         note: withChangeType(changeType, note),
         origin,
+        summary,
         target: { id, name },
       }),
     ),

@@ -80,6 +80,7 @@
     "@lobechat/device-mcp": "workspace:*",
     "@lobechat/device-sandbox": "workspace:*",
     "@lobechat/electron-client-ipc": "workspace:*",
+    "@lobechat/electron-mac-keychain": "workspace:*",
     "@lobechat/electron-mac-notifications": "workspace:*",
     "@lobechat/electron-mac-permission-guide": "workspace:*",
     "@lobechat/electron-mac-sidebar-glass": "workspace:*",

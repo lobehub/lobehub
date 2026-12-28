@@ -211,7 +211,7 @@ describe('ttsRouter.synthesize', () => {
           input: 'Hi',
           model: 'eleven_multilingual_v2',
           params: { speed: 1.1 },
-          voice: 'CwhRBWXzGAHq8TQ4Fs17',
+          voice: 'gOupLcAkjEnguROwi4oS',
           voiceIsDefault: true,
         },
         { metadata: { trigger: 'tts' }, user: 'u1' },

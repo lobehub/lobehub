@@ -138,18 +138,23 @@ export function getWriteCacheInputUnitRate(pricing?: Pricing): number | undefine
   return getUnitRateByName(pricing, 'textInput_cacheWrite');
 }
 
-/** Anthropic bills a 1h cache write at 2x the input price and a 5m one at 1.25x. */
-const ONE_HOUR_CACHE_WRITE_RATIO = 2 / 1.25;
+type CacheWriteUsage = Pick<ModelTokensUsage, 'inputWriteCacheTokens' | 'inputWriteCacheTokens1h'>;
 
 /**
- * Cache-write tokens of a request, counted in 5-minute writes, so that multiplying them by the
- * default cache-write rate also prices its 1-hour writes.
+ * A 1h write costs 2 / 1.25 = 8/5 of a 5m write. Price fractional quantities in fifths
+ * so rounding the weight before multiplying cannot add a credit at the final ceiling.
  */
-export const weighCacheWriteTokens = ({
-  inputWriteCacheTokens = 0,
-  inputWriteCacheTokens1h = 0,
-}: Pick<ModelTokensUsage, 'inputWriteCacheTokens' | 'inputWriteCacheTokens1h'>): number =>
-  inputWriteCacheTokens + inputWriteCacheTokens1h * (ONE_HOUR_CACHE_WRITE_RATIO - 1);
+export const computeCacheWriteCredits = (
+  { inputWriteCacheTokens = 0, inputWriteCacheTokens1h = 0 }: CacheWriteUsage,
+  rate: number,
+): number => {
+  const fifths = inputWriteCacheTokens * 5 + inputWriteCacheTokens1h * 3;
+  return fifths % 5 === 0 ? (fifths / 5) * rate : (fifths * rate) / 5;
+};
+
+/** Cache-write tokens expressed in 5-minute writes. */
+export const weighCacheWriteTokens = (usage: CacheWriteUsage): number =>
+  computeCacheWriteCredits(usage, 1);
 
 /**
  * Get cached audio input unit rate from pricing

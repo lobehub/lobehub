@@ -35,6 +35,8 @@ import { connectorSelectors } from '@/store/tool/slices/connector';
 import { pluginSelectors } from '@/store/tool/slices/plugin/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
+import LobehubSkillAccounts from '../LobehubSkillAccounts';
+import { useDisconnectAccountsNote } from '../useDisconnectAccountsNote';
 import { useLobehubSkillScope } from '../useLobehubSkillScope';
 import { getLocalizedBuiltinSkillDetail, getNoPermissionsTitle } from './localization';
 
@@ -138,6 +140,7 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
     // members still see and use it.
     const server = useToolStore(lobehubSkillStoreSelectors.getServerByIdentifier(identifier));
     const scope = useLobehubSkillScope(server, label);
+    const accountsNote = useDisconnectAccountsNote(identifier);
     const canEdit = canEditContent && scope.canManage;
 
     const handleConfirmDisconnect = useCallback(() => {
@@ -146,6 +149,7 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
         content: [
+          accountsNote,
           scope.disconnectNote,
           t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
         ]
@@ -159,7 +163,7 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
         },
         title: t('tools.lobehubSkill.disconnectConfirm.title', { name: label }),
       });
-    }, [canEdit, handleDisconnect, label, onDisconnected, scope.disconnectNote, t]);
+    }, [accountsNote, canEdit, handleDisconnect, label, onDisconnected, scope.disconnectNote, t]);
 
     if (isConnected) {
       return (
@@ -587,10 +591,20 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
       connectorId={connector.id}
       lifecycleActions={renderLobehubConnectorAction(() => setNoManifest(true))}
       middleSlot={
-        connectorPageId ? (
-          <Suspense fallback={null}>
-            <ConnectorPageContent identifier={connectorPageId} />
-          </Suspense>
+        type === 'lobehub-connector' ? (
+          <>
+            <LobehubSkillAccounts
+              canEdit={canEdit}
+              identifier={identifier}
+              key={identifier}
+              label={lobehubLabel}
+            />
+            {connectorPageId && (
+              <Suspense fallback={null}>
+                <ConnectorPageContent identifier={connectorPageId} />
+              </Suspense>
+            )}
+          </>
         ) : undefined
       }
       onDelete={onDelete}

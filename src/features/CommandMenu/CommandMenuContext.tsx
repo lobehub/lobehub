@@ -10,6 +10,7 @@ import { detectContext, extractAgentId } from './utils/context';
 import type { ValidSearchType } from './utils/queryParser';
 import { parseSearchQuery } from './utils/queryParser';
 import type { SearchSortMode, TimeRangePreset } from './utils/searchFilters';
+import { resolveTypeFilterForScope } from './utils/searchFilters';
 
 interface CommandMenuContextValue {
   activeAgentId: string | undefined;
@@ -28,6 +29,7 @@ interface CommandMenuContextValue {
   search: string;
   selectedAgent: SelectedAgent | undefined;
   setPages: Dispatch<SetStateAction<PageType[]>>;
+  setScopedAgentId: (agentId: string | undefined) => void;
   setSearch: (search: string) => void;
   setSelectedAgent: (agent: SelectedAgent | undefined) => void;
   setSortMode: (sortMode: SearchSortMode) => void;
@@ -59,32 +61,50 @@ export const CommandMenuProvider = ({
 }: CommandMenuProviderProps) => {
   const [pages, setPages] = useState<PageType[]>([]);
   const [search, setSearchState] = useState('');
+  const initialMenuContext = detectContext(pathname ?? '/');
+  const initialDetectedAgentId = extractAgentId(pathname);
+  const isInitialAgentRoute = initialMenuContext === 'agent' && Boolean(initialDetectedAgentId);
   const [typeFilter, setTypeFilterState] = useState<ValidSearchType | undefined>(
-    launchOptions?.typeFilter,
+    launchOptions?.typeFilter ?? (isInitialAgentRoute ? 'topic' : undefined),
   );
   const [timeRangePreset, setTimeRangePresetState] = useState<TimeRangePreset>('all');
   const [sortMode, setSortModeState] = useState<SearchSortMode>('recent');
   const [selectedAgent, setSelectedAgentState] = useState<SelectedAgent | undefined>(undefined);
-  const [clearedAgentId, setClearedAgentId] = useState<string | undefined>(undefined);
+  const [scopeOverride, setScopeOverride] = useState<
+    { agentId: string | undefined; forDetectedAgentId: string | undefined } | undefined
+  >(undefined);
 
   // Memoize derived values
   const menuContext = useMemo(() => detectContext(pathname ?? '/'), [pathname]);
   const detectedAgentId = useMemo(() => extractAgentId(pathname), [pathname]);
+  const isAgentRoute = menuContext === 'agent' && Boolean(detectedAgentId);
   const activeAgentId =
-    detectedAgentId && clearedAgentId !== detectedAgentId ? detectedAgentId : undefined;
+    scopeOverride && scopeOverride.forDetectedAgentId === detectedAgentId
+      ? scopeOverride.agentId
+      : detectedAgentId;
+  const setScopedAgentId = useCallback(
+    (agentId: string | undefined) => {
+      setScopeOverride({ agentId, forDetectedAgentId: detectedAgentId });
+      if (agentId) {
+        setTypeFilterState((current) => resolveTypeFilterForScope(current, true));
+      }
+    },
+    [detectedAgentId],
+  );
   const clearAgentScope = useCallback(() => {
-    if (detectedAgentId) setClearedAgentId(detectedAgentId);
-  }, [detectedAgentId]);
+    setScopedAgentId(undefined);
+  }, [setScopedAgentId]);
   const restoreAgentScope = useCallback(() => {
-    setClearedAgentId(undefined);
-  }, []);
+    setScopedAgentId(detectedAgentId);
+  }, [detectedAgentId, setScopedAgentId]);
   const resetFilters = useCallback(() => {
     setTypeFilterState(undefined);
     setTimeRangePresetState('all');
     setSortModeState('recent');
   }, []);
   const page = pages.at(-1);
-  const launchMode: 'default' | 'search' = launchOptions?.mode ?? 'default';
+  const launchMode: 'default' | 'search' =
+    launchOptions?.mode ?? (isAgentRoute ? 'search' : 'default');
   const isCommandPrefix = search.trimStart().startsWith('>');
   const viewMode: MenuViewMode =
     search.trim().length > 0 && !isCommandPrefix ? 'search' : 'default';
@@ -142,6 +162,7 @@ export const CommandMenuProvider = ({
       search,
       selectedAgent,
       setPages,
+      setScopedAgentId,
       setSearch,
       setSelectedAgent,
       setSortMode,
@@ -168,6 +189,7 @@ export const CommandMenuProvider = ({
       restoreAgentScope,
       search,
       selectedAgent,
+      setScopedAgentId,
       setSearch,
       setSelectedAgent,
       setSortMode,

@@ -129,8 +129,12 @@ interface PageEditorProps {
   onDocumentIdChange?: (newId: string) => void;
   onEmojiChange?: (emoji: string | undefined) => void;
   onSave?: () => void;
+  /** Offered in the header while `reading`. */
+  onStartEditing?: () => void;
   onTitleChange?: (title: string) => void;
   pageId?: string;
+  /** Open the page for reading. Defaults to false. */
+  reading?: boolean;
   /**
    * Render the built-in right panel (page copilot / history). Defaults to true.
    * Set false when an outer layout supplies its own right panel (e.g. the
@@ -507,10 +511,12 @@ export const PageEditor: FC<PageEditorProps> = ({
   onDocumentIdChange,
   onEmojiChange,
   onSave,
+  onStartEditing,
   onTitleChange,
   onBack,
   title,
   emoji,
+  reading = false,
   rightPanel,
   syncPageAgentActiveState,
 }) => {
@@ -546,10 +552,12 @@ export const PageEditor: FC<PageEditorProps> = ({
             knowledgeBaseId={knowledgeBaseId}
             metaReadOnly={metaReadOnly}
             pageId={pageId}
+            reading={reading}
             title={title}
             onBack={onBack}
             onCollabReset={collabEnabled ? handleCollabReset : undefined}
             onDocumentIdChange={onDocumentIdChange}
+            onStartEditing={onStartEditing}
             onDelete={() => {
               if (!canEdit) return;
 

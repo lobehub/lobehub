@@ -1,6 +1,9 @@
 import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
-import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
+import {
+  normalizeChatMessageError,
+  type NormalizeChatMessageErrorOptions,
+} from '@lobechat/model-runtime/errors';
 import type {
   ChatErrorBudgetContext,
   ChatErrorDispatchContext,
@@ -11,7 +14,10 @@ import { isRecord } from '@lobechat/utils/object';
 import { formatPgError, pgErrorType, unwrapPgError } from './pgError';
 
 /** Add server-only database diagnostics before shared message normalization. */
-export const formatErrorForState = (error: unknown): ChatMessageError => {
+export const formatErrorForState = (
+  error: unknown,
+  options?: NormalizeChatMessageErrorOptions,
+): ChatMessageError => {
   if (error instanceof Error) {
     const pg = unwrapPgError(error);
     if (pg) {
@@ -32,7 +38,7 @@ export const formatErrorForState = (error: unknown): ChatMessageError => {
       };
     }
   }
-  return normalizeHeterogeneousMessageError(normalizeChatMessageError(error));
+  return normalizeHeterogeneousMessageError(normalizeChatMessageError(error, options));
 };
 
 const readFiniteNumber = (value: unknown): number | undefined =>

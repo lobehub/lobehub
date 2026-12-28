@@ -4,6 +4,7 @@ import { UsageCounter } from '../core';
 import type {
   AgentRuntimeHost,
   ToolRunContext,
+  ToolRunExecution,
   ToolRunResult,
   ToolWorkRegistration,
 } from '../transport';
@@ -29,8 +30,10 @@ import {
 } from '../utils/discoveredAgentFiles';
 import { hasNonPersistedMessage } from '../utils/messagePersistence';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
+import { updateToolErrorStreaks, withRepeatedToolErrorNote } from '../utils/toolErrorStreak';
 import { settleAbortedToolRows } from './abortedToolRows';
 import { persistActivatedTools } from './persistActivatedTools';
+import { rereadMessages } from './rereadMessages';
 import { resetUnresolvedToolFeedback } from './resolveTools';
 import {
   createToolMessage,
@@ -72,6 +75,10 @@ const requireToolTransport = (host: AgentRuntimeHost) => {
   }
   return tools;
 };
+
+/** Refused by a policy or the user, so it says nothing about the call itself. */
+const isRefusedCall = (execution: ToolRunExecution) =>
+  execution.resultBlocked === true || isBlockedBeforeExecution(execution.result);
 
 const toolNameOf = (tool: ChatToolPayload) => `${tool.identifier}/${tool.apiName}`;
 
@@ -510,11 +517,17 @@ export const callTool =
         });
       }
 
-      const executionResult = applyAgentFileDiscovery(execution.result, {
-        blocked: execution.resultBlocked,
-        seen: createAgentFileBatchSeen(),
-        skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
-      });
+      const countsAsError = !isRefusedCall(execution);
+      const executionResult = applyAgentFileDiscovery(
+        countsAsError && !replay.execution
+          ? withRepeatedToolErrorNote(state, tool, execution.result)
+          : execution.result,
+        {
+          blocked: execution.resultBlocked,
+          seen: createAgentFileBatchSeen(),
+          skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+        },
+      );
       const executionTime = executionResult.executionTime ?? 0;
       const isSuccess = executionResult.success;
 
@@ -567,11 +580,16 @@ export const callTool =
       }
 
       if (execution.resultPersisted && !replay.execution) {
-        await persistToolResultMetadata(host, toolMessageId, executionResult);
+        await persistToolResultMetadata(host, toolMessageId, executionResult, execution.result);
       }
       const newState = structuredClone(state);
+      if (countsAsError) {
+        newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, [
+          { outcome: execution.result, tool },
+        ]);
+      }
       if (execution.resultPersisted) {
-        newState.messages = await host.transports.messages.query({
+        newState.messages = await rereadMessages(host, state, {
           agentId: runContext.agentId,
           groupId: runContext.groupId,
           threadId: runContext.threadId,
@@ -810,6 +828,8 @@ export const callToolsBatch =
     }
 
     const toolResults: ToolResultEntry[] = [];
+    /** Results as the tools returned them, for the repeated-error streaks. */
+    const outcomes: Parameters<typeof updateToolErrorStreaks>[1] = [];
     const agentFileSeen = createAgentFileBatchSeen();
     /**
      * Calls this batch could not settle because the operation was aborted
@@ -902,11 +922,19 @@ export const callToolsBatch =
           return;
         }
 
-        const executionResult = applyAgentFileDiscovery(execution.result, {
-          blocked: execution.resultBlocked,
-          seen: agentFileSeen,
-          skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
-        });
+        const replayed = !!replays.get(tool.id)?.execution;
+        const countsAsError = !isRefusedCall(execution);
+        const executionResult = applyAgentFileDiscovery(
+          countsAsError && !replayed
+            ? withRepeatedToolErrorNote(state, tool, execution.result)
+            : execution.result,
+          {
+            blocked: execution.resultBlocked,
+            seen: agentFileSeen,
+            skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+          },
+        );
+        if (countsAsError) outcomes.push({ outcome: execution.result, tool });
         const executionTime = executionResult.executionTime ?? 0;
         const isSuccess = executionResult.success;
         if (isTodoCall) {
@@ -966,7 +994,7 @@ export const callToolsBatch =
         }
 
         if (execution.resultPersisted && !replays.get(tool.id)?.execution) {
-          await persistToolResultMetadata(host, toolMessageId, executionResult);
+          await persistToolResultMetadata(host, toolMessageId, executionResult, execution.result);
         }
 
         // `sourceMessageId` + `workRegistration` are carried so the
@@ -1053,6 +1081,7 @@ export const callToolsBatch =
     }
 
     const newState = structuredClone(state);
+    newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, outcomes);
     // Work-registration intents produced by the tool executions, paired with
     // the cumulative cost as of their tool call so the version is inserted ONCE.
     const workRegistrations: ToolWorkRegistration[] = [];
@@ -1125,7 +1154,9 @@ export const callToolsBatch =
     if (skipRead) {
       newState.messagesStale = true;
     } else {
-      newState.messages = await host.transports.messages.query(
+      newState.messages = await rereadMessages(
+        host,
+        state,
         {
           agentId: state.origin?.agentId,
           groupId: state.origin?.groupId,

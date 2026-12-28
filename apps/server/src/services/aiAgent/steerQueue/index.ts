@@ -32,7 +32,8 @@ import {
   entryFollowUpMode,
   takeLeadingSteers,
 } from './entryFollowUpMode';
-import { findOwnLiveRuns, isRunAlive } from './liveRuns';
+import { readEndedRuns } from './leftBehind';
+import { findOwnLiveRuns } from './liveRuns';
 
 const log = debug('lobe-server:steer-queue');
 
@@ -257,16 +258,10 @@ export const drainOwnFollowUps = async (
   { joinOnly = true }: { joinOnly?: boolean } = {},
 ): Promise<DrainedFollowUps> => {
   const drainId = randomUUID();
-  const { operationIds, total } = await redisService.steerQueue.boundOperations(scope);
+  // Entries behind another run are left to it unless that run is confirmed ended.
+  const { ended, total } = await readEndedRuns(ctx, scope, operationId);
   if (total === 0) return { drainId, entries: [] };
 
-  // Entries behind another run are left to it unless that run is confirmed
-  // ended — checked one by one, so a run that starts meanwhile (and the
-  // follow-ups queued behind it) is never mistaken for an orphan.
-  const ended: string[] = [];
-  for (const id of operationIds) {
-    if (id !== operationId && !(await isRunAlive(ctx, ctx.userId, id))) ended.push(id);
-  }
   const drain = () =>
     redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId, {
       joinOnly,

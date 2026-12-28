@@ -4,7 +4,7 @@ import { AuvApiName, AuvIdentifier } from '@lobechat/builtin-tool-auv';
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { getBuiltinInspector } from '@lobechat/builtin-tools/inspectors';
 import { getFilePathDisplayInfo } from '@lobechat/shared-tool-ui/components';
-import type { ToolIntervention } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier, type ToolIntervention } from '@lobechat/types';
 import { safeParseJSON, safeParsePartialJSON } from '@lobechat/utils';
 import { Flexbox } from '@lobehub/ui';
 import { MessageCircleQuestion } from 'lucide-react';
@@ -104,7 +104,7 @@ const Inspectors = memo<InspectorProps>(
     // carries the action/purpose even in the compact row. Image reads likewise
     // need their viewing label instead of the generic read-file title.
     const isComputerUse =
-      (identifier === AuvIdentifier || identifier === 'lobe-auv') &&
+      (normalizeBuiltinToolIdentifier(identifier) === AuvIdentifier || identifier === 'lobe-auv') &&
       apiName === AuvApiName.runCommand;
     const readPath =
       args?.path ||

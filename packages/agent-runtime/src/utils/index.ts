@@ -9,6 +9,7 @@ export * from './normalizeAgentState';
 export * from './operationToolSet';
 export * from './redactResultForEvents';
 export * from './replay';
+export * from './runRows';
 export * from './runtimeRetry';
 export * from './stateSlots';
 export * from './status';

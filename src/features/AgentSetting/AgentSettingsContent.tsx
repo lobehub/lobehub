@@ -7,7 +7,6 @@ import { ChatSettingsTabs } from '@/store/global/initialState';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 
-import AgentConnectors from './AgentConnectors';
 import AgentGraphRuntime from './AgentGraphRuntime';
 import AgentOpening from './AgentOpening';
 
@@ -26,7 +25,6 @@ const AgentSettingsContent = memo<AgentSettingsContentProps>(({ tab, loadingSkel
     <>
       {tab === ChatSettingsTabs.Opening && <AgentOpening />}
       {enableAgentGraphConfigLab && tab === ChatSettingsTabs.Graph && <AgentGraphRuntime />}
-      {tab === ChatSettingsTabs.Connector && <AgentConnectors />}
     </>
   );
 });

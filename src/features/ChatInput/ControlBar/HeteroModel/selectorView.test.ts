@@ -341,6 +341,21 @@ describe('current value surfaced on each dimension', () => {
     });
   });
 
+  it('shows the Codex catalog name alongside the configured effort', () => {
+    const model = 'gpt-6.3-astra';
+    const view = buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      models: [{ id: model, label: 'GPT-6.3-Astra', modelId: model, providerId: 'codex' }],
+      provider: { effort: 'medium', model, type: 'codex' },
+      t,
+    });
+
+    expect(view.triggerLabel).toEqual({
+      secondaryText: 'heteroAgent.modelSelector.reasoning.medium',
+      text: 'GPT-6.3-Astra',
+    });
+  });
+
   it('keeps the effort in its own half so a long model name cannot truncate it', () => {
     expect(viewOf({ effort: 'xhigh', model: 'gpt-5.6-sol', type: 'codex' }).triggerLabel).toEqual({
       secondaryText: 'heteroAgent.modelSelector.reasoning.xhigh',

@@ -29,6 +29,7 @@ export const AGENT_EXAMPLE = {
   description: 'Reviews pull requests and explains the risky parts.',
   id: 'agt_6sQwJ3dVbX1m',
   model: 'gpt-5.1',
+  name: null,
   params: { temperature: 0.3 },
   personal: false,
   plugins: [{ identifier: 'lobe-web-browsing', mode: 'auto' as const }],

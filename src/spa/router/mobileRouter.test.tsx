@@ -223,11 +223,11 @@ describe('mobileRouter acceptance routes', () => {
 });
 
 describe('mobileRouter Docs routes', () => {
-  it('reuses the desktop Docs subtree and gives the header-less Works view a shell header', () => {
+  it('reuses the desktop Docs subtree, whose pages draw their own header', () => {
     const works = matchRoutes(mobileRoutes, '/resource/works')!.at(-1)!.route;
     const drive = matchRoutes(mobileRoutes, '/resource/drive/images')!.at(-1)!.route;
 
-    expect((works.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBe(true);
+    expect((works.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBeUndefined();
     expect((drive.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBeUndefined();
     expect(getRouteMetaFromHandle(works.handle)?.titleKey).toBe('navigation.resourceWorks');
   });

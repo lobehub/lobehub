@@ -86,6 +86,12 @@ if (macCommunicationEntitlements) {
     `    <string>${macTeamId}</string>`,
     '    <key>com.apple.developer.usernotifications.communication</key>',
     '    <true/>',
+    // The device identity LobeHub and Lobot share (electron-mac-keychain). Restricted like the one
+    // above, so it must stay out of entitlements.mac.plist, which helpers inherit without a profile.
+    '    <key>keychain-access-groups</key>',
+    '    <array>',
+    `      <string>${macTeamId}.com.lobehub.device-secret</string>`,
+    '    </array>',
     '  </dict>',
   ].join('\n');
   await fs.writeFile(

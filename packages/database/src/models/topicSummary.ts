@@ -2,6 +2,7 @@ import type { ChatTopicMetadata } from '@lobechat/types';
 import {
   and,
   asc,
+  desc,
   eq,
   exists,
   gt,
@@ -17,17 +18,20 @@ import {
   notInArray,
   or,
   sql,
+  type SQLWrapper,
 } from 'drizzle-orm';
 
 import { messages, topics, userSettings } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { HIDDEN_SYSTEM_TOPIC_TRIGGERS } from '../utils/searchableMessage';
 import { notShareVisitorTopic } from '../utils/shareVisitor';
 import { notTrashed } from '../utils/softDelete';
 import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 
 export interface TopicSummaryCandidateCursor {
   id: string;
-  lastMessageUpdatedAt: Date;
+  /** Database precision, see `TopicSummarySnapshot`. */
+  lastMessageUpdatedAt: string;
 }
 
 export interface ListTopicSummaryCandidatesOptions {
@@ -40,15 +44,38 @@ export interface ListTopicSummaryCandidatesOptions {
 
 export interface TopicSummaryCandidate {
   id: string;
-  lastMessageUpdatedAt: Date;
+  /** Database precision, see `TopicSummarySnapshot`. */
+  lastMessageUpdatedAt: string;
   userId: string;
   workspaceId: string | null;
 }
 
+/** The newest eligible message a summary or an analysis was made from. */
+export interface TopicSummarySnapshot {
+  lastMessageId: string;
+  /**
+   * From `messageUpdatedAtIso`, never from a `Date`: Postgres keeps microseconds and a `Date` drops
+   * them, so the message would no longer equal its own timestamp and would count as newer than itself.
+   */
+  lastMessageUpdatedAt: string;
+  topicId: string;
+}
+
+const toIso = (value: SQLWrapper) =>
+  sql<string>`to_char(${value} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/** `messages.updated_at` with every digit Postgres stores. */
+export const messageUpdatedAtIso = toIso(messages.updatedAt);
+
+export const toTimestamptz = (iso: string) => sql<Date>`${iso}::timestamptz`;
+
 // Mirrors `DEFAULT_TOPIC_AUTO_SUMMARY_SYSTEM_AGENT_ITEM.enabled`: users who have
-// never touched the setting are opted out, so the missing-value default is false.
-const isTopicAutoSummaryEnabled = sql<boolean>`COALESCE((${userSettings.systemAgent}->'topicAutoSummary'->>'enabled')::boolean, false) = true`;
+// never touched the setting are opted in; only an explicit `enabled: false` opts out.
+const isTopicAutoSummaryEnabled = sql<boolean>`COALESCE((${userSettings.systemAgent}->'topicAutoSummary'->>'enabled')::boolean, true) = true`;
 const SYSTEM_TOPIC_TRIGGERS = [
+  // Background topics nobody reads or searches: a summary of them is money spent for no reader, and
+  // the nightly batch of them would take run slots from real conversations.
+  ...HIDDEN_SYSTEM_TOPIC_TRIGGERS,
   CHANNEL_TOPIC_TRIGGER,
   'cron',
   'eval',
@@ -61,6 +88,8 @@ export const topicSummaryEligibleMessage = and(
   isNotNull(messages.content),
   ne(messages.content, ''),
   inArray(messages.role, ['assistant', 'user']),
+  // Main conversation only: a chatty sub-agent thread would push it out of the bounded transcript.
+  isNull(messages.threadId),
   // A message sitting in the recycle bin must neither feed nor date the summary.
   notTrashed(messages.isDeleted),
 );
@@ -73,32 +102,49 @@ const getAutoSummaryWatermark = () =>
 const mergeAutoSummaryMetadata = (marker: NonNullable<ChatTopicMetadata['autoSummary']>) =>
   sql`COALESCE(${topics.metadata}, '{}'::jsonb) || ${JSON.stringify({ autoSummary: marker })}::jsonb`;
 
+/** Newest first, with the tie-break the fence below uses, so both agree on the latest message. */
+export const newestMessageFirst = [desc(messages.updatedAt), desc(messages.id)];
+
+/** An eligible message that arrived after the snapshot. */
+const newerEligibleMessage = (db: LobeChatDatabase, snapshot: TopicSummarySnapshot) => {
+  const snapshotAt = toTimestamptz(snapshot.lastMessageUpdatedAt);
+  return db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.topicId, snapshot.topicId),
+        topicSummaryEligibleMessage,
+        or(
+          gt(messages.updatedAt, snapshotAt),
+          and(eq(messages.updatedAt, snapshotAt), gt(messages.id, snapshot.lastMessageId)),
+        ),
+      ),
+    );
+};
+
+/** Write fence: the snapshot message is unchanged and still the newest eligible one. */
+export const isTopicSnapshotCurrent = (db: LobeChatDatabase, snapshot: TopicSummarySnapshot) =>
+  and(
+    exists(
+      db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.topicId, snapshot.topicId),
+            topicSummaryEligibleMessage,
+            eq(messages.id, snapshot.lastMessageId),
+            eq(messages.updatedAt, toTimestamptz(snapshot.lastMessageUpdatedAt)),
+          ),
+        ),
+    ),
+    notExists(newerEligibleMessage(db, snapshot)),
+  );
+
 /** System-scoped queries used only by the authenticated background summary workflow. */
 export class TopicSummaryModel {
   constructor(private readonly db: LobeChatDatabase) {}
-
-  /** An eligible message that arrived after the given snapshot. */
-  private newerEligibleMessage = (input: {
-    lastMessageId: string;
-    lastMessageUpdatedAt: Date;
-    topicId: string;
-  }) =>
-    this.db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.topicId, input.topicId),
-          topicSummaryEligibleMessage,
-          or(
-            gt(messages.updatedAt, input.lastMessageUpdatedAt),
-            and(
-              eq(messages.updatedAt, input.lastMessageUpdatedAt),
-              gt(messages.id, input.lastMessageId),
-            ),
-          ),
-        ),
-      );
 
   listCandidates = async ({
     cursor,
@@ -108,17 +154,18 @@ export class TopicSummaryModel {
     topicCreatedAfter,
   }: ListTopicSummaryCandidatesOptions): Promise<TopicSummaryCandidate[]> => {
     const lastMessageUpdatedAt = max(messages.updatedAt).mapWith(messages.updatedAt);
+    const cursorAt = cursor && toTimestamptz(cursor.lastMessageUpdatedAt);
     const cursorCondition = cursor
       ? or(
-          gt(lastMessageUpdatedAt, cursor.lastMessageUpdatedAt),
-          and(eq(lastMessageUpdatedAt, cursor.lastMessageUpdatedAt), gt(topics.id, cursor.id)),
+          gt(lastMessageUpdatedAt, cursorAt),
+          and(eq(lastMessageUpdatedAt, cursorAt), gt(topics.id, cursor.id)),
         )
       : undefined;
 
     return this.db
       .select({
         id: topics.id,
-        lastMessageUpdatedAt,
+        lastMessageUpdatedAt: toIso(lastMessageUpdatedAt),
         userId: topics.userId,
         workspaceId: topics.workspaceId,
       })
@@ -155,31 +202,15 @@ export class TopicSummaryModel {
       .limit(limit);
   };
 
-  updateSummaryIfCurrent = async (input: {
-    description: string;
-    lastMessageId: string;
-    lastMessageUpdatedAt: Date;
-    summary: string;
-    topicId: string;
-  }): Promise<boolean> => {
+  updateSummaryIfCurrent = async (
+    input: TopicSummarySnapshot & { description: string; summary: string },
+  ): Promise<boolean> => {
     const marker: NonNullable<ChatTopicMetadata['autoSummary']> = {
       lastMessageId: input.lastMessageId,
-      lastMessageUpdatedAt: input.lastMessageUpdatedAt.toISOString(),
+      lastMessageUpdatedAt: input.lastMessageUpdatedAt,
       summarizedAt: new Date().toISOString(),
       version: 1,
     };
-    const snapshotMessage = this.db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.topicId, input.topicId),
-          topicSummaryEligibleMessage,
-          eq(messages.id, input.lastMessageId),
-          eq(messages.updatedAt, input.lastMessageUpdatedAt),
-        ),
-      );
-    const newerMessage = this.newerEligibleMessage(input);
 
     const rows = await this.db
       .update(topics)
@@ -187,7 +218,8 @@ export class TopicSummaryModel {
         description: input.description,
         historySummary: input.summary,
         metadata: mergeAutoSummaryMetadata(marker),
-        updatedAt: new Date(),
+        // Background bookkeeping must not move the conversation to the top of the user's list.
+        updatedAt: sql`${topics.updatedAt}`,
       })
       .where(
         and(
@@ -199,8 +231,7 @@ export class TopicSummaryModel {
           notShareVisitorTopic(),
           // Trashed between candidate selection and commit → leave it alone.
           notTrashed(topics.isDeleted),
-          exists(snapshotMessage),
-          notExists(newerMessage),
+          isTopicSnapshotCurrent(this.db, input),
         ),
       )
       .returning({ id: topics.id });
@@ -213,17 +244,14 @@ export class TopicSummaryModel {
    * only the user can fix, so the dispatch stops re-queueing the topic every run
    * until a new message arrives. A summary written earlier is kept.
    */
-  markSummaryFailed = async (input: {
-    lastMessageId: string;
-    lastMessageUpdatedAt: Date;
-    reason: string;
-    topicId: string;
-  }): Promise<boolean> => {
+  markSummaryFailed = async (
+    input: TopicSummarySnapshot & { reason: string },
+  ): Promise<boolean> => {
     const failure = {
       failedAt: new Date().toISOString(),
       failureReason: input.reason,
       lastMessageId: input.lastMessageId,
-      lastMessageUpdatedAt: input.lastMessageUpdatedAt.toISOString(),
+      lastMessageUpdatedAt: input.lastMessageUpdatedAt,
       version: 1,
     };
 
@@ -232,6 +260,7 @@ export class TopicSummaryModel {
       .set({
         // Merge into the existing marker: `summarizedAt` from an earlier summary survives.
         metadata: sql`jsonb_set(COALESCE(${topics.metadata}, '{}'::jsonb), '{autoSummary}', COALESCE(${topics.metadata}->'autoSummary', '{}'::jsonb) || ${JSON.stringify(failure)}::jsonb)`,
+        updatedAt: sql`${topics.updatedAt}`,
       })
       .where(
         and(
@@ -239,7 +268,7 @@ export class TopicSummaryModel {
           notShareVisitorTopic(),
           notTrashed(topics.isDeleted),
           // A newer message means a later run owns the watermark; never rewind it.
-          notExists(this.newerEligibleMessage(input)),
+          notExists(newerEligibleMessage(this.db, input)),
         ),
       )
       .returning({ id: topics.id });

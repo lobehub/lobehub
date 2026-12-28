@@ -54,7 +54,45 @@ export interface AgentRunAnthropicRelaySecret {
   type: 'anthropic-relay';
 }
 
-export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthSecret;
+/**
+ * The ChatGPT login LobeHub keeps for the person a Codex run belongs to, as
+ * that run gets it: an access token without the refresh token, so nothing on
+ * the device can renew the login or outlive it. Codex takes it over its
+ * app-server protocol (`chatgptAuthTokens`), so only a client advertising
+ * `CODEX_HOSTED_LOGIN_RUNTIME` may receive one.
+ */
+export interface AgentRunChatGPTTokensSecret {
+  /** `chatgpt_account_id` the token was issued for. */
+  accountId: string;
+  /** ISO date; once it passes the device refuses the run. */
+  expiresAt: string;
+  /** e.g. `plus` / `pro`; Codex reads it from the token when omitted. */
+  planType?: string;
+  token: string;
+  type: 'chatgpt-auth-tokens';
+}
+
+/**
+ * A Claude Code OAuth token kept in `lh connect`'s memory only and injected by
+ * an ephemeral per-run `127.0.0.1` loopback proxy. The spawned CLI receives a
+ * random per-run bearer token (`ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL`)
+ * and never sees the real OAuth token in its environment or on disk, while
+ * upstream traffic still leaves directly from the device's own egress IP.
+ *
+ * Only a client advertising `HETERO_BRAIN_LOCAL_PROXY_RUNTIME` may receive
+ * this secret; an older client rejects it as an unknown secret type.
+ */
+export interface AgentRunClaudeOAuthLocalProxySecret {
+  /** ISO date; once it passes the device refuses the run and stops proxying. */
+  expiresAt: string;
+  token: string;
+  type: 'claude-oauth-local-proxy';
+  /** Optional Anthropic API origin override (defaults to `https://api.anthropic.com`). */
+  upstreamBaseUrl?: string;
+}
+
+export type AgentRunCredentialSecret =
+  AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthLocalProxySecret | AgentRunClaudeOAuthSecret;
 
 /**
  * An OpenAI Responses-compatible relay for one Codex run: the CLI sends its
@@ -72,6 +110,23 @@ export interface AgentRunOpenAIRelaySecret {
 }
 
 /**
+ * A Gemini-compatible relay for one Antigravity run: the CLI sends its model
+ * requests to `baseUrl` with `token` (`GOOGLE_GEMINI_BASE_URL` /
+ * `GEMINI_API_KEY`) through an isolated `--gemini-dir` pinned to
+ * `modelProvider: "gemini"`, and the relay authenticates upstream with a
+ * credential the device never holds. `token` only works through that relay
+ * and only while the run lasts.
+ */
+export interface AgentRunGeminiRelaySecret {
+  /** Relay origin (and optional path prefix) Antigravity CLI uses as `GOOGLE_GEMINI_BASE_URL`. */
+  baseUrl: string;
+  /** ISO date the run token stops working; once it passes the device refuses the run. */
+  expiresAt: string;
+  token: string;
+  type: 'gemini-relay';
+}
+
+/**
  * A credential the server hands one agent run instead of installing it on the
  * device. The device uses it for that run only: it is never written to disk,
  * logged, or echoed back, and it outranks an installed credential and Claude
@@ -81,7 +136,8 @@ export interface AgentRunOpenAIRelaySecret {
  */
 export type AgentRunCredential =
   | { provider: 'claude-code'; secret: AgentRunCredentialSecret }
-  | { provider: 'codex'; secret: AgentRunOpenAIRelaySecret };
+  | { provider: 'codex'; secret: AgentRunChatGPTTokensSecret | AgentRunOpenAIRelaySecret }
+  | { provider: 'antigravity'; secret: AgentRunGeminiRelaySecret };
 
 export interface InstallAgentCredentialParams {
   provider: DeviceAgentCredentialProvider;

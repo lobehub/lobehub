@@ -258,6 +258,7 @@ const getErrorAlertConfig = (
     case ChatErrorType.SystemTimeNotMatchError:
     case AgentRuntimeErrorType.AccountDeactivated:
     case AgentRuntimeErrorType.PermissionDenied:
+    case AgentRuntimeErrorType.UnsupportedClient:
     case AgentRuntimeErrorType.InsufficientQuota:
     case AgentRuntimeErrorType.ModelNotFound:
     case AgentRuntimeErrorType.QuotaLimitReached:

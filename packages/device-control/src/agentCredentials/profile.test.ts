@@ -4,7 +4,13 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildManagedCodexConfig, seedClaudeProfile, seedCodexProfile } from './profile';
+import {
+  buildAntigravityRelaySettings,
+  buildManagedCodexConfig,
+  seedAntigravityProfile,
+  seedClaudeProfile,
+  seedCodexProfile,
+} from './profile';
 
 let home: string;
 let managed: string;
@@ -240,5 +246,74 @@ describe('instruction copies on Windows', () => {
     await writeFile(userAgents(), '# v2');
     await seed();
     expect(await readFile(managedAgents(), 'utf8')).toBe('# edited by the agent');
+  });
+});
+
+describe('Antigravity relay profile', () => {
+  it('merges non-auth user settings and pins modelProvider to gemini', () => {
+    expect(
+      buildAntigravityRelaySettings({
+        apiKey: 'secret',
+        authType: 'oauth',
+        cloudCodeEndpoint: 'https://custom.example',
+        modelProvider: 'antigravity',
+        theme: 'dark',
+      }),
+    ).toEqual({
+      modelProvider: 'gemini',
+      theme: 'dark',
+    });
+    expect(buildAntigravityRelaySettings(undefined)).toEqual({ modelProvider: 'gemini' });
+  });
+
+  it('links config, GEMINI.md, and conversations while isolating settings and OAuth tokens', async () => {
+    const userGemini = path.join(home, '.gemini');
+    const userApp = path.join(userGemini, 'antigravity-cli');
+    await mkdir(path.join(userGemini, 'config', 'skills'), { recursive: true });
+    await mkdir(path.join(userApp, 'conversations'), { recursive: true });
+    await writeFile(path.join(userGemini, 'GEMINI.md'), '# my gemini instructions');
+    await writeFile(path.join(userGemini, 'oauth_creds.json'), '{"access_token":"secret"}');
+    await writeFile(path.join(userApp, 'antigravity-oauth-token-unified'), 'oauth-secret');
+    await writeFile(path.join(userApp, 'conversations', 'sess-1.pb'), 'conversation-bytes');
+    const originalUserSettings = JSON.stringify({ modelProvider: 'antigravity', theme: 'light' });
+    await writeFile(path.join(userApp, 'settings.json'), originalUserSettings);
+
+    await seedAntigravityProfile(managed, { env: {}, homeDir: home });
+
+    const relaySettings = await readJson(path.join(managed, 'antigravity-cli', 'settings.json'));
+    expect(relaySettings).toEqual({ modelProvider: 'gemini', theme: 'light' });
+    // User's real settings.json is untouched.
+    expect(await readFile(path.join(userApp, 'settings.json'), 'utf8')).toBe(originalUserSettings);
+
+    // Non-secret customizations and conversations are linked.
+    expect(await readFile(path.join(managed, 'GEMINI.md'), 'utf8')).toBe(
+      '# my gemini instructions',
+    );
+    expect((await lstat(path.join(managed, 'config', 'skills'))).isDirectory()).toBe(true);
+    expect(
+      await readFile(path.join(managed, 'antigravity-cli', 'conversations', 'sess-1.pb'), 'utf8'),
+    ).toBe('conversation-bytes');
+
+    // OAuth tokens are never linked or copied into the relay dir.
+    await expect(lstat(path.join(managed, 'oauth_creds.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(
+      lstat(path.join(managed, 'antigravity-cli', 'antigravity-oauth-token-unified')),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('writes minimal modelProvider settings when user ~/.gemini does not exist', async () => {
+    await seedAntigravityProfile(managed, { env: {}, homeDir: home });
+
+    expect(await readJson(path.join(managed, 'antigravity-cli', 'settings.json'))).toEqual({
+      modelProvider: 'gemini',
+    });
+  });
+
+  it('refuses to seed directly into the user ~/.gemini directory', async () => {
+    await expect(
+      seedAntigravityProfile(path.join(home, '.gemini'), { env: {}, homeDir: home }),
+    ).rejects.toThrow('Refusing to seed Antigravity relay profile');
   });
 });

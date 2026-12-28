@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { messages, topics, users, userSettings } from '../../schemas';
+import { messages, threads, topics, users, userSettings } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { TopicSummaryModel } from '../topicSummary';
 
@@ -11,9 +11,11 @@ const db: LobeChatDatabase = await getTestDB();
 const model = new TopicSummaryModel(db);
 const userId = 'topic-summary-user';
 const otherUserId = 'topic-summary-other';
-// Never touched the setting — the feature is opt-in, so this user stays out.
+// Never touched the setting — the feature is default-on, so this user is included.
 const unsetUserId = 'topic-summary-unset';
 const now = new Date('2026-07-31T12:00:00.000Z');
+/** The microsecond text the queries read and compare. */
+const iso = (at: Date | string) => new Date(at).toISOString().replace('Z', '000Z');
 
 describe('TopicSummaryModel', () => {
   beforeEach(async () => {
@@ -29,7 +31,7 @@ describe('TopicSummaryModel', () => {
     await db.delete(users);
   });
 
-  it('lists only opted-in, stale candidates inside the rolling lookback window', async () => {
+  it('lists default-on, stale candidates inside the rolling lookback window and excludes explicit opt-outs', async () => {
     await db.insert(userSettings).values({
       id: otherUserId,
       systemAgent: { topicAutoSummary: { enabled: false } },
@@ -90,7 +92,59 @@ describe('TopicSummaryModel', () => {
       topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
     });
 
-    expect(result.map(({ id }) => id)).toEqual(['eligible']);
+    expect(result.map(({ id }) => id)).toEqual(['eligible', 'unset']);
+  });
+
+  it('reads the main conversation only, so thread messages neither date nor queue a topic', async () => {
+    const mainAt = new Date('2026-07-31T10:00:00Z');
+    const threadAt = new Date('2026-07-31T10:30:00Z');
+    const createdAt = new Date('2026-07-31T00:00:00Z');
+    await db.insert(topics).values([
+      { createdAt, id: 'with-thread', userId },
+      { createdAt, id: 'thread-only', userId },
+    ]);
+    await db.insert(threads).values([
+      { id: 'thread-a', topicId: 'with-thread', type: 'isolation', userId },
+      { id: 'thread-b', topicId: 'thread-only', type: 'isolation', userId },
+    ]);
+    const say = (id: string, topicId: string, updatedAt: Date, threadId?: string) => ({
+      content: id,
+      id,
+      role: 'assistant',
+      threadId,
+      topicId,
+      updatedAt,
+      userId,
+    });
+    await db
+      .insert(messages)
+      .values([
+        say('m-main', 'with-thread', mainAt),
+        say('m-thread', 'with-thread', threadAt, 'thread-a'),
+        say('m-thread-only', 'thread-only', threadAt, 'thread-b'),
+      ]);
+    const list = () =>
+      model.listCandidates({
+        idleBefore: new Date('2026-07-31T11:00:00Z'),
+        limit: 20,
+        topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
+      });
+
+    expect(await list()).toEqual([
+      expect.objectContaining({ id: 'with-thread', lastMessageUpdatedAt: iso(mainAt) }),
+    ]);
+
+    // The newer thread message must not mark the main snapshot as stale either.
+    expect(
+      await model.updateSummaryIfCurrent({
+        description: 'd',
+        lastMessageId: 'm-main',
+        lastMessageUpdatedAt: iso(mainAt),
+        summary: 's',
+        topicId: 'with-thread',
+      }),
+    ).toBe(true);
+    expect(await list()).toEqual([]);
   });
 
   it('skips a topic whose watermark matches its latest message', async () => {
@@ -124,6 +178,38 @@ describe('TopicSummaryModel', () => {
     });
 
     expect(result).toEqual([]);
+  });
+
+  it('excludes hidden system topics from candidates, even when forced', async () => {
+    const createdAt = new Date('2026-07-31T00:00:00Z');
+    await db.insert(topics).values([
+      { createdAt, id: 'chat', trigger: 'chat', userId },
+      { createdAt, id: 'no-trigger', userId },
+      { createdAt, id: 'signal', trigger: 'agent_signal', userId },
+      { createdAt, id: 'onboarding', trigger: 'onboarding', userId },
+    ]);
+    await db.insert(messages).values(
+      ['chat', 'no-trigger', 'signal', 'onboarding'].map((topicId) => ({
+        content: topicId,
+        id: `m-${topicId}`,
+        role: 'user',
+        topicId,
+        updatedAt: new Date('2026-07-31T10:00:00Z'),
+        userId,
+      })),
+    );
+    const list = async (force: boolean) => {
+      const rows = await model.listCandidates({
+        force,
+        idleBefore: new Date('2026-07-31T11:00:00Z'),
+        limit: 20,
+        topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
+      });
+      return rows.map(({ id }) => id);
+    };
+
+    expect(await list(false)).toEqual(['chat', 'no-trigger']);
+    expect(await list(true)).toEqual(['chat', 'no-trigger']);
   });
 
   it('excludes share-visitor topics from candidates', async () => {
@@ -188,7 +274,7 @@ describe('TopicSummaryModel', () => {
     const updated = await model.updateSummaryIfCurrent({
       description: 'Should not land',
       lastMessageId: 'm-visitor-write',
-      lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+      lastMessageUpdatedAt: iso('2026-07-31T10:00:00Z'),
       summary: 'Should not land',
       topicId: 'visitor-write',
     });
@@ -275,7 +361,7 @@ describe('TopicSummaryModel', () => {
     const updated = await model.updateSummaryIfCurrent({
       description: 'Old description',
       lastMessageId: 'm-old',
-      lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+      lastMessageUpdatedAt: iso('2026-07-31T10:00:00Z'),
       summary: 'Old summary',
       topicId: 'racing',
     });
@@ -310,7 +396,7 @@ describe('TopicSummaryModel', () => {
     const updated = await model.updateSummaryIfCurrent({
       description: 'Description',
       lastMessageId: 'm-answer',
-      lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+      lastMessageUpdatedAt: iso('2026-07-31T10:00:00Z'),
       summary: 'Summary',
       topicId: 'tool-followup',
     });
@@ -366,7 +452,7 @@ describe('TopicSummaryModel', () => {
     expect(result).toEqual([
       expect.objectContaining({
         id: 'live-topic',
-        lastMessageUpdatedAt: new Date('2026-07-31T09:00:00Z'),
+        lastMessageUpdatedAt: iso('2026-07-31T09:00:00Z'),
       }),
     ]);
   });
@@ -389,7 +475,7 @@ describe('TopicSummaryModel', () => {
     const updated = await model.updateSummaryIfCurrent({
       description: 'Description',
       lastMessageId: 'm-late',
-      lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+      lastMessageUpdatedAt: iso('2026-07-31T10:00:00Z'),
       summary: 'Summary',
       topicId: 'late-trash',
     });
@@ -459,13 +545,101 @@ describe('TopicSummaryModel', () => {
     // A forced sweep drops both gates, and the cursor resumes strictly after
     // `cursor-a` — same timestamp, greater id — then takes the newer topic.
     const forced = await model.listCandidates({
-      cursor: { id: 'cursor-a', lastMessageUpdatedAt: first },
+      cursor: { id: 'cursor-a', lastMessageUpdatedAt: iso(first) },
       force: true,
       idleBefore: new Date('2026-07-31T11:00:00Z'),
       limit: 20,
       topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
     });
     expect(forced.map(({ id }) => id)).toEqual(['cursor-b', 'cursor-c']);
+  });
+
+  // `updated_at` defaults to `now()`, so a message never touched after its insert has microseconds.
+  describe('microsecond timestamps', () => {
+    const at = '2026-07-31T10:00:00.402483Z';
+    const window = {
+      idleBefore: new Date('2026-07-31T11:00:00Z'),
+      limit: 20,
+      topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
+    };
+    const seed = async (id: string, updatedAt: string) => {
+      await db.insert(topics).values({ createdAt: new Date('2026-07-31T00:00:00Z'), id, userId });
+      await db.insert(messages).values({
+        content: id,
+        id: `m-${id}`,
+        role: 'user',
+        topicId: id,
+        updatedAt: sql`${updatedAt}::timestamptz`,
+        userId,
+      });
+    };
+    const listIds = async () => (await model.listCandidates(window)).map(({ id }) => id);
+
+    it('commits a summary and stops listing the topic', async () => {
+      await seed('micro', at);
+      const [candidate] = await model.listCandidates(window);
+      expect(candidate.lastMessageUpdatedAt).toBe(at);
+
+      const updated = await model.updateSummaryIfCurrent({
+        description: 'd',
+        lastMessageId: 'm-micro',
+        lastMessageUpdatedAt: at,
+        summary: 's',
+        topicId: 'micro',
+      });
+
+      expect(updated).toBe(true);
+      expect(await listIds()).toEqual([]);
+    });
+
+    it('records a settled failure and stops listing the topic', async () => {
+      await seed('micro', at);
+
+      const marked = await model.markSummaryFailed({
+        lastMessageId: 'm-micro',
+        lastMessageUpdatedAt: at,
+        reason: 'ModelNotFound',
+        topicId: 'micro',
+      });
+
+      expect(marked).toBe(true);
+      expect(await listIds()).toEqual([]);
+    });
+
+    it('still rejects a snapshot overtaken within the same millisecond', async () => {
+      await seed('micro', at);
+      await db.insert(messages).values({
+        content: 'later',
+        id: 'm-a-later',
+        role: 'assistant',
+        topicId: 'micro',
+        updatedAt: sql`'2026-07-31T10:00:00.402484Z'::timestamptz`,
+        userId,
+      });
+
+      const updated = await model.updateSummaryIfCurrent({
+        description: 'd',
+        lastMessageId: 'm-micro',
+        lastMessageUpdatedAt: at,
+        summary: 's',
+        topicId: 'micro',
+      });
+
+      expect(updated).toBe(false);
+    });
+
+    it('resumes after the cursor topic instead of listing it again', async () => {
+      await seed('page-1', at);
+      await seed('page-2', '2026-07-31T10:00:00.402999Z');
+      const [last] = await model.listCandidates({ ...window, limit: 1 });
+
+      const next = await model.listCandidates({
+        ...window,
+        cursor: { id: last.id, lastMessageUpdatedAt: last.lastMessageUpdatedAt },
+      });
+
+      expect(next.map(({ id }) => id)).toEqual(['page-2']);
+    });
   });
 
   describe('markSummaryFailed', () => {
@@ -494,7 +668,7 @@ describe('TopicSummaryModel', () => {
       expect(
         await model.markSummaryFailed({
           lastMessageId: 'm-1',
-          lastMessageUpdatedAt: at,
+          lastMessageUpdatedAt: iso(at),
           reason: 'InvalidProviderAPIKey',
           topicId: 'rejected',
         }),
@@ -518,7 +692,7 @@ describe('TopicSummaryModel', () => {
         await model.updateSummaryIfCurrent({
           description: 'd',
           lastMessageId: 'm-1',
-          lastMessageUpdatedAt: at,
+          lastMessageUpdatedAt: iso(at),
           summary: 's',
           topicId: 'rejected',
         }),
@@ -538,7 +712,7 @@ describe('TopicSummaryModel', () => {
 
       await model.markSummaryFailed({
         lastMessageId: 'm-2',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:30:00Z'),
+        lastMessageUpdatedAt: iso('2026-07-31T10:30:00Z'),
         reason: 'InsufficientQuota',
         topicId: 'rejected',
       });
@@ -551,23 +725,44 @@ describe('TopicSummaryModel', () => {
       expect(after.metadata?.autoSummary).toMatchObject({
         failureReason: 'InsufficientQuota',
         lastMessageId: 'm-2',
-        lastMessageUpdatedAt: '2026-07-31T10:30:00.000Z',
+        lastMessageUpdatedAt: iso('2026-07-31T10:30:00Z'),
         summarizedAt: before.metadata?.autoSummary?.summarizedAt,
       });
       expect(after.metadata?.autoSummary?.failedAt).toEqual(expect.any(String));
     });
 
+    it('leaves the topic updatedAt alone, for a failure and for a summary', async () => {
+      const updatedAt = new Date('2026-07-31T10:00:00Z');
+      const readUpdatedAt = async () => {
+        const [row] = await db
+          .select({ updatedAt: topics.updatedAt })
+          .from(topics)
+          .where(eq(topics.id, 'rejected'));
+        return row.updatedAt;
+      };
+      await db.update(topics).set({ updatedAt }).where(eq(topics.id, 'rejected'));
+      const snapshot = { lastMessageId: 'm-1', lastMessageUpdatedAt: iso(at), topicId: 'rejected' };
+
+      expect(await model.markSummaryFailed({ ...snapshot, reason: 'ModelNotFound' })).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
+
+      expect(
+        await model.updateSummaryIfCurrent({ ...snapshot, description: 'd', summary: 's' }),
+      ).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
+    });
+
     it('clears the failure once a summary is written', async () => {
       await model.markSummaryFailed({
         lastMessageId: 'm-1',
-        lastMessageUpdatedAt: at,
+        lastMessageUpdatedAt: iso(at),
         reason: 'ModelNotFound',
         topicId: 'rejected',
       });
       await model.updateSummaryIfCurrent({
         description: 'd',
         lastMessageId: 'm-1',
-        lastMessageUpdatedAt: at,
+        lastMessageUpdatedAt: iso(at),
         summary: 's',
         topicId: 'rejected',
       });
@@ -593,7 +788,7 @@ describe('TopicSummaryModel', () => {
       expect(
         await model.markSummaryFailed({
           lastMessageId: 'm-1',
-          lastMessageUpdatedAt: at,
+          lastMessageUpdatedAt: iso(at),
           reason: 'InvalidProviderAPIKey',
           topicId: 'rejected',
         }),
@@ -615,7 +810,7 @@ describe('TopicSummaryModel', () => {
       expect(
         await model.markSummaryFailed({
           lastMessageId: 'm-1',
-          lastMessageUpdatedAt: at,
+          lastMessageUpdatedAt: iso(at),
           reason: 'InvalidProviderAPIKey',
           topicId: 'rejected',
         }),

@@ -22,6 +22,7 @@ import { noStoreMiddleware } from './middleware/no-store';
 import { openResponsesErrors } from './middleware/open-responses-errors';
 import { RATE_LIMIT_HEADERS, rateLimit } from './middleware/rate-limit';
 import { REQUEST_ID_HEADER, requestIdMiddleware } from './middleware/request-id';
+import { anthropicErrors, openAIErrors } from './middleware/vendor-errors';
 import { workspaceAuthMiddleware } from './middleware/workspace';
 // Import routes
 import routes from './routes';
@@ -52,6 +53,9 @@ app.use('*', prettyJSON());
 // OpenResponses routes answer errors in the protocol's own shape.
 app.use('/responses', openResponsesErrors);
 app.use('/responses/*', openResponsesErrors);
+// The OpenAI / Anthropic compatible routes answer in their vendor's error shape.
+app.use('/openai/*', openAIErrors);
+app.use('/anthropic/*', anthropicErrors);
 app.use('*', userAuthMiddleware); // User authentication middleware
 app.use('*', workspaceAuthMiddleware);
 // Per-API-key limit (after auth, which identifies the key), then

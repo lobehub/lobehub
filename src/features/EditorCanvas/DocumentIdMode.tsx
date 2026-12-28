@@ -50,8 +50,10 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     documentId,
     autoSave = true,
     collab = false,
+    loading = <EditorSkeleton />,
     pendingBody,
     sourceType = 'page',
+    suspendSave = false,
     topicId,
     onContentChange,
     onInit,
@@ -83,9 +85,10 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     ]);
 
     const handleManualSave = useCallback(async () => {
+      if (suspendSave) return;
       handleContentChangeStore();
       await saveVersion(documentId);
-    }, [documentId, handleContentChangeStore, saveVersion]);
+    }, [documentId, handleContentChangeStore, saveVersion, suspendSave]);
 
     useSaveDocumentHotkey(handleManualSave);
 
@@ -135,6 +138,7 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     // Every keystroke: the store only notes that the editor is ahead and reads
     // the body later (see `markEditorChanged`).
     const handleChange = () => {
+      if (suspendSave) return;
       markEditorChanged();
       onContentChange?.();
     };
@@ -355,7 +359,7 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       return (
         <>
           {unsavedGuardNode}
-          <EditorSkeleton />
+          {loading}
         </>
       );
     }
@@ -380,7 +384,7 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
           />
         )}
         {pendingBody}
-        {isAwaitingBody && <EditorSkeleton />}
+        {isAwaitingBody && loading}
         {/* A room binds to the mounted editor, so it stays mounted behind the pending body;
             a long body loads into the hidden editor after the switch paints. */}
         <div style={{ display: pendingBody || isAwaitingBody ? 'none' : 'contents' }}>

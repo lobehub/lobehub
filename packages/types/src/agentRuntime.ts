@@ -1,4 +1,5 @@
 import type { AgentShareToolGrant } from './agent/share';
+import type { VisitorFenceGrant } from './visitorFence';
 
 /** Request-scoped pricing inputs resolved before model execution. */
 export interface ModelPricingContext {
@@ -59,6 +60,8 @@ export enum RequestTrigger {
   MultimodalAnalysis = 'multimodal_analysis',
   /** Text-to-music generation from a music generation topic. */
   Music = 'music',
+  /** The user's predicted next message, shown in the empty input after a reply. */
+  NextMessageSuggestion = 'next_message_suggestion',
   Notify = 'notify',
   Onboarding = 'onboarding',
   Openapi = 'openapi',
@@ -164,6 +167,13 @@ export interface AgentShareVisitorContext {
    * already enforces.
    */
   toolGrants?: AgentShareToolGrant[];
+  /**
+   * Set when {@link canUseDevice} means a managed cloud device: the visitor
+   * works there behind a fence of their own, in their own directory. Without it
+   * a visitor's run is refused on a managed device, so a grant given for the
+   * owner's own computer never opens a cloud machine.
+   */
+  visitorFence?: VisitorFenceGrant;
   /** Server-resolved scope for visitor-funded work. Absence keeps creator funding. */
   visitorScope?: { provider: string; workspaceId: string | null };
   /** The visitor's user id, under which the run's spend is attributed. */
@@ -300,6 +310,8 @@ export const AgentRuntimeErrorType = {
   ModelNotFound: 'ModelNotFound',
 
   PermissionDenied: 'PermissionDenied',
+  /** The provider or relay only serves certain client apps, such as official coding clients. */
+  UnsupportedClient: 'UnsupportedClient',
   ExceededContextWindow: 'ExceededContextWindow',
 
   InvalidProviderAPIKey: 'InvalidProviderAPIKey',
@@ -310,8 +322,10 @@ export const AgentRuntimeErrorType = {
   ProviderServiceUnavailable: 'ProviderServiceUnavailable',
   /** Network timeout / connection drop talking to the provider. */
   ProviderNetworkError: 'ProviderNetworkError',
-  /** Provider timed out while downloading a remote image or file URL. */
+  /** Provider timed out while downloading a remote image or file URL; the next attempt may pass. */
   RemoteMediaDownloadTimeout: 'RemoteMediaDownloadTimeout',
+  /** Provider cannot fetch a remote image or file URL, or takes none; the same URL fails again. */
+  RemoteMediaDownloadFailed: 'RemoteMediaDownloadFailed',
   /** Proxy/router has no channel for the requested model (key pool exhausted, no upstream). */
   NoAvailableChannel: 'NoAvailableChannel',
   /** Upstream content-moderation / safety filter rejected the input or output. */
@@ -536,11 +550,26 @@ export const HETERO_HAND_PROXY_RUNTIME = 'hetero-hand-proxy-v1';
 export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
 
 /**
+ * Device capability of a client whose `lh connect` holds a per-run upstream
+ * credential in memory and exposes an ephemeral `127.0.0.1` loopback proxy
+ * authenticated by a per-run random bearer token, so the real credential never
+ * enters the spawned CLI's environment or touches disk.
+ */
+export const HETERO_BRAIN_LOCAL_PROXY_RUNTIME = 'hetero-brain-local-proxy-v1';
+
+/**
  * Device capability of a client that redeems a run's `credentialTicket` with the login of the
  * person who connected it, so the saved keys they allowed reach a run on their own computer. An
  * older client ignores the ticket there, so an agent on it is told a key card would not help.
  */
 export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec --codex-app-server` signs Codex in with the
+ * access token sent with the run (`AgentRunChatGPTTokensSecret`). An older client rejects a secret
+ * type it does not know, so a hosted ChatGPT login only goes to a connection that advertises it.
+ */
+export const CODEX_HOSTED_LOGIN_RUNTIME = 'codex-hosted-login-v1';
 
 export type HeteroBuiltinTools = 'default' | 'none';
 

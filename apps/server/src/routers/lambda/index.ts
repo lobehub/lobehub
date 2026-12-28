@@ -63,6 +63,7 @@ import { briefRouter } from './brief';
 import { canvasRouter } from './canvas';
 import { changelogRouter } from './changelog';
 import { chunkRouter } from './chunk';
+import { codexHostedLoginRouter } from './codexHostedLogin';
 import { comfyuiRouter } from './comfyui';
 import { composioRouter } from './composio';
 import { configRouter } from './config';
@@ -187,6 +188,7 @@ export const lambdaRouter = router({
   auth: authRouter,
   tts: ttsRouter,
   chunk: chunkRouter,
+  codexHostedLogin: codexHostedLoginRouter,
   comfyui: comfyuiRouter,
   config: configRouter,
   connector: connectorRouter,

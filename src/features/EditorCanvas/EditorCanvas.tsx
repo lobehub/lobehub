@@ -131,6 +131,12 @@ export interface EditorCanvasProps {
   /** Resolve the portal host used by slash and mention menus. */
   getPopupContainer?: EditorProps['getPopupContainer'];
 
+  /**
+   * Shown while the body loads, in place of the page editor's skeleton: for hosts whose own
+   * loading state is drawn differently (documentId mode only).
+   */
+  loading?: ReactNode;
+
   /** Structured @mention configuration forwarded to the editor. */
   mentionOption?: EditorProps['mentionOption'];
 
@@ -190,6 +196,13 @@ export interface EditorCanvasProps {
    * Custom styles for the editor
    */
   style?: CSSProperties;
+
+  /**
+   * Save nothing the editor reports, nor on the save hotkey: a surface where the document is only
+   * being read. `editable={false}` alone keeps saving, for pages that change without the user
+   * typing (documentId mode only).
+   */
+  suspendSave?: boolean;
 
   /**
    * Extra items to add to the floating toolbar (e.g., "Ask Copilot" button)

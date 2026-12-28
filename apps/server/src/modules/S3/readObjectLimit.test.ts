@@ -33,7 +33,7 @@ describe('FileS3 whole-object reads: size cap and large-allocation log', () => {
     vi.clearAllMocks();
     send = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
-      return { middlewareStack: { add: vi.fn() }, send };
+      return { config: { requestHandler: {} }, middlewareStack: { add: vi.fn() }, send };
     });
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
