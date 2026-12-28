@@ -2,7 +2,7 @@ import { type DropdownItem, DropdownMenu, type DropdownMenuProps, Icon } from '@
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowDownUpIcon, CheckIcon, ChevronDownIcon, ClockIcon, GlobeIcon } from 'lucide-react';
-import { memo, type MouseEvent, type RefObject, useMemo } from 'react';
+import { memo, type MouseEvent, type RefObject, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -18,6 +18,7 @@ import {
   TIME_RANGE_PRESETS,
   type TimeRangePreset,
 } from '../utils/searchFilters';
+import AgentScopeSelect from './AgentScopeSelect';
 
 const MENU_POSITIONER_PROPS = { style: { zIndex: 10_000 } } as const;
 
@@ -139,15 +140,6 @@ const FilterBar = memo<FilterBarProps>(
         }) as DropdownMenuProps['popupProps'],
       [finalFocusTarget],
     );
-    const agentMenuPopupProps = useMemo(
-      () =>
-        ({
-          'data-lobe-focus-ring': 'off',
-          'finalFocus': finalFocusTarget,
-          'style': { maxHeight: 280, minWidth: 200, outline: 'none', overflowY: 'auto' as const },
-        }) as DropdownMenuProps['popupProps'],
-      [finalFocusTarget],
-    );
     const { t } = useTranslation('common');
     const {
       activeAgentId,
@@ -210,51 +202,12 @@ const FilterBar = memo<FilterBarProps>(
       [onFilterChange, onRestoreFocus, setTimeRangePreset, t, timeRangePreset],
     );
 
-    const agentItems = useMemo<DropdownItem[]>(
-      () => [
-        {
-          extra: !activeAgentId ? <Icon icon={CheckIcon} /> : undefined,
-          icon: <Icon icon={GlobeIcon} />,
-          key: 'all',
-          label: t('cmdk.filter.scopeAllAgents'),
-          onClick: () => {
-            onFilterChange();
-            setScopedAgentId(undefined);
-            onRestoreFocus();
-          },
-        },
-        ...(agentOptions.length > 0 ? [{ type: 'divider' as const }] : []),
-        ...agentOptions.map((agent) => ({
-          extra: activeAgentId === agent.id ? <Icon icon={CheckIcon} /> : undefined,
-          icon: (
-            <AgentAvatar
-              agentId={agent.id}
-              avatar={agent.avatar}
-              background={agent.backgroundColor}
-              name={agent.name}
-              shape="square"
-              size={16}
-            />
-          ),
-          key: agent.id,
-          label: agent.isCurrent ? (
-            <span>
-              <span>{agent.name}</span>
-              <span style={{ fontSize: 12, marginInlineStart: 6, opacity: 0.5 }}>
-                {t('cmdk.filter.currentBadge')}
-              </span>
-            </span>
-          ) : (
-            agent.name
-          ),
-          onClick: () => {
-            onFilterChange();
-            setScopedAgentId(agent.id);
-            onRestoreFocus();
-          },
-        })),
-      ],
-      [activeAgentId, agentOptions, onFilterChange, onRestoreFocus, setScopedAgentId, t],
+    const handleSelectAgent = useCallback(
+      (agentId: string | undefined) => {
+        onFilterChange();
+        setScopedAgentId(agentId);
+      },
+      [onFilterChange, setScopedAgentId],
     );
 
     const sortItems = useMemo<DropdownItem[]>(
@@ -354,15 +307,13 @@ const FilterBar = memo<FilterBarProps>(
           </DropdownMenu>
 
           {(detectedAgentId || agentOptions.length > 0) && (
-            <DropdownMenu
-              items={agentItems}
-              placement="bottomRight"
-              popupProps={agentMenuPopupProps}
-              portalProps={portalProps}
-              positionerProps={MENU_POSITIONER_PROPS}
-              onOpenChangeComplete={(open) => {
-                if (!open) onRestoreFocus();
-              }}
+            <AgentScopeSelect
+              activeAgentId={activeAgentId}
+              agentOptions={agentOptions}
+              finalFocusTarget={finalFocusTarget}
+              portalContainer={portalContainer}
+              onRestoreFocus={onRestoreFocus}
+              onSelectAgent={handleSelectAgent}
             >
               <button
                 aria-label={activeAgent ? activeAgent.name : t('cmdk.filter.scopeAllAgents')}
@@ -388,7 +339,7 @@ const FilterBar = memo<FilterBarProps>(
                 </span>
                 <Icon icon={ChevronDownIcon} />
               </button>
-            </DropdownMenu>
+            </AgentScopeSelect>
           )}
 
           <DropdownMenu

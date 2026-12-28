@@ -7,6 +7,7 @@ import {
   getMergedTopicItemValue,
   lookupPreviewTarget,
   reconcilePreviewSelection,
+  resolveMatchedPreviewFocusElement,
   resolvePreviewSelectionValue,
 } from './topicPreviewTarget';
 
@@ -259,5 +260,31 @@ describe('computeMatchedPreviewScrollTop', () => {
         matchedTop: 210,
       }),
     ).toBe(0);
+  });
+});
+
+describe('resolveMatchedPreviewFocusElement', () => {
+  it('prefers the first highlighted mark inside a long matched message', () => {
+    const container = document.createElement('div');
+    const card = document.createElement('div');
+    card.setAttribute('data-preview-matched', 'true');
+    const mark = document.createElement('mark');
+    mark.textContent = 'homebrew';
+    card.append(document.createTextNode('a'.repeat(500)), mark);
+    container.append(card);
+
+    expect(resolveMatchedPreviewFocusElement(container)).toBe(mark);
+  });
+
+  it('falls back to the matched message card when no mark exists and returns null without a match', () => {
+    const container = document.createElement('div');
+    expect(resolveMatchedPreviewFocusElement(container)).toBeNull();
+
+    const card = document.createElement('div');
+    card.setAttribute('data-preview-matched', 'true');
+    card.textContent = 'No highlight here';
+    container.append(card);
+
+    expect(resolveMatchedPreviewFocusElement(container)).toBe(card);
   });
 });
