@@ -12,7 +12,7 @@ export interface McpTool {
   /** Server metadata, e.g. MCP Apps `ui.resourceUri` / `ui.visibility` */
   _meta?: Record<string, unknown>;
   /** What the server says of the tool's behavior. Hints, which it does not guarantee. */
-  annotations?: { readOnlyHint?: boolean };
+  annotations?: { readOnlyHint?: boolean; title?: string };
   description: string;
   inputSchema: InputSchema;
   name: string;

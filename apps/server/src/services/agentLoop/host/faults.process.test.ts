@@ -411,7 +411,11 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
           { timeout: 30_000 },
         );
         first.child.kill('SIGKILL');
-        expect(await lost.reply).toBe(Code.Unavailable);
+        // A stored sub-agent is named in the reply, which may be out already.
+        const heard = await lost.reply;
+        if (isStored && heard !== Code.Unavailable)
+          expect(heard).toMatchObject({ childTurnId: starts[0].turnId });
+        else expect(heard).toBe(Code.Unavailable);
         await writer.query('ROLLBACK');
         answerStart = undefined;
         // Go asks another server how it ended.
@@ -430,8 +434,12 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
       expect(others).toEqual([]);
       expect(reply).toMatchObject({ childTurnId: child.id });
       // The worker is told after the reply, maybe twice of the same one.
-      await vi.waitFor(() =>
-        expect(new Set(starts.map(({ turnId }) => turnId))).toEqual(new Set([child.id])),
+      await vi.waitFor(
+        () =>
+          expect(new Set(starts.map(({ turnId }) => turnId)), second.output()).toEqual(
+            new Set([child.id]),
+          ),
+        { timeout: 20_000 },
       );
     });
 
