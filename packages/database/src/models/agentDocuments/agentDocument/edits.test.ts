@@ -149,7 +149,8 @@ describe('agent document edit helpers', () => {
     it('writes the editor snapshot alone', () => {
       const update = buildBackingDocumentUpdate(ctx, { editorData: { root: {} } });
 
-      expect(update).toEqual({ editorData: { root: {} } });
+      // An inline write also drops a body key left in object storage.
+      expect(update).toEqual({ bodyBytes: null, bodyKey: null, editorData: { root: {} } });
     });
 
     it('writes the file type alone', () => {

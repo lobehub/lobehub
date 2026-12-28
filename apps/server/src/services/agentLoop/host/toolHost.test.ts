@@ -293,7 +293,7 @@ describe('sending a call again', () => {
     // What a killed process leaves behind.
     const tool = mockTool(() => ok);
     vi.spyOn(store, 'get').mockImplementation(async (key) =>
-      key.startsWith('started:') ? '1' : null,
+      key.startsWith('tool:started:') ? '1' : null,
     );
     expect(await codeOf(new ToolHost(services(db, { store })).execute(message, never))).toBe(
       Code.DeadlineExceeded,

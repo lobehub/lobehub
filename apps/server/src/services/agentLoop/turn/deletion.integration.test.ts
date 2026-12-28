@@ -139,7 +139,7 @@ it('purges nothing after a deletion that was rolled back', async () => {
   ).rejects.toThrow('rollback');
   await drainDeleted(turn);
   expect(purged()).toEqual([]);
-  await expect(turn.store.claim('deleted', 1, 1)).resolves.toEqual([]);
+  await expect(turn.store.claim('turn:deleted', 1, 1)).resolves.toEqual([]);
 });
 
 it('deletes nothing that it cannot note', async () => {

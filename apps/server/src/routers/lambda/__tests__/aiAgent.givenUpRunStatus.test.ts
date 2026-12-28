@@ -109,8 +109,8 @@ describe('aiAgentRouter.getOperationStatus for a run the server gave up', () => 
     });
   });
 
-  // Between two steps the state is `idle`: no completion is recorded, so the
-  // claim's own mark is the only place that knows the reason.
+  // Between two steps the state is `idle`. The mark of the claim keeps the reason
+  // through its later phases, whatever else records it.
   it('keeps the reason of a run given up between two steps', async () => {
     const coordinator = new AgentRuntimeCoordinator();
     await coordinator.createAgentOperation(operationId, { userId: ownerId } as any);
@@ -128,7 +128,9 @@ describe('aiAgentRouter.getOperationStatus for a run the server gave up', () => 
     }).finalizeAbandoned(operationId, 'inactivity_watchdog');
 
     const row = await new AgentOperationModel(testDB, ownerId).findById(operationId);
-    expect(row).toMatchObject({ error: null, metadata: { abandonment: { phase: 'finalized' } } });
+    expect(row).toMatchObject({
+      metadata: { abandonment: { phase: 'finalized', reason: 'inactivity_watchdog' } },
+    });
     expect(await statusFor(ownerId)).toMatchObject({
       currentState: { error: 'Operation abandoned: inactivity_watchdog', status: 'error' },
       hasError: true,

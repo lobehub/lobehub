@@ -148,7 +148,7 @@ export async function openPlayers(
           .from(messages)
           .where(eq(messages.topicId, topicId));
         for (const { id } of rows) await redisService.contextReplay.discard(userId, id);
-        const kept = await redis.keys(`loop:context:*:${userId}:*`);
+        const kept = await redis.keys(`agent:context:*:${userId}:*`);
         const [run] = (await operations()).slice(-1);
         if (run.id.startsWith('op_go_')) expect(kept).not.toHaveLength(0);
         if (kept.length > 0) await redis.del(...kept);

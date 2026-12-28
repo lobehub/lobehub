@@ -33,6 +33,20 @@ export const bootstrapServer = async (
     });
   }
 
+  // Hard deletes in the database package hand the ids of removed documents to
+  // this sweeper, which deletes their page bodies from S3.
+  if (env.DATABASE_URL) {
+    const [{ getServerDB }, { registerDocumentBodySweeper }, { sweepDeletedDocumentBodies }] =
+      await Promise.all([
+        import('@lobechat/database'),
+        import('@/database/utils/documentBody'),
+        import('@/server/services/document/bodyStorage'),
+      ]);
+    registerDocumentBodySweeper(async (ids) =>
+      sweepDeletedDocumentBodies(await getServerDB(), ids),
+    );
+  }
+
   reportLoopConfiguration(env);
   if (env.DATABASE_URL && env.LOOP_WORKER_URL)
     runInBackground('scanning running agent turns', () => startTurnScan(env));

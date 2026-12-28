@@ -30,8 +30,8 @@ var lifetimes = []struct {
 	name *regexp.Regexp
 	most time.Duration
 }{
-	{regexp.MustCompile(`^loop:catalog:`), 7 * 24 * time.Hour},
-	{regexp.MustCompile(`^loop:context:`), time.Hour},
+	{regexp.MustCompile(`^agent:catalog:`), 7 * 24 * time.Hour},
+	{regexp.MustCompile(`^agent:context:`), time.Hour},
 	{regexp.MustCompile(`}:workers$`), 10 * time.Minute},
 	{regexp.MustCompile(`}:device-route:`), 24 * time.Hour},
 	{regexp.MustCompile(`}:device:[0-9a-f]{64}$`), 72 * time.Hour},

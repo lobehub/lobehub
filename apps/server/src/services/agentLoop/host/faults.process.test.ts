@@ -103,7 +103,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     db = drizzle(pool, { schema }) as unknown as LobeChatDatabase;
   }, 60_000);
   afterAll(async () => {
-    const keys = await redis.keys(`loop:host:${deploymentId}:*`);
+    const keys = await redis.keys(`agent:*:${deploymentId}:*`);
     if (keys.length) await redis.del(...keys);
     redis.disconnect();
     await pool.end();
@@ -146,7 +146,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     await startWorker();
     await seed(db);
     const keys = [
-      ...(await redis.keys(`loop:host:${deploymentId}:*`)),
+      ...(await redis.keys(`agent:*:${deploymentId}:*`)),
       // A test that was cut short leaves what it queued.
       ...(await redis.keys(`*:follow_ups*:${ids.user}:${ids.topic}:*`)),
     ];
@@ -534,7 +534,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
 
         // Nobody can tell yet that the first server is gone.
         expect(await deliver(second)).toBe(Code.Unavailable);
-        await redis.del(`loop:host:${deploymentId}:event:${event.eventId}:lease`);
+        await redis.del(`agent:turn:${deploymentId}:event:${event.eventId}:lease`);
         for (let time = 0; time < 3; time++) expect(await deliver(second)).toBe('confirmed');
         await vi.waitFor(() => expect(starts).toHaveLength(1), 10_000);
         expect(await followed()).toEqual({ messages: 1, turns: 1 });

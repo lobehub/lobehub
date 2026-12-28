@@ -6,6 +6,7 @@ import { isRecord } from '@lobechat/utils/object';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
+import type { HostKey } from '@/server/services/redis/loopHost';
 import type { McpInteraction, McpQuestion } from '@/server/services/toolExecution/types';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
@@ -75,10 +76,10 @@ const cancelPollMs = 10_000;
 /** The previous engine's limit for a call that goes on after an answer. */
 const answeredMs = 14 * 60_000;
 
-const claimKey = (id: string) => `call:${id}`;
-const startedKey = (id: string) => `started:${id}`;
-const cancelKey = (dispatchId: string) => `cancelled:${dispatchId}`;
-const clearedKey = (dispatchId: string) => `cleared:${dispatchId}`;
+const claimKey = (id: string): HostKey => `tool:call:${id}`;
+const startedKey = (id: string): HostKey => `tool:started:${id}`;
+const cancelKey = (dispatchId: string): HostKey => `tool:cancelled:${dispatchId}`;
+const clearedKey = (dispatchId: string): HostKey => `tool:cleared:${dispatchId}`;
 
 const lostConnection = new Error(
   'The previous MCP continuation lost its connection. Its outcome is unknown; the operation was not repeated.',
@@ -533,7 +534,7 @@ export class ToolHost {
     const { store } = this.services;
     if (continuation?.kind !== 'mcp-open') return;
     const deadlineMs = Number(request.deadlineMs);
-    if (!(await store.setNew(`answered:${id}:${continuation.index}`, '1', dayMs))) return;
+    if (!(await store.setNew(`tool:answered:${id}:${continuation.index}`, '1', dayMs))) return;
 
     let answers: Record<string, unknown> | undefined;
     if (request.answerJson)
@@ -564,7 +565,7 @@ export class ToolHost {
   ): Promise<ToolRunReply> {
     if (!operation.topicId || !startsInBackground(request.argumentsJson)) return start();
     const { store } = this.services;
-    const key = `background:${operation.topicId}`;
+    const key: HostKey = `tool:background:${operation.topicId}`;
     // The key expires by itself when its owner died.
     while (!(await store.setNew(key, request.dispatchId, 60_000))) await wait(100);
     try {

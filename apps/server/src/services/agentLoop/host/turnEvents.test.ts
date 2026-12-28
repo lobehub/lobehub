@@ -206,7 +206,7 @@ describe('every event', () => {
   it('is refused while another replica works on it', async () => {
     const values = services();
     const message = finished();
-    await values.store.setNew(`event:${message.eventId}:lease`, '1', 60_000);
+    await values.store.setNew(`turn:event:${message.eventId}:lease`, '1', 60_000);
     expect(await codeOf(new TurnEvents(values).handle(message))).toBe(Code.Unavailable);
     expect(settleAgentRunFee).not.toHaveBeenCalled();
   });

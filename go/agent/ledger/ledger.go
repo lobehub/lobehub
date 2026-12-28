@@ -19,6 +19,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/fleet"
+	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
 const (
@@ -132,7 +133,7 @@ func (l *Ledger) keys(turn string) []string {
 	}, TraceKeys(l.cfg.Deployment, turn)...)
 }
 
-func (l *Ledger) channel() string { return "loop:signal:" + digest(l.cfg.Deployment) }
+func (l *Ledger) channel() string { return keys.Signal + digest(l.cfg.Deployment) }
 
 // run returns the status and the rest of a script's reply.
 func (l *Ledger) run(ctx context.Context, s *redis.Script, turn string, args ...any) (string, []any, error) {
@@ -181,7 +182,7 @@ func (l *Ledger) Drop(ctx context.Context, turn string) error {
 const catalogTTL = 7 * 24 * time.Hour
 
 func (l *Ledger) catalogKey(hash string) string {
-	return "loop:catalog:" + digest(l.cfg.Deployment) + ":" + hash
+	return keys.Catalog + digest(l.cfg.Deployment) + ":" + hash
 }
 
 // Catalog returns nil when the catalog is not stored. Reading keeps it alive.

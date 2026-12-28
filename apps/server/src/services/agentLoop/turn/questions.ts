@@ -4,6 +4,7 @@ import type { PendingMcpElicitation } from '@lobechat/types';
 import { and, eq, inArray, isNull, like, notInArray } from 'drizzle-orm';
 
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
+import type { HostKey } from '@/server/services/redis/loopHost';
 
 import { keptQuestion, readAnswers } from '../host/question';
 import { openOwnTurn, type TurnCaller, visitorOf } from './access';
@@ -96,7 +97,7 @@ export async function listQuestions(
   return pending.flat();
 }
 
-const answeredKey = (questionId: string) => `answered-question:${questionId}`;
+const answeredKey = (questionId: string): HostKey => `tool:answered-question:${questionId}`;
 
 /** Hands the user's answer to the call. Repeating the same resolution changes nothing. */
 export async function answerQuestion(
