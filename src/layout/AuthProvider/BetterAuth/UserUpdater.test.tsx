@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closeSocket } from '@/libs/trpc/client/socketFetch';
 import { getAppPainted, setAppPainted } from '@/spa/atoms/app';
 import { useUserStore } from '@/store/user';
 import { writeUserDisplaySnapshot } from '@/store/user/displaySnapshot';
@@ -11,6 +12,11 @@ const useSessionMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/libs/better-auth/auth-client', () => ({
   useSession: useSessionMock,
+}));
+
+vi.mock('@/libs/trpc/client/socketFetch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  closeSocket: vi.fn(),
 }));
 
 const sampleSession = (overrides?: Record<string, unknown>) => ({
@@ -131,6 +137,33 @@ describe('UserUpdater', () => {
     render(<UserUpdater />);
     expect(useUserStore.getState().user?.avatar).toBe('');
     expect(useUserStore.getState().preference.lab?.enableProjects).not.toBe(true);
+  });
+
+  it('drops the tRPC socket before the store holds the user another tab switched to', () => {
+    const sessionOf = (user: string) => ({
+      ...sampleSession(),
+      data: {
+        session: { id: `session-${user}` },
+        user: { ...sampleSession().data.user, id: user },
+      },
+    });
+    let storedUserAtClose: string | undefined;
+    vi.mocked(closeSocket).mockImplementation(() => {
+      storedUserAtClose = useUserStore.getState().user?.id;
+    });
+    useSessionMock.mockReturnValue(sessionOf('u1'));
+    const { rerender } = render(<UserUpdater>first</UserUpdater>);
+    // A focus refetch returns a new object for the same session.
+    useSessionMock.mockReturnValue(sessionOf('u1'));
+    rerender(<UserUpdater>second</UserUpdater>);
+    expect(closeSocket).not.toHaveBeenCalled();
+
+    useSessionMock.mockReturnValue(sessionOf('u2'));
+    rerender(<UserUpdater>third</UserUpdater>);
+
+    expect(closeSocket).toHaveBeenCalledTimes(1);
+    expect(storedUserAtClose).toBe('u1');
+    expect(useUserStore.getState().user?.id).toBe('u2');
   });
 
   it('retries a transient cold-start session failure without confirming sign-out', async () => {

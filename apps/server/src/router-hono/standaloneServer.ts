@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Hono } from 'hono';
 
 import { afterTaskStats, drainAfterTasks } from '../utils/requestScope';
+import { attachSocketTunnel } from './trpc/socketTunnel';
 
 const DEFAULT_PORT = 3011;
 
@@ -24,6 +25,8 @@ export interface StandaloneOptions {
   port: number;
   /** Unset: no bound of its own, as under the Kubernetes lifecycle, whose watchdog bounds it. */
   shutdownTimeoutMs?: number;
+  /** Also answer tRPC queries over a WebSocket. */
+  socketTunnel?: boolean;
 }
 
 const parseInteger = (value: string | undefined, fallback: number) => {
@@ -47,7 +50,7 @@ const normalizeRemoteAddress = (address: string | undefined) => address?.replace
 const forwardedProtocol = (value: string | null) =>
   value?.split(',')[0]?.trim() === 'https' ? 'https' : 'http';
 
-const createRequest = (request: IncomingMessage, fallbackHost: string, signal: AbortSignal) => {
+const createRequest = (request: IncomingMessage, fallbackHost: string, signal?: AbortSignal) => {
   const headers = new Headers();
 
   for (const [key, value] of Object.entries(request.headers)) {
@@ -143,6 +146,12 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
   server.keepAliveTimeout = options.keepAliveTimeoutMs;
   server.headersTimeout = options.keepAliveTimeoutMs + 1000;
 
+  const socketTunnel = options.socketTunnel
+    ? attachSocketTunnel(server, app, {
+        toRequest: (request) => createRequest(request, fallbackHost),
+      })
+    : undefined;
+
   const logger = options.logger ?? console;
   const unfinishedAfterTasks = () => {
     const { queued, running } = afterTaskStats();
@@ -187,6 +196,7 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
         });
       });
       server.closeIdleConnections();
+      socketTunnel?.drain();
     });
 
     return closing;
@@ -197,5 +207,5 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
       server.listen(options.port, options.host, () => resolve());
     });
 
-  return { close, listen, server };
+  return { close, drainSockets: socketTunnel?.drain, listen, server };
 };

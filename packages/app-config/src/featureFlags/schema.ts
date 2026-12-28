@@ -136,6 +136,7 @@ export const FeatureFlagsSchema = z.object({
   subscription_account_workspaces: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
+  trpc_websocket: FeatureFlagValue.optional(),
 
   // internal flag
   dev_dock: FeatureFlagValue.optional(),
@@ -254,6 +255,10 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
 
+  // tRPC queries over one WebSocket instead of HTTP batches. Allowlist first: every open tab then
+  // holds a connection to one server.
+  trpc_websocket: false,
+
   dev_dock: isDev,
   auth_captcha: true,
   cloud_promotion: false,
@@ -320,6 +325,7 @@ export const mapFeatureFlagsEnvToState = (
     // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
     enableManagedCloudDevice: ENABLE_BUSINESS_FEATURES,
     enableTopicPreview: evaluateFeatureFlag(config.topic_preview, userId, 'topic_preview'),
+    enableTrpcWebSocket: evaluateFeatureFlag(config.trpc_websocket, userId, 'trpc_websocket'),
     showProvider: evaluateFeatureFlag(config.provider_settings, userId, 'provider_settings'),
 
     showOpenAIApiKey: evaluateFeatureFlag(config.openai_api_key, userId, 'openai_api_key'),

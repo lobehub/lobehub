@@ -9,6 +9,7 @@ import { installProcessErrorHandlers } from './processErrors';
 import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
 
 type HonoStandaloneGlobal = typeof globalThis & {
+  __lobeHonoDrainSockets?: () => void;
   __lobeHonoInternalServer?: Server;
   __lobeHonoStandaloneServer?: Server;
   __lobeHonoStandaloneSignalHandler?: (signal: NodeJS.Signals) => void;
@@ -59,13 +60,17 @@ export const startStandalone = async (
       port: internalRpc.port,
       shutdownTimeoutMs: undefined,
     });
-  const { close, listen, server } = createStandaloneServer(app, {
+  const { close, drainSockets, listen, server } = createStandaloneServer(app, {
     ...options,
     // Last, and within the same timeout: a request of the application may need a service that calls
     // back.
     onDrained: internal?.close,
+    socketTunnel: true,
   });
 
+  // An open WebSocket would keep the previous server from ever closing.
+  standaloneGlobal.__lobeHonoDrainSockets?.();
+  standaloneGlobal.__lobeHonoDrainSockets = drainSockets;
   await closePreviousServer(standaloneGlobal.__lobeHonoStandaloneServer);
   standaloneGlobal.__lobeHonoStandaloneServer = server;
   await closePreviousServer(standaloneGlobal.__lobeHonoInternalServer);
