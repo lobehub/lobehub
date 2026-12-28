@@ -17,16 +17,19 @@ import {
   buildNotificationSender,
   notifyDesktopAgentCompleted,
   notifyDesktopAgentFailed,
+  notifyDesktopHumanApprovalRequired,
   resolveNotificationNavigate,
   resolveNotificationNavigatePath,
   resolveNotificationTitle,
 } from './desktopNotification';
+import { messageMapKey } from './messageMapKey';
 import { renderAvatarToDataUrl } from './notificationAvatar';
 import { topicMapKey } from './topicMapKey';
 
-const { getNotificationSoundFile, playSound, showNotification } = vi.hoisted(() => ({
+const { getNotificationSoundFile, playSound, setBadgeCount, showNotification } = vi.hoisted(() => ({
   getNotificationSoundFile: vi.fn(),
   playSound: vi.fn(),
+  setBadgeCount: vi.fn(),
   showNotification: vi.fn(),
 }));
 vi.mock('@lobechat/const', async (importOriginal) => ({
@@ -37,9 +40,10 @@ vi.mock('@/services/electron/completionSound', () => ({
   completionSoundService: { getNotificationSoundFile, play: playSound },
 }));
 vi.mock('@/services/electron/desktopNotification', () => ({
-  desktopNotificationService: { showNotification },
+  desktopNotificationService: { setBadgeCount, showNotification },
 }));
 
+vi.mock('@/store/user', () => ({ getUserStoreState: () => ({ user: { id: 'me' } }) }));
 vi.mock('@/store/agent', () => ({ getAgentStoreState: () => ({}) }));
 vi.mock('@/store/agent/selectors', () => ({
   agentSelectors: {
@@ -94,6 +98,38 @@ describe('completion sound and desktop banner', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+describe('human approval notification', () => {
+  const context = { agentId: 'agent-named', topicId: 't1' };
+  const storeWith = (sender?: { id: string }) => () =>
+    ({
+      dbMessagesMap: {
+        [messageMapKey(context)]: [
+          { id: 'earlier', role: 'assistant', sender: { id: 'someone' } },
+          { id: 'latest', role: 'assistant', sender },
+        ],
+      },
+    }) as unknown as ChatStore;
+
+  beforeEach(() => {
+    setBadgeCount.mockReset().mockResolvedValue(undefined);
+    showNotification.mockReset().mockResolvedValue({ success: true });
+  });
+
+  it.each([
+    ['is their own', { id: 'me' }],
+    ['was just written here and has no sender yet', undefined],
+  ])('alerts the user when the run %s', async (_case, sender) => {
+    await notifyDesktopHumanApprovalRequired(storeWith(sender), context);
+    expect(showNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays silent for a teammate's run the user is only following", async () => {
+    await notifyDesktopHumanApprovalRequired(storeWith({ id: 'teammate' }), context);
+    expect(showNotification).not.toHaveBeenCalled();
+    expect(setBadgeCount).not.toHaveBeenCalled();
   });
 });
 

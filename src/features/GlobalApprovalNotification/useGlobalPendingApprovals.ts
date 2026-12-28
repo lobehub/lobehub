@@ -12,6 +12,8 @@ import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors, displayMessageSelectors } from '@/store/chat/selectors';
 import { type Operation } from '@/store/chat/slices/operation/types';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 
 /**
  * One conversation's worth of pending approvals, ready to be surfaced in the
@@ -59,12 +61,17 @@ const reconstructContextFromMessages = (
  * staying correct for group / thread / page scopes), then falls back to the
  * bucket's own messages so a parked approval stays visible after its operation
  * is garbage-collected.
+ *
+ * In a workspace the store also holds teammates' topics the user has opened, and
+ * following one live registers an operation for it here, so neither the bucket
+ * nor the operation says whose run is asking. Only the requester does.
  */
 export const collectGlobalApprovals = (
   dbMessagesMap: Record<string, UIChatMessage[]>,
   operations: Record<string, Operation>,
   activeKey: string | null,
   portalKey?: string,
+  currentUserId?: string,
 ): GlobalApprovalGroup[] => {
   // Build the authoritative bucketKey → context map from in-flight runs.
   const contextByKey = new Map<string, ConversationContext>();
@@ -83,7 +90,9 @@ export const collectGlobalApprovals = (
     if (key === activeKey || key === portalKey) continue;
     if (!messages?.length) continue;
 
-    const interventions = getPendingInterventions(messages);
+    const interventions = getPendingInterventions(messages).filter(
+      ({ requesterId }) => !requesterId || requesterId === currentUserId,
+    );
     if (interventions.length === 0) continue;
 
     // Resolve a context we can mount a ConversationProvider against (operation
@@ -98,7 +107,7 @@ export const collectGlobalApprovals = (
 };
 
 /**
- * Aggregate pending human-approval requests across **all locally-driven runs**,
+ * Aggregate pending human-approval requests across **all of the user's own runs**,
  * excluding the conversation the user is currently viewing (the in-place
  * `InterventionBar` already handles that one).
  */
@@ -111,6 +120,7 @@ export const useGlobalPendingApprovals = (): GlobalApprovalGroup[] => {
       portalTopicId: chatPortalSelectors.portalTopicId(s),
     })),
   );
+  const currentUserId = useUserStore(userProfileSelectors.userId);
   // Active conversation's bucket key — built from the full scoped context
   // (agent / topic / thread / group) so a pending approval in the on-screen
   // group/thread conversation is excluded, not duplicated.
@@ -124,8 +134,8 @@ export const useGlobalPendingApprovals = (): GlobalApprovalGroup[] => {
   );
 
   const groups = useMemo(
-    () => collectGlobalApprovals(dbMessagesMap, operations, activeKey, portalKey),
-    [dbMessagesMap, operations, activeKey, portalKey],
+    () => collectGlobalApprovals(dbMessagesMap, operations, activeKey, portalKey, currentUserId),
+    [dbMessagesMap, operations, activeKey, portalKey, currentUserId],
   );
 
   // The island reads the same pending list, recomputed only on store changes.
