@@ -14,7 +14,7 @@ const lineOf = (level: keyof typeof logged, index = 0) =>
 
 beforeEach(() => {
   logged = spies();
-  vi.stubEnv('LOOP_DEPLOYMENT_ID', 'd1');
+  vi.stubEnv('AGENT_RUNTIME_DEPLOYMENT_ID', 'd1');
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -35,6 +35,12 @@ describe('loopLog', () => {
       version: expect.any(String),
     });
     expect(Date.parse(lineOf('warn').time)).not.toBeNaN();
+  });
+
+  it('names the deployment as the Go services do when nobody set one', () => {
+    vi.stubEnv('AGENT_RUNTIME_DEPLOYMENT_ID', '');
+    loopLog.info('Something happened');
+    expect(lineOf('info').deployment).toBe('lobehub');
   });
 
   it('names the run whose work logs, also in what it leaves running', async () => {

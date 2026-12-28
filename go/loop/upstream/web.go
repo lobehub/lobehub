@@ -39,7 +39,7 @@ type web struct {
 	anthropicTime time.Duration
 }
 
-func newWeb(env func(string) (string, bool), hosted bool) *web {
+func newWeb(env func(string) (string, bool)) *web {
 	get := func(name string) string { value, _ := env(name); return value }
 	either := func(upper, lower string) string {
 		if value := get(lower); value != "" {
@@ -63,8 +63,9 @@ func newWeb(env func(string) (string, bool), hosted bool) *web {
 	}
 
 	allow := prefixes(splitList(get("SSRF_ALLOW_IP_ADDRESS_LIST")))
+	// 0 is for a deployment that serves strangers.
 	private := get("SSRF_ALLOW_PRIVATE_IP_ADDRESS")
-	typed := &policy{allow: allow, deny: linkLocal, allowPrivate: !hosted && private != "0"}
+	typed := &policy{allow: allow, deny: linkLocal, allowPrivate: private != "0"}
 	w := &web{open: transport(nil, fetches), azure: transport(nil, through), anthropicTime: anthropicTime}
 	direct := transport(typed, nil)
 	w.user, w.userAzure = &guard{policy: typed, direct: direct, open: w.open}, &guard{policy: typed, direct: direct, open: w.azure, proxied: proxied}

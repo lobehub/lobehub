@@ -152,7 +152,7 @@ describe('executeDirectMention', () => {
       this.options.onDispatched({
         assistantMessageId: 'msg_child',
         engine: 'go-v1',
-        operationId: 'op_go_child',
+        operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
         success: true,
         threadId: 'thd_1',
       });
@@ -172,7 +172,10 @@ describe('executeDirectMention', () => {
     );
 
     expect(store.watchSubAgentRun).toHaveBeenCalledWith(
-      expect.objectContaining({ engine: 'go-v1', operationId: 'op_go_child' }),
+      expect.objectContaining({
+        engine: 'go-v1',
+        operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
+      }),
     );
   });
 

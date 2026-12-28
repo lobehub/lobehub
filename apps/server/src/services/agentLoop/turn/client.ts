@@ -12,11 +12,11 @@ import { hostCall } from '@/server/utils/loopHostObservation';
  */
 export const turnClient = (deployment: LoopDeployment) =>
   createGoClient(TurnService, {
-    baseUrl: deployment.LOOP_WORKER_URL,
+    baseUrl: deployment.AGENT_RUNTIME_WORKER_URL,
     onCall: (method, ms, error) =>
       hostCall(method, ms, error === undefined ? 'ok' : Code[ConnectError.from(error).code]),
     timeoutMs: 15_000,
-    token: deployment.LOOP_SERVICE_TOKEN,
+    token: deployment.AGENT_RUNTIME_SERVICE_TOKEN,
   });
 
 const passing = new Set([

@@ -58,17 +58,17 @@ it.each(['assistant', 'tool'])('finds the turn a later %s message belongs to', a
   await db.insert(messages).values({
     content: 'x',
     id: messageId,
-    metadata: { operationId: 'op_go_lookup' } as never,
+    metadata: { operationId: 'op_1798459200000_agt_a_tpc_lookup_go_0123456789abcdef' } as never,
     role,
     topicId,
     userId,
   });
   const row = { metadata: { loop: { assistantMessageId: 'msg_first' } }, topicId, userId };
   await db.insert(agentOperations).values([
-    { ...row, id: 'op_go_lookup', status: 'done' },
-    { ...row, id: 'op_go_other', status: 'done' },
+    { ...row, id: 'op_1798459200000_agt_a_tpc_lookup_go_0123456789abcdef', status: 'done' },
+    { ...row, id: 'op_1798459200000_agt_a_tpc_other_go_0123456789abcdef', status: 'done' },
   ]);
   expect((await byMessage(scope, messageId)).map((turn) => turn.operationId)).toEqual([
-    'op_go_lookup',
+    'op_1798459200000_agt_a_tpc_lookup_go_0123456789abcdef',
   ]);
 });

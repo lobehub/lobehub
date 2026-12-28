@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
+import { isGoOperation } from '@lobechat/const/operationId';
+
 import type { ExecutionSnapshot } from '../types';
 import { FileSnapshotStore } from './file-store';
 import { buildRemoteUrl, isOperationId, loadBaseUrl, RemoteSnapshotStore } from './remote-store';
@@ -22,8 +24,9 @@ export interface LoadSnapshotOptions {
    * through the LobeHub server — which knows the key from
    * `agent_operations.trace_s3_key` and signs it for the caller's own scope —
    * so no public bucket domain has to be configured. Returning `null` falls
-   * back to `TRACING_BASE_URL` for legacy ids only. Opaque Go operations always
-   * need a fresh authorization. An explicitly named JSON file still works offline.
+   * back to `TRACING_BASE_URL` for runs of the previous engine only. Those of the
+   * Go engine need a fresh authorization each time, and are never cached. An
+   * explicitly named JSON file still works offline.
    */
   resolveDownloadUrl?: (operationId: string) => Promise<string | null>;
   /** Root that the snapshot directory resolves against. Defaults to `process.cwd()`. */
@@ -54,6 +57,16 @@ export class MissingTracingBaseUrlError extends Error {
     this.name = 'MissingTracingBaseUrlError';
   }
 }
+
+/** Where the bucket of `TRACING_BASE_URL` has the finished trace of either engine. */
+const publicUrl = (rootDir?: string) => async (operationId: string) => {
+  const baseUrl = await loadBaseUrl(rootDir);
+  if (!baseUrl) throw new MissingTracingBaseUrlError(operationId);
+
+  const url = buildRemoteUrl(baseUrl, operationId);
+  if (!url) throw new Error(`Failed to parse operation ID: ${operationId}`);
+  return url;
+};
 
 const isUrl = (target: string) => target.startsWith('http://') || target.startsWith('https://');
 
@@ -87,10 +100,10 @@ export async function loadSnapshot(
   }
 
   // A workspace can change or revoke access even after the archive is complete.
-  // Resolve opaque ids only via the current session. Keep explicit files offline.
-  if (target?.startsWith('op_go_')) {
-    if (!isOperationId(target) || !allowDownload) return;
-    const url = await resolveDownloadUrl?.(target);
+  // Whoever has a session asks it every time. Keep explicit files offline.
+  if (target && isGoOperation(target)) {
+    if (!allowDownload) return;
+    const url = await (resolveDownloadUrl ?? publicUrl(rootDir))(target);
     return url ? new RemoteSnapshotStore(rootDir).fetch(url, target) : undefined;
   }
 
@@ -110,13 +123,7 @@ export async function loadSnapshot(
     const signedUrl = await resolveDownloadUrl?.(target);
     if (signedUrl) return remote.fetch(signedUrl, target);
 
-    const baseUrl = await loadBaseUrl(rootDir);
-    if (!baseUrl) throw new MissingTracingBaseUrlError(target);
-
-    const url = buildRemoteUrl(baseUrl, target);
-    if (!url) throw new Error(`Failed to parse operation ID: ${target}`);
-
-    return remote.fetch(url, target);
+    return remote.fetch(await publicUrl(rootDir)(target), target);
   }
 
   // Partial op id (e.g. `op_<timestamp>`): resolve against the `_remote/` cache

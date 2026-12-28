@@ -1,3 +1,4 @@
+import { GO_OPERATION_PATTERN } from '@lobechat/const/operationId';
 import { and, sql } from 'drizzle-orm';
 
 import { agentOperations as op, agents, threads, topics, users } from '../schemas';
@@ -54,11 +55,24 @@ export function liveOperationSource() {
 export const hasLoopState = () =>
   sql<boolean>`coalesce(jsonb_exists(${op.metadata}, 'loop'), false)`;
 
+// Written into the statement: the planner estimates it, whatever plan it keeps.
+const goPattern = sql.raw(`'${GO_OPERATION_PATTERN}'`);
+
+/** Whether the ID is one of the Go engine, as `isGoOperation` tells. No index
+ * serves this, so a query needs another condition that narrows it down. */
+export const goOperation = () => sql<boolean>`(${op.id} ~ ${goPattern})`;
+
+/** Whether the Go engine named the operation after this digest, see `goOperationId`. */
+export const endsWithGoDigest = (digest: string) => {
+  const end = `_go_${digest}`;
+  return sql<boolean>`right(${op.id}, ${sql.raw(String(end.length))}) = ${end}`;
+};
+
 // Both markers are authoritative for excluding operations from legacy writes.
 // An idle reservation may not have a loop link yet. A retained or imported
 // operation may still carry its link after losing its original identity.
 export const legacyOperation = () =>
-  sql<boolean>`(left(${op.id},6)<>'op_go_' and not ${hasLoopState()})`;
+  sql<boolean>`(${op.id} !~ ${goPattern} and not ${hasLoopState()})`;
 
 export const withoutLoopShare = () =>
   sql<boolean>`not coalesce(jsonb_exists(${op.metadata}->'loop', 'agentShare'), false)`;

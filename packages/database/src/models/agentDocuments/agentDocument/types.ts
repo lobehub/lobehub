@@ -28,6 +28,11 @@ export interface AgentDocumentCreateParams {
   policyLoad?: PolicyLoad;
   source?: string;
   sourceType?: AgentDocumentSourceType;
+  /**
+   * A body already copied into object storage under `id`, for a copy of a
+   * document whose body lives there; the backing row is inserted with that id.
+   */
+  storedBody?: { bodyBytes: number; bodyKey: string; id: string };
   templateId?: string;
   title?: string;
   updatedAt?: Date;

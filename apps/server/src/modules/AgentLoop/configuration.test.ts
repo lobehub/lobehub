@@ -1,4 +1,6 @@
-import { jwtVerify } from 'jose';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { lacksGo, servesGo } from '@/database/utils/agentEngine';
@@ -6,7 +8,6 @@ import { lacksGo, servesGo } from '@/database/utils/agentEngine';
 import {
   getLoopClientConfig,
   goServesDevices,
-  issueLoopGatewayTicket,
   readLoopDeployment,
   reportLoopConfiguration,
   traceReadService,
@@ -15,55 +16,85 @@ import {
 const env = {
   APP_URL: 'http://localhost:3010',
   INTERNAL_RPC_PORT: '3313',
-  INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}, loop=${'h'.repeat(32)}`,
-  LOOP_DEPLOYMENT_ID: 'local',
-  LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
-  LOOP_GATEWAY_URL: 'http://localhost:8001/',
-  LOOP_SERVICE_TOKEN: 's'.repeat(32),
-  LOOP_WORKER_URL: 'http://localhost:8002/',
+  INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}, agent-runtime=${'h'.repeat(32)}`,
+  JWKS_KEY: 'configured',
+  AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+  AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:8001/',
+  AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+  AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002/',
 };
 
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Go deployment policy', () => {
   it.each([
-    { LOOP_DEPLOYMENT_ID: '' },
-    { LOOP_SERVICE_TOKEN: 'wrong' },
-    { LOOP_GATEWAY_JWT_SECRET: env.LOOP_SERVICE_TOKEN },
-    { LOOP_DEVICE_GRANT_TOKEN: env.LOOP_GATEWAY_JWT_SECRET },
-    { LOOP_DEVICE_GRANT_TOKEN: 'd'.repeat(32), LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32) },
-    { DEVICE_GATEWAY_SERVICE_TOKEN: 'd'.repeat(32), LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32) },
-    { LOOP_GATEWAY_URL: 'https://token@localhost' },
-    { LOOP_WORKER_URL: 'http://localhost?token=bad' },
-    { LOOP_WORKER_URL: 'file:///socket' },
+    { AGENT_RUNTIME_DEPLOYMENT_ID: 'two words' },
+    { AGENT_RUNTIME_SERVICE_TOKEN: 'wrong' },
+    { AGENT_RUNTIME_DEVICE_GRANT_TOKEN: env.AGENT_RUNTIME_SERVICE_TOKEN },
+    // Nobody could sign a ticket for the gateway.
+    { JWKS_KEY: undefined },
+    { JWKS_KEY: ' ' },
+    {
+      AGENT_RUNTIME_DEVICE_GRANT_TOKEN: 'd'.repeat(32),
+      AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
+    },
+    {
+      DEVICE_GATEWAY_SERVICE_TOKEN: 'd'.repeat(32),
+      AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
+    },
+    { AGENT_RUNTIME_GATEWAY_URL: 'https://token@localhost' },
+    { AGENT_RUNTIME_WORKER_URL: 'http://localhost?token=bad' },
+    { AGENT_RUNTIME_WORKER_URL: 'file:///socket' },
     // Turns would start, and their tools would have nobody to call.
     { INTERNAL_RPC_PORT: undefined },
     { INTERNAL_RPC_PORT: ' ' },
     { INTERNAL_RPC_TOKENS: undefined },
     { INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}` },
-    { INTERNAL_RPC_TOKENS: `loop=${env.LOOP_SERVICE_TOKEN}` },
-    { LOOP_GATEWAY_URL: 'javascript:alert(1)' },
+    { INTERNAL_RPC_TOKENS: `agent-runtime=${env.AGENT_RUNTIME_SERVICE_TOKEN}` },
+    { AGENT_RUNTIME_GATEWAY_URL: 'javascript:alert(1)' },
   ])('keeps incomplete or invalid deployments off (%j)', (change) => {
     expect(readLoopDeployment({ ...env, ...change })).toBeUndefined();
+  });
+
+  it('has the deployment ID of the services in Go when none is set', () => {
+    const settings = readFileSync(
+      path.resolve(import.meta.dirname, '../../../../../go/agent/settings/settings.go'),
+      'utf8',
+    );
+    expect(/^const Deployment = "(.*)"$/m.exec(settings)?.[1]).toBe('lobehub');
+    for (const id of [undefined, '']) {
+      const settings = { ...env, AGENT_RUNTIME_DEPLOYMENT_ID: id };
+      expect(readLoopDeployment(settings)?.AGENT_RUNTIME_DEPLOYMENT_ID).toBe('lobehub');
+    }
+    expect(readLoopDeployment(env)?.AGENT_RUNTIME_DEPLOYMENT_ID).toBe('local');
+  });
+
+  it('needs no key of its own where the OIDC service signs the tickets', () => {
+    const service = { ...env, JWKS_KEY: undefined, OIDC_SERVICE_URL: 'http://localhost:3400' };
+    expect(readLoopDeployment(service)).toBeDefined();
   });
 
   it('serves devices by Go only without another device gateway', () => {
     const go = {
       ...env,
-      LOOP_DEVICE_GATEWAY_URL: 'https://go.test/',
-      LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
+      AGENT_RUNTIME_DEVICE_GATEWAY_URL: 'https://go.test/',
+      AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
     };
     expect(goServesDevices(go)).toBe('https://go.test');
     expect(goServesDevices({ ...go, DEVICE_GATEWAY_URL: ' ' })).toBe('https://go.test');
     expect(goServesDevices({ ...go, DEVICE_GATEWAY_URL: 'https://devices.test' })).toBeUndefined();
-    expect(goServesDevices({ ...go, LOOP_DEVICE_RECEIPT_TOKEN: undefined })).toBeUndefined();
+    expect(
+      goServesDevices({ ...go, AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: undefined }),
+    ).toBeUndefined();
     expect(goServesDevices(env)).toBeUndefined();
   });
 
   it('stays off without a worker, whatever else is set, and says nothing', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // A deployment ID says nothing about an engine: every server has one.
+    expect(readLoopDeployment({ AGENT_RUNTIME_DEPLOYMENT_ID: 'local' })).toBeUndefined();
     for (const url of [undefined, '', ' ']) {
-      const settings = { ...env, LOOP_WORKER_URL: url };
+      const settings = { ...env, AGENT_RUNTIME_WORKER_URL: url };
       expect(readLoopDeployment(settings)).toBeUndefined();
       reportLoopConfiguration(settings);
     }
@@ -78,12 +109,12 @@ describe('Go deployment policy', () => {
     reportLoopConfiguration({
       ...env,
       INTERNAL_RPC_PORT: undefined,
-      LOOP_DEPLOYMENT_ID: undefined,
-      LOOP_GATEWAY_JWT_SECRET: 'too short',
+      JWKS_KEY: undefined,
+      AGENT_RUNTIME_SERVICE_TOKEN: 'too short',
     });
     expect(log).toHaveBeenCalledOnce();
     expect(log.mock.calls[0]).toEqual([
-      '[AgentLoop] LOOP_WORKER_URL is set, but the Go engine stays off. Missing or invalid: INTERNAL_RPC_PORT, LOOP_DEPLOYMENT_ID, LOOP_GATEWAY_JWT_SECRET',
+      '[AgentLoop] AGENT_RUNTIME_WORKER_URL is set, but the Go engine stays off. Missing or invalid: AGENT_RUNTIME_SERVICE_TOKEN, INTERNAL_RPC_PORT, JWKS_KEY',
     ]);
     log.mockRestore();
   });
@@ -91,7 +122,7 @@ describe('Go deployment policy', () => {
   it('decides which engine takes a conversation', () => {
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     expect([servesGo(), lacksGo()]).toEqual([true, false]);
-    vi.stubEnv('LOOP_WORKER_URL', '');
+    vi.stubEnv('AGENT_RUNTIME_WORKER_URL', '');
     expect([servesGo(), lacksGo()]).toEqual([false, true]);
   });
 
@@ -99,33 +130,22 @@ describe('Go deployment policy', () => {
     expect(readLoopDeployment({ ...env, APP_URL: 'https://chat.example.com' })).toBeDefined();
   });
 
-  it('issues only an actor-bound, short-lived gateway ticket', async () => {
+  it('tells only a signed-in browser where the gateway is, and nothing else', () => {
     const deployment = readLoopDeployment(env)!;
-    expect(deployment.LOOP_GATEWAY_URL).toBe('http://localhost:8001');
+    expect(deployment.AGENT_RUNTIME_GATEWAY_URL).toBe('http://localhost:8001');
     expect(getLoopClientConfig('bob', deployment)).toEqual({
-      goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
+      goAgentGatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL,
     });
     expect(getLoopClientConfig(undefined, deployment)).toEqual({});
     expect(getLoopClientConfig('bob', undefined)).toEqual({});
-    const ticket = await issueLoopGatewayTicket('alice', deployment);
-    const { payload } = await jwtVerify(
-      ticket,
-      new TextEncoder().encode(env.LOOP_GATEWAY_JWT_SECRET),
-      {
-        algorithms: ['HS256'],
-        audience: 'urn:lobehub:loop:gateway',
-        issuer: 'urn:lobehub:loop',
-        subject: 'alice',
-      },
-    );
-    expect(payload.exp! - payload.iat!).toBe(300);
-    expect(payload).not.toHaveProperty('LOOP_SERVICE_TOKEN');
   });
 
   it('takes no credential of another kind for reading traces', () => {
-    const read = (token: string) => traceReadService({ ...env, LOOP_TRACE_READ_TOKEN: token });
+    const read = (token: string) =>
+      traceReadService({ ...env, AGENT_RUNTIME_TRACE_READ_TOKEN: token });
     expect(read('r'.repeat(32))).toEqual({ deploymentId: 'local', token: 'r'.repeat(32) });
-    expect(read(env.LOOP_SERVICE_TOKEN)).toBeUndefined();
+    expect(read(env.AGENT_RUNTIME_SERVICE_TOKEN)).toBeUndefined();
     expect(read('h'.repeat(32))).toBeUndefined();
+    expect(traceReadService(env)).toBeUndefined();
   });
 });

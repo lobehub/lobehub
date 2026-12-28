@@ -30,8 +30,8 @@ var lifetimes = []struct {
 	name *regexp.Regexp
 	most time.Duration
 }{
-	{regexp.MustCompile(`^loop:catalog:`), 7 * 24 * time.Hour},
-	{regexp.MustCompile(`^loop:context:`), time.Hour},
+	{regexp.MustCompile(`^agent:catalog:`), 7 * 24 * time.Hour},
+	{regexp.MustCompile(`^agent:context:`), time.Hour},
 	{regexp.MustCompile(`}:workers$`), 10 * time.Minute},
 	{regexp.MustCompile(`}:device-route:`), 24 * time.Hour},
 	{regexp.MustCompile(`}:device:[0-9a-f]{64}$`), 72 * time.Hour},
@@ -40,11 +40,11 @@ var lifetimes = []struct {
 }
 
 // leftovers are the keys that Redis should not hold, with their time to live.
-// The other tests use the same database, unless LOOP_TEST_REDIS_ALONE is set.
+// The other tests use the same database, unless AGENT_RUNTIME_TEST_REDIS_ALONE is set.
 func (l *lobehub) leftovers(db *redis.Client) (wrong []string) {
 	l.t.Helper()
 	pattern := l.pattern()
-	if os.Getenv("LOOP_TEST_REDIS_ALONE") != "" {
+	if os.Getenv("AGENT_RUNTIME_TEST_REDIS_ALONE") != "" {
 		pattern = "*"
 	}
 	ctx, fixed := context.Background(), ledger.FixedKeys(l.config.Deployment)
@@ -83,7 +83,7 @@ func (l *lobehub) watchdogs(db *redis.Client, what string, done func() bool) {
 			l.t.Fatalf("no %s\n%s", what, strings.Join(l.leftovers(db), "\n"))
 		}
 		// It asks a minute after the start whether a trace still has its turn.
-		ok(l.t, db.ZAddXX(context.Background(), ledger.TraceIndex(l.config.Deployment, durable.Partition("op_go_1"))[3], redis.Z{Member: "op_go_1"}).Err())
+		ok(l.t, db.ZAddXX(context.Background(), ledger.TraceIndex(l.config.Deployment, durable.Partition("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))[3], redis.Z{Member: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"}).Err())
 		dog, err := watchdog.New(watchdog.Config{Ledger: turns, Store: rows, Engine: engine.New(turns, engine.Config{Store: rows, Log: quiet}), Log: quiet,
 			Checks: []watchdog.Check{watchdog.Traces(db, l.config.Deployment), watchdog.Receipts(db, l.config.Deployment)}})
 		ok(l.t, err)
@@ -93,7 +93,7 @@ func (l *lobehub) watchdogs(db *redis.Client, what string, done func() bool) {
 	}
 }
 
-const operation = `SELECT coalesce((SELECT to_jsonb(o)::text FROM agent_operations o WHERE id = 'op_go_1'), 'none')`
+const operation = `SELECT coalesce((SELECT to_jsonb(o)::text FROM agent_operations o WHERE id = 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef'), 'none')`
 
 // Redis holds the work that goes on and nothing else, however a turn ends.
 func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
@@ -133,7 +133,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 				{SignalId: "steer", Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "s", Text: "and now?"}}},
 				{SignalId: "stop", Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}},
 			} {
-				signal.TurnId, signal.ActorId = "op_go_1", "u"
+				signal.TurnId, signal.ActorId = "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "u"
 				_, err := w.client.Signal(l.t.Context(), signal)
 				ok(l.t, err)
 			}
@@ -145,16 +145,16 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 		}},
 		{name: "it keeps losing its worker", status: "abandoned", before: func(l *lobehub, turns *ledger.Ledger) {
 			for range ledger.MaxCrashes {
-				claim, err := turns.Take(context.Background(), "op_go_1")
+				claim, err := turns.Take(context.Background(), "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 				ok(l.t, err)
 				if claim == nil {
 					l.t.Fatal("not due")
 				}
-				l.expire("op_go_1")
+				l.expire("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 			}
 		}},
 		{name: "its state is lost", parked: true, status: "abandoned", then: func(l *lobehub, _ *worker, db *redis.Client) {
-			ctx, prefix := context.Background(), durable.Prefix(l.config.Deployment, durable.Partition("op_go_1"))
+			ctx, prefix := context.Background(), durable.Prefix(l.config.Deployment, durable.Partition("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))
 			keys, err := db.Keys(ctx, prefix+"run:*").Result()
 			ok(l.t, err)
 			ok(l.t, db.Del(ctx, keys...).Err())
@@ -217,7 +217,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			}
 			if test.parked {
 				for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-					if view, err := turns.Inspect(t.Context(), "op_go_1"); err != nil || view.Phase == "parked" {
+					if view, err := turns.Inspect(t.Context(), "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"); err != nil || view.Phase == "parked" {
 						ok(t, err)
 						break
 					} else if time.Now().After(end) {
@@ -227,7 +227,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 				// It is left alone while its operation waits.
 				once := false
 				l.watchdogs(db, "", func() bool { was := once; once = true; return was })
-				if view, err := turns.Inspect(t.Context(), "op_go_1"); err != nil || view.Phase != "parked" || view.Epoch != 1 {
+				if view, err := turns.Inspect(t.Context(), "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"); err != nil || view.Phase != "parked" || view.Epoch != 1 {
 					t.Fatal("a turn that waits was disturbed", view, err)
 				}
 			}
@@ -248,7 +248,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			}
 			l.watchdogs(db, "end", func() bool { return len(ended()) > 0 })
 			// The host adds this after the end.
-			_, err = w.client.AttachTrace(t.Context(), &loopv1.AttachTraceRequest{TurnId: "op_go_1", EventId: "e", ResultJson: `[{"type":"signal"}]`})
+			_, err = w.client.AttachTrace(t.Context(), &loopv1.AttachTraceRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", EventId: "e", ResultJson: `[{"type":"signal"}]`})
 			ok(t, err)
 			l.watchdogs(db, "clean Redis", func() bool { return len(l.leftovers(db)) == 0 })
 

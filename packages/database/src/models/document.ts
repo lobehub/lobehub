@@ -3,6 +3,7 @@ import {
   AUTHORED_DOCUMENT_SOURCE_TYPES,
   EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES,
   isCountedAuthoredDocument,
+  type PageCollabCrdt,
 } from '@lobechat/const';
 import type { DocumentAccessScope, FileAccessScope } from '@lobechat/types';
 import {
@@ -46,6 +47,16 @@ import {
   works,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import {
+  copiedDocumentBody,
+  type DocumentBodyCopyOptions,
+  inlineDocumentBody,
+} from '../utils/documentBody';
+import {
+  keepStoredCollabCrdt,
+  withCollabCrdt,
+  withoutCollabCrdt,
+} from '../utils/documentCollabCrdt';
 import { documentMatchesAccessScope } from '../utils/documentVisibility';
 import { notFileBackedPlaceholder } from '../utils/fileBackedPlaceholder';
 import {
@@ -562,14 +573,35 @@ export class DocumentModel {
     const [row] = await this.db
       .update(documents)
       .set({
+        // A body written without a key is inline; a key left behind would win.
+        ...(patch.editorData !== undefined && !('bodyKey' in patch)
+          ? inlineDocumentBody(patch.editorData)
+          : {}),
         ...patch,
-        ...(metadata !== undefined && { metadata: this.scopeMetadata(metadata) }),
+        ...(metadata !== undefined && {
+          metadata: keepStoredCollabCrdt(this.scopeMetadata(withoutCollabCrdt(metadata))),
+        }),
         updatedAt: nextDocumentUpdatedAt(),
       })
       .where(and(this.readScope(), eq(documents.id, id)))
       .returning({ updatedAt: documents.updatedAt });
 
     return row?.updatedAt;
+  };
+
+  /**
+   * Records which CRDT the page's collaboration room runs on. Not a body change,
+   * so the stored version (`updatedAt`) stays: a writer that read the page
+   * before still writes at its version.
+   */
+  setCollabCrdt = async (id: string, crdt: PageCollabCrdt) => {
+    const [row] = await this.db
+      .update(documents)
+      // `updatedAt` updates itself unless set.
+      .set({ metadata: withCollabCrdt(crdt), updatedAt: sql`${documents.updatedAt}` })
+      .where(and(this.readScope(), eq(documents.id, id)))
+      .returning({ id: documents.id });
+    return !!row;
   };
 
   /**
@@ -955,6 +987,7 @@ export class DocumentModel {
     targetWorkspaceId: string | null,
     targetUserId: string,
     targetVisibility?: 'private' | 'public',
+    options?: DocumentBodyCopyOptions,
   ): Promise<{ rootId: string }> => {
     return this.db.transaction(async (trx) => {
       const scopedTrx = new DocumentModel(trx as LobeChatDatabase, this.userId, this.workspaceId);
@@ -997,10 +1030,10 @@ export class DocumentModel {
         const inserted = (await (trx as LobeChatDatabase)
           .insert(documents)
           .values({
+            ...(await copiedDocumentBody(original, options)),
             accessedAt: original.accessedAt,
             clientId: null,
             content: original.content,
-            editorData: original.editorData,
             fileId: null,
             fileType: original.fileType,
             filename: original.filename,

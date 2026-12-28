@@ -17,7 +17,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { mcpConnectionBinding } from '@/server/services/mcp/elicitation/binding';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
 import { resolveMcpInvocationManifest } from '@/server/services/mcp/elicitation/resume';
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
 import type { McpQuestion } from '@/server/services/toolExecution/types';
 
 import type { HostOperation } from './operation';
@@ -60,7 +60,7 @@ export async function describeQuestion(
   };
 }
 
-const questionKey = (dispatchId: string) => `question:${dispatchId}`;
+const questionKey = (dispatchId: string): HostKey => `tool:question:${dispatchId}`;
 
 /** A saved turn only knows that a call asks something, so the question is kept for its form. */
 export async function keepQuestion(store: HostStore, dispatchId: string, request: McpInputRequest) {

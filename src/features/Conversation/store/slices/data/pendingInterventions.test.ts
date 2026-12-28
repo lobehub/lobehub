@@ -64,11 +64,23 @@ describe('getPendingInterventions', () => {
       standalone.pluginIntervention!,
       folded.children![0].tools![0].intervention!,
     ])
-      Object.assign(intervention, { batchId: 'turn:1', engine: 'go-v1', operationId: 'op_go_1' });
+      Object.assign(intervention, {
+        batchId: 'turn:1',
+        engine: 'go-v1',
+        operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      });
 
     expect(getPendingInterventions([standalone, folded])).toEqual([
-      expect.objectContaining({ batchId: 'turn:1', operationId: 'op_go_1', toolCallId: 'call-1' }),
-      expect.objectContaining({ batchId: 'turn:1', operationId: 'op_go_1', toolCallId: 'call-2' }),
+      expect.objectContaining({
+        batchId: 'turn:1',
+        operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+        toolCallId: 'call-1',
+      }),
+      expect.objectContaining({
+        batchId: 'turn:1',
+        operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+        toolCallId: 'call-2',
+      }),
     ]);
   });
 

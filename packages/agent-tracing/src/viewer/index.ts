@@ -2,7 +2,7 @@ import { encode } from 'gpt-tokenizer';
 
 import type { ExecutionSnapshot, SnapshotSummary, StepSnapshot } from '../types';
 import { resolveContextEngineSteps } from '../utils/contextEngine';
-import { modelPayloadAt, resolvedContext, shownTools } from '../utils/modelPayload';
+import { modelPayloadOf, resolvedContext, shownTools } from '../utils/modelPayload';
 import { reconstructMessages } from '../utils/reconstruct';
 
 export { analyzeAgentSignal, renderAgentSignal } from './agentSignal';
@@ -641,7 +641,7 @@ export function renderPayload(step: StepSnapshot, allSteps?: StepSnapshot[]): st
   if (input.model) lines.push(`${bold('Model:')} ${cyan(input.model)}`);
   if (input.provider) lines.push(`${bold('Provider:')} ${input.provider}`);
 
-  const payload = step.loop ? modelPayloadAt(allSteps ?? [step], step.stepIndex) : {};
+  const payload = step.loop ? modelPayloadOf(allSteps ?? [step], step) : {};
   if (payload.params)
     lines.push(`${bold('Generation parameters')}  ${JSON.stringify(payload.params)}`);
   if (payload.tools)

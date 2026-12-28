@@ -1,11 +1,12 @@
 import { SignalStatus } from '@lobechat/proto/loop/signal';
 import { channelRunMetadata, type FollowUpBehavior, RequestTrigger } from '@lobechat/types';
-import { and, desc, eq, isNull, like } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { UserModel } from '@/database/models/user';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { goOperation } from '@/database/utils/operationSource';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { redisService } from '@/server/services/redis';
 import {
@@ -29,7 +30,6 @@ import { type HostOperation, isEnded } from '../host/operation';
 import { followUpOf, forgetSteer, givenSteer, keepSteer, steersReturned } from '../host/steers';
 import { findTurn } from './access';
 import { conflictOf } from './client';
-import { turnPrefix } from './identity';
 import { type TurnServices, turnServices } from './services';
 
 /** Go took it, took it back, has no room, or can take nothing any more. */
@@ -115,9 +115,7 @@ export class TurnFollowUps {
     const [turn] = await this.services.db
       .select({ id: agentOperations.id })
       .from(agentOperations)
-      .where(
-        and(eq(agentOperations.topicId, scope.topicId), like(agentOperations.id, `${turnPrefix}%`)),
-      )
+      .where(and(eq(agentOperations.topicId, scope.topicId), goOperation()))
       .limit(1);
     return turn && givenSteer(this.services.store, scope, id);
   }
@@ -268,7 +266,7 @@ export class TurnFollowUps {
           threadId ? eq(agentOperations.threadId, threadId) : isNull(agentOperations.threadId),
           eq(agentOperations.userId, userId),
           isNull(agentOperations.parentOperationId),
-          like(agentOperations.id, `${turnPrefix}%`),
+          goOperation(),
         ),
       )
       .orderBy(desc(agentOperations.createdAt))

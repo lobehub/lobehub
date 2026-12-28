@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -57,7 +57,11 @@ describe('branch ownership', () => {
   // Its output is only stored while the mark of the topic names its run.
   it('adds an external agent in a thread to the mark of a running turn, and keeps the turn', async () => {
     const model = new TopicModel(db, userId);
-    const turn = { assistantMessageId: 'a', engine: 'go-v1' as const, operationId: 'op_go_turn' };
+    const turn = {
+      assistantMessageId: 'a',
+      engine: 'go-v1' as const,
+      operationId: 'op_1798459200000_agt_a_tpc_turn_go_0123456789abcdef',
+    };
     const mark = async (patch: object) => {
       await model.updateMetadata(topicId, patch as never);
       return (await model.findById(topicId))?.metadata?.runningOperation;
@@ -75,5 +79,15 @@ describe('branch ownership', () => {
       threadId,
     });
     expect(await mark({})).toEqual({ ...turn, childOperations: [] });
+  });
+  it.each(['null', '[{"title":"lost"}]'])('starts a branch over stored %s', async (metadata) => {
+    await db
+      .update(topics)
+      .set({ metadata: sql`${metadata}::jsonb` })
+      .where(eq(topics.id, topicId));
+    const head = initialBranch();
+    expect(await writeBranch(db, owner, topicId, null, null, head)).toBe(true);
+    const [row] = await db.select().from(topics).where(eq(topics.id, topicId));
+    expect(row.metadata).toEqual({ loopBranch: head });
   });
 });

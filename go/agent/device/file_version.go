@@ -9,9 +9,8 @@ import (
 )
 
 const (
-	fileVersionPath     = "/loop/v1/file-version"
-	fileVersionAudience = issuer + ":file-version"
-	fileVersionMethod   = "getFileVersion"
+	fileVersionPath   = "/loop/v1/file-version"
+	fileVersionMethod = "getFileVersion"
 )
 
 func versionDigest(s string) bool {

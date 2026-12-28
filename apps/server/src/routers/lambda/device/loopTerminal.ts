@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { deviceProof } from '@/server/modules/AgentLoop/deviceProof';
+import { issueLoopRequestTicket } from '@/server/modules/AgentLoop/tickets';
 import { workspaceDeviceGrant } from '@/server/services/agentLoop/workspaceDevice';
 import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
@@ -74,7 +74,7 @@ export async function relayLoopTerminal<M extends Method>(
   if (!params.success || (method === 'createTerminalSession' && input.client))
     throw new TRPCError({ code: 'BAD_REQUEST' });
   const config = requireLoopDeployment();
-  if (!config.LOOP_DEVICE_GATEWAY_URL || !config.LOOP_DEVICE_RECEIPT_TOKEN)
+  if (!config.AGENT_RUNTIME_DEVICE_GATEWAY_URL || !config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN)
     throw terminalError(412);
 
   const { deviceId } = input;
@@ -91,17 +91,20 @@ export async function relayLoopTerminal<M extends Method>(
   if (singleUse) throw new DeviceExecNeedsApproval();
   let grant;
   if (ctx.userId !== checked.userId) {
-    if (!ctx.workspaceId || !config.LOOP_DEVICE_GRANT_TOKEN) throw terminalError(403);
+    if (!ctx.workspaceId || !config.AGENT_RUNTIME_DEVICE_GRANT_TOKEN) throw terminalError(403);
     grant = await workspaceDeviceGrant(ctx.serverDB, ctx, deviceId, grantId);
     if (!grant || grant.deviceOwnerId !== checked.userId) throw terminalError(403);
   }
 
   const body = JSON.stringify({ method, params: params.data, client: input.client });
-  const token = await deviceProof(config, ctx, { deviceId, ...grant }, body);
+  const token = await issueLoopRequestTicket(ctx, { deviceId, ...grant }, body);
 
   try {
     // Deployment URLs are validated HTTP(S) service roots, never caller input.
-    const response = await fetch(config.LOOP_DEVICE_GATEWAY_URL + '/loop/v1/terminal-rpc', {
+    // The address that devices use does not serve this when the two are separate.
+    const url =
+      config.AGENT_RUNTIME_DEVICE_GATEWAY_INTERNAL_URL ?? config.AGENT_RUNTIME_DEVICE_GATEWAY_URL;
+    const response = await fetch(url + '/loop/v1/terminal-rpc', {
       method: 'POST',
       headers: { ...gatewayRequestHeaders(token), 'Content-Type': 'application/json' },
       body,

@@ -1,6 +1,7 @@
 import type { ISnapshotStore } from '@lobechat/agent-tracing';
 import { LOADING_FLAT } from '@lobechat/const';
 import { ABANDONED_OPERATION_ERROR_PREFIX } from '@lobechat/const/goal';
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { ChatMessageError } from '@lobechat/types';
 import { AgentRuntimeErrorType, isAgentOperationSettled } from '@lobechat/types';
 import debug from 'debug';
@@ -186,7 +187,7 @@ export class AbandonOperationService {
     };
 
     // The Go worker owns its lease even when the legacy coordinator is empty.
-    if (operationId.startsWith('op_go_')) return result;
+    if (isGoOperation(operationId)) return result;
 
     // A caller that already CAS'd the row to a terminal status owns the
     // abandonment: its claim is the decision, and this call only runs the side

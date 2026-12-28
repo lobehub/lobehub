@@ -40,6 +40,10 @@ const (
 	maxConcurrent = 32
 )
 
+// RouteVersion is that of the gateway Workers, which have it in their code too. A
+// peer with another one is refused.
+const RouteVersion = 1
+
 type Config struct {
 	Role       string
 	URL, Token string

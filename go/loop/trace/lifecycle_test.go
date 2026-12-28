@@ -48,7 +48,7 @@ func kinds(events []map[string]any) string {
 func TestAResultArrivesBeforeTheFirstWrite(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	f.ok(s.Attach(f.ctx, p.id, "early", event))
 	f.upload(s, p.id)
@@ -69,7 +69,7 @@ func TestALateResultIsAddedToTheSnapshot(t *testing.T) {
 		t.Run(map[bool]string{false: "recording there", true: "recording gone"}[emptied], func(t *testing.T) {
 			f := setup(t)
 			s := f.service()
-			p := f.ended(s, "op_go_1")
+			p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 			f.store(s, p.id)
 			before := f.snapshot(p.id)
 			revision := f.latest(p.id).Revision
@@ -121,7 +121,7 @@ func TestALateResultIsAddedToTheSnapshot(t *testing.T) {
 func TestAResultArrivesDuringTheFirstWrite(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	f.upload(s, p.id)
 	arrived, release := f.hold(f.r2, "Put", 0)
 	f.now(p.id, finalSet)
@@ -151,7 +151,7 @@ func TestAResultArrivesDuringTheFirstWrite(t *testing.T) {
 func TestALateResultWaitsWhenTheSnapshotCannotBeRead(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	f.store(s, p.id)
 	before := f.r2.Body(pathOf(p.id))
 	f.ok(s.Attach(f.ctx, p.id, "late", event))
@@ -196,20 +196,20 @@ func TestALateResultWaitsWhenTheSnapshotCannotBeRead(t *testing.T) {
 func TestWhatIsNoResultIsRefused(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	for _, bad := range []string{``, `{}`, `[1]`, `[{"data":{"apiKey":"k"}}]`} {
 		if s.Attach(f.ctx, p.id, "e", bad) == nil {
 			t.Errorf("%s: taken", bad)
 		}
 	}
-	f.ok(s.Attach(f.ctx, "op_go_unknown", "e", event))
+	f.ok(s.Attach(f.ctx, "op_1798459200000_agt_a_tpc_unknown_go_0123456789abcdef", "e", event))
 }
 
 func TestAnOutageOfOneBucketHoldsUpNothingElse(t *testing.T) {
 	f := setup(t)
 	s := f.service()
 	f.r2.Break(func(s3test.Request) *s3test.Fault { return &s3test.Fault{Status: 503, Code: "SlowDown"} })
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	f.upload(s, p.id)
 	f.now(p.id, finalSet)
 	short, cancel := context.WithTimeout(f.ctx, 300*time.Millisecond)
@@ -217,7 +217,7 @@ func TestAnOutageOfOneBucketHoldsUpNothingElse(t *testing.T) {
 	if s.writeBack(short, p.id) == nil {
 		t.Fatal("written")
 	}
-	other := f.play(s, "op_go_2")
+	other := f.play(s, "op_1798459200000_agt_a_tpc_2_go_0123456789abcdef")
 	other.ask("one")
 	f.upload(s, other.id)
 	if f.latest(other.id) == nil || f.latest(p.id).State != "ready" || f.latest(p.id).Snapshot != nil {
@@ -260,7 +260,7 @@ func (f *fixture) gone(turn string) {
 func TestTheRecordingGoesOnceTheSnapshotIsThere(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	f.upload(s, p.id)
 	if len(f.s3.Keys("")) == 0 || f.db.ZScore(f.ctx, f.keys(p.id)[4], p.id).Err() != redis.Nil {
 		t.Fatal("deleted before the snapshot was written")
@@ -329,7 +329,7 @@ func TestAResultAfterTheCleanup(t *testing.T) {
 		t.Run(map[bool]string{false: "before the second look", true: "after it"}[swept], func(t *testing.T) {
 			f := setup(t)
 			s := f.service()
-			p := f.ended(s, "op_go_1")
+			p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 			f.ok(s.Attach(f.ctx, p.id, "first", event))
 			f.store(s, p.id)
 			f.clean(s, p.id)
@@ -394,7 +394,7 @@ func TestAResultAfterTheCleanup(t *testing.T) {
 func TestAResultDuringTheCleanup(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	f.store(s, p.id)
 	arrived, release := f.hold(f.s3, "Delete", 0)
 	done := make(chan error)
@@ -421,23 +421,23 @@ func TestAResultWithoutASnapshot(t *testing.T) {
 	f := setup(t)
 	s := f.service()
 	f.row = func(string) (string, error) { return "", errors.New("the database is away") }
-	if s.Attach(f.ctx, "op_go_1", "e", event) == nil {
+	if s.Attach(f.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "e", event) == nil {
 		t.Fatal("the result is lost")
 	}
 	// The operation was deleted, had no trace, or names one that is not its own.
-	for _, path := range []string{"", pathOf("op_go_2"), rootOf("op_go_1") + "op_go_1.json.zst", "files/op_go_1.json.zst"} {
+	for _, path := range []string{"", pathOf("op_1798459200000_agt_a_tpc_2_go_0123456789abcdef"), rootOf("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef") + "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef.json.zst", "files/op_1798459200000_agt_a_tpc_1_go_0123456789abcdef.json.zst"} {
 		f.row = func(string) (string, error) { return path, nil }
-		f.ok(s.Attach(f.ctx, "op_go_1", "e", event))
-		if f.db.Exists(f.ctx, f.keys("op_go_1")[0]).Val() != 0 {
+		f.ok(s.Attach(f.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "e", event))
+		if f.db.Exists(f.ctx, f.keys("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")[0]).Val() != 0 {
 			t.Fatalf("%q was taken", path)
 		}
 	}
 	// Someone deleted the file. Nothing can bring it back.
 	f.row = func(turn string) (string, error) { return pathOf(turn), nil }
-	f.ok(s.Attach(f.ctx, "op_go_1", "e", event))
-	f.now("op_go_1", finalSet)
-	f.ok(s.writeBack(f.ctx, "op_go_1"))
-	if f.db.Exists(f.ctx, f.keys("op_go_1")[0]).Val() != 0 || len(f.r2.Keys("")) != 0 {
+	f.ok(s.Attach(f.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "e", event))
+	f.now("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", finalSet)
+	f.ok(s.writeBack(f.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))
+	if f.db.Exists(f.ctx, f.keys("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")[0]).Val() != 0 || len(f.r2.Keys("")) != 0 {
 		t.Fatal(f.r2.Keys(""))
 	}
 }
@@ -445,7 +445,7 @@ func TestAResultWithoutASnapshot(t *testing.T) {
 func TestNothingGoesWhileTheSnapshotCannotBeWritten(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	f.store(s, p.id)
 	f.clean(s, p.id)
 	f.clean(s, p.id)
@@ -468,7 +468,7 @@ func TestADeletedSource(t *testing.T) {
 	t.Run("before the write", func(t *testing.T) {
 		f := setup(t)
 		s := f.service()
-		p := f.play(s, "op_go_1")
+		p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		p.ask("one")
 		f.ok(s.Purge(f.ctx, p.id))
 		if f.field(p.id, "end") != "" {
@@ -512,7 +512,7 @@ func TestADeletedSource(t *testing.T) {
 	t.Run("after it", func(t *testing.T) {
 		f := setup(t)
 		s := f.service()
-		p := f.ended(s, "op_go_1")
+		p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		f.store(s, p.id)
 		f.ok(p.ledger.Drop(f.ctx, p.id))
 		f.ok(s.Purge(f.ctx, p.id))
@@ -525,7 +525,7 @@ func TestADeletedSource(t *testing.T) {
 	t.Run("at once when the turn is gone", func(t *testing.T) {
 		f := setup(t)
 		s := f.service()
-		p := f.play(s, "op_go_1")
+		p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		p.ask("one")
 		f.ok(p.ledger.Drop(f.ctx, p.id))
 		f.ok(s.Purge(f.ctx, p.id))
@@ -539,9 +539,9 @@ func TestADeletedSource(t *testing.T) {
 func TestTheCheckFindsWhatNobodyDoes(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	running := f.play(s, "op_go_running")
+	running := f.play(s, "op_1798459200000_agt_a_tpc_running_go_0123456789abcdef")
 	running.ask("one")
-	p := f.ended(s, "op_go_1")
+	p := f.ended(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	keys := f.keys(p.id)
 	f.ok(f.db.ZRem(f.ctx, keys[7], p.id).Err())
 	f.ok(f.db.ZRem(f.ctx, keys[3], p.id).Err())
@@ -584,7 +584,7 @@ func TestADownloadOfATurnThatGoesOn(t *testing.T) {
 	f := setup(t)
 	s := f.service()
 	defer s.Drain(f.ctx)
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	s.Prepare(p.id)
 	p.ask("one")
 	f.upload(s, p.id)
@@ -617,7 +617,7 @@ func TestAWorkerWithoutItsLeaseWritesNothing(t *testing.T) {
 	f := setup(t)
 	slow, fast := f.service(), f.service()
 	slow.uploadLease, slow.writeLease = time.Second, 800*time.Millisecond
-	p := f.play(slow, "op_go_1")
+	p := f.play(slow, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	f.now(p.id, dueSet)
 	arrived, release := f.hold(f.s3, "Put", 0)
@@ -714,9 +714,9 @@ func (f *fixture) process() *exec.Cmd {
 	f.t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerProcess$")
 	cmd.Env = append(os.Environ(), "TRACE_TEST_DEPLOYMENT="+f.dep, "GO_TEST_REDIS_URL="+testredis.URL(f.t))
-	for prefix, server := range map[string]*s3test.Server{"LOOP_TRACE_S3_": f.s3, "LOOP_TRACE_R2_": f.r2} {
+	for prefix, server := range map[string]*s3test.Server{"AGENT_RUNTIME_S3_": f.s3, "S3_": f.r2} {
 		cmd.Env = append(cmd.Env, prefix+"ENDPOINT="+server.URL, prefix+"REGION=auto", prefix+"BUCKET="+server.Bucket, prefix+"ACCESS_KEY_ID=id",
-			prefix+"SECRET_ACCESS_KEY=secret", prefix+"ENABLE_PATH_STYLE="+strconv.FormatBool(true))
+			prefix+"SECRET_ACCESS_KEY=secret", prefix+"ENABLE_PATH_STYLE=1")
 	}
 	out, err := cmd.StdoutPipe()
 	f.ok(err)
@@ -749,7 +749,7 @@ func TestAnotherProcessFinishesWhatAKilledOneBegan(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			f := setup(t)
-			p := f.ended(f.service(), "op_go_1")
+			p := f.ended(f.service(), "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 			server := f.s3
 			if test.r2 {
 				server = f.r2

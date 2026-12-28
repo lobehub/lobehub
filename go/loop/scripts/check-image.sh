@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks what an image of go/Dockerfile starts: each of its commands starts its
 # own service, which without settings ends with an error, and no command starts
-# nothing.
+# nothing. Their lines have the version of package.json.
 #   loop/scripts/check-image.sh <image>
 set -eu
 image=$1
@@ -19,8 +19,12 @@ expect() {
     echo "'$*': $output"
   fi
 }
-expect 'worker stopped' /loop-worker
-expect 'gateway stopped' /loop-gateway
-expect 'watchdog stopped' /loop-watchdog
+expect 'worker stopped' /worker
+expect 'gateway stopped' /gateway
+expect 'watchdog stopped' /watchdog
 expect 'no command specified'
+version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$(dirname "$0")/../../../package.json")
+for command in /worker /gateway /watchdog; do
+  expect "\"version\":\"$version\"" "$command"
+done
 exit "$failed"

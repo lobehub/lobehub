@@ -4,7 +4,7 @@ The gateway is a separate process from the execution Worker. Connect browsers an
 
 ## Selecting a route
 
-Use `LOOP_GATEWAY_MODE=standalone` for the initial deployment. For `hybrid` configure at least one of the dedicated bridge pairs below. Omitting the mode infers it from the configured bridges. A pure DO route is rejected for `go-v1`. When a configured endpoint fails, the affected call fails on that route. There is no automatic switch to another engine or provider.
+The gateway is `standalone` without the dedicated bridge pairs below, and `hybrid` with at least one of them. A pure DO route is rejected for `go-v1`. When a configured endpoint fails, the affected call fails on that route. There is no automatic switch to another engine or provider.
 
 | Configuration             | Browser ingress | Device ingress | Worker destination |
 | ------------------------- | --------------- | -------------- | ------------------ |
@@ -21,20 +21,42 @@ Keep the browser and device addresses separate from the Worker's internal gatewa
 
 ### Common configuration
 
-| Variable                                                | Purpose                                                                                            |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `LOOP_GATEWAY_ADDR`                                     | Listener address, default `:8081`                                                                  |
-| `LOOP_GATEWAY_SERVICE_TOKEN`                            | Private Worker bearer for publication, device requests and revocation                              |
-| `LOOP_GATEWAY_JWT_SECRET`                               | Host ticket verification key                                                                       |
-| `LOOP_GATEWAY_ADMIN_TOKEN`                              | Optional private management credential                                                             |
-| `AGENT_RUNTIME_METRICS_ADDR`                            | Listen address of `GET /metrics`, default `:9090`. It asks for no credentials, so keep it private. |
-| `LOOP_GATEWAY_ALLOWED_ORIGINS`                          | Comma-separated exact HTTP(S) origins for browser traffic                                          |
-| `LOOP_GATEWAY_MAX_WINDOWS`                              | Concurrent v2 connections, default 32,768                                                          |
-| `LOOP_GATEWAY_MAX_PUBLISHERS`                           | Concurrent publishing operations and separate device RPC admission limit, each default 4,096       |
-| `GATEWAY_REQUEST_SECRET`                                | Optional. Sent as `x-lobe-gateway-secret` when a bridge connects, for a proxy or WAF there         |
-| `LOOP_AGENT_ROUTE_VERSION`, `LOOP_DEVICE_ROUTE_VERSION` | Positive integers up to 2^53 − 1. Each defaults to its bridge version or 1                         |
+| Variable                                                                  | Purpose                                                                                                                                                             |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENT_RUNTIME_GATEWAY_ADDR`                                              | Private listener with every route, default `:8081`                                                                                                                  |
+| `AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN`                                     | Private Worker bearer for publication, device requests and revocation                                                                                               |
+| `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN`                                  | The [OIDC service](../README.md), which signs the tickets, and the gateway's own credential in its `OIDC_SERVICE_TOKENS`, where it is named `agent-runtime-gateway` |
+| `AGENT_RUNTIME_GATEWAY_JWKS_URL`                                          | Instead of these two, without the OIDC service: the keys that LobeHub Server publishes, such as `https://lobehub.example.com/oidc/jwks`                             |
+| `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR`                                       | Second listener with only what clients and devices connect to, such as `:8083`. Off when empty                                                                      |
+| `AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN`                                       | Optional private management credential                                                                                                                              |
+| `AGENT_RUNTIME_METRICS_ADDR`                                              | Listen address of `GET /metrics`, default `:9090`. It asks for no credentials, so keep it private                                                                   |
+| `AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS`                                   | Comma-separated exact HTTP(S) origins for browser traffic                                                                                                           |
+| `AGENT_RUNTIME_GATEWAY_MAX_WINDOWS`                                       | Concurrent v2 connections, default 32,768                                                                                                                           |
+| `AGENT_RUNTIME_GATEWAY_MAX_PUBLISHERS`                                    | Concurrent publishing operations and separate device RPC admission limit, each default 4,096                                                                        |
+| `GATEWAY_REQUEST_SECRET`                                                  | Optional. Sent as `x-lobe-gateway-secret` when a bridge connects, for a proxy or WAF there                                                                          |
+| `AGENT_RUNTIME_AGENT_ROUTE_VERSION`, `AGENT_RUNTIME_DEVICE_ROUTE_VERSION` | Positive integers up to 2^53 − 1. Default 1, the only one that fits a bridge                                                                                        |
 
-Use separate random credentials of at least 32 bytes for each purpose. Serve public routes over TLS. Deny public access to `/internal/*`. Scrub URLs, query strings and authorization headers in ingress and request logs. Browser mux tickets use HS256, issuer `urn:lobehub:loop`, audience `urn:lobehub:loop:gateway` and a lifetime of at most five minutes. Device and terminal tickets have audiences ending in `:device` and `:terminal`.
+Use separate random credentials of at least 32 bytes for each purpose. Scrub URLs, query strings and authorization headers in ingress and request logs.
+
+### Public address
+
+Point the public ingress at `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR` only, over TLS. It serves `/v2/ws`, `/ws`, `/loop/v1/devices/{id}/*`, `/api/exec/open` and `/loop/v1/terminals/{id}`, and answers everything else with 404: `/internal/*` with publication and administration, the health checks, and the requests that LobeHub Server sends on behalf of a user. Workers, LobeHub Server, other replicas and probes use `AGENT_RUNTIME_GATEWAY_ADDR`, which must stay private. Give LobeHub Server that address as `AGENT_RUNTIME_DEVICE_GATEWAY_INTERNAL_URL` when devices connect to this gateway.
+
+### Tickets
+
+Clients and devices show short-lived tickets. The OIDC service signs them for LobeHub Server, or LobeHub Server does so itself with `JWKS_KEY`. The gateway has only the public keys and cannot issue a ticket. All have the issuer `urn:lobehub:internal`, a `sub` and a `jti`. Each kind has a `purpose` and an audience of its own, and none is good for another one. [`verify/loop.go`](../verify/loop.go) defines them for the service and the gateway.
+
+| `purpose`                    | Audience                                 | Longest | Says                                                                                                         |
+| ---------------------------- | ---------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `agent-runtime-browser`      | `urn:lobehub:agent-runtime:gateway`      | 5 min   | `view`: `owner`, `workspace` or `visitor`. With `operation_id` only this run, which the last two always have |
+| `agent-runtime-device`       | `urn:lobehub:agent-runtime:device`       | 5 min   | `device_id`, `device_workspace_id`                                                                           |
+| `agent-runtime-terminal`     | `urn:lobehub:agent-runtime:terminal`     | 5 min   | The device, `terminal_id`, `access` (`read` or `write`), `device_grant_revision`                             |
+| `agent-runtime-terminal-rpc` | `urn:lobehub:agent-runtime:terminal-rpc` | 30 s    | The device, `body_digest`, `device_owner_id`, `device_grant_revision`                                        |
+| `agent-runtime-file-version` | `urn:lobehub:agent-runtime:file-version` | 30 s    | The same                                                                                                     |
+
+A ticket says who somebody is and how much they may see. Whether a run belongs to them, the gateway checks for every subscription. The ticket of a visitor names the visitor and one run, and not whose agent it is.
+
+The gateway finds the key by `kid`. It loads the keys at the start, every ten minutes, and for a key it does not know, at most every 15 seconds. When they cannot be loaded, the keys it has stay good. Without any, it starts and carries what the workers publish, and turns clients and devices away with 1013 or 503, so that they try again. It refuses a bad ticket with 4401, `auth_failed` or 401. To change a key, follow [the steps for `JWKS_KEY`](../README.md). The clock of the issuer may be up to ten seconds ahead.
 
 One user has at most 512 windows on a gateway, and one ticket for a single run opens at most 512 as well. A window over the limit is closed with 1013, and the client connects again later.
 
@@ -56,9 +78,9 @@ This section, and the ones on skills, file approvals and PTY below, describe dev
 
 One gateway holds at most 1,024 terminals, and at most 64 of one user. A terminal counts from the moment its ticket is used, and one over the user's limit is refused with 429.
 
-For shared Workspace terminals, set a distinct `LOOP_DEVICE_GRANT_TOKEN` on the host and the active Device Gateway. The terminal ticket binds the actor and a grant revision. On attachment, the gateway resolves the current device owner using the authenticated host endpoint `POST /api/loop/v1/internal/device-grant`. Active traffic triggers another check after 15 seconds. An expired grant, a changed owner or an unavailable host closes the session. An idle terminal does not poll the host. The token is optional for personal terminals. Keep grant and receipt credentials separate from JWT and publisher keys. Each credential needs at least 32 bytes.
+For shared Workspace terminals, set a distinct `AGENT_RUNTIME_DEVICE_GRANT_TOKEN` on the host and the active Device Gateway. The terminal ticket binds the actor and a grant revision. On attachment, the gateway resolves the current device owner using the authenticated host endpoint `POST /api/loop/v1/internal/device-grant`. Active traffic triggers another check after 15 seconds. An expired grant, a changed owner or an unavailable host closes the session. An idle terminal does not poll the host. The token is optional for personal terminals. Keep grant and receipt credentials separate from JWT and publisher keys. Each credential needs at least 32 bytes.
 
-Set `LOOP_DEVICE_RECEIPT_TOKEN` and `LOOP_HOST_URL` for the completion callback, plus `LOOP_CHECKPOINT_REDIS_URL` and `LOOP_DEPLOYMENT_ID` for durable device state. Share that execution namespace across replicas. Redis records dispatch IDs, target and action bindings, input digests, projected outcomes and receipt status. Restrict access to the database and its backups. Session credentials and executable arguments are excluded. Registrations expire 24 hours after the dispatch deadline. Unacknowledged callbacks retain their own recovery data. A missing registration remains unconfirmed.
+Set `AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN` and `AGENT_RUNTIME_HOST_URL` for the completion callback, plus `AGENT_RUNTIME_REDIS_URL` and `AGENT_RUNTIME_DEPLOYMENT_ID` for durable device state. Share that execution namespace across replicas. Redis records dispatch IDs, target and action bindings, input digests, projected outcomes and receipt status. Restrict access to the database and its backups. Session credentials and executable arguments are excluded. Registrations expire 24 hours after the dispatch deadline. Unacknowledged callbacks retain their own recovery data. A missing registration remains unconfirmed.
 
 The device socket uses `/ws?engine=go-v1&deviceId=…` with either `userId` or `workspaceId`. The first message is JWT authentication. On one gateway at most 1,024 devices may be connecting, which is a socket without its ticket or a `sessions` request whose body is still to come. Further ones get 503 with `Retry-After`. The same number of other device and terminal requests may wait for their body, counted apart so that connecting devices cannot keep results out. One gateway holds at most 32,768 device sessions, and at most 512 on the devices of one user. A socket over either limit is closed with 1013, a `sessions` request gets 503. A connection that comes back under the same `connectionId` takes its earlier place. The native HTTP interface uses `/loop/v1/devices/{id}/sessions`, `tasks`, `heartbeat`, `progress` and `receipt`. Native task offers require a separate host claim. The gateway ends a task stream from time to time. The device then asks again with `after` set to the last task it received, which confirms the ones up to it. A reconnect gets probes for earlier uncertain actions. Terminal setup uses `POST /api/exec/open` and individual bearer credentials on `/loop/v1/terminals/{id}?role=device|client|reader`. Writers relay binary frames. A ticketed reader can request the bounded output suffix with `after`. One terminal has at most 16 readers. A further one gets 503 with `Retry-After`.
 
@@ -76,7 +98,7 @@ A shared terminal grant alone cannot authorize a private skill.
 
 ### File approvals
 
-For `writeFile`, `editFile` and `moveFiles` the application obtains a fresh device fingerprint before showing an approval. Only authenticated `engine=go-v1` sockets declaring both `loopDirectoryV1: true` and `loopFileVersionV1: true` support these mutations. The host sends a signed POST to `/loop/v1/file-version` using audience `urn:lobehub:loop:file-version`. The one-time ticket binds the exact body, device, actor and grant with a 30-second maximum lifetime. It cannot be used on the terminal endpoint.
+For `writeFile`, `editFile` and `moveFiles` the application obtains a fresh device fingerprint before showing an approval. Only authenticated `engine=go-v1` sockets declaring both `loopDirectoryV1: true` and `loopFileVersionV1: true` support these mutations. The host sends a signed POST to `/loop/v1/file-version` with an `agent-runtime-file-version` ticket. The one-time ticket binds the exact body, device, actor and grant with a 30-second maximum lifetime. It cannot be used on the terminal endpoint.
 
 The only query sent to the device is `getFileVersion` with the registered root, effective directory and canonical paths. Queries exclude the write contents and edits. The request limit is 256 KiB with at most 32 move pairs and 4,096 UTF-8 bytes per path. The gateway returns only the combined fingerprint. A claimed write must carry that approved value in `__loopDirectory.resourceVersion`. The endpoint rechecks the actual files before mutation. A failed read, unsupported client or changed resource requires a fresh approval before proceeding.
 
@@ -84,7 +106,7 @@ The only query sent to the device is `getFileVersion` with the registered root, 
 
 The client advertises `terminalRpc: true` on the authenticated device socket and selects one of `cli`, `cli-dev`, `desktop` or `desktop-dev` in the channel query. The directory exposes that channel as `loopPtyV1` only when the device and gateway both support these operations. `loopDirectoryV1: true` separately indicates support for enforcing the authorized working directory. Neither field confers permission. Missing capabilities keep the affected controls unavailable. There is no fallback to the legacy device endpoint.
 
-Each terminal operation passes through the host's authenticated device router and current grant checks. The host sends one POST to `/loop/v1/terminal-rpc` at the configured Device Gateway, over HTTPS outside loopback. A dedicated HS256 audience `urn:lobehub:loop:terminal-rpc` uses the existing `LOOP_GATEWAY_JWT_SECRET`. The ticket lasts at most 30 seconds and binds a unique `jti`, actor, device, workspace and the lowercase SHA-256 digest of the exact request bytes in `bodyDigest`. When the actor and enrolling user differ, the host includes `deviceOwnerId` and the current `deviceGrantRevision`. An exec ticket cannot invoke these methods.
+Each terminal operation passes through the host's authenticated device router and current grant checks. The host sends one POST to `/loop/v1/terminal-rpc` at the configured Device Gateway, over HTTPS outside loopback. An `agent-runtime-terminal-rpc` ticket lasts at most 30 seconds and binds a unique `jti`, actor, device, workspace and the lowercase SHA-256 digest of the exact request bytes in `body_digest`. When the actor and enrolling user differ, the host includes `device_owner_id` and the current `device_grant_revision`. An exec ticket cannot invoke these methods.
 
 Only `createTerminalSession`, `writeTerminal`, `readTerminal`, `resizeTerminal` and `closeTerminal` reach the enrolled device. The gateway consumes the nonce before sending, binds an opaque PTY ID to the current connection, actor and grant revision, and admits at most one mutation at a time per PTY. The device owns shell state and output. Read from the last confirmed cursor. A lost create or write response leaves its effect unknown. Do not automatically repeat that command. The device client controls shell lifetime after a disconnect and a replacement socket cannot use the old handle.
 
@@ -92,7 +114,7 @@ The terminal client must match the authenticated channel. A `cli-dev` socket use
 
 ### Hybrid transport
 
-Set `LOOP_AGENT_BRIDGE_URL` and `LOOP_AGENT_BRIDGE_TOKEN`, `LOOP_DEVICE_BRIDGE_URL` and `LOOP_DEVICE_BRIDGE_TOKEN`, or both pairs. Use WSS outside loopback. The configured base URL receives the private `/internal/loop/v1/ws` path. `LOOP_AGENT_BRIDGE_VERSION` and `LOOP_DEVICE_BRIDGE_VERSION` default to 1, and must agree with the corresponding route version. Omit the local device receipt credential when a Device bridge owns delivery.
+Set `AGENT_RUNTIME_AGENT_BRIDGE_URL` and `AGENT_RUNTIME_AGENT_BRIDGE_TOKEN`, `AGENT_RUNTIME_DEVICE_BRIDGE_URL` and `AGENT_RUNTIME_DEVICE_BRIDGE_TOKEN`, or both pairs. Use WSS outside loopback. The configured base URL receives the private `/internal/loop/v1/ws` path. Both ends have the version of the route in their code, now 1, and refuse a peer with another one. Omit the local device receipt credential when a Device bridge owns delivery.
 
 The v1 bridge groups requests by role, target, authorization scope and route version. Each target allows up to 32 concurrent streams and each stream has at most one unacknowledged frame. Concurrent calls to the same stream return backpressure. A stream can leave the handshake or writer queue at its own deadline. The frame limit is negotiated. The agent bridge is capped at 1 MiB per frame, with at most 4 MiB awaiting acknowledgement per socket. The device bridge is capped at 32 MiB, the largest message that a Worker can receive, with at most 64 MiB awaiting acknowledgement. A pool admits up to 4,096 targets. A stream closes when its task ends or is canceled. Its last reference starts a five-second idle timeout for a live socket. A fresh acquisition invalidates the previous timer. Rejected upgrades and unused streams retain no timer.
 
@@ -114,11 +136,11 @@ A successor created by a later approval may include `historyRev` and `originActi
 
 ### Multiple replicas
 
-Configure `LOOP_GATEWAY_REDIS_URL` and `LOOP_DEPLOYMENT_ID` on all members. Use `rediss://` outside loopback. Provide Redis capacity for the retained tails and publisher identity sets. Use a dedicated namespace and avoid independent eviction of the identity records. A local gateway without Redis uses an in-process replay cache. Its restart requires a host view repair.
+Configure `AGENT_RUNTIME_GATEWAY_REDIS_URL` and `AGENT_RUNTIME_DEPLOYMENT_ID` on all members. Use `rediss://` outside loopback. Provide Redis capacity for the retained tails and publisher identity sets. The instance may be shared: all keys and channels start with `agent:gateway:`, and those of the execution store with `agent:exec:`. No program but the agent engine may use the prefix `agent:`. An account of its own ensures it. Avoid independent eviction of the identity records. A local gateway without Redis uses an in-process replay cache. Its restart requires a host view repair.
 
 Each operation uses one Redis hash slot. The publisher atomically fences previous writers, deduplicates event IDs and updates the authorized tail. Each projection retains up to 1,024 events or 2 MiB, plus terminal markers. The active TTL is 25 minutes. Writer release shortens the operation identity lifetime to 10 minutes. Each ingress follows its own cursor. Pub/Sub carries operation hints. A three-second reconciliation pass covers currently subscribed operations when notifications are lost. The gateway reports a gap when the retained suffix cannot cover a cursor. Only the host provides canonical history.
 
-For local devices with replicas, set `LOOP_GATEWAY_INSTANCE_ID`, a separate `LOOP_GATEWAY_PEER_TOKEN` and an identical `LOOP_GATEWAY_PEERS` JSON object on every node. Map stable instance IDs to direct internal HTTPS origins, for example `{"gw-a":"https://gw-a.internal","gw-b":"https://gw-b.internal"}`. Loopback HTTP is accepted for tests. Keep this network private. Membership and deployment identity are checked on peer requests. Redis stores short-lived routing metadata with hashed target or session keys. It contains no raw device ticket or executable argument. Sessions renew a 120-second lease. A missing route requires a new session.
+For local devices with replicas, set `AGENT_RUNTIME_GATEWAY_INSTANCE_ID`, a separate `AGENT_RUNTIME_GATEWAY_PEER_TOKEN` and an identical `AGENT_RUNTIME_GATEWAY_PEERS` JSON object on every node. Map stable instance IDs to direct internal HTTPS origins, for example `{"gw-a":"https://gw-a.internal","gw-b":"https://gw-b.internal"}`. Loopback HTTP is accepted for tests. Keep this network private. Membership and deployment identity are checked on peer requests. Redis stores short-lived routing metadata with hashed target or session keys. It contains no raw device ticket or executable argument. Sessions renew a 120-second lease. A missing route requires a new session.
 
 The shared execution Redis assigns increasing session epochs and registers each action before delivery. A replica checks the durable session and route version before writing. Discovery loss can invalidate a route, while earlier dispatch evidence remains available to probes. The execution database and the optional gateway replay store serve independent purposes. Keep the durable endpoint stable when changing the replica set.
 
@@ -154,13 +176,13 @@ gateway/load.sh reconnect > reconnect.log 2>&1
 
 ### Reconnect and half-open sockets
 
-The load script requires a Linux Docker engine on amd64 or arm64. It builds a Linux test binary, mounts only that binary in a read-only container and disables external networking. It sets a four-CPU, 4 GiB limit and a container-local open-file limit. The default `redis:7-alpine` image includes a disposable Redis server. Any `LOOP_LOAD_IMAGE` override must also provide `redis-server` in the executable path. Both modes use 10,000 signed users by default. `LOOP_GATEWAY_LOAD` accepts 1 through 10,000.
+The load script requires a Linux Docker engine on amd64 or arm64. It builds a Linux test binary, mounts only that binary in a read-only container and disables external networking. It sets a four-CPU, 4 GiB limit and a container-local open-file limit. The default `redis:7-alpine` image includes a disposable Redis server. Any `AGENT_RUNTIME_LOAD_IMAGE` override must also provide `redis-server` in the executable path. Both modes use 10,000 signed users by default. `AGENT_RUNTIME_GATEWAY_LOAD` accepts 1 through 10,000.
 
 `idle` is the default mode and includes the HTTP and WebSocket transport comparison. Select `reconnect` separately. A small reconnect run still waits for the real 120-second device lease and 180-second browser idle timeout. Allow about four minutes. For a quick idle check and a small reconnect run, use
 
 ```sh
-LOOP_GATEWAY_LOAD=20 LOOP_GATEWAY_LOAD_CYCLE=50ms gateway/load.sh idle
-LOOP_GATEWAY_LOAD=1 gateway/load.sh reconnect
+AGENT_RUNTIME_GATEWAY_LOAD=20 AGENT_RUNTIME_GATEWAY_LOAD_CYCLE=50ms gateway/load.sh idle
+AGENT_RUNTIME_GATEWAY_LOAD=1 gateway/load.sh reconnect
 ```
 
 The reconnect test opens a browser with one pending subscription and one device per user. It rotates loopback listeners on the same gateway to avoid exhausting the namespace's ephemeral ports. During each of three rounds the Worker runs four separate turns. Half of the client pairs disconnect abruptly, the rest open replacements first, then all restore their subscription and exchange heartbeats. The test checks the admission, model and commit totals, waits for the four dedicated publishing connections to close and observes HTTP pool expiry independently.
@@ -175,7 +197,7 @@ awk '/load_reconnect_test.go:[0-9]+: \{/ { sub(/^[^{]*/, ""); print }' reconnect
 
 ### Replica and edge fixtures
 
-When both trusted edge fixture checkouts are installed locally, set `LOOP_GATEWAY_FIXTURES` to their absolute parent directory and run `go test -race -count=1 -run 'Test(Local(GatewayPeers|GatewayPeerRolloutAndRollback|PeerRevoke|IndependentGatewayRoles)|PublisherCursors)$' ./gateway`. Set `GO_TEST_REDIS_URL` as above to include cross-replica cursor recovery. The tests start local fixture processes with temporary configuration, synthetic keys and local bindings only. They cover both edge roles together and each in isolation, including revocation and scoped observation. No production routes or credentials are required.
+When both trusted edge fixture checkouts are installed locally, set `AGENT_RUNTIME_GATEWAY_FIXTURES` to their absolute parent directory and run `go test -race -count=1 -run 'Test(Local(GatewayPeers|GatewayPeerRolloutAndRollback|PeerRevoke|IndependentGatewayRoles)|PublisherCursors)$' ./gateway`. Set `GO_TEST_REDIS_URL` as above to include cross-replica cursor recovery. The tests start local fixture processes with temporary configuration, synthetic keys and local bindings only. They cover both edge roles together and each in isolation, including revocation and scoped observation. No production routes or credentials are required.
 
 `TestLocalGatewayPeerRolloutAndRollback` restarts both local edge processes and the Go gateway across revisions 1 → 2 → 1, keeping only the local Durable Object stores. It verifies that the second revision cannot claim the old stream or redeliver a pending action. With the receipt callback deliberately unavailable, the device receives a retry acknowledgement while the completed result remains probeable under its original binding. The rollback replays the original stream without incrementing an event ID twice. In the Redis suite, `TestReplicaSharedTerminalExpiresAtActorBoundary` expires the cached actor grant and verifies all three relay roles disconnect while device heartbeats continue.
 
@@ -185,17 +207,17 @@ The admin bearer enables `/internal/v1/admin/stats`, `operations`, per-operation
 
 On the port for metrics, bridge totals use the `agent_runtime_gateway_bridge_` prefix. The corresponding `agent_runtime_gateway_peer_` metrics have a single `role` label for each configured edge. Frame and window capacity are sums of negotiated limits on live sockets. The byte counters include serialized application envelopes only. The frame counters exclude handshake and control frames. `acknowledged_total` counts successful logical calls. `dials_failed_total` counts connections that did not open, `broken_total` those that were lost in use, and `peer_up` is 0 after a failed one until another opens: bridges connect on demand, so no connection is no outage. The log lines `a bridge cannot connect` (with a `reason`) and `a bridge connects again` say when that changes. `rejected_total` counts local backpressure and `declined_total` counts unsupported operations or explicit peer rejections. Idle milliseconds accumulate when a socket is reused, closed or expires.
 
-Edge sessions cannot be enumerated by the Go proxy. For a known operation, DC first resolves the owner at the host. Go asks the agent authority via the scoped `observe` bridge request and returns a five-minute observer ticket for that operation only. Set the browser gateway to the edge ingress in this configuration. The edge uses the browser verification key and the distinct `urn:lobehub:loop:gateway:observer` audience. It checks ownership again at connection and subscription, excludes visitor sessions and never joins the user's hub. Keep the DC admin token solely on the Go side.
+Edge sessions cannot be enumerated by the Go proxy. For a known operation, DC first resolves the owner at the host. Go asks the agent authority via the scoped `observe` bridge request and returns a five-minute observer ticket for that operation only. Set the browser gateway to the edge ingress in this configuration. Observer tickets are not from the OIDC service: Go signs them with HS256, issuer `urn:lobehub:agent-runtime` and audience `urn:lobehub:agent-runtime:gateway:observer`, using `AGENT_RUNTIME_AGENT_BRIDGE_TOKEN`, which only it and the edge have. A standalone gateway uses its admin token. It checks ownership again at connection and subscription, excludes visitor sessions and never joins the user's hub. Keep the DC admin token solely on the Go side.
 
 To exercise PTY creation and capability discovery on a gateway that devices connect to directly, run `go test -race -count=1 -run TestDirectoryAndTerminalTransports ./gateway`. The local fixture signs synthetic requests and uses a scripted device. It does not start a shell.
 
-`TestWorker` in `loop/devicetool` connects the device tool runner through the Go gateway to the real Device Gateway Worker. The device is a client that declares nothing. The test compares the frames of both engines for files, commands and MCP, and covers late results, a stop, a CLI beside a desktop app, reconnects, a restart of the Worker and files of 27 MiB. It needs `LOOP_GATEWAY_FIXTURES` and `GO_TEST_REDIS_URL`. Node must be on the path itself: the Worker runs with another home directory, where version managers find no configuration.
+`TestWorker` in `loop/devicetool` connects the device tool runner through the Go gateway to the real Device Gateway Worker. The device is a client that declares nothing. The test compares the frames of both engines for files, commands and MCP, and covers late results, a stop, a CLI beside a desktop app, reconnects, a restart of the Worker and files of 27 MiB. It needs `AGENT_RUNTIME_GATEWAY_FIXTURES` and `GO_TEST_REDIS_URL`. Node must be on the path itself: the Worker runs with another home directory, where version managers find no configuration.
 
 ```sh
 go test -count=1 -v -run 'TestWorker$' ./loop/devicetool
 ```
 
-With `LOBEHUB_CHECKOUT` set to a trusted application checkout with dependencies installed, `LOOP_GATEWAY_FIXTURES` and Bun on the path, run
+With `LOBEHUB_CHECKOUT` set to a trusted application checkout with dependencies installed, `AGENT_RUNTIME_GATEWAY_FIXTURES` and Bun on the path, run
 
 ```sh
 go test -race -count=1 -v -run 'TestProductMCPCancellation|TestLocalGatewayPeers' ./gateway
@@ -203,7 +225,7 @@ go test -race -count=1 -v -run 'TestProductMCPCancellation|TestLocalGatewayPeers
 
 `TestProductMCPCancellation` starts the application CLI handlers and Device Gateway client with a temporary home. A loopback host issues synthetic one-use grants. A second handler counts calls and watches the HTTP stream at the MCP endpoint. Each gateway path must cancel the matching parked call, release a second call on device loss, complete a new call after reconnect and cancel a fourth before its first progress response. An incorrect operation, action, tool, session or Workspace must leave that last call running. The CLI must exit within two seconds of verification. On the Worker it ends itself, as `lh connect` does, because the Worker never answers the close frame of a device. These tests measure transport cancellation. A tool's external effects can remain unknown until the host receives a verified result.
 
-`TestLocalGatewayPeers` requires only `LOOP_GATEWAY_FIXTURES`. It waits for reciprocal close frames on the owner, Workspace and both service connections. Without the fixture directories, only the standalone MCP case runs when `LOBEHUB_CHECKOUT` is set.
+`TestLocalGatewayPeers` requires only `AGENT_RUNTIME_GATEWAY_FIXTURES`. It waits for reciprocal close frames on the owner, Workspace and both service connections. Without the fixture directories, only the standalone MCP case runs when `LOBEHUB_CHECKOUT` is set.
 
 ### Local idle results
 
@@ -236,7 +258,7 @@ This measures the Go Worker service on its single-model execution path. The two 
 ### Local reconnect results
 
 An isolated Linux arm64 run with the same four-CPU, 4 GiB limits and
-`LOOP_LOAD_IMAGE=redis:7-alpine` took 241.99 seconds for 10,000 user pairs.
+`AGENT_RUNTIME_LOAD_IMAGE=redis:7-alpine` took 241.99 seconds for 10,000 user pairs.
 Each of three full reconnects kept four turns active. The dedicated publisher
 count returned to zero after each batch. HTTP connections expired within
 15.3 seconds of release. The host observed 12 acquires, 12 model calls and
@@ -255,7 +277,7 @@ All 2,000 silent sockets observed a remote disconnect before rejoining. The fina
 
 ### Transport comparison inside the isolated container
 
-The default `idle` mode runs the production Worker publisher and forwarding loop twice. It sends 100 interleaved single-event batches per target to two synthetic operation targets. Each event contains 256 bytes of text. The coalescing interval and observer count are both zero. Each hop handles 200 batches plus two opens and two terminal frames, each with a reply. Both variants delivered 109,262 bytes of serialized gateway request envelopes in order. The HTTP keep-alive implementation exists only in the test. For a shorter run, set `LOOP_GATEWAY_LOAD=1 LOOP_GATEWAY_LOAD_CYCLE=50ms` when invoking the script.
+The default `idle` mode runs the production Worker publisher and forwarding loop twice. It sends 100 interleaved single-event batches per target to two synthetic operation targets. Each event contains 256 bytes of text. The coalescing interval and observer count are both zero. Each hop handles 200 batches plus two opens and two terminal frames, each with a reply. Both variants delivered 109,262 bytes of serialized gateway request envelopes in order. The HTTP keep-alive implementation exists only in the test. For a shorter run, set `AGENT_RUNTIME_GATEWAY_LOAD=1 AGENT_RUNTIME_GATEWAY_LOAD_CYCLE=50ms` when invoking the script.
 
 | Measured path                      | Requests | WS upgrades | TCP connections | TCP payload bytes, both ways | Cold open µs | First batch µs | Batch p50 / p95 µs | Terminal µs | Mean idle until peer close µs |
 | ---------------------------------- | -------: | ----------: | --------------: | ---------------------------: | -----------: | -------------: | -----------------: | ----------: | ----------------------------: |

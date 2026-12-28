@@ -75,11 +75,15 @@ describe('deviceToolCompletion', () => {
   it.each([undefined, 'legacy', 'go-v1'])(
     'hands a command of a Go turn to that turn, whoever dispatched it (%s)',
     async (engine) => {
-      const body = { ...completion, engine, operationId: 'op_go_1' };
+      const body = {
+        ...completion,
+        engine,
+        operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      };
       expect((await deviceToolCompletion(buildContext(body))).status).toBe(200);
       expect(mockCompleteShell).toHaveBeenCalledExactlyOnceWith(
         'services',
-        'op_go_1',
+        'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
         expect.objectContaining({ success: true, toolCallId: 'call_1' }),
       );
       expect(mockCompleteDeferredShell).not.toHaveBeenCalled();
@@ -90,8 +94,8 @@ describe('deviceToolCompletion', () => {
   );
 
   it('has the device stop sending what a Go turn waited for once the engine is gone', async () => {
-    vi.stubEnv('LOOP_WORKER_URL', '');
-    const body = { ...completion, operationId: 'op_go_1' };
+    vi.stubEnv('AGENT_RUNTIME_WORKER_URL', '');
+    const body = { ...completion, operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef' };
 
     // 4xx → the gateway answers `rejected`; a 5xx would have it sent for ever.
     expect((await deviceToolCompletion(buildContext(body))).status).toBe(404);

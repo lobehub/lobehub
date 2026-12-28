@@ -118,6 +118,11 @@ class AgentSkillService {
     return lambdaClient.agentSkills.search.query({ query });
   }
 
+  /** The versions a library skill keeps, newest first. */
+  async listVersions(id: string) {
+    return lambdaClient.agentSkills.listVersions.query({ id });
+  }
+
   // ===== Resources =====
 
   async listResources(id: string, includeContent?: boolean): Promise<SkillResourceTreeNode[]> {
@@ -218,5 +223,8 @@ export type AgentOwnedSkillWithAgent = Awaited<
 >[number];
 
 export type AgentOwnedSkillDetail = Awaited<ReturnType<AgentSkillService['getAgentOwned']>>;
+
+/** One saved version of a skill, the library's or an agent's own. */
+export type SkillVersion = Awaited<ReturnType<AgentSkillService['listVersions']>>[number];
 
 export const agentSkillService = new AgentSkillService();

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import { isGoOperation } from '@lobechat/const/operationId';
 import type {
   AgentSenderMetadata,
   ComposerUserMessage,
@@ -389,7 +390,7 @@ export const startQueuedFollowUp = async (
 
   // A join-only follow-up the run never took stays held by it, for whoever
   // queued it to take out: it is never started as a turn of its own.
-  const go = params.operationId.startsWith('op_go_');
+  const go = isGoOperation(params.operationId);
   const drained = await drainOwnFollowUps(ctx, scope, params.operationId, {
     drainId: go ? 'next:' + params.operationId : undefined,
     joinOnly: false,

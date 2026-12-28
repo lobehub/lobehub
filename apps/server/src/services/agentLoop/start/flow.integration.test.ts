@@ -36,7 +36,7 @@ const { atWork, database } = vi.hoisted(() => {
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
   // The queue of messages for a run at work is kept there.
-  process.env.REDIS_URL = process.env.LOOP_INTEROP_REDIS_URL;
+  process.env.REDIS_URL = process.env.AGENT_RUNTIME_INTEROP_REDIS_URL;
   process.env.REDIS_PREFIX = `flow-${process.pid}`;
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
@@ -74,7 +74,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   let db: LobeChatDatabase;

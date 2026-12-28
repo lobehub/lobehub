@@ -250,7 +250,7 @@ describe('getRowTail', () => {
   });
 
   it.each([
-    ['op_go_1', undefined],
+    ['op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', undefined],
     ['op-source', 'op-source'],
   ])('names the operation of a copied topic only when it is not a Go one (%s)', (id, named) => {
     const metadata = { copied: true, operationId: id };

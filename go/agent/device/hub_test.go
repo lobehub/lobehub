@@ -15,9 +15,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 type fixture struct {
@@ -37,7 +38,7 @@ func setup(t *testing.T, callback http.HandlerFunc) Config {
 	}
 	host := httptest.NewServer(callback)
 	t.Cleanup(host.Close)
-	return Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: host.URL, ServiceToken: secret(), ReceiptToken: secret(), JWTSecret: secret()}
+	return Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: host.URL, ServiceToken: secret(), ReceiptToken: secret(), Keys: testticket.Keys()}
 }
 
 func start(t *testing.T, cfg Config) *fixture {
@@ -68,17 +69,10 @@ func start(t *testing.T, cfg Config) *fixture {
 
 func (f *fixture) ticket(t *testing.T, target Target, access string) string {
 	t.Helper()
-	aud := deviceAudience
 	if access != "" {
-		aud = terminalAudience
+		return f.workspaceTicket(t, target.UserID, target, "", access)
 	}
-	now := time.Now()
-	c := claims{RegisteredClaims: jwt.RegisteredClaims{Issuer: issuer, Audience: jwt.ClaimStrings{aud}, Subject: target.UserID, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute))}, DeviceID: target.DeviceID, WorkspaceID: target.WorkspaceID, TerminalID: "tem", Access: access}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(f.cfg.JWTSecret))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return token
+	return testticket.Sign(t, verify.LoopDevice, target.UserID, map[string]any{"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID})
 }
 
 func (f *fixture) dial(t *testing.T, path, token string) *websocket.Conn {

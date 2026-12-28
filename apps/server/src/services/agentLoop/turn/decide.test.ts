@@ -223,7 +223,13 @@ describe('decisions sent as another run', () => {
   it.each<[string, Resume, (() => Promise<unknown>)?]>([
     ['another call', { resumeToolResult: { ...answer, toolCallId: 'call_9' } }],
     ['another topic', { appContext: { topicId: 'elsewhere' }, resumeToolResult: answer }],
-    ['another turn', { approvalSourceOperationId: 'op_go_other', resumeToolResult: answer }],
+    [
+      'another turn',
+      {
+        approvalSourceOperationId: 'op_1798459200000_agt_a_tpc_other_go_0123456789abcdef',
+        resumeToolResult: answer,
+      },
+    ],
     [
       'a call that was decided',
       { resumeToolResult: answer },

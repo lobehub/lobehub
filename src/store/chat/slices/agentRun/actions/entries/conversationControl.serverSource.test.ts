@@ -435,8 +435,8 @@ describe('a card a run of Go left behind where Go is not deployed', () => {
         type: 'updateMessage',
         value: {
           pluginIntervention: {
-            batchId: 'op_go_1:1',
-            operationId: 'op_go_1',
+            batchId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef:1',
+            operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
             runtimeType: 'server',
             status: 'pending',
           },

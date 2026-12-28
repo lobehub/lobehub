@@ -15,6 +15,8 @@
  */
 import { CURRENT_VERSION } from '@lobechat/const';
 
+import { deploymentId } from '@/server/modules/AgentLoop/deploymentId';
+
 /** Steps whose phases outside `runStep` take this long are logged even when not sampled. */
 export const FORCED_STEP_LOG_OWN_MS = 1000;
 
@@ -51,7 +53,7 @@ const write = (line: Record<string, unknown>) => {
     console.info(
       JSON.stringify({
         level: 30,
-        deployment: process.env.LOOP_DEPLOYMENT_ID,
+        deployment: deploymentId(),
         engine: 'legacy',
         service: 'lobehub-server',
         version: CURRENT_VERSION,

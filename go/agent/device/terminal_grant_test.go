@@ -10,21 +10,16 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 func (f *fixture) workspaceTicket(t *testing.T, actor string, target Target, grant, access string) string {
 	t.Helper()
-	now := time.Now()
-	c := claims{RegisteredClaims: jwt.RegisteredClaims{
-		Issuer: issuer, Audience: jwt.ClaimStrings{terminalAudience}, Subject: actor,
-		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
-	}, DeviceID: target.DeviceID, WorkspaceID: target.WorkspaceID, TerminalID: "tem", Access: access, DeviceGrantRevision: grant}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(f.cfg.JWTSecret))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return token
+	return testticket.Sign(t, verify.LoopTerminal, actor, map[string]any{
+		"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID, "terminal_id": "tem", "access": access, "device_grant_revision": grant,
+	})
 }
 
 func TestTerminalSharedOwnerActorSeparationAndRevocation(t *testing.T) {
@@ -54,7 +49,7 @@ func TestTerminalSharedOwnerActorSeparationAndRevocation(t *testing.T) {
 	f.read(t, socket, "auth_success")
 	f.request(t, path, f.workspaceTicket(t, "actor", target, strings.Repeat("0", 64), "write"), 0, body, 401)
 	access := f.workspaceTicket(t, "actor", target, grant, "write")
-	if _, ok := f.verify(access, deviceAudience); ok {
+	if _, err := f.verify(t.Context(), access, verify.LoopDevice); err == nil {
 		t.Fatal("terminal credential accepted as device")
 	}
 	data := f.request(t, path, access, 0, body, 200)

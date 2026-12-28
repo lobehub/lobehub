@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { toolFingerprintAt } from '../analysis/contextMap';
 import type { ExecutionSnapshot } from '../types';
+import { modelPayloadAt, modelPayloadOf } from '../utils/modelPayload';
 import {
   buildReplayRequest,
   extractCompletionText,
   extractToolCalls,
   listReplayableSteps,
   parseModelTargets,
+  resolveStepParams,
   resolveStepTools,
   selectFrozenCall,
 } from './payload';
@@ -35,6 +37,30 @@ const snapshot = (steps: Partial<ExecutionSnapshot['steps'][number]>[]): Executi
     totalTokens: 0,
     traceId: 'trace-1',
   }) as ExecutionSnapshot;
+
+describe('two records with one step index', () => {
+  const [first, second] = [{ name: 'first' }, { name: 'second' }];
+  const snap = snapshot([
+    {
+      context: { payload: { temperature: 0.2, tools: [first] }, phase: 'user_input' },
+      stepIndex: 3,
+    },
+    { context: { payload: { tools: [first, second] }, phase: 'user_input' }, stepIndex: 3 },
+  ]);
+
+  it('replays with the parameters of the first and the tools of the last', () => {
+    expect(resolveStepParams(snap, 3)).toEqual({ temperature: 0.2 });
+    expect(resolveStepTools(snap, 3)).toEqual([first, second]);
+  });
+
+  it('looks at each of them by itself', () => {
+    expect(snap.steps.map((step) => modelPayloadOf(snap.steps, step).currentTools)).toEqual([
+      [first],
+      [first, second],
+    ]);
+    expect(modelPayloadAt(snap.steps, 3).currentTools).toEqual([first]);
+  });
+});
 
 describe('selectFrozenCall', () => {
   it.each([

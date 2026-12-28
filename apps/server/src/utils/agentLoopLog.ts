@@ -12,6 +12,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { CURRENT_VERSION } from '@lobechat/const';
 
+import { deploymentId } from '@/server/modules/AgentLoop/deploymentId';
+
 import { isOperationSampled } from './agentLoopObservation/stepLog';
 
 export interface LoopLogFields {
@@ -90,7 +92,7 @@ const write = (level: keyof typeof levels, msg: string, { error, ...fields }: Lo
       level: levels[level],
       time: new Date().toISOString(),
       msg,
-      deployment: process.env.LOOP_DEPLOYMENT_ID,
+      deployment: deploymentId(),
       engine: 'go-v1',
       operationId: run.getStore(),
       service: 'lobehub-server',

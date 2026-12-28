@@ -23,7 +23,7 @@ export interface TraceStores {
 /** An object that is gone or damaged. Trying again does not help. */
 export class TraceObjectLost extends Error {}
 
-const prefix = 'LOOP_TRACE_S3_';
+const prefix = 'AGENT_RUNTIME_S3_';
 const settings = ['ENDPOINT', 'REGION', 'BUCKET', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY'] as const;
 
 function recordings(env: Record<string, string | undefined>) {

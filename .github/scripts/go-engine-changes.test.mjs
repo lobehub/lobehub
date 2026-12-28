@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { COPIED, findUnfollowed, readReason } from './go-engine-changes.mjs';
+import { COPIED, findUnfollowed, isSkipped, readReason } from './go-engine-changes.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const engine = 'packages/agent-runtime/src/core/runtime.ts';
@@ -63,6 +63,30 @@ describe('code that both engines have', () => {
   });
 });
 
+describe('pull requests that bring what was checked before', () => {
+  it('skips bots, releases and syncs', () => {
+    for (const pr of [
+      { author: 'renovate[bot]', authorType: 'Bot' },
+      { author: 'lobehubbot', authorType: 'User' },
+      { title: '🚀 release: 20261228' },
+      { branch: 'hotfix/v2.3.12' },
+      { branch: 'release/v2.4.0' },
+      { branch: 'sync/main-to-canary-20261228' },
+    ])
+      assert.equal(isSkipped(pr), true, JSON.stringify(pr));
+  });
+
+  it('checks everybody else', () => {
+    for (const pr of [
+      {},
+      { author: 'someone', authorType: 'User', branch: 'feat/x', title: '✨ feat: x' },
+      { branch: 'fix/release/x' },
+      { title: '🐛 fix: 🚀 release: x' },
+    ])
+      assert.equal(isSkipped(pr), false, JSON.stringify(pr));
+  });
+});
+
 describe('the command', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'go-engine-changes-'));
   after(() => rmSync(directory, { force: true, recursive: true }));
@@ -74,7 +98,7 @@ describe('the command', () => {
     spawnSync(process.execPath, [path.join(root, '.github/scripts/go-engine-changes.mjs')], {
       cwd: directory,
       encoding: 'utf8',
-      env: { ...process.env, PR_BODY: '', ...env },
+      env: { PATH: process.env.PATH, PR_BODY: '', ...env },
     });
 
   it('reads what the pull request changes', () => {
@@ -92,5 +116,8 @@ describe('the command', () => {
     assert.match(failed.stdout, /::error title=Go agent engine::1 changed/);
     assert.ok(failed.stdout.includes(engine));
     assert.equal(run({ PR_BODY: '- Go engine: only moved' }).status, 0);
+    assert.equal(run({ PR_BRANCH: 'sync/main-to-canary-20261228' }).status, 0);
+    assert.equal(run({ PR_AUTHOR: 'renovate[bot]', PR_AUTHOR_TYPE: 'Bot' }).status, 0);
+    assert.equal(run({ PR_AUTHOR: 'someone', PR_AUTHOR_TYPE: 'User' }).status, 1);
   });
 });

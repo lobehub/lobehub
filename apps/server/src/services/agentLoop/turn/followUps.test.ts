@@ -533,7 +533,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     const rename = (engine: string, entries: QueuedFollowUp[]) =>
       entries.map((one) => ({ ...one, id: `${engine}-${stamp}-${one.id}` }));
     const bare = (id: string) => id.split('-').at(-1);
-    const stopped = { go: `op_go_${stamp}`, legacy: `op_host_${stamp}` };
+    const stopped = { go: `op_1798459200000_agt_a_tpc_b_go_${stamp}`, legacy: `op_host_${stamp}` };
     const legacy = `op_host_next_${stamp}`;
     const row = { agentId: ids.agent, topicId: ids.topic, userId: ids.user };
     await db.insert(agentOperations).values([

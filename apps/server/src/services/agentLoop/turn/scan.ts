@@ -4,6 +4,7 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { registerLoopDeletion } from '@/database/utils/loopDeletion';
+import { goOperation } from '@/database/utils/operationSource';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { loopLog } from '@/server/utils/agentLoopLog';
 
@@ -38,10 +39,7 @@ interface ScanOptions {
 }
 
 const isOfDeployment = (deploymentId: string) =>
-  and(
-    sql`left(${op.id}, 6) = 'op_go_'`,
-    sql`${op.metadata} #>> '{loop,deploymentId}' = ${deploymentId}`,
-  );
+  and(goOperation(), sql`${op.metadata} #>> '{loop,deploymentId}' = ${deploymentId}`);
 const before = (ms: number) => new Date(Date.now() - ms);
 
 /** The running turns the engine has, a page at a time. */
@@ -150,7 +148,7 @@ async function keepAlive(db: LobeChatDatabase, deploymentId: string) {
  * changes nothing.
  */
 export async function scanTurns({ db, deploymentId, report, restart, store }: ScanOptions) {
-  if (!(await store.setNew('scan', String(Date.now()), scanEveryMs))) return;
+  if (!(await store.setNew('turn:scan', String(Date.now()), scanEveryMs))) return;
   const results = await Promise.allSettled([
     keepAlive(db, deploymentId),
     waitingTurns(db, deploymentId).then((turns) => repair(turns, 'restart', restart)),
@@ -170,7 +168,7 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
   const db = await getServerDB();
   const services = turnServices(db, deployment);
   const { report, store } = services;
-  const deploymentId = deployment.LOOP_DEPLOYMENT_ID;
+  const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
   const purgeDeleted = () => drainDeleted(services);
   const purgeFailed = (error: unknown) =>
     loopLog.error('Deleted turns could not be purged', { error });

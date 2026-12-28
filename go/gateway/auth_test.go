@@ -5,45 +5,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
-)
 
-func TestTicketScope(t *testing.T) {
-	s := newTestServer(t)
-	for name, mutate := range map[string]func(*jwt.RegisteredClaims){
-		"issuer":          func(c *jwt.RegisteredClaims) { c.Issuer = "other" },
-		"audience":        func(c *jwt.RegisteredClaims) { c.Audience = jwt.ClaimStrings{"other"} },
-		"subject":         func(c *jwt.RegisteredClaims) { c.Subject = "" },
-		"no expiry":       func(c *jwt.RegisteredClaims) { c.ExpiresAt = nil },
-		"no issued at":    func(c *jwt.RegisteredClaims) { c.IssuedAt = nil },
-		"excess lifetime": func(c *jwt.RegisteredClaims) { c.ExpiresAt = jwt.NewNumericDate(time.Now().Add(time.Hour)) },
-		"expired": func(c *jwt.RegisteredClaims) {
-			c.IssuedAt = jwt.NewNumericDate(time.Now().Add(-time.Minute))
-			c.ExpiresAt = jwt.NewNumericDate(time.Now().Add(-time.Second))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			c := validClaims("owner")
-			mutate(&c)
-			if _, ok := s.authUser(sign(t, c, s.cfg.JWTSecret)); ok {
-				t.Fatal("accepted invalid ticket")
-			}
-		})
-	}
-	wrong := sign(t, validClaims("owner"), s.cfg.ServiceToken)
-	ws, _, err := websocket.Dial(t.Context(), s.url+browserPath+"?token="+wrong, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ws.CloseNow()
-	_, _, err = ws.Read(t.Context())
-	if websocket.CloseStatus(err) != 4401 {
-		t.Fatalf("wanted mux refresh signal, got %v", err)
-	}
-}
+	"github.com/lobehub/lobehub/go/agent/testticket"
+)
 
 func TestAllowedOrigins(t *testing.T) {
 	s := newTestServer(t)
@@ -69,15 +35,20 @@ func TestAllowedOrigins(t *testing.T) {
 
 func TestServiceAuthentication(t *testing.T) {
 	s := newTestServer(t)
-	for _, token := range []string{"", s.cfg.ServiceToken, s.cfg.JWTSecret[:30]} {
+	for _, change := range []func(*Config){
+		func(cfg *Config) { cfg.Keys = nil },
+		func(cfg *Config) { cfg.ServiceToken = "" },
+		func(cfg *Config) { cfg.ServiceToken = cfg.ServiceToken[:30] },
+		func(cfg *Config) { cfg.AdminToken = cfg.ServiceToken },
+	} {
 		cfg := s.cfg
-		cfg.JWTSecret = token
+		change(&cfg)
 		if gw, err := New(cfg); err == nil {
 			_ = gw.Close()
 			t.Fatal("accepted unsafe configuration")
 		}
 	}
-	browserTicket := sign(t, validClaims("owner"), s.cfg.JWTSecret)
+	browserTicket := testticket.Browser(t, "owner")
 	if p, err := Open(t.Context(), s.url, browserTicket, "", s.init); err == nil {
 		_ = p.Close()
 		t.Fatal("accepted browser ticket on publisher endpoint")

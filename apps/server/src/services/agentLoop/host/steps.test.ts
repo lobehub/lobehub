@@ -202,7 +202,10 @@ describe('steps, compared with the previous engine', () => {
 });
 
 describe('progress of a sub-agent', () => {
-  const progressAnchor = { parentOperationId: 'op_go_parent', toolMessageId: 'card' };
+  const progressAnchor = {
+    parentOperationId: 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef',
+    toolMessageId: 'card',
+  };
   const visitor = { shareId: 'share', userId: 'visitor' };
 
   it('goes to the parent as before', async () => {

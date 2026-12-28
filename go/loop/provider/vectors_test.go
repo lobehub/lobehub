@@ -13,11 +13,11 @@ import (
 )
 
 // TestVectors compares small values with what JavaScript and LobeHub's helpers
-// return. loop/scripts/record-parity.sh writes the file; LOOP_VECTORS points the
+// return. loop/scripts/record-parity.sh writes the file; AGENT_RUNTIME_VECTORS points the
 // test at a larger one.
 func TestVectors(t *testing.T) {
 	names := []string{"testdata/vectors.jsonl", "testdata/costs.jsonl", "testdata/signatures.jsonl"}
-	if other := os.Getenv("LOOP_VECTORS"); other != "" {
+	if other := os.Getenv("AGENT_RUNTIME_VECTORS"); other != "" {
 		names = strings.Split(other, ",")
 	}
 	var content []byte
@@ -44,7 +44,7 @@ func TestVectors(t *testing.T) {
 		}
 	}
 	for _, kind := range []string{"json", "bytes", "base64", "omit", "tokens", "cost", "cacheTTL", "signature"} {
-		if seen[kind] == 0 && os.Getenv("LOOP_VECTORS") == "" {
+		if seen[kind] == 0 && os.Getenv("AGENT_RUNTIME_VECTORS") == "" {
 			t.Errorf("no %s vectors", kind)
 		}
 	}

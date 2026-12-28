@@ -1,7 +1,7 @@
 import { fromBinary, toBinary } from '@bufbuild/protobuf';
 import { type ExecuteToolEvent, ExecuteToolEventSchema } from '@lobechat/proto/loop/host';
 
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
 import { loopLog } from '@/server/utils/agentLoopLog';
 
 export const pollMs = 500;
@@ -23,8 +23,8 @@ export const wait = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', done, { once: true });
   });
 
-const replyKey = (id: string, index: number) => `reply:${id}:${index}`;
-const answerKey = (id: string, index: number) => `answer:${id}:${index}`;
+const replyKey = (id: string, index: number): HostKey => `tool:reply:${id}:${index}`;
+const answerKey = (id: string, index: number): HostKey => `tool:answer:${id}:${index}`;
 
 /** An answer on its way to the process that holds the connection. */
 export interface OpenAnswer {

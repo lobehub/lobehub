@@ -4,15 +4,12 @@ const { GatewayMuxClient } = await import(
   process.cwd() + '/packages/agent-gateway-client/src/mux/GatewayMuxClient.ts'
 );
 const { issueLoopGatewayTicket } = await import(
-  process.cwd() + '/apps/server/src/modules/AgentLoop/configuration.ts'
+  process.cwd() + '/apps/server/src/modules/AgentLoop/tickets.ts'
 );
 const mux = new GatewayMuxClient({
   autoReconnect: false,
   gatewayUrl: process.env.GATEWAY_URL,
-  getToken: () =>
-    issueLoopGatewayTicket('owner', {
-      LOOP_GATEWAY_JWT_SECRET: process.env.TEST_SECRET,
-    }),
+  getToken: () => issueLoopGatewayTicket('owner'),
 });
 const op = mux.subscribe('op1');
 const events: string[] = [];

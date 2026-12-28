@@ -96,7 +96,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   wasAccepted.mockResolvedValue(false);
   dispatchHeteroAgent.mockResolvedValue({ operationId: 'op_external', success: true });
-  acceptTurn.mockResolvedValue({ engine: 'go-v1', operationId: 'op_go_1' });
+  acceptTurn.mockResolvedValue({
+    engine: 'go-v1',
+    operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+  });
 });
 afterEach(clean);
 
@@ -195,7 +198,7 @@ describe('external agents on a topic of the Go engine', () => {
     'refuses to run next to a live Go turn (interactive: %s)',
     { timeout: 20_000 },
     async (interactiveStart) => {
-      const turnId = 'op_go_' + userId;
+      const turnId = `op_1798459200000_agt_a_${userId}_go_0123456789abcdef`;
       await seed({
         harness: 'go-v1',
         runningOperation: { engine: 'go-v1', generation: 1, operationId: turnId },
@@ -214,7 +217,7 @@ describe('external agents on a topic of the Go engine', () => {
   );
 
   it('refuses to run next to a Go turn that holds the thread', async () => {
-    const turnId = 'op_go_' + userId,
+    const turnId = `op_1798459200000_agt_a_${userId}_go_0123456789abcdef`,
       threadId = 'thd_' + userId;
     await seed({ harness: 'go-v1' });
     await db.insert(threads).values({

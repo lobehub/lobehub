@@ -14,9 +14,11 @@ import (
 	"github.com/lobehub/lobehub/go/loop/trace/s3test"
 )
 
-func TestTheEnvironmentNamesBothBucketsOrNone(t *testing.T) {
+// Without a bucket for recordings nothing is recorded, whatever LobeHub's own
+// bucket looks like. With one, the other has to be complete.
+func TestTheEnvironmentNamesTheBuckets(t *testing.T) {
 	full := map[string]string{}
-	for prefix, name := range map[string]string{"LOOP_TRACE_S3_": "recordings", "LOOP_TRACE_R2_": "files"} {
+	for prefix, name := range map[string]string{"AGENT_RUNTIME_S3_": "recordings", "S3_": "files"} {
 		maps.Copy(full, map[string]string{prefix + "ENDPOINT": "https://store.example", prefix + "REGION": "auto", prefix + "BUCKET": name,
 			prefix + "ACCESS_KEY_ID": "id", prefix + "SECRET_ACCESS_KEY": "secret"})
 	}
@@ -27,33 +29,86 @@ func TestTheEnvironmentNamesBothBucketsOrNone(t *testing.T) {
 		}
 		return func(name string) string { return env[name] }
 	}
-	recordings, snapshots, err := FromEnv(with("LOOP_TRACE_S3_ENABLE_PATH_STYLE", "1"))
+	recordings, snapshots, err := FromEnv(with("AGENT_RUNTIME_S3_ENABLE_PATH_STYLE", "1"))
 	if err != nil || recordings.Name != "recordings" || !recordings.PathStyle || snapshots.Name != "files" || snapshots.PathStyle {
 		t.Fatalf("%+v %+v %v", recordings, snapshots, err)
 	}
-	if recordings, snapshots, err = FromEnv(func(string) string { return "" }); recordings != nil || snapshots != nil || err != nil {
-		t.Fatalf("without variables: %v %v %v", recordings, snapshots, err)
-	}
-	var onlyOne []string
+
+	var ours, theirs []string
 	for name := range full {
-		if strings.HasPrefix(name, "LOOP_TRACE_R2_") {
-			onlyOne = append(onlyOne, name, "")
+		if strings.HasPrefix(name, "S3_") {
+			theirs = append(theirs, name, "")
+		} else {
+			ours = append(ours, name, "")
 		}
 	}
 	for name, env := range map[string]func(string) string{
-		"one of two buckets": with(onlyOne...),
-		"no key":             with("LOOP_TRACE_R2_ACCESS_KEY_ID", ""),
-		"plain http":         with("LOOP_TRACE_S3_ENDPOINT", "http://store.example"),
-		"a path":             with("LOOP_TRACE_S3_ENDPOINT", "https://store.example/files"),
-		"no boolean":         with("LOOP_TRACE_S3_ENABLE_PATH_STYLE", "maybe"),
-		"the same bucket":    with("LOOP_TRACE_S3_BUCKET", "files", "LOOP_TRACE_S3_ENDPOINT", "https://STORE.example/"),
+		"without variables": func(string) string { return "" },
+		"only LobeHub's":    with(ours...),
+		"an incomplete one": with(append(ours, "S3_BUCKET", "")...),
+		"one Go refuses":    with(append(ours, "S3_ENDPOINT", "nowhere")...),
+		"the style alone":   with(append(ours, "AGENT_RUNTIME_S3_ENABLE_PATH_STYLE", "0")...),
 	} {
-		if _, _, err := FromEnv(env); err == nil {
-			t.Errorf("%s: accepted", name)
+		if recordings, snapshots, err := FromEnv(env); recordings != nil || snapshots != nil || err != nil {
+			t.Errorf("%s: %v %v %v", name, recordings, snapshots, err)
 		}
 	}
-	if _, _, err = FromEnv(with("LOOP_TRACE_R2_ENDPOINT", "http://secret-host.example")); err == nil || strings.Contains(err.Error(), "secret-host") {
-		t.Fatalf("the error shows the value: %v", err)
+
+	for name, test := range map[string]struct {
+		env  func(string) string
+		want string
+	}{
+		"none of LobeHub's": {with(theirs...), "S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY"},
+		"no key":            {with("S3_ACCESS_KEY_ID", ""), "missing: S3_ACCESS_KEY_ID"},
+		"parts of both":     {with("AGENT_RUNTIME_S3_REGION", "", "S3_BUCKET", ""), "missing: AGENT_RUNTIME_S3_REGION, S3_BUCKET"},
+		"plain http":        {with("AGENT_RUNTIME_S3_ENDPOINT", "http://store.example"), "invalid AGENT_RUNTIME_S3_*"},
+		"a path":            {with("AGENT_RUNTIME_S3_ENDPOINT", "https://store.example/files"), "invalid AGENT_RUNTIME_S3_*"},
+		"no address":        {with("S3_ENDPOINT", "hidden-store"), "invalid S3_*"},
+		"no boolean":        {with("AGENT_RUNTIME_S3_ENABLE_PATH_STYLE", "maybe"), "ENABLE_PATH_STYLE"},
+		"the same bucket":   {with("AGENT_RUNTIME_S3_BUCKET", "files", "AGENT_RUNTIME_S3_ENDPOINT", "https://STORE.example/"), "different buckets"},
+		"with its port":     {with("AGENT_RUNTIME_S3_BUCKET", "files", "AGENT_RUNTIME_S3_ENDPOINT", "https://store.example:443"), "different buckets"},
+		"from the inside":   {with("AGENT_RUNTIME_S3_BUCKET", "files", "AGENT_RUNTIME_S3_ENDPOINT", "http://localhost:9000", "S3_INTERNAL_ENDPOINT", "http://localhost:9000"), "different buckets"},
+		"from the outside":  {with("AGENT_RUNTIME_S3_BUCKET", "files", "S3_INTERNAL_ENDPOINT", "http://store:9000"), "different buckets"},
+		"twice in AWS": {with("AGENT_RUNTIME_S3_BUCKET", "files", "AGENT_RUNTIME_S3_ENDPOINT", "https://s3.us-east-2.amazonaws.com",
+			"S3_ENDPOINT", "https://s3.amazonaws.com"), "different buckets"},
+	} {
+		if _, _, err := FromEnv(test.env); err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "store") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The worker reads the variables of LobeHub's bucket as LobeHub Server does, see
+// packages/env/src/file.ts and modules/S3.
+func TestLobeHubsBucketAsTheServerReadsIt(t *testing.T) {
+	read := func(more map[string]string) *Bucket {
+		t.Helper()
+		env := map[string]string{
+			"AGENT_RUNTIME_S3_ENDPOINT": "https://recordings.example", "AGENT_RUNTIME_S3_REGION": "us-east-2", "AGENT_RUNTIME_S3_BUCKET": "recordings",
+			"AGENT_RUNTIME_S3_ACCESS_KEY_ID": "id", "AGENT_RUNTIME_S3_SECRET_ACCESS_KEY": "secret",
+			"S3_ENDPOINT": "https://files.example", "S3_BUCKET": "files", "S3_ACCESS_KEY_ID": "file-id", "S3_SECRET_ACCESS_KEY": "file-secret",
+		}
+		maps.Copy(env, more)
+		_, snapshots, err := FromEnv(func(name string) string { return env[name] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snapshots
+	}
+	want := Bucket{Endpoint: "https://files.example", Region: "us-east-1", Name: "files", AccessKeyID: "file-id", SecretAccessKey: "file-secret"}
+	if got := read(nil); *got != want {
+		t.Errorf("%+v", got)
+	}
+	for style, on := range map[string]bool{"": false, "0": false, "1": true, "true": false} {
+		if got := read(map[string]string{"S3_ENABLE_PATH_STYLE": style}); got.PathStyle != on {
+			t.Errorf("path style %q: %v", style, got.PathStyle)
+		}
+	}
+	if got := read(map[string]string{"S3_REGION": "auto", "S3_INTERNAL_ENDPOINT": "http://minio:9000"}); got.Region != "auto" || got.Endpoint != "http://minio:9000" {
+		t.Errorf("%+v", got)
+	}
+	if got := read(map[string]string{"S3_ENDPOINT": "http://minio:9000"}); got.Endpoint != "http://minio:9000" {
+		t.Errorf("%+v", got)
 	}
 }
 

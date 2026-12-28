@@ -4,12 +4,13 @@
  * engine, and compares what a model vendor receives, byte for byte.
  *
  * Needs Go, a PostgreSQL server and a Redis server:
- *   LOOP_INTEROP_REDIS_URL=redis://127.0.0.1:6379/9 \
+ *   AGENT_RUNTIME_INTEROP_REDIS_URL=redis://127.0.0.1:6379/9 \
  *   TEST_SERVER_DB=1 DATABASE_TEST_URL=postgres://... vitest run <this file>
  */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { isGoOperation } from '@lobechat/const/operationId';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import type { ContextFactProviders } from '@lobechat/mecha';
 import { and, eq } from 'drizzle-orm';
@@ -67,7 +68,7 @@ const { database, vendorPort } = await vi.hoisted(async () => {
   Object.assign(process.env, {
     ANTHROPIC_ENABLE_INLINE_TOOLS: '1',
     REDIS_PREFIX: `parity-${process.pid}-${Date.now()}`,
-    REDIS_URL: process.env.LOOP_INTEROP_REDIS_URL ?? '',
+    REDIS_URL: process.env.AGENT_RUNTIME_INTEROP_REDIS_URL ?? '',
     APP_URL: url,
     DEVICE_GATEWAY_SERVICE_TOKEN: 'parity',
     DEVICE_GATEWAY_URL: url,
@@ -226,7 +227,7 @@ vi.mock('@/server/services/toolExecution/serverRuntimes/conversationSandbox', ()
   }),
 }));
 
-const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 /** IDs made on the way and times read from the clock differ from run to run. IDs are named by their order. */
 const comparable = (bodies: string[]) => {
@@ -347,7 +348,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
         userInterventionConfig: { approvalMode: 'headless' },
         ...send,
       });
-      expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
+      expect(isGoOperation(operationId)).toBe(engine === 'go-v1');
       await vi.waitFor(
         async () => {
           const [operation] = await db
@@ -416,10 +417,10 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     const actual = await run(route, scenarioOf, 'go-v1').catch((error) => {
       throw new Error(`${error}\n${worker.log.join('')}`);
     });
-    if (process.env.LOOP_INTEROP_DUMP)
+    if (process.env.AGENT_RUNTIME_INTEROP_DUMP)
       writeFileSync(
         path.join(
-          process.env.LOOP_INTEROP_DUMP,
+          process.env.AGENT_RUNTIME_INTEROP_DUMP,
           `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
         JSON.stringify(

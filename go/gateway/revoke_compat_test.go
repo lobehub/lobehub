@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/testpeer"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 func TestOwnerRevokeLeavesOtherSubscriptionsLive(t *testing.T) {
@@ -58,9 +58,8 @@ func revokePeer(t *testing.T, url, token, id, user string) {
 
 func TestLocalPeerRevoke(t *testing.T) {
 	testpeer.Fixtures(t)
-	key := rand.Text() + rand.Text()
-	peer := testpeer.Start(t, testpeer.Options{Role: "agent", TicketSecret: key})
-	cfg := Config{ServiceToken: rand.Text() + rand.Text(), JWTSecret: key, AgentBridge: &peer.Config}
+	peer := testpeer.Start(t, testpeer.Options{Role: "agent"})
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), AgentBridge: &peer.Config}
 	gw, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -69,15 +68,10 @@ func TestLocalPeerRevoke(t *testing.T) {
 	defer srv.Close()
 	defer gw.Close()
 	s := testServer{Server: gw, url: srv.URL}
-	init := Init{OperationID: "op_go_revoke", UserID: "owner", StreamID: "s", Epoch: 1}
+	init := Init{OperationID: "op_1798459200000_agt_a_tpc_revoke_go_0123456789abcdef", UserID: "owner", StreamID: "s", Epoch: 1}
 	p := s.publisher(t, init)
 	defer p.Close()
-	now := time.Now().Unix()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"iss": ticketIssuer, "aud": ticketAudience,
-		"sub": "member", "scope": "workspace", "operationId": init.OperationID, "iat": now - 5, "exp": now + 200}).SignedString([]byte(key))
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := viewTicket(t, "member", "workspace", init.OperationID)
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	path := peer.URL + browserPath + "?clientId=test&token=" + token

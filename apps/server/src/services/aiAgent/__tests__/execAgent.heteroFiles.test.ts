@@ -69,6 +69,13 @@ const emptyResolvedAttachments = {
   warnings: [],
 };
 
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginExpiredError: class extends Error {},
+  CodexHostedLoginService: class {
+    getAccount = async () => ({ id: 'acc-1' });
+    issueRunSecret = async () => ({ accountId: 'chatgpt-1', token: 'access-1' });
+  },
+}));
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {};

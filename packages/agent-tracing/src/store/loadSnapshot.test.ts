@@ -147,8 +147,8 @@ describe('loadSnapshot', () => {
   });
 });
 
-describe('opaque turn ids', () => {
-  const operationId = 'op_go_' + 'e'.repeat(32);
+describe('turns of the Go engine', () => {
+  const operationId = 'op_1798459200000_agt_a_tpc_b_go_' + 'e'.repeat(32);
   it.each(['recording', 'ready'])(
     'requests a fresh signed export while the operation is %s',
     async (state) => {
@@ -181,13 +181,29 @@ describe('opaque turn ids', () => {
     vi.stubGlobal('fetch', request);
     const options = { rootDir, allowDownload: true, resolveDownloadUrl };
     expect(await loadSnapshot(operationId, options)).toBeUndefined();
-    expect(await loadSnapshot(operationId.slice(0, -1), options)).toBeUndefined();
-    expect(await loadSnapshot('op_', options)).toBeUndefined();
+    // The first part of an ID is only looked up in the cache, which holds none of these.
+    for (const part of ['op_', operationId.slice(0, 16)])
+      expect(await loadSnapshot(part, options)).toBeUndefined();
     expect(resolveDownloadUrl).toHaveBeenCalledExactlyOnceWith(operationId);
     expect(request).not.toHaveBeenCalled();
     const file = path.join(rootDir, 'offline.json');
     await writeFile(file, JSON.stringify({ ...snapshot('private'), operationId }));
     expect((await loadSnapshot(file))?.operationId).toBe(operationId);
+  });
+  it('is read by its path where only the address of the bucket is known', async () => {
+    const rootDir = await makeRoot();
+    vi.stubEnv('TRACING_BASE_URL', 'https://bucket.example.com/agent-traces');
+    const request = vi
+      .fn()
+      .mockImplementation(async () => Response.json({ ...snapshot(operationId), operationId }));
+    vi.stubGlobal('fetch', request);
+    expect((await loadSnapshot(operationId, { allowDownload: true, rootDir }))?.operationId).toBe(
+      operationId,
+    );
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      `https://bucket.example.com/agent-traces/agt_a/tpc_b/${operationId}.json.zst`,
+    );
+    vi.unstubAllEnvs();
   });
   it('does not construct an unsigned address when signing is refused', async () => {
     const rootDir = await makeRoot();

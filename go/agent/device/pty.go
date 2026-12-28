@@ -236,9 +236,13 @@ func (p *ptySessions) finish(q ptyCall, c claims, s *session, raw json.RawMessag
 }
 
 func (h *Hub) signedRPC(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.rpcClaims(bearer(r), r.URL.Path)
-	if !ok || r.Header.Get("Origin") != "" || r.URL.RawQuery != "" {
+	if r.Header.Get("Origin") != "" || r.URL.RawQuery != "" {
 		http.Error(w, "unauthorized", 401)
+		return
+	}
+	c, err := h.rpcClaims(r.Context(), bearer(r), r.URL.Path)
+	if err != nil {
+		refuse(w, r, err)
 		return
 	}
 	parse, limit := parsePTY, int64(mostPTY)

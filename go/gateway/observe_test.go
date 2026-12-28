@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 	"github.com/lobehub/lobehub/go/observe"
 )
 
@@ -127,7 +128,7 @@ func TestMetricsTellTheBridgesApart(t *testing.T) {
 	peer := func(role string) *bridge.Config {
 		return &bridge.Config{Role: role, URL: strings.Replace(away.URL, "http", "ws", 1), Token: secret(), Version: 1}
 	}
-	cfg := Config{Mode: "hybrid", ServiceToken: secret(), AdminToken: secret(), JWTSecret: secret(), AgentBridge: peer("agent"), DeviceBridge: peer("device"), Metrics: observe.NewRegistry(observe.Info{Service: "gateway"})}
+	cfg := Config{ServiceToken: secret(), AdminToken: secret(), Keys: testticket.Keys(), AgentBridge: peer("agent"), DeviceBridge: peer("device"), Metrics: observe.NewRegistry(observe.Info{Service: "gateway"})}
 	s := replica(t, cfg)
 	stream, err := s.agentPeer.Acquire("op_go_1", "owner", "s", 1)
 	if err != nil {

@@ -23,7 +23,11 @@ vi.mock('@/business/server/document/writeLimit', () => ({
     charCount > 10 ? { allowed: false, limit: 10, plan: 'free' } : { allowed: true },
 }));
 
-vi.mock('@/server/services/document', () => ({ DocumentService: class {} }));
+vi.mock('@/server/services/document', () => ({
+  DocumentService: class {
+    getDocumentById = async () => ({ title: 'Title', workspaceId: 'ws_1' });
+  },
+}));
 
 vi.mock('../fork', () => ({
   openPageFork: async () => fork,

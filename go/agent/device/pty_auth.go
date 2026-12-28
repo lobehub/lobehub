@@ -1,52 +1,57 @@
 package device
 
 import (
+	"context"
 	"encoding/hex"
 	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 const (
-	ptyPath     = "/loop/v1/terminal-rpc"
-	ptyAudience = issuer + ":terminal-rpc"
-	ptyTimeout  = 15 * time.Second
+	ptyPath    = "/loop/v1/terminal-rpc"
+	ptyTimeout = 15 * time.Second
 )
 
 // Only the host signs each exact operation, after checking the current user,
 // enrollment and grant. Browser and binary exec tickets cannot name an RPC.
-func (h *Hub) rpcClaims(raw, path string) (claims, bool) {
-	var audience string
+func (h *Hub) rpcClaims(ctx context.Context, raw, path string) (claims, error) {
+	kind := verify.LoopTerminalRPC
 	switch path {
 	case ptyPath:
-		audience = ptyAudience
 	case fileVersionPath:
-		audience = fileVersionAudience
+		kind = verify.LoopFileVersion
 	default:
-		return claims{}, false
+		return claims{}, verify.ErrInvalid
 	}
-	c, ok := h.verify(raw, audience)
-	if !ok || !validID(c.ID) || c.ExpiresAt.Sub(c.IssuedAt.Time) > 30*time.Second || c.TerminalID != "" || c.Access != "" || len(c.BodyDigest) != 64 {
-		return claims{}, false
+	c, err := h.verify(ctx, raw, kind)
+	if err != nil {
+		return claims{}, err
+	}
+	if !validID(c.ID) || c.TerminalID != "" || c.Access != "" || len(c.BodyDigest) != 64 {
+		return claims{}, verify.ErrInvalid
 	}
 	if c.DeviceOwnerID != "" || c.DeviceGrantRevision != "" {
 		if !validID(c.DeviceOwnerID) || c.DeviceOwnerID == c.Subject || c.WorkspaceID == "" || len(c.DeviceGrantRevision) != 64 {
-			return claims{}, false
+			return claims{}, verify.ErrInvalid
 		}
 		if _, err := hex.DecodeString(c.DeviceGrantRevision); err != nil || c.DeviceGrantRevision != strings.ToLower(c.DeviceGrantRevision) {
-			return claims{}, false
+			return claims{}, verify.ErrInvalid
 		}
 		c.deviceOwner = c.DeviceOwnerID
 	}
-	return c, true
+	return c, nil
 }
 
 // The token is bound to this specific session and route. No plaintext JWT or
-// command is stored, and the nonce expires at the original request deadline.
+// command is stored, and the nonce expires at the original request deadline. The
+// clock of the issuer may be ahead, see verify.LoopSkew.
 var consumeNonce = redis.NewScript(redisNow + currentEpoch + `
 local expires = tonumber(ARGV[3])
-if expires <= now or expires > now + 30000 then return 0 end
+if expires <= now or expires > now + 40000 then return 0 end
 if redis.call('SET', KEYS[3], '1', 'NX', 'PXAT', expires) then return 1 end
 return 0
 `)

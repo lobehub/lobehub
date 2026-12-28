@@ -76,6 +76,13 @@ const emptyResolvedAttachments = {
   warnings: [],
 };
 
+// Nobody is signed in to Codex.
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginExpiredError: class extends Error {},
+  CodexHostedLoginService: class {
+    getAccount = async () => undefined;
+  },
+}));
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {};
@@ -354,8 +361,8 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
     expect(mockDispatchAgentRun).not.toHaveBeenCalled();
   });
 
-  /** @example The cloud sandbox cannot run Codex, so its project conversation never lands there. */
-  it('keeps a Codex project conversation out of the sandbox when its device is offline', async () => {
+  /** @example Without a Codex login the sandbox cannot run it, so the conversation is told to sign in. */
+  it('starts no sandbox for a signed-out Codex project conversation when its device is offline', async () => {
     Object.assign(heteroAgentConfig.agencyConfig, {
       boundDeviceId: 'device-1',
       executionTarget: 'device',

@@ -46,6 +46,26 @@ export const SkillContentSkeleton = () => (
   </Flexbox>
 );
 
+/** The tab row over the document, as `SkillTabs` lays them out in a side panel. */
+export const SkillTabsSkeleton = () => (
+  <Flexbox aria-busy>
+    <Flexbox horizontal gap={8} paddingBlock={8} paddingInline={16}>
+      <SkeletonBar height={24} width={72} />
+      <SkeletonBar height={24} width={60} />
+      <SkeletonBar height={24} width={48} />
+    </Flexbox>
+    <Flexbox gap={20} padding={16}>
+      <SkeletonBar height={44} radius={cssVar.borderRadiusLG} />
+      <SkeletonBar height={28} width={'36%'} />
+      <Flexbox gap={12}>
+        <SkeletonBar height={14} width={'92%'} />
+        <SkeletonBar height={14} width={'84%'} />
+        <SkeletonBar height={14} width={'58%'} />
+      </Flexbox>
+    </Flexbox>
+  </Flexbox>
+);
+
 /** One skill's page: the title row over its content. */
 const SkillPageSkeleton = () => (
   <Flexbox height={'100%'} style={{ minHeight: 0 }} width={'100%'}>

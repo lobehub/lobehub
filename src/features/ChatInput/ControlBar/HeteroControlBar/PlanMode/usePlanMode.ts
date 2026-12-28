@@ -45,8 +45,8 @@ const selectPlanModeDirs =
  * Whether the Plan switch can reach Codex where this agent runs: the native
  * app-server, which needs its lab and arguments it can honor, and — on a
  * connected device — an `lh` that takes the switch (`codex-collaboration-mode-v1`).
- * The cloud sandbox, API auth and such arguments run `codex exec`, which has no
- * collaboration mode. Only the switch grays out: a topic keeps its choice.
+ * API auth and such arguments run `codex exec`, which has no collaboration mode,
+ * and the cloud sandbox is not sent it. Only the switch grays out: a topic keeps its choice.
  */
 export const resolvePlanModeAvailability = ({
   appServerLab,

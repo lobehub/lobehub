@@ -10,7 +10,7 @@ import { loopLog } from '@/server/utils/agentLoopLog';
 import type { TurnServices } from './services';
 import { endUnstarted } from './unstarted';
 
-const queue = 'deleted';
+const queue = 'turn:deleted';
 const pageSize = 500;
 const drainSize = 64;
 /** Longer than a purge may take, which waits for the turn to end. */

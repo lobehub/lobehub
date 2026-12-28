@@ -59,7 +59,7 @@ const bridgeOf = (hook: AgentHook, child: TurnChild | undefined): AgentHook => {
   if (child && hook.webhook)
     hook.webhook.body = {
       ...hook.webhook.body,
-      childTurnId: child.turnId,
+      childKey: child.key,
       parentDispatchId: child.dispatchId,
     };
   return hook;
@@ -614,8 +614,7 @@ export const execAgentThreadRun = async (
   } else {
     // 1. Create Thread for isolated agent execution
     const id =
-      options.child &&
-      `thd_${sha256(JSON.stringify(['thread', options.child.turnId])).slice(0, 16)}`;
+      options.child && `thd_${sha256(JSON.stringify(['thread', options.child.key])).slice(0, 16)}`;
     const created = await deps.threadModel.create({
       agentId,
       groupId,

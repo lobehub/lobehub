@@ -95,14 +95,17 @@ describe('compacting a conversation of the Go engine', () => {
   });
 
   it('leaves the history of a running turn alone, and only that', async () => {
-    await setBranch({ activeTurnId: 'op_go_running' });
+    await setBranch({ activeTurnId: 'op_1798459200000_agt_a_tpc_running_go_0123456789abcdef' });
     await expect(start()).rejects.toThrow(CompressionGroupScopeError);
     expect(await db.select().from(messageGroups)).toEqual([]);
     // A thread has turns of its own.
     await expect(start({ threadId }, ['side'])).resolves.toMatchObject({ success: true });
 
     await setBranch({ activeTurnId: null });
-    await setBranch({ activeTurnId: 'op_go_thread' }, threads);
+    await setBranch(
+      { activeTurnId: 'op_1798459200000_agt_a_tpc_thread_go_0123456789abcdef' },
+      threads,
+    );
     await expect(start({ threadId }, ['side'])).rejects.toThrow();
     await expect(start()).resolves.toMatchObject({ success: true });
   });

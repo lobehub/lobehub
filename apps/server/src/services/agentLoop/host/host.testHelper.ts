@@ -30,9 +30,9 @@ import type { HostServices, ToolHost } from './toolHost';
 process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 
 export const deployment = {
-  LOOP_DEPLOYMENT_ID: 'host-test',
-  LOOP_SERVICE_TOKEN: 'service-token-service-token-service',
-  LOOP_WORKER_URL: 'http://127.0.0.1:9',
+  AGENT_RUNTIME_DEPLOYMENT_ID: 'host-test',
+  AGENT_RUNTIME_SERVICE_TOKEN: 'service-token-service-token-service',
+  AGENT_RUNTIME_WORKER_URL: 'http://127.0.0.1:9',
 } as LoopDeployment;
 
 export const ids = {
@@ -144,7 +144,7 @@ export async function request(
   > & {
       scope?: object;
     } = {},
-  deploymentId = deployment.LOOP_DEPLOYMENT_ID,
+  deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
 ) {
   return create(ExecuteToolRequestSchema, {
     apiName: call.apiName,
@@ -153,7 +153,11 @@ export async function request(
     dispatchId: 'dispatch',
     identifier: call.identifier,
     runtimeJson: JSON.stringify({
-      run: await sealToolRun({ ...deployment, LOOP_DEPLOYMENT_ID: deploymentId }, ids.turn, facts),
+      run: await sealToolRun(
+        { ...deployment, AGENT_RUNTIME_DEPLOYMENT_ID: deploymentId },
+        ids.turn,
+        facts,
+      ),
       step: { ...step, ...stepFacts },
     }),
     scope,

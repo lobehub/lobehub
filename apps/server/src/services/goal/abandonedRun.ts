@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import { isAgentOperationInFlight } from '@lobechat/types';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -29,7 +30,7 @@ export const isOrphanedRun = async (
   // path's to reclaim, not this.
   if (
     !operation ||
-    operationId.startsWith('op_go_') ||
+    isGoOperation(operationId) ||
     operation.metadata?.loop ||
     isAgentOperationInFlight(operation.status)
   )
@@ -93,7 +94,7 @@ export const stopStaleRun = async (
 ): Promise<'fresh' | 'not_running' | 'stopped' | 'unconfirmed'> => {
   const operationModel = new AgentOperationModel(db, owner.userId, owner.workspaceId);
   const operation = await operationModel.findById(run.operationId);
-  if (run.operationId.startsWith('op_go_') || operation?.metadata?.loop) return 'fresh';
+  if (isGoOperation(run.operationId) || operation?.metadata?.loop) return 'fresh';
   // A row this reclaim already claimed on an earlier tick, whose stop was not
   // confirmed then.
   const claimedEarlier =

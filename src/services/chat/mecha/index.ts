@@ -24,10 +24,6 @@ export {
   resolveDefaultEnableAdaptiveThinkingForModel,
 } from './modelParamsResolver';
 
-// Memory management
-export type { TopicMemoryResolverContext } from './memoryManager';
-export { combineUserMemoryData, resolveTopicMemories, resolveUserPersona } from './memoryManager';
-
 // Tool set composition
 export type {
   ComposedToolSet,

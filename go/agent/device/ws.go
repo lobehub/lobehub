@@ -14,6 +14,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 type envelope struct {
@@ -53,14 +54,18 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	ctx, cancel := context.WithTimeout(h.ctx, handshakeTimeout)
 	var msg envelope
-	err = wsjson.Read(ctx, ws, &msg)
-	cancel()
-	if err != nil {
+	defer cancel()
+	if wsjson.Read(ctx, ws, &msg) != nil {
 		return
 	}
-	c, valid := h.verify(msg.Token, deviceAudience)
+	c, err := h.verify(ctx, msg.Token, verify.LoopDevice)
+	if err != nil && !errors.Is(err, verify.ErrInvalid) {
+		// The device tries again. "auth_failed" would sign it out for good.
+		_ = ws.Close(websocket.StatusTryAgainLater, "tickets cannot be checked")
+		return
+	}
 	t := c.target()
-	if q.Get("engine") != "" && q.Get("engine") != "go-v1" || msg.Type != "auth" || msg.TokenType != "jwt" || !valid || q.Get("deviceId") != t.DeviceID ||
+	if q.Get("engine") != "" && q.Get("engine") != "go-v1" || msg.Type != "auth" || msg.TokenType != "jwt" || err != nil || q.Get("deviceId") != t.DeviceID ||
 		fileVersionCapable(msg.Capabilities) && q.Get("engine") != "go-v1" ||
 		q.Get("workspaceId") != t.WorkspaceID || t.WorkspaceID == "" && q.Get("userId") != t.UserID ||
 		t.WorkspaceID != "" && q.Get("userId") != "" {

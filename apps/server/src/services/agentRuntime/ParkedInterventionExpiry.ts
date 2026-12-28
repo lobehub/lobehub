@@ -1,6 +1,6 @@
 import type { AgentInterventionStatus, AgentOperationStatus } from '@lobechat/types';
 import debug from 'debug';
-import { and, desc, eq, gt, inArray, like, lt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
 
 import { AgentInterventionModel } from '@/database/models/agentIntervention';
 import {
@@ -18,7 +18,7 @@ import {
   topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { legacyOperation } from '@/database/utils/operationSource';
+import { goOperation, legacyOperation } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
@@ -166,9 +166,7 @@ export class ParkedInterventionExpiry {
         and(
           eq(agentOperations.status, 'waiting_for_human'),
           // Only the Go engine can stop its own turns.
-          readLoopDeployment()
-            ? or(legacyOperation(), like(agentOperations.id, 'op\\_go\\_%'))
-            : legacyOperation(),
+          readLoopDeployment() ? or(legacyOperation(), goOperation()) : legacyOperation(),
           lt(agentOperations.createdAt, staleBefore),
           lt(agentOperations.updatedAt, staleBefore),
         ),

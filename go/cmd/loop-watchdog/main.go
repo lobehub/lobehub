@@ -16,6 +16,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/node"
@@ -25,7 +26,7 @@ import (
 )
 
 var about = observe.Info{
-	Service: "watchdog", Deployment: os.Getenv("LOOP_DEPLOYMENT_ID"), Release: os.Getenv("LOOP_RELEASE"), Version: os.Getenv("LOOP_LOBEHUB_VERSION"),
+	Service: "watchdog", Deployment: settings.DeploymentID(), Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: settings.Version(),
 }
 
 func main() {
@@ -37,15 +38,15 @@ func main() {
 }
 
 func run() error {
-	deployment := os.Getenv("LOOP_DEPLOYMENT_ID")
+	deployment := settings.DeploymentID()
 	registry := observe.NewRegistry(about)
 	counted := metrics.NewWatchdog(registry.Registerer())
-	pool, err := node.OpenDatabase(cmp.Or(os.Getenv("LOOP_DATABASE_URL"), os.Getenv("DATABASE_URL")), 0, counted)
+	pool, err := node.OpenDatabase(os.Getenv("DATABASE_URL"), 0, counted)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	shared, err := durable.Open(os.Getenv("LOOP_CHECKPOINT_REDIS_URL"), deployment, 4)
+	shared, err := durable.Open(os.Getenv("AGENT_RUNTIME_REDIS_URL"), deployment, 4)
 	if err != nil {
 		return err
 	}
@@ -65,7 +66,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	server := &http.Server{
-		Addr: cmp.Or(os.Getenv("LOOP_WATCHDOG_ADDR"), ":8082"), Handler: w.Handler(),
+		Addr: cmp.Or(os.Getenv("AGENT_RUNTIME_WATCHDOG_ADDR"), ":8082"), Handler: w.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	failed := make(chan error, 1)

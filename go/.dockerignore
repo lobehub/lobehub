@@ -6,6 +6,8 @@
 !gen/
 !loop/
 !observe/
+!oidc/
+!verify/
 !go.mod
 !go.sum
 **/*_test.go

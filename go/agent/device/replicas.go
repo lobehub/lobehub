@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 const peerPath = "/internal/v1/device-peer"
@@ -230,15 +232,13 @@ func (h *Hub) forward(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case r.URL.Path == "/api/exec/open" || r.URL.Path == ptyPath || r.URL.Path == fileVersionPath:
 		var claims claims
-		var ok bool
 		if r.URL.Path != "/api/exec/open" {
-			claims, ok = h.rpcClaims(bearer(r), r.URL.Path)
-		} else {
-			claims, ok = h.terminalClaims(ctx, bearer(r))
-			ok = ok && claims.Access == "write"
+			claims, err = h.rpcClaims(ctx, bearer(r), r.URL.Path)
+		} else if claims, err = h.terminalClaims(ctx, bearer(r)); err == nil && claims.Access != "write" {
+			err = verify.ErrInvalid
 		}
-		if !ok {
-			http.Error(w, "denied", 401)
+		if err != nil {
+			refuse(w, r, err)
 			return true
 		}
 		// An open terminal is with the program that opened it.

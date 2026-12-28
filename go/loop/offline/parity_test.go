@@ -47,10 +47,10 @@ func readLines(t *testing.T, name string) []string {
 
 // TestRequestsMatchTypeScript compares every byte with what the TypeScript
 // runtime sent for the same call. loop/scripts/record-parity.sh writes the files.
-// LOOP_PARITY_DIR points it at a larger generated set.
+// AGENT_RUNTIME_PARITY_DIR points it at a larger generated set.
 func TestRequestsMatchTypeScript(t *testing.T) {
 	dir := "testdata"
-	if other := os.Getenv("LOOP_PARITY_DIR"); other != "" {
+	if other := os.Getenv("AGENT_RUNTIME_PARITY_DIR"); other != "" {
 		dir = other
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.calls.jsonl"))

@@ -37,11 +37,10 @@ const topicId = 'tpc_loop_event';
 const agentId = 'agt_loop_event';
 const connectorId = '747d64de-7b2f-411c-97cd-3b6cbfa3d0c2';
 const deployment = {
-  LOOP_DEPLOYMENT_ID: 'test',
-  LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
-  LOOP_GATEWAY_URL: 'http://localhost:10001',
-  LOOP_SERVICE_TOKEN: 's'.repeat(32),
-  LOOP_WORKER_URL: 'http://localhost:10002',
+  AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
+  AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:10001',
+  AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+  AGENT_RUNTIME_WORKER_URL: 'http://localhost:10002',
 };
 const vault = vi.hoisted(() => ({
   decrypt: async (v: string) => ({ plaintext: v.slice(7), wasAuthentic: true }),
@@ -186,7 +185,7 @@ describe('MCP event admission', () => {
     expect(ops[0]).toMatchObject({
       trigger: RequestTrigger.McpEvent,
       topic: topicId,
-      operationId: expect.stringMatching(/^op_go_/),
+      operationId: expect.stringMatching(/^op_\d{13}_.+_go_[\da-f]{32}$/),
     });
     const decisions = await db
       .select({ op: signalDecisions.operationId, outcome: signalDecisions.outcome })
@@ -277,7 +276,7 @@ describe('MCP event admission', () => {
     });
     expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
     const [op] = await operations();
-    expect(op.operationId).toMatch(/^op_go_/);
+    expect(op.operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
     expect(op.topic).not.toBe(topicId);
     expect(op.trigger).toBe(RequestTrigger.Webhook);
     expect(await pending()).toEqual([{ status: 'processed', attempts: 1 }]);
@@ -326,7 +325,7 @@ describe('MCP event admission', () => {
         .where(eq(agents.id, agentId));
       expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
       const [op] = await operations();
-      expect(op.operationId).toMatch(/^op_go_/);
+      expect(op.operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       const runtime = new WebhookDeliveryServerRuntime({
         agentId,
         db,
@@ -367,7 +366,9 @@ describe('MCP event admission', () => {
       });
       for (const [work] of vi.mocked(afterUnscoped).mock.calls.splice(0)) await work();
       const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-      expect(asked.filter((url) => url.startsWith(deployment.LOOP_WORKER_URL))).toEqual([]);
+      expect(asked.filter((url) => url.startsWith(deployment.AGENT_RUNTIME_WORKER_URL))).toEqual(
+        [],
+      );
       expect(await operations()).toMatchObject([{ status: 'error' }]);
       expect(await lastError()).toBe('channel_unavailable');
     });

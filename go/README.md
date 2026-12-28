@@ -61,7 +61,7 @@ Code that a deployment needs must not be in an `internal` package.
 | `OIDC_METRICS_ADDR`                        | Where Prometheus reads `/metrics`, such as `:9090`. It asks for no credential, so do not expose it. Off when empty                                                                                              |
 | `KEEP_ALIVE_TIMEOUT`                       | How long an idle connection stays open, in milliseconds, 120000 by default. Behind a load balancer it has to be longer than the idle timeout there. The main service reads the same variable                    |
 
-The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
+The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. The [gateway](gateway/README.md) of the agent engine is another caller, `agent-runtime-gateway`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
 
 With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same as here. It tells LobeHub's desktop app and CLI in the global config (`oidcPublicUrl`), which then sign in and renew at that address without the detour through `/oidc` of the main server. That one keeps working for older versions and for everybody else.
 
