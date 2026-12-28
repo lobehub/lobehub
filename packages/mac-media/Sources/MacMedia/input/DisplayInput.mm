@@ -65,6 +65,105 @@ double Clamp01(double value) { return std::isfinite(value) ? std::fmin(1, std::f
 
 bool DisplayInput::HasAccessibilityAccess() { return AXIsProcessTrusted(); }
 
+namespace {
+
+// CGEvent's scroll phase values (CGScrollPhase), one per InputPhase; momentum's (CGMomentumScrollPhase).
+int64_t ScrollPhaseValue(InputPhase phase) {
+  switch (phase) {
+    case InputPhase::None: return 0;
+    case InputPhase::Began: return kCGScrollPhaseBegan;
+    case InputPhase::Changed: return kCGScrollPhaseChanged;
+    case InputPhase::Ended: return kCGScrollPhaseEnded;
+    case InputPhase::Cancelled: return kCGScrollPhaseCancelled;
+    case InputPhase::MayBegin: return kCGScrollPhaseMayBegin;
+  }
+  return 0;
+}
+
+int64_t MomentumValue(MomentumPhase momentum) {
+  switch (momentum) {
+    case MomentumPhase::None: return kCGMomentumScrollPhaseNone;
+    case MomentumPhase::Began: return kCGMomentumScrollPhaseBegin;
+    case MomentumPhase::Changed: return kCGMomentumScrollPhaseContinue;
+    case MomentumPhase::Ended: return kCGMomentumScrollPhaseEnd;
+  }
+  return 0;
+}
+
+// A trackpad's gestures reach apps as one undocumented event type whose fields say which gesture
+// it is (an IOHIDEventType) and carry its values; AppKit turns it into NSEvent's magnify, rotate,
+// smartMagnify and swipe. The phase uses IOHIDEventPhaseBits, the scroll phase's values.
+constexpr CGEventType kGestureEventType = (CGEventType)29;
+constexpr CGEventField kGestureHIDType = (CGEventField)110;
+constexpr CGEventField kGestureZoomValue = (CGEventField)113;
+constexpr CGEventField kGestureRotationValue = (CGEventField)114;
+constexpr CGEventField kGestureSwipeMask = (CGEventField)115;
+constexpr CGEventField kGesturePhase = (CGEventField)132;
+// IOHIDEventType: kIOHIDEventTypeRotation, Zoom, NavigationSwipe, ZoomToggle.
+constexpr int64_t kHIDRotation = 5, kHIDZoom = 8, kHIDNavigationSwipe = 16, kHIDZoomToggle = 22;
+// IOHIDSwipeMask: up, down, left, right; AppKit reports up as deltaY 1 and left as deltaX 1.
+constexpr int64_t kSwipeUp = 1, kSwipeDown = 2, kSwipeLeft = 4, kSwipeRight = 8;
+
+}  // namespace
+
+CGEventRef DisplayInput::MakeScroll(CGEventSourceRef source, double dx, double dy, InputPhase phase,
+                                    MomentumPhase momentum) {
+  CGEventRef event = CGEventCreateScrollWheelEvent2(source, kCGScrollEventUnitPixel, 2, (int32_t)std::lround(-dy),
+                                                    (int32_t)std::lround(-dx), 0);
+  if (!event) return nullptr;
+  CGEventSetIntegerValueField(event, kCGScrollWheelEventScrollPhase, ScrollPhaseValue(phase));
+  CGEventSetIntegerValueField(event, kCGScrollWheelEventMomentumPhase, MomentumValue(momentum));
+  return event;
+}
+
+CGEventRef DisplayInput::MakeGesture(CGEventSourceRef source, GestureKind kind, InputPhase phase, double value,
+                                     double swipeX, double swipeY) {
+  CGEventRef event = CGEventCreate(source);
+  if (!event) return nullptr;
+  CGEventSetType(event, kGestureEventType);
+  switch (kind) {
+    case GestureKind::Magnify:
+      CGEventSetIntegerValueField(event, kGestureHIDType, kHIDZoom);
+      CGEventSetDoubleValueField(event, kGestureZoomValue, value);
+      break;
+    case GestureKind::Rotate:
+      CGEventSetIntegerValueField(event, kGestureHIDType, kHIDRotation);
+      CGEventSetDoubleValueField(event, kGestureRotationValue, value);
+      break;
+    case GestureKind::SmartMagnify:
+      CGEventSetIntegerValueField(event, kGestureHIDType, kHIDZoomToggle);
+      break;
+    case GestureKind::Swipe: {
+      int64_t mask = swipeX > 0 ? kSwipeLeft : swipeX < 0 ? kSwipeRight : swipeY > 0 ? kSwipeUp : swipeY < 0 ? kSwipeDown : 0;
+      CGEventSetIntegerValueField(event, kGestureHIDType, kHIDNavigationSwipe);
+      CGEventSetIntegerValueField(event, kGestureSwipeMask, mask);
+      break;
+    }
+  }
+  CGEventSetIntegerValueField(event, kGesturePhase, ScrollPhaseValue(phase));
+  return event;
+}
+
+CGEventFlags DisplayInput::HardwareFlags(uint16_t keyCode) {
+  switch (keyCode) {
+    // F1–F20.
+    case 122: case 120: case 99: case 118: case 96: case 97: case 98: case 100: case 101: case 109:
+    case 103: case 111: case 105: case 107: case 113: case 106: case 64: case 79: case 80: case 90:
+    // Help, Home, Page Up, Forward Delete, End, Page Down.
+    case 114: case 115: case 116: case 117: case 119: case 121:
+      return kCGEventFlagMaskSecondaryFn;
+    // The arrows: both, as the keyboard reports them.
+    case 123: case 124: case 125: case 126:
+      return kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskNumericPad;
+    // The keypad: . * + Clear / Enter - = 0–9.
+    case 65: case 67: case 69: case 71: case 75: case 76: case 78: case 81:
+    case 82: case 83: case 84: case 85: case 86: case 87: case 88: case 89: case 91: case 92:
+      return kCGEventFlagMaskNumericPad;
+    default:
+      return 0;
+  }
+}
+
 bool DisplayInput::RequestAccessibilityAccess() {
   return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef) @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @YES});
 }
@@ -100,9 +199,9 @@ CGEventFlags DisplayInput::ModifierFlags() const {
   return flags;
 }
 
-void DisplayInput::Post(CGEventRef event) {
+void DisplayInput::Post(CGEventRef event, CGEventFlags extra) {
   if (!event) return;
-  CGEventSetFlags(event, ModifierFlags());
+  CGEventSetFlags(event, ModifierFlags() | extra);
   CGEventPost(kCGHIDEventTap, event);
   CFRelease(event);
 }
@@ -142,12 +241,20 @@ void DisplayInput::MouseButtonEvent(MouseButton button, bool down, double x, dou
   PostMouse(ButtonEventType(button, down), ToCGButton(button), lastClickButton_ == index ? clickCount_ : 1);
 }
 
-void DisplayInput::Wheel(double dx, double dy, double x, double y) {
+void DisplayInput::Wheel(double dx, double dy, double x, double y, InputPhase phase, MomentumPhase momentum) {
   if (closed_ || !std::isfinite(dx) || !std::isfinite(dy)) return;
   position_ = ToGlobal(x, y);
-  CGEventRef event =
-      CGEventCreateScrollWheelEvent2(source_, kCGScrollEventUnitPixel, 2, (int32_t)std::lround(-dy),
-                                     (int32_t)std::lround(-dx), 0);
+  CGEventRef event = MakeScroll(source_, dx, dy, phase, momentum);
+  if (!event) return;
+  CGEventSetLocation(event, position_);
+  Post(event);
+}
+
+void DisplayInput::Gesture(GestureKind kind, InputPhase phase, double value, double swipeX, double swipeY, double x,
+                           double y) {
+  if (closed_ || !std::isfinite(value)) return;
+  position_ = ToGlobal(x, y);
+  CGEventRef event = MakeGesture(source_, kind, phase, value, swipeX, swipeY);
   if (!event) return;
   CGEventSetLocation(event, position_);
   Post(event);
@@ -167,7 +274,8 @@ void DisplayInput::Key(uint16_t keyCode, bool down) {
   // Hardware reports modifier keys as flag changes; apps read the state from the flags.
   if (modifier) CGEventSetType(event, kCGEventFlagsChanged);
   else if (down && held) CGEventSetIntegerValueField(event, kCGKeyboardEventAutorepeat, 1);
-  Post(event);
+  // A global shortcut on F1 is recorded with Fn, as the keyboard sends it, and only matches with it.
+  Post(event, modifier ? 0 : HardwareFlags(keyCode));
 }
 
 void DisplayInput::Close() {

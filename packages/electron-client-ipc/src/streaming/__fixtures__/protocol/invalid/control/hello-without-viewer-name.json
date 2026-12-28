@@ -1,0 +1,8 @@
+{
+  "decoders": {
+    "h264": true,
+    "hevc": false
+  },
+  "protocol": 1,
+  "type": "hello"
+}

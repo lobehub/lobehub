@@ -821,6 +821,8 @@ export interface GatewayClientEvents {
   status_changed: (status: ConnectionStatus) => void;
   stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
+  /** A new auth token was taken (from `getToken` before a connect, or `updateToken`). */
+  token_changed: (token: string) => void;
   tool_call_cancel: (request: ToolCallCancelMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

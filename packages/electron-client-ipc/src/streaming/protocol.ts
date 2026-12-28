@@ -37,14 +37,136 @@ const androidEntry = z.object({
 });
 export type StreamAndroidEntry = z.infer<typeof androidEntry>;
 
+const points = z.number().finite().min(0).max(8192);
+
+// Multi-window streaming: a viewer that says `windows: true` in hello may stream several windows at
+// once, each on its own SSRC of the one video track. Ids are CGWindowIDs.
+const windowId = z.number().int().positive().max(0xff_ff_ff_ff);
+const bundleId = z.string().min(1).max(255);
+const screenPoints = z.number().finite().min(-65_536).max(65_536);
+const windowSize = z.number().finite().positive().max(65_536);
+/** A window's frame in the publisher's global screen points, y down. */
+const windowFrame = z.object({
+  height: windowSize,
+  width: windowSize,
+  x: screenPoints,
+  y: screenPoints,
+});
+export type StreamWindowFrame = z.infer<typeof windowFrame>;
+
 const windowEntry = z.object({
   app: z.string().max(200),
+  /** The app's bundle id, which names its proxy app on a native viewer; absent from older publishers. */
+  bundleId: z.string().max(255).optional(),
+  /** Where it is, for the outline mode; absent from older publishers. */
+  frame: windowFrame.optional(),
   id: z.number().int().positive(),
   title: z.string().max(500),
 });
 export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
-const points = z.number().finite().min(0).max(8192);
+/** A remote app's menu item; `items` makes it a submenu, a separator has no title. */
+export interface StreamMenuItem {
+  checked?: boolean;
+  enabled: boolean;
+  items?: StreamMenuItem[];
+  /** The key equivalent's character (lowercase for a letter; shift is a modifier). */
+  key?: string;
+  modifiers?: ('command' | 'control' | 'option' | 'shift')[];
+  separator?: boolean;
+  title: string;
+}
+const menuItem: z.ZodType<StreamMenuItem> = z.lazy(() =>
+  z.object({
+    checked: z.boolean().optional(),
+    enabled: z.boolean(),
+    items: z.array(menuItem).max(500).optional(),
+    key: z.string().max(16).optional(),
+    modifiers: z
+      .array(z.enum(['command', 'shift', 'option', 'control']))
+      .max(4)
+      .optional(),
+    separator: z.boolean().optional(),
+    title: z.string().max(300),
+  }),
+);
+
+const windowingSchemas = [
+  // viewer → publisher: stream this window too (answered with `window-stream`), stop streaming it,
+  // bring it to the front, give it this size, press one of its title bar buttons.
+  z.object({ type: z.literal('open-window'), windowId }),
+  z.object({ type: z.literal('close-window'), windowId }),
+  z.object({ type: z.literal('focus-window'), windowId }),
+  z.object({ height: windowSize, type: z.literal('resize-window'), width: windowSize, windowId }),
+  z.object({
+    action: z.enum(['close', 'minimize', 'zoom']),
+    type: z.literal('window-action'),
+    windowId,
+  }),
+  // viewer → publisher: start or quit an app, ask for its icon.
+  z.object({ bundleId, type: z.literal('launch-app') }),
+  z.object({ bundleId, type: z.literal('quit-app') }),
+  z.object({ bundleId, type: z.literal('app-icon') }),
+  // publisher → viewer
+  z.object({ bundleId, png: z.string().max(524_288), type: z.literal('app-icon-data') }),
+  // viewer → publisher: the app's menu bar, for its proxy app; publisher → viewer: its menus after
+  // the Apple menu (its own first). viewer → publisher: press the item at `path`, shown as `title`.
+  z.object({ bundleId, type: z.literal('app-menu') }),
+  z.object({ bundleId, menus: z.array(menuItem).max(64), type: z.literal('app-menu-data') }),
+  z.object({
+    bundleId,
+    path: z.array(z.number().int().min(0).max(499)).min(1).max(6),
+    title: z.string().max(300),
+    type: z.literal('menu-action'),
+  }),
+  z.object({
+    codec: z.enum(['h264', 'hevc']),
+    height: z.number().int().positive(),
+    ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
+    type: z.literal('window-stream'),
+    width: z.number().int().positive(),
+    windowId,
+  }),
+  /** A new window of a followed app; `parentId`: it belongs to that window (a menu, popover, panel). */
+  z.object({
+    /** The part of `frame` that is the window (a menu); the rest of its picture is room for a shadow. */
+    content: windowFrame.optional(),
+    frame: windowFrame,
+    parentId: windowId.optional(),
+    type: z.literal('window-opened'),
+    window: windowEntry,
+  }),
+  z.object({ type: z.literal('window-closed'), windowId }),
+  z.object({
+    /** Where macOS shows them while the window is captured (its screen-sharing badge), what the viewer covers. */
+    badge: windowFrame.optional(),
+    /** Its close, minimize and zoom buttons from its top left; the viewer draws its own over them. */
+    buttons: windowFrame.optional(),
+    /** The title bar colour around them, what covers the screen-sharing badge macOS puts there. */
+    buttonsBackground: z
+      .string()
+      .regex(/^#[\da-f]{6}$/)
+      .optional(),
+    /** How round its corners are, in points; the viewer rounds its window as much. */
+    cornerRadius: z.number().min(0).max(100).optional(),
+    frame: windowFrame,
+    type: z.literal('window-frame'),
+    windowId,
+  }),
+  /**
+   * Where streamed windows are: `virtual` on a display of their own, side by side; `in-place`
+   * where they were (no virtual display), so hover and scroll may reach a window in front.
+   */
+  z.object({ mode: z.enum(['virtual', 'in-place']), type: z.literal('window-placement') }),
+  /** This audio SSRC carries that app's sound (its windows are streamed); its proxy app plays it. */
+  z.object({
+    bundleId,
+    ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
+    type: z.literal('app-audio'),
+  }),
+  /** Someone is using the streamed Mac: its windows are not raised for the viewer meanwhile. */
+  z.object({ active: z.boolean(), type: z.literal('peer-activity') }),
+] as const;
 
 const deviceScreenSchema = z.object({
   height: points.positive(),
@@ -123,6 +245,8 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('hello'),
     unattendedCredential: z.string().max(128).optional(),
     viewerName: z.string().max(200),
+    /** The viewer can stream several windows at once. */
+    windows: z.boolean().optional(),
     /** The viewer's screen in pixels: the main display is never captured larger than this. */
     viewport: z
       .object({
@@ -159,6 +283,8 @@ const controlSchema = z.discriminatedUnion('type', [
     simulators: z.array(simulatorEntry),
     simulatorsUnavailableReason: z.string().optional(),
     type: z.literal('sources'),
+    /** The publisher can stream several windows at once; absent from publishers that predate it. */
+    windows: z.boolean().optional(),
   }),
   z.object({
     codec: z.enum(['h264', 'hevc']),
@@ -169,7 +295,12 @@ const controlSchema = z.discriminatedUnion('type', [
   }),
   z.object({ body: deviceBodySchema, type: z.literal('device-body'), udid: z.string().min(1) }),
   z.object({ type: z.literal('window-title'), window: windowEntry }),
-  z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
+  z.object({
+    /** The main display's frame, for placing the windows' frames on its picture. */
+    display: windowFrame.optional(),
+    type: z.literal('windows'),
+    windows: z.array(windowEntry).max(500),
+  }),
   z.object({
     bitrate: z.number().int().positive(),
     link: streamLinkSchema.optional(),
@@ -199,6 +330,7 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('unlock-result'),
   }),
   z.object({ code: z.string(), message: z.string(), type: z.literal('error') }),
+  ...windowingSchemas,
 ]);
 export type ControlMessage = z.infer<typeof controlSchema>;
 
@@ -215,15 +347,44 @@ const inputSchema = z.discriminatedUnion('t', [
     phase: pressPhase,
     s: z.number().int(),
     t: z.literal('mouse'),
+    /** The streamed window the coordinates belong to; absent: the selected source. */
+    windowId: windowId.optional(),
     x: unit,
     y: unit,
   }),
-  z.object({ s: z.number().int(), t: z.literal('mouse-move'), x: unit, y: unit }),
+  z.object({
+    s: z.number().int(),
+    t: z.literal('mouse-move'),
+    windowId: windowId.optional(),
+    x: unit,
+    y: unit,
+  }),
   z.object({
     dx: z.number().finite(),
     dy: z.number().finite(),
+    /** The scroll that coasts on after a trackpad's fingers lift. */
+    momentum: z.enum(['began', 'changed', 'ended']).optional(),
+    /** A trackpad's; with `momentum`, absent from a mouse wheel. */
+    phase: z.enum(['began', 'changed', 'ended', 'cancelled', 'mayBegin']).optional(),
     s: z.number().int(),
     t: z.literal('wheel'),
+    windowId: windowId.optional(),
+    x: unit,
+    y: unit,
+  }),
+  // A trackpad gesture over the picture, as the viewer's Mac recognised it.
+  z.object({
+    /** swipe: -1, 0 or 1 on each axis, as NSEvent's deltaX and deltaY. */
+    dx: z.number().min(-1).max(1).optional(),
+    dy: z.number().min(-1).max(1).optional(),
+    kind: z.enum(['magnify', 'rotate', 'smartMagnify', 'swipe']),
+    /** magnify and rotate; smartMagnify and swipe are single events. */
+    phase: z.enum(['began', 'changed', 'ended', 'cancelled']).optional(),
+    s: z.number().int(),
+    t: z.literal('gesture'),
+    /** magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise. */
+    value: z.number().finite().optional(),
+    windowId: windowId.optional(),
     x: unit,
     y: unit,
   }),
@@ -233,6 +394,7 @@ const inputSchema = z.discriminatedUnion('t', [
     phase: pressPhase,
     s: z.number().int(),
     t: z.literal('key'),
+    windowId: windowId.optional(),
   }),
   z.object({
     // `back` and `appSwitch` exist on Android only; a Simulator ignores them.
