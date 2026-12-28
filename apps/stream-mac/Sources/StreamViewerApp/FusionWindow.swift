@@ -1,13 +1,15 @@
 import AppKit
+import CoreMedia
 import os
 import StreamLink
 import StreamProtocol
 
-/// One remote window as a local one (design "融合窗口"): borderless, its content the remote window's
-/// picture with that window's own title bar and buttons; shadow and corners are drawn here. A drag on
+/// One remote window as a local one (design "融合窗口"): a titled window whose title bar is
+/// transparent, its content the remote window's picture. This Mac draws the close, minimize and zoom
+/// buttons, the shadow and the corners, as for any window of its own; a menu or panel of it is borderless. A drag on
 /// the title bar moves it here; a resize here resizes the remote window; ⌘W closes the remote window.
 public final class FusionWindow: NSObject, NSWindowDelegate {
-  /// A borderless window that can still be the key window and take keys.
+  /// The window, taking keys even while borderless (a menu, a panel).
   final class Panel: NSWindow {
     var onCommandKey: ((String) -> Bool)?
     override var canBecomeKey: Bool { true }
@@ -31,8 +33,12 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   public var onCloseRemote: (() -> Void)?
   /// The zoom button: the remote window zooms, this one follows its frame.
   public var onZoomRemote: (() -> Void)?
-  private let lights = TrafficLights()
   private var remoteButtons: CGRect?
+  private var remoteRadius: Double?
+  private let cover = BadgeCover()
+  private var probing = false
+  /// The title bar in use and where its close button is with the group not moved.
+  private var titleBar: (style: FusionTitleBar.Style, close: CGRect)?
   /// ⌘Q: quit the remote app.
   public var onQuit: (() -> Void)?
   /// ⌥⌘ then Put Back: the window goes back to the other Mac's screen and this one closes.
@@ -89,20 +95,30 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   public func attach(to parent: FusionWindow) {
     self.parent = parent
     view.localDragBand = 0
+    window.styleMask = [.borderless, .resizable]
+    view.layer?.cornerRadius = 10
+    view.layer?.masksToBounds = true
   }
 
   public init(windowId: Int, title: String) {
     self.windowId = windowId
     view = RemoteView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
-    let panel = Panel(contentRect: view.frame, styleMask: [.borderless, .resizable, .miniaturizable], backing: .buffered, defer: false)
+    let panel = Panel(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                      backing: .buffered, defer: false)
+    panel.titlebarAppearsTransparent = true
+    panel.titleVisibility = .hidden
+    panel.titlebarSeparatorStyle = .none
+    // The green button zooms the remote window; full screen is not one of its states.
+    panel.collectionBehavior.insert(.fullScreenNone)
     window = panel
     super.init()
     view.windowId = windowId
     view.localDragBand = Self.titleBand
     view.wantsLayer = true
-    view.layer?.cornerRadius = 10
-    view.layer?.masksToBounds = true
     window.contentView = view
+    cover.isHidden = true
+    view.addSubview(cover)
+    view.onKeyframe = { [weak self] sample in self?.probe(sample) }
     window.title = title
     window.hasShadow = true
     window.isOpaque = false
@@ -110,10 +126,6 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     window.delegate = self
     window.isReleasedWhenClosed = false
     window.minSize = NSSize(width: 160, height: 80)
-    view.addSubview(lights)
-    lights.onClose = { [weak self] in self?.onCloseRemote?() }
-    lights.onMinimize = { [weak self] in self?.window.miniaturize(nil) }
-    lights.onZoom = { [weak self] in self?.onZoomRemote?() }
     view.onInput = { [weak self] in self?.onInput?($0) }
     view.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
     view.onChord = { [weak self] in
@@ -152,26 +164,94 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   /// Rounds this window as much as the remote one, so none of the picture's corners shows black.
   public func setCornerRadius(_ radius: Double) {
-    let scale = view.bounds.width / max(1, remoteFrame?.width ?? view.bounds.width)
-    view.layer?.cornerRadius = CGFloat(radius) * scale
-    view.layer?.cornerCurve = .continuous
+    remoteRadius = radius
+    applyCornerRadius()
+  }
+
+  private static let setRadius = NSSelectorFromString("_setCornerRadius:")
+
+  private func applyCornerRadius() {
+    guard let remoteRadius else { return }
+    let radius = CGFloat(remoteRadius) * view.bounds.width / max(1, remoteFrame?.width ?? view.bounds.width)
+    if parent == nil, window.responds(to: Self.setRadius) {
+      // AppKit's own corners (private, macOS 11+): the content, the border and the shadow all follow.
+      typealias Setter = @convention(c) (AnyObject, Selector, Double) -> Void
+      unsafeBitCast(window.method(for: Self.setRadius), to: Setter.self)(window, Self.setRadius, Double(radius))
+    } else {
+      view.layer?.cornerRadius = radius
+      view.layer?.cornerCurve = .continuous
+    }
     window.invalidateShadow()
   }
 
   /// The remote window's frame: the first places and sizes this window, later ones move it by as
   /// much as the remote one moved (an app moving its own window), and size it when not resizing here.
-  /// The remote window's buttons (from its top left) and the title bar colour around them: this
-  /// window's own go over them, hiding the badge macOS shows there while it is captured.
-  public func showButtons(_ buttons: WindowFrame?, background: String?) {
+  /// The remote window's buttons (from its top left): this window's own go where they are (macOS
+  /// hides them from the capture). The title bar colour is no longer needed: nothing is covered.
+  public func showButtons(_ buttons: WindowFrame?, background _: String?) {
     remoteButtons = buttons.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
-    if let color = TrafficLightsLayout.color(hex: background) { lights.background = color }
+    placeLights()
+  }
+
+  private static let groupOffset = "standardWindowButtonGroupOffset"
+
+  /// Reads a keyframe off the main thread: the title bar's colour beside the buttons, and the corners.
+  private func probe(_ sample: CMSampleBuffer) {
+    guard !probing, let remoteFrame else { return }
+    probing = true
+    let width = CGFloat(remoteFrame.width), buttons = parent == nil ? remoteButtons : nil
+    nonisolated(unsafe) let sample = sample
+    DispatchQueue.global(qos: .utility).async {
+      PictureProbe.decode(sample) { buffer in
+        nonisolated(unsafe) let buffer = buffer
+        let reading = buffer.map { PictureProbe.read($0, windowWidth: width, buttons: buttons) }
+        DispatchQueue.main.async { [weak self] in self?.apply(reading, buttons: buttons) }
+      }
+    }
+  }
+
+  private func apply(_ reading: PictureProbe.Reading?, buttons: CGRect?) {
+    probing = false
+    guard let reading else { return }
+    if let background = reading.backgroundColor, buttons == remoteButtons { cover.color = NSColor(cgColor: background) }
+    // The other Mac cannot measure while it records the window; the picture can.
+    if let radius = reading.cornerRadius, remoteRadius.map({ abs($0 - radius) > 1 }) ?? true {
+      Self.log.notice("fusion: corners \(radius) from the picture")
+      setCornerRadius((radius * 2).rounded() / 2)
+    }
     placeLights()
   }
 
   private func placeLights() {
-    // A child (a menu, a panel) has no buttons of its own to stand in for.
-    guard parent == nil, let remoteFrame else { lights.place(buttons: nil, scale: 1, in: view.bounds); return }
-    lights.place(buttons: remoteButtons, scale: view.bounds.width / max(1, remoteFrame.width), in: view.bounds)
+    applyCornerRadius()
+    cover.isHidden = true
+    // A child (a menu, a panel) is borderless: no buttons.
+    guard parent == nil, let remoteFrame, window.styleMask.contains(.titled) else { return }
+    // A remote window without buttons (a borderless one) shows none here either.
+    for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(kind)?.isHidden = remoteButtons == nil }
+    guard let remoteButtons else { return }
+    let scale = view.bounds.width / max(1, remoteFrame.width)
+    let badge = PictureProbe.cover(buttons: remoteButtons)
+    cover.frame = CGRect(x: badge.minX * scale, y: view.bounds.height - badge.maxY * scale, width: badge.width * scale, height: badge.height * scale)
+    cover.isHidden = cover.color == nil
+    let style = FusionTitleBar.style(buttons: remoteButtons, scale: scale)
+    let canMove = window.responds(to: NSSelectorFromString(Self.groupOffset))
+    if titleBar?.style != style {
+      if let toolbarStyle = style.toolbarStyle {
+        if window.toolbar == nil { window.toolbar = NSToolbar(identifier: "fusion") }
+        window.toolbarStyle = toolbarStyle
+      } else {
+        window.toolbar = nil
+      }
+      if canMove { window.setValue(NSValue(size: .zero), forKey: Self.groupOffset) }
+      window.contentView?.superview?.layoutSubtreeIfNeeded()
+      guard let close = window.standardWindowButton(.closeButton) else { return }
+      titleBar = (style, close.convert(close.bounds, to: nil))
+      Self.log.notice("fusion: title bar \(String(describing: style), privacy: .public) for buttons \(String(describing: remoteButtons), privacy: .public)")
+    }
+    guard canMove, let titleBar else { return }
+    let dx = FusionTitleBar.offset(buttons: remoteButtons, scale: scale, localClose: titleBar.close)
+    window.setValue(NSValue(size: CGSize(width: dx, height: 0)), forKey: Self.groupOffset)
   }
 
   public func follow(_ frame: WindowFrame) {
@@ -233,6 +313,11 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   public func windowDidResize(_ notification: Notification) { placeLights() }
   public func windowDidBecomeKey(_ notification: Notification) { onFocus?() }
   public func windowDidResignKey(_ notification: Notification) { view.releaseKeys() }
+
+  public func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+    onZoomRemote?()
+    return false
+  }
 
   public func windowShouldClose(_ sender: NSWindow) -> Bool {
     onCloseRemote?()

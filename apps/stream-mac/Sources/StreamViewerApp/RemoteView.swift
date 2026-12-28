@@ -19,6 +19,11 @@ public final class RemoteView: NSView {
     didSet { display.videoGravity = windowId == nil ? .resizeAspect : .resize }
   }
   public var localDragBand: CGFloat = 0
+  /// Every keyframe as it is shown, for reading the picture (a fusion window's title bar colour).
+  public var onKeyframe: ((CMSampleBuffer) -> Void)?
+  /// Clicks in a fusion window's title bar are the remote window's; a drag there moves this one
+  /// only through `localDragBand`.
+  public override var mouseDownCanMoveWindow: Bool { false }
   private var pendingDown: NSEvent?
   /// ⌥⌘ held alone: the outline mode (whole screen) or Put Back (a fusion window).
   public var onChord: (() -> Void)?
@@ -130,6 +135,7 @@ public final class RemoteView: NSView {
       if !unit.key { return }
     }
     renderer.enqueue(sample)
+    if unit.key { onKeyframe?(sample) }
   }
 
   // MARK: - Input
