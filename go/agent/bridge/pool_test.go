@@ -1,10 +1,12 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -203,5 +205,85 @@ func TestNoFallbackOnUnauthorizedOrPlaintext(t *testing.T) {
 	defer p.Close()
 	if err = acquire(t, p).Call(t.Context(), "lookup", nil, nil); !errors.Is(err, ErrAuth) || calls.Load() != 1 {
 		t.Fatal(err, calls.Load())
+	}
+}
+
+// Connections open on demand, so having none says nothing. What fails and what
+// breaks in use has to show.
+func TestABridgeThatIsDownShows(t *testing.T) {
+	var status atomic.Int32
+	status.Store(503)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if code := status.Load(); code != 0 {
+			http.Error(w, "away", int(code))
+			return
+		}
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		_ = wsjson.Write(r.Context(), ws, map[string]any{"type": "hello", "protocol": 1, "role": "agent", "routeVersion": 1, "maxFrameBytes": 4096, "windowBytes": 8192})
+		for {
+			var f frame
+			if wsjson.Read(r.Context(), ws, &f) != nil {
+				return
+			}
+			if f.Type == "die" && f.Seq == 2 {
+				return
+			}
+			_ = wsjson.Write(r.Context(), ws, reply{Type: "ack", ID: f.ID, Seq: f.Seq})
+		}
+	}))
+	defer server.Close()
+	var out bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(before)
+	p, err := New(Config{Role: "agent", URL: strings.Replace(server.URL, "http", "ws", 1), Version: 1, Token: rand.Text() + rand.Text(), Idle: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if b := p.Budget(); !b.Up {
+		t.Fatal("down before anything was tried")
+	}
+	s := acquire(t, p)
+	if s.Call(t.Context(), "open", nil, nil) == nil {
+		t.Fatal("connected")
+	}
+	// It tries twice, and says so once.
+	if b := p.Budget(); b.Up || b.Failed != 2 || b.Dials != 2 || strings.Count(out.String(), "a bridge cannot connect") != 1 || !strings.Contains(out.String(), "role=agent reason=unavailable") {
+		t.Fatal(b, out.String())
+	}
+	status.Store(401)
+	_ = s.Call(t.Context(), "open", nil, nil)
+	if b := p.Budget(); b.Failed != 3 || !strings.Contains(out.String(), "role=agent reason=unauthorized") {
+		t.Fatal(b, out.String())
+	}
+	// Whoever gave up waiting says nothing about the bridge.
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	_ = s.Call(gone, "open", nil, nil)
+	status.Store(0)
+	if err := s.Call(t.Context(), "open", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b := p.Budget(); !b.Up || b.Failed != 3 || b.Broken != 0 || !strings.Contains(out.String(), "a bridge connects again") {
+		t.Fatal(b, out.String())
+	}
+	_ = s.Call(t.Context(), "die", nil, nil)
+	if b := p.Budget(); b.Broken == 0 {
+		t.Fatal(b)
+	}
+	broken := p.Budget().Broken
+	s.Close()
+	for deadline := time.Now().Add(3 * time.Second); p.Budget().Connections > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not closed")
+		}
+	}
+	if b := p.Budget(); b.Broken != broken {
+		t.Fatal("an idle connection that was closed counts as broken", b)
 	}
 }

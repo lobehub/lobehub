@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { getAgentLoopObservation } from '../../../utils/agentLoopObservation/registry';
 import {
+  countNewTopic,
   hostBridge,
   hostCall,
   hostPhase,
@@ -15,6 +16,28 @@ import { countExecutingAgentRuns, recordAgentLoopIo } from './agentLoop';
 import { installLoopHostMetrics } from './loopHost';
 
 describe('Go turn host observation', () => {
+  it('tells why a new topic did not get the Go engine', async () => {
+    const registry = new Registry();
+    const uninstall = installLoopHostMetrics([registry]);
+    try {
+      countNewTopic('chosen');
+      countNewTopic('switch_off');
+      countNewTopic('switch_off');
+      const metrics = await registry.metrics();
+      for (const line of [
+        '{engine="go-v1",reason="chosen"} 1',
+        '{engine="legacy",reason="switch_off"} 2',
+        '{engine="legacy",reason="switch_unreadable"} 0',
+        '{engine="legacy",reason="not_deployed"} 0',
+        '{engine="legacy",reason="unsupported"} 0',
+      ])
+        expect(metrics).toContain(`lobehub_loop_new_topics_total${line}`);
+    } finally {
+      uninstall();
+    }
+    expect(() => countNewTopic('chosen')).not.toThrow();
+  });
+
   it('attributes concurrent SQL, Redis and object timings to the innermost scope', async () => {
     const registry = new Registry();
     const uninstall = installLoopHostMetrics([registry]);

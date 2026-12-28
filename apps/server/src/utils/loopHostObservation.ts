@@ -20,11 +20,22 @@ type HostPhase =
   | 'trace.read_timing';
 
 type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
+
+/**
+ * What became of a new topic whose agent is set to the Go engine. `chosen` runs there. The others
+ * run on the previous engine: new topics are switched off (`switch_off`), nobody could read whether
+ * they are (`switch_unreadable`), this server has no Go engine (`not_deployed`), or the Go engine
+ * cannot serve what started the topic (`unsupported`).
+ */
+export type NewTopicOutcome =
+  'chosen' | 'not_deployed' | 'switch_off' | 'switch_unreadable' | 'unsupported';
+
 export interface HostObserver {
   /** A call of this server to the Go worker. `code` is `ok` or the name of a Connect code. */
   call?: (method: string, ms: number, code: string) => void;
   duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
   io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
+  newTopic?: (outcome: NewTopicOutcome) => void;
   volume: (kind: 'trace.download', size: number) => void;
 }
 export const hostBridge = globalThis as typeof globalThis & { [LOOP_HOST_OBSERVER]?: HostObserver };
@@ -45,6 +56,12 @@ export function hostVolume(kind: Parameters<HostObserver['volume']>[0], count: n
 
 export const hostCall = (method: string, ms: number, code: string) =>
   report((o) => o.call?.(method, ms, code));
+
+/**
+ * Counts a new topic once its engine is decided. Only for agents that are set to the Go engine:
+ * a topic that was never meant to use it is no fallback.
+ */
+export const countNewTopic = (outcome: NewTopicOutcome) => report((o) => o.newTopic?.(outcome));
 
 function observeObjectIo(ms: number, bytes?: number) {
   const phase = (currentObservationScope()?.step as HostStep | undefined)?.[HOST_PHASE];

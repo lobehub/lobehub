@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/observe"
 )
 
@@ -114,5 +116,36 @@ func TestMetricsSurviveTheSharedStore(t *testing.T) {
 	text = scrape(t, cfg.Metrics)
 	if !strings.Contains(text, `loop_gateway_redis_up{engine="go-v1"} 0`) || !strings.Contains(text, "loop_gateway_connections{") || strings.Contains(text, "loop_gateway_running{") {
 		t.Fatal(text)
+	}
+}
+
+// Both ways to read the numbers tell how each bridge is.
+func TestMetricsTellTheBridgesApart(t *testing.T) {
+	secret := func() string { return rand.Text() + rand.Text() }
+	away := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "away", 503) }))
+	defer away.Close()
+	peer := func(role string) *bridge.Config {
+		return &bridge.Config{Role: role, URL: strings.Replace(away.URL, "http", "ws", 1), Token: secret(), Version: 1}
+	}
+	cfg := Config{Mode: "hybrid", ServiceToken: secret(), AdminToken: secret(), JWTSecret: secret(), AgentBridge: peer("agent"), DeviceBridge: peer("device"), Metrics: observe.NewRegistry(observe.Info{Service: "gateway"})}
+	s := replica(t, cfg)
+	stream, err := s.agentPeer.Acquire("op_go_1", "owner", "s", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if stream.Call(t.Context(), "open", nil, nil) == nil {
+		t.Fatal("connected")
+	}
+	labelled, plain := scrape(t, cfg.Metrics), string(adminRead(t, s, "/metrics", "", 200))
+	for role, want := range map[string][2]string{"agent": {"0", "2"}, "device": {"1", "0"}} {
+		for name, value := range map[string]string{"peer_up": want[0], "peer_dials_failed_total": want[1], "peer_broken_total": "0", "peer_pending": "0"} {
+			if line := "loop_gateway_" + name + `{engine="go-v1",role="` + role + `"} ` + value + "\n"; !strings.Contains(labelled, line) {
+				t.Error(line)
+			}
+			if line := "loop_gateway_" + name + `{role="` + role + `"} ` + value + "\n"; !strings.Contains(plain, line) {
+				t.Error(line)
+			}
+		}
 	}
 }

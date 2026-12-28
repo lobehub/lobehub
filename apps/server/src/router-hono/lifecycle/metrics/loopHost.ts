@@ -4,12 +4,22 @@ import {
   hostBridge,
   type HostObserver,
   LOOP_HOST_OBSERVER,
+  type NewTopicOutcome,
 } from '../../../utils/loopHostObservation';
 
 const buckets = [
   0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5,
   10, 20, 30, 60, 120, 300, 600, 1800, 3600, 7200,
 ];
+
+const outcomes: NewTopicOutcome[] = [
+  'chosen',
+  'not_deployed',
+  'switch_off',
+  'switch_unreadable',
+  'unsupported',
+];
+const engineOf = (outcome: NewTopicOutcome) => (outcome === 'chosen' ? 'go-v1' : 'legacy');
 
 export function installLoopHostMetrics(registers: Registry[]) {
   const phaseDuration = new Histogram({
@@ -51,6 +61,14 @@ export function installLoopHostMetrics(registers: Registry[]) {
     registers,
     labelNames: ['method', 'code'] as const,
   });
+  const newTopics = new Counter({
+    name: 'lobehub_loop_new_topics_total',
+    help: 'New topics of agents that are set to the Go engine: the engine that they got, and why.',
+    registers,
+    labelNames: ['engine', 'reason'] as const,
+  });
+  // Rates and alerts need the zero before the first one.
+  for (const reason of outcomes) newTopics.inc({ engine: engineOf(reason), reason }, 0);
   const observe: HostObserver = {
     call: (method, ms, code) => calls.observe({ method, code }, ms / 1000),
     duration: (phase, ms, outcome) => phaseDuration.observe({ phase, outcome }, ms / 1000),
@@ -64,6 +82,7 @@ export function installLoopHostMetrics(registers: Registry[]) {
         ioWithoutSize.inc({ phase, resource });
       }
     },
+    newTopic: (reason) => newTopics.inc({ engine: engineOf(reason), reason }),
     volume: (stage, n) => traceBytes.inc({ stage }, n),
   };
   hostBridge[LOOP_HOST_OBSERVER] = observe;

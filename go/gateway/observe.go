@@ -119,15 +119,20 @@ func (n numbers) Collect(out chan<- prometheus.Metric) {
 			give(name, seriesHelp[name], float64(value), nil)
 		}
 	}
+	for _, role := range []string{"agent", "device"} {
+		if up, enabled := values["bridge_"+role+"_up"]; enabled {
+			give("peer_up", bridgeUpHelp, float64(up), []string{"role"}, role)
+		}
+	}
 	for _, metric := range bridgeMetrics {
 		name := metric.key
 		if metric.counter {
 			name += "_total"
 		}
-		give("bridge_"+name, "", float64(values["bridge_"+metric.key]), nil)
+		give("bridge_"+name, metric.help, float64(values["bridge_"+metric.key]), nil)
 		for _, role := range []string{"agent", "device"} {
 			if value, enabled := values["bridge_"+role+"_"+metric.key]; enabled {
-				give("peer_"+name, "", float64(value), []string{"role"}, role)
+				give("peer_"+name, metric.help, float64(value), []string{"role"}, role)
 			}
 		}
 	}

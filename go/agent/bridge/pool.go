@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -59,6 +60,8 @@ type Pool struct {
 	handshakes, reconnects, busy, wireBytes    atomic.Uint64
 	dials, sent, received, readBytes, declined atomic.Uint64
 	idleCloses, idleNanos                      atomic.Uint64
+	failed, broken                             atomic.Uint64
+	trouble                                    atomic.Value // why the last connection failed, or empty
 	connected, inflight, pendingBytes          atomic.Int64
 	frameCapacity, windowCapacity              atomic.Int64
 }
@@ -176,6 +179,11 @@ type Budget struct {
 	Streams, Connections, Idle, Pending, Bytes, Handshakes, Reconnects, Rejected, Written uint64
 	Dials, Sent, Received, ReadBytes, Declined, Acknowledged, IdleCloses, IdleMillis      uint64
 	FrameCapacity, WindowCapacity                                                         uint64
+	// Failed connections did not open. Broken ones were lost while in use.
+	Failed, Broken uint64
+	// Up is whether the last connection opened, or none was tried yet. Bridges
+	// connect when they are needed, so no connection is no outage.
+	Up bool
 }
 
 func (p *Pool) Budget() Budget {
@@ -183,6 +191,7 @@ func (p *Pool) Budget() Budget {
 	v.Dials, v.Sent, v.Received = p.dials.Load(), p.sent.Load(), p.received.Load()
 	v.ReadBytes, v.Acknowledged, v.Declined = p.readBytes.Load(), p.forwarded.Load(), p.declined.Load()
 	v.IdleCloses, v.IdleMillis = p.idleCloses.Load(), p.idleNanos.Load()/uint64(time.Millisecond)
+	v.Failed, v.Broken, v.Up = p.failed.Load(), p.broken.Load(), p.reason() == ""
 	v.FrameCapacity, v.WindowCapacity = uint64(p.frameCapacity.Load()), uint64(p.windowCapacity.Load())
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -193,6 +202,36 @@ func (p *Pool) Budget() Budget {
 		}
 	}
 	return v
+}
+
+func (p *Pool) reason() string {
+	reason, _ := p.trouble.Load().(string)
+	return reason
+}
+
+// dialed counts how a connection went, and tells when that changes.
+func (p *Pool) dialed(ctx context.Context, err error) {
+	reason := ""
+	switch {
+	case p.ctx.Err() != nil || err != nil && errors.Is(ctx.Err(), context.Canceled):
+		return
+	case errors.Is(err, ErrAuth):
+		reason = "unauthorized"
+	case errors.Is(err, ErrProtocol):
+		reason = "incompatible"
+	case err != nil:
+		reason = "unavailable"
+	}
+	if err != nil {
+		p.failed.Add(1)
+	}
+	switch before, _ := p.trouble.Swap(reason).(string); {
+	case before == reason:
+	case reason == "":
+		slog.Info("a bridge connects again", "role", p.cfg.Role)
+	default:
+		slog.Warn("a bridge cannot connect", "role", p.cfg.Role, "reason", reason)
+	}
 }
 
 func (p *Pool) Close() {
@@ -345,6 +384,13 @@ func (link *peer) connect(ctx context.Context, p *Pool) (*socket, error) {
 			return link.current, nil
 		}
 	}
+	c, err := link.open(ctx, p)
+	p.dialed(ctx, err)
+	return c, err
+}
+
+// open makes a new connection. The caller holds link.dial.
+func (link *peer) open(ctx context.Context, p *Pool) (*socket, error) {
 	u, _ := url.Parse(p.cfg.URL)
 	u.Path = strings.TrimRight(u.Path, "/") + path
 	u.RawQuery = url.Values{"target": {link.key.target}, "scope": {link.key.scope}, "routeVersion": {strconv.FormatUint(p.cfg.Version, 10)}, "protocol": {"1"}}.Encode()
@@ -421,6 +467,9 @@ func (c *socket) fail() bool {
 	p.mu.Lock()
 	if link.live == c {
 		link.live = nil
+		if link.refs > 0 && p.ctx.Err() == nil {
+			p.broken.Add(1)
+		}
 		if link.refs == 0 && p.peers[link.key] == link {
 			delete(p.peers, link.key)
 			link.idle.Stop()
