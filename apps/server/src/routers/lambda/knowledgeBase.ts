@@ -21,6 +21,7 @@ import {
   fileIntoLibrary,
   openAgentSpace,
 } from '@/server/services/agentSpace';
+import { copyStoredBody } from '@/server/services/document/bodyStorage';
 import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { FileService } from '@/server/services/file';
 import {
@@ -259,6 +260,7 @@ export const knowledgeBaseRouter = router({
         input.targetWorkspaceId,
         ctx.userId,
         input.targetVisibility,
+        { copyStoredBody },
       );
     }),
 

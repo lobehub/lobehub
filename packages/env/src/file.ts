@@ -26,6 +26,7 @@ export const getFileConfig = () => {
     runtimeEnv: {
       CHUNKS_AUTO_EMBEDDING: process.env.CHUNKS_AUTO_EMBEDDING !== '0',
       CHUNKS_AUTO_GEN_METADATA: process.env.CHUNKS_AUTO_GEN_METADATA !== '0',
+      DOCUMENT_BODY_S3_ENABLED: process.env.DOCUMENT_BODY_S3_ENABLED === '1',
       EMBEDDING_BATCH_SIZE: process.env.EMBEDDING_BATCH_SIZE,
       EMBEDDING_CONCURRENCY: process.env.EMBEDDING_CONCURRENCY,
 
@@ -46,6 +47,12 @@ export const getFileConfig = () => {
     server: {
       CHUNKS_AUTO_EMBEDDING: z.boolean(),
       CHUNKS_AUTO_GEN_METADATA: z.boolean(),
+      /**
+       * `1` stores page bodies over 512 KiB in S3 instead of the database row.
+       * Off by default. Turn it on only once every server reads stored bodies;
+       * turning it off again writes new saves inline, and stored bodies stay readable.
+       */
+      DOCUMENT_BODY_S3_ENABLED: z.boolean(),
       EMBEDDING_BATCH_SIZE: z.coerce.number().int().positive().default(50),
       EMBEDDING_CONCURRENCY: z.coerce.number().int().positive().default(10),
 
