@@ -23,7 +23,8 @@ for _, item in ipairs(items) do redis.call('ZADD', KEYS[1], ARGV[3], item) end
 return items`;
 
 export function redisStore(redis: Redis, deploymentId: string): HostStore {
-  const prefix = `loop:host:${deploymentId}:`;
+  // `loop:` belongs to the Go engine, whose account may be limited to it. Nothing here uses it.
+  const prefix = `loop-host:${deploymentId}:`;
   const channel = `${prefix}events`;
   const ttl = (ms: number) => Math.max(1, Math.trunc(ms));
   return {

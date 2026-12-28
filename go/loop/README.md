@@ -43,7 +43,7 @@ each process with only its own secrets. Never expose them in client config.
 | `LOOP_GATEWAY_URL`                         | Host                                     | Browser-facing gateway base used by the v2 mux                                                                                                                                                                                                                                 |
 | `LOOP_WORKER_URL`                          | Host                                     | Worker base URL                                                                                                                                                                                                                                                                |
 | `LOOP_DEPLOYMENT_ID`                       | Host, workers, watchdog, device gateways | Stable execution namespace shared by all replicas                                                                                                                                                                                                                              |
-| `LOOP_CHECKPOINT_REDIS_URL`                | Workers, watchdog, local device gateways | Required private Redis endpoint, TLS outside loopback                                                                                                                                                                                                                          |
+| `LOOP_CHECKPOINT_REDIS_URL`                | Workers, watchdog, local device gateways | Required private Redis endpoint, TLS outside loopback. See [durable execution](#durable-execution)                                                                                                                                                                             |
 | `LOOP_GATEWAY_ADMIN_TOKEN`                 | Gateway, operator                        | Optional private admin credential                                                                                                                                                                                                                                              |
 | `LOOP_ADMIN_TOKEN`                         | Host, operator                           | Separate credential for persistent administrative commands                                                                                                                                                                                                                     |
 | `LOOP_DEVICE_GATEWAY_INTERNAL_URL`         | Worker                                   | Private base of the gateway that serves devices. Without it the host makes the calls of devices                                                                                                                                                                                |
@@ -105,9 +105,13 @@ bounded replay window. A gap requires a fresh authorized host view.
 
 ## Durable execution
 
-Use a dedicated, private Redis 7+ or Valkey with enough headroom for concurrent
-working sets. Use `rediss://` outside loopback. Keep it separate from the legacy
-Upstash service. What it promises decides what a failure of Redis costs:
+Use a private Redis 7+ or Valkey with enough headroom for concurrent working
+sets, and `rediss://` outside loopback. LobeHub may use the same instance. Every
+key and channel of these services starts with `loop:`, so give them an account of
+their own that reaches `loop:*` and nothing else, or make sure that no other
+program uses this prefix. LobeHub Server does not, and these services never read
+or write its keys. Memory and the settings below are shared by everyone on an
+instance. What it promises decides what a failure of Redis costs:
 
 - **Your own server (recommended settings):** `appendonly yes`,
   `appendfsync always` and `maxmemory-policy noeviction`. A turn then continues

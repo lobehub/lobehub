@@ -14,7 +14,7 @@ const redis = url ? new Redis(url) : undefined;
 
 afterAll(async () => {
   if (!redis) return;
-  const keys = await redis.keys(`loop:host:${deployment}:*`);
+  const keys = await redis.keys(`loop-host:${deployment}:*`);
   if (keys.length) await redis.del(...keys);
   redis.disconnect();
 });
@@ -23,6 +23,26 @@ const stores: [string, (() => HostStore) | undefined][] = [
   ['memory', memoryStore],
   ['Redis', redis && (() => redisStore(redis, deployment))],
 ];
+describe.skipIf(!redis)('names in Redis', () => {
+  // The Go engine may share the instance, with an account that reaches `loop:*` alone.
+  it('leaves the `loop:` prefix to the Go engine, for keys and for the channel', async () => {
+    const store = redisStore(redis!, deployment);
+    const listener = vi.fn();
+    await store.subscribe(listener);
+    await store.publish('hello');
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledWith('hello'));
+    await store.set('named', 'a', 60_000);
+    await store.enqueue('named-work', ['a']);
+
+    const mine = `loop-host:${deployment}:`;
+    expect((await redis!.keys(`*${deployment}*`)).sort()).toEqual([
+      `${mine}named`,
+      `${mine}named-work`,
+    ]);
+    expect(await redis!.pubsub('CHANNELS', `*${deployment}*`)).toEqual([`${mine}events`]);
+  });
+});
+
 describe.each(stores)('loop host store in %s', (_name, open) => {
   it.skipIf(!open)('claims a key once until it expires or is deleted', async () => {
     const store = open!();
