@@ -66,7 +66,7 @@ const styles = stylex.create({
   },
 });
 
-/** A skill's published versions, newest first: when on the left, which version and why on the right. */
+/** A skill's published versions, newest first, one line each: when, what changed, and which version at the end. */
 const VersionTimeline = memo<{
   latestVersion?: number | null;
   versions: readonly SkillVersion[];
@@ -103,18 +103,21 @@ const VersionTimeline = memo<{
               <span {...stylex.props(styles.dot, current && styles.dotCurrent)} />
               <span {...stylex.props(styles.lineTail, last && styles.hidden)} />
             </div>
-            <Flexbox gap={6} paddingBlock={'2px 20px'} style={{ minWidth: 0 }}>
-              <Flexbox horizontal align={'center'} gap={6}>
-                <Tag size={'small'}>{`v${version.version}`}</Tag>
+            <Flexbox horizontal gap={12} paddingBlock={'2px 16px'} style={{ minWidth: 0 }}>
+              <Text
+                style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}
+                type={version.note ? undefined : 'secondary'}
+              >
+                {version.note || t('agentOwnedSkill.versions.noNote')}
+              </Text>
+              <Flexbox horizontal align={'center'} flex={'none'} gap={6} height={22}>
                 {current && (
                   <Tag color={'processing'} size={'small'}>
                     {t('agentOwnedSkill.versions.current')}
                   </Tag>
                 )}
+                <Tag size={'small'}>{`v${version.version}`}</Tag>
               </Flexbox>
-              <Text type={version.note ? undefined : 'secondary'}>
-                {version.note || t('agentOwnedSkill.versions.noNote')}
-              </Text>
             </Flexbox>
           </Fragment>
         );
