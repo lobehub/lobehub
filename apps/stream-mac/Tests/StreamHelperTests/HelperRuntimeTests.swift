@@ -62,6 +62,22 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
   try await eventually { app.received("viewer-credential").contains { $0["credential"] as? String == "new" } }
 }
 
+@Test func aRetiringHelperWaitsForTheMacsItShowsToo() async throws {
+  final class Viewing: @unchecked Sendable { var on = true }
+  let viewing = Viewing()
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  h.runtime.isViewing = { viewing.on }
+  let app = try await h.attach()
+  app.send(#"{"type":"retire"}"#)
+  try await Task.sleep(for: .milliseconds(200))
+  // A viewer app still shows another Mac: the update must not close it.
+  #expect(h.exits.exited.isEmpty)
+  viewing.on = false
+  h.runtime.viewingChanged()
+  try await eventually { h.exits.exited == [0] }
+}
+
 @Test func tellsTheAppWhichPermissionToGuideTo() async throws {
   let h = try Harness()
   defer { h.runtime.shutdown() }

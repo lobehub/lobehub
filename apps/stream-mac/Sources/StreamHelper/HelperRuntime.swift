@@ -76,6 +76,15 @@ public final class HelperRuntime: @unchecked Sendable {
 
   /// The menu bar item's contents changed. Called on the runtime's queue.
   public var onIndicator: (@Sendable (HelperIndicator) -> Void)?
+  /// Whether a viewer app still shows another Mac (a retiring helper waits for those too).
+  public var isViewing: @Sendable () -> Bool = { false }
+
+  /// The Macs shown changed: a retiring helper may be done.
+  public func viewingChanged() { queue.async { if self.retiring && self.idle { self.finish() } } }
+
+  /// Nothing published, nothing shown: an update may replace this helper.
+  private var idle: Bool { sessions.publishing.isEmpty && !isViewing() }
+
   /// The app asked to show another Mac (open-viewer).
   public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool, _ udid: String?) -> Void)?
 
@@ -216,7 +225,7 @@ public final class HelperRuntime: @unchecked Sendable {
 
   private func retire() {
     retiring = true
-    if sessions.publishing.isEmpty { finish() }
+    if idle { finish() }
   }
 
   private func follow(_ next: HelperGatewayConfig?) {
@@ -274,7 +283,7 @@ public final class HelperRuntime: @unchecked Sendable {
   private func sessionsChanged() {
     if let app { send(.publishing(sessions.publishing), to: app) }
     indicate()
-    if retiring && sessions.publishing.isEmpty { finish() }
+    if retiring && idle { finish() }
   }
 
   private func knows(_ deviceId: String, _ credential: String?) -> Bool {

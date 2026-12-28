@@ -156,6 +156,18 @@ public final class HelperViewers: @unchecked Sendable {
 
   /// Opening and closing windows is per link: the publisher streams a window while any link has it
   /// open, and a link joining a window already streamed gets a keyframe instead. True when handled.
+  private let showingLock = NSLock()
+  private var showingCount = 0
+  /// Whether another Mac is shown (a session is open).
+  public var isShowing: Bool { showingLock.withLock { showingCount > 0 } }
+  /// A session opened or ended.
+  public var onShowingChanged: (@Sendable () -> Void)?
+
+  private func showingChanged() {
+    showingLock.withLock { showingCount = sessions.count }
+    onShowingChanged?()
+  }
+
   /// The credential a Mac issued this device for unattended access, which the app keeps.
   public var credential: ((String) -> String?)?
   /// A Mac issued one (the person there allowed this device from now on): the app keeps it.
@@ -202,6 +214,7 @@ public final class HelperViewers: @unchecked Sendable {
     if main { session.mainLinks.insert(key) }
     linkSession[key] = session.id
     sessions[session.id] = session
+    showingChanged()
     idsLock.withLock { _ = ids.insert(session.id) }
     let id = session.id
     let timeout = DispatchWorkItem { [weak self] in
@@ -442,6 +455,7 @@ public final class HelperViewers: @unchecked Sendable {
 
   private func finish(_ session: Session, reason: String, notifyPeer: Bool) {
     guard sessions.removeValue(forKey: session.id) != nil else { return }
+    showingChanged()
     idsLock.withLock { _ = ids.remove(session.id) }
     session.connectTimer?.cancel()
     session.disconnectTimer?.cancel()

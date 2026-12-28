@@ -37,10 +37,13 @@ import Testing
   #expect(received.messages.contains { $0.type == "state" && $0.state == "connected" })
   #expect(received.messages.contains { $0.type == "link" })
 
+  #expect(viewers.isShowing)
+
   // The viewer app lets go: the publisher hears close and its session ends.
   app.close()
   try await eventually(5) { relay.kinds.contains("v:close") }
   try await eventually(5) { sessions.publishing.isEmpty }
+  try await eventually(5) { !viewers.isShowing }
 }
 
 @Test func aMacAllowedFromNowOnLetsTheNativeViewerInWithoutAsking() async throws {
