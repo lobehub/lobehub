@@ -1,5 +1,6 @@
 export interface TopicAutoSummaryCursor {
   id: string;
+  imported?: boolean;
   lastMessageUpdatedAt: string;
 }
 

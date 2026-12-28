@@ -118,6 +118,7 @@ describe('dispatchTopicAutoSummary', () => {
       },
       {
         id: 'topic-2',
+        imported: true,
         lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
         userId: 'user-2',
         workspaceId: 'workspace-2',
@@ -148,7 +149,11 @@ describe('dispatchTopicAutoSummary', () => {
     });
     expect(mocks.triggerDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        cursor: { id: 'topic-2', lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z' },
+        cursor: {
+          id: 'topic-2',
+          imported: true,
+          lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
+        },
         processed: 2,
       }),
     );
@@ -222,6 +227,28 @@ describe('dispatchTopicAutoSummary', () => {
         reachedMaxTopics: false,
         scheduled: 1,
         skippedWithoutBudget: 4,
+      });
+    });
+
+    it('reads full pages and stops at maxTopics when few topics are left to schedule', async () => {
+      vi.spyOn(console, 'info').mockImplementation(() => {});
+      mocks.hasBudget.mockImplementation(async (userId: string) => userId !== 'poor');
+      mocks.listCandidates.mockResolvedValue([
+        candidate('poor-1', 'poor'),
+        candidate('rich-1', 'rich'),
+        candidate('rich-2', 'rich'),
+      ]);
+
+      const result = await dispatchTopicAutoSummary(
+        createContext({ maxTopics: 500, pageSize: 3, processed: 499 }),
+      );
+
+      expect(mocks.listCandidates).toHaveBeenCalledWith(expect.objectContaining({ limit: 3 }));
+      expect(scheduledIds()).toEqual(['rich-1']);
+      expect(result).toMatchObject({
+        hasNextPage: false,
+        processed: 500,
+        skippedWithoutBudget: 1,
       });
     });
 

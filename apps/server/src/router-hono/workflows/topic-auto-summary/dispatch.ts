@@ -25,6 +25,16 @@ const boundedInteger = (value: number | undefined, fallback: number, max: number
 
 type Payer = Pick<TopicSummaryCandidate, 'userId' | 'workspaceId'>;
 
+const cursorOf = ({
+  id,
+  imported,
+  lastMessageUpdatedAt,
+}: Pick<TopicSummaryCandidate, 'id' | 'imported' | 'lastMessageUpdatedAt'>) => ({
+  id,
+  imported,
+  lastMessageUpdatedAt,
+});
+
 const payerKeyOf = ({ userId, workspaceId }: Payer) => `${userId}:${workspaceId ?? ''}`;
 
 /** Keys of the payers on this page with nothing left to spend, each checked once. */
@@ -95,11 +105,7 @@ export const dispatchTopicAutoSummary = async (
       candidates += page.length;
       hasNextPage = page.length === limit;
       const last = page.at(-1);
-      if (last && hasNextPage)
-        cursor = {
-          id: last.id,
-          lastMessageUpdatedAt: last.lastMessageUpdatedAt,
-        };
+      if (last && hasNextPage) cursor = cursorOf(last);
       if (!last || !hasNextPage || candidates === remaining) break;
     }
 
@@ -117,7 +123,9 @@ export const dispatchTopicAutoSummary = async (
     };
   }
 
-  const candidates = await listCandidates(payload.cursor, Math.min(pageSize, remaining));
+  // Always a full page: one sized by the few topics left to schedule would crawl through a backlog
+  // without budget a topic at a time.
+  const candidates = await listCandidates(payload.cursor, pageSize);
 
   // A topic skipped here stays a candidate for later runs, so it must not count towards `maxTopics`:
   // the oldest topics come first, and a backlog without budget would use up every run.
@@ -131,7 +139,8 @@ export const dispatchTopicAutoSummary = async (
     );
     for (const key of found) withoutBudget.add(key);
   }
-  const scheduled = candidates.filter((candidate) => !withoutBudget.has(payerKeyOf(candidate)));
+  const affordable = candidates.filter((candidate) => !withoutBudget.has(payerKeyOf(candidate)));
+  const scheduled = affordable.slice(0, remaining);
 
   await Promise.all(
     scheduled.map((candidate) =>
@@ -148,18 +157,14 @@ export const dispatchTopicAutoSummary = async (
 
   const nextProcessed = processed + scheduled.length;
   const skippedWithoutBudget =
-    (payload.skippedWithoutBudget ?? 0) + candidates.length - scheduled.length;
+    (payload.skippedWithoutBudget ?? 0) + candidates.length - affordable.length;
   const last = candidates.at(-1);
-  const hasNextPage =
-    candidates.length === Math.min(pageSize, remaining) && nextProcessed < maxTopics;
+  const hasNextPage = candidates.length === pageSize && nextProcessed < maxTopics;
   if (last && hasNextPage) {
     await runStep(context, `topic-auto-summary:next:${last.id}`, () =>
       TopicAutoSummaryWorkflow.triggerDispatch({
         ...payload,
-        cursor: {
-          id: last.id,
-          lastMessageUpdatedAt: last.lastMessageUpdatedAt,
-        },
+        cursor: cursorOf(last),
         payersWithoutBudget: [...withoutBudget],
         processed: nextProcessed,
         skippedWithoutBudget,
