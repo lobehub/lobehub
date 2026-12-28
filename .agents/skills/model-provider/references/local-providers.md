@@ -8,7 +8,7 @@ Distinguish the API destination from the browser origin. CORS checks the request
 
 Trace the effective request path, including stored browser-request settings and default selectors. An unchecked switch is not proof of a server request. For server requests, loopback refers to the server or container; for browser requests, it refers to the user's machine.
 
-Inspect `isProviderFetchOnClient` in `src/store/aiInfra/slices/aiProvider/selectors.ts`. Its base-URL-only default selects browser requests. The current `providerWhitelist` allows an explicit saved preference to take precedence; membership alone does not change an undefined preference. When a local provider must support an explicit server request without a key, check this path and its tests rather than changing only the provider card.
+Inspect `isProviderFetchOnClient` in `packages/model-bank/src/modelProviders/index.ts`, the one rule the client and the server share. Providers in `LOCAL_FETCH_ON_CLIENT_PROVIDERS` follow the saved preference and default to the device; any other provider with only a base URL runs on the device, unless its card disables browser requests. When a local provider must support an explicit server request without a key, add it to that set and test it rather than changing only the provider card.
 
 Separate the following evidence:
 

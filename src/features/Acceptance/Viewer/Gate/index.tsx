@@ -2,6 +2,8 @@
 
 import { createModal, useModalContext } from '@lobehub/ui';
 
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
+
 import { AcceptanceBundleGate, AcceptanceScope } from '../AcceptanceScope';
 import { useAcceptanceBundle } from '../useAcceptanceBundle';
 import { latestRound } from './dossier';
@@ -48,7 +50,7 @@ export const openGateReportModal = ({
   createModal({
     content: (
       <AcceptanceScope embedded acceptanceId={acceptanceId}>
-        <AcceptanceBundleGate height={320}>
+        <AcceptanceBundleGate height={320} loading={<ArticleSketch style={{ height: 320 }} />}>
           <GateReportContent acceptanceId={acceptanceId} onDecided={onDecided} />
         </AcceptanceBundleGate>
       </AcceptanceScope>

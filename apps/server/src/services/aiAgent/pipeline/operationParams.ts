@@ -49,7 +49,7 @@ export interface InheritedOperationFacts {
 }
 
 /**
- * The run as its operation state is built from it, for either engine. How the
+ * The run as its operation state is built from it. How the
  * operation is stored, scheduled and continued is the caller's.
  */
 export const buildOperationParams = (
