@@ -156,6 +156,7 @@ func New(cfg Config) (*Server, error) {
 			_ = s.Close()
 			return nil, err
 		}
+		s.cluster.db.AddHook(observe.Notifications(cfg.Metrics.Registerer(), observe.NotifyRun, observe.NotifyDevice))
 	}
 	if cfg.ReceiptToken != "" || cfg.GrantToken != "" {
 		var err error

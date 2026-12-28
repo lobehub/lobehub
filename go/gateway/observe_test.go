@@ -102,7 +102,7 @@ func TestMetricsSurviveTheSharedStore(t *testing.T) {
 	text := scrape(t, cfg.Metrics)
 	for _, line := range []string{
 		`agent_runtime_gateway_connections{engine="go-v1"} 1`, `agent_runtime_gateway_publishers{engine="go-v1"} 1`, `agent_runtime_gateway_running{engine="go-v1"} 1`,
-		`agent_runtime_gateway_redis_up{engine="go-v1"} 1`, `agent_runtime_gateway_forwarded_total{engine="go-v1"} `,
+		`agent_runtime_notifications_failed_total{engine="go-v1",kind="run"} 0`, `agent_runtime_gateway_redis_up{engine="go-v1"} 1`, `agent_runtime_gateway_forwarded_total{engine="go-v1"} `,
 	} {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
@@ -114,7 +114,13 @@ func TestMetricsSurviveTheSharedStore(t *testing.T) {
 	if err := s.cluster.db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if s.cluster.db.Publish(t.Context(), s.cluster.channel, "op1").Err() == nil {
+		t.Fatal("a closed client sent something")
+	}
 	text = scrape(t, cfg.Metrics)
+	if !strings.Contains(text, `agent_runtime_notifications_failed_total{engine="go-v1",kind="run"} 1`) {
+		t.Fatal(text)
+	}
 	if !strings.Contains(text, `agent_runtime_gateway_redis_up{engine="go-v1"} 0`) || !strings.Contains(text, "agent_runtime_gateway_connections{") || strings.Contains(text, "agent_runtime_gateway_running{") {
 		t.Fatal(text)
 	}

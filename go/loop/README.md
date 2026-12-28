@@ -222,6 +222,7 @@ only the monitoring reach that port.
 | `agent_runtime_worker_*`          | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host |
 | `agent_runtime_watchdog_*`        | The queue, turns that are not settled, traces that are not written, and what the watchdog repaired or ended  |
 | `agent_runtime_gateway_*`         | Connections, publishers, devices, bridges                                                                    |
+| `agent_runtime_notifications_*`   | Notifications that Redis did not take, from all three. The work goes on, but it is noticed later             |
 | `agent_runtime_build_info`        | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`              |
 
 [`metrics/shared.json`](metrics/shared.json) names the series and labels that
@@ -230,6 +231,7 @@ report of the same events. Tests on both sides read them. Do not give one of
 these names to a number that means something else in one engine.
 
 - No label holds an ID or a model. A provider or trigger that is not in the list becomes `other`.
+- `agent_runtime_notifications_failed_total` counts every `PUBLISH` that a Go service sends itself. One in a script fails with its script, and is not in it.
 - `agent_runtime_gateway_running` and `agent_runtime_gateway_retained` count the whole cluster in every replica. Use `max`, not `sum`.
 - A human answer continues the same run here and begins a new one in the previous engine, so compare rates of failure rather than numbers of runs.
 

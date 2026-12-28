@@ -423,7 +423,7 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 		t.Fatal(text)
 	}
 	for _, name := range []string{
-		`agent_runtime_worker_redis_seconds_count{engine="go-v1",outcome="ok"}`, `agent_runtime_worker_database_seconds_count{engine="go-v1",outcome="ok"}`,
+		`agent_runtime_notifications_failed_total{engine="go-v1",kind="turn"} 0`, `agent_runtime_worker_redis_seconds_count{engine="go-v1",outcome="ok"}`, `agent_runtime_worker_database_seconds_count{engine="go-v1",outcome="ok"}`,
 		`agent_runtime_worker_starts_total{engine="go-v1",outcome="accepted"} 1`, `agent_runtime_worker_turn_wait_seconds_count{engine="go-v1",reason="start"} 1`,
 		`lobehub_agent_runs_executing{engine="go-v1"} 1`,
 	} {

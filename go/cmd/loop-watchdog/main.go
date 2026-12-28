@@ -52,6 +52,7 @@ func run() error {
 	}
 	defer shared.Close()
 	shared.AddHook(counted.Redis())
+	shared.AddHook(observe.Notifications(registry.Registerer(), observe.NotifyTurn))
 	metrics.Pool(registry.Registerer(), "agent_runtime_watchdog", pool.Stat)
 	db, turns := store.New(pool), ledger.New(shared, ledger.Config{Deployment: deployment, Worker: "watchdog-" + rand.Text()})
 	w, err := watchdog.New(watchdog.Config{Ledger: turns, Store: db, Metrics: registry, Engine: engine.New(turns, engine.Config{Store: db, Metrics: counted}), Checks: []watchdog.Check{watchdog.Traces(shared, deployment), watchdog.Receipts(shared, deployment)}})

@@ -143,6 +143,7 @@ func New(c Config) (*Node, error) {
 		return nil, err
 	}
 	shared.AddHook(counted.Redis())
+	shared.AddHook(observe.Notifications(c.Metrics.Registerer(), observe.NotifyTurn, observe.NotifyView))
 	worker := rand.Text()
 	turns := ledger.New(shared, ledger.Config{Deployment: c.Deployment, Worker: worker, Release: c.Release})
 	gate := newGate(c.GatewayURL, c.GatewayToken, c.RequestSecret)
