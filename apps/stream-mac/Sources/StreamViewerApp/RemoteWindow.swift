@@ -311,7 +311,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - frame.width)
       frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - frame.height)
     }
-    window.setFrame(frame, display: true, animate: window.isVisible)
+    resize(to: frame)
     bar.foldable = body.fold != nil
     bar.unfolded = unfolded
     refreshToolbar()

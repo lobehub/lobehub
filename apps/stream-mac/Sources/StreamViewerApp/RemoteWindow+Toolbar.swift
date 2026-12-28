@@ -108,7 +108,22 @@ extension RemoteWindow {
                                     current: window.frame, screen: screen.visibleFrame)
     // A tall source can fit only below the title bar's usual minimum width.
     window.minSize = NSSize(width: min(toolbar.minimumWidth, frame.width), height: 200)
-    window.setFrame(frame, display: true, animate: window.isVisible)
+    resize(to: frame)
+  }
+
+  /// To `frame` from where the window is, animated while it is on screen. setFrame(_:display:animate:)
+  /// no longer animates on macOS 27: it lands at once.
+  func resize(to frame: NSRect) {
+    guard window.isVisible, window.frame != frame else {
+      window.setFrame(frame, display: true)
+      return
+    }
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.25
+      context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      context.allowsImplicitAnimation = true
+      window.animator().setFrame(frame, display: true)
+    }
   }
 
   private func clipboardDone(_ text: String) {
