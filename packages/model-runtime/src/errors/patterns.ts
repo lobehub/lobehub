@@ -915,9 +915,8 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   // ─────────────────────────────────────────────────────────────────────────
   {
     code: AgentRuntimeErrorType.ModelNotFound,
-    match: sub('does not exist or you do not have access to it'),
+    match: { kind: 'regex', value: /(?<!Working directory )does not exist/ },
   },
-  { code: AgentRuntimeErrorType.ModelNotFound, match: sub('does not exist') },
   {
     code: AgentRuntimeErrorType.ModelNotFound,
     match: sub('Model not found, inaccessible, and/or not deployed'),

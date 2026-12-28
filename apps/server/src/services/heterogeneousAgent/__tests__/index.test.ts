@@ -611,7 +611,7 @@ describe('HeterogeneousAgentService', () => {
         { settleWaitingForHuman: true },
       );
       expect(topicModel.updateMetadata).not.toHaveBeenCalled();
-      expect(settleRunningSpy).toHaveBeenCalledWith('op-old', 'done');
+      expect(settleRunningSpy).toHaveBeenCalledWith('op-old', 'done', undefined);
       expect(published).toHaveLength(1);
       expect(published[0].event).toMatchObject({
         data: { operationId: 'op-old', reason: 'success' },

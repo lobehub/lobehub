@@ -17,6 +17,12 @@ export interface ErrorPattern {
   /** Optional upstream errorType scope. When set, only matches errors carrying that errorType. */
   errorType?: string;
 
+  /**
+   * Provider the pattern must never apply to. Used for wordings that also reach us from the
+   * platform's own provider, where a user-side code would hide a failure we have to fix.
+   */
+  exceptProvider?: string;
+
   /** Match rule. */
   match:
     | { kind: 'substring'; value: string; caseInsensitive?: boolean }

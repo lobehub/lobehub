@@ -1,4 +1,5 @@
 import { MARKDOWN_MIME_TYPES } from '@lobechat/const';
+import { getModelFormat } from '@lobechat/utils/modelPreview';
 
 import { isHtmlFile } from '@/components/HtmlPreview';
 
@@ -84,7 +85,16 @@ const matchesFileType = (
 
 /** The renderer a file goes to; `code` is also where unknown bytes are looked at. */
 export type FileKind =
-  'archive' | 'audio' | 'code' | 'html' | 'image' | 'markdown' | 'office' | 'pdf' | 'video';
+  | 'archive'
+  | 'audio'
+  | 'code'
+  | 'html'
+  | 'image'
+  | 'markdown'
+  | 'model'
+  | 'office'
+  | 'pdf'
+  | 'video';
 
 interface FileFields {
   fileName: string;
@@ -94,6 +104,7 @@ interface FileFields {
 
 /** The order matters: a name can match several lists, and the first one that fits wins. */
 export const getFileKind = ({ fileName, fileType, path }: FileFields): FileKind => {
+  if (getModelFormat(fileName, fileType)) return 'model';
   if (isPdfFile({ fileName, fileType, path })) return 'pdf';
 
   const matches = (extensions: string[], mimeTypes: Set<string>) =>

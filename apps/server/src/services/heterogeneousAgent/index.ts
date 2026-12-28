@@ -795,7 +795,7 @@ export class HeterogeneousAgentService {
       // but this operation still owns its durable row and stream. Settle those
       // independent resources instead of leaving the old row `running`.
       try {
-        await this.agentOperationModel.settleRunning(operationId, toCompletionReason(result));
+        await this.agentOperationModel.settleRunning(operationId, completionReason, error);
       } catch (err) {
         log('heteroFinish: failed to settle stale operation row (non-fatal): %O', err);
       }

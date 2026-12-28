@@ -1,6 +1,6 @@
 import { contextReplayMessageIds } from '@lobechat/context-engine';
 import { chainCompressContext } from '@lobechat/prompts';
-import { RequestTrigger } from '@lobechat/types';
+import { type ConversationContext, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
@@ -40,7 +40,7 @@ const createAbortError = () =>
   Object.assign(new Error('Compression cancelled'), { name: 'AbortError' });
 
 export interface ContextCompressionParams extends ContextCompressionOptions {
-  context: Record<string, any>;
+  context: ConversationContext;
   parentOperationId: string;
 }
 

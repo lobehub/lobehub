@@ -7,29 +7,26 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import Loading from '@/components/Loading/CircleLoading';
-import { assistantPath, SKILL_PARAM } from '@/features/SkillCenter/paths';
+import { skillLocationPath } from '@/features/SkillCenter/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
-import { useLocateAgentOwnedSkill } from './useLocateAgentOwnedSkill';
+import { useLocateSkill } from './useLocateSkill';
 
 /**
- * One of an agent's own skills by its id alone (`/skills/:id`): the link a
- * `createSkill` / `updateSkill` result hands out. It opens the skill beside the
- * other skills of the agent that wrote it.
+ * A skill by its id alone (`/skills/:id`): the link `createSkill` / `updateSkill`
+ * and `lh skill` hand out. An agent's own skill opens beside the other skills of
+ * that agent, any other one in the library.
  */
-const AgentOwnedSkillPage = memo(() => {
+const SkillPage = memo(() => {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation('chat');
   const navigate = useWorkspaceAwareNavigate();
-  const { data, error } = useLocateAgentOwnedSkill(id);
-  const agentId = data?.agentId;
+  const { data, error } = useLocateSkill(id);
+  const target = data && skillLocationPath(data);
 
   useEffect(() => {
-    if (agentId && id)
-      navigate(`${assistantPath(agentId)}?${SKILL_PARAM}=${encodeURIComponent(id)}`, {
-        replace: true,
-      });
-  }, [agentId, id, navigate]);
+    if (target) navigate(target, { replace: true });
+  }, [navigate, target]);
 
   if (!id || error)
     return (
@@ -40,6 +37,6 @@ const AgentOwnedSkillPage = memo(() => {
   return <Loading />;
 });
 
-AgentOwnedSkillPage.displayName = 'AgentOwnedSkillPage';
+SkillPage.displayName = 'SkillPage';
 
-export default AgentOwnedSkillPage;
+export default SkillPage;

@@ -36,6 +36,7 @@ export type HeteroErrorKind =
   | 'cli_not_found'
   | 'working_directory_not_found'
   | 'cli_crashed'
+  | 'cli_outdated'
   // provider
   | 'model_unavailable'
   | 'agent_failed';
@@ -264,6 +265,17 @@ export const HETERO_ERROR_SPECS: Record<HeteroErrorKind, HeteroErrorSpec> = {
     numericId: 8003,
     retryable: false,
     severity: 'error',
+  },
+  cli_outdated: {
+    attribution: 'user',
+    category: 'environment',
+    countAsFailure: false,
+    description:
+      'The installed CLI is older than the selected model or the integration needs (`requires a newer version of Codex`).',
+    kind: 'cli_outdated',
+    numericId: 8004,
+    retryable: false,
+    severity: 'warning',
   },
 
   // ─── 9xxx Provider ────────────────────────────────────────────────────
