@@ -160,6 +160,9 @@ public final class HelperRuntime: @unchecked Sendable {
     queue.async { if let app = self.app { self.send(.permissionNeeded(permission), to: app) } }
   }
 
+  /// Has the app restart: permissions allowed while it ran count for a new process only.
+  public func requestRestart() { queue.async { if let app = self.app { self.send(.restartApp, to: app) } } }
+
   public func reportLocalNetworkDenied() { queue.async { if let app = self.app { self.send(.localNetworkDenied, to: app) } } }
 
   // MARK: - On `queue`

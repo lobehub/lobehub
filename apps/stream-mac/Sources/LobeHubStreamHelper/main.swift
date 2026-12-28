@@ -50,6 +50,9 @@ gateway.onDisconnected = {
 }
 sessions.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
 viewers.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
+viewers.onAllowSystemKeys = { missing in
+  if missing == "restart" { box.runtime?.requestRestart() } else { box.runtime?.reportPermissionNeeded(missing) }
+}
 // Warnings and up: libjuice reports a send macOS refused (Local Network privacy) only there.
 PublisherSession.log(level: 3, onLine: {
   sessions.libraryLogged($0)

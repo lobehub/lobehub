@@ -23,8 +23,9 @@ export interface NativeHelperSupervisorDeps {
   connect: () => Promise<HelperLink | undefined>;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
-  onPermissionNeeded: (permission: 'accessibility' | 'screen') => void;
+  onPermissionNeeded: (permission: 'accessibility' | 'inputMonitoring' | 'screen') => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  onRestartApp?: () => void;
   /** Another Mac allowed this device from now on: keep the credential it issued. */
   onViewerCredential: (deviceId: string, credential: string) => void;
   /** How long to wait between connection attempts. */
@@ -193,6 +194,10 @@ export class NativeHelperSupervisor {
       }
       case 'local-network-denied': {
         this.deps.onLocalNetworkDenied();
+        return;
+      }
+      case 'restart-app': {
+        this.deps.onRestartApp?.();
         return;
       }
       case 'viewer-credential': {

@@ -118,14 +118,14 @@ private func keyA(_ down: Bool) -> NSEvent {
   view.onInput = { input in sent.append("\(input)") }
   // ⌘ goes down here, ⌘Tab takes the focus away, and ⌘'s key up goes to the other app.
   view.flagsChanged(with: flags(55, .maskCommand))
-  view.releaseModifiers()
+  view.releaseKeys()
   sent = []
   view.keyDown(with: keyA(true))
   view.keyUp(with: keyA(false))
   #expect(!sent.contains { $0.contains("MetaLeft") && $0.contains("down") })
   // Back here, ⌘ is let go: the view hears it, and it is not a press.
   view.flagsChanged(with: flags(55, .maskCommand))
-  view.releaseModifiers()
+  view.releaseKeys()
   view.flagsChanged(with: flags(55, []))
   sent = []
   view.keyDown(with: keyA(true))

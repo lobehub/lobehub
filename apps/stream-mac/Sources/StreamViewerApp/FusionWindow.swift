@@ -205,7 +205,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   public func windowDidEndLiveResize(_ notification: Notification) { onResized?(window.frame.size) }
   public func windowDidBecomeKey(_ notification: Notification) { onFocus?() }
-  public func windowDidResignKey(_ notification: Notification) { view.releaseModifiers() }
+  public func windowDidResignKey(_ notification: Notification) { view.releaseKeys() }
 
   public func windowShouldClose(_ sender: NSWindow) -> Bool {
     onCloseRemote?()

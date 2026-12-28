@@ -33,6 +33,10 @@ public final class RemoteView: NSView {
   public var deviceBody: DeviceBody? {
     didSet { needsLayout = true }
   }
+  /// Held keys repeat on the other Mac (its desktop); a Simulator or phone repeats them itself.
+  public var forwardsRepeats = true
+  /// Non-modifier keys down on the other Mac, so leaving the window lets go of them too.
+  private var heldKeys: Set<UInt16> = []
   /// Touches instead of a mouse (a device's screen); `touchWheel` keeps the wheel (a phone scrolls).
   public var touchMode = false
   public var touchWheel = false
@@ -254,8 +258,9 @@ public final class RemoteView: NSView {
 
   private func key(_ event: NSEvent, _ phase: PressPhase) {
     // isARepeat raises on a modifier's flagsChanged; only key downs repeat.
-    if event.type == .keyDown, event.isARepeat { return }
+    if event.type == .keyDown, event.isARepeat, !forwardsRepeats { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
+    if event.type == .keyDown { heldKeys.insert(event.keyCode) } else if event.type == .keyUp { heldKeys.remove(event.keyCode) }
     chord.key(code, phase)
   }
 
@@ -283,9 +288,13 @@ public final class RemoteView: NSView {
     (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
   }
 
-  /// Lets go of every modifier held when the window loses focus, so none stays down on the remote.
-  public func releaseModifiers() {
-    for keyCode in pressedModifiers { if let code = InputMapper.code(forKeyCode: keyCode) { emit(.key(.init(code: code, phase: .up))) } }
+  /// Lets go of every key held when the window loses focus or the source changes, so none stays
+  /// down on the remote.
+  public func releaseKeys() {
+    for keyCode in heldKeys.union(pressedModifiers) {
+      if let code = InputMapper.code(forKeyCode: keyCode) { emit(.key(.init(code: code, phase: .up))) }
+    }
+    heldKeys = []
     pressedModifiers = []
     chord.reset()
   }

@@ -15,6 +15,8 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public var onClipboard: ((Data, _ binary: Bool) -> Void)?
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
   public var onLink: ((String) -> Void)?
+  /// Whether the helper took the system shortcuts for this app, else what is missing.
+  public var onSystemKeys: ((Bool, String?) -> Void)?
   public var onClose: (() -> Void)?
 
   public let queue: DispatchQueue
@@ -56,6 +58,12 @@ public final class ViewerLinkClient: @unchecked Sendable {
   }
 
   public func requestKeyframe() { socket.send(ViewerLinkMessage(type: "keyframe").frame()) }
+  /// The window in front wants (or gives back) the system shortcuts; they arrive as this process's keys.
+  public func wantSystemKeys(_ want: Bool) {
+    socket.send(ViewerLinkMessage(type: "system-keys", taken: want, pid: want ? ProcessInfo.processInfo.processIdentifier : nil).frame())
+  }
+  /// "Allow" on the notice: the helper has LobeHub guide to `missing`, or restart.
+  public func allowSystemKeys(_ missing: String) { socket.send(ViewerLinkMessage(type: "allow-system-keys", missing: missing).frame()) }
   public func sendClipboard(_ data: Data, binary: Bool) { socket.send(.clipboard(binary: binary, data: data)) }
   public func sendFiles(_ data: Data, binary: Bool) { socket.send(.files(binary: binary, data: data)) }
   public func close() { socket.close() }
@@ -68,6 +76,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
       case "state": onState?(message.state ?? "", message.reason)
       case "control-open": onControlOpen?()
       case "link": if let link = message.link { onLink?(link) }
+      case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
       case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }
       default: break
       }

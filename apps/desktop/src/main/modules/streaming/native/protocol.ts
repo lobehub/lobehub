@@ -99,11 +99,16 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
     type: z.literal('publishing'),
   }),
   z.object({ type: z.literal('local-network-denied') }),
-  /** Publishing lacks a permission: guide the person at this Mac to it. */
+  /**
+   * Publishing lacks a permission, or a viewer window asked for the system shortcuts without one:
+   * guide the person at this Mac to it.
+   */
   z.object({
-    permission: z.enum(['accessibility', 'screen']),
+    permission: z.enum(['accessibility', 'inputMonitoring', 'screen']),
     type: z.literal('permission-needed'),
   }),
+  /** The permissions are allowed but this LobeHub predates them: only a new process has them. */
+  z.object({ type: z.literal('restart-app') }),
   /** Another Mac allowed this device from now on: keep the credential it issued. */
   z.object({
     credential: z.string().min(1).max(128),

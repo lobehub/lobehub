@@ -15,7 +15,12 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private let status = NSTextField(labelWithString: "")
   private let toast = NSTextField(labelWithString: "")
   private let controls = RemoteControls()
-  private let keys = LHKeyCapture()
+  /// The system shortcuts: whether this window has asked the helper for them, what it still lacks,
+  /// and whether the person dismissed the notice for this window.
+  private var keysWanted = false
+  private var keysMissing: String?
+  private var keysNoticeDismissed = false
+  private var keysNotice: SystemKeysNotice?
   private let link: ViewerLinkClient
   private let deviceId: String
   private let relayOnly: Bool
@@ -109,6 +114,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
     }
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
+    link.onSystemKeys = { [weak self] taken, missing in DispatchQueue.main.async { self?.systemKeysAnswered(taken, missing) } }
     controls.onSelect = { [weak self] source in self?.send(["type": "select", "source": Self.json(source)]) }
     controls.onListWindows = { [weak self] in self?.send(["type": "list-windows"]) }
     controls.onButton = { [weak self] name in
@@ -157,8 +163,13 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
       }
       controls.show(selected: selected.source)
-      if selected.source != showing { view.deviceBody = nil }
+      if selected.source != showing {
+        view.deviceBody = nil
+        view.releaseKeys()
+      }
       showing = selected.source
+      // The desktop repeats a held key only when told; a Simulator or phone repeats it itself.
+      view.forwardsRepeats = selected.source.kind != .simulator && selected.source.kind != .android
       switch selected.source {
       case .simulator, .android:
         view.touchMode = true
@@ -315,6 +326,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   private func stateChanged(_ next: String, _ reason: String?) {
     state = next
+    updateSystemKeys()
     switch next {
     case "connecting": if framesShown == 0 { setStatus(String(localized: "Connecting…")) }
     case "ended":
@@ -374,18 +386,63 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   public func windowDidBecomeKey(_ notification: Notification) {
     session.setInStream(true)
-    // System shortcuts go to the other Mac while this window is in front, when macOS allows it.
-    if LHKeyCapture.hasAccess() { try? keys.start() }
+    updateSystemKeys()
   }
 
   public func windowDidResignKey(_ notification: Notification) {
-    keys.stop()
-    view.releaseModifiers()
+    updateSystemKeys()
+    view.releaseKeys()
     session.setInStream(false)
   }
 
+  /// System shortcuts (⌘Tab, ⌘Space) go to the other Mac while this window is in front and its
+  /// stream is up; connecting or ended, they stay with this Mac. The helper takes them from macOS.
+  private func updateSystemKeys() {
+    let want = window.isKeyWindow && state == "connected"
+    guard want != keysWanted else { return }
+    keysWanted = want
+    link.wantSystemKeys(want)
+    if !want { showKeysNotice(false) }
+  }
+
+  private func systemKeysAnswered(_ taken: Bool, _ missing: String?) {
+    keysMissing = taken ? nil : (missing ?? "accessibility")
+    showKeysNotice(!taken && keysWanted && !keysNoticeDismissed)
+  }
+
+  private func showKeysNotice(_ show: Bool) {
+    guard show else { keysNotice?.removeFromSuperview(); keysNotice = nil; return }
+    guard keysNotice == nil else { return }
+    let notice = SystemKeysNotice(name: window.title)
+    notice.onAllow = { [weak self] in
+      guard let self, let missing = self.keysMissing else { return }
+      if missing == "restart" {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Restart LobeHub?")
+        alert.informativeText = String(localized: "Input Monitoring and Accessibility are allowed, but LobeHub picks them up only after a restart. Remote views and agent runs in progress are interrupted.")
+        alert.addButton(withTitle: String(localized: "Restart"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.beginSheetModal(for: self.window) { [weak self] response in
+          if response == .alertFirstButtonReturn { self?.link.allowSystemKeys("restart") }
+        }
+      } else {
+        self.link.allowSystemKeys(missing)
+      }
+    }
+    notice.onDismiss = { [weak self] in
+      self?.keysNoticeDismissed = true
+      self?.showKeysNotice(false)
+    }
+    view.addSubview(notice)
+    NSLayoutConstraint.activate([
+      notice.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      notice.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+    ])
+    keysNotice = notice
+  }
+
   public func windowWillClose(_ notification: Notification) {
-    keys.stop()
+    if keysWanted { link.wantSystemKeys(false) }
     if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }
     session.close()
     link.close()

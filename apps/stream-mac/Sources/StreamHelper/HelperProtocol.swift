@@ -111,10 +111,12 @@ public enum HelperToApp: Codable, Equatable, Sendable {
   case consentRequest(requestId: Int, viewerDeviceId: String, viewerName: String, credential: String?)
   case publishing([PublishingSession])
   case localNetworkDenied
-  /// `accessibility` or `screen`: the app guides the person at this Mac there.
+  /// `accessibility`, `inputMonitoring` or `screen`: the app guides the person at this Mac there.
   case permissionNeeded(String)
   /// Another Mac issued this device a credential for unattended access: the app keeps it.
   case viewerCredential(deviceId: String, credential: String)
+  /// A permission was allowed while LobeHub ran: only a new process has it, so the app restarts.
+  case restartApp
 
   private enum Keys: String, CodingKey {
     case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions, permission, deviceId
@@ -133,6 +135,7 @@ public enum HelperToApp: Codable, Equatable, Sendable {
     case "publishing": self = .publishing(try c.decode([PublishingSession].self, forKey: .sessions))
     case "local-network-denied": self = .localNetworkDenied
     case "permission-needed": self = .permissionNeeded(try c.decode(String.self, forKey: .permission))
+    case "restart-app": self = .restartApp
     case "viewer-credential":
       self = .viewerCredential(deviceId: try c.decode(String.self, forKey: .deviceId), credential: try c.decode(String.self, forKey: .credential))
     case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown \(other)")
@@ -155,6 +158,7 @@ public enum HelperToApp: Codable, Equatable, Sendable {
     case let .permissionNeeded(permission): try c.encode("permission-needed", forKey: .type); try c.encode(permission, forKey: .permission)
     case let .viewerCredential(deviceId, credential):
       try c.encode("viewer-credential", forKey: .type); try c.encode(deviceId, forKey: .deviceId); try c.encode(credential, forKey: .credential)
+    case .restartApp: try c.encode("restart-app", forKey: .type)
     }
   }
 }

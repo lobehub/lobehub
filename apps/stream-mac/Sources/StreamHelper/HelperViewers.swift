@@ -63,6 +63,10 @@ public final class HelperViewers: @unchecked Sendable {
   public var onLocalNetworkDenied: (@Sendable () -> Void)?
   /// Keeps ICE on one local address (tests use 127.0.0.1); nil uses every interface.
   public var bindAddress: String?
+  /// A viewer's "Allow" for the system shortcuts: `inputMonitoring`, `accessibility` or `restart`.
+  public var onAllowSystemKeys: (@Sendable (String) -> Void)?
+  /// The system shortcuts for the viewer window in front; touched on `queue` only.
+  public var systemKeys = SystemKeys(tap: SessionKeyTap())
 
   public let queue = DispatchQueue(label: "lobehub.stream.helper.viewers")
   private let send: @Sendable (StreamSignal) -> Void
@@ -114,6 +118,14 @@ public final class HelperViewers: @unchecked Sendable {
     switch frame {
     case let .message(data):
       guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
+      if message.type == "system-keys" {
+        systemKeysAsked(message, from: link)
+        return
+      }
+      if message.type == "allow-system-keys" {
+        if let missing = message.missing { onAllowSystemKeys?(missing) }
+        return
+      }
       if message.type == "open", let deviceId = message.deviceId {
         open(deviceId, relayOnly: message.relayOnly ?? false, main: message.main ?? true, link: link)
         if let bundleId = message.bundleId, let session = linkSession[key].flatMap({ sessions[$0] }) { session.linkBundles[key] = bundleId }
@@ -419,8 +431,21 @@ public final class HelperViewers: @unchecked Sendable {
     for link in session.links.values { link.send(frame) }
   }
 
+  private func systemKeysAsked(_ message: ViewerLinkMessage, from link: FrameSocket) {
+    let key = ObjectIdentifier(link)
+    guard message.taken == true, let pid = message.pid else {
+      systemKeys.release(owner: key)
+      return
+    }
+    switch systemKeys.want(owner: key, pid: pid) {
+    case .taken: link.send(ViewerLinkMessage(type: "system-keys", taken: true).frame())
+    case let .refused(missing): link.send(ViewerLinkMessage(type: "system-keys", taken: false, missing: missing).frame())
+    }
+  }
+
   private func detach(_ key: ObjectIdentifier) {
     links[key] = nil
+    systemKeys.release(owner: key)
     guard let id = linkSession.removeValue(forKey: key), let session = sessions[id] else { return }
     session.links[key] = nil
     session.mainLinks.remove(key)
