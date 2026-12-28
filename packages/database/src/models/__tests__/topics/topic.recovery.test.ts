@@ -102,6 +102,21 @@ describe('Topic run recovery', () => {
     expect(await model.update(id, { status: 'unread' }, { clientRunId: 'old' })).toEqual([]);
   });
 
+  it('requires both the current client lease and an unsettled operation for a status write', async () => {
+    await seed({
+      clientRun: { heartbeatAt: ago(1).toISOString(), id: 'owner' },
+      lastSettledOperationId: 'settled',
+    });
+    const resume = (clientRunId: string, runOperationId: string) =>
+      model.update(id, { status: 'running' }, { clientRunId, runOperationId });
+    const before = await read();
+
+    expect(await resume('owner', 'settled')).toEqual([]);
+    expect(await resume('other', 'live')).toEqual([]);
+    expect(await read()).toEqual(before);
+    expect(await resume('owner', 'live')).toHaveLength(1);
+  });
+
   it('renews only the current client run without changing topic ordering or the run clock', async () => {
     await seed();
     await model.update(id, { status: 'running' }, { clientRunId: 'first' });
