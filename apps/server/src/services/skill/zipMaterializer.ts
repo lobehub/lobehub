@@ -1,7 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { agentSkills, agentSkillVersions } from '@lobechat/database/schemas';
 import type { SkillResourceMeta } from '@lobechat/types';
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { sha256 } from 'js-sha256';
 import pMap from 'p-map';
 
@@ -121,7 +121,10 @@ export const ensureSkillZip = async (
     const stored = await fileModel.checkHash(hash);
     const url = stored.isExist && stored.url ? stored.url : `skills/zip/${hash}.zip`;
 
-    // Backfill the cache pointer only while the row still sits at the version we built.
+    // Backfill the cache pointer only while the row still matches the exact
+    // package snapshot we built (version, content, description and resources),
+    // so an in-place same-version revision cannot be overwritten with an
+    // obsolete archive.
     try {
       const versionMatch =
         skill.latestVersion == null
@@ -130,13 +133,44 @@ export const ensureSkillZip = async (
       const zipMatch = skill.zipFileHash
         ? or(isNull(agentSkills.zipFileHash), eq(agentSkills.zipFileHash, skill.zipFileHash))
         : isNull(agentSkills.zipFileHash);
+      const contentMatch =
+        skill.content == null
+          ? isNull(agentSkills.content)
+          : eq(agentSkills.content, skill.content);
+      const descriptionMatch =
+        typeof skill.description === 'string'
+          ? eq(agentSkills.description, skill.description)
+          : undefined;
+      const resourcesJson = JSON.stringify(skill.resources ?? {});
+      const skillResourcesMatch = sql`coalesce(${agentSkills.resources}, '{}'::jsonb) = ${resourcesJson}::jsonb`;
 
       await owner.db
         .update(agentSkills)
         .set({ zipFileHash: hash })
-        .where(and(eq(agentSkills.id, skill.id), versionMatch, zipMatch));
+        .where(
+          and(
+            eq(agentSkills.id, skill.id),
+            versionMatch,
+            zipMatch,
+            contentMatch,
+            descriptionMatch,
+            skillResourcesMatch,
+          ),
+        );
 
       if (skill.latestVersion != null) {
+        const versionZipMatch = skill.zipFileHash
+          ? or(
+              isNull(agentSkillVersions.zipFileHash),
+              eq(agentSkillVersions.zipFileHash, skill.zipFileHash),
+            )
+          : isNull(agentSkillVersions.zipFileHash);
+        const versionDescriptionMatch =
+          typeof skill.description === 'string'
+            ? sql`coalesce(${agentSkillVersions.manifest} ->> 'description', '') = ${skill.description}`
+            : undefined;
+        const versionResourcesMatch = sql`coalesce(${agentSkillVersions.resources}, '{}'::jsonb) = ${resourcesJson}::jsonb`;
+
         await owner.db
           .update(agentSkillVersions)
           .set({ zipFileHash: hash })
@@ -144,7 +178,10 @@ export const ensureSkillZip = async (
             and(
               eq(agentSkillVersions.skillId, skill.id),
               eq(agentSkillVersions.version, skill.latestVersion),
-              isNull(agentSkillVersions.zipFileHash),
+              versionZipMatch,
+              eq(agentSkillVersions.content, skill.content ?? ''),
+              versionDescriptionMatch,
+              versionResourcesMatch,
             ),
           );
       }

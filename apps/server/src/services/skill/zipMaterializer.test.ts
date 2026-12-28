@@ -252,6 +252,47 @@ describe('zipMaterializer', () => {
     expect(v1Row.zipFileHash).toBe(resolved!.zipHash);
   });
 
+  it('does not backfill either skill or version row when the same version is revised in place mid-build', async () => {
+    const oldScript = await seedBlob('print("v1-draft")');
+    const revisedScript = await seedBlob('print("v1-revised")');
+    const skill = await insertSkill({
+      latestVersion: 1,
+      resources: { 'scripts/run.py': { fileHash: oldScript.fileHash, size: oldScript.size } },
+      zipFileHash: null,
+    });
+    const revisedResources = {
+      'scripts/run.py': { fileHash: revisedScript.fileHash, size: revisedScript.size },
+    };
+    const fileService = createFileServiceMock();
+    fileService.getFileByteArray.mockImplementation(async (url: string) => {
+      // Simulate same-operation in-place revision: latestVersion stays 1, zipFileHash stays null.
+      await serverDB
+        .update(agentSkills)
+        .set({ content: 'revised body', resources: revisedResources, zipFileHash: null })
+        .where(eq(agentSkills.id, skill.id));
+      await serverDB
+        .update(agentSkillVersions)
+        .set({ content: 'revised body', resources: revisedResources, zipFileHash: null })
+        .where(eq(agentSkillVersions.skillId, skill.id));
+      return storedBlobs.get(url)!;
+    });
+
+    const resolved = await ensureSkillZip({ db: serverDB, fileService, userId }, skill);
+    expect(resolved).toBeDefined();
+
+    // Neither row may receive the stale archive hash from before the in-place revision.
+    const [latestSkill] = await serverDB
+      .select()
+      .from(agentSkills)
+      .where(eq(agentSkills.id, skill.id));
+    const [v1Row] = await serverDB
+      .select()
+      .from(agentSkillVersions)
+      .where(eq(agentSkillVersions.skillId, skill.id));
+    expect(latestSkill.zipFileHash).toBeNull();
+    expect(v1Row.zipFileHash).toBeNull();
+  });
+
   it('returns undefined when the skill has neither content nor resources', async () => {
     const fileService = createFileServiceMock();
     const resolved = await ensureSkillZip(
