@@ -51,6 +51,13 @@ final class Access: @unchecked Sendable {
   private var currentLink: StreamLink?
   private var device: ClipboardBackend?
 
+  private var windows: Set<UInt32> = []
+  /// The windows streamed on their own: files may be dropped into them.
+  var streamedWindows: Set<UInt32> {
+    get { lock.withLock { windows } }
+    set { lock.withLock { windows = newValue } }
+  }
+
   /// A Simulator's or phone's own clipboard while it is streamed.
   var deviceClipboard: ClipboardBackend? {
     get { lock.withLock { device } }

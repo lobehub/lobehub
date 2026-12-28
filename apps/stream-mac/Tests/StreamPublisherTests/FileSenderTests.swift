@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import StreamPublisher
@@ -10,7 +11,7 @@ private final class Updates: @unchecked Sendable {
 }
 
 /// The viewer's sender and the streamed Mac's receiver over a channel played in memory.
-private func pair(allowed: Bool = true, place: (@Sendable ([URL], (x: Double, y: Double)) async -> DropOutcome)? = nil)
+private func pair(allowed: Bool = true, place: (@Sendable ([URL], (x: Double, y: Double), Int?) async -> DropOutcome)? = nil)
   -> (FileSender, URL, Updates, DispatchQueue) {
   let queue = DispatchQueue(label: "test.files")
   let downloads = FileManager.default.temporaryDirectory.appendingPathComponent("lh-dl-\(UUID().uuidString.prefix(6))")
@@ -66,7 +67,7 @@ private func eventually(_ seconds: Double, _ done: () -> Bool) async throws {
 @Test func aDroppedBatchIsPlacedOnceAllItsFilesArrived() async throws {
   final class Placed: @unchecked Sendable { var names: [String] = []; var point: (Double, Double)? }
   let placed = Placed()
-  let (sender, _, updates, queue) = pair(place: { urls, point in
+  let (sender, _, updates, queue) = pair(place: { urls, point, _ in
     placed.names = urls.map(\.lastPathComponent); placed.point = (point.x, point.y)
     return DropOutcome(dropped: true, app: "Finder")
   })
@@ -78,6 +79,37 @@ private func eventually(_ seconds: Double, _ done: () -> Bool) async throws {
   try await eventually(5) { updates.all.contains(.done(id: 2, savedAs: "two.txt", placedIn: "Finder")) }
   #expect(placed.names == ["one.txt", "two.txt"])
   #expect(placed.point?.0 == 0.25 && placed.point?.1 == 0.75)
+}
+
+@Test func filesDroppedOnAWindowOfTheirOwnAreForThatWindow() async throws {
+  final class Placed: @unchecked Sendable { var windowId: Int?? }
+  let placed = Placed()
+  let (sender, _, updates, queue) = pair(place: { _, _, windowId in
+    placed.windowId = windowId
+    return DropOutcome(dropped: true, app: "TextEdit")
+  })
+  queue.sync {
+    sender.add(id: 1, url: file("note.txt", bytes: 5), batch: 3)
+    sender.place(batch: 3, x: 0.5, y: 0.5, windowId: 4242)
+  }
+  try await eventually(5) { updates.all.contains(.done(id: 1, savedAs: "note.txt", placedIn: "TextEdit")) }
+  #expect(placed.windowId == .some(4242))
+  #expect(ViewerFileMessage.parse(#"{"t":"place","batch":1,"x":0.5,"y":0.5,"windowId":0}"#) == nil)
+}
+
+@Test func aDropOnAWindowLandsWhereThatWindowIsOnlyWhileItIsStreamed() {
+  let access = Access()
+  let frame = CGRect(x: 2000, y: 40, width: 480, height: 320)
+  let frames: (UInt32) -> CGRect? = { $0 == 7 ? frame : nil }
+  #expect(DesktopPublisher.dropFrame(windowId: 7, access: access, frameOf: frames) == nil)
+  access.streamedWindows = [7]
+  #expect(DesktopPublisher.dropFrame(windowId: 7, access: access, frameOf: frames) == frame)
+  // The selected source's, for a viewer that may control it only.
+  #expect(DesktopPublisher.dropFrame(windowId: nil, access: access, frameOf: frames) == nil)
+  access.update(desktopAllowed: true, active: (.display, false), link: nil)
+  #expect(DesktopPublisher.dropFrame(windowId: nil, access: access, frameOf: frames) == nil)
+  access.update(desktopAllowed: true, active: (.display, true), link: nil)
+  #expect(DesktopPublisher.dropFrame(windowId: nil, access: access, frameOf: frames) != nil)
 }
 
 @Test func cancellingTheFileUnderWayLeavesNothingBehind() async throws {

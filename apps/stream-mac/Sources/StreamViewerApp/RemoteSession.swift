@@ -47,7 +47,8 @@ public final class RemoteSession {
   public func setInStream(_ inStream: Bool) { queue.async { self.clipboardSync.setActive(inStream) } }
 
   /// Sends files dropped on the picture and drops them at that point (0..1) on the other Mac.
-  public func drop(_ urls: [URL], x: Double, y: Double) {
+  /// `windowId`: dropped on that streamed window's own window here (a fusion window).
+  public func drop(_ urls: [URL], x: Double, y: Double, windowId: Int? = nil) {
     queue.async {
       let batch = self.nextBatch
       self.nextBatch += 1
@@ -55,7 +56,7 @@ public final class RemoteSession {
         self.files.add(id: self.nextFile, url: url, batch: batch)
         self.nextFile += 1
       }
-      self.files.place(batch: batch, x: min(max(x, 0), 1), y: min(max(y, 0), 1))
+      self.files.place(batch: batch, x: min(max(x, 0), 1), y: min(max(y, 0), 1), windowId: windowId)
     }
   }
 

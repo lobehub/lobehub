@@ -75,6 +75,7 @@ final class WindowStreams: @unchecked Sendable {
 
   /// Streamed windows are on a display of their own; when not, the one getting input is raised.
   var inPlace: Bool { placement.mode == .inPlace }
+  var streamedIds: Set<UInt32> { Set(streams.keys) }
 
   init(session: PublisherSession, queue: DispatchQueue, placement: WindowPlacement = .live()) {
     self.session = session

@@ -9,8 +9,9 @@ enum ViewerFileMessage: Equatable {
   case offer(batch: Int?, id: Int, name: String, size: Int)
   case cancel(id: Int)
   case reveal(id: Int)
-  /// Drop the saved files of a batch into whatever is at this point (0..1) of the picture.
-  case place(batch: Int, x: Double, y: Double)
+  /// Drop the saved files of a batch into whatever is at this point (0..1) of the picture, or of that
+  /// streamed window's picture.
+  case place(batch: Int, x: Double, y: Double, windowId: Int? = nil)
 
   static func parse(_ text: String) -> ViewerFileMessage? {
     guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
@@ -26,7 +27,8 @@ enum ViewerFileMessage: Equatable {
     case "place":
       guard let batch = WireNumber.count(object["batch"]), let x = WireNumber.unit(object["x"]),
             let y = WireNumber.unit(object["y"]) else { return nil }
-      return .place(batch: batch, x: x, y: y)
+      if object["windowId"] != nil, WireNumber.count(object["windowId"]).map({ $0 > 0 && $0 <= Int(UInt32.max) }) != true { return nil }
+      return .place(batch: batch, x: x, y: y, windowId: WireNumber.count(object["windowId"]))
     default: return nil
     }
   }
@@ -117,7 +119,7 @@ final class FileReceiver: @unchecked Sendable {
   private let directory: URL
   private let allowed: @Sendable () -> Bool
   private let maxBytes: @Sendable () -> Int?
-  private let place: (@Sendable ([URL], (x: Double, y: Double)) async -> DropOutcome)?
+  private let place: (@Sendable ([URL], (x: Double, y: Double), Int?) async -> DropOutcome)?
   private let reveal: @Sendable (URL) -> Void
   private let send: @Sendable (Data) -> Void
   private var current: Incoming?
@@ -126,7 +128,7 @@ final class FileReceiver: @unchecked Sendable {
   private var closed = false
 
   init(directory: URL, allowed: @escaping @Sendable () -> Bool, maxBytes: @escaping @Sendable () -> Int?,
-       place: (@Sendable ([URL], (x: Double, y: Double)) async -> DropOutcome)?, reveal: @escaping @Sendable (URL) -> Void,
+       place: (@Sendable ([URL], (x: Double, y: Double), Int?) async -> DropOutcome)?, reveal: @escaping @Sendable (URL) -> Void,
        send: @escaping @Sendable (Data) -> Void) {
     self.directory = directory; self.allowed = allowed; self.maxBytes = maxBytes; self.place = place
     self.reveal = reveal; self.send = send
@@ -139,7 +141,7 @@ final class FileReceiver: @unchecked Sendable {
       switch ViewerFileMessage.parse(String(decoding: data, as: UTF8.self)) {
       case let .offer(batch, id, name, size): accept(batch: batch, id: id, name: name, size: size)
       case let .cancel(id) where id == current?.id: abandon()
-      case let .place(batch, x, y): placeBatch(batch, x, y)
+      case let .place(batch, x, y, windowId): placeBatch(batch, x, y, windowId)
       case let .reveal(id) where allowed(): if let file = saved[id] { reveal(file) }
       default: break
       }
@@ -209,7 +211,7 @@ final class FileReceiver: @unchecked Sendable {
     }
   }
 
-  private func placeBatch(_ batch: Int, _ x: Double, _ y: Double) {
+  private func placeBatch(_ batch: Int, _ x: Double, _ y: Double, _ windowId: Int?) {
     let files = batches.removeValue(forKey: batch) ?? []
     // Dropping acts on the Mac's apps as a mouse would, so only for a viewer still at its desktop.
     guard !files.isEmpty, let place, allowed() else {
@@ -218,7 +220,7 @@ final class FileReceiver: @unchecked Sendable {
     }
     let send = send
     Task {
-      let outcome = await place(files, (x, y))
+      let outcome = await place(files, (x, y), windowId)
       send(PublisherFileMessage.placed(batch: batch, dropped: outcome.dropped, app: outcome.app).json)
     }
   }

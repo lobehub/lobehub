@@ -122,7 +122,11 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.onKeyframeRequest = { [weak self] in self?.queue.async { self?.active?.capture.requestKeyframe() } }
     windowStreams = WindowStreams(session: session, queue: queue)
     windowStreams.onMainShare = { [weak self] bitrate in self?.active?.capture.setBitrate(bitrate) }
-    windowStreams.onWindowsChanged = { [weak self] titles in self?.options.onWindows?(titles) }
+    windowStreams.onWindowsChanged = { [weak self] titles in
+      guard let self else { return }
+      self.access.streamedWindows = self.windowStreams.streamedIds
+      self.options.onWindows?(titles)
+    }
     session.onStreamKeyframeRequest = { [weak self] ssrc in self?.queue.async { self?.windowStreams.requestKeyframe(ssrc: ssrc) } }
 
     let access = access
@@ -132,11 +136,11 @@ public final class DesktopPublisher: @unchecked Sendable {
       send: send,
       sync: PublisherClipboardSync(queue: clipboardQueue, allowed: { access.desktopAllowed && access.streamingDesktop },
                                    pasteboard: options.pasteboard, send: send))
-    var placer: (@Sendable ([URL], (x: Double, y: Double)) async -> DropOutcome)?
+    var placer: (@Sendable ([URL], (x: Double, y: Double), Int?) async -> DropOutcome)?
     if let place = options.place {
-      placer = { (files: [URL], point: (x: Double, y: Double)) async -> DropOutcome in
+      placer = { (files: [URL], point: (x: Double, y: Double), windowId: Int?) async -> DropOutcome in
         // Dropping moves this Mac's pointer: only for a viewer allowed to control its desktop.
-        guard access.desktopAllowed && access.canControl, let frame = access.frame() else { return DropOutcome(dropped: false) }
+        guard access.desktopAllowed, let frame = Self.dropFrame(windowId: windowId, access: access) else { return DropOutcome(dropped: false) }
         let global = InputBridge.windowPoint(frame, point.x, point.y)
         return await place(files, CGPoint(x: global.x, y: global.y))
       }
@@ -144,7 +148,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     let relayFileBytes = options.relayFileBytes
     files = FileReceiver(
       directory: options.downloads,
-      allowed: { access.desktopAllowed && access.streamingDesktop },
+      allowed: { access.desktopAllowed && (access.streamingDesktop || !access.streamedWindows.isEmpty) },
       maxBytes: { access.link == .relay ? relayFileBytes : nil },
       place: placer,
       reveal: options.reveal,
@@ -325,6 +329,17 @@ public final class DesktopPublisher: @unchecked Sendable {
     } catch {
       sendError("source_unavailable", "\(error)")
     }
+  }
+
+  /// Where a drop's point is: in a window streamed on its own (where it really is, the virtual display
+  /// included), else in what is selected, controlled by the viewer.
+  static func dropFrame(windowId: Int?, access: Access,
+                        frameOf: (UInt32) -> CGRect? = { id in var f = CGRect.zero; return LHWindows.frameOfWindow(id, frame: &f, title: nil) ? f : nil }) -> CGRect? {
+    if let windowId {
+      guard access.streamedWindows.contains(UInt32(windowId)) else { return nil }
+      return frameOf(UInt32(windowId))
+    }
+    return access.canControl ? access.frame() : nil
   }
 
   /// Makes an opened source the current one: input, clipboard, cursor and sound follow it.

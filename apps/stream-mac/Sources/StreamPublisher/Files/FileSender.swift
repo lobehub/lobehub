@@ -12,7 +12,8 @@ extension ViewerFileMessage {
       batch.map { ["batch": $0, "id": id, "name": name, "size": size, "t": "offer"] } ?? ["id": id, "name": name, "size": size, "t": "offer"]
     case let .cancel(id): ["id": id, "t": "cancel"]
     case let .reveal(id): ["id": id, "t": "reveal"]
-    case let .place(batch, x, y): ["batch": batch, "t": "place", "x": x, "y": y]
+    case let .place(batch, x, y, windowId):
+      windowId.map { ["batch": batch, "t": "place", "windowId": $0, "x": x, "y": y] } ?? ["batch": batch, "t": "place", "x": x, "y": y]
     }
     return try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
   }
@@ -72,7 +73,7 @@ public final class FileSender {
 
   private var pending: [Outgoing] = []
   private var current: Outgoing?
-  private var placements: [Int: (x: Double, y: Double)] = [:]
+  private var placements: [Int: (x: Double, y: Double, windowId: Int?)] = [:]
   private var arrived: [Int: [(id: Int, savedAs: String)]] = [:]
   private var placing: [Int: [(id: Int, savedAs: String)]] = [:]
   private var lastProgress = Date.distantPast
@@ -88,8 +89,9 @@ public final class FileSender {
   }
 
   /// Drops the batch at this point (0..1) of the picture once each of its files is settled.
-  public func place(batch: Int, x: Double, y: Double) {
-    placements[batch] = (x, y)
+  /// `windowId`: a point of that streamed window's picture rather than the selected source's.
+  public func place(batch: Int, x: Double, y: Double, windowId: Int? = nil) {
+    placements[batch] = (x, y, windowId)
     flushPlacement(batch)
   }
 
@@ -197,6 +199,6 @@ public final class FileSender {
     let files = arrived.removeValue(forKey: batch) ?? []
     guard !files.isEmpty else { return }
     placing[batch] = files
-    send(ViewerFileMessage.place(batch: batch, x: point.x, y: point.y).json, false)
+    send(ViewerFileMessage.place(batch: batch, x: point.x, y: point.y, windowId: point.windowId).json, false)
   }
 }

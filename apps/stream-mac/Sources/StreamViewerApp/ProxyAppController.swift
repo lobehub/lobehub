@@ -122,6 +122,8 @@ public final class ProxyAppController: NSObject {
     if let parent { window.attach(to: parent) }
     window.setNotice(notice)
     window.onInput = { [session] in session.input($0) }
+    // Files let go on it go into that window on the other Mac.
+    window.view.onDropFiles = { [session] urls, point in session.drop(urls, x: point.x, y: point.y, windowId: windowId) }
     window.onResized = { [weak self] size in
       self?.send(.resizeWindow(.init(windowId: windowId, width: Double(size.width), height: Double(size.height))))
     }
