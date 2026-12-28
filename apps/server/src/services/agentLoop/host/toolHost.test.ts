@@ -154,6 +154,32 @@ describe('who a call belongs to', () => {
   });
 });
 
+it('gives the tool the definition its call was made from, with the account to choose', async () => {
+  const definition = {
+    accountParam: 'account',
+    api: [{ description: '', name: 'send', parameters: {} }],
+    identifier: 'gmail',
+    meta: {},
+    type: 'builtin',
+  };
+  let seen: unknown;
+  mockTool(({ toolManifestMap }) => {
+    seen = toolManifestMap?.gmail;
+    return ok;
+  });
+  await execute(
+    new ToolHost(services(db)),
+    await request(undefined, {
+      apiName: 'send',
+      argumentsJson: '{}',
+      identifier: 'gmail',
+      manifestJson: JSON.stringify(definition),
+      source: 'lobehubSkill',
+    }),
+  );
+  expect(seen).toEqual(definition);
+});
+
 describe('sending a call again', () => {
   it('joins the run that is going on, on this replica and on another one', async () => {
     const { finish, spy, started } = slowTool();
