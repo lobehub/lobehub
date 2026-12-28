@@ -6,7 +6,7 @@ import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { createLoopClient, type LoopClient, LoopRequestError } from '@/services/agentLoop';
 import { closeLoopTiming, loopFrame, loopSocketReady } from '@/utils/loopBrowserTiming';
 
-import { LoopProjection, parseLoopEvent } from './loopProjection';
+import { LoopProjection, parseLoopEvent, viewPosition } from './loopProjection';
 import { LoopText } from './loopText';
 
 const maxPending = 128;
@@ -27,7 +27,7 @@ const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
   if (a.generation !== b.generation) return a.generation < b.generation;
   if (a.epoch !== b.epoch) return a.epoch < b.epoch;
   // A turn that waits no longer reports the revision it reached.
-  return a.viewSeq < b.viewSeq;
+  return viewPosition(a) < viewPosition(b);
 };
 
 /**

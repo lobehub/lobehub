@@ -267,6 +267,52 @@ describe('loop subscription', () => {
     sub.dispose();
   });
 
+  it.each([
+    { status: 'waiting_for_client', told: 'onClientWait' },
+    { status: 'waiting_for_human', told: 'onParked' },
+  ])('sees $status after a reload although the gateway repeats older frames', async (wait) => {
+    const { client, sub } = create();
+    const told = vi.fn();
+    Object.assign(sub, { [wait.told]: told });
+    // No worker has the turn, so nobody numbers this view.
+    client.view.mockResolvedValue({ ...base, status: wait.status, viewSeq: 0 });
+    const older = [
+      frame({ entityVersion: 1, eventId: 'e1', payload: { status: 'running' }, viewSeq: 1 }),
+      frame({ entityVersion: 2, eventId: 'e2', viewSeq: 2 }),
+    ];
+    sub.refresh();
+    sub.accept(event(older[0]));
+    await Promise.resolve();
+    sub.accept(event(older[1]));
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toMatchObject({ status: wait.status });
+    expect(told).toHaveBeenCalled();
+    expect(client.view).toHaveBeenCalledOnce();
+    sub.dispose();
+  });
+
+  it('sees that the turn waits when it stops being numbered, and that it goes on', async () => {
+    const { client, sub } = create();
+    const onClientWait = vi.fn();
+    sub.onClientWait = onClientWait;
+    client.view
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce({ ...base, status: 'waiting_for_client', viewSeq: 0 })
+      .mockResolvedValueOnce({ ...base, epoch: 3, viewSeq: 1 });
+    sub.refresh();
+    await Promise.resolve();
+    sub.accept(event(frame()));
+    await Promise.resolve();
+    expect(onClientWait).toHaveBeenCalledOnce();
+
+    // Another worker took it.
+    const goesOn = { epoch: 3, eventId: 'next', payload: { status: 'running' }, viewSeq: 1 };
+    sub.accept(event(frame(goesOn)));
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toMatchObject({ epoch: 3, status: 'running', viewSeq: 1 });
+    sub.dispose();
+  });
+
   it('waits for a turn that has not noticed its answer yet', async () => {
     const { client, sub } = create(true);
     const onParked = vi.fn();
