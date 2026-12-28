@@ -199,6 +199,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   } = usePageFindBar({
     disabled: isHtmlPage,
     documentId,
+    editor,
     hostRef: editorPaneRef,
     scrollContainerRef: contentWrapperRef,
   });

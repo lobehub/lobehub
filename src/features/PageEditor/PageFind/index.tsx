@@ -1,6 +1,7 @@
 'use client';
 
 import { HotkeyEnum, HotkeyScopeEnum } from '@lobechat/const/hotkeys';
+import type { IEditor } from '@lobehub/editor';
 import { useDebounce } from 'ahooks';
 import type { RefObject } from 'react';
 import { useCallback, useState } from 'react';
@@ -41,6 +42,7 @@ export const extractSelectedKeyword = (bodyRoot: HTMLElement | null): string | n
 interface UsePageFindBarOptions {
   disabled?: boolean;
   documentId?: string;
+  editor?: IEditor;
   hostRef: RefObject<HTMLElement | null>;
   scrollContainerRef: RefObject<HTMLElement | null>;
 }
@@ -52,6 +54,7 @@ interface UsePageFindBarOptions {
 export const usePageFindBar = ({
   disabled = false,
   documentId,
+  editor,
   hostRef,
   scrollContainerRef,
 }: UsePageFindBarOptions) => {
@@ -73,6 +76,7 @@ export const usePageFindBar = ({
   }
 
   const { activeIndex, count, step } = usePageFind({
+    editor,
     enabled: open && !disabled,
     keyword,
     root: bodyRoot,
