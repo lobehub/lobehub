@@ -46,12 +46,6 @@ const refuse = (socket: Duplex, status: string) => {
   socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 };
 
-const tunneledUrl = (path: string, base: string) => {
-  if (!URL.canParse(path, base)) return;
-  const url = new URL(path, base);
-  if (url.origin === new URL(base).origin && url.pathname.startsWith(TUNNELED_PREFIX)) return url;
-};
-
 const parseFrame = (data: RawData): ClientFrame | undefined => {
   try {
     const frame = JSON.parse(data.toString());
@@ -59,6 +53,27 @@ const parseFrame = (data: RawData): ClientFrame | undefined => {
     if (typeof frame?.id === 'number' && typeof frame.url === 'string') return frame;
   } catch {
     // Handled as an unknown frame.
+  }
+};
+
+/** The call as an ordinary request, or nothing when no browser of ours would have sent it. */
+const toCallRequest = (frame: RequestFrame, handshake: Request, signal: AbortSignal) => {
+  try {
+    const url = new URL(frame.url, handshake.url);
+    if (url.origin !== new URL(handshake.url).origin || !url.pathname.startsWith(TUNNELED_PREFIX))
+      return;
+
+    const headers = new Headers();
+    handshake.headers.forEach((value, key) => {
+      if (!HOP_BY_HOP_HEADERS.test(key)) headers.set(key, value);
+    });
+    for (const [key, value] of Object.entries(frame.headers ?? {})) {
+      if (!HANDSHAKE_ONLY_HEADERS.test(key) && !HOP_BY_HOP_HEADERS.test(key))
+        headers.set(key, value);
+    }
+    return new Request(url, { headers, signal });
+  } catch {
+    // An invalid URL or header.
   }
 };
 
@@ -92,26 +107,16 @@ export const attachSocketTunnel = (
 
   const answer = async (
     socket: WebSocket,
-    handshake: Request,
-    { headers: callHeaders = {}, id }: RequestFrame,
-    url: URL,
+    id: number,
+    request: Request,
+    controller: AbortController,
     calls: Map<number, AbortController>,
   ) => {
-    const controller = new AbortController();
     calls.set(id, controller);
 
     let reply: object;
     try {
-      const headers = new Headers();
-      handshake.headers.forEach((value, key) => {
-        if (!HOP_BY_HOP_HEADERS.test(key)) headers.set(key, value);
-      });
-      for (const [key, value] of Object.entries(callHeaders)) {
-        if (!HANDSHAKE_ONLY_HEADERS.test(key) && !HOP_BY_HOP_HEADERS.test(key))
-          headers.set(key, value);
-      }
-
-      const response = await app.fetch(new Request(url, { headers, signal: controller.signal }));
+      const response = await app.fetch(request);
       if (response.headers.get('content-type')?.startsWith('text/event-stream')) {
         // A subscription never finishes, so reading it would hold the call open for good.
         controller.abort();
@@ -178,12 +183,13 @@ export const attachSocketTunnel = (
         calls.get(frame.cancel)?.abort();
         return;
       }
-      const url = tunneledUrl(frame.url, handshake.url);
-      if (!url || calls.has(frame.id) || calls.size >= MAX_IN_FLIGHT) {
+      const controller = new AbortController();
+      const request = toCallRequest(frame, handshake, controller.signal);
+      if (!request || calls.has(frame.id) || calls.size >= MAX_IN_FLIGHT) {
         socket.close(1008);
         return;
       }
-      void answer(socket, handshake, frame, url, calls);
+      void answer(socket, frame.id, request, controller, calls);
     });
 
     if (draining) socket.close(1001);

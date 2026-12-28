@@ -113,6 +113,22 @@ describe('socketTunnel', () => {
     await expect(open(host, {}, '/trpc/other')).rejects.toThrow('404');
   });
 
+  it.each([{ 'bad name': 'x' }, { 'x-value': 'line\nbreak' }])(
+    'closes the connection on the malformed headers %j without logging',
+    async (headers) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const handler = vi.fn((c: any) => c.json('ok'));
+      const { host } = await start(new Hono().all('*', handler));
+      const { send, socket } = await open(host);
+
+      send({ headers, id: 1, url: '/trpc/lambda/x' });
+
+      await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
+      expect(log).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
   it('stops a subscription and closes the connection that asked for it', async () => {
     const aborted = vi.fn();
     const stopped = vi.fn();
