@@ -29,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  ModelFallback,
   RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
@@ -620,6 +621,14 @@ export interface AgentState {
    * of here on load.
    */
   metadata?: Record<string, any>;
+
+  /**
+   * Set once a call of this run moved to another model because the requested one could not
+   * serve it. Later calls that ask for `from` go to `to` directly instead of failing again on
+   * the same content, and the run does not switch a second time. Later runs of the conversation
+   * read the same switch from `metadata.modelFallback` of its latest reply.
+   */
+  modelFallback?: ModelFallback;
 
   /**
    * Model runtime configuration

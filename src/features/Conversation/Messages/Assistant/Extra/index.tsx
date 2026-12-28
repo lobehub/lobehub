@@ -1,6 +1,6 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
-import { type ModelPerformance, type ModelUsage } from '@lobechat/types';
+import { type ModelFallback, type ModelPerformance, type ModelUsage } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
@@ -18,6 +18,7 @@ interface AssistantMessageExtraProps {
   extra?: any;
   id: string;
   model?: string;
+  modelFallback?: ModelFallback;
   performance?: ModelPerformance;
   provider?: string;
   tools?: any[];
@@ -25,7 +26,7 @@ interface AssistantMessageExtraProps {
 }
 
 export const AssistantMessageExtra = memo<AssistantMessageExtraProps>(
-  ({ extra, id, content, performance, usage, tools, provider, model }) => {
+  ({ extra, id, content, performance, usage, tools, provider, model, modelFallback }) => {
     const loading = useConversationStore(messageStateSelectors.isMessageGenerating(id));
     const isLogin = useUserStore(authSelectors.isLogin);
     const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
@@ -36,8 +37,9 @@ export const AssistantMessageExtra = memo<AssistantMessageExtraProps>(
     // real model id and rely on the brand label fallback in Usage — only those
     // should bypass the model check, otherwise local agents render a lone
     // empty-model ModelIcon while streaming.
+    // A model switch is shown even with the usage row turned off: the user did not choose it.
     const showUsage =
-      showMessageUsage &&
+      (showMessageUsage || !!modelFallback) &&
       content !== LOADING_FLAT &&
       (!!model || (!!provider && isExternalAgentType(provider)));
     const showTranslate = isLogin && !!extra?.translate;
@@ -47,7 +49,13 @@ export const AssistantMessageExtra = memo<AssistantMessageExtraProps>(
     return (
       <Flexbox gap={8} style={{ marginTop: !!tools?.length ? 8 : 4 }}>
         {showUsage && (
-          <Usage model={model!} performance={performance} provider={provider!} usage={usage} />
+          <Usage
+            model={model!}
+            modelFallback={modelFallback}
+            performance={performance}
+            provider={provider!}
+            usage={usage}
+          />
         )}
         {showTranslate && (
           <ExtraContainer>

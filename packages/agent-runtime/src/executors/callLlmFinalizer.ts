@@ -4,6 +4,7 @@ import type {
   MessageMetadata,
   MessagePromptCache,
   MessageToolCall,
+  ModelFallback,
   ModelPerformance,
   ModelReasoning,
   ModelUsage,
@@ -59,6 +60,8 @@ interface FinalizeCallLlmTurnInput {
   events: AgentEvent[];
   host: AgentRuntimeHost;
   model: string;
+  /** Set when `model` is not the one the run asked for. */
+  modelFallback?: ModelFallback;
   output: LLMAttemptOutput;
   provider: string;
   recordResult?: (output: LLMAttemptOutput) => Promise<void> | void;
@@ -210,11 +213,12 @@ const persistFinalMessage = async ({
   assistantMessageId,
   contextAccounting,
   host,
+  modelFallback,
   output,
   state,
 }: Pick<
   FinalizeCallLlmTurnInput,
-  'assistantMessageId' | 'contextAccounting' | 'host' | 'output' | 'state'
+  'assistantMessageId' | 'contextAccounting' | 'host' | 'modelFallback' | 'output' | 'state'
 >) => {
   const finalContent = output.hasContentImages
     ? serializePartsForStorage(output.contentParts)
@@ -249,11 +253,14 @@ const persistFinalMessage = async ({
       imageList: output.imageList.length > 0 ? output.imageList : undefined,
       metadata: {
         ...metadata,
+        ...(modelFallback && { modelFallback }),
         ...(workAnchor && { work: workAnchor }),
         // A row stopped earlier and now written to completion is no longer stopped;
         // the model merges metadata, so the stale marker is cleared explicitly.
         ...(!aborted && { interruptedMidStream: false }),
       },
+      // The row was created for the requested model; name the one that wrote the reply.
+      ...(modelFallback && modelFallback.to),
       observationId: output.observationId,
       reasoning: finalReasoning,
       search: output.grounding,
@@ -271,6 +278,7 @@ const buildFinalState = ({
   assistantMessageId,
   attempts,
   model,
+  modelFallback,
   output,
   provider,
   shouldReplayAssistantReasoning,
@@ -289,6 +297,7 @@ const buildFinalState = ({
   // are rehydrated into display groups before the next runtime step.
   newState.metadata = { ...newState.metadata, workAssistantMessageId: assistantMessageId };
   newState.toolCallRepeatGuard = toolCallRepeatGuard;
+  if (modelFallback) newState.modelFallback = modelFallback;
   newState.messages.push({
     content: output.content,
     id: assistantMessageId,
@@ -338,6 +347,7 @@ export const finalizeCallLlmTurn = async ({
   events,
   host,
   model,
+  modelFallback,
   output,
   provider,
   recordResult,
@@ -467,6 +477,7 @@ export const finalizeCallLlmTurn = async ({
     assistantMessageId,
     contextAccounting,
     host,
+    modelFallback,
     output: finalizedOutput,
     state,
   });
@@ -475,6 +486,7 @@ export const finalizeCallLlmTurn = async ({
     attempts,
     finalReasoning,
     model,
+    modelFallback,
     output: finalizedOutput,
     provider,
     shouldReplayAssistantReasoning,

@@ -1,4 +1,4 @@
-export { collectStatusCodes } from '../utils/routeFallback';
+export { collectStatusCodes, isChannelContentScreenError } from '../utils/routeFallback';
 export { ErrorClassifier, type ErrorClassifierType } from './classifier';
 export type { CloudErrorCode } from './cloudSpecs';
 export { getRuntimeErrorI18nKey, type RuntimeErrorI18nKey } from './i18nKey';

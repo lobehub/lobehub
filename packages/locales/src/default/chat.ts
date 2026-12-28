@@ -1534,6 +1534,9 @@ export default {
   'messages.modelCard.pricing.inputTokens': 'Input ${{amount}}/M',
   'messages.modelCard.pricing.outputTokens': 'Output ${{amount}}/M',
   'messages.modelCard.pricing.writeCacheInputTokens': 'Cache write ${{amount}}/M',
+  'messages.modelFallback.title': 'Switched from {{from}}',
+  'messages.modelFallback.tooltip':
+    '{{from}} blocked this request at its upstream channel, which can happen to harmless content. {{to}} replied instead and keeps replying in this topic. Start a new topic to use {{from}} again.',
   'messages.tokenDetails.average': 'Average price per 1M tokens',
   'messages.tokenDetails.cliCredits.title': '{{value}} credits',
   'messages.tokenDetails.cliCredits.tooltip':

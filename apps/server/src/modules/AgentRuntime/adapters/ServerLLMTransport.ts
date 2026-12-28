@@ -8,6 +8,8 @@ import type {
   LLMAttemptOutput,
   LLMCallErrorInput,
   LLMContextStreamInput,
+  LLMFallbackInput,
+  LLMFallbackTarget,
   LLMRetryInput,
   LLMRetryPolicy,
   LLMStreamHandlers,
@@ -30,6 +32,7 @@ import {
   ModelOutputLimitError,
   type ModelRuntime,
 } from '@lobechat/model-runtime';
+import { isChannelContentScreenError } from '@lobechat/model-runtime/errors';
 import {
   context as otelContext,
   SpanKind,
@@ -46,6 +49,10 @@ import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
 import { type AiModelConfig } from 'model-bank';
 import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
+import {
+  type ModelFallbackModality,
+  resolveModelFallback,
+} from '@/business/server/resolveModelFallback';
 import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
 import {
@@ -120,6 +127,25 @@ const isRetryableNetworkEmptyCompletion = (error: unknown) => {
   );
 };
 
+const MODALITY_BY_PART_TYPE: Record<string, ModelFallbackModality> = {
+  audio_url: 'audio',
+  image_url: 'image',
+  video_url: 'video',
+};
+
+/** The non-text inputs of the built request; another model has to read all of them. */
+const collectModalities = (messages: ContextBuildOutput['messages']): ModelFallbackModality[] => {
+  const modalities = new Set<ModelFallbackModality>();
+  for (const { content } of messages as { content?: unknown }[]) {
+    if (!Array.isArray(content)) continue;
+    for (const part of content as { type?: string }[]) {
+      const modality = part?.type ? MODALITY_BY_PART_TYPE[part.type] : undefined;
+      if (modality) modalities.add(modality);
+    }
+  }
+  return [...modalities];
+};
+
 class ServerLLMRetryPolicy implements LLMRetryPolicy {
   constructor(private readonly ctx: RuntimeExecutorContext) {}
 
@@ -161,6 +187,30 @@ class ServerLLMRetryPolicy implements LLMRetryPolicy {
       maxAttempts,
       delayMs,
     );
+  }
+
+  /**
+   * Only a block by a relay channel's own screening moves the run to another model. A refusal by
+   * the model or its vendor stays final: another model must not be a way around it.
+   */
+  async resolveFallback({
+    context,
+    error,
+    model,
+    provider,
+  }: LLMFallbackInput): Promise<LLMFallbackTarget | undefined> {
+    if (!isChannelContentScreenError(error)) return;
+    // The visitor pays for the model the share names, so it is never swapped.
+    if (this.ctx.agentShareVisitor) return;
+
+    const target = await resolveModelFallback({
+      modalities: collectModalities(context.messages),
+      model,
+      provider,
+      userId: this.ctx.userId,
+      workspaceId: this.ctx.workspaceId,
+    });
+    return target && { ...target, reason: 'content_screen' };
   }
 
   resolveRetryBudget(provider: string, error: unknown) {

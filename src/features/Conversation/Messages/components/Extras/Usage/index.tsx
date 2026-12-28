@@ -1,5 +1,5 @@
 import { HETEROGENEOUS_TYPE_LABELS, isExternalAgentType } from '@lobechat/heterogeneous-agents';
-import type { ModelPerformance, ModelUsage } from '@lobechat/types';
+import type { ModelFallback, ModelPerformance, ModelUsage } from '@lobechat/types';
 import {
   isServerDefaultHeterogeneousReportedModel,
   unwrapServerDefaultHeterogeneousModel,
@@ -52,13 +52,23 @@ const MIN_DISPLAY_COST = 0.2;
 
 interface UsageProps {
   model: string;
+  /** The reply was written by another model than the requested one; names the switch. */
+  modelFallback?: ModelFallback;
   performance?: ModelPerformance;
   provider: string;
   usage?: ModelUsage;
 }
 
-const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
+const Usage = memo<UsageProps>(({ modelFallback, usage, performance, ...own }) => {
   const { t } = useTranslation('chat');
+  // A round that switched midway keeps the requested model on its first step; the switch names
+  // the model that wrote the answer.
+  const { model, provider } = modelFallback?.to ?? own;
+  const requestedCard = useAiInfraStore((s) =>
+    modelFallback
+      ? aiModelSelectors.getModelCard(modelFallback.from.model, modelFallback.from.provider)(s)
+      : undefined,
+  );
   const conversationAgentId = useConversationStore(contextSelectors.agentId);
   const serverDefaultConfiguredModel = useAgentStore((s) => {
     if (!conversationAgentId) return undefined;
@@ -81,6 +91,8 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
       s.builtinAiModelList.find((item) => item.id === displayModel)
     );
   });
+  const modelName = modelCard?.displayName || displayModel;
+  const requestedModelName = requestedCard?.displayName || modelFallback?.from.model;
   const displayProvider = modelCard?.providerId ?? provider;
   const hideCost = !canShowUsageCost({
     provider: displayProvider,
@@ -117,10 +129,23 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
               <span {...stylex.props(styles.modelIcon)}>
                 <ModelIcon model={displayModel} type={'mono'} />
               </span>
-              {modelCard?.displayName || displayModel}
+              {modelName}
             </>
           )}
         </div>
+        {modelFallback && (
+          <>
+            <span>·</span>
+            <Tooltip
+              title={t('messages.modelFallback.tooltip', {
+                from: requestedModelName,
+                to: modelName,
+              })}
+            >
+              <span>{t('messages.modelFallback.title', { from: requestedModelName })}</span>
+            </Tooltip>
+          </>
+        )}
         {!!performance?.tps && (
           <>
             <span>·</span>

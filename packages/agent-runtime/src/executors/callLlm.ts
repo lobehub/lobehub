@@ -1,4 +1,4 @@
-import type { ContextReplaySnapshot } from '@lobechat/types';
+import type { ContextReplaySnapshot, ModelFallback } from '@lobechat/types';
 import { isEqual } from 'es-toolkit';
 
 import type {
@@ -23,7 +23,7 @@ import {
   resolveCompressionCacheSignal,
   resolveLatestRequestGapMs,
 } from '../utils/compressionCache';
-import { withLlmAttemptCount } from '../utils/llmCalls';
+import { getLlmAttemptCount, withLlmAttemptCount } from '../utils/llmCalls';
 import { getLLMRetryDelayMs, shouldRetryLLM } from '../utils/runtimeRetry';
 import {
   getCompressibleTokensBeyondTail,
@@ -42,10 +42,27 @@ interface PreparedCallLlmInput {
   assistantMessageId: string;
   context: ContextBuildOutput;
   model: string;
+  /** Set when this call runs on another model than the one the run asked for. */
+  modelFallback?: ModelFallback;
+  /** Attempts the requested model already spent on this call before the switch. */
+  priorAttempts?: number;
   provider: string;
   state: AgentState;
   stepLabel?: string;
 }
+
+/** What a call that failed for good leaves behind, for deciding on another model. */
+interface FailedCall {
+  interrupted: boolean;
+  output?: LLMAttemptOutput;
+}
+
+const hasOutput = (output: LLMAttemptOutput | undefined) =>
+  !!output &&
+  (!!output.content ||
+    !!output.thinkingContent ||
+    output.imageList.length > 0 ||
+    output.toolsCalling.length > 0);
 
 const requireLLMCallTransport = (host: AgentRuntimeHost) => {
   const llm = host.transports.llm;
@@ -84,8 +101,10 @@ const executePreparedCall = async (
   llm: LLMCallTransport,
   prepared: PreparedCallLlmInput,
   trace?: LLMTrace,
+  onFailed?: (failed: FailedCall) => void,
 ) => {
   const events: AgentEvent[] = [];
+  const { priorAttempts = 0 } = prepared;
   const { retryPolicy } = llm;
   const maxAttempts = retryPolicy.maxAttempts(prepared.provider);
   let errorHandled = false;
@@ -99,10 +118,11 @@ const executePreparedCall = async (
       const execution = await runWithTrace(trace, () =>
         llm.runAttempt({
           assistantMessageId: prepared.assistantMessageId,
-          attempt,
+          // Attempt records are keyed by this number, so a call on another model keeps counting.
+          attempt: priorAttempts + attempt,
           context: prepared.context,
           events,
-          maxAttempts,
+          maxAttempts: priorAttempts + maxAttempts,
           model: prepared.model,
           onFirstChunk: trace?.onFirstChunk.bind(trace),
           provider: prepared.provider,
@@ -110,7 +130,7 @@ const executePreparedCall = async (
         }),
       );
       lastOutput = execution.output;
-      attemptsMade = attempt;
+      attemptsMade = priorAttempts + attempt;
 
       if (execution.ok) {
         return await finalizeCallLlmTurn({
@@ -120,6 +140,7 @@ const executePreparedCall = async (
           events,
           host,
           model: prepared.model,
+          modelFallback: prepared.modelFallback,
           output: execution.output,
           provider: prepared.provider,
           recordResult: trace?.recordResult?.bind(trace),
@@ -166,6 +187,7 @@ const executePreparedCall = async (
       }
 
       errorHandled = true;
+      onFailed?.({ interrupted, output: execution.output });
       if (interrupted) {
         await persistInterruptedCallLlmResult({
           assistantMessageId: prepared.assistantMessageId,
@@ -239,6 +261,105 @@ const assertPreparedCallContext = (
       `call_llm produced no non-system messages for ${prepared.provider}/${prepared.model} ` +
         `(topic=${prepared.state.origin?.topicId ?? 'n/a'}, step=${stepIndex}); refusing to dispatch`,
     );
+  }
+};
+
+const runPreparedCall = async (
+  host: AgentRuntimeHost,
+  llm: ReturnType<typeof requireLLMCallTransport>,
+  prepared: PreparedCallLlmInput,
+  onFailed: (failed: FailedCall) => void,
+) => {
+  assertPreparedCallContext(prepared, host.operation.stepIndex);
+  const trace = llm.createTrace?.({
+    assistantMessageId: prepared.assistantMessageId,
+    context: prepared.context,
+    conversationId: prepared.state.origin?.topicId,
+    model: prepared.model,
+    provider: prepared.provider,
+  });
+  return executePreparedCall(host, llm, prepared, trace, onFailed);
+};
+
+const ASSISTANT_ROLES = new Set(['assistant', 'assistantGroup', 'supervisor']);
+
+/** The model switch the latest reply of the conversation was written under, if any. */
+const findConversationFallback = (
+  messages: CallLLMPayload['messages'],
+  pendingAssistantId?: string,
+): ModelFallback | undefined => {
+  const latest = (
+    messages as { id?: string; metadata?: { modelFallback?: ModelFallback }; role: string }[]
+  ).findLast(
+    ({ id, role }) =>
+      ASSISTANT_ROLES.has(role) && (!pendingAssistantId || id !== pendingAssistantId),
+  );
+  return latest?.metadata?.modelFallback;
+};
+
+/** Asks the host for another model. A failing lookup must not replace the model's own error. */
+const resolveModelFallback = async (
+  { retryPolicy }: LLMCallTransport,
+  { context, model, provider, state }: PreparedCallLlmInput,
+  error: unknown,
+): Promise<ModelFallback | undefined> => {
+  try {
+    const target = await retryPolicy.resolveFallback?.({ context, error, model, provider, state });
+    if (!target) return;
+    if (target.model === model && target.provider === provider) return;
+
+    return {
+      from: { model, provider },
+      reason: target.reason,
+      to: { model: target.model, provider: target.provider },
+    };
+  } catch (lookupError) {
+    console.error('[call_llm] Failed to resolve a fallback model:', lookupError);
+  }
+};
+
+/**
+ * Runs the call once more on another model, with the context rebuilt for what that model
+ * supports. When it fails too without any output, the run ends with the first error: that is
+ * the one about the model the user picked.
+ */
+const runFallbackCall = async ({
+  build,
+  error,
+  fallback,
+  host,
+  llm,
+  prepared,
+}: {
+  build: () => Promise<ContextBuildOutput>;
+  error: unknown;
+  fallback: ModelFallback;
+  host: AgentRuntimeHost;
+  llm: ReturnType<typeof requireLLMCallTransport>;
+  prepared: PreparedCallLlmInput;
+}) => {
+  const { from, reason, to } = fallback;
+  const priorAttempts = getLlmAttemptCount(error);
+  console.warn(
+    `[call_llm] ${host.operation.operationId}:${host.operation.stepIndex} moves from ` +
+      `${from.provider}/${from.model} to ${to.provider}/${to.model} (${reason})`,
+  );
+
+  let failed: FailedCall | undefined;
+  try {
+    return await runPreparedCall(
+      host,
+      llm,
+      { ...prepared, ...to, context: await build(), modelFallback: fallback, priorAttempts },
+      (value) => {
+        failed = value;
+      },
+    );
+  } catch (fallbackError) {
+    if (failed && (failed.interrupted || hasOutput(failed.output))) throw fallbackError;
+
+    console.error('[call_llm] The fallback model failed too:', fallbackError);
+    throw withLlmAttemptCount(error, Math.max(priorAttempts, getLlmAttemptCount(fallbackError)));
   }
 };
 
@@ -341,12 +462,28 @@ export const callLlm =
       assistantMessageId?: string;
       parentMessageId?: string;
     };
-    const model = llmPayload.model || state.modelRuntimeConfig?.model;
-    const provider = llmPayload.provider || state.modelRuntimeConfig?.provider;
+    const requestedModel = llmPayload.model || state.modelRuntimeConfig?.model;
+    const requestedProvider = llmPayload.provider || state.modelRuntimeConfig?.provider;
 
-    if (!model || !provider) {
+    if (!requestedModel || !requestedProvider) {
       throw new Error('Model and provider are required for call_llm instruction');
     }
+
+    // The conversation already moved off this model: the content that was refused is still in
+    // it, so asking the same model again would only be refused again, and refusals count toward
+    // pausing the user's access to that model.
+    const knownFallback =
+      state.modelFallback ??
+      findConversationFallback(llmPayload.messages, llmPayload.assistantMessageId);
+    const activeFallback =
+      knownFallback?.from.model === requestedModel &&
+      knownFallback.from.provider === requestedProvider
+        ? knownFallback
+        : undefined;
+    const { model, provider } = activeFallback?.to ?? {
+      model: requestedModel,
+      provider: requestedProvider,
+    };
 
     const parentId = llmPayload.parentId || llmPayload.parentMessageId;
     let parentMessage: RuntimeMessageRef | undefined;
@@ -546,19 +683,42 @@ export const callLlm =
         assistantMessageId: assistantMessage.id,
         context,
         model,
+        modelFallback: activeFallback,
         provider,
         state,
         stepLabel,
       };
-      assertPreparedCallContext(prepared, operation.stepIndex);
-      const trace = llm.createTrace?.({
-        assistantMessageId: assistantMessage.id,
-        context,
-        conversationId: state.origin?.topicId,
-        model,
-        provider,
-      });
-      return await executePreparedCall(host, llm, prepared, trace);
+      let failed: FailedCall | undefined;
+      try {
+        return await runPreparedCall(host, llm, prepared, (value) => {
+          failed = value;
+        });
+      } catch (error) {
+        // Only a call that showed the user nothing may start over on another model.
+        if (!failed || failed.interrupted || hasOutput(failed.output) || knownFallback) throw error;
+
+        const fallback = await resolveModelFallback(llm, prepared, error);
+        if (!fallback) throw error;
+
+        return await runFallbackCall({
+          build: () =>
+            contextBuilder.build({
+              contextReplay: {
+                committedSnapshot: context.contextReplaySnapshot ?? persistedSnapshot,
+                invocationId: assistantMessage.id,
+              },
+              model: fallback.to.model,
+              payload: llmPayload,
+              provider: fallback.to.provider,
+              state,
+            }),
+          error,
+          fallback,
+          host,
+          llm,
+          prepared,
+        });
+      }
     } catch (error) {
       await transports.stream.publishError?.({
         error,

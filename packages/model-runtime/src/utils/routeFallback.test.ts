@@ -1,7 +1,45 @@
 import { describe, expect, it } from 'vitest';
 
 import { AgentRuntimeErrorType } from '../types/error';
-import { isImageDecodingRequestError, shouldStopFallbackForError } from './routeFallback';
+import {
+  isChannelContentScreenError,
+  isImageDecodingRequestError,
+  shouldStopFallbackForError,
+} from './routeFallback';
+
+const SIMILARITY_MATCH_MESSAGE =
+  'Your request was blocked by our content policy (Policy ID: similarity_match). Contact support to request a less restrictive review policy for your account. (tid: 2026122808384212580560676328598)';
+
+describe('isChannelContentScreenError', () => {
+  it("lets another channel serve a request that one channel's own screening blocked", () => {
+    const error = {
+      error: {
+        code: 'content_policy_violation',
+        message: SIMILARITY_MATCH_MESSAGE,
+        status: 403,
+      },
+      errorType: AgentRuntimeErrorType.ProviderContentPolicyViolation,
+      provider: 'google',
+    };
+
+    expect(isChannelContentScreenError(error)).toBe(true);
+    expect(shouldStopFallbackForError(error)).toBe(false);
+  });
+
+  it.each([
+    { code: 'content_policy_violation', message: 'The request violates the content policy.' },
+    { message: 'Gemini blocked the request: PROHIBITED_CONTENT' },
+    { message: 'Your request was blocked by our content policy (Policy ID: child_safety).' },
+  ])('keeps a block by the model or its vendor final: $message', (body) => {
+    const error = {
+      error: body,
+      errorType: AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    };
+
+    expect(isChannelContentScreenError(error)).toBe(false);
+    expect(shouldStopFallbackForError(error)).toBe(true);
+  });
+});
 
 describe('shouldStopFallbackForError', () => {
   it('stops fallback for an oversized input file because every channel receives the same file', () => {
