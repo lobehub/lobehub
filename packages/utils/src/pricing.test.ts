@@ -260,6 +260,11 @@ describe('cache write rates', () => {
     expect(computeCacheWriteCredits(usage, 6.25)).toBe(55);
   });
 
+  it('returns exact whole credits for an inexactly represented decimal rate', () => {
+    // 3,000 × (17/1000) is exactly 51 raw credits.
+    expect(computeCacheWriteCredits({ inputWriteCacheTokens: 3_000 }, 0.017)).toBe(51);
+  });
+
   it('preserves a whole weighted quantity before applying a decimal rate', () => {
     const usage = { inputWriteCacheTokens: 4400, inputWriteCacheTokens1h: 1000 };
 
