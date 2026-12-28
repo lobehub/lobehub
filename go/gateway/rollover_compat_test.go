@@ -60,9 +60,9 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 				defer page.CloseNow()
 				read(t, page, "ready")
 				write(t, page, request{Type: "subscribe", OperationID: origin.OperationID})
-				for _, id := range []string{"1", "2"} {
-					if out := receiveKind(t, page, "agent_event"); out["id"] != id {
-						t.Fatal("duplicate or lost event", out["id"])
+				for _, kind := range []string{"stream_chunk", "agent_runtime_end"} {
+					if out := receiveKind(t, page, "agent_event"); out["event"].(map[string]any)["type"] != kind {
+						t.Fatal("duplicate or lost event", out)
 					}
 				}
 				receiveKind(t, page, "session_complete")

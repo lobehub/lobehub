@@ -15,6 +15,11 @@ func TestReplicasKeepEveryProgramOfADevice(t *testing.T) {
 	}
 	first.alive(t, cli)
 	second.alive(t, desktop)
+	for _, f := range []*fixture{first, second} {
+		if info, err := f.Lookup(f.ctx, owner, "desktop"); err != nil || info.SessionEpoch != epoch {
+			t.Fatal(info, err)
+		}
+	}
 
 	// Any gateway finds the connection that has a call.
 	r := Request{Target: owner, OperationID: "op", ActionID: "act", DispatchID: "disp", ToolCallID: "tool", SessionEpoch: epoch, ToolName: "query", Identifier: "local", Arguments: json.RawMessage(`{}`), DeadlineMS: soon()}

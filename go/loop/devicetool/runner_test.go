@@ -125,7 +125,9 @@ type frame struct {
 	ToolCall                     struct{ APIName, Arguments, Identifier string }
 }
 
-func (w *world) connect() *laptop {
+func (w *world) connect() *laptop { return w.connectAs("desktop") }
+
+func (w *world) connectAs(channel string) *laptop {
 	w.t.Helper()
 	now := time.Now()
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -135,7 +137,7 @@ func (w *world) connect() *laptop {
 		w.t.Fatal(err)
 	}
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		ws, _, err := websocket.Dial(w.t.Context(), w.client.BaseURL+"/ws?userId=alice&deviceId=laptop&platform=test", nil)
+		ws, _, err := websocket.Dial(w.t.Context(), w.client.BaseURL+"/ws?userId=alice&deviceId=laptop&platform=test&connectionId="+channel+"&channel="+channel, nil)
 		if err != nil {
 			w.t.Fatal(err)
 		}
@@ -474,8 +476,8 @@ type meddler struct {
 	after func()
 }
 
-func (g *meddler) Lookup(ctx context.Context, target device.Target) (device.Info, error) {
-	info, err := g.Gateway.Lookup(ctx, target)
+func (g *meddler) Lookup(ctx context.Context, target device.Target, kinds ...string) (device.Info, error) {
+	info, err := g.Gateway.Lookup(ctx, target, kinds...)
 	g.after()
 	return info, err
 }
@@ -536,7 +538,7 @@ type broken struct {
 	check func()
 }
 
-func (g broken) Lookup(context.Context, device.Target) (device.Info, error) {
+func (g broken) Lookup(context.Context, device.Target, ...string) (device.Info, error) {
 	g.check()
 	return device.Info{}, errors.New("connection refused")
 }
@@ -924,6 +926,37 @@ func TestCommandThatNeverEnds(t *testing.T) {
 	late.Continuation, _ = json.Marshal(p)
 	expect(t, w.run(late), "Command did not finish within 30 minutes (shell_id: sh_1). It may still be running on the device — use getCommandOutput to check on it, or killCommand to stop it.", false, `"type":"timeout"`)
 	w.sent(0)
+}
+
+// `lh connect` gets the calls of files and commands before the desktop app does.
+// The browser and Computer Use are of the app, and the host knows whether `lh`
+// can do them instead.
+func TestProgramsOfADevice(t *testing.T) {
+	w := newWorld(t)
+	w.fromHost()
+	cli := w.connectAs("cli")
+	calls := []*loopv1.ExecuteToolRequest{
+		request(browser, "listTabs", `{}`),
+		request(computerUse, "runCommand", `{"argv":["invoke","display.list"]}`),
+		request("tools", "run", `{}`),
+	}
+	calls[2].Source = "mcp"
+	for i, call := range calls {
+		call.DispatchId = fmt.Sprint("alone-", i)
+		expect(t, w.run(call), "from the host", true, "")
+	}
+	w.sent(0)
+
+	desktop := w.connect()
+	for i, call := range calls {
+		call.DispatchId = fmt.Sprint("both-", i)
+		done := w.start(t.Context(), call)
+		desktop.answer(desktop.next("tool_call_request").RequestID, `{"content":"from the app","success":true}`)
+		expect(t, <-done, "from the app", true, "")
+	}
+	done := w.start(t.Context(), request(localSystem, "readFile", `{"path":"a"}`))
+	cli.answer(cli.next("tool_call_request").RequestID, `{"content":"from the CLI","success":true}`)
+	expect(t, <-done, "from the CLI", true, "")
 }
 
 func TestScreenshot(t *testing.T) {

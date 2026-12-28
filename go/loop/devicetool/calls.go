@@ -59,6 +59,17 @@ func (f *facts) mcp() bool { return builtins[f.identifier] == nil }
 
 func (f *facts) usesComputer() bool { return store.CurrentTool(f.identifier) == computerUse }
 
+// programs are the kinds that the call may go to when several programs of a
+// device are connected, or nil for any. The desktop app comes first for all but
+// files and commands. Whether `lh connect` can stand in for it depends on how it
+// was started, which the host asks it: Go leaves the call to the host then.
+func (f *facts) programs() []string {
+	if f.identifier == localSystem {
+		return nil
+	}
+	return []string{"desktop"}
+}
+
 // runs reports whether the call is one of a shell command.
 func (f *facts) runs() bool { return f.identifier == localSystem && f.api == "runCommand" }
 

@@ -217,7 +217,7 @@ func (h *Hub) local(ctx context.Context, p packet) response {
 		return response{Error: "invalid_target"}
 	}
 	h.mu.Lock()
-	current := h.online.best(r.Target)
+	current := h.online.best(r.Target, r.ClientKinds...)
 	if named := h.online.at(r.Target, r.SessionEpoch); named != nil {
 		current = named
 	}

@@ -89,8 +89,8 @@ func (c *replicas) location(s *session) string {
 }
 
 // resolve finds the connection with an epoch, or without such a one the
-// connection that gets the next call.
-func (c *replicas) resolve(parent context.Context, t Target, epoch uint64) (location, error) {
+// connection that gets the next call of these kinds.
+func (c *replicas) resolve(parent context.Context, t Target, epoch uint64, kinds ...string) (location, error) {
 	ctx, stop := context.WithTimeout(parent, routeTimeout)
 	defer stop()
 	var best location
@@ -107,7 +107,7 @@ func (c *replicas) resolve(parent context.Context, t Target, epoch uint64) (loca
 			best = next
 			break
 		}
-		if best.Epoch == 0 || next.before(best) {
+		if serves(next.Channel, kinds) && (best.Epoch == 0 || next.before(best)) {
 			best = next
 		}
 	}
