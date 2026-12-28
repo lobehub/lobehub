@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { selectAncestors } from './copyScope';
 
-const row = (id: string, role: string, parentId: string | null = null) => ({ id, parentId, role });
+const row = (id: string, role: string, parentId: string | null = null) => ({
+  id,
+  parentId,
+  role,
+  threadId: null,
+});
 
 describe('selectAncestors', () => {
   const rows = [

@@ -1594,7 +1594,7 @@ export class GatewayActionImpl {
     });
 
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);
-    if (!agentShareId) void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
+    void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
     this.#get().onOperationCancel(gatewayOpId, async () => {
       await interruptGatewayTaskOrThrow({ operationId }, params, { agentShareId, topicId });
       if (agentShareId || independentThread) return;

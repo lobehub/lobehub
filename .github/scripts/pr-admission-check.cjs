@@ -51,8 +51,8 @@ const EMPTY_VALUES = new Set(['', '...', '…', '-', 'n/a', 'na', 'none', 'todo'
 /** `Acceptance:` field from the template, optionally bold or in a list item. */
 const ACCEPTANCE_FIELD = /^[\t ]*(?:[*-][\t ]*)?(?:\*\*)?acceptance(?:\*\*)?:(.*)$/gim;
 
-/** `Go engine:` field from the template, which sits next to it and says nothing about acceptance. */
-const GO_ENGINE_FIELD = /^[\t ]*(?:[*-][\t ]*)?(?:\*\*)?go engine(?:\*\*)?:.*$/gim;
+/** `Go engine: <reason>` from the template, read by `go-engine-changes.mjs`; never evidence. */
+const GO_ENGINE_FIELD = /^[\t ]*(?:[*-][\t ]+)?(?:\*\*)?go engine(?:\*\*)?:(.*)$/gim;
 
 /** Free-form sections maintainers use instead of the field, in English or Chinese. */
 const EVIDENCE_HEADING =
@@ -272,6 +272,7 @@ const closeIncomplete = async ({ core, dryRun, github, context, now = new Date()
 
 module.exports = {
   EMPTY_VALUES,
+  GO_ENGINE_FIELD,
   LABEL,
   MARKER,
   closeIncomplete,

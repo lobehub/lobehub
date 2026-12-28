@@ -30,10 +30,11 @@ test('flags the untouched template and an empty body', () => {
   assert.equal(passes(''), false);
 });
 
-test('takes no reason about the Go engine for acceptance evidence', () => {
-  const reason = '- Go engine: only the browser runs this code';
-  assert.equal(passes(TEMPLATE.replace('- Go engine: ...', reason)), false);
-  assert.equal(passes(fill().replace('- Go engine: ...', reason)), true);
+test('does not take the reason about the Go engine as acceptance evidence', () => {
+  const body = TEMPLATE.replace('- Go engine: ...', '- Go engine: only moves code');
+  assert.notEqual(body, TEMPLATE);
+  assert.equal(passes(body), false);
+  assert.equal(passes(`${body}\nhttps://app.lobehub.com/acceptance/abc`), true);
 });
 
 test('ignores evidence that only appears inside HTML comments', () => {

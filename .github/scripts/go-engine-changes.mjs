@@ -14,7 +14,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const { EMPTY_VALUES, stripComments } = createRequire(import.meta.url)('./pr-admission-check.cjs');
+const { EMPTY_VALUES, GO_ENGINE_FIELD, stripComments } = createRequire(import.meta.url)(
+  './pr-admission-check.cjs',
+);
 
 const GO_ENGINE = 'go/loop/';
 
@@ -42,12 +44,9 @@ const PROSE = /\.mdx?$/;
 const isIn = (places) => (file) => places.some((place) => file.startsWith(place));
 const isCode = (file) => !TEST.test(file) && !PROSE.test(file);
 
-/** `Go engine: <reason>` on a line of its own, optionally bold or in a list. */
-const REASON = /^[\t ]*(?:[*-][\t ]+)?(?:\*\*)?go engine(?:\*\*)?:(.*)$/gim;
-
 /** Why Go needs no change, or undefined. */
 export const readReason = (body) => {
-  for (const [, text] of stripComments(body ?? '').matchAll(REASON)) {
+  for (const [, text] of stripComments(body ?? '').matchAll(GO_ENGINE_FIELD)) {
     const reason = text
       .replaceAll(/[*_`]/g, '')
       .trim()
