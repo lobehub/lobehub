@@ -94,7 +94,15 @@ extension ControlMessage {
   public struct WindowFrameChanged: Codable, Equatable, Sendable {
     public var frame: WindowFrame
     public var windowId: Int
-    public init(windowId: Int, frame: WindowFrame) { self.windowId = windowId; self.frame = frame }
+    /// Its close, minimize and zoom buttons, from its top left in points: the viewer draws its own
+    /// over them (macOS puts a screen-sharing badge there while it is captured). Absent when it has
+    /// none or the publisher predates it.
+    public var buttons: WindowFrame?
+    /// The title bar's colour around them (#rrggbb), what the viewer covers the badge with.
+    public var buttonsBackground: String?
+    public init(windowId: Int, frame: WindowFrame, buttons: WindowFrame? = nil, buttonsBackground: String? = nil) {
+      self.windowId = windowId; self.frame = frame; self.buttons = buttons; self.buttonsBackground = buttonsBackground
+    }
   }
 }
 
@@ -113,7 +121,9 @@ extension ControlMessage {
     case let .windowStream(p):
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
     case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true)
-    case let .windowFrame(p): return windowId(p.windowId) && p.frame.isValid
+    case let .windowFrame(p):
+      return windowId(p.windowId) && p.frame.isValid && (p.buttons?.isValid ?? true)
+        && (p.buttonsBackground.map { $0.wholeMatch(of: /#[0-9a-f]{6}/) != nil } ?? true)
     case .windowPlacement, .peerActivity: return true
     case let .appAudio(p): return bundleId(p.bundleId) && (0...Int(UInt32.max)).contains(p.ssrc)
     default: return nil

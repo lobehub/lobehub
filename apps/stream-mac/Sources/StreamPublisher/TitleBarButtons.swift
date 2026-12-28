@@ -1,0 +1,70 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import MacMediaFacade
+import ScreenCaptureKit
+import StreamProtocol
+
+/// A streamed window's close, minimize and zoom buttons, for the viewer to draw its own over: macOS
+/// shows a screen-sharing badge in their place while the window is captured.
+enum TitleBarButtons {
+  /// Where they are from the window's top left, in points; nil when it has none, or they are not
+  /// inside it.
+  static func find(windowId: UInt32, frame: CGRect) -> CGRect? {
+    var buttons = CGRect.zero
+    guard LHWindows.buttons(ofWindow: windowId, frame: &buttons) else { return nil }
+    return relative(buttons, in: frame)
+  }
+
+  static func relative(_ buttons: CGRect, in frame: CGRect) -> CGRect? {
+    let local = buttons.offsetBy(dx: -frame.minX, dy: -frame.minY)
+    guard local.minX >= 0, local.minY >= 0, local.maxX <= frame.width, local.maxY <= frame.height else { return nil }
+    return local
+  }
+
+  /// A strip of title bar beside them, the badge's background: left of them, or right when they sit
+  /// at the edge.
+  static func sampleRect(buttons: CGRect, windowWidth: CGFloat) -> CGRect {
+    let y = buttons.midY - 2
+    if buttons.minX >= 8 { return CGRect(x: 2, y: y, width: min(6, buttons.minX - 6), height: 4) }
+    return CGRect(x: min(buttons.maxX + 10, windowWidth - 6), y: y, width: 4, height: 4)
+  }
+
+  static func hex(red: Double, green: Double, blue: Double) -> String {
+    func byte(_ v: Double) -> String { String(format: "%02x", Int((min(max(v, 0), 1) * 255).rounded())) }
+    return "#" + byte(red) + byte(green) + byte(blue)
+  }
+
+  /// The average colour of `rect` (window points) of the window, as #rrggbb; nil when it cannot be
+  /// captured. Calls back on any queue.
+  static func sampleColor(windowId: UInt32, rect: CGRect, done: @escaping @Sendable (String?) -> Void) {
+    Task {
+      do {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: { $0.windowID == windowId }) else { done(nil); return }
+        let configuration = SCStreamConfiguration()
+        configuration.sourceRect = rect
+        configuration.width = max(1, Int(rect.width * 2))
+        configuration.height = max(1, Int(rect.height * 2))
+        configuration.showsCursor = false
+        let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window),
+                                                               configuration: configuration)
+        done(average(image))
+      } catch {
+        done(nil)
+      }
+    }
+  }
+
+  static func average(_ image: CGImage) -> String? {
+    var pixel = [UInt8](repeating: 0, count: 4)
+    guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    context.interpolationQuality = .medium
+    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    guard pixel[3] > 0 else { return nil }
+    let alpha = Double(pixel[3]) / 255
+    return hex(red: Double(pixel[0]) / 255 / alpha, green: Double(pixel[1]) / 255 / alpha, blue: Double(pixel[2]) / 255 / alpha)
+  }
+}

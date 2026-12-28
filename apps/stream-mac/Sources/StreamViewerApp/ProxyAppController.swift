@@ -100,7 +100,9 @@ public final class ProxyAppController: NSObject {
       } else {
         open(opened.window.id, title: opened.window.title)
       }
-    case let .windowFrame(change): fusion[change.windowId]?.follow(change.frame)
+    case let .windowFrame(change):
+      fusion[change.windowId]?.follow(change.frame)
+      fusion[change.windowId]?.showButtons(change.buttons, background: change.buttonsBackground)
     case let .windowPlacement(placement):
       state.limited = placement.mode == .inPlace
       for window in fusion.values { window.setNotice(notice) }
@@ -153,6 +155,7 @@ public final class ProxyAppController: NSObject {
       self?.closedHere.insert(windowId)
       self?.send(.windowAction(.init(windowId: windowId, action: .close)))
     }
+    window.onZoomRemote = { [weak self] in self?.send(.windowAction(.init(windowId: windowId, action: .zoom))) }
     window.onNeedKeyframe = { [link] in link.requestKeyframe(windowId: windowId) }
     window.onQuit = { NSApp.terminate(nil) }
     window.onPutBack = { [weak self] in

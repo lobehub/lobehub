@@ -61,5 +61,8 @@ enum class WindowAction { Close, Minimize, Zoom };
 bool SetWindowFrame(uint32_t windowId, CGRect frame);
 /** Presses its close, minimize or zoom button. */
 bool PerformWindowAction(uint32_t windowId, WindowAction action);
+/** Where its close, minimize and zoom buttons are together (global points, origin top left); false
+ * when it has none. */
+bool WindowButtonsFrame(uint32_t windowId, CGRect *frame);
 
 }  // namespace lobestream

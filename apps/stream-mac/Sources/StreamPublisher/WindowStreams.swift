@@ -34,6 +34,9 @@ final class WindowStreams: @unchecked Sendable {
     var generation = 0
     var capture: ScreenCapture
     var frame: CGRect
+    /// Its buttons from its top left and the title bar colour around them (TitleBarButtons).
+    var buttons: CGRect?
+    var buttonsBackground: String?
     init(windowId: UInt32, ssrc: UInt32, options: Options, capture: ScreenCapture, frame: CGRect) {
       self.windowId = windowId; self.ssrc = ssrc; self.options = options; self.capture = capture; self.frame = frame
     }
@@ -134,6 +137,7 @@ final class WindowStreams: @unchecked Sendable {
     onWindowsChanged?(titles.keys.sorted().compactMap { titles[$0] })
     // The viewer places its window where this one was; moving it onto the virtual display is not news.
     session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
+    findButtons(windowId, reported: frame)
     if let landed = placement.adopt(windowId) { streams[windowId]?.frame = landed }
     if sentPlacement != placement.mode {
       sentPlacement = placement.mode
@@ -293,6 +297,33 @@ final class WindowStreams: @unchecked Sendable {
     old.close()
   }
 
+  private func sendFrame(_ stream: Stream, _ seen: CGRect) {
+    let buttons = stream.buttons.map { WindowFrame(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
+    session.sendControl(.windowFrame(.init(windowId: Int(stream.windowId),
+                                           frame: .init(x: seen.minX, y: seen.minY, width: seen.width, height: seen.height),
+                                           buttons: buttons, buttonsBackground: buttons == nil ? nil : stream.buttonsBackground)))
+  }
+
+  /// Looks up where the window's buttons are and the colour around them, and tells the viewer once
+  /// they moved; `reported` is the frame the viewer knows.
+  private func findButtons(_ windowId: UInt32, reported: CGRect) {
+    guard let stream = streams[windowId] else { return }
+    var frame = CGRect.zero
+    guard LHWindows.frameOfWindow(windowId, frame: &frame, title: nil) else { return }
+    let buttons = TitleBarButtons.find(windowId: windowId, frame: frame)
+    guard buttons != stream.buttons else { return }
+    stream.buttons = buttons
+    guard let buttons else { sendFrame(stream, reported); return }
+    let rect = TitleBarButtons.sampleRect(buttons: buttons, windowWidth: frame.width)
+    TitleBarButtons.sampleColor(windowId: windowId, rect: rect) { [weak self] color in
+      self?.queue.async {
+        guard let self, let stream = self.streams[windowId], stream.buttons == buttons else { return }
+        stream.buttonsBackground = color
+        self.sendFrame(stream, self.placement.reported(windowId, stream.frame))
+      }
+    }
+  }
+
   private func startWatching() {
     guard timer == nil else { return }
     let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -314,10 +345,12 @@ final class WindowStreams: @unchecked Sendable {
       stream.frame = frame
       // Where the viewer knows it: a window on the virtual display is reported where it was.
       let seen = placement.reported(stream.windowId, frame)
-      session.sendControl(.windowFrame(.init(windowId: Int(stream.windowId),
-                                             frame: .init(x: seen.minX, y: seen.minY, width: seen.width, height: seen.height))))
+      sendFrame(stream, seen)
       // A new size reopens the capture at it; the viewer stretches the last frame meanwhile.
-      if resized { reopen(stream) }
+      if resized {
+        reopen(stream)
+        findButtons(stream.windowId, reported: seen)
+      }
     }
   }
 }

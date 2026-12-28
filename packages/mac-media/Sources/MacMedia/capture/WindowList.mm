@@ -165,6 +165,31 @@ bool PerformWindowAction(uint32_t windowId, WindowAction action) {
   });
 }
 
+bool WindowButtonsFrame(uint32_t windowId, CGRect *frame) {
+  return WithAXWindow(windowId, ^bool(AXUIElementRef, AXUIElementRef window) {
+    CGRect all = CGRectNull;
+    for (CFStringRef attribute : {kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute}) {
+      AXUIElementRef button = nullptr;
+      if (AXUIElementCopyAttributeValue(window, attribute, (CFTypeRef *)&button) != kAXErrorSuccess || !button) continue;
+      AXValueRef position = nullptr, size = nullptr;
+      CGPoint origin;
+      CGSize extent;
+      if (AXUIElementCopyAttributeValue(button, kAXPositionAttribute, (CFTypeRef *)&position) == kAXErrorSuccess && position &&
+          AXUIElementCopyAttributeValue(button, kAXSizeAttribute, (CFTypeRef *)&size) == kAXErrorSuccess && size &&
+          AXValueGetValue(position, (AXValueType)kAXValueCGPointType, &origin) &&
+          AXValueGetValue(size, (AXValueType)kAXValueCGSizeType, &extent) && extent.width > 0 && extent.height > 0) {
+        all = CGRectUnion(all, CGRectMake(origin.x, origin.y, extent.width, extent.height));
+      }
+      if (position) CFRelease(position);
+      if (size) CFRelease(size);
+      CFRelease(button);
+    }
+    if (CGRectIsNull(all)) return false;
+    *frame = all;
+    return true;
+  });
+}
+
 std::vector<WindowInfo> WindowsOfProcesses(const std::vector<int> &pids) {
   std::vector<WindowInfo> windows;
   CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);

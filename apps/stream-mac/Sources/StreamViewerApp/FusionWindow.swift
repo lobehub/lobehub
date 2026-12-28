@@ -29,6 +29,10 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   public var onResized: ((CGSize) -> Void)?
   public var onFocus: (() -> Void)?
   public var onCloseRemote: (() -> Void)?
+  /// The zoom button: the remote window zooms, this one follows its frame.
+  public var onZoomRemote: (() -> Void)?
+  private let lights = TrafficLights()
+  private var remoteButtons: CGRect?
   /// ⌘Q: quit the remote app.
   public var onQuit: (() -> Void)?
   /// ⌥⌘ then Put Back: the window goes back to the other Mac's screen and this one closes.
@@ -90,7 +94,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   public init(windowId: Int, title: String) {
     self.windowId = windowId
     view = RemoteView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
-    let panel = Panel(contentRect: view.frame, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+    let panel = Panel(contentRect: view.frame, styleMask: [.borderless, .resizable, .miniaturizable], backing: .buffered, defer: false)
     window = panel
     super.init()
     view.windowId = windowId
@@ -106,6 +110,10 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     window.delegate = self
     window.isReleasedWhenClosed = false
     window.minSize = NSSize(width: 160, height: 80)
+    view.addSubview(lights)
+    lights.onClose = { [weak self] in self?.onCloseRemote?() }
+    lights.onMinimize = { [weak self] in self?.window.miniaturize(nil) }
+    lights.onZoom = { [weak self] in self?.onZoomRemote?() }
     view.onInput = { [weak self] in self?.onInput?($0) }
     view.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
     view.onChord = { [weak self] in
@@ -148,8 +156,22 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   /// The remote window's frame: the first places and sizes this window, later ones move it by as
   /// much as the remote one moved (an app moving its own window), and size it when not resizing here.
+  /// The remote window's buttons (from its top left) and the title bar colour around them: this
+  /// window's own go over them, hiding the badge macOS shows there while it is captured.
+  public func showButtons(_ buttons: WindowFrame?, background: String?) {
+    remoteButtons = buttons.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+    if let color = TrafficLightsLayout.color(hex: background) { lights.background = color }
+    placeLights()
+  }
+
+  private func placeLights() {
+    // A child (a menu, a panel) has no buttons of its own to stand in for.
+    guard parent == nil, let remoteFrame else { lights.place(buttons: nil, scale: 1, in: view.bounds); return }
+    lights.place(buttons: remoteButtons, scale: view.bounds.width / max(1, remoteFrame.width), in: view.bounds)
+  }
+
   public func follow(_ frame: WindowFrame) {
-    defer { remoteFrame = frame }
+    defer { remoteFrame = frame; placeLights() }
     guard let previous = remoteFrame else {
       place(frame)
       // A child (a panel, a badge) shows without taking the keyboard from its window.
@@ -204,6 +226,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   // MARK: - NSWindowDelegate
 
   public func windowDidEndLiveResize(_ notification: Notification) { onResized?(window.frame.size) }
+  public func windowDidResize(_ notification: Notification) { placeLights() }
   public func windowDidBecomeKey(_ notification: Notification) { onFocus?() }
   public func windowDidResignKey(_ notification: Notification) { view.releaseKeys() }
 

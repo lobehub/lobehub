@@ -177,6 +177,8 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 + (BOOL)setFrameOfWindow:(uint32_t)windowId frame:(CGRect)frame NS_SWIFT_NAME(setFrame(ofWindow:frame:));
 /** Presses a window's close (0), minimize (1) or zoom (2) button. */
 + (BOOL)performAction:(NSInteger)action onWindow:(uint32_t)windowId NS_SWIFT_NAME(perform(_:onWindow:));
+/** Where its close, minimize and zoom buttons are together (global points); NO without them. Needs Accessibility. */
++ (BOOL)buttonsOfWindow:(uint32_t)windowId frame:(CGRect *)frame NS_SWIFT_NAME(buttons(ofWindow:frame:));
 @end
 
 /**

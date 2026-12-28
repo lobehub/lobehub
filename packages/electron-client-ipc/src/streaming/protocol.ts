@@ -99,7 +99,18 @@ const windowingSchemas = [
     window: windowEntry,
   }),
   z.object({ type: z.literal('window-closed'), windowId }),
-  z.object({ frame: windowFrame, type: z.literal('window-frame'), windowId }),
+  z.object({
+    /** Its close, minimize and zoom buttons from its top left; the viewer draws its own over them. */
+    buttons: windowFrame.optional(),
+    /** The title bar colour around them, what covers the screen-sharing badge macOS puts there. */
+    buttonsBackground: z
+      .string()
+      .regex(/^#[\da-f]{6}$/)
+      .optional(),
+    frame: windowFrame,
+    type: z.literal('window-frame'),
+    windowId,
+  }),
   /**
    * Where streamed windows are: `virtual` on a display of their own, side by side; `in-place`
    * where they were (no virtual display), so hover and scroll may reach a window in front.

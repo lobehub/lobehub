@@ -392,6 +392,9 @@ static constexpr int kAudioBitrate = 64'000;
   if (action < 0 || action > 2) return NO;
   return PerformWindowAction(windowId, (WindowAction)action);
 }
++ (BOOL)buttonsOfWindow:(uint32_t)windowId frame:(CGRect *)frame {
+  return WindowButtonsFrame(windowId, frame);
+}
 @end
 
 @implementation LHPasteboard {
