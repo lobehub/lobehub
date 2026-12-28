@@ -43,7 +43,7 @@ await db.execute(sql`select 1`);
 process.on('message', async (work: Work) => {
   stopAt = work.stopAt;
   // Shares no store with the others, like a Redis that lost what it had.
-  process.env.LOOP_DEPLOYMENT_ID = work.deploymentId;
+  process.env.AGENT_RUNTIME_DEPLOYMENT_ID = work.deploymentId;
   const answer = await new AiAgentService(db, work.userId).execAgent(work.params).then(
     ({ operationId, topicId }) => ({ operationId, topicId }),
     (error) => ({ error: String(error?.stack ?? error) }),

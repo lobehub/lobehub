@@ -18,9 +18,9 @@ import type { LobeChatDatabase } from '@/database/type';
  * killed. Needs a PostgreSQL, because PGlite lives in one process:
  *
  *   TEST_SERVER_DB=1 DATABASE_TEST_URL=postgres://… \
- *   LOOP_INTEROP_REDIS_URL=redis://127.0.0.1:6379/11 vitest run …/repeat.process.test.ts
+ *   AGENT_RUNTIME_INTEROP_REDIS_URL=redis://127.0.0.1:6379/11 vitest run …/repeat.process.test.ts
  */
-const redisUrl = process.env.LOOP_INTEROP_REDIS_URL;
+const redisUrl = process.env.AGENT_RUNTIME_INTEROP_REDIS_URL;
 const enabled = process.env.TEST_SERVER_DB === '1' && !!redisUrl;
 const userId = 'user_repeat';
 const agentId = 'agt_repeat';
@@ -51,13 +51,13 @@ describe.skipIf(!enabled)('a repeated command', { timeout: 60_000 }, () => {
       DATABASE_DRIVER: 'node',
       DATABASE_URL: await getTestDatabaseUrl(),
       INTERNAL_RPC_PORT: '3314',
-      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
+      INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
       JWKS_KEY: 'configured',
       KEY_VAULTS_SECRET: 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=',
-      LOOP_DEPLOYMENT_ID: prefix,
-      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_DEPLOYMENT_ID: prefix,
+      AGENT_RUNTIME_GATEWAY_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://127.0.0.1:9',
       NODE_ENV: 'production',
       REDIS_PREFIX: prefix,
       REDIS_URL: redisUrl,
