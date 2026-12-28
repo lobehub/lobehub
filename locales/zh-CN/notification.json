@@ -169,7 +169,7 @@
   "subscription_one_time_expired_legacy_action": "查看 {{successor}}",
   "subscription_one_time_expired_legacy_title": "{{plan}} 套餐已到期",
   "subscription_one_time_expired_title": "{{plan}} 套餐已到期",
-  "subscription_one_time_expiring": "{{plan}} 一次性套餐到期后，账户将切换为免费版：使用额度降低，且不再提供云主机。到期后在套餐页续费 {{plan}} 即可恢复这些权益，包括每月的云主机时长。",
+  "subscription_one_time_expiring": "{{plan}} 一次性套餐到期后，账户将切换为免费版：使用额度降低，且不再提供云主机。现在前往套餐页续费 {{plan}}，新周期将在当前有效期后无缝顺延（或切换为自动续费），云主机与套餐权益不会中断。",
   "subscription_one_time_expiring_action": "查看套餐",
   "subscription_one_time_expiring_discontinued": "{{plan}} 一次性套餐到期后，账户将切换为免费版，使用额度降低。{{plan}} 已停售，到期后可在套餐页查看在售套餐，均包含每月云主机时长。",
   "subscription_one_time_expiring_final_action": "查看套餐",

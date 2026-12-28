@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "Ver {{successor}}",
   "subscription_one_time_expired_legacy_title": "Tu plan {{plan}} ha finalizado",
   "subscription_one_time_expired_title": "Tu plan {{plan}} ha finalizado",
-  "subscription_one_time_expiring": "Cuando finalice tu plan {{plan}} de pago único, tu cuenta pasará al plan gratuito, con límites de uso más bajos y sin máquinas en la nube. Renueva {{plan}} en la página de planes cuando finalice para recuperar estos beneficios, incluido su tiempo de máquina en la nube mensual.",
   "subscription_one_time_expiring_action": "Ver planes",
   "subscription_one_time_expiring_discontinued": "Cuando finalice tu plan {{plan}} de pago único, tu cuenta pasará al plan gratuito, con límites de uso más bajos. {{plan}} ya no se ofrece; cuando finalice, consulta la página de planes para ver los planes disponibles, que incluyen tiempo de máquina en la nube cada mes.",
   "subscription_one_time_expiring_final_action": "Ver planes",

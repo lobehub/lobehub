@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "Zobacz {{successor}}",
   "subscription_one_time_expired_legacy_title": "Twój plan {{plan}} zakończył się",
   "subscription_one_time_expired_title": "Twój plan {{plan}} zakończył się",
-  "subscription_one_time_expiring": "Gdy Twój jednorazowy plan {{plan}} dobiegnie końca, Twoje konto zostanie przeniesione na plan darmowy, z niższymi limitami wykorzystania i bez maszyn w chmurze. Odnów {{plan}} na stronie planów po jego zakończeniu, aby odzyskać te korzyści, w tym miesięczny czas działania maszyn w chmurze.",
   "subscription_one_time_expiring_action": "Zobacz plany",
   "subscription_one_time_expiring_discontinued": "Gdy Twój jednorazowy plan {{plan}} dobiegnie końca, Twoje konto zostanie przeniesione na plan darmowy, z niższymi limitami wykorzystania. Plan {{plan}} nie jest już oferowany; po jego zakończeniu zajrzyj na stronę planów, gdzie znajdziesz plany w sprzedaży, które obejmują miesięczny czas działania maszyn w chmurze.",
   "subscription_one_time_expiring_final_action": "Zobacz plany",
