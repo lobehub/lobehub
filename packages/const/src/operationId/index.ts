@@ -8,9 +8,10 @@
  *
  * Agent and topic IDs may contain the mark, so only the whole form counts.
  * TypeScript, Go, SQL and the two gateway workers use the same expression, and
- * `cases.json` tests all of them.
+ * `cases.json` tests all of them. `[!-~]` is every visible ASCII character:
+ * the languages disagree on what `\S` is.
  */
-export const GO_OPERATION_PATTERN = '^op_[0-9]{13}_\\S+_go_[0-9a-f]{16,64}$';
+export const GO_OPERATION_PATTERN = '^op_[0-9]{13}_[!-~]+_go_[0-9a-f]{16,64}$';
 
 const goOperation = new RegExp(GO_OPERATION_PATTERN);
 

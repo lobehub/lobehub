@@ -102,6 +102,21 @@
     },
     {
       "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_l\u000bMs3_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "a vertical tab inside, which not every language counts as a space"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_l\u00a0Ms3_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "a no-break space inside"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_l\u4e2dMs3_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "a letter outside ASCII"
+    },
+    {
+      "go": false,
       "id": "op_1798459200000",
       "note": "only the first part, as typed to look a run up"
     },
@@ -115,8 +130,16 @@
       "id": "op_intervention_3e73d6f8d0a4be63907da3a5c00312a1",
       "note": "previous engine, goes on after an answer"
     },
-    { "go": false, "id": "op_V1StGXR8", "note": "an operation of the browser" },
-    { "go": false, "id": "", "note": "empty" }
+    {
+      "go": false,
+      "id": "op_V1StGXR8",
+      "note": "an operation of the browser"
+    },
+    {
+      "go": false,
+      "id": "",
+      "note": "empty"
+    }
   ],
-  "pattern": "^op_[0-9]{13}_\\S+_go_[0-9a-f]{16,64}$"
+  "pattern": "^op_[0-9]{13}_[!-~]+_go_[0-9a-f]{16,64}$"
 }
