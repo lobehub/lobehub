@@ -18,10 +18,31 @@ const EXEC_TOKEN_EXPIRY_SKEW_MS = 30_000;
 const MIN_CACHEABLE_TOKEN_TTL_MS = 15_000;
 
 type Auth = { serverUrl: string; token: string; tokenType: 'apiKey' | 'jwt' | 'serviceToken' };
+type GatewayEngine = 'go-v1';
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export const gatewayCacheKeyFor = (serverUrl: string) => `gw:${sha256Hex(serverUrl)}`;
+
+const encodeCachedGateway = (url: string, engine?: GatewayEngine): string =>
+  engine ? JSON.stringify({ engine, url }) : url;
+
+const decodeCachedGateway = (raw: string): { engine?: GatewayEngine; url: string } => {
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { engine?: unknown; url?: unknown };
+      if (typeof parsed.url === 'string' && parsed.url) {
+        return {
+          engine: parsed.engine === 'go-v1' ? 'go-v1' : undefined,
+          url: parsed.url,
+        };
+      }
+    } catch {
+      // Fall through to treating raw string as URL.
+    }
+  }
+  return { url: raw };
+};
 
 export const execTokenCacheKeyFor = (params: {
   auth: Pick<Auth, 'serverUrl' | 'token'>;
@@ -129,7 +150,14 @@ export async function resolveCachedDeviceTarget(
 
   const cacheEntries: CachedTargetEntry[] = [];
 
-  let gatewayUrl = gwKey ? cached[gwKey] : undefined;
+  let gatewayUrl: string | undefined;
+  let gatewayEngine: GatewayEngine | undefined;
+  const cachedGw = gwKey ? cached[gwKey] : undefined;
+  if (cachedGw) {
+    const decoded = decodeCachedGateway(cachedGw);
+    gatewayUrl = decoded.url;
+    gatewayEngine = decoded.engine;
+  }
   if (!gatewayUrl) {
     const gw = await resolveGatewayFn({
       override: params.gatewayOverride,
@@ -145,21 +173,28 @@ export async function resolveCachedDeviceTarget(
       };
     }
     gatewayUrl = gw.endpoint.url;
+    gatewayEngine = gw.endpoint.engine;
     if (gwKey) {
       cacheEntries.push({
         expiresAt: nowFn() + GATEWAY_CACHE_TTL_MS,
         key: gwKey,
-        value: gatewayUrl,
+        value: encodeCachedGateway(gatewayUrl, gatewayEngine),
       });
     }
   }
 
-  let token = tokKey ? cached[tokKey] : undefined;
+  // Go gateway tickets (`engine: 'go-v1'`) are scoped to a single terminalId, so never reuse them.
+  const canReuseToken = Boolean(tokKey) && gatewayEngine !== 'go-v1';
+  let token = canReuseToken && tokKey ? cached[tokKey] : undefined;
   if (!token) {
     try {
       token = await resolveExecTokenFn(
         params.auth,
-        { deviceId: params.deviceId, workspaceId: params.workspaceId },
+        {
+          deviceId: params.deviceId,
+          ...(gatewayEngine ? { engine: gatewayEngine } : {}),
+          workspaceId: params.workspaceId,
+        },
         params.command ? { command: params.command } : undefined,
       );
     } catch (err) {
@@ -169,7 +204,7 @@ export async function resolveCachedDeviceTarget(
         ok: false,
       };
     }
-    if (tokKey) {
+    if (canReuseToken && tokKey) {
       const expiresAt = computeTokenCacheExpiresAt(token, nowFn());
       if (expiresAt !== null) {
         cacheEntries.push({

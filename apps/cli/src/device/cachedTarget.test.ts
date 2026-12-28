@@ -224,4 +224,62 @@ describe('resolveCachedDeviceTarget', () => {
     });
     expect(setCache).not.toHaveBeenCalled();
   });
+
+  it('forwards go-v1 gateway engine to resolveExecToken and never caches go-v1 terminal tickets', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rbep-cache-go-test-'));
+    tempDirs.push(home);
+    const host = new RbepPoolHost({ home, keepaliveMs: 0, version: '0.1.68-test' });
+    hosts.push(host);
+    expect(await host.start()).toBe(true);
+
+    const auth = {
+      serverUrl: 'https://api.lobehub.com',
+      token: 'caller-jwt-token',
+      tokenType: 'jwt' as const,
+    };
+    const ticket1 = await makeJwt(300);
+    const ticket2 = await makeJwt(300);
+    const resolveGatewayFn = vi.fn().mockResolvedValue({
+      endpoint: { engine: 'go-v1', source: 'server', url: 'https://go-gw.lobehub.com' },
+      ok: true,
+    });
+    const resolveExecTokenFn = vi
+      .fn()
+      .mockResolvedValueOnce(ticket1)
+      .mockResolvedValueOnce(ticket2);
+
+    const first = await resolveCachedDeviceTarget(
+      { auth, deviceId: 'dev-1', poolOptions: { home }, workspaceId: 'ws-1' },
+      { resolveExecTokenFn, resolveGatewayFn },
+    );
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error('expected ok');
+    expect(first.gatewayUrl).toBe('https://go-gw.lobehub.com');
+    expect(first.token).toBe(ticket1);
+    expect(resolveExecTokenFn).toHaveBeenLastCalledWith(
+      auth,
+      { deviceId: 'dev-1', engine: 'go-v1', workspaceId: 'ws-1' },
+      undefined,
+    );
+    // Only the gateway entry is cached, not the single-terminal go-v1 ticket.
+    expect(first.cacheEntries).toHaveLength(1);
+    expect(first.cacheEntries[0]?.key).toBe(gatewayCacheKeyFor(auth.serverUrl));
+    await warmDeviceTargetCache(first.cacheEntries, { home });
+
+    const second = await resolveCachedDeviceTarget(
+      { auth, deviceId: 'dev-1', poolOptions: { home }, workspaceId: 'ws-1' },
+      { resolveExecTokenFn, resolveGatewayFn },
+    );
+    expect(second.ok).toBe(true);
+    if (!second.ok) throw new Error('expected ok');
+    expect(second.gatewayUrl).toBe('https://go-gw.lobehub.com');
+    expect(second.token).toBe(ticket2);
+    expect(resolveGatewayFn).toHaveBeenCalledTimes(1);
+    expect(resolveExecTokenFn).toHaveBeenCalledTimes(2);
+    expect(resolveExecTokenFn).toHaveBeenLastCalledWith(
+      auth,
+      { deviceId: 'dev-1', engine: 'go-v1', workspaceId: 'ws-1' },
+      undefined,
+    );
+  });
 });
