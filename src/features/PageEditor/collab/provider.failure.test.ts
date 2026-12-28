@@ -1,5 +1,6 @@
+import { LoroAwareness } from '@lobehub/editor/loro';
+import { LoroDoc } from 'loro-crdt';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as Y from 'yjs';
 
 import { PAGE_ROOM_SYNC_TIMEOUT_MS, PageCollabProvider } from './provider';
 
@@ -30,19 +31,22 @@ const synced = () => ({
   epoch: 'e1',
   reset: false,
   type: 'doc_synced',
-  update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
+  update: b64(new LoroDoc().export({ mode: 'snapshot' })),
 });
 
 const setup = () => {
   const room = createMux();
   const events = {
     onAccess: vi.fn(),
+    onBlocked: vi.fn(),
     onCharLimitCleared: vi.fn(),
     onCharLimitExceeded: vi.fn(),
     onFailure: vi.fn(),
     onStatus: vi.fn(),
   };
-  const provider = new PageCollabProvider('doc_1', new Y.Doc(), room.mux as any, events);
+  const doc = new LoroDoc();
+  const awareness = new LoroAwareness(doc.peerIdStr);
+  const provider = new PageCollabProvider('doc_1', doc, awareness, room.mux as any, events);
   provider.connect();
   room.ready();
   return { events, provider, room };
@@ -123,6 +127,48 @@ describe('PageCollabProvider failures', () => {
 
     expect(events.onCharLimitExceeded).toHaveBeenCalled();
     expect(events.onFailure).not.toHaveBeenCalled();
+  });
+
+  // Retrying cannot help a page the room refuses, so it is not a failed join.
+  it.each(['doc_too_large', 'doc_deleted'])(
+    'does not time out a join the room refused with %s',
+    (code) => {
+      const { events, room } = setup();
+
+      room.deliver({ code, documentId: 'doc_1', message: '', type: 'doc_error' });
+      vi.advanceTimersByTime(PAGE_ROOM_SYNC_TIMEOUT_MS * 2);
+
+      expect(events.onBlocked).toHaveBeenCalled();
+      expect(events.onStatus).not.toHaveBeenCalledWith('error');
+      expect(events.onFailure).not.toHaveBeenCalled();
+    },
+  );
+
+  // A timer the page ran late (its main thread was busy, e.g. rendering a huge
+  // body) cannot tell that the room was silent: its answer may be queued behind it.
+  it('gives the room a fresh window after the page itself stalled', () => {
+    const { events, room } = setup();
+
+    vi.setSystemTime(Date.now() + 150_000);
+    vi.advanceTimersByTime(PAGE_ROOM_SYNC_TIMEOUT_MS);
+    room.deliver(synced());
+
+    expect(events.onStatus).not.toHaveBeenCalledWith('error');
+    expect(events.onFailure).not.toHaveBeenCalled();
+    expect(events.onStatus).toHaveBeenLastCalledWith('synced');
+  });
+
+  it('still fails when the room stays silent through the fresh window', () => {
+    const { events } = setup();
+
+    vi.setSystemTime(Date.now() + 150_000);
+    vi.advanceTimersByTime(PAGE_ROOM_SYNC_TIMEOUT_MS);
+    vi.advanceTimersByTime(PAGE_ROOM_SYNC_TIMEOUT_MS);
+
+    expect(events.onStatus).toHaveBeenLastCalledWith('error');
+    expect(events.onFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'sync_timeout' }),
+    );
   });
 
   it('keeps a view-only member in the room', () => {

@@ -5,16 +5,16 @@ import type {
   MuxDocCapacity,
   MuxDocServerMessage,
 } from '@lobechat/agent-gateway-client';
-import * as Y from 'yjs';
+import type { LoroAwareness, LoroProvider, LoroProviderEvent } from '@lobehub/editor/loro';
+import type { LoroDoc } from 'loro-crdt';
 
 type Listener = (...args: any[]) => void;
-type UserState = Record<string, unknown>;
 
 export type PageCollabAccess = 'edit' | 'view';
 
 export type PageCollabStatus = 'connecting' | 'error' | 'offline' | 'synced';
 
-export type PageCollabResetReason = 'bootstrap_conflict' | 'epoch';
+export type PageCollabResetReason = 'epoch';
 
 /** The room could not be joined: it answered with an error, or never synced in time. */
 export interface PageCollabFailure {
@@ -27,10 +27,10 @@ export interface PageCollabFailure {
 /** How long a subscription may wait for the room's first sync before it counts as failed. */
 export const PAGE_ROOM_SYNC_TIMEOUT_MS = 10_000;
 
-// The room keeps awareness only in memory and loses it whenever it is evicted while idle,
-// so every client re-sends its own state and drops peers that stopped renewing (y-protocols timing).
-export const AWARENESS_RENEW_INTERVAL_MS = 15_000;
-export const AWARENESS_TIMEOUT_MS = 30_000;
+// A sync timer that runs this much past its time ran late because the page's own
+// main thread was busy, not because the room was silent: the room's answer may be
+// queued right behind it.
+const SYNC_TIMER_STALL_MS = 1000;
 
 /** The server refused to store the room's page for the plan's per-page character limit. */
 export interface PageCollabCharLimitRefusal {
@@ -38,6 +38,14 @@ export interface PageCollabCharLimitRefusal {
   limit: number;
   plan?: string;
 }
+
+/** This client cannot read the room's state (another CRDT, version, or a corrupt room). */
+export const PAGE_ROOM_UNREADABLE_CODE = 'room_unreadable';
+
+// The room refuses an update whose dependencies it lacks (`invalid`, no ack); the
+// client keeps it and sends what is unacked again, in order, a little later.
+const INVALID_RESEND_DELAY_MS = 500;
+const MAX_INVALID_RESENDS = 3;
 
 /** `doc_error` code the room sends when the server refuses its page for its length. */
 export const PAGE_ROOM_CHAR_LIMIT_CODE = 'char_limit_exceeded';
@@ -52,7 +60,6 @@ const BLOCKED_REASON: Record<string, PageCollabBlockedReason> = {
 export interface PageCollabProviderEvents {
   onAccess?: (access: PageCollabAccess) => void;
   onBlocked?: (reason: PageCollabBlockedReason) => void;
-  onBootstrap?: () => void;
   onCapacity?: (capacity: MuxDocCapacity) => void;
   /**
    * The server stored the room's page again after refusing it. A page already
@@ -65,7 +72,7 @@ export interface PageCollabProviderEvents {
    */
   onCharLimitExceeded?: (refusal: PageCollabCharLimitRefusal) => void;
   onFailure?: (failure: PageCollabFailure) => void;
-  /** This member changed the page, as opposed to the editor syncing or bootstrapping it. */
+  /** This member changed the page, as opposed to the editor syncing it. */
   onLocalEdit?: () => void;
   onPendingChange?: (pending: number) => void;
   onReset?: (reason: PageCollabResetReason) => void;
@@ -97,108 +104,46 @@ class Emitter {
     if (!this.listeners.has(type)) this.listeners.set(type, new Set());
     this.listeners.get(type)!.add(cb);
   }
-}
 
-class PageCollabAwareness extends Emitter {
-  private localState: UserState | null = null;
-  private states = new Map<number, UserState>();
-  private lastSeen = new Map<number, number>();
-
-  constructor(
-    private readonly clientID: number,
-    private readonly publish: (state: UserState | null) => void,
-  ) {
-    super();
-  }
-
-  getLocalState() {
-    return this.localState;
-  }
-
-  getStates() {
-    const states = new Map(this.states);
-    if (this.localState) states.set(this.clientID, this.localState);
-    return states;
-  }
-
-  setLocalState(state: UserState | null) {
-    this.localState = state;
-    this.publish(state);
-    this.emit('update');
-  }
-
-  setLocalStateField(field: string, value: unknown) {
-    this.setLocalState({ ...this.localState, [field]: value });
-  }
-
-  setRemoteState(clientID: number, state: UserState | null) {
-    if (clientID === this.clientID) return;
-    if (state) {
-      this.states.set(clientID, state);
-      this.lastSeen.set(clientID, Date.now());
-    } else {
-      this.states.delete(clientID);
-      this.lastSeen.delete(clientID);
-    }
-    this.emit('update');
-  }
-
-  clearRemote() {
-    this.states.clear();
-    this.lastSeen.clear();
-    this.emit('update');
-  }
-
-  renewLocal() {
-    if (this.localState) this.publish(this.localState);
-  }
-
-  expireRemote(timeoutMs: number) {
-    const cutoff = Date.now() - timeoutMs;
-    let expired = false;
-    for (const [clientID, seenAt] of this.lastSeen) {
-      if (seenAt > cutoff) continue;
-      this.states.delete(clientID);
-      this.lastSeen.delete(clientID);
-      expired = true;
-    }
-    if (expired) this.emit('update');
+  listenerCount(type: string) {
+    return this.listeners.get(type)?.size ?? 0;
   }
 }
 
-export class PageCollabProvider extends Emitter {
-  readonly awareness: PageCollabAwareness;
-
+/**
+ * The transport of a page's Loro room over the gateway mux socket, the provider
+ * the lobe-editor Loro plugin binds to. The room is seeded by the server, so a
+ * client never bootstraps it: it imports the room's state, sends every local
+ * commit as an update, and relays presence as opaque EphemeralStore bytes.
+ */
+export class PageCollabProvider extends Emitter implements LoroProvider {
   private channel: DocumentChannel | null = null;
   private epoch: string | undefined;
   private seq = 0;
-  private readonly pending = new Set<number>();
-  private waitingForBootstrap = false;
-  private bootstrapPending = false;
-  private bootstrapping = false;
-  private conflicted = false;
+  // Unacked updates by seq, kept until the room acks them.
+  private readonly pending = new Map<number, Uint8Array>();
+  private invalidResends = 0;
+  private resendTimer: ReturnType<typeof setTimeout> | undefined;
+  private waitingForSeed = false;
   private synced = false;
   private acceptsEdits = false;
   // The hub refuses anything for the document until its subscribe settles, and a
   // refusal before the first sync fails the join.
   private subscribed = false;
   private failed = false;
+  private resetting = false;
   private subscribedAt = 0;
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
-  private awarenessTimer: ReturnType<typeof setInterval> | undefined;
+  private browserOffline = false;
 
   constructor(
     private readonly documentId: string,
-    private readonly doc: Y.Doc,
+    private readonly doc: LoroDoc,
+    readonly awareness: LoroAwareness,
     private readonly mux: GatewayMuxClient,
     private readonly events: PageCollabProviderEvents = {},
   ) {
     super();
-    this.awareness = new PageCollabAwareness(doc.clientID, (state) => {
-      if (!this.subscribed) return;
-      this.channel?.send({ clientID: doc.clientID, documentId, state, type: 'doc_awareness' });
-    });
-    doc.on('update', this.handleLocalUpdate);
   }
 
   get pendingCount() {
@@ -207,13 +152,18 @@ export class PageCollabProvider extends Emitter {
 
   // The binding may subscribe after the room already answered (the editor
   // mounts later than the provider connects), so late `sync` listeners replay it.
-  on(type: string, cb: Listener) {
+  on(type: LoroProviderEvent | string, cb: Listener) {
     super.on(type, cb);
     if (type === 'sync' && this.synced) queueMicrotask(() => cb(true));
   }
 
+  off(type: LoroProviderEvent | string, cb: Listener) {
+    super.off(type, cb);
+  }
+
   connect() {
     if (this.channel) return;
+    this.listenToBrowser(true);
     this.emit('status', { status: 'connecting' });
     this.events.onStatus?.('connecting');
     this.channel = this.mux.openDocument(this.documentId, {
@@ -221,27 +171,21 @@ export class PageCollabProvider extends Emitter {
       onReady: this.subscribe,
       onStatus: this.handleStatus,
     });
-    this.awarenessTimer = setInterval(() => {
-      if (!this.subscribed) return;
-      this.awareness.renewLocal();
-      this.awareness.expireRemote(AWARENESS_TIMEOUT_MS);
-    }, AWARENESS_RENEW_INTERVAL_MS);
   }
 
   disconnect() {
     if (!this.channel) return;
-    clearInterval(this.awarenessTimer);
-    this.awareness.setLocalState(null);
+    this.listenToBrowser(false);
     this.channel.close();
     this.channel = null;
-    this.awareness.clearRemote();
+    this.subscribed = false;
     this.emit('status', { status: 'disconnected' });
   }
 
   destroy() {
     clearTimeout(this.syncTimer);
+    clearTimeout(this.resendTimer);
     this.disconnect();
-    this.doc.off('update', this.handleLocalUpdate);
   }
 
   /** Joins the room again after a failure. */
@@ -252,6 +196,30 @@ export class PageCollabProvider extends Emitter {
     else this.connect();
   }
 
+  /** A Loro update this member committed; the plugin sends every local commit here. */
+  sendUpdate(update: Uint8Array) {
+    if (this.acceptsEdits) this.events.onLocalEdit?.();
+    const seq = ++this.seq;
+    this.pending.set(seq, update);
+    this.events.onPendingChange?.(this.pending.size);
+    this.channel?.send({
+      documentId: this.documentId,
+      seq,
+      type: 'doc_update',
+      update: toBase64(update),
+    });
+  }
+
+  /** This member's presence as an EphemeralStore update. */
+  sendAwareness(update: Uint8Array) {
+    if (!this.subscribed) return;
+    this.channel?.send({
+      documentId: this.documentId,
+      state: toBase64(update),
+      type: 'doc_awareness',
+    });
+  }
+
   private fail(code: string, message?: string) {
     if (this.failed) return;
     this.failed = true;
@@ -260,20 +228,58 @@ export class PageCollabProvider extends Emitter {
     this.events.onFailure?.({ code, elapsedMs: Date.now() - this.subscribedAt, message });
   }
 
+  private reset() {
+    if (this.resetting) return;
+    this.resetting = true;
+    this.events.onReset?.('epoch');
+  }
+
   private subscribe = () => {
     this.synced = false;
     this.subscribed = false;
     this.subscribedAt = Date.now();
-    clearTimeout(this.syncTimer);
-    this.syncTimer = setTimeout(() => {
-      if (!this.synced) this.fail('sync_timeout');
-    }, PAGE_ROOM_SYNC_TIMEOUT_MS);
+    this.armSyncTimer();
     this.channel?.send({
+      crdt: 'loro',
       documentId: this.documentId,
       ...(this.epoch ? { epoch: this.epoch } : {}),
-      stateVector: toBase64(Y.encodeStateVector(this.doc)),
       type: 'doc_subscribe',
+      version: toBase64(this.doc.oplogVersion().encode()),
     });
+  };
+
+  // A stalled page gets the room a fresh window instead of failing the join.
+  private armSyncTimer() {
+    clearTimeout(this.syncTimer);
+    const due = Date.now() + PAGE_ROOM_SYNC_TIMEOUT_MS;
+    this.syncTimer = setTimeout(() => {
+      if (this.synced) return;
+      if (Date.now() - due > SYNC_TIMER_STALL_MS) this.armSyncTimer();
+      else this.fail('sync_timeout');
+    }, PAGE_ROOM_SYNC_TIMEOUT_MS);
+  }
+
+  // The mux notices a dead socket only after missed heartbeats, minutes later; the
+  // browser says at once that it lost the network.
+  private listenToBrowser(on: boolean) {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const method = on ? 'addEventListener' : 'removeEventListener';
+    window[method]('offline', this.handleBrowserOffline);
+    window[method]('online', this.handleBrowserOnline);
+  }
+
+  private handleBrowserOffline = () => {
+    if (!this.channel || this.browserOffline) return;
+    this.browserOffline = true;
+    this.handleStatus('disconnected');
+  };
+
+  // A socket that survived the outage gets no new `onReady`: rejoin over it. One that
+  // dropped is redialed by the mux, whose `onReady` rejoins.
+  private handleBrowserOnline = () => {
+    if (!this.browserOffline) return;
+    this.browserOffline = false;
+    if (this.channel && this.mux.status === 'connected') this.subscribe();
   };
 
   private handleStatus = (status: GatewayMuxStatus) => {
@@ -285,49 +291,52 @@ export class PageCollabProvider extends Emitter {
     }
   };
 
-  private handleLocalUpdate = (update: Uint8Array, origin: unknown) => {
-    if (origin === this) return;
-    if (this.acceptsEdits && !this.bootstrapping) this.events.onLocalEdit?.();
-    const seq = ++this.seq;
-    this.pending.add(seq);
-    this.events.onPendingChange?.(this.pending.size);
-    this.channel?.send({
-      ...(this.bootstrapping ? { bootstrap: true as const } : {}),
-      documentId: this.documentId,
-      seq,
-      type: 'doc_update',
-      update: toBase64(update),
-    });
-  };
+  // Before the binding listens the update goes straight into the doc, which the
+  // binding reads when it binds; through the binding it is tagged as a remote write.
+  private importRemote(update: Uint8Array) {
+    if (update.byteLength === 0) return;
+    if (this.listenerCount('update') > 0) this.emit('update', update);
+    else this.doc.import(update);
+  }
 
   private markSynced() {
     if (this.synced) return;
     clearTimeout(this.syncTimer);
     this.failed = false;
+    this.browserOffline = false;
     this.synced = true;
-    this.waitingForBootstrap = false;
+    this.waitingForSeed = false;
     this.emit('status', { status: 'connected' });
     this.emit('sync', true);
     this.acceptsEdits = true;
     this.events.onStatus?.('synced');
   }
 
-  // Someone else (e.g. the server agent) may fill the room while we hold the
-  // claim; their content arriving first means our bootstrap would duplicate it.
-  private scheduleBootstrap() {
-    this.bootstrapPending = true;
-    queueMicrotask(() => {
-      if (!this.bootstrapPending) return;
-      this.bootstrapPending = false;
-      this.events.onBootstrap?.();
-    });
-  }
-
+  // The room may lack whatever was unacked when the connection dropped, or refused
+  // an update whose dependency had not arrived. Each goes again, in order, under a
+  // new seq; Loro imports what it already has as a no-op.
   private resendPending() {
     if (this.pending.size === 0) return;
+    const updates = [...this.pending.entries()].sort(([a], [b]) => a - b).map(([, u]) => u);
     this.pending.clear();
-    const update = Y.encodeStateAsUpdate(this.doc);
-    this.handleLocalUpdate(update, null);
+    const editing = this.acceptsEdits;
+    this.acceptsEdits = false;
+    for (const update of updates) this.sendUpdate(update);
+    this.acceptsEdits = editing;
+  }
+
+  private scheduleResend() {
+    if (this.resendTimer || this.pending.size === 0) return;
+    this.resendTimer = setTimeout(() => {
+      this.resendTimer = undefined;
+      if (++this.invalidResends > MAX_INVALID_RESENDS) {
+        // The room will not take what this doc holds: start over from the room; the
+        // page offers the unacked edits again once it is back.
+        this.reset();
+        return;
+      }
+      this.resendPending();
+    }, INVALID_RESEND_DELAY_MS);
   }
 
   private reportCapacity(capacity: MuxDocCapacity) {
@@ -339,49 +348,47 @@ export class PageCollabProvider extends Emitter {
     switch (message.type) {
       case 'doc_synced': {
         if (message.reset && this.epoch && this.epoch !== message.epoch) {
-          this.events.onReset?.('epoch');
+          this.reset();
           return;
         }
         this.subscribed = true;
-        this.bootstrapping = false;
         this.epoch = message.epoch;
         this.events.onAccess?.(message.access);
-        Y.applyUpdate(this.doc, fromBase64(message.update), this);
-        for (const entry of message.awareness ?? []) {
-          this.awareness.setRemoteState(entry.clientID, entry.state);
+        const fresh = this.doc.oplogVersion().length() === 0;
+        try {
+          this.importRemote(fromBase64(message.update));
+        } catch (error) {
+          console.warn('[PageCollabProvider] room state could not be imported', error);
+          // A fresh doc that cannot take the room's state never will: starting over
+          // would hand the same bytes to another fresh doc. Otherwise this doc's own
+          // history may be what conflicts (a trim past it): start over from the room.
+          if (fresh) this.fail(PAGE_ROOM_UNREADABLE_CODE, (error as Error)?.message);
+          else this.reset();
+          return;
         }
-        if (this.awareness.getLocalState()) {
-          this.awareness.setLocalState(this.awareness.getLocalState());
-        }
+        // Peers see this member at once instead of at its next renewal.
+        this.awareness.renewLocal();
         this.resendPending();
         if (message.capacity) this.reportCapacity(message.capacity);
-        if (message.bootstrap || message.bootstrapped) {
-          // The binding seeds an empty root as soon as it hears `sync`, before
-          // the bootstrap below runs; that write is part of our bootstrap too.
-          this.bootstrapping = message.bootstrap;
-          this.markSynced();
-          if (message.bootstrap) this.scheduleBootstrap();
-        } else {
-          this.waitingForBootstrap = true;
-        }
+        if (message.bootstrapped) this.markSynced();
+        else this.waitingForSeed = true;
         return;
       }
 
       case 'doc_update': {
-        this.bootstrapPending = false;
-        Y.applyUpdate(this.doc, fromBase64(message.update), this);
-        if (this.waitingForBootstrap) this.markSynced();
+        this.importRemote(fromBase64(message.update));
+        if (this.waitingForSeed) this.markSynced();
         return;
       }
 
       case 'doc_ack': {
-        this.bootstrapping = false;
+        this.invalidResends = 0;
         if (this.pending.delete(message.seq)) this.events.onPendingChange?.(this.pending.size);
         return;
       }
 
       case 'doc_awareness': {
-        this.awareness.setRemoteState(message.clientID, message.state);
+        if (typeof message.state === 'string') this.awareness.apply(fromBase64(message.state));
         return;
       }
 
@@ -396,14 +403,6 @@ export class PageCollabProvider extends Emitter {
       }
 
       case 'doc_error': {
-        // Our doc now holds a second copy of the page; the room refuses it until we rejoin with a fresh one.
-        if (message.code === 'bootstrap_conflict') {
-          if (!this.conflicted) {
-            this.conflicted = true;
-            this.events.onReset?.('bootstrap_conflict');
-          }
-          return;
-        }
         // Not a join failure: the room still syncs, only storing the page is refused.
         if (message.code === PAGE_ROOM_CHAR_LIMIT_CODE) {
           if (typeof message.limit === 'number') {
@@ -417,15 +416,21 @@ export class PageCollabProvider extends Emitter {
           }
           return;
         }
-        // Not a sync failure: retrying cannot help, the page stays read-only.
+        // Not a sync failure: retrying cannot help, the page stays read-only. Nor is
+        // the room's silence after it.
         const blocked = BLOCKED_REASON[message.code];
         if (blocked) {
+          if (!this.synced) clearTimeout(this.syncTimer);
           this.events.onBlocked?.(blocked);
           return;
         }
         // A view-only member is still in the room; only their writes are refused.
         if (message.code === 'read_only' || message.code === 'forbidden') {
           this.events.onAccess?.('view');
+          return;
+        }
+        if (message.code === 'invalid' && this.synced) {
+          this.scheduleResend();
           return;
         }
         console.warn('[PageCollabProvider]', message.code, message.message);
