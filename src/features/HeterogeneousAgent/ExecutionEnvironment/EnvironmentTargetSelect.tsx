@@ -41,7 +41,6 @@ import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTar
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { sx } from '@/styles/sx';
 
 import { getEnvironmentDeviceStatus, groupEnvironmentTargets } from './environmentTargets';
 import type { ExecutionScope, ScopedTarget } from './executionScope';
@@ -52,7 +51,6 @@ const FOLLOW_VALUE = 'follow';
 const SEARCH_THRESHOLD = 7;
 
 const styles = stylex.create({
-  dot: { borderRadius: '50%', flexShrink: 0, height: 6, width: 6 },
   footerButton: {
     alignItems: 'center',
     backgroundColor: { ':hover': cssVar.colorFillTertiary, 'default': 'transparent' },
@@ -148,9 +146,9 @@ const EnvironmentTargetSelect = ({
       : name;
   };
 
-  const renderRow = (icon: ReactNode, name: string, extra?: ReactNode) => (
+  const renderRow = (icon: ReactNode, name: string, extra?: ReactNode, dotColor?: string) => (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, width: '100%' }}>
-      <SelectRowIcon>{icon}</SelectRowIcon>
+      <SelectRowIcon dotColor={dotColor}>{icon}</SelectRowIcon>
       <Text ellipsis weight={500}>
         {name}
       </Text>
@@ -158,8 +156,8 @@ const EnvironmentTargetSelect = ({
     </Flexbox>
   );
 
-  // The tag belongs to the machine's name; the status sits at the row's end, so
-  // the statuses of a long list line up and can be scanned in one column.
+  // The tag belongs to the machine's name. The status dot sits on the icon, where
+  // a long list can be scanned in one column; its word closes the row.
   const renderDevice = (device: DeviceListItem) => {
     const status = getEnvironmentDeviceStatus(device);
 
@@ -176,19 +174,11 @@ const EnvironmentTargetSelect = ({
             {t('chat:heteroAgent.executionTarget.codingPlanTag')}
           </Tag>
         )}
-        <Flexbox
-          horizontal
-          align={'center'}
-          flex={'none'}
-          gap={6}
-          style={{ marginInlineStart: 'auto' }}
-        >
-          <span aria-hidden {...sx(styles.dot, { backgroundColor: status.color })} />
-          <Text fontSize={12} type={'secondary'}>
-            {t(status.labelKey)}
-          </Text>
-        </Flexbox>
+        <Text fontSize={12} style={{ flex: 'none', marginInlineStart: 'auto' }} type={'secondary'}>
+          {t(status.labelKey)}
+        </Text>
       </>,
+      status.color,
     );
   };
 
