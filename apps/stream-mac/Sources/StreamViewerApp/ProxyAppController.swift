@@ -14,6 +14,7 @@ public final class ProxyAppController: NSObject {
   private let bundleId: String
   private let relayOnly: Bool
   private var fusion: [Int: FusionWindow] = [:]
+  private let cursors = FusionCursors()
   private var asked: Set<Int>
   private var started = false
   /// Windows the person closed here: a list that still has them (closing takes a moment) does not reopen them.
@@ -100,6 +101,7 @@ public final class ProxyAppController: NSObject {
       } else {
         open(opened.window.id, title: opened.window.title)
       }
+    case let .cursor(cursor): cursors.show(cursor, in: fusion.values.map(\.view))
     case let .windowFrame(change):
       fusion[change.windowId]?.follow(change.frame)
       fusion[change.windowId]?.showButtons(change.buttons, background: change.buttonsBackground)
@@ -139,6 +141,7 @@ public final class ProxyAppController: NSObject {
   private func open(_ windowId: Int, title: String = "", parent: FusionWindow? = nil) {
     guard fusion[windowId] == nil else { return }
     let window = FusionWindow(windowId: windowId, title: title)
+    cursors.apply(to: window.view)
     if let parent { window.attach(to: parent) }
     window.setNotice(notice)
     window.onInput = { [weak self, session] in if self?.state.takesInput != false { session.input($0) } }

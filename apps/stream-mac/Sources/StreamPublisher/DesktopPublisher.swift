@@ -252,6 +252,8 @@ public final class DesktopPublisher: @unchecked Sendable {
         if windowInput == nil { windowInput = options.openInput(true) }
         // Its windows' viewers hear when the Mac locks, as the desktop's does.
         screenLock.watch()
+        // And they show this Mac's cursor shapes, whatever the main window shows.
+        cursor.watch(sourceWidth: ScreenCapture.mainDisplayFrame.width)
       } catch WindowStreams.Failure.tooMany {
         sendError("too_many_windows", "Close a window from this Mac first: \(WindowStreams.slots) stream at once.")
       } catch {
@@ -485,7 +487,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     active = nil
     access.update(desktopAllowed: desktopAllowed, active: nil, link: link)
     access.deviceClipboard = nil
-    cursor.stop()
+    if windowStreams.isEmpty { cursor.stop() }
     audioGate.enabled = false
     current.watcher?.cancel()
     current.capture.close()
@@ -622,7 +624,8 @@ public final class DesktopPublisher: @unchecked Sendable {
   /// Cursor, lock screen and sound follow the source that just opened.
   private func activateExtras(_ source: StreamSource) {
     if source.kind == .simulator || source.kind == .android {
-      cursor.stop()
+      // Popped-out windows still show this Mac's cursor.
+      if windowStreams.isEmpty { cursor.stop() }
       applyAudio()
       return
     }

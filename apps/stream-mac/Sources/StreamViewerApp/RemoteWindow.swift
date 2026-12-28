@@ -230,11 +230,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   /// The other Mac's cursor at the picture's current size; a Simulator or phone keeps the arrow.
   private func showCursor() {
     guard !view.touchMode, let cursor = lastCursor else { view.remoteCursor = nil; return }
-    let shown = InputMapper(picture: view.picture, view: view.bounds.size).pictureRect.width
-    view.remoteCursor = cursors.cursor(for: cursor, shownWidth: shown)
+    view.remoteCursor = cursors.cursor(for: cursor)
   }
 
-  public func windowDidResize(_ notification: Notification) { showCursor() }
 
   /// The window takes the device's shape (open or closed), the fold button its state.
   private func showBody(_ body: DeviceBody, picture: CGSize) {
