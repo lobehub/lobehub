@@ -20,6 +20,11 @@ private let other = CGRect(x: 1000, y: 100, width: 400, height: 300)
   // A small window attached on top of the streamed one (a title badge, a toolbar overlay).
   let badge = seen(5, CGRect(x: 112, y: 104, width: 66, height: 20))
   #expect(WindowTracker.diff(previous: [:], current: [badge, seen(1, main)], streamed: [1: main]) == [.opened(badge, parent: 1)])
+  // macOS's screen-sharing badge is a window of the app over its traffic lights: the viewer draws
+  // its own buttons there instead.
+  let sharing = seen(3, CGRect(x: main.minX + 8, y: main.minY + 10, width: 66, height: 20))
+  let buttons = CGRect(x: main.minX + 13, y: main.minY + 13, width: 52, height: 14)
+  #expect(WindowTracker.diff(previous: [:], current: [sharing, seen(1, main)], streamed: [1: main], buttons: [1: buttons]).isEmpty)
   // Another app's window inside it is not.
   let foreign = seen(6, pid: 8, CGRect(x: 112, y: 104, width: 66, height: 20))
   #expect(WindowTracker.diff(previous: [:], current: [foreign, seen(1, main)], streamed: [1: main]) == [.opened(foreign, parent: nil)])

@@ -87,6 +87,10 @@ final class WindowStreams: @unchecked Sendable {
     tracker = WindowTracker(queue: queue, streamed: { [weak self] in
       self.map { Dictionary(uniqueKeysWithValues: $0.streams.map { ($0.key, $0.value.frame) }) } ?? [:]
     }, onEvent: { [weak self] event in self?.tracked(event) })
+    tracker.buttons = { [weak self] in
+      guard let self else { return [:] }
+      return self.streams.compactMapValues { stream in stream.buttons.map { $0.offsetBy(dx: stream.frame.minX, dy: stream.frame.minY) } }
+    }
   }
 
   var isEmpty: Bool { streams.isEmpty }

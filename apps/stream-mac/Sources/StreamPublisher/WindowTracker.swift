@@ -24,11 +24,14 @@ final class WindowTracker: @unchecked Sendable {
   /// What changed between two looks at the followed apps' windows (`current` front to back).
   /// Windows already streamed are not news; a window above the normal layer belongs to the streamed
   /// window of its app it overlaps most, else to that app's frontmost streamed window.
-  static func diff(previous: [UInt32: Seen], current: [Seen], streamed: [UInt32: CGRect]) -> [Event] {
+  /// `buttons`: where streamed windows' traffic lights are (global points); the screen-sharing badge
+  /// macOS puts over them is a small window of the app there, and is not news.
+  static func diff(previous: [UInt32: Seen], current: [Seen], streamed: [UInt32: CGRect], buttons: [UInt32: CGRect] = [:]) -> [Event] {
     var events: [Event] = []
     let now = Set(current.map(\.id))
     for id in previous.keys.sorted() where !now.contains(id) { events.append(.closed(id)) }
     for window in current where previous[window.id] == nil && streamed[window.id] == nil {
+      if isSharingBadge(window, in: current, buttons: buttons) { continue }
       events.append(.opened(window, parent: window.layer == 0 ? host(of: window, in: current, streamed: streamed)
                                                               : parent(of: window, in: current, streamed: streamed)))
     }
@@ -48,6 +51,14 @@ final class WindowTracker: @unchecked Sendable {
     current.first { $0.pid == window.pid && $0.id != window.id && streamed[$0.id]?.contains(window.frame) == true }?.id
   }
 
+  static func isSharingBadge(_ window: Seen, in current: [Seen], buttons: [UInt32: CGRect]) -> Bool {
+    guard window.layer == 0, window.frame.height <= 40 else { return false }
+    return current.contains { other in
+      guard other.pid == window.pid, let group = buttons[other.id], !group.isEmpty else { return false }
+      return window.frame.intersects(group) && area(window.frame) <= area(group) * 4
+    }
+  }
+
   private static func area(_ rect: CGRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }
 
   // MARK: -
@@ -56,6 +67,8 @@ final class WindowTracker: @unchecked Sendable {
   private let onEvent: (Event) -> Void
   /// The streamed windows and their frames, asked for at each look.
   private let streamed: () -> [UInt32: CGRect]
+  /// Where the streamed windows' traffic lights are, global points.
+  var buttons: () -> [UInt32: CGRect] = { [:] }
   private var pids: Set<pid_t> = []
   private var observers: [pid_t: LHWindowObserver] = [:]
   private var known: [UInt32: Seen] = [:]
@@ -114,7 +127,7 @@ final class WindowTracker: @unchecked Sendable {
 
   private func check() {
     let current = look()
-    let events = Self.diff(previous: known, current: current, streamed: streamed())
+    let events = Self.diff(previous: known, current: current, streamed: streamed(), buttons: buttons())
     known = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     events.forEach(onEvent)
   }
