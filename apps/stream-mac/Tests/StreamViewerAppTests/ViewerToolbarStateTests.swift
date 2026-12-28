@@ -81,3 +81,31 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   store.write(StreamQuality(maxBitrate: 7))
   #expect(store.read() == StreamQuality())
 }
+
+@Test func theSubtitleSaysWhatIsShownThenHowItIsConnected() {
+  #expect(ViewerToolbar.subtitle(shown: "MacBook Air", deviceName: "MacBook Air", connection: "Connected") == "Connected")
+  #expect(ViewerToolbar.subtitle(shown: "", deviceName: "MacBook Air", connection: "Connecting") == "Connecting")
+  #expect(ViewerToolbar.subtitle(shown: "iPhone 17 Pro", deviceName: "MacBook Air", connection: "Connected") == "iPhone 17 Pro · Connected")
+}
+
+@Test func eachActionHasItsCapsule() {
+  #expect(ViewerToolbar.Group.of(.fit) == .windows)
+  #expect([.sound, .clipboard, .quality].allSatisfy { ViewerToolbar.Group.of($0) == .media })
+  #expect([.back, .home, .recents, .deviceFrame, .fold, .deviceButtons].allSatisfy { ViewerToolbar.Group.of($0) == .device })
+  #expect(ViewerToolbar.Group.of(.stats) == .info)
+}
+
+@Test func theToolbarHasOneGlassGroupPerKindOfAction() {
+  var state = ViewerToolbarState()
+  state.connection = .connected
+  state.source = .display
+  let ids = ViewerToolbar.identifiers(for: state).map(\.rawValue)
+  #expect(ids == ["source", "NSToolbarFlexibleSpaceItem", "windows", "action.fit", "NSToolbarSpaceItem",
+                  "action.sound", "action.clipboard", "action.quality", "NSToolbarSpaceItem", "stats", "pin"])
+  // A phone adds its buttons as a group of their own; it has no window picker.
+  state.source = .android(serial: "x")
+  let phone = ViewerToolbar.identifiers(for: state).map(\.rawValue)
+  #expect(!phone.contains("windows"))
+  #expect(phone.contains("action.back") && phone.contains("action.deviceButtons"))
+  #expect(phone.filter { $0 == "NSToolbarSpaceItem" }.count == 3)
+}

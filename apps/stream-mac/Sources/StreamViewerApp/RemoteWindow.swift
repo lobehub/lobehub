@@ -69,10 +69,11 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     window.contentView = view
     window.delegate = self
     window.contentAspectRatio = NSSize(width: 16, height: 10)
-    // The title bar as the Electron viewer's: a 38-point row of its controls, no title text.
+    // macOS's own unified toolbar: the Mac's name as the title, what is shown and how as the subtitle.
     window.toolbar = toolbar.toolbar
-    window.toolbarStyle = .unifiedCompact
-    window.titleVisibility = .hidden
+    window.toolbarStyle = .unified
+    window.titleVisibility = .visible
+    toolbar.window = window
     window.center()
     view.addSubview(stage)
     view.addSubview(toast)
@@ -139,7 +140,12 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         self.view.show(unit)
         self.framesShown += 1
         self.framesThisSecond += 1
-        if self.framesShown == 1 { self.setStatus(nil); self.reopen.connected() }
+        if self.framesShown == 1 {
+          self.setStatus(nil)
+          self.reopen.connected()
+          // The first Mac this one ever shows: what is worth knowing, once.
+          if case .display = self.showing, WelcomeSheet.take() { WelcomeSheet.show(over: self.window, name: self.window.title) }
+        }
       }
     }
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
@@ -287,7 +293,16 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     } else {
       window.contentResizeIncrements = NSSize(width: 1, height: 1)  // no fixed shape: the body sits in the middle
     }
-    window.setContentSize(fitted)
+    // From where the window is, about its centre, as fitToScreen does.
+    let target = window.frameRect(forContentRect: NSRect(origin: .zero, size: fitted))
+    let current = window.frame
+    var frame = NSRect(x: (current.midX - target.width / 2).rounded(), y: (current.midY - target.height / 2).rounded(),
+                       width: target.width, height: target.height)
+    if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
+      frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - frame.width)
+      frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - frame.height)
+    }
+    window.setFrame(frame, display: true, animate: window.isVisible)
     bar.foldable = body.fold != nil
     bar.unfolded = unfolded
     refreshToolbar()

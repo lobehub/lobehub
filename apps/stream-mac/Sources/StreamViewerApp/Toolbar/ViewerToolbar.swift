@@ -1,10 +1,11 @@
 import AppKit
 import StreamProtocol
 
-/// The viewer's title bar, laid out as the Electron viewer's (WindowTitleBar + ViewerActions): the
-/// traffic lights, the source picker, the window picker and the title on the left; the actions, the
-/// connection dot and Pin on top on the right. A compact unified toolbar, so the row is 38 points
-/// high like Electron's and the window still drags by it.
+/// The viewer's title bar, macOS's own unified toolbar (design board "A 原生统一工具栏"): the source
+/// picker before the title, the Mac's name as the title and what is shown and how it is connected as
+/// the subtitle; on the right system toolbar items in groups macOS draws as glass capsules — windows
+/// (the window picker, fit), media (sound, clipboard, quality), a device's buttons, and info (stats,
+/// pin). On, off and limited show as the symbol's filled or plain variant.
 final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   let toolbar = NSToolbar(identifier: "lobehub.remote.viewer")
 
@@ -19,73 +20,140 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   var onPopOut: ((WindowEntry) -> Void)?
   var onPin: ((Bool) -> Void)?
 
+  /// The window whose subtitle says what is shown and how it is connected.
+  weak var window: NSWindow? { didSet { updateSubtitle() } }
   private(set) var state = ViewerToolbarState()
   private let deviceName: String
-  private let leading = NSStackView()
-  private let trailing = NSStackView()
-  private let source = NSPopUpButton(frame: .zero, pullsDown: false)
-  private let windowPicker = ToolbarButton(symbol: "macwindow", tooltip: T("streaming.window.title"))
-  private let title = NSTextField(labelWithString: "")
-  private let actions = NSStackView()
-  private let dot = ConnectionDot()
-  private let pin = ToolbarButton(symbol: "pin", tooltip: "")
-  private var buttons: [ViewerToolbarState.Action: ToolbarButton] = [:]
+  private var shownTitle: String
   private var windows: [WindowEntry] = []
   private var windowsListed = false
   private var simulators: [SimulatorEntry] = []
   private var phones: [AndroidEntry] = []
   private var display = ControlMessage.Sources.Display(available: true)
   private var pinned = false
+  private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
-  private static let leadingId = NSToolbarItem.Identifier("leading")
-  private static let trailingId = NSToolbarItem.Identifier("trailing")
+  enum Group: String, CaseIterable {
+    case windows, media, device, info
+
+    static func of(_ action: ViewerToolbarState.Action) -> Group {
+      switch action {
+      case .fit: .windows
+      case .sound, .clipboard, .quality: .media
+      case .back, .home, .recents, .deviceFrame, .fold, .deviceButtons: .device
+      case .stats: .info
+      }
+    }
+  }
+
+  private static let sourceId = NSToolbarItem.Identifier("source")
+  private static let windowsId = NSToolbarItem.Identifier("windows")
+  private static let statsId = NSToolbarItem.Identifier("stats")
+  private static let pinId = NSToolbarItem.Identifier("pin")
+  private static func id(_ action: ViewerToolbarState.Action) -> NSToolbarItem.Identifier { .init("action.\(action)") }
+
+  /// The subtitle: what is shown when it is not the whole Mac, then how it is connected.
+  static func subtitle(shown: String, deviceName: String, connection: String) -> String {
+    shown.isEmpty || shown == deviceName ? connection : "\(shown) · \(connection)"
+  }
+
+  /// The toolbar's items for `state`, in order: the groups apart, each item of one group together.
+  static func identifiers(for state: ViewerToolbarState) -> [NSToolbarItem.Identifier] {
+    var ids: [NSToolbarItem.Identifier] = [sourceId, .flexibleSpace]
+    for group in Group.allCases {
+      var members = state.items.filter { Group.of($0.action) == group && $0.action != .stats }.map { id($0.action) }
+      if group == .windows, state.windowPicker != .hidden { members.insert(windowsId, at: 0) }
+      if group == .info { members = [statsId, pinId] }
+      guard !members.isEmpty else { continue }
+      if ids.last != .flexibleSpace { ids.append(.space) }
+      ids += members
+    }
+    return ids
+  }
 
   init(deviceName: String) {
     self.deviceName = deviceName
+    shownTitle = deviceName
     super.init()
-    source.isBordered = false
-    source.controlSize = .small
-    source.font = .systemFont(ofSize: 12, weight: .medium)
-    source.target = self
-    source.action = #selector(sourcePicked)
-    source.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      source.widthAnchor.constraint(greaterThanOrEqualToConstant: 120), source.widthAnchor.constraint(lessThanOrEqualToConstant: 280),
-    ])
-    windowPicker.menuToShow = { [weak self] in self?.windowMenu() }
-    title.font = .systemFont(ofSize: 12)
-    title.textColor = .secondaryLabelColor
-    title.lineBreakMode = .byTruncatingTail
-    title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    title.stringValue = deviceName
-    pin.onPress = { [weak self] in self?.togglePin() }
-    updatePin()
-    actions.spacing = 2
-    for (stack, views) in [(leading, [source, windowPicker, title]), (trailing, [actions, dot, pin])] {
-      stack.orientation = .horizontal
-      stack.spacing = 4
-      stack.alignment = .centerY
-      views.forEach { stack.addArrangedSubview($0) }
-    }
     toolbar.delegate = self
     toolbar.displayMode = .iconOnly
     toolbar.allowsUserCustomization = false
-    toolbar.showsBaselineSeparator = true
     rebuildSources()
     apply(state)
   }
 
-  func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] { [Self.leadingId, .flexibleSpace, Self.trailingId] }
-  func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
+  func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] { Self.identifiers(for: state) }
+
+  func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
+    var all: [NSToolbarItem.Identifier] = [Self.sourceId, Self.windowsId, Self.statsId, Self.pinId, .flexibleSpace, .space]
+    all += [ViewerToolbarState.Action.fit, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
+    return all
+  }
 
   func toolbar(_: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar _: Bool) -> NSToolbarItem? {
-    let item = NSToolbarItem(itemIdentifier: id)
-    item.view = id == Self.leadingId ? leading : trailing
+    if let existing = items[id] { return existing }
+    let item: NSToolbarItem
+    switch id {
+    case Self.sourceId:
+      let menu = NSMenuToolbarItem(itemIdentifier: id)
+      menu.menu = sourceMenu
+      menu.showsIndicator = true
+      // Before the title, as Safari's back and forward are.
+      menu.isNavigational = true
+      item = menu
+    case Self.windowsId:
+      item = menuItem(id, kind: "windows", symbol: "macwindow", label: T("streaming.window.title"))
+    case Self.statsId, Self.pinId:
+      item = NSToolbarItem(itemIdentifier: id)
+      item.target = self
+      item.action = #selector(infoPressed(_:))
+    default:
+      guard let action = Self.action(of: id) else { return nil }
+      switch action {
+      case .clipboard: item = menuItem(id, kind: "clipboard", symbol: "clipboard", label: T("streaming.clipboard.title"))
+      case .quality: item = menuItem(id, kind: "quality", symbol: "slider.horizontal.3", label: T("streaming.quality.title"))
+      case .deviceButtons: item = menuItem(id, kind: "deviceButtons", symbol: "iphone", label: T("streaming.keys.title"))
+      default:
+        item = NSToolbarItem(itemIdentifier: id)
+        item.target = self
+        item.action = #selector(actionPressed(_:))
+      }
+    }
+    item.isBordered = true
+    item.autovalidates = false
+    items[id] = item
+    decorate(id)
     return item
   }
 
-  /// The narrowest the title bar can be with every control shown.
-  var minimumWidth: CGFloat { 80 + leading.fittingSize.width + trailing.fittingSize.width + 24 }
+  private func menuItem(_ id: NSToolbarItem.Identifier, kind: String, symbol name: String, label: String) -> NSToolbarItem {
+    let item = NSMenuToolbarItem(itemIdentifier: id)
+    let menu = NSMenu()
+    menu.identifier = .init(kind)
+    menu.delegate = self
+    item.menu = menu
+    item.showsIndicator = false
+    item.image = symbol(name)
+    item.label = label
+    item.toolTip = label
+    return item
+  }
+
+  private static func action(of id: NSToolbarItem.Identifier) -> ViewerToolbarState.Action? {
+    [ViewerToolbarState.Action.fit, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons]
+      .first { Self.id($0) == id }
+  }
+
+  private func symbol(_ name: String) -> NSImage {
+    NSImage(systemSymbolName: name, accessibilityDescription: nil) ?? NSImage()
+  }
+
+  /// The narrowest the title bar can be with every item shown, and room for the title.
+  var minimumWidth: CGFloat {
+    let ids = Self.identifiers(for: state)
+    return 80 + 120 + 160 + CGFloat(ids.filter { $0 != .space && $0 != .flexibleSpace && $0 != Self.sourceId }.count) * 36
+      + CGFloat(ids.filter { $0 == .space }.count) * 14 + 36
+  }
 
   // MARK: - State
 
@@ -93,26 +161,25 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     let moved = next.source != state.source
     state = next
     if moved { selectCurrent() }
-    dot.connection = next.connection
-    switch next.windowPicker {
-    case .hidden: windowPicker.isHidden = true
-    case let .shown(active): windowPicker.isHidden = false; windowPicker.active = active
+    let wanted = Self.identifiers(for: next)
+    if toolbar.items.map(\.itemIdentifier) != wanted {
+      while !toolbar.items.isEmpty { toolbar.removeItem(at: toolbar.items.count - 1) }
+      for (index, id) in wanted.enumerated() { toolbar.insertItem(withItemIdentifier: id, at: index) }
     }
-    source.isEnabled = next.connection != .ended && (!simulators.isEmpty || !phones.isEmpty || display.available)
-    let wanted = next.items.map(\.action)
-    if wanted != actions.arrangedSubviews.compactMap({ view in buttons.first { $0.value === view }?.key }) {
-      actions.arrangedSubviews.forEach { $0.removeFromSuperview() }
-      for action in wanted { actions.addArrangedSubview(button(for: action)) }
-    }
-    for item in next.items {
-      guard let button = buttons[item.action] else { continue }
-      button.isEnabled = item.enabled
-      button.active = item.active
-      decorate(button, item.action)
-    }
+    items[Self.sourceId]?.isEnabled = next.connection != .ended && (!simulators.isEmpty || !phones.isEmpty || display.available)
+    for id in items.keys { decorate(id) }
+    updateSubtitle()
   }
 
-  func show(title text: String) { title.stringValue = text }
+  func show(title text: String) {
+    shownTitle = text
+    updateSubtitle()
+  }
+
+  private func updateSubtitle() {
+    window?.subtitle = Self.subtitle(shown: shownTitle, deviceName: deviceName,
+                                     connection: T("streaming.connection.\(state.connection.rawValue)"))
+  }
 
   func show(windows next: [WindowEntry]) {
     windows = next
@@ -127,61 +194,84 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     apply(state)
   }
 
-  // MARK: - Buttons
+  // MARK: - Items
 
-  private func button(for action: ViewerToolbarState.Action) -> ToolbarButton {
-    if let existing = buttons[action] { return existing }
-    let button = ToolbarButton(symbol: "circle", tooltip: "")
-    switch action {
-    case .clipboard: button.menuToShow = { [weak self] in self?.clipboardMenu() }
-    case .deviceButtons: button.menuToShow = { [weak self] in self?.deviceButtonsMenu() }
-    case .quality: button.menuToShow = { [weak self] in self?.qualityMenu() }
-    case .back: button.onPress = { [weak self] in self?.onDeviceButton?(.back) }
-    case .home: button.onPress = { [weak self] in self?.onDeviceButton?(.home) }
-    case .recents: button.onPress = { [weak self] in self?.onDeviceButton?(.appSwitch) }
-    default: button.onPress = { [weak self] in self?.onAction?(action) }
+  /// Symbol, label and state per item: the symbol's variant for on and off, a badge for limited.
+  private func decorate(_ id: NSToolbarItem.Identifier) {
+    guard let item = items[id] else { return }
+    if id == Self.windowsId {
+      item.isEnabled = state.live
+      return
     }
-    buttons[action] = button
-    return button
-  }
-
-  /// Icon and tooltip per action and state, as lucide's in the Electron viewer.
-  private func decorate(_ button: ToolbarButton, _ action: ViewerToolbarState.Action) {
+    if id == Self.statsId {
+      let tip = T(state.statsShown ? "streaming.stats.hide" : "streaming.stats.show")
+      item.image = symbol(state.statsShown ? "chart.bar.fill" : "chart.bar")
+      item.label = tip
+      item.toolTip = tip
+      return
+    }
+    if id == Self.pinId {
+      item.image = symbol(pinned ? "pin.fill" : "pin")
+      item.label = pinned ? "Unpin" : "Pin on top"
+      item.toolTip = item.label
+      return
+    }
+    guard let action = Self.action(of: id), let entry = state.item(action) else { return }
+    item.isEnabled = entry.enabled
+    func set(_ name: String, _ tip: String) {
+      item.image = symbol(name)
+      item.label = tip
+      item.toolTip = tip
+    }
     switch action {
-    case .fit: button.setSymbol("viewfinder"); button.setTooltip(T("streaming.fitWindow"))
-    case .sound:
-      button.setSymbol(state.sound ? "speaker.wave.2" : "speaker.slash")
-      button.setTooltip(T(state.sound ? "streaming.sound.on" : "streaming.sound.off"))
-    case .clipboard: button.setSymbol("clipboard"); button.setTooltip(T("streaming.clipboard.title"))
-    case .back: button.setSymbol("arrow.left"); button.setTooltip(T("streaming.keys.back"))
-    case .home: button.setSymbol("house"); button.setTooltip(T("streaming.keys.home"))
-    case .recents: button.setSymbol("square.3.layers.3d"); button.setTooltip(T("streaming.keys.appSwitch"))
-    case .deviceFrame:
-      button.setSymbol("rotate.3d")
-      button.setTooltip(T(state.bodyShown ? "streaming.body.hide" : "streaming.body.show"))
+    case .fit: set("arrow.up.left.and.arrow.down.right", T("streaming.fitWindow"))
+    case .sound: set(state.sound ? "speaker.wave.2" : "speaker.slash", T(state.sound ? "streaming.sound.on" : "streaming.sound.off"))
+    case .clipboard: set(entry.active ? "clipboard.fill" : "clipboard", T("streaming.clipboard.title"))
+    case .back: set("arrow.left", T("streaming.keys.back"))
+    case .home: set("house", T("streaming.keys.home"))
+    case .recents: set("square.3.layers.3d", T("streaming.keys.appSwitch"))
+    case .deviceFrame: set(state.bodyShown ? "iphone.gen3" : "iphone.gen3.slash", T(state.bodyShown ? "streaming.body.hide" : "streaming.body.show"))
     case .fold:
-      button.setSymbol(state.unfolded ? "rectangle.portrait" : "rectangle.split.2x1")
-      button.setTooltip(T(state.unfolded ? "streaming.fold.close" : "streaming.fold.open"))
-    case .deviceButtons: button.setSymbol("iphone"); button.setTooltip(T("streaming.keys.title"))
+      set(state.unfolded ? "rectangle.portrait" : "rectangle.split.2x1", T(state.unfolded ? "streaming.fold.close" : "streaming.fold.open"))
+    case .deviceButtons: set("iphone", T("streaming.keys.title"))
     case .quality:
-      button.setSymbol("slider.horizontal.3")
-      button.setTooltip(state.qualityOutdated ? T("streaming.quality.outdated", ["name": deviceName]) : T("streaming.quality.title"))
-    case .stats:
-      button.setSymbol("waveform.path.ecg")
-      button.setTooltip(T(state.statsShown ? "streaming.stats.hide" : "streaming.stats.show"))
+      set("slider.horizontal.3",
+          state.qualityOutdated ? T("streaming.quality.outdated", ["name": deviceName]) : T("streaming.quality.title"))
+    case .stats: break
     }
   }
 
-  private func togglePin() {
-    pinned.toggle()
-    updatePin()
-    onPin?(pinned)
+  @objc private func actionPressed(_ sender: NSToolbarItem) {
+    guard let action = Self.action(of: sender.itemIdentifier) else { return }
+    switch action {
+    case .back: onDeviceButton?(.back)
+    case .home: onDeviceButton?(.home)
+    case .recents: onDeviceButton?(.appSwitch)
+    default: onAction?(action)
+    }
   }
 
-  private func updatePin() {
-    pin.setSymbol(pinned ? "pin.slash" : "pin")
-    pin.active = pinned
-    pin.setTooltip(pinned ? "Unpin" : "Pin on top")
+  @objc private func infoPressed(_ sender: NSToolbarItem) {
+    if sender.itemIdentifier == Self.statsId { onAction?(.stats) }
+    if sender.itemIdentifier == Self.pinId {
+      pinned.toggle()
+      onPin?(pinned)
+      decorate(Self.pinId)
+    }
+  }
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    let fresh: NSMenu? = switch menu.identifier?.rawValue {
+    case "windows": windowMenu()
+    case "clipboard": clipboardMenu()
+    case "quality": qualityMenu()
+    case "deviceButtons": deviceButtonsMenu()
+    default: nil
+    }
+    guard let fresh else { return }
+    let moved = fresh.items
+    fresh.removeAllItems()
+    menu.items = moved
   }
 
   // MARK: - Menus
@@ -257,7 +347,6 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   private func windowMenu() -> NSMenu {
     onListWindows?()
     let menu = NSMenu()
-    menu.delegate = self
     let whole = item(T("streaming.window.desktop"), symbol: "display") { [weak self] in self?.onSelect?(.display) }
     whole.state = state.source == .display ? .on : .off
     menu.addItem(whole)
@@ -288,15 +377,17 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     return menu
   }
 
+
+  private let sourceMenu = NSMenu()
+
   private func rebuildSources() {
-    source.removeAllItems()
-    let menu = source.menu!
-    if simulators.isEmpty && phones.isEmpty && !display.available {
-      source.addItem(withTitle: T("streaming.source.placeholder"))
-    }
+    let menu = sourceMenu
+    menu.removeAllItems()
+    menu.autoenablesItems = false
     menu.addItem(NSMenuItem.sectionHeader(title: T("streaming.source.groupMac")))
-    let desktop = NSMenuItem(title: display.available ? T("streaming.source.desktop") : "\(T("streaming.source.desktop")) · \(T("streaming.source.unavailable"))",
-                             action: nil, keyEquivalent: "")
+    let desktop = item(display.available ? T("streaming.source.desktop") : "\(T("streaming.source.desktop")) · \(T("streaming.source.unavailable"))") {
+      [weak self] in self?.onSelect?(.display)
+    }
     desktop.representedObject = "display"
     desktop.isEnabled = display.available
     desktop.toolTip = display.reason
@@ -304,7 +395,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     if !simulators.isEmpty {
       menu.addItem(NSMenuItem.sectionHeader(title: T("streaming.source.groupSimulators")))
       for simulator in simulators {
-        let row = NSMenuItem(title: simulator.name, action: nil, keyEquivalent: "")
+        let row = item(simulator.name) { [weak self] in self?.onSelect?(.simulator(udid: simulator.udid)) }
         let state = switch simulator.state {
         case .booted: ""
         case .booting: " · " + T("streaming.source.booting")
@@ -318,7 +409,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     if !phones.isEmpty {
       menu.addItem(NSMenuItem.sectionHeader(title: T("streaming.source.groupAndroid")))
       for phone in phones {
-        let row = NSMenuItem(title: phone.model, action: nil, keyEquivalent: "")
+        let row = item(phone.model) { [weak self] in self?.onSelect?(.android(serial: phone.serial)) }
         row.representedObject = "android:" + phone.serial
         row.isEnabled = phone.state == .device
         if phone.state != .device, #available(macOS 14.4, *) {
@@ -327,11 +418,11 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         menu.addItem(row)
       }
     }
-    source.autoenablesItems = false
     selectCurrent()
   }
 
-  /// Shows what is streamed; a single window shows as the desktop (the window picker has it).
+  /// Shows what is streamed as the picker's title and tick; a single window shows as the desktop
+  /// (the window picker has it).
   func selectCurrent() {
     let key: String? = switch state.source {
     case .display, .window: "display"
@@ -339,14 +430,13 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     case let .android(serial)?: "android:" + serial
     case nil: nil
     }
-    if let key, let item = source.itemArray.first(where: { ($0.representedObject as? String) == key }) { source.select(item) }
-  }
-
-  @objc private func sourcePicked() {
-    guard let key = source.selectedItem?.representedObject as? String else { return }
-    if key == "display" { onSelect?(.display) }
-    if key.hasPrefix("simulator:") { onSelect?(.simulator(udid: String(key.dropFirst(10)))) }
-    if key.hasPrefix("android:") { onSelect?(.android(serial: String(key.dropFirst(8)))) }
+    var title = simulators.isEmpty && phones.isEmpty && !display.available ? T("streaming.source.placeholder") : T("streaming.source.desktop")
+    for row in sourceMenu.items {
+      let chosen = key != nil && (row.representedObject as? String) == key
+      row.state = chosen ? .on : .off
+      if chosen { title = row.title.components(separatedBy: " · ").first ?? row.title }
+    }
+    items[Self.sourceId]?.title = title
   }
 
   private func item(_ title: String, symbol: String? = nil, _ run: @escaping () -> Void) -> NSMenuItem {
