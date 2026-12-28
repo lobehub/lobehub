@@ -3,6 +3,7 @@ import {
   AUTHORED_DOCUMENT_SOURCE_TYPES,
   EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES,
   isCountedAuthoredDocument,
+  type PageCollabCrdt,
 } from '@lobechat/const';
 import type { DocumentAccessScope, FileAccessScope } from '@lobechat/types';
 import {
@@ -51,6 +52,11 @@ import {
   type DocumentBodyCopyOptions,
   inlineDocumentBody,
 } from '../utils/documentBody';
+import {
+  keepStoredCollabCrdt,
+  withCollabCrdt,
+  withoutCollabCrdt,
+} from '../utils/documentCollabCrdt';
 import { documentMatchesAccessScope } from '../utils/documentVisibility';
 import { notFileBackedPlaceholder } from '../utils/fileBackedPlaceholder';
 import {
@@ -572,13 +578,30 @@ export class DocumentModel {
           ? inlineDocumentBody(patch.editorData)
           : {}),
         ...patch,
-        ...(metadata !== undefined && { metadata: this.scopeMetadata(metadata) }),
+        ...(metadata !== undefined && {
+          metadata: keepStoredCollabCrdt(this.scopeMetadata(withoutCollabCrdt(metadata))),
+        }),
         updatedAt: nextDocumentUpdatedAt(),
       })
       .where(and(this.readScope(), eq(documents.id, id)))
       .returning({ updatedAt: documents.updatedAt });
 
     return row?.updatedAt;
+  };
+
+  /**
+   * Records which CRDT the page's collaboration room runs on. Not a body change,
+   * so the stored version (`updatedAt`) stays: a writer that read the page
+   * before still writes at its version.
+   */
+  setCollabCrdt = async (id: string, crdt: PageCollabCrdt) => {
+    const [row] = await this.db
+      .update(documents)
+      // `updatedAt` updates itself unless set.
+      .set({ metadata: withCollabCrdt(crdt), updatedAt: sql`${documents.updatedAt}` })
+      .where(and(this.readScope(), eq(documents.id, id)))
+      .returning({ id: documents.id });
+    return !!row;
   };
 
   /**
