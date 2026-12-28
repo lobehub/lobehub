@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { type MouseEvent } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   closedOwnersBetween,
@@ -9,13 +11,19 @@ import {
   recordBackLocation,
   resetBackOrigins,
   resolveBackScope,
+  useBackButtonProps,
 } from './index';
+
+vi.mock('@/hooks/useActiveLocation', () => ({
+  useActiveLocation: () => ({ pathname: '/agent/b/tasks' }),
+}));
 
 const walk = (...paths: string[]) => {
   for (const path of paths) recordBackLocation('main', path);
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   resetBackOrigins();
 });
 
@@ -192,6 +200,32 @@ describe('history walk-back', () => {
     expect(getBackOrigin('main', '/group/grp_1')).toBe('/agent/agt_1/tpc_2');
     expect(getBackOrigin('main', '/agent/agt_1')).toBe('/tasks');
   });
+
+  it.each([false, true])(
+    'uses the original URL after replacing an agent (restore: %s)',
+    (restore) => {
+      const record = createBackOriginRecorder();
+      record('main', '/tasks', 0, 'tasks');
+      record('main', '/agent/a/goal/g1', 1, 'a');
+      record('main', '/agent/b/goal/g1', 1, 'b');
+      if (restore) {
+        record('main', '/settings', 2, 'settings');
+        record('main', '/agent/b/goal/g1', 1, 'b');
+      }
+      record('main', '/agent/b/tasks', 2, 'b-tasks');
+
+      vi.spyOn(window.history, 'state', 'get').mockReturnValue({ idx: 2 });
+      const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+      const { result, unmount } = renderHook(useBackButtonProps);
+      const preventDefault = vi.fn();
+      result.current.onBack?.({ button: 0, preventDefault } as unknown as MouseEvent);
+      unmount();
+
+      expect(result.current.backTo).toBe('/agent/a/goal/g1');
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect(go).not.toHaveBeenCalled();
+    },
+  );
 
   it('steps back over the entries opened inside the agent', () => {
     recordBackLocation('main', '/tasks', 3);

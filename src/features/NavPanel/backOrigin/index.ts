@@ -119,7 +119,15 @@ export const recordBackLocation = (
   if (!scope) return setStack(owner, [entry]);
 
   const index = findScope(stack, scope);
-  setStack(owner, index === -1 ? [...stack, entry] : [...stack.slice(0, index), entry]);
+  const trail = index === -1 ? [...stack] : stack.slice(0, index);
+  const origin = trail.at(-1);
+  // A replace keeps the URL as a back target, but the browser slot now belongs
+  // to the new scope. Drop the stale index before the trail is cached.
+  if (historyIndex !== undefined && origin?.historyIndex === historyIndex) {
+    trail[trail.length - 1] = { location: origin.location };
+  }
+  trail.push(entry);
+  setStack(owner, trail);
 };
 
 /**
