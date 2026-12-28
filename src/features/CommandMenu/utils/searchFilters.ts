@@ -18,7 +18,6 @@ export const PRIMARY_FILTER_TYPES_GLOBAL: readonly (ValidSearchType | undefined)
 export const PRIMARY_FILTER_TYPES_AGENT: readonly (ValidSearchType | undefined)[] = [
   undefined,
   'topic',
-  'message',
   'task',
   'goal',
 ];
@@ -46,6 +45,7 @@ export const resolveTypeFilterForScope = (
   isAgentScoped: boolean,
 ): ValidSearchType | undefined => {
   if (!current || !isAgentScoped) return current;
+  if (current === 'message') return 'topic';
   return PRIMARY_FILTER_TYPES_AGENT.includes(current) ? current : undefined;
 };
 

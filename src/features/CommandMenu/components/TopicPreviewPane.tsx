@@ -11,7 +11,10 @@ import { useScopedAgents } from '../hooks/useScopedAgents';
 import { useTopicPreview } from '../hooks/useTopicPreview';
 import type { TopicPreviewTarget } from '../types';
 import { formatSearchResultDate } from '../utils/messageSnippet';
-import { computeMatchedPreviewScrollTop } from '../utils/topicPreviewTarget';
+import {
+  computeMatchedPreviewScrollTop,
+  resolveMatchedPreviewFocusElement,
+} from '../utils/topicPreviewTarget';
 import HighlightedText from './HighlightedText';
 
 const skeletonPulse = stylex.keyframes({
@@ -21,12 +24,6 @@ const skeletonPulse = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  badge: {
-    flexShrink: 0,
-    fontSize: 11,
-    color: cssVar.colorTextTertiary,
-    whiteSpace: 'nowrap',
-  },
   body: {
     overflowY: 'auto',
     display: 'flex',
@@ -48,19 +45,6 @@ const styles = stylex.create({
     fontSize: 14,
     color: cssVar.colorTextTertiary,
     textAlign: 'center',
-  },
-  header: {
-    display: 'flex',
-    flexShrink: 0,
-    gap: 10,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBlock: 10,
-    paddingInline: 14,
-    borderBlockEndWidth: 1,
-    borderBlockEndStyle: 'solid',
-    borderBlockEndColor: cssVar.colorBorderSecondary,
-    transition: 'opacity 120ms ease',
   },
   message: {
     display: 'flex',
@@ -154,16 +138,6 @@ const styles = stylex.create({
   skeletonShort: {
     width: '24%',
   },
-  title: {
-    overflow: 'hidden',
-    flex: '1',
-    minWidth: 0,
-    fontSize: 14,
-    fontWeight: 600,
-    color: cssVar.colorText,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
 });
 
 export type TopicPreviewEmptyMode = 'no-results' | 'search-empty' | 'select-topic';
@@ -171,15 +145,19 @@ export type TopicPreviewEmptyMode = 'no-results' | 'search-empty' | 'select-topi
 interface TopicPreviewPaneProps {
   emptyMode?: TopicPreviewEmptyMode;
   isRefreshing?: boolean;
+  preloadTargets?: readonly TopicPreviewTarget[];
   target: TopicPreviewTarget | undefined;
 }
 
 const TopicPreviewPane = memo<TopicPreviewPaneProps>(
-  ({ emptyMode = 'select-topic', isRefreshing = false, target }) => {
+  ({ emptyMode = 'select-topic', isRefreshing = false, preloadTargets, target }) => {
     const { t } = useTranslation('common');
     const { t: tChat } = useTranslation('chat');
     const bodyRef = useRef<HTMLDivElement>(null);
-    const { data, isLoading, retry, status } = useTopicPreview(target);
+    const { data, isLoading, retry, status } = useTopicPreview(target, {
+      preloadEnabled: !isRefreshing,
+      preloadTargets,
+    });
     const resolvedAgentId = target?.agentId ?? data?.topic.agentId ?? undefined;
     const { options: scopedAgentOptions } = useScopedAgents(resolvedAgentId);
     const fallbackAgentName =
@@ -194,23 +172,23 @@ const TopicPreviewPane = memo<TopicPreviewPaneProps>(
       if (!container) return;
 
       if (data.matchedMessageId) {
-        const matched = container.querySelector<HTMLElement>('[data-preview-matched="true"]');
-        if (matched) {
+        const focusTarget = resolveMatchedPreviewFocusElement(container);
+        if (focusTarget) {
           const containerRect = container.getBoundingClientRect();
-          const matchedRect = matched.getBoundingClientRect();
+          const targetRect = focusTarget.getBoundingClientRect();
           container.scrollTop = computeMatchedPreviewScrollTop({
             containerClientHeight: container.clientHeight,
             containerScrollTop: container.scrollTop,
             containerTop: containerRect.top,
-            matchedHeight: matchedRect.height,
-            matchedTop: matchedRect.top,
+            matchedHeight: targetRect.height,
+            matchedTop: targetRect.top,
           });
         }
         return;
       }
 
       container.scrollTop = container.scrollHeight;
-    }, [data, status]);
+    }, [data, status, target?.aroundMessageId, target?.highlightQuery, target?.topicId]);
 
     if (!target) {
       return (
@@ -228,20 +206,8 @@ const TopicPreviewPane = memo<TopicPreviewPaneProps>(
       );
     }
 
-    const title = data?.topic.title || target.title || t('cmdk.search.untitledTopic');
-    const badgeLabel = data?.matchedMessageId
-      ? t('cmdk.preview.matchedMessages')
-      : t('cmdk.preview.latestMessages');
-
     return (
       <aside data-testid="cmdk-topic-preview-pane" {...stylex.props(styles.pane)}>
-        <div {...stylex.props(styles.header, isRefreshing && styles.refreshing)}>
-          <span {...stylex.props(styles.title)}>{title}</span>
-          {status === 'ready' && data && data.items.length > 0 && (
-            <span {...stylex.props(styles.badge)}>{badgeLabel}</span>
-          )}
-        </div>
-
         {isLoading && (
           <div data-testid="cmdk-topic-preview-loading" {...stylex.props(styles.body)}>
             {[0, 1, 2].map((index) => (

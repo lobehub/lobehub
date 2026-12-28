@@ -132,3 +132,13 @@ export const computeMatchedPreviewScrollTop = ({
     matchedHeight >= containerClientHeight ? 8 : (containerClientHeight - matchedHeight) / 2;
   return Math.max(0, containerScrollTop + (matchedTop - containerTop) - offset);
 };
+
+/**
+ * Prefers the first highlighted `<mark>` inside the matched message so a long
+ * message scrolls the actual hit term into view instead of its card top.
+ */
+export const resolveMatchedPreviewFocusElement = (container: ParentNode): HTMLElement | null => {
+  const matched = container.querySelector<HTMLElement>('[data-preview-matched="true"]');
+  if (!matched) return null;
+  return matched.querySelector<HTMLElement>('mark') ?? matched;
+};
