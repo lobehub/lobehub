@@ -1,4 +1,13 @@
-import { type BuiltinToolManifest, SPEAKING_STYLE_MAX_LENGTH } from '@lobechat/types';
+import {
+  AGENT_CHARACTER_NOTE_COUNT,
+  AGENT_GENDERS,
+  AGENT_PERSONA_TRAIT_COUNT,
+  AGENT_PERSONA_TRAIT_LENGTH,
+  type BuiltinToolManifest,
+  MBTI_TYPES,
+  SPEAKING_STYLE_MAX_LENGTH,
+  ZODIAC_SIGNS,
+} from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
 import { AgentManagementApiName, AgentManagementIdentifier } from './types';
@@ -157,6 +166,63 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             },
             type: 'object',
           },
+          profile: {
+            description:
+              'Character card (角色卡) of the agent. Replaces the whole profile: include every field you want to keep — omitted fields are cleared, and an empty object clears the whole card. Leave `profile` out when the card should not change. To design the card and generate its artwork, read the character-card reference in the lobehub skill (references/character-card).',
+            properties: {
+              artworkDirection: {
+                description: 'Free-text appearance direction the character artwork follows',
+                type: 'string',
+              },
+              artworkReferenceImage: {
+                description: 'URL of a reference image that keeps the character consistent',
+                type: 'string',
+              },
+              artworkStyle: {
+                description:
+                  'Id of the artwork style preset (e.g. "anime", "lineArt", "lobe", "painterly", "pixel")',
+                type: 'string',
+              },
+              catchphrase: {
+                description:
+                  'The line this character always says; the quote on its card. At most 12 words or 18 Chinese characters, no quotation marks.',
+                type: 'string',
+              },
+              characterNotes: {
+                description: `Exactly ${AGENT_CHARACTER_NOTE_COUNT} captioned details: the first two are habits (filmable; one shows how it treats people, one is a small flaw), the last two are objects it carries (the first belongs to its job, the second says who it is).`,
+                items: {
+                  properties: {
+                    description: { type: 'string' },
+                    title: { type: 'string' },
+                  },
+                  required: ['title', 'description'],
+                  type: 'object',
+                },
+                maxItems: AGENT_CHARACTER_NOTE_COUNT,
+                minItems: AGENT_CHARACTER_NOTE_COUNT,
+                type: 'array',
+              },
+              characterSheet: {
+                description:
+                  'URL of the landscape character sheet: the full figure from three angles, expressions, the carried objects and a palette',
+                type: 'string',
+              },
+              fullBodyArtwork: {
+                description: 'URL of the head-to-toe artwork of the same character',
+                type: 'string',
+              },
+              gender: { enum: [...AGENT_GENDERS], type: 'string' },
+              mbti: { enum: [...MBTI_TYPES], type: 'string' },
+              personaTraits: {
+                description: `Character labels a friend would call it to its face — at least one is a flaw, none is a praise word from a job advert. At most ${AGENT_PERSONA_TRAIT_COUNT}, each at most ${AGENT_PERSONA_TRAIT_LENGTH} characters, no punctuation.`,
+                items: { type: 'string' },
+                maxItems: AGENT_PERSONA_TRAIT_COUNT,
+                type: 'array',
+              },
+              zodiac: { enum: [...ZODIAC_SIGNS], type: 'string' },
+            },
+            type: 'object',
+          },
         },
         required: ['agentId'],
         type: 'object',
@@ -181,7 +247,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
 
     {
       description:
-        'Get the detailed configuration and metadata of an agent, including its system prompt, model, provider, plugins, and other settings. For heterogeneous agents (external CLI/runtime such as Claude Code or Codex) the result also describes the external runtime and its capabilities (filesystem/shell access, where it runs) — use this to judge whether the agent can carry out coding/software-engineering tasks.',
+        'Get the detailed configuration and metadata of an agent, including its system prompt, model, provider, plugins, character card (profile), and other settings. For heterogeneous agents (external CLI/runtime such as Claude Code or Codex) the result also describes the external runtime and its capabilities (filesystem/shell access, where it runs) — use this to judge whether the agent can carry out coding/software-engineering tasks.',
       name: AgentManagementApiName.getAgentDetail,
       parameters: {
         properties: {

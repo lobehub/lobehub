@@ -1,10 +1,12 @@
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
+import type { TrpcClient } from '../api/client';
 import { getTrpcClient } from '../api/client';
 import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
+import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from './resourceUrl';
 import { registerSkillSyncCommands } from './skillSync';
 
 type SourceType = 'github' | 'market' | 'url';
@@ -25,6 +27,12 @@ export function detectSourceType(source: string): SourceType {
   // Marketplace identifier
   return 'market';
 }
+
+/** The skill's page: what a reply about the skill links to. */
+const printSkillUrl = async (client: TrpcClient, id: string | undefined) => {
+  const url = (await resolveUrlBuilder(client))(resourcePath.skill(id));
+  if (url) console.log(`${pc.dim('URL:')} ${url}`);
+};
 
 export function registerSkillCommand(program: Command) {
   const skill = program.command('skill').alias('skills').description('Manage agent skills');
@@ -53,7 +61,11 @@ export function registerSkillCommand(program: Command) {
 
       if (options.json !== undefined) {
         const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(items, fields);
+        const toUrl = await resolveUrlBuilder(client);
+        outputJson(
+          withUrls(items, toUrl, ({ id }) => resourcePath.skill(id)),
+          fields,
+        );
         return;
       }
 
@@ -91,7 +103,10 @@ export function registerSkillCommand(program: Command) {
 
       if (options.json !== undefined) {
         const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(result, fields);
+        outputJson(
+          withUrl(result, await resolveUrlBuilder(client), resourcePath.skill(result.id)),
+          fields,
+        );
         return;
       }
 
@@ -102,6 +117,7 @@ export function registerSkillCommand(program: Command) {
       if (r.source) meta.push(`Source: ${r.source}`);
       if (r.identifier) meta.push(`ID: ${r.identifier}`);
       if (meta.length > 0) console.log(pc.dim(meta.join(' · ')));
+      await printSkillUrl(client, id);
 
       if (r.content) {
         console.log();
@@ -141,8 +157,8 @@ export function registerSkillCommand(program: Command) {
         if (options.identifier) input.identifier = options.identifier;
 
         const result = await client.agentSkills.create.mutate(input);
-        const r = result as any;
-        console.log(`${pc.green('✓')} Created skill ${pc.bold(r.id || r)}`);
+        console.log(`${pc.green('✓')} Created skill ${pc.bold(result?.id ?? options.name)}`);
+        await printSkillUrl(client, result?.id);
       },
     );
 
@@ -176,6 +192,7 @@ export function registerSkillCommand(program: Command) {
 
         await client.agentSkills.update.mutate(input as any);
         console.log(`${pc.green('✓')} Updated skill ${pc.bold(id)}`);
+        await printSkillUrl(client, id);
       },
     );
 
@@ -217,7 +234,11 @@ export function registerSkillCommand(program: Command) {
 
       if (options.json !== undefined) {
         const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(items, fields);
+        const toUrl = await resolveUrlBuilder(client);
+        outputJson(
+          withUrls(items, toUrl, ({ id }) => resourcePath.skill(id)),
+          fields,
+        );
         return;
       }
 
@@ -253,21 +274,20 @@ export function registerSkillCommand(program: Command) {
         const input: { branch?: string; gitUrl: string } = { gitUrl };
         if (options.branch) input.branch = options.branch;
 
-        const result = await client.agentSkills.importFromGitHub.mutate(input);
-        const r = result as any;
+        const installed = (await client.agentSkills.importFromGitHub.mutate(input))?.skill;
         console.log(
-          `${pc.green('✓')} Installed skill from GitHub ${pc.bold(r.id || r.name || '')}`,
+          `${pc.green('✓')} Installed skill from GitHub ${pc.bold(installed?.name ?? '')}`,
         );
+        await printSkillUrl(client, installed?.id);
       } else if (sourceType === 'url') {
-        const result = await client.agentSkills.importFromUrl.mutate({ url: source });
-        const r = result as any;
-        console.log(`${pc.green('✓')} Installed skill from URL ${pc.bold(r.id || r.name || '')}`);
+        const installed = (await client.agentSkills.importFromUrl.mutate({ url: source }))?.skill;
+        console.log(`${pc.green('✓')} Installed skill from URL ${pc.bold(installed?.name ?? '')}`);
+        await printSkillUrl(client, installed?.id);
       } else {
-        const result = await client.agentSkills.importFromMarket.mutate({ identifier: source });
-        const r = result as any;
-        console.log(
-          `${pc.green('✓')} Installed skill ${pc.bold(source)} ${r.id ? `(${r.id})` : ''}`,
-        );
+        const installed = (await client.agentSkills.importFromMarket.mutate({ identifier: source }))
+          ?.skill;
+        console.log(`${pc.green('✓')} Installed skill ${pc.bold(source)}`);
+        await printSkillUrl(client, installed?.id);
       }
     });
 

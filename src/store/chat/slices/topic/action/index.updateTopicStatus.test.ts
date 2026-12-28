@@ -5,7 +5,7 @@ import { topicService } from '@/services/topic';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { type ChatTopic } from '@/types/topic';
 
-import { useChatStore } from '../../store';
+import { useChatStore } from '../../../store';
 
 afterEach(() => {
   vi.restoreAllMocks();

@@ -18,6 +18,7 @@ import { agentIdentityLines, searchAgentsResultsPrompt } from '@lobechat/prompts
 import {
   agentDisplayName,
   type HeterogeneousProviderConfig,
+  parseAgentProfileArgument,
   parsePluginEntry,
   setBuiltinPluginMode,
   upsertConnectorEnabled,
@@ -365,11 +366,14 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               tags: agent.tags,
               title: agent.title,
             },
+            profile: agent.profile ?? undefined,
           };
 
           const parts: string[] = [];
           parts.push(...agentIdentityLines(detail.meta));
           if (detail.meta.description) parts.push(detail.meta.description);
+          if (detail.profile)
+            parts.push(`Character card (profile): ${JSON.stringify(detail.profile)}`);
           if (detail.config.model)
             parts.push(`Model: ${detail.config.provider || ''}/${detail.config.model}`);
           if (detail.config.plugins?.length) {
@@ -546,6 +550,8 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
         try {
           const { agentId } = params;
           let { config, meta } = params;
+          // Rejects a malformed card before anything is written
+          const profile = parseAgentProfileArgument(params.profile);
 
           // Existence guard: a Drizzle UPDATE on a missing/foreign agent row is a
           // silent 0-row no-op, so writes would "succeed" without persisting
@@ -587,6 +593,15 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           if (meta && Object.keys(meta).length > 0) {
             await agentModel.update(agentId, meta as Record<string, unknown>);
             updatedParts.push(`meta: ${Object.keys(meta).join(', ')}`);
+          }
+
+          // The character card is authored as a whole: send every field to keep,
+          // and write it through the same config path as the profile studio so
+          // artwork files are bound and the write lock is respected. An empty card
+          // is a real write: it clears the stored one.
+          if (profile) {
+            await agentService.updateAgentConfig(agentId, { profile });
+            updatedParts.push(Object.keys(profile).length > 0 ? 'profile' : 'profile (cleared)');
           }
 
           if (updatedParts.length === 0) {
