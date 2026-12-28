@@ -18,8 +18,10 @@ private func makeTemplate(in dir: URL, version: String) throws -> URL {
   let macos = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
   try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
   try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/nc"), to: macos.appendingPathComponent("LobeHub Remote"))
+  // The template's own icon (an Icon Composer Assets.car), as package-apps.sh makes it.
   let info: NSDictionary = ["CFBundleExecutable": "LobeHub Remote", "CFBundleIdentifier": "com.lobehub.remote",
-                            "CFBundlePackageType": "APPL", "LHTemplateVersion": version]
+                            "CFBundlePackageType": "APPL", "LHTemplateVersion": version,
+                            "CFBundleIconName": "AppIcon", "CFBundleIconFile": "AppIcon"]
   info.write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true)
   let flag = Data("0081;00000000;Safari;".utf8)
   for path in [app.path, macos.appendingPathComponent("LobeHub Remote").path] {
@@ -88,6 +90,8 @@ private func run(_ tool: String, _ args: [String]) throws -> Int32 {
   #expect(info["LHRemoteBundleId"] as? String == "com.apple.dt.Xcode")
   #expect(info["LHViewerSocket"] as? String == "/tmp/viewer.sock")
   #expect(info["CFBundleIconFile"] as? String == "AppIcon")
+  // The badged remote icon, not the template's Assets.car icon that macOS would otherwise prefer.
+  #expect(info["CFBundleIconName"] == nil)
   let icon = try #require(NSImage(contentsOf: app.appendingPathComponent("Contents/Resources/AppIcon.icns")))
   #expect(icon.representations.map(\.pixelsWide).max() ?? 0 >= 512)
   #expect(!hasQuarantine(app.path) && !hasQuarantine(app.appendingPathComponent("Contents/MacOS/LobeHub Remote").path))

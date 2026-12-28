@@ -193,7 +193,11 @@ public final class ProxyApps: @unchecked Sendable {
     let host = template.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     if host.pathExtension == "app" { info["LHHostApp"] = host.path }
     info["LHTemplateVersion"] = version
-    if icon { info["CFBundleIconFile"] = "AppIcon" }
+    if icon {
+      // Its own .icns; the template's Assets.car (CFBundleIconName) would win over it on macOS 26.
+      info["CFBundleIconFile"] = "AppIcon"
+      info["CFBundleIconName"] = nil
+    }
     try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
     guard (info as NSDictionary).write(to: plist, atomically: true) else { throw Failure.template("Could not write the viewer's Info.plist.") }
   }

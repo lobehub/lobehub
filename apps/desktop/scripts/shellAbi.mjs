@@ -28,6 +28,7 @@ const STREAM_MAC_CONFIG = 'apps/desktop/stream-mac.config.json';
 const STREAM_MAC_INPUTS = [
   'apps/stream-mac/Package.swift',
   'apps/stream-mac/Package.resolved',
+  'apps/stream-mac/Resources',
   'apps/stream-mac/Sources',
   'apps/stream-mac/scripts',
   'apps/stream-mac/vendor',

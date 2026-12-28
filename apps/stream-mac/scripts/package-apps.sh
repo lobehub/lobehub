@@ -58,6 +58,8 @@ bundle() {
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>$2</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>$4</string>
   <key>CFBundleName</key><string>$1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -69,6 +71,9 @@ $5
 </dict>
 </plist>
 PLIST
+  # Their icon (Resources/AppIcon.icon, compiled by build-icon.sh): Assets.car on macOS 26, the .icns before.
+  mkdir -p "$app/Contents/Resources"
+  cp "$ROOT/Resources/AppIcon/Assets.car" "$ROOT/Resources/AppIcon/AppIcon.icns" "$app/Contents/Resources/"
   # The viewer and the helper's permissions window say what LobeHub says, in its languages (ViewerStrings).
   if [ "$1" = "LobeHub Remote" ] || [ "$1" = "LobeHub Stream" ]; then
     mkdir -p "$app/Contents/Resources/locales"
@@ -89,8 +94,8 @@ bundle "LobeHub Stream" "LobeHub Stream" LobeHubStreamHelper "$PREFIX.stream-hel
   <key>NSLocalNetworkUsageDescription</key><string>LobeHub streams this Mac to your other Macs on the same network.</string>
   <key>NSAudioCaptureUsageDescription</key><string>LobeHub sends the sound of this Mac to the Mac viewing it.</string>' \
 lobehub-drop
-# Viewer apps made from an older viewer are made again: the template's version is its binary's.
-TEMPLATE_VERSION="$(shasum -a 256 "$BIN/LobeHubRemote" | cut -c1-16)"
+# Viewer apps made from an older viewer are made again: the template's version is its binary's and its icon's.
+TEMPLATE_VERSION="$(cat "$BIN/LobeHubRemote" "$ROOT/Resources/AppIcon/Assets.car" | shasum -a 256 | cut -c1-16)"
 bundle "LobeHub Remote" LobeHubRemote LobeHubRemote "$PREFIX.remote" \
 "  <key>NSLocalNetworkUsageDescription</key><string>LobeHub shows your other Macs on the same network.</string>
   <key>LHTemplateVersion</key><string>$TEMPLATE_VERSION</string>"
