@@ -55,6 +55,7 @@ const { deployment } = vi.hoisted(() => {
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
   ...(await original<object>()),
   readLoopDeployment: () => deployment,
+  requireLoopDeployment: () => deployment,
 }));
 vi.mock('@/business/server/agent-share/runtime', async () =>
   (await import('./shareSlot.testHelper')).shareRuntimeSlot(),

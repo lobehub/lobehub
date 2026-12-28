@@ -1,3 +1,6 @@
+// Says that a deployment has the engine, as in a running server.
+import './configuration';
+
 import { afterEach, beforeEach, vi } from 'vitest';
 
 /** The settings of a complete deployment of the Go engine. */
