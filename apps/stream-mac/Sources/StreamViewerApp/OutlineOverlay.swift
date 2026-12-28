@@ -2,12 +2,20 @@ import AppKit
 import StreamProtocol
 
 /// The outline mode over the whole-screen picture (design "整屏模式和弹出"): every window there gets
-/// an outline and, for one that belongs to an app, a Pop Out button by its title bar. Esc or a click
-/// anywhere else leaves it.
+/// an outline, stronger the nearer the front it is, with its name at its top left and, for one that
+/// belongs to an app, Pop Out at its top right. The windows come front first; each covers the ones
+/// behind it, as on the other Mac. Esc or a click outside the buttons leaves it.
 final class OutlineOverlay: NSView {
   var onPopOut: ((WindowEntry) -> Void)?
   var onDismiss: (() -> Void)?
-  private var outlines: [(WindowEntry, CGRect)] = []
+  /// Front first.
+  private var outlines: [(entry: WindowEntry, rect: CGRect)] = []
+  private var headers: [(title: OutlineTitle, button: OutlinePopOut?)] = []
+  private var hovered: Int?
+  private var radius: CGFloat = 8
+
+  static let headerHeight: CGFloat = 26
+  static let headerInset: CGFloat = 8
 
   /// Where a window's frame (global points, y down) is on the picture drawn in `picture` (view
   /// points, y up), the picture showing `display`.
@@ -18,42 +26,109 @@ final class OutlineOverlay: NSView {
     return CGRect(x: x, y: top - frame.height * sy, width: frame.width * sx, height: frame.height * sy)
   }
 
+  /// `windows` front first, as the other Mac lists them.
   func show(_ windows: [WindowEntry], display: WindowFrame, picture: CGRect) {
     subviews.forEach { $0.removeFromSuperview() }
     outlines = windows.compactMap { entry in
       entry.frame.map { (entry, Self.rect(of: $0, display: display, picture: picture).intersection(picture)) }
     }.filter { !$0.1.isEmpty }
-    for (entry, rect) in outlines where entry.bundleId != nil {
-      let button = NSButton(title: String(localized: "Pop Out"), target: self, action: #selector(popOut(_:)))
-      button.bezelStyle = .rounded
-      button.controlSize = .small
-      button.tag = entry.id
-      button.sizeToFit()
-      button.frame.origin = CGPoint(x: rect.maxX - button.frame.width - 8, y: rect.maxY - button.frame.height - 6)
-      addSubview(button)
+    // macOS 27 windows are rounded about 16 points; the picture is drawn smaller or larger.
+    radius = max(4, min(16, 16 * picture.width / max(1, display.width)))
+    headers = outlines.enumerated().map { index, outline in
+      let title = OutlineTitle(entry: outline.entry)
+      let button = outline.entry.bundleId == nil ? nil : OutlinePopOut(title: T("streaming.window.popOut")) { [weak self] in
+        self?.popOut(outline.entry)
+      }
+      let above = outlines[..<index].map { $0.rect.insetBy(dx: -4, dy: -4) }
+      let inner = outline.rect.insetBy(dx: Self.headerInset, dy: Self.headerInset)
+      func strip(_ buttonWidth: CGFloat) -> CGRect? {
+        OutlineLayout.header(in: inner, above: above, height: Self.headerHeight, minWidth: buttonWidth + (button == nil ? 0 : 8) + 64)
+      }
+      // Narrow: the button shrinks to its symbol before the name is given up.
+      var found = strip(button?.fittingSize.width ?? 0)
+      if found == nil, let button {
+        button.compact = true
+        found = strip(button.fittingSize.width)
+      }
+      if let strip = found {
+        var titleWidth = strip.width
+        if let button {
+          let size = button.fittingSize
+          button.frame = CGRect(x: strip.maxX - size.width, y: strip.midY - size.height / 2, width: size.width, height: size.height)
+          addSubview(button)
+          titleWidth -= size.width + 8
+        }
+        let size = title.fittingSize
+        title.frame = CGRect(x: strip.minX, y: strip.midY - size.height / 2, width: min(size.width, titleWidth), height: size.height)
+        addSubview(title)
+      }
+      return (title, button)
     }
+    hovered = nil
+    restyle()
     isHidden = false
     needsDisplay = true
     window?.makeFirstResponder(self)
   }
 
   override var acceptsFirstResponder: Bool { true }
+  override var isFlipped: Bool { false }
 
-  override func draw(_ dirtyRect: NSRect) {
-    NSColor.black.withAlphaComponent(0.25).setFill()
-    bounds.fill()
-    for (_, rect) in outlines {
-      NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
-      rect.fill()
-      let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
-      path.lineWidth = 2
-      NSColor.controlAccentColor.setStroke()
-      path.stroke()
+  /// The frontmost weighs 1, each one behind less; the one under the pointer weighs 1 too.
+  private func weight(_ index: Int) -> CGFloat { index == hovered ? 1 : OutlineLayout.weight(depth: index) }
+
+  private func restyle() {
+    for (index, header) in headers.enumerated() {
+      let alpha = 0.45 + 0.55 * weight(index)
+      header.title.alphaValue = alpha
+      header.button?.alphaValue = alpha
+      header.title.emphasized = index == hovered
     }
   }
 
-  @objc private func popOut(_ sender: NSButton) {
-    guard let entry = outlines.first(where: { $0.0.id == sender.tag })?.0 else { return }
+  override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current else { return }
+    NSColor.black.withAlphaComponent(0.3).setFill()
+    bounds.fill()
+    let accent = NSColor.controlAccentColor
+    // Each window only where the ones in front of it leave it showing, as on the other Mac.
+    for (index, outline) in outlines.enumerated() {
+      context.saveGraphicsState()
+      for front in outlines[..<index] {
+        let outside = NSBezierPath(rect: bounds)
+        outside.append(NSBezierPath(roundedRect: front.rect, xRadius: radius, yRadius: radius))
+        outside.windingRule = .evenOdd
+        outside.addClip()
+      }
+      let w = weight(index)
+      let lineWidth: CGFloat = index == 0 || index == hovered ? 2 : 1.5
+      let path = NSBezierPath(roundedRect: outline.rect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), xRadius: radius, yRadius: radius)
+      accent.withAlphaComponent((index == hovered ? 0.3 : 0.2) * w).setFill()
+      path.fill()
+      path.lineWidth = lineWidth
+      accent.withAlphaComponent(0.3 + 0.7 * w).setStroke()
+      path.stroke()
+      context.restoreGraphicsState()
+    }
+  }
+
+  override func updateTrackingAreas() {
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    super.updateTrackingAreas()
+  }
+
+  override func mouseMoved(with event: NSEvent) { hover(OutlineLayout.hit(convert(event.locationInWindow, from: nil), in: outlines.map(\.rect))) }
+  override func mouseExited(with event: NSEvent) { hover(nil) }
+
+  private func hover(_ index: Int?) {
+    guard index != hovered else { return }
+    hovered = index
+    restyle()
+    needsDisplay = true
+  }
+
+  private func popOut(_ entry: WindowEntry) {
     onPopOut?(entry)
     dismiss()
   }
@@ -68,4 +143,91 @@ final class OutlineOverlay: NSView {
     isHidden = true
     onDismiss?()
   }
+}
+
+/// A window's name over its outline: the app, then the window's own title.
+final class OutlineTitle: NSView {
+  private let label = NSTextField(labelWithString: "")
+  var emphasized = false { didSet { needsDisplay = true } }
+
+  init(entry: WindowEntry) {
+    super.init(frame: .zero)
+    let line = NSMutableParagraphStyle()
+    line.lineBreakMode = .byTruncatingTail
+    let text = NSMutableAttributedString(string: entry.app, attributes: [
+      .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: line,
+    ])
+    if !entry.title.isEmpty, entry.title != entry.app {
+      text.append(NSAttributedString(string: "  \(entry.title)", attributes: [
+        .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.white.withAlphaComponent(0.75), .paragraphStyle: line,
+      ]))
+    }
+    label.attributedStringValue = text
+    label.lineBreakMode = .byTruncatingTail
+    label.maximumNumberOfLines = 1
+    label.usesSingleLineMode = true
+    label.cell?.wraps = false
+    label.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(label)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+      label.centerYAnchor.constraint(equalTo: centerYAnchor),
+      heightAnchor.constraint(equalToConstant: 24),
+    ])
+    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.black.withAlphaComponent(emphasized ? 0.82 : 0.68).setFill()
+    NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+  }
+}
+
+/// Pop Out on a window's outline: a filled accent capsule; just its symbol when space is short.
+final class OutlinePopOut: NSButton {
+  private let pressed: () -> Void
+  private let label: String
+  var compact = false {
+    didSet {
+      attributedTitle = NSAttributedString(string: compact ? "" : label, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
+      imagePosition = compact ? .imageOnly : .imageLeading
+      toolTip = compact ? label : nil
+    }
+  }
+
+  init(title: String, pressed: @escaping () -> Void) {
+    self.pressed = pressed
+    label = title
+    super.init(frame: .zero)
+    self.title = title
+    image = NSImage(systemSymbolName: "arrow.up.forward.app", accessibilityDescription: nil)
+    imagePosition = .imageLeading
+    imageHugsTitle = true
+    isBordered = false
+    bezelStyle = .regularSquare
+    font = .systemFont(ofSize: 12, weight: .semibold)
+    contentTintColor = .white
+    attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
+    target = self
+    action = #selector(fire)
+    wantsLayer = true
+    layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+    layer?.cornerRadius = 12
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override var fittingSize: NSSize {
+    let inner = super.fittingSize
+    return NSSize(width: compact ? 28 : inner.width + 20, height: 24)
+  }
+
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+  @objc private func fire() { pressed() }
 }

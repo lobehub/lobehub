@@ -289,6 +289,7 @@ export default {
   'streaming.window.desktop': 'Whole desktop',
   'streaming.window.empty': 'No windows on screen',
   'streaming.window.loading': 'Listing windows…',
+  'streaming.window.popOut': 'Pop Out',
   'streaming.window.title': 'Stream one window',
   'picker.offlineGroup': 'Offline ({{count}})',
   'picker.thisDevice': 'This device',

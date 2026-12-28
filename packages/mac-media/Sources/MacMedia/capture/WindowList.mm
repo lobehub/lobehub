@@ -51,8 +51,26 @@ std::vector<WindowInfo> ListWindows(std::string *error) {
              (contentError ? contentError.localizedDescription.UTF8String : "unknown error");
     return windows;
   }
+  // ScreenCaptureKit lists windows in no set order; the window server's list is front to back.
+  // Its alpha also tells which windows are there but invisible (an app's fully transparent ones).
+  NSMutableDictionary<NSNumber *, NSNumber *> *depth = [NSMutableDictionary dictionary];
+  NSMutableSet<NSNumber *> *invisible = [NSMutableSet set];
+  CFArrayRef stack = CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+  if (stack) {
+    NSInteger index = 0;
+    for (NSDictionary *info in (__bridge NSArray *)stack) {
+      NSNumber *number = info[(__bridge NSString *)kCGWindowNumber];
+      if (!number) continue;
+      depth[number] = @(index++);
+      if ([info[(__bridge NSString *)kCGWindowAlpha] doubleValue] <= 0) [invisible addObject:number];
+    }
+    CFRelease(stack);
+  }
+  std::vector<std::pair<NSInteger, WindowInfo>> ordered;
   for (SCWindow *window in content.windows) {
     if (window.windowLayer != 0 || !window.isOnScreen || !window.owningApplication) continue;
+    if ([invisible containsObject:@(window.windowID)]) continue;
     if (window.frame.size.width < kMinWindowSide || window.frame.size.height < kMinWindowSide) continue;
     WindowInfo info;
     info.id = window.windowID;
@@ -61,8 +79,11 @@ std::vector<WindowInfo> ListWindows(std::string *error) {
     info.bundleId = Utf8(window.owningApplication.bundleIdentifier);
     info.title = Utf8(window.title);
     info.frame = window.frame;
-    windows.push_back(info);
+    NSNumber *at = depth[@(window.windowID)];
+    ordered.emplace_back(at ? at.integerValue : NSIntegerMax, info);
   }
+  std::stable_sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+  for (auto &entry : ordered) windows.push_back(entry.second);
   return windows;
 }
 
