@@ -40,21 +40,13 @@ vi.mock('@/features/Settings/features/SettingHeader', () => ({
   ),
 }));
 
-const harnessConfig = {
-  goAgentGatewayConfigurable: true,
-  goAgentGatewayUrl: 'https://go.test',
-};
-
-const createWrapper = (enableBusinessFeatures = false, harness = false) => {
+const createWrapper = (enableBusinessFeatures = false) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <Provider
       createStore={() =>
-        initServerConfigStore({
-          serverConfig: {
-            ...(enableBusinessFeatures && { enableBusinessFeatures }),
-            ...(harness && harnessConfig),
-          } as any,
-        })
+        initServerConfigStore(
+          enableBusinessFeatures ? { serverConfig: { enableBusinessFeatures: true } as any } : {},
+        )
       }
     >
       {children}
@@ -66,15 +58,13 @@ const createWrapper = (enableBusinessFeatures = false, harness = false) => {
 
 const initialUserStoreState = useUserStore.getState();
 
-const renderPage = (options: { enableBusinessFeatures?: boolean; harness?: boolean } = {}) => {
+const renderPage = (options: { enableBusinessFeatures?: boolean } = {}) => {
   useUserStore.setState({
     isUserStateInit: true,
     updateLab: vi.fn(),
   });
 
-  return render(<Page />, {
-    wrapper: createWrapper(options.enableBusinessFeatures, options.harness),
-  });
+  return render(<Page />, { wrapper: createWrapper(options.enableBusinessFeatures) });
 };
 
 afterEach(() => {
@@ -173,16 +163,8 @@ describe('Labs settings page', () => {
     expect(screen.queryByText('features.agentProviderBinding.title')).toBeNull();
   });
 
-  it('offers the new engine only to someone who may turn it on', () => {
-    renderPage();
-    expect(screen.queryByText('features.harnessSettings.title')).toBeNull();
-    cleanup();
-    renderPage({ harness: true });
-    expect(screen.getByText('features.harnessSettings.title')).toBeTruthy();
-  });
-
   it('labels every experiment with a maturity stage tag', () => {
-    renderPage({ harness: true });
+    renderPage();
 
     const alphaTags = screen.getAllByText('stage.alpha.label');
     const betaTags = screen.queryAllByText('stage.beta.label');

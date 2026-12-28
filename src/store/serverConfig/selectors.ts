@@ -25,9 +25,6 @@ export const serverConfigSelectors = {
   enableMagicLink: (s: ServerConfigStore) => s.serverConfig.enableMagicLink || false,
   /** Runtime flag `mcp_apps`: MCP Apps views in the conversation. */
   enableMcpApps: (s: ServerConfigStore) => s.featureFlags.enableMcpApps === true,
-  /** Whether this user may turn the new agent engine on, on a server that has it. */
-  harnessConfigurable: (s: ServerConfigStore) =>
-    !!s.serverConfig.goAgentGatewayUrl && !!s.serverConfig.goAgentGatewayConfigurable,
   enableWebhook: (s: ServerConfigStore) => s.featureFlags.enableWebhook === true,
   enableAgentKnowledgeSpace: (s: ServerConfigStore) =>
     s.featureFlags.enableAgentKnowledgeSpace === true,

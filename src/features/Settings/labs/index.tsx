@@ -16,12 +16,7 @@ import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfi
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors, preferenceSelectors } from '@/store/user/selectors';
 
-import {
-  getGeneralLabFeatures,
-  LAB_FEATURES,
-  type LabFeatureItem,
-  type LabStage,
-} from './features';
+import { LAB_FEATURES, type LabFeatureItem, type LabStage } from './features';
 
 const StageTag = memo<{ stage: LabStage }>(({ stage }) => {
   const { t } = useTranslation('labs');
@@ -51,13 +46,14 @@ const LabsForm = memo(() => {
   );
   // Workspaces exist wherever business features are enabled.
   const enableWorkspace = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const harnessConfigurable = useServerConfigStore(serverConfigSelectors.harnessConfigurable);
   const form = useForm();
 
   // Cross-surface experiments. Platform-specific ones (Electron main-process
   // features) live in the Desktop group; workspace experiments only show to
   // users with workspace access. Everything else is General.
-  const generalItems = getGeneralLabFeatures(harnessConfigurable);
+  const generalItems = LAB_FEATURES.filter(
+    (feature) => !feature.desktopOnly && !feature.workspaceOnly,
+  );
   const workspaceItems = enableWorkspace
     ? LAB_FEATURES.filter((feature) => feature.workspaceOnly)
     : [];

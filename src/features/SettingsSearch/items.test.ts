@@ -16,7 +16,6 @@ const webContext: SettingsSearchContext = {
   enableChannels: false,
   enableComposio: true,
   enableNextMessageSuggestion: true,
-  harnessConfigurable: true,
   hasEmail: true,
   hideDocs: false,
   isDesktop: false,
@@ -27,12 +26,6 @@ const webContext: SettingsSearchContext = {
 };
 
 describe('settings search index', () => {
-  it('finds the engine experiment only for someone who may use it', () => {
-    const item = SETTINGS_SEARCH_ITEMS.find(({ anchor }) => anchor === 'labs-showHarnessSettings')!;
-    expect(item.visible!(webContext)).toBe(true);
-    expect(item.visible!({ ...webContext, harnessConfigurable: false })).toBe(false);
-  });
-
   it('only exposes the channel decision setting when channels are enabled', () => {
     const item = SETTINGS_SEARCH_ITEMS.find(
       (entry) => entry.labelKey === 'systemAgent.channelRouting.title',
