@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { messageGroups, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { lacksGo } from '../../utils/agentEngine';
 import { branchHead } from '../../utils/loopBranch';
 import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -334,7 +335,7 @@ export class CompressionRepository {
         throw new Error(`Compression group not found: ${groupId}`);
       }
 
-      const [{ onGo }] = finalizedGroups;
+      const onGo = finalizedGroups[0].onGo && !lacksGo();
       if (requestedSourceGroupIds.length === 0) return onGo;
 
       const sourceGroups = await trx

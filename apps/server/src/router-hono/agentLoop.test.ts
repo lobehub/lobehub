@@ -9,9 +9,6 @@ const forward = vi.hoisted(() => vi.fn());
 vi.mock('@/business/server/agent-run/loopModelGateway', () => ({
   forwardLoopModelRequest: forward,
 }));
-vi.mock('@/business/server/agent-run/loopDeployment', () => ({
-  isLoopDeploymentAllowed: (url: string) => url !== 'https://production.test',
-}));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
 
 const token = 's'.repeat(32);
@@ -33,8 +30,6 @@ describe('the model gateway endpoint', () => {
       INTERNAL_RPC_PORT: '3313',
       INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'local',
-      LOOP_ENABLED_AGENTS: 'test',
-      LOOP_ENABLED_USERS: 'owner',
       LOOP_GATEWAY_JWT_SECRET: 'j'.repeat(32),
       LOOP_GATEWAY_URL: 'http://localhost:8001/',
       LOOP_SERVICE_TOKEN: token,
@@ -54,11 +49,11 @@ describe('the model gateway endpoint', () => {
   );
 
   it('is not there where the deployment does not run the engine or pays for no models', async () => {
-    vi.stubEnv('APP_URL', 'https://production.test');
+    vi.stubEnv('LOOP_WORKER_URL', undefined);
     expect((await post(`Bearer ${token}`)).status).toBe(404);
     expect(forward).not.toHaveBeenCalled();
 
-    vi.stubEnv('APP_URL', 'http://localhost:3010');
+    vi.stubEnv('LOOP_WORKER_URL', 'http://localhost:8002/');
     expect((await post(`Bearer ${token}`)).status).toBe(404);
     expect(forward).toHaveBeenCalledOnce();
   });

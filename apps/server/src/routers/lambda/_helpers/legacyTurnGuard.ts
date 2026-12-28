@@ -5,7 +5,7 @@ import { TRPCError } from '@trpc/server';
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
-import { opensOnGo, servesGo } from '@/database/utils/agentEngine';
+import { lacksGo, opensOnGo, servesGo } from '@/database/utils/agentEngine';
 
 import { assertNoVisitorTargets } from './shareVisitorTargetGuard';
 
@@ -36,7 +36,8 @@ function requiresGateway(pending?: PendingSend): never {
 }
 
 export function assertLegacyTopic(metadata?: ChatTopicMetadata | null, pending?: PendingSend) {
-  if (metadata?.harness === 'go-v1') requiresGateway(pending);
+  // The previous engine has every conversation on a server without the other.
+  if (metadata?.harness === 'go-v1' && !lacksGo()) requiresGateway(pending);
 }
 
 /** Use the operation's owner, even after its topic was upgraded. */
@@ -70,7 +71,7 @@ export async function assertLegacyNewTopic(
 type GuardContext = { db: LobeChatDatabase; userId: string; workspaceId?: string | null };
 
 /**
- * The Go topics among these. Like `assertCreatorTopicTargets` it refuses a
+ * The Go topics among these, as far as this server has that engine. Like `assertCreatorTopicTargets` it refuses a
  * visitor's topic, with the same read, as it runs before every message a client
  * writes itself.
  */
@@ -84,7 +85,7 @@ export async function readGoTopics(ctx: GuardContext, topicIds: string[]) {
     topics.filter((topic) => topic.visitor).map((topic) => topic.id),
     'topic',
   );
-  return topics;
+  return lacksGo() ? [] : topics;
 }
 
 /** Old clients can also append directly through createMessage or a batch. */

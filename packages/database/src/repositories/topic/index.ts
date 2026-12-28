@@ -184,7 +184,7 @@ export class TopicRepository {
         childScope: (table) =>
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table),
         executor: tx,
-        goTopicIds: toGo ? [topicId] : undefined,
+        goTopicIds: toGo || source.metadata?.harness === 'go-v1' ? [topicId] : undefined,
         groupId: source.groupId,
         messageIdPairs,
         targetIdExpr: sql`${messages.targetId}`,

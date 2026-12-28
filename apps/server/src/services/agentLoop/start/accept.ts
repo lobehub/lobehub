@@ -362,7 +362,9 @@ export async function acceptTurn(
   } catch (error) {
     await metered;
     await endUnstarted(db, turnId, turnServices(db, deployment).report, {
-      message: error instanceof Error ? error.message : 'Unknown error starting agent',
+      failure: {
+        message: error instanceof Error ? error.message : 'Unknown error starting agent',
+      },
     });
     throw error;
   }

@@ -6,6 +6,7 @@ import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import {
   issueLoopGatewayTicket,
+  readLoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
@@ -105,7 +106,7 @@ export const gatewayRelayRouter = router({
       // cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
       const running =
-        input.thread && topic?.metadata?.harness === 'go-v1'
+        input.thread && topic?.metadata?.harness === 'go-v1' && readLoopDeployment()
           ? await threadTurn(ctx.serverDB, ctx, {
               threadId: input.thread.threadId,
               topicId: input.topicId,
@@ -117,6 +118,8 @@ export const gatewayRelayRouter = router({
       const runningOperation = input.thread ? thread?.marker : topic?.metadata?.runningOperation;
       if (
         !runningOperation ||
+        // Nobody runs the turns of an engine this server has no longer.
+        (runningOperation.engine === 'go-v1' && !readLoopDeployment()) ||
         (!thread && !(await ctx.topicModel.isRunningOperationAlive(ctx.serverDB, runningOperation)))
       ) {
         // An expected answer, not a server fault: keep it out of the error log.

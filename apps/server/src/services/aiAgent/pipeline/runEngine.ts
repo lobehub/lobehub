@@ -41,8 +41,8 @@ const opensConversation = (params: InternalExecAgentParams) =>
 /**
  * Resolve the agent of a run and the engine that executes it.
  *
- * An existing topic names its engine, a new one takes the agent's default where
- * the Go engine is deployed. An
+ * An existing topic names its engine, a new one takes the agent's default. A
+ * server without the Go engine runs all of them on the previous one. An
  * external agent (Claude Code, Codex, …) decides its own steps, so there is no
  * loop to run for it: it always takes the previous engine's path, also on a
  * topic bound to the Go engine, whose binding stays for the agents that need it.
@@ -66,7 +66,7 @@ export const resolveRunEngine = async (
     return { agent, engine: 'legacy', replayOnly: false };
 
   // Read an existing topic from the same user-scoped facts as its model pin.
-  // A bound topic stays bound even if its deployment goes offline.
+  // Without the Go engine, a topic that is bound to it goes on with the previous one.
   const { model, topic } = await resolveRunStartingModel(deps, {
     agentConfig,
     modelOverride: params.model,
@@ -76,7 +76,7 @@ export const resolveRunEngine = async (
     topicId,
   });
   const external = runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model });
-  const bound = topic?.metadata?.harness === 'go-v1';
+  const bound = topic?.metadata?.harness === 'go-v1' && !!readLoopDeployment();
   const opens = opensConversation(params);
 
   // A child has the engine of its parent, and was looked up before it got here.

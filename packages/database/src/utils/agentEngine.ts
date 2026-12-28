@@ -6,13 +6,19 @@ import { agents } from '../schemas';
 
 // The database package also runs in migrations, tests and self-hosted builds without the Go engine.
 // The server says whether its deployment has one, see `modules/AgentLoop/configuration`.
-let served = () => false;
-export const registerGoEngine = (isServed: () => boolean = () => false) => {
+let served: (() => boolean) | undefined;
+export const registerGoEngine = (isServed?: () => boolean) => {
   served = isServed;
 };
 
 /** Whether this process has a Go engine to give a new conversation to. */
-export const servesGo = () => served();
+export const servesGo = () => !!served?.();
+
+/**
+ * Whether the previous engine runs the topics of the Go engine as well, because the server says it
+ * has no other. A process nobody told keeps its hands off them.
+ */
+export const lacksGo = () => !!served && !served();
 
 /**
  * Whether a new topic of this agent belongs to the Go engine. Without a deployment the preference

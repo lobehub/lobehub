@@ -133,7 +133,7 @@ describe('Docker signals', () => {
   };
 
   it('passes SIGTERM on and exits with the code of the server, once it is done', async () => {
-    const { child, host } = await start({ LOOP_DEPLOYMENT_ID: 'local' });
+    const { child, host } = await start({ LOOP_WORKER_URL: 'http://localhost:8002' });
     host.emit('SIGTERM', 'SIGTERM');
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(host.exit).not.toHaveBeenCalled();

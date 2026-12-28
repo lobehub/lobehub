@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { type TurnEvent, TurnEventSchema } from '@lobechat/proto/loop/host';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -22,6 +22,14 @@ export interface StartFailure {
   message: string;
   /** Defaults to the type the previous engine has for a run that cannot start. */
   type?: string;
+}
+
+interface EndOptions {
+  failure?: StartFailure;
+  /** Go had the turn, and this server has no Go engine any more. An answer goes on elsewhere. */
+  left?: 'answered' | 'stopped';
+  /** Runs before the report, when the turn ended here. */
+  settle?: () => Promise<void>;
 }
 
 /** Hears of the end as if Go had reported it. Repeats of an event do nothing. */
@@ -78,7 +86,7 @@ async function release(
   db: LobeChatDatabase,
   { id, startedAt, threadId, topicId }: HostOperation,
   at: Date,
-  failure?: StartFailure,
+  { failure, left }: EndOptions,
 ) {
   const free = (table: typeof threads | typeof topics) =>
     sql`case when ${table.metadata} #>> '{loopBranch,activeTurnId}' = ${id}
@@ -86,7 +94,8 @@ async function release(
         'activeTurnId', null, 'historyRev', (${table.metadata} #>> '{loopBranch,historyRev}')::bigint + 1))
       else ${table.metadata} end`;
   if (threadId) {
-    const mine = sql`${threads.status} = 'processing' and ${threads.metadata} ->> 'operationId' = ${id}`;
+    // The run that goes on with an answer works in the same thread.
+    const mine = sql`${left !== 'answered'} and ${threads.status} = 'processing' and ${threads.metadata} ->> 'operationId' = ${id}`;
     const fields = {
       completedAt: at.toISOString(),
       ...(failure && {
@@ -128,7 +137,9 @@ const readAnswer = async (db: LobeChatDatabase, { id, topicId }: HostOperation) 
         eq(messages.role, 'assistant'),
         sql`${messages.metadata} ->> 'operationId' = ${id}`,
       ),
-    );
+    )
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(1);
   return answer?.id;
 };
 
@@ -151,7 +162,8 @@ export async function reportUnstarted(db: LobeChatDatabase, turnId: string, repo
 /**
  * Ends a turn Go does not know, as stopped, or as failed when `failure` says
  * why. It ends here, and a Start that is still on its way finds it ended.
- * `report` does what follows every end, and repeats nothing.
+ * `report` does what follows every end, and repeats nothing. With `left` it also
+ * ends one that Go had, see `./leftTurn`.
  *
  * @returns false when Go took the turn in the meantime
  */
@@ -159,8 +171,9 @@ export async function endUnstarted(
   db: LobeChatDatabase,
   turnId: string,
   report: Report,
-  failure?: StartFailure,
+  options: EndOptions = {},
 ): Promise<boolean> {
+  const { failure, left, settle } = options;
   const outcome = await db.transaction(async (tx) => {
     const [seen] = await tx.select().from(agentOperations).where(eq(agentOperations.id, turnId));
     if (!seen) return 'gone';
@@ -185,10 +198,10 @@ export async function endUnstarted(
     if (!held) return 'gone';
     // The report may have been lost the last time.
     if (isEnded(held)) return loopOf(held)?.commitId === UNSTARTED ? 'ended' : 'gone';
-    if (loopOf(held)?.epoch) return 'started';
+    if (loopOf(held)?.epoch && !left) return 'started';
 
     const at = new Date();
-    const status = failure ? 'error' : 'interrupted';
+    const status = failure ? 'error' : left === 'answered' ? 'done' : 'interrupted';
     const error = failure && errorOf(failure);
     await tx
       .update(agentOperations)
@@ -197,14 +210,17 @@ export async function endUnstarted(
         completionReason: status,
         ...(error && { error }),
         metadata: sql`jsonb_set(coalesce(${agentOperations.metadata}, '{}'::jsonb), '{loop}',
-          coalesce(${agentOperations.metadata} -> 'loop', '{}'::jsonb) || ${JSON.stringify({ commitId: UNSTARTED, unreported: true })}::jsonb)`,
+          coalesce(${agentOperations.metadata} -> 'loop', '{}'::jsonb) || ${JSON.stringify(left === 'answered' ? { commitId: left } : { commitId: UNSTARTED, unreported: true })}::jsonb)`,
         processingTimeMs: at.getTime() - (held.startedAt ?? held.createdAt).getTime(),
         status,
         updatedAt: at,
       })
       .where(eq(agentOperations.id, turnId));
     const inner = tx as unknown as LobeChatDatabase;
-    const answerId = await readAnswer(inner, held);
+    // The answer of a turn that waits is complete.
+    const answerId = held.status.startsWith('waiting')
+      ? undefined
+      : await readAnswer(inner, held);
     if (answerId)
       await tx
         .update(messages)
@@ -216,9 +232,12 @@ export async function endUnstarted(
               },
         )
         .where(eq(messages.id, answerId));
-    if (held.topicId) await release(inner, held, at, failure);
+    if (held.topicId) await release(inner, held, at, options);
     return 'ended';
   });
-  if (outcome === 'ended') await reportUnstarted(db, turnId, report);
+  if (outcome === 'ended') {
+    await settle?.();
+    await reportUnstarted(db, turnId, report);
+  }
   return outcome !== 'started';
 }

@@ -369,7 +369,7 @@ describe('Kubernetes lifecycle configuration', () => {
 
   it('waits for the tools of the Go engine where it is deployed', async () => {
     const { host, lines } = await start({
-      env: { LOOP_DEPLOYMENT_ID: 'local' },
+      env: { LOOP_WORKER_URL: 'http://localhost:8002' },
       timeoutMs: undefined,
     });
 

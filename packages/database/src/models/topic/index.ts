@@ -230,6 +230,7 @@ export class TopicModel {
 
   cancelRateLimitContinuation = this.withContext(scheduledRun.cancelRateLimitContinuation);
   armScheduledRun = this.withContext(scheduledRun.armScheduledRun);
+  renameWorktreeStart = this.withContext(scheduledRun.renameWorktreeStart);
   retryWorktreeStart = this.withContext(scheduledRun.retryWorktreeStart);
 
   // **************** Memory extraction *************** //

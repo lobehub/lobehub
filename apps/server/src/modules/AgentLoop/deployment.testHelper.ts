@@ -9,8 +9,6 @@ export const loopEnv = {
   INTERNAL_RPC_PORT: '3313',
   INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
   LOOP_DEPLOYMENT_ID: 'test',
-  LOOP_ENABLED_AGENTS: 'agent',
-  LOOP_ENABLED_USERS: 'user',
   LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
   LOOP_GATEWAY_URL: 'http://localhost:8001',
   LOOP_SERVICE_TOKEN: 's'.repeat(32),

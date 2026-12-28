@@ -145,6 +145,8 @@ export async function decideByRun(
   },
   params: RenewalParams,
 ): Promise<ExecAgentResult | undefined> {
+  // Without the Go engine the previous one takes every answer.
+  if (!readLoopDeployment()) return;
   const { resumeApproval, resumeApprovals, resumeToolResult, shareGate } = params;
   // Any other number of answers is refused by the run.
   if ([resumeApproval, resumeApprovals, resumeToolResult].filter(Boolean).length !== 1) return;
@@ -159,7 +161,6 @@ export async function decideByRun(
   if (params.approvalSourceOperationId) {
     if (!isTurn(params.approvalSourceOperationId)) return;
   } else {
-    if (!readLoopDeployment()) return;
     const plugin = await messageModel.findMessagePlugin(target.parentMessageId);
     if (!isTurn(plugin?.intervention?.operationId)) return;
   }

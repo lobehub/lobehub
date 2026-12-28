@@ -16,8 +16,10 @@ import type { MessageModel } from '@/database/models/message';
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
 import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { sendDecisions } from '@/server/services/agentLoop/turn/decisions';
 import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { endLeftTurn, handOverLeftTurn } from '@/server/services/agentLoop/turn/leftTurn';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
 import { stopOwn } from '@/server/services/agentLoop/turn/stop';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -440,7 +442,7 @@ export class InterventionController {
         'stopPendingApproval: operation is not the parked owner of this topic',
       );
 
-    if (isTurn(operationId)) {
+    if (isTurn(operationId) && readLoopDeployment()) {
       await sendDecisions(turnServices(this.deps.db), {
         action: { batchId, terminalStatus: 'stopped', toolMessageIds, topicId, type: 'stop' },
         actorId: this.deps.userId,
@@ -456,6 +458,11 @@ export class InterventionController {
       toolMessageIds,
       topicId,
     });
+
+    if (isTurn(operationId)) {
+      await endLeftTurn(this.deps.db, operationId);
+      return { operationId, settledToolMessageIds: toolMessageIds, success: true };
+    }
 
     // Read before the interrupt retires the runtime snapshot.
     const groupMember = await this.deps.agentRuntimeService.loadGroupMemberBridge(operationId);
@@ -518,8 +525,12 @@ export class InterventionController {
    * this call is safe, including after Cloud supersession won the race.
    */
   async retirePendingApprovalOperation(operationId: string): Promise<void> {
-    if (isTurn(operationId))
-      throw new Error('Cannot retire a Go operation through a legacy approval');
+    if (isTurn(operationId)) {
+      if (readLoopDeployment())
+        throw new Error('Cannot retire a Go operation through a legacy approval');
+      await handOverLeftTurn(this.deps.db, operationId);
+      return;
+    }
     await this.deps.agentRuntimeService.interruptOperation(operationId);
 
     const operation = await this.deps.agentOperationModel.findById(operationId);

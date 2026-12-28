@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import type { ChatTopicMetadata } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { threads, topics } from '../schemas/topic';
 import type { LobeChatDatabase } from '../type';
+import { lacksGo } from './agentEngine';
 
 export type BranchOwner = { userId: string; workspaceId?: string | null };
 export type BranchHead = {
@@ -14,11 +16,23 @@ export type BranchHead = {
   tailMessageId: string | null;
 };
 
+/** What a copy of a topic keeps, which starts as a conversation of its own. */
+export const copiedTopicMetadata = (metadata?: ChatTopicMetadata | null) =>
+  lacksGo() && metadata?.harness === 'go-v1' ? withoutEngine(metadata) : metadata;
+
 export function withoutBranch<T>(value: T): T {
   if (!value || typeof value !== 'object' || !('loopBranch' in value)) return value;
   const clean = { ...value };
   delete (clean as Record<string, unknown>).loopBranch;
   return clean;
+}
+
+/** The metadata of a topic without its binding to the Go engine, for a copy that is not bound. */
+export function withoutEngine(metadata?: ChatTopicMetadata | null): ChatTopicMetadata {
+  const { harness: _harness, ...rest } = withoutBranch(metadata) ?? {};
+  // An imported topic is not checked, so the field may miss.
+  if (String(rest.runningOperation?.operationId).startsWith('op_go_')) delete rest.runningOperation;
+  return rest;
 }
 
 export function keepThreadBranch(value: unknown) {

@@ -688,8 +688,6 @@ describe('AI Agent Router Integration Tests', () => {
         INTERNAL_RPC_PORT: '3313',
         INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
         LOOP_DEPLOYMENT_ID: 'local',
-        LOOP_ENABLED_AGENTS: testAgentId,
-        LOOP_ENABLED_USERS: userId,
         LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
         LOOP_GATEWAY_URL: 'https://loop.example.test/',
         LOOP_SERVICE_TOKEN: 'w'.repeat(32),

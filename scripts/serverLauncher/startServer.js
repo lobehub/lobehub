@@ -136,7 +136,7 @@ const runScript = (scriptPath, useProxy = false, args = []) => {
       stopping = true;
       child.kill('SIGTERM');
     };
-    if (process.env.LOOP_DEPLOYMENT_ID) process.on('SIGTERM', forward);
+    if (process.env.LOOP_WORKER_URL) process.on('SIGTERM', forward);
     child.on('error', reject);
     child.on('close', (code) => {
       process.off('SIGTERM', forward);
