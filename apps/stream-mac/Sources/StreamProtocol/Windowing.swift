@@ -124,7 +124,13 @@ extension ControlMessage {
       return windowId(p.windowId) && p.width.isFinite && p.height.isFinite && p.width > 0 && p.height > 0
         && p.width <= 65_536 && p.height <= 65_536
     case let .windowAction(p): return windowId(p.windowId)
-    case let .launchApp(p), let .quitApp(p), let .appIcon(p): return bundleId(p.bundleId)
+    case let .launchApp(p), let .quitApp(p), let .appIcon(p), let .appMenu(p): return bundleId(p.bundleId)
+    case let .appMenuData(p):
+      var budget = Self.menuItemLimit
+      return bundleId(p.bundleId) && p.menus.count <= 64 && Self.menusAreValid(p.menus, budget: &budget)
+    case let .menuAction(p):
+      return bundleId(p.bundleId) && (1...Self.menuDepthLimit).contains(p.path.count) && p.path.allSatisfy { (0..<500).contains($0) }
+        && p.title.within(300)
     case let .appIconData(p): return bundleId(p.bundleId) && p.png.within(524_288)
     case let .windowStream(p):
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0

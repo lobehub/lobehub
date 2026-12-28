@@ -24,6 +24,22 @@ public final class ProxyAppController: NSObject {
   private var state = ProxyState()
   private var notice: String? { state.notice }
   public var onEnded: ((String?) -> Void)?
+  /// The remote app's menus as this app's (its own menu's Quit quits both).
+  private lazy var menuBar: RemoteMenuBar = {
+    let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ProcessInfo.processInfo.processName
+    let bar = RemoteMenuBar(appName: name)
+    bar.onRefresh = { [weak self] in self?.askForMenus() }
+    bar.onPress = { [weak self] path, title in
+      guard let self else { return }
+      self.send(.menuAction(.init(bundleId: self.bundleId, path: path, title: title)))
+    }
+    bar.onQuit = { [weak self] in
+      self?.quitRemote()
+      NSApp.terminate(nil)
+    }
+    return bar
+  }()
+  private var activation: NSObjectProtocol?
 
   public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int], at anchors: [Int: CGPoint] = [:]) {
     self.anchors = anchors
@@ -74,8 +90,14 @@ public final class ProxyAppController: NSObject {
 
   // MARK: -
 
+  private func askForMenus() { send(.appMenu(.init(bundleId: bundleId))) }
+
   private func connected() {
     started = true
+    askForMenus()
+    // Coming to the front: the menus may have changed meanwhile (another document, another state).
+    activation = activation ?? NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                                                      queue: .main) { [weak self] _ in self?.askForMenus() }
     let screen = NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900)
     let scale = NSScreen.main?.backingScaleFactor ?? 2
     let hello: [String: Any] = [
@@ -106,6 +128,7 @@ public final class ProxyAppController: NSObject {
         open(opened.window.id, title: opened.window.title)
       }
     case let .cursor(cursor): cursors.show(cursor, in: fusion.values.map(\.view))
+    case let .appMenuData(data) where data.bundleId == bundleId: menuBar.show(data.menus)
     case let .windowFrame(change):
       fusion[change.windowId]?.follow(change.frame)
       fusion[change.windowId]?.showButtons(change.buttons, badge: change.badge)

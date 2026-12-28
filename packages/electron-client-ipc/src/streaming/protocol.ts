@@ -65,6 +65,32 @@ const windowEntry = z.object({
 });
 export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
+/** A remote app's menu item; `items` makes it a submenu, a separator has no title. */
+export interface StreamMenuItem {
+  checked?: boolean;
+  enabled: boolean;
+  items?: StreamMenuItem[];
+  /** The key equivalent's character (lowercase for a letter; shift is a modifier). */
+  key?: string;
+  modifiers?: ('command' | 'control' | 'option' | 'shift')[];
+  separator?: boolean;
+  title: string;
+}
+const menuItem: z.ZodType<StreamMenuItem> = z.lazy(() =>
+  z.object({
+    checked: z.boolean().optional(),
+    enabled: z.boolean(),
+    items: z.array(menuItem).max(500).optional(),
+    key: z.string().max(16).optional(),
+    modifiers: z
+      .array(z.enum(['command', 'shift', 'option', 'control']))
+      .max(4)
+      .optional(),
+    separator: z.boolean().optional(),
+    title: z.string().max(300),
+  }),
+);
+
 const windowingSchemas = [
   // viewer → publisher: stream this window too (answered with `window-stream`), stop streaming it,
   // bring it to the front, give it this size, press one of its title bar buttons.
@@ -83,6 +109,16 @@ const windowingSchemas = [
   z.object({ bundleId, type: z.literal('app-icon') }),
   // publisher → viewer
   z.object({ bundleId, png: z.string().max(524_288), type: z.literal('app-icon-data') }),
+  // viewer → publisher: the app's menu bar, for its proxy app; publisher → viewer: its menus after
+  // the Apple menu (its own first). viewer → publisher: press the item at `path`, shown as `title`.
+  z.object({ bundleId, type: z.literal('app-menu') }),
+  z.object({ bundleId, menus: z.array(menuItem).max(64), type: z.literal('app-menu-data') }),
+  z.object({
+    bundleId,
+    path: z.array(z.number().int().min(0).max(499)).min(1).max(6),
+    title: z.string().max(300),
+    type: z.literal('menu-action'),
+  }),
   z.object({
     codec: z.enum(['h264', 'hevc']),
     height: z.number().int().positive(),

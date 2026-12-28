@@ -154,6 +154,9 @@ public enum ControlMessage: Equatable, Sendable {
   case quitApp(AppRef)
   case appIcon(AppRef)
   case appIconData(AppIconData)
+  case appMenu(AppRef)
+  case appMenuData(AppMenu)
+  case menuAction(MenuAction)
   case windowStream(WindowStream)
   case windowOpened(WindowOpened)
   case windowClosed(WindowRef)
@@ -201,6 +204,9 @@ extension ControlMessage: Codable {
     case "quit-app": self = .quitApp(try .init(from: decoder))
     case "app-icon": self = .appIcon(try .init(from: decoder))
     case "app-icon-data": self = .appIconData(try .init(from: decoder))
+    case "app-menu": self = .appMenu(try .init(from: decoder))
+    case "app-menu-data": self = .appMenuData(try .init(from: decoder))
+    case "menu-action": self = .menuAction(try .init(from: decoder))
     case "window-stream": self = .windowStream(try .init(from: decoder))
     case "window-opened": self = .windowOpened(try .init(from: decoder))
     case "window-closed": self = .windowClosed(try .init(from: decoder))
@@ -249,6 +255,9 @@ extension ControlMessage: Codable {
     case .quitApp: "quit-app"
     case .appIcon: "app-icon"
     case .appIconData: "app-icon-data"
+    case .appMenu: "app-menu"
+    case .appMenuData: "app-menu-data"
+    case .menuAction: "menu-action"
     case .windowStream: "window-stream"
     case .windowOpened: "window-opened"
     case .windowClosed: "window-closed"
@@ -287,8 +296,10 @@ extension ControlMessage: Codable {
     case let .openWindow(p), let .closeWindow(p), let .focusWindow(p), let .windowClosed(p): p
     case let .resizeWindow(p): p
     case let .windowAction(p): p
-    case let .launchApp(p), let .quitApp(p), let .appIcon(p): p
+    case let .launchApp(p), let .quitApp(p), let .appIcon(p), let .appMenu(p): p
     case let .appIconData(p): p
+    case let .appMenuData(p): p
+    case let .menuAction(p): p
     case let .windowStream(p): p
     case let .windowOpened(p): p
     case let .windowFrame(p): p

@@ -218,6 +218,18 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .appIcon(app):
       guard desktopAllowed, let png = WindowControl.icon(bundleId: app.bundleId) else { return }
       session.sendControl(.appIconData(.init(bundleId: app.bundleId, png: png)))
+    case let .appMenu(app):
+      guard desktopAllowed else { return }
+      // Read off the publisher's queue: a large menu bar takes a moment.
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        guard let menus = AppMenus.read(bundleId: app.bundleId) else { return }
+        self?.queue.async { self?.session.sendControl(.appMenuData(.init(bundleId: app.bundleId, menus: menus))) }
+      }
+    case let .menuAction(action):
+      guard desktopAllowed else { return }
+      DispatchQueue.global(qos: .userInitiated).async {
+        _ = AppMenus.press(bundleId: action.bundleId, path: action.path, title: action.title)
+      }
     case let .launchApp(app):
       guard hello?.windows == true else { return }
       // Opening a proxy app from the Dock: the app comes up there, then its windows are listed.
