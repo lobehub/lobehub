@@ -1,5 +1,5 @@
-import type { ChatTopicMetadata, ConversationMode } from '@lobechat/types';
-import { and, eq, or, sql } from 'drizzle-orm';
+import type { ChatTopicMetadata, ConversationMode, HarnessChange } from '@lobechat/types';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
 import { agents, messages, type TopicItem, topics } from '../../schemas';
@@ -80,6 +80,7 @@ const replaceMetadataKeepingOwnedWorktrees = (
   const loopOwnership = sql`case when ${topics.metadata}->>'harness' = 'go-v1'
     then '{"harness":"go-v1"}'::jsonb
       || case when ${holds} then jsonb_build_object('runningOperation', ${topics.metadata}->'runningOperation') else '{}'::jsonb end
+      || case when jsonb_exists(${topics.metadata},'harnessUpgrade') then jsonb_build_object('harnessUpgrade',${topics.metadata}->'harnessUpgrade') else '{}'::jsonb end
       || case when jsonb_exists(${topics.metadata},'loopBranch') then jsonb_build_object('loopBranch',${topics.metadata}->'loopBranch') else '{}'::jsonb end
     else null end`;
   if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId)
@@ -87,6 +88,7 @@ const replaceMetadataKeepingOwnedWorktrees = (
   const {
     conversationMode: _ignoredMode,
     harness: _ignoredHarness,
+    harnessUpgrade: _ignoredUpgrade,
     ...writable
   } = withoutBranch(next) ?? {};
   // A legacy topic's claim lives only in the markers this snapshot replaces.
@@ -315,7 +317,9 @@ export const updateMetadata = async (
     const mergedMetadata = withOwnedWorktreeClaim({
       ...(takesOver ? withoutBranch(existing.metadata) : existing.metadata),
       ...writable,
-      ...(existing.metadata?.harness === 'go-v1' && { harness: 'go-v1' }),
+      // Both are written by `upgradeHarness` only.
+      harness: existing.metadata?.harness,
+      harnessUpgrade: existing.metadata?.harnessUpgrade,
       // Only the turn that takes the branch may take over the mark of another. A
       // run of the previous engine in a thread is named next to it, or its output is dropped.
       ...(live?.engine === 'go-v1' &&
@@ -344,6 +348,49 @@ export const updateMetadata = async (
       .returning();
   });
 };
+
+/**
+ * Move a topic of the previous engine to the Go engine, for good. A run that is going on
+ * keeps its engine. Returns nothing when the topic is bound already or belongs to a group.
+ */
+export const upgradeHarness = async (ctx: TopicModelContext, id: string, upgrade: HarnessChange) =>
+  ctx.db
+    .update(topics)
+    .set({
+      metadata: sql`coalesce(nullif(${topics.metadata}, 'null'::jsonb), '{}'::jsonb) || ${JSON.stringify(
+        { harness: 'go-v1', harnessUpgrade: upgrade },
+      )}::jsonb`,
+      updatedAt: topicWriteTime(),
+    })
+    .where(
+      and(
+        eq(topics.id, id),
+        ctx.ownership(),
+        isNull(topics.groupId),
+        sql`coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'`,
+      ),
+    )
+    .returning();
+
+/**
+ * Give a topic that was bound when it was created, and in which nothing has been said yet,
+ * back to the previous engine. Returns nothing when the topic is in use.
+ */
+export const releaseUnusedHarness = async (ctx: TopicModelContext, id: string) =>
+  ctx.db
+    .update(topics)
+    .set({ metadata: sql`${topics.metadata} - 'harness'`, updatedAt: topicWriteTime() })
+    .where(
+      and(
+        eq(topics.id, id),
+        ctx.ownership(),
+        sql`coalesce(${topics.metadata}->>'harness', '') = 'go-v1'`,
+        sql`not coalesce(jsonb_exists_any(${topics.metadata}, array['harnessUpgrade', 'loopBranch']), false)`,
+        sql`coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') = ''`,
+        sql`not exists (select 1 from ${messages} where ${messages.topicId} = ${topics.id})`,
+      ),
+    )
+    .returning();
 
 /**
  * Switch a topic's pinned model together with its model-scoped effort pin

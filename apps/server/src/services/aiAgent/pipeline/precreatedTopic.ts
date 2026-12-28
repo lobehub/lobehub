@@ -3,7 +3,6 @@ import type { ExecGroupAgentParams } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { TopicRepository } from '@/database/repositories/topic';
-import { opensOnGo } from '@/database/utils/agentEngine';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { AgentService } from '@/server/services/agent';
 import { toTitleText } from '@/utils/markdownToTxt';
@@ -83,13 +82,6 @@ export const createGroupAgentTopic = async (
     newTopic?.title ||
     fallbackTitleSource.slice(0, 50) + (fallbackTitleSource.length > 50 ? '...' : '');
   const agentConfig = await resolvePrecreatedTopicConfig(deps, agentId);
-  // The group supervisor API has no Go command or subscription contract.
-  // Refuse before adopting messages or creating an unusable empty topic.
-  if (opensOnGo(agentConfig))
-    throw new TRPCError({
-      code: 'PRECONDITION_FAILED',
-      message: 'Group conversation creation does not support the Go agent gateway.',
-    });
   const snapshot = await resolveNewTopicSnapshot(
     { db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId },
     agentConfig,
@@ -97,7 +89,6 @@ export const createGroupAgentTopic = async (
   const topicItem = await deps.topicRepo.create({
     ...snapshot,
     agentId,
-    creationContext: 'admitted-turn',
     groupId,
     messages: newTopic?.topicMessageIds,
     title: topicTitle,

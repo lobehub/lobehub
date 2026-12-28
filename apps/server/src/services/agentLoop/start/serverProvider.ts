@@ -4,13 +4,14 @@ import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 
 import { ClientRelayUnavailable } from '../admissionError';
 
-/** The engine only sends requests from the server, so a turn cannot use a model of the client. */
-export async function requireServerProvider(
+/** Whether only the client of the user reaches the model. A visitor runs on what the server can. */
+export const needsClientRelay = async (
   owner: { db: LobeChatDatabase; userId: string; workspaceId?: string },
   provider: string,
   shareGate: RunAgent['shareGate'],
-) {
-  // A visitor runs on what the owner's server can reach.
-  if (!shareGate && (await resolveProviderRelay({ ...owner, provider })))
-    throw new ClientRelayUnavailable();
+) => !shareGate && !!(await resolveProviderRelay({ ...owner, provider }));
+
+/** The engine only sends requests from the server, so a turn cannot use a model of the client. */
+export async function requireServerProvider(...request: Parameters<typeof needsClientRelay>) {
+  if (await needsClientRelay(...request)) throw new ClientRelayUnavailable();
 }

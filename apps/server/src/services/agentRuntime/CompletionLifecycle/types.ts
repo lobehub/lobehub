@@ -88,6 +88,12 @@ export interface OperationCompletionInput {
 /** Options shared by {@link CompletionLifecycle.completeOperation} / `dispatchHooks`. */
 export interface CompleteOperationOptions {
   /**
+   * Close the run meter at its last signal without charging the gap since
+   * then (used when stopping a run parked on an async tool / delegation whose
+   * children may have finished long ago without waking the parent).
+   */
+  meterLost?: boolean;
+  /**
    * Another writer already stored the result: the operation row, the thread, the
    * answer or its error. Only the business actions are left. A failure is thrown,
    * because the caller sends the completion again. The caller settles the run fee,

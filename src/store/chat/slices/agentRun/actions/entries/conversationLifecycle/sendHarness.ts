@@ -65,7 +65,8 @@ export const shouldUseGateway = (
  * The engine of a run, as far as this client knows. A deployment without Go runs
  * everything on the previous engine. A topic this client has not loaded
  * counts as one of the previous engine: a send to it is corrected by the server
- * (see {@link acceptsGatewayHandoff}).
+ * (see {@link acceptsGatewayHandoff}). A new topic is only expected on Go. The
+ * server may start it on the previous engine, which its answer then says.
  *
  * @param executorId the agent that answers: another one when it is mentioned directly
  */
@@ -74,14 +75,14 @@ export const resolveSendHarness = (
   context: ConversationContext,
   executorId: string = context.agentId,
 ) => {
-  const { agentId, agentShareId, topicId } = context;
+  const { agentId, agentShareId, groupId, topicId } = context;
   const boundTopic: ChatTopic | undefined = topicId
     ? topicSelectors.getTopicById(topicId)(get())
     : undefined;
   const bound = topicId
     ? topicUsesGo(boundTopic)
     : // Its own agent creates the topic, whoever answers in it.
-      usesGoHarness(agentId, undefined, undefined);
+      !groupId && usesGoHarness(agentId, undefined, undefined);
   const go =
     !agentShareId && bound && !runsExternalAgent(getAgentStoreState().agentMap[executorId]);
   return { boundTopic, go };

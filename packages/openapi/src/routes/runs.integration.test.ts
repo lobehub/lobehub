@@ -602,6 +602,9 @@ describe('runs: client tool results with images, on an overridden model', () => 
       await db
         .insert(topics)
         .values({ agentId, id: 'tpc_bound_tools', metadata: { harness: 'go-v1' }, userId: USER });
+      await db
+        .insert(messages)
+        .values({ content: 'Before.', role: 'user', topicId: 'tpc_bound_tools', userId: USER });
       expect((await start('tpc_bound_tools')).status).toBe(412);
     },
     TIMEOUT,

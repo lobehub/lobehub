@@ -70,6 +70,7 @@ import { lockTopic, requireFreeThread } from './occupancy';
 import { callerHooks } from './request';
 import { requireServerProvider } from './serverProvider';
 import { mayUseOwnComputers } from './shareVisitor';
+import { unsupportedRequest } from './support';
 
 export interface AcceptInput {
   agent: RunAgent;
@@ -113,13 +114,8 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
     params.resumeToolResult
   )
     unsupported('This answer belongs to a turn that is not running any more.');
-  // Every accepted turn is handed over. There is no second call to start one.
-  if (params.autoStart === false) unsupported();
-  // Nothing hands a tool call back to the caller who brought the tool.
-  if (params.functionTools?.length)
-    unsupported('Tools of the caller cannot run in this conversation. Start a new one.');
-  if (params.interactiveStart && !loopSource && !params.clientCapabilities?.includes('go-v1'))
-    unsupported('Update the client to send messages in this conversation.');
+  const reason = unsupportedRequest(params, agent.agentConfig);
+  if (reason) unsupported(reason);
   if (
     (commandId?.length ?? 0) > 512 ||
     (historyRev !== undefined && (!Number.isSafeInteger(historyRev) || historyRev < 0)) ||
@@ -129,15 +125,6 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
   )
     unsupported();
   if (loopSource?.kind === 'webhook') requireWakeSource(loopSource, params);
-
-  const { agencyConfig } = agent.agentConfig;
-  const legacy = agent.agentConfig.chatConfig as
-    { enableGraphMode?: boolean; graph?: unknown } | undefined;
-  if (
-    (agencyConfig?.enableGraphMode ?? legacy?.enableGraphMode) === true &&
-    (agencyConfig?.graph ?? legacy?.graph)
-  )
-    unsupported('Graph agents cannot run in this conversation.');
 }
 
 const readOperation = async (db: LobeChatDatabase, turnId: string) => {
@@ -591,7 +578,6 @@ const write = async (
               const [saved] = await topicModel.updateMetadata(
                 topicId,
                 {
-                  harness: 'go-v1',
                   runningOperation: {
                     ...running,
                     engine: 'go-v1',

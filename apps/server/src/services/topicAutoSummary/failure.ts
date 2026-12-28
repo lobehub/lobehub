@@ -143,8 +143,17 @@ const isUserSettingsRejection = (errorType: string) => {
  *
  * Unknown errors stay retryable, so a bug on our side keeps failing the step
  * visibly instead of being silently recorded as a settled outcome.
+ *
+ * @param signal - the time limit the call ran under
  */
-export const classifyTopicSummaryFailure = (error: unknown): TopicSummaryFailure => {
+export const classifyTopicSummaryFailure = (
+  error: unknown,
+  signal?: AbortSignal,
+): TopicSummaryFailure => {
+  // Every SDK names an aborted request differently; the signal is what says it was our time limit.
+  if (signal?.aborted)
+    return { errorType: 'ModelCallTimeout', message: messageOf(error), retryable: true };
+
   const errorType = errorTypeOf(error);
   const name = errorNameOf(error);
   const status = httpStatusOf(error);

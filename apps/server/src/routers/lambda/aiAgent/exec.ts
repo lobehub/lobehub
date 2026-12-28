@@ -432,7 +432,11 @@ export const execRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
-        return await ctx.aiAgentService.scheduleAgentRun(input);
+        return await ctx.aiAgentService.scheduleAgentRun({
+          ...input,
+          clientCapabilities: ctx.clientCapabilities,
+          interactiveStart: true,
+        });
       } catch (error: any) {
         if (error instanceof TRPCError) throw error;
 
@@ -476,7 +480,7 @@ export const execRouter = router({
             userId: ctx.userId,
             workspaceId,
           },
-          input,
+          { ...input, clientCapabilities: ctx.clientCapabilities },
         );
       } catch (error) {
         // An agent → agent send past the relay bound; nothing was written.

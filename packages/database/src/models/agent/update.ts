@@ -1,16 +1,18 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
 import {
+  type AgentHarness,
   type AgentPluginEntry,
   applyHeteroEnvRemovals,
   applyWorkingDirByDevicePatch,
   getLibrarySkillMode,
+  type HarnessChange,
   isPlatformAgentSlug,
   parsePluginEntry,
 } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
-import { and, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
   type ReasoningEffortLevel,
@@ -25,6 +27,7 @@ import { merge } from '@/utils/merge';
 import type { AgentItem } from '../../schemas';
 import { agents, sessionGroups } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { keepStoredHarness } from '../../utils/agentEngine';
 import { stampPrivateBuilderTopics } from '../../utils/builderTopicVisibility';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -160,32 +163,48 @@ export const update = async (ctx: AgentModelContext, agentId: string, data: Part
 
 type AgentProfileFields = {
   avatar: string | null;
+  /** The gender its character card names. */
+  gender: string | null;
   name: string | null;
   slug: string | null;
   title: string | null;
+  /** The voice picked for it on a call. */
+  voice: string | null;
 };
 type AgentWrite = PgUpdateSetSource<typeof agents>;
 
 /**
  * Write an Agent's columns, `where` selecting its row in the caller's scope. A write that sets
- * `name`, `title` or `avatar` also returns the profile fields the row had before it, read under the
+ * `name`, `title`, `avatar`, `profile` or `tts` also returns the profile fields the row had before it, read under the
  * row lock, so the caller can report the change once its transaction commits.
  */
 const writeAgent = async (
   db: LobeChatDatabase | Transaction,
   where: SQL | undefined,
-  data: AgentWrite,
+  values: AgentWrite,
 ): Promise<{ previous?: AgentProfileFields; result: unknown }> => {
-  if (data.name === undefined && data.title === undefined && data.avatar === undefined)
+  const data =
+    values.chatConfig === undefined
+      ? values
+      : { ...values, chatConfig: keepStoredHarness(values.chatConfig) };
+  if (
+    data.name === undefined &&
+    data.title === undefined &&
+    data.avatar === undefined &&
+    data.profile === undefined &&
+    data.tts === undefined
+  )
     return { result: await db.update(agents).set(data).where(where) };
 
   return db.transaction(async (tx) => {
     const [previous] = await tx
       .select({
         avatar: agents.avatar,
+        gender: sql<string | null>`${agents.profile}->>'gender'`,
         name: agents.name,
         slug: agents.slug,
         title: agents.title,
+        voice: sql<string | null>`${agents.tts}->'voice'->>'live'`,
       })
       .from(agents)
       .where(where)
@@ -196,8 +215,36 @@ const writeAgent = async (
 };
 
 /**
- * Tells `onAgentRenamed` about a committed write that changed `name`, `title` or `avatar`. Called
- * after the write's transaction, so the follow-up never holds the Agent row or rolls the change back.
+ * Choose the engine of this agent's new topics. The only write of this setting: it is kept
+ * apart from the rest of the config, which clients send back as a whole. Returns nothing when
+ * the agent is set that way already.
+ */
+export const setNewTopicHarness = async (
+  ctx: AgentModelContext,
+  agentId: string,
+  harness: AgentHarness,
+  change: HarnessChange,
+) =>
+  ctx.db
+    .update(agents)
+    .set({
+      chatConfig: sql`coalesce(nullif(${agents.chatConfig}, 'null'::jsonb), '{}'::jsonb) || ${JSON.stringify(
+        { newTopicHarness: harness, newTopicHarnessChange: change },
+      )}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(agents.id, agentId),
+        ctx.ownership(),
+        sql`coalesce(${agents.chatConfig}->>'newTopicHarness', 'legacy') <> ${harness}`,
+      ),
+    )
+    .returning();
+
+/**
+ * Tells `onAgentRenamed` about a committed write that changed `name`, `title`, `avatar`, the gender
+ * on the character card or the call voice. Called after the write's transaction, so the follow-up never holds the Agent row or rolls the change back.
  */
 const notifyRename = async (
   db: LobeChatDatabase,
@@ -209,7 +256,11 @@ const notifyRename = async (
   const changed =
     (data.name !== undefined && data.name !== previous.name) ||
     (data.title !== undefined && data.title !== previous.title) ||
-    (data.avatar !== undefined && data.avatar !== previous.avatar);
+    (data.avatar !== undefined && data.avatar !== previous.avatar) ||
+    (data.profile !== undefined &&
+      ((data.profile as AgentItem['profile'])?.gender ?? null) !== previous.gender) ||
+    (data.tts !== undefined &&
+      ((data.tts as AgentItem['tts'])?.voice?.live ?? null) !== previous.voice);
   if (!changed) return;
 
   try {

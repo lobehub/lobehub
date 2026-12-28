@@ -237,9 +237,8 @@ export interface GlobalServerConfig {
    */
   fileLinkOrigin?: string;
   /**
-   * Public v2 endpoint of the independent Go gateway. Sent only by a deployment
-   * that has the new engine; without it the client runs everything on the
-   * previous one (`hasGoEngine`).
+   * Where to follow turns of the Go engine. Sent only by a deployment that has it;
+   * without it the client runs everything on the previous engine (`hasGoEngine`).
    */
   goAgentGatewayUrl?: string;
   image?: PartialDeep<UserImageConfig>;

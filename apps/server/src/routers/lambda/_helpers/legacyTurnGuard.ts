@@ -7,6 +7,7 @@ import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { lacksGo, opensOnGo, servesGo } from '@/database/utils/agentEngine';
+import { clientUpgradeMessage } from '@/server/services/agentLoop/admissionError';
 
 import { assertNoVisitorTargets } from './shareVisitorTargetGuard';
 
@@ -32,7 +33,7 @@ function requiresGateway(pending?: PendingSend): never {
   throw new TRPCError({
     cause: data && { data },
     code: 'PRECONDITION_FAILED',
-    message: 'This conversation requires the Go agent gateway.',
+    message: clientUpgradeMessage,
   });
 }
 

@@ -5,8 +5,10 @@ import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
+import { startsOnGo } from '@/server/services/agentLoop/start/support';
 import { toTitleText } from '@/utils/markdownToTxt';
 
+import type { InternalExecAgentParams } from '../types';
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicConfig } from './precreatedTopic';
 import { resolveNewTopicSnapshot } from './turnSetup';
 
@@ -31,7 +33,7 @@ export interface ScheduleAgentRunDeps extends PrecreatedTopicDeps {
  */
 export const scheduleAgentRun = async (
   deps: ScheduleAgentRunDeps,
-  params: ScheduleAgentRunParams,
+  params: ScheduleAgentRunParams & Pick<InternalExecAgentParams, 'interactiveStart'>,
 ): Promise<ScheduleAgentRunResult> => {
   const { agentId, slug, prompt, runAt, fileIds, groupId, model, provider } = params;
 
@@ -57,8 +59,15 @@ export const scheduleAgentRun = async (
     agentConfig,
     { model, provider },
   );
+  const onGo = await startsOnGo(deps, {
+    agentConfig,
+    groupId,
+    request: params,
+    starting: snapshot,
+  });
   const topic = await deps.topicModel.create({
     ...snapshot,
+    ...(onGo && { metadata: { ...snapshot.metadata, harness: 'go-v1' } }),
     agentId: resolvedAgentId,
     groupId,
     // A scheduled run is still an ordinary user chat, just deferred — so it

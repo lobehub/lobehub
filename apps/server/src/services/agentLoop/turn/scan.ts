@@ -135,7 +135,8 @@ async function keepAlive(db: LobeChatDatabase, deploymentId: string) {
     await inParallel(page, 16, ({ id, parentId, userId, workspaceId }) =>
       Promise.allSettled([
         renewAgentRunSlot({ userId, workspaceId }, parentId ?? id),
-        signalRunMeter({ operationId: id, state: 'working', userId }),
+        // Without a state, because the turn may have begun to wait since the page was read.
+        signalRunMeter({ operationId: id, userId }),
       ]),
     );
     after = page.length === pageSize ? page.at(-1)!.cursor : undefined;

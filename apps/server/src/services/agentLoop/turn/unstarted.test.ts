@@ -88,6 +88,18 @@ describe('endUnstarted with a failure', () => {
     );
   });
 
+  it.each([
+    ['running', false],
+    ['waiting_for_async_tool', true],
+    ['waiting_for_human', true],
+  ] as const)('says whether a turn that is left was %s', async (status, waited) => {
+    await accept({ metadata: { loop: { epoch: 1, generation: 1 } } as never, status });
+    await endUnstarted(db, turnId, report, { left: 'stopped' });
+    await reportUnstarted(db, turnId, report);
+    const events = report.mock.calls.map(([event]) => event as any);
+    expect(events.map(({ kind }) => kind.value.waited)).toEqual([waited, waited]);
+  });
+
   it('fails the thread of a child', async () => {
     await db.insert(threads).values({
       id: 'unstarted-thread',

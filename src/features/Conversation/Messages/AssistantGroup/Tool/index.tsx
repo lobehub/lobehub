@@ -1,3 +1,4 @@
+import { showsBuiltinStreamingWhilePending } from '@lobechat/builtin-tools/displayControls';
 import { getBuiltinRender } from '@lobechat/builtin-tools/renders';
 import { getBuiltinStreaming } from '@lobechat/builtin-tools/streamings';
 import { Accordion, Divider, Flexbox, Skeleton } from '@lobehub/ui';
@@ -16,6 +17,7 @@ import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { useDensity } from '@/styles/density';
 
 import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
+import { useIsTimedOutUnanswered } from '../../../hooks/useDeadlineClock';
 import { dataSelectors, useConversationStore } from '../../../store';
 import LiveViewButton from '../components/LiveViewButton';
 import { resolveLiveView } from '../liveView';
@@ -132,6 +134,16 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   // Only allow toggle when has custom render and not in pending/reject/abort state
   const canToggleCustomToolRender = hasCustomRender && !isPending && !isReject && !isAbort;
 
+  // A pending call is answered in the bar below the conversation, so unless it shows
+  // something of its own here, opening the row would only reveal an empty gap.
+  const timedOut = useIsTimedOutUnanswered(intervention, result?.state);
+  const waitsInBar =
+    isPending &&
+    !timedOut &&
+    !!toolMessageId &&
+    !disableEditing &&
+    !(showsBuiltinStreamingWhilePending(identifier, apiName, requestArgs) && hasStreamingRenderer);
+
   if (!tool) return null;
 
   // The user may not open a private skill; the title already says which one was activated.
@@ -139,7 +151,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
     result?.state?.contentPrivate === true ||
     result?.state?.activatedSkills?.some((skill: any) => skill?.contentPrivate);
   const isToolDetailExpand =
-    !isPrivateSkill && (forceShowStreamingRender || showToolRender || showDebug);
+    !isPrivateSkill && (forceShowStreamingRender || (showToolRender && !waitsInBar) || showDebug);
   // Once the call is done, its result has its own way into the panel.
   const canWatch = isAssistantMessageBusy && !hasFinishedResult && !!resolveLiveView(tool);
   const mountActions = !disableEditing && !isPrivateSkill && (actionsArmed || isToolDetailExpand);
@@ -199,7 +211,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   return (
     <div {...armProps}>
       <Accordion
-        hideIndicator={isAlwaysExpand || isPrivateSkill}
+        hideIndicator={isAlwaysExpand || isPrivateSkill || waitsInBar}
         indicatorPlacement="inline"
         styles={STEP_TRIGGER_STYLES[density]}
         value={isToolDetailExpand ? [id] : []}

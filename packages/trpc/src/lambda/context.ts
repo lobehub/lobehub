@@ -1,4 +1,8 @@
-import { resolveAgentInboxAgentId, WORK_TYPES_HEADER } from '@lobechat/const';
+import {
+  CLIENT_CAPABILITIES_HEADER,
+  resolveAgentInboxAgentId,
+  WORK_TYPES_HEADER,
+} from '@lobechat/const';
 import { type Context as OtContext } from '@lobechat/observability-otel/api';
 import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
@@ -113,6 +117,8 @@ export interface AuthContext {
    * Lets the signed-in device tell itself apart in the session list.
    */
   authSessionId?: string;
+  /** What the calling client can follow. An older client declares nothing. */
+  clientCapabilities?: string[];
   /**
    * Where the request came from, located by an edge the server verifies (`getRequestClientGeo`);
    * `undefined` when none did. Never taken from client input.
@@ -165,10 +171,14 @@ export interface AuthContext {
   workTypeOptIn?: WorkTypeOptIn;
 }
 
+const readList = (headers: Headers, name: string) =>
+  (headers.get(name) ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
 const readWorkTypeOptIn = (headers: Headers): WorkTypeOptIn => {
-  const types = new Set(
-    (headers.get(WORK_TYPES_HEADER) ?? '').split(',').map((type) => type.trim()),
-  );
+  const types = new Set(readList(headers, WORK_TYPES_HEADER));
   return {
     ...(types.has('artboard') && { includeArtboardWorks: true }),
     ...(types.has('file') && { includeFileWorks: true }),
@@ -185,6 +195,7 @@ export const createContextInner = async (params?: {
   apiKeyScopes?: string[] | null;
   authFailure?: string;
   authSessionId?: string;
+  clientCapabilities?: string[];
   clientGeo?: RequestClientGeo | null;
   clientMetadata?: ClientMetadata;
   clientIp?: string | null;
@@ -210,6 +221,7 @@ export const createContextInner = async (params?: {
     actingAgentId: params?.actingAgentId,
     apiKeyScopes: params?.apiKeyScopes,
     authSessionId: params?.authSessionId,
+    clientCapabilities: params?.clientCapabilities,
     clientGeo: params?.clientGeo,
     clientMetadata: params?.clientMetadata || { type: 'unknown' },
     clientIp: params?.clientIp,
@@ -240,6 +252,7 @@ export type LambdaContext = Awaited<ReturnType<typeof createContextInner>>;
  */
 export const createLambdaContext = async (request: Request): Promise<LambdaContext> => {
   const clientMetadata = parseClientMetadata(request.headers);
+  const clientCapabilities = readList(request.headers, CLIENT_CAPABILITIES_HEADER);
   const workTypeOptIn = readWorkTypeOptIn(request.headers);
 
   // we have a special header to debug the api endpoint in development mode
@@ -249,6 +262,7 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
 
   if (process.env.NODE_ENV === 'development' && (isDebugApi || isMockUser)) {
     return createContextInner({
+      clientCapabilities,
       clientMetadata,
       userId: process.env.MOCK_DEV_USER_ID,
       workTypeOptIn,
@@ -278,6 +292,7 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
   const isBatch = new URL(request.url).searchParams.get('batch') === '1';
 
   const commonContext = {
+    clientCapabilities,
     clientGeo,
     clientMetadata,
     clientIp,

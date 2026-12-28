@@ -11,6 +11,7 @@ import { agents, messagePlugins, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
 import { appEnv } from '@/envs/app';
+import { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
 import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,
@@ -147,6 +148,7 @@ export class TopicBranchService extends BaseService {
       const { topic } = await new TopicRepository(this.db, this.userId, this.workspaceId).duplicate(
         topicId,
         title,
+        { followAgentEngine: await admitsNewTopics() },
       );
       return this.topics().getWrittenTopic(topic.id);
     } catch (error) {
@@ -161,7 +163,7 @@ export class TopicBranchService extends BaseService {
       const { topic } = await new TopicRepository(this.db, this.userId, this.workspaceId).duplicate(
         topicId,
         title,
-        { upToMessageId: messageId },
+        { followAgentEngine: await admitsNewTopics(), upToMessageId: messageId },
       );
       return this.topics().getWrittenTopic(topic.id);
     } catch (error) {
@@ -176,7 +178,11 @@ export class TopicBranchService extends BaseService {
         this.db,
         this.userId,
         this.workspaceId,
-      ).branchAtMessage(topicId, messageId, { content, title });
+      ).branchAtMessage(topicId, messageId, {
+        content,
+        followAgentEngine: await admitsNewTopics(),
+        title,
+      });
       if (!branch) throw this.createNotFoundError('User message not found in this topic');
 
       return {
@@ -359,7 +365,12 @@ export class TopicBranchService extends BaseService {
         this.db,
         this.userId,
         this.workspaceId,
-      ).importTopic({ agentId, data: data as ImportTopicParams['data'], groupId });
+      ).importTopic({
+        agentId,
+        data: data as ImportTopicParams['data'],
+        followAgentEngine: await admitsNewTopics(),
+        groupId,
+      });
 
       return {
         messageCount: result.messageCount,

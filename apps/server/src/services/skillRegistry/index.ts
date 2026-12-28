@@ -22,9 +22,9 @@ import { appEnv } from '@/envs/app';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
+import { namesObjectBuiltIn } from '../skill/packageFiles';
 import { createPackageReader, PACKAGE_READ_CONCURRENCY } from '../skill/packageReader';
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
-import { packSkillArchive } from '../userSkill/archive';
 import { mergeText } from './mergeText';
 import { skillRegistryStorage } from './storage';
 
@@ -94,6 +94,23 @@ const isUniqueViolation = (error: unknown) => {
 /** Notes and logs, where two entries added at one spot can both stay. */
 const isProse = (path: string) => /\.(?:md|mdx|txt)$/i.test(path);
 
+const resourcesEqual = (
+  a?: Record<string, SkillResourceMeta> | null,
+  b?: Record<string, SkillResourceMeta> | null,
+): boolean => {
+  const left = a ?? {};
+  const right = b ?? {};
+  const leftKeys = Object.keys(left);
+  if (leftKeys.length !== Object.keys(right).length) return false;
+  return leftKeys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      left[key].fileHash === right[key].fileHash &&
+      left[key].size === right[key].size &&
+      left[key].content === right[key].content,
+  );
+};
+
 const isSafeRelativePath = (path: string) =>
   !!path &&
   !path.startsWith('/') &&
@@ -109,6 +126,11 @@ const assertFiles = (files: SkillFileInput[]) => {
         'INVALID',
         `Invalid skill file path "${file.path}": use a relative path such as scripts/run.py (SKILL.md itself is the body).`,
       );
+    if (namesObjectBuiltIn(file.path))
+      throw new SkillRegistryError(
+        'INVALID',
+        `Invalid skill file path "${file.path}": path segments cannot be __proto__, constructor or prototype.`,
+      );
     if (seen.has(file.path))
       throw new SkillRegistryError('INVALID', `Skill file "${file.path}" is listed twice.`);
     seen.add(file.path);
@@ -118,11 +140,11 @@ const assertFiles = (files: SkillFileInput[]) => {
 /**
  * Writes to the skill registry (`agent_skills` + versions + bindings).
  *
- * A skill's package is `SKILL.md` plus the files beside it. Every write
- * publishes the whole package as a new version: the zip is stored once by
- * hash (`skills/zip/<hash>.zip`, a `global_files` row), each file is stored by
- * content hash for `readReference`, and the version row plus the skill row's
- * current-content columns are written in one transaction.
+ * A skill's package is `SKILL.md` plus the files beside it. Each write stores
+ * only the added/changed files by content hash (`skills/source_files/blobs/<hash>`)
+ * and records the immutable version snapshot in one transaction without
+ * rebuilding a zip; zipped archives are materialized lazily when execution or
+ * download asks for them.
  */
 export class SkillRegistryService {
   private db: LobeChatDatabase;
@@ -191,16 +213,21 @@ export class SkillRegistryService {
   };
 
   /**
-   * Zips and stores a package. Returns what a version snapshots and the skill
-   * row mirrors.
+   * Builds a version package incrementally: renders `SKILL.md`, stores only the
+   * upserted files as content-addressed blobs, and merges them onto the
+   * untouched entries of `current` without re-reading unchanged files or
+   * packing a zip synchronously.
    */
   private buildPackage = async (params: {
     body: string;
-    /** Files of the version this one replaces; those it keeps are not stored again. */
+    /** Files of the version this one replaces; untouched entries are carried over directly. */
     current?: Record<string, SkillResourceMeta> | null;
     description: string;
-    files: { data: Uint8Array | string; path: string }[];
     name: string;
+    /** Paths to remove from `current`. */
+    remove?: string[];
+    /** Files added or replaced by this write. */
+    upserts?: { data: Uint8Array | string; path: string }[];
   }): Promise<SkillPackage> => {
     const skillMd = renderSkillIndexContent({
       bodyMarkdown: params.body,
@@ -208,30 +235,32 @@ export class SkillRegistryService {
       name: params.name,
     });
     const content = matter(skillMd, safeMatterOptions).content.trim();
-    const { bytes, hash } = packSkillArchive(skillMd, params.files);
 
-    await skillRegistryStorage.storeZip(this.owner(), hash, bytes);
+    const resources: Record<string, SkillResourceMeta> = { ...params.current };
+    for (const path of params.remove ?? []) delete resources[path];
 
-    const resources: Record<string, SkillResourceMeta> = params.files.length
-      ? await skillRegistryStorage.storeFiles(
-          this.owner(),
-          hash,
-          new Map(
-            params.files.map((file) => [
-              file.path,
-              Buffer.from(typeof file.data === 'string' ? file.data : file.data),
-            ]),
-          ),
-          params.current,
-        )
-      : {};
+    const upserts = params.upserts ?? [];
+    if (upserts.length > 0) {
+      const stored = await skillRegistryStorage.storeFiles(
+        this.owner(),
+        null,
+        new Map(
+          upserts.map((file) => [
+            file.path,
+            Buffer.from(typeof file.data === 'string' ? file.data : file.data),
+          ]),
+        ),
+        params.current,
+      );
+      Object.assign(resources, stored);
+    }
 
     return {
       content,
       description: params.description,
       manifest: { description: params.description, name: params.name },
       resources,
-      zipFileHash: hash,
+      zipFileHash: null,
     };
   };
 
@@ -243,7 +272,9 @@ export class SkillRegistryService {
     const files = Object.entries(resources ?? {});
     const read = await createPackageReader({
       files: files.map(([, meta]) => meta),
+      findUrlsByHashes: (hashes) => skillRegistryStorage.findUrlsByHashes(this.owner(), hashes),
       readByHash: (hash) => skillRegistryStorage.readByHash(this.owner(), hash),
+      readByUrl: (url) => skillRegistryStorage.readByUrl(this.owner(), url),
       zipFileHash,
     });
     return pMap(files, async ([path, meta]) => ({ data: await read(meta), path }), {
@@ -264,7 +295,7 @@ export class SkillRegistryService {
   getAgentSkill = async (
     agentId: string,
     target: { id?: string; name?: string },
-    options: { includeFiles?: boolean; includeVersions?: boolean } = {},
+    options: { includeFiles?: boolean; includeVersions?: boolean; versionLimit?: number } = {},
   ): Promise<RegistrySkillDetail> => {
     await this.resolveAgent(agentId);
     const skill = await this.model.findOwned(agentId, target);
@@ -287,7 +318,11 @@ export class SkillRegistryService {
         },
       );
     }
-    if (options.includeVersions) detail.versions = await this.model.listVersions(skill.id);
+    if (options.includeVersions)
+      detail.versions = await this.model.listVersions(
+        skill.id,
+        options.versionLimit ? { limit: options.versionLimit } : undefined,
+      );
     return detail;
   };
 
@@ -366,8 +401,8 @@ export class SkillRegistryService {
     const pkg = await this.buildPackage({
       body: params.body,
       description: params.description,
-      files: files.map((file) => ({ data: file.content, path: file.path })),
       name,
+      upserts: files.map((file) => ({ data: file.content, path: file.path })),
     });
 
     try {
@@ -460,18 +495,23 @@ export class SkillRegistryService {
         if (!target.resources?.[path])
           throw new SkillRegistryError('INVALID', `Skill file "${path}" does not exist.`);
 
-      const current = await this.readFiles(target.resources, target.zipFileHash);
-      const byPath = new Map<string, Uint8Array | string>(current.map((f) => [f.path, f.data]));
-      for (const path of params.files?.remove ?? []) byPath.delete(path);
-      for (const file of edit.upserts) byPath.set(file.path, file.content);
-
       const pkg = await this.buildPackage({
         body: edit.body ?? target.content ?? '',
-        description: params.description ?? target.description,
         current: target.resources,
-        files: [...byPath.entries()].map(([path, data]) => ({ data, path })),
+        description: params.description ?? target.description,
         name: target.name,
+        remove: params.files?.remove,
+        upserts: edit.upserts.map((file) => ({ data: file.content, path: file.path })),
       });
+
+      // Short-circuit no-op updates so identical rewrites do not churn versions or lock rows.
+      if (
+        pkg.content === (target.content ?? '') &&
+        pkg.description === target.description &&
+        resourcesEqual(target.resources, pkg.resources)
+      ) {
+        return target;
+      }
 
       const droppedZips: string[] = [];
       const result = await this.model.publishVersion(target.id, latest, {

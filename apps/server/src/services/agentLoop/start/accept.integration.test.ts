@@ -488,8 +488,6 @@ describe('a refused turn', () => {
   });
 
   it.each([
-    ['a client that cannot show it', { clientCapabilities: [] }],
-    ['a second call to start it', { autoStart: false }],
     ['an answer to a card', { resumeApproval: { decision: 'approved' } }],
     ['an unusable revision', { historyRev: -1 }],
     ['an oversized command', { commandId: 'c'.repeat(513) }],
@@ -500,31 +498,33 @@ describe('a refused turn', () => {
     if (!('parentMessageId' in extra)) expect(holdAgentRunFee).not.toHaveBeenCalled();
   });
 
-  it('does not run tools its caller has to answer', async () => {
+  // A new conversation starts on the previous engine for these. See `runEngine.test.ts`.
+  it.each([
+    ['a client that cannot show it', { clientCapabilities: [] }, 'update the app'],
+    ['a second call to start it', { autoStart: false }, 'does not support the request'],
+    [
+      'tools its caller has to answer',
+      { functionTools: [{ name: 'look' }], trigger: RequestTrigger.Api },
+      'Tools of the caller',
+    ],
+    ['a graph', {}, 'Graph agents'],
+    ['a model only a client can reach', {}, 'relay'],
+  ])('does not run in a conversation of Go: %s', async (name, extra, message) => {
     await bindTopic();
-    const functionTools = [{ name: 'look' }];
-    const trigger = RequestTrigger.Api;
-    await expect(send({ ...inTopic, functionTools, trigger })).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
+    await db.insert(messages).values({ content: 'before', role: 'user', topicId, userId });
+    if (name === 'a graph')
+      await db
+        .update(agents)
+        .set({ agencyConfig: { enableGraphMode: true, graph: { nodes: [] } } as never })
+        .where(eq(agents.id, agentId));
+    if (name.startsWith('a model'))
+      vi.mocked(resolveProviderRelay).mockResolvedValueOnce({ deviceId: 'device' } as never);
+    const refused = await send({ ...inTopic, ...extra } as never).catch((error) => error);
+    expect(refused).toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(refused.message).toContain(message);
     expect(await operations()).toEqual([]);
-    expect(await messagesOf(topicId)).toEqual([]);
-    expect(holdAgentRunFee).not.toHaveBeenCalled();
-  });
-
-  it('does not run a graph', async () => {
-    await db
-      .update(agents)
-      .set({ agencyConfig: { enableGraphMode: true, graph: { nodes: [] } } as never })
-      .where(eq(agents.id, agentId));
-    await expect(send()).rejects.toThrow('Graph agents');
-    await nothingWritten();
-  });
-
-  it('does not run on a model only a client can reach', async () => {
-    vi.mocked(resolveProviderRelay).mockResolvedValueOnce({ deviceId: 'device' } as never);
-    await expect(send()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    await nothingWritten();
+    expect(await messagesOf(topicId)).toHaveLength(1);
+    expect((await topicOf(topicId)).metadata).toMatchObject({ harness: 'go-v1' });
     expect(holdAgentRunFee).not.toHaveBeenCalled();
   });
 

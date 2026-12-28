@@ -130,6 +130,8 @@ message Finished {
   // The entry that asked the turn to finish early, if it did.
   string finish_early_entry_id = 8;
   repeated string pending_tool_message_ids = 9;
+  // It was stopped while it waited for a person or for calls that end later.
+  bool waited = 10;
 }
 
 // Only sent when the start asked for it.

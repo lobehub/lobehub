@@ -12,6 +12,8 @@ import { MessageService } from '../index';
 
 vi.mock('@/server/services/file', () => ({ FileService: vi.fn() }));
 
+useGoDeployment();
+
 const db = await getTestDB();
 const userId = 'go-compression-user';
 const agentId = 'go-compression-agent';

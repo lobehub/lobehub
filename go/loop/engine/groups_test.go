@@ -21,7 +21,7 @@ func TestAStopEndsATurnThatWaitsForAChild(t *testing.T) {
 	w.engine()
 	w.equal(event(w, (*loopv1.TurnEvent).GetParked).GetStatus(), "waiting_for_async_tool")
 	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
-	w.finished("interrupted", "interrupted")
+	w.equal(w.finished("interrupted", "interrupted").GetWaited(), true)
 	w.is(`{"s":"interrupted","r":"interrupted","i":"async_tool","ended":true}`,
 		`SELECT jsonb_build_object('s', status, 'r', completion_reason, 'i', interruption -> 'reason', 'ended', completed_at IS NOT NULL) FROM agent_operations WHERE id = 'op'`)
 	w.equal(len(w.requests), 1)
@@ -280,6 +280,7 @@ func TestAChildIsStoppedWhenItsParentGivesUp(t *testing.T) {
 			w.engine()
 			f := event(w, (*loopv1.TurnEvent).GetFinished)
 			w.equal(f.GetStatus()+" "+f.GetReason(), "interrupted timeout")
+			w.equal(f.GetWaited(), what == "waits")
 			w.is(`{"s":"interrupted","r":"interrupted"}`, `SELECT jsonb_build_object('s', status, 'r', completion_reason) FROM agent_operations WHERE id = 'op'`)
 		})
 	}

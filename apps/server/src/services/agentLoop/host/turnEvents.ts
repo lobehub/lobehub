@@ -262,7 +262,7 @@ export class TurnEvents {
   private async finish(
     operation: HostOperation,
     scope: TurnScope,
-    { elapsedMs, finalMessageId, reason: endedBy, steers }: Finished,
+    { elapsedMs, finalMessageId, reason: endedBy, steers, waited }: Finished,
     eventId: string,
     step: Step,
   ) {
@@ -302,6 +302,8 @@ export class TurnEvents {
     await step('steers', () => returnSteers(db, store, operation, steers));
     await step('lifecycle', () =>
       lifecycle.dispatchHooks(id, state, reason, {
+        // The report of the wait may not have reached the meter.
+        meterLost: waited,
         persisted: { durationMs, transition: { parentOperationId, trigger: operation.trigger } },
         settledAsAbandoned: operation.status === 'abandoned',
       }),

@@ -24,6 +24,7 @@ import {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from '@/server/modules/ModelRuntime';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { endRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { redactOutputSecrets } from '@/server/services/heterogeneousAgent/outputSecrets';
 
 import { resolveHeteroTopicWorkspace } from './guards';
@@ -137,14 +138,22 @@ const settleServerDefaultControlOperation = async (params: {
   model: AgentOperationModel;
   operationId: string;
   targetStatus: 'done' | 'error' | 'interrupted';
+  userId: string;
 }) => {
   if (params.currentStatus === params.targetStatus) return;
   if (params.currentStatus !== 'running') {
     throw new TRPCError({ code: 'CONFLICT', message: 'Operation has already ended' });
   }
 
-  if (await params.model.settleRunning(params.operationId, params.targetStatus, params.error))
+  if (await params.model.settleRunning(params.operationId, params.targetStatus, params.error)) {
+    await endRunMeter({
+      ...(params.targetStatus === 'interrupted' && { lost: true }),
+      operationId: params.operationId,
+      reason: params.targetStatus,
+      userId: params.userId,
+    });
     return;
+  }
 
   // Another terminal request won the CAS after the scope read. Treat an
   // identical terminal result as idempotent and reject a conflicting result.
@@ -316,6 +325,7 @@ export const serverDefaultHeteroRouter = router({
         model,
         operationId: input.operationId,
         targetStatus: input.result,
+        userId: ctx.userId,
       });
       return { relayInvocation: verifiedRelayInvocation, success: true as const };
     }),
@@ -333,6 +343,7 @@ export const serverDefaultHeteroRouter = router({
         model,
         operationId: input.operationId,
         targetStatus: 'interrupted',
+        userId: ctx.userId,
       });
       return { success: true as const };
     }),

@@ -328,6 +328,7 @@ export async function settleInterruptedPark(
     operationId,
     { ...state, status: 'interrupted' },
     'interrupted',
+    { meterLost: true },
   );
 }
 

@@ -936,14 +936,7 @@ export class AgentSliceActionImpl {
     const mergedData = this.#mergeLatestAgencyConfigPatch(id, data, replaceWorkingDirDeviceIds);
     const scope = getCacheScope();
 
-    // Switching the next topic's engine must wait for authorization. Other
-    // form edits retain their optimistic UI, also when they repeat the engine.
-    const harness = data.chatConfig?.newTopicHarness;
-    const requiresConfirmation =
-      harness !== undefined &&
-      harness !== (this.#get().agentMap[id]?.chatConfig?.newTopicHarness ?? 'legacy');
-    if (!requiresConfirmation)
-      internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
+    internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
     updateSaveStatus('saving');
 
     try {
@@ -963,12 +956,6 @@ export class AgentSliceActionImpl {
             signal,
           )
         : await agentService.updateAgentConfig(id, mergedData, signal, replaceWorkingDirDeviceIds);
-
-      if (requiresConfirmation) {
-        if (!result?.success) throw new Error('The agent settings were not saved.');
-        if (!result.agent)
-          internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
-      }
 
       // 3. Apply returned data, then invalidate the SWR key for later subscribers.
       if (result?.success && result.agent) {
@@ -1000,6 +987,18 @@ export class AgentSliceActionImpl {
       }
       if (options?.rethrow) throw error;
     }
+  };
+
+  /** Rejects when the server refuses, and shows nothing before it agreed. */
+  setAgentHarness = async (agentId: string, enabled: boolean): Promise<void> => {
+    const result = await agentService.setAgentHarness(agentId, enabled);
+    this.#get().internal_dispatchAgentMap(agentId, {
+      chatConfig: { newTopicHarness: result.enabled ? 'go-v1' : 'legacy' },
+    });
+    // It is saved. A failed read leaves the value above in place.
+    await this.#get()
+      .internal_refreshAgentConfig(agentId)
+      .catch(() => undefined);
   };
 
   optimisticUpdateAgentMeta = async (
