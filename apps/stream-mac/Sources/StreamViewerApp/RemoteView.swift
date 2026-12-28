@@ -274,8 +274,31 @@ public final class RemoteView: NSView {
     // isARepeat raises on a modifier's flagsChanged; only key downs repeat.
     if event.type == .keyDown, event.isARepeat, !forwardsRepeats { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
+    if event.type != .flagsChanged { syncModifiers(event.modifierFlags) }
     if event.type == .keyDown { heldKeys.insert(event.keyCode) } else if event.type == .keyUp { heldKeys.remove(event.keyCode) }
     chord.key(code, phase)
+  }
+
+  private static let modifierSides: [(NSEvent.ModifierFlags, left: UInt16, right: UInt16)] = [
+    (.command, 55, 54), (.option, 58, 61), (.shift, 56, 60), (.control, 59, 62),
+  ]
+
+  /// A key's own flags are the truth (the Electron viewer's syncModifiers): synthesized keystrokes,
+  /// such as a dictation tool's ⌘V, come with no press of their modifiers, and a modifier pressed
+  /// before the window had focus never sent one here.
+  private func syncModifiers(_ flags: NSEvent.ModifierFlags) {
+    for (flag, left, right) in Self.modifierSides {
+      let held = [left, right].filter { pressedModifiers.contains($0) }
+      if flags.contains(flag), held.isEmpty {
+        pressedModifiers.insert(left)
+        if let code = InputMapper.code(forKeyCode: left) { emit(.key(.init(code: code, phase: .down))) }
+      } else if !flags.contains(flag), !held.isEmpty {
+        for keyCode in held {
+          pressedModifiers.remove(keyCode)
+          if let code = InputMapper.code(forKeyCode: keyCode) { emit(.key(.init(code: code, phase: .up))) }
+        }
+      }
+    }
   }
 
   /// A key up AppKit does not deliver while ⌘ is held; the window's event monitor hands it over.

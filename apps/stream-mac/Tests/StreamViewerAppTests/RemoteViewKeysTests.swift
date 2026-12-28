@@ -40,6 +40,27 @@ private func keys(_ view: RemoteView) -> [String] {
 }
 
 @MainActor
+private func flagged(_ type: NSEvent.EventType, _ keyCode: UInt16, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+  NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                   characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: keyCode)!
+}
+
+/// A dictation tool (Typeless) pastes by posting ⌘V alone: no ⌘ press of its own comes first.
+@MainActor
+@Test func aSynthesizedShortcutBringsItsModifiersFromTheKeysFlags() {
+  let view = RemoteView(frame: .init(x: 0, y: 0, width: 100, height: 100))
+  var sent: [String] = []
+  view.onInput = { if case let .key(key) = $0 { sent.append("\(key.code) \(key.phase.rawValue)") } }
+  // (In a window ⌘V arrives through performKeyEquivalent; both go through the same path.)
+  view.keyDown(with: flagged(.keyDown, 9, .command))
+  view.keyUp(with: flagged(.keyUp, 9, .command))
+  #expect(sent == ["MetaLeft down", "KeyV down", "KeyV up"])
+  // The next key without ⌘ lets it go first.
+  view.keyDown(with: flagged(.keyDown, 0, []))
+  #expect(sent.suffix(2) == ["MetaLeft up", "KeyA down"])
+}
+
+@MainActor
 @Test func leavingTheWindowLetsGoOfEveryKeyStillHeld() {
   let view = RemoteView(frame: .init(x: 0, y: 0, width: 100, height: 100))
   var sent: [String] = []
