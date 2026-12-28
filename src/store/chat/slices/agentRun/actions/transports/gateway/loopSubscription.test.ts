@@ -229,6 +229,44 @@ describe('loop subscription', () => {
     sub.dispose();
   });
 
+  it('hands model calls over, also those of a sub-agent, until it ends', () => {
+    const { sub } = create();
+    const onModelCall = vi.fn();
+    const execute = { ...event({ callId: 'child:0' }, 'llm_execute'), operationId: 'child' };
+    const cancel = event({ callId: 'child:0' }, 'llm_cancel');
+    // Who only watches the run has nothing to do with them.
+    sub.accept(execute);
+    sub.onModelCall = onModelCall;
+    sub.accept(execute);
+    sub.accept(cancel);
+    expect(onModelCall.mock.calls).toEqual([[execute], [cancel]]);
+    expect(sub.emit).not.toHaveBeenCalled();
+    sub.dispose();
+    sub.accept(execute);
+    expect(onModelCall).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells once for each wait that the turn waits for a client, and stays', async () => {
+    const { client, sub } = create();
+    const [onClientWait, onParked] = [vi.fn(), vi.fn()];
+    Object.assign(sub, { onClientWait, onParked });
+    const waits = { ...base, status: 'waiting_for_client' };
+    client.view.mockResolvedValueOnce(waits).mockResolvedValueOnce(waits);
+    sub.refresh();
+    await Promise.resolve();
+    sub.refresh();
+    await Promise.resolve();
+    expect(onClientWait).toHaveBeenCalledOnce();
+
+    sub.accept(event(frame({ payload: { status: 'running' } })));
+    client.view.mockResolvedValueOnce({ ...waits, viewSeq: 6 });
+    sub.accept(event(frame({ entityVersion: 3, eventId: 'e6', viewSeq: 6 })));
+    await Promise.resolve();
+    expect(onClientWait).toHaveBeenCalledTimes(2);
+    expect(onParked).not.toHaveBeenCalled();
+    sub.dispose();
+  });
+
   it('waits for a turn that has not noticed its answer yet', async () => {
     const { client, sub } = create(true);
     const onParked = vi.fn();

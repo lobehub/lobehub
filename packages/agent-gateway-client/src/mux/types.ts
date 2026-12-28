@@ -257,6 +257,11 @@ export type MuxOperationMessage =
 export interface GatewayMuxClientOptions {
   /** Auto-reconnect with per-op lastEventId resubscribe (default: true) */
   autoReconnect?: boolean;
+  /**
+   * What this client does with messages that only some clients understand, sent
+   * as `capabilities` on the WebSocket URL. A gateway asks no other client.
+   */
+  capabilities?: string[];
   /** Stable id for this tab; the hub tags the connection with it. Random when omitted. */
   clientId?: string;
   /** Client build version, sent as `clientVersion` on the WebSocket URL for version gating. */
