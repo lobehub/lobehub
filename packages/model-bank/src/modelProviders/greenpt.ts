@@ -3,9 +3,9 @@ import type { ModelProviderCard } from '../types';
 const GreenPT: ModelProviderCard = {
   apiKeyUrl: 'https://account.greenpt.ai/api/keys',
   chatModels: [],
-  checkModel: 'glm-5.2',
+  checkModel: 'deepseek-v4.1-flash-1214',
   description:
-    'GreenPT is a European AI provider with an OpenAI-compatible API, optimized infrastructure, and data centers powered by 100% renewable energy.',
+    'GreenPT provides an OpenAI-compatible API for chat, embeddings and speech recognition with EU inference by default.',
   id: 'greenpt',
   modelList: { showModelFetcher: true },
   modelsUrl: 'https://docs.greenpt.ai/model-cards',

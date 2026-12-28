@@ -1,33 +1,38 @@
 import type { AIASRModelCard, AIChatModelCard, AIEmbeddingModelCard } from '../types/aiModel';
 
-// GreenPT publishes prices in EUR. USD rates use the ECB reference rate for 2026-07-24:
-// 1 EUR = 1.1377 USD.
+// GreenPT publishes prices in EUR. USD estimates use the 2026-12-28 ECB rate of 1.0677.
 // https://docs.greenpt.ai/pricing
-// https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html
+// https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html
+// https://docs.greenpt.ai/model-limits
 const greenptChatModels: AIChatModelCard[] = [
   {
     abilities: {
       functionCall: true,
       reasoning: true,
+      structuredOutput: true,
+      vision: true,
     },
     contextWindowTokens: 1_000_000,
     description:
-      'GreenPT Code flagship model for long-horizon reasoning, agentic tool use, and multi-file software engineering.',
-    displayName: 'GLM-5.2',
+      'DeepSeek V4.1 Flash 1214 for coding and tool use on GreenPT’s EU endpoint. Accepts Pro Max plan keys and API credits.',
+    displayName: 'DeepSeek V4.1 Flash 1214',
     enabled: true,
-    family: 'glm',
-    generation: 'glm-5.2',
-    id: 'glm-5.2',
-    maxOutput: 131_072,
+    family: 'deepseek',
+    generation: 'deepseek-v4.1',
+    id: 'deepseek-v4.1-flash-1214',
+    maxOutput: 262_144,
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 1.501764, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 5.256174, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.074739, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.363018, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 1.430718, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
+    releasedAt: '2026-12-14',
     settings: {
-      extendParams: ['glm5_2ReasoningEffort'],
+      disabledParams: ['presence_penalty'],
+      extendParams: ['deepseekV4ReasoningEffort'],
     },
     type: 'chat',
   },
@@ -35,25 +40,29 @@ const greenptChatModels: AIChatModelCard[] = [
     abilities: {
       functionCall: true,
       reasoning: true,
+      structuredOutput: true,
+      vision: true,
     },
-    contextWindowTokens: 262_144,
-    description:
-      'Moonshot Kimi K2.7 Code, served by GreenPT and tuned for software engineering and agentic coding tasks.',
-    displayName: 'Kimi K2.7 Code',
+    contextWindowTokens: 1_000_000,
+    description: 'GLM-5.4 for agentic coding on GreenPT’s EU endpoint. Requires API credits.',
+    displayName: 'GLM-5.4',
     enabled: true,
-    family: 'kimi',
-    generation: 'kimi-k2.7',
-    id: 'kimi-k2.7-code',
-    maxOutput: 262_144,
+    family: 'glm',
+    generation: 'glm-5.4',
+    id: 'glm-5.4',
+    maxOutput: 128_000,
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 0.944291, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 4.380145, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.21354, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.28124, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 4.217415, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
+    releasedAt: '2026-12-24',
     settings: {
-      extendParams: ['reasoningEffort'],
+      disabledParams: ['presence_penalty'],
+      extendParams: ['glm5_2ReasoningEffort'],
     },
     type: 'chat',
   },
@@ -71,13 +80,14 @@ const greenptEmbeddingModels: AIEmbeddingModelCard[] = [
     maxDimension: 2560,
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.22754, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'textInput', rate: 0.21354, strategy: 'fixed', unit: 'millionTokens' }],
     },
     releasedAt: '2025-06-01',
     type: 'embedding',
   },
 ];
 
+// Base rate for prerecorded, monolingual audio. Live and multilingual rates differ.
 const greenptASRModels: AIASRModelCard[] = [
   {
     description: 'GreenPT speech-to-text model for pre-recorded and live transcription.',
@@ -86,7 +96,7 @@ const greenptASRModels: AIASRModelCard[] = [
     id: 'green-s',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'audioInput', rate: 0.000072686, strategy: 'fixed', unit: 'second' }],
+      units: [{ name: 'audioInput', rate: 0.0000682142, strategy: 'fixed', unit: 'second' }],
     },
     releasedAt: '2025-01-01',
     type: 'asr',
@@ -98,7 +108,7 @@ const greenptASRModels: AIASRModelCard[] = [
     id: 'green-s-pro',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'audioInput', rate: 0.000072686, strategy: 'fixed', unit: 'second' }],
+      units: [{ name: 'audioInput', rate: 0.0000682142, strategy: 'fixed', unit: 'second' }],
     },
     releasedAt: '2025-01-01',
     type: 'asr',
