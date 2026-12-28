@@ -113,6 +113,25 @@ describe('socketTunnel', () => {
     await expect(open(host, {}, '/trpc/other')).rejects.toThrow('404');
   });
 
+  it('stops a subscription and closes the connection that asked for it', async () => {
+    const aborted = vi.fn();
+    const stopped = vi.fn();
+    const app = new Hono().get('/trpc/lambda/watch', (c) => {
+      c.req.raw.signal.addEventListener('abort', aborted);
+      return new Response(new ReadableStream({ cancel: stopped }), {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+    const { host } = await start(app);
+    const { send, socket } = await open(host);
+
+    send({ id: 1, url: '/trpc/lambda/watch' });
+
+    await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
+    expect(aborted).toHaveBeenCalled();
+    expect(stopped).toHaveBeenCalled();
+  });
+
   it('refuses connections over the limit and accepts again once one closes', async () => {
     const server = createServer();
     attachSocketTunnel(server, new Hono(), {

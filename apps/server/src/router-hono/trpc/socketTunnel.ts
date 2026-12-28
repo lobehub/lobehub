@@ -110,8 +110,14 @@ export const attachSocketTunnel = (
       }
 
       const response = await app.fetch(new Request(url, { headers, signal: controller.signal }));
+      if (response.headers.get('content-type')?.startsWith('text/event-stream')) {
+        // A subscription never finishes, so reading it would hold the call open for good.
+        controller.abort();
+        await response.body?.cancel();
+        socket.close(1008);
+      }
       reply = {
-        body: await response.text(),
+        body: controller.signal.aborted ? '' : await response.text(),
         contentType: response.headers.get('content-type'),
         id,
         status: response.status,
@@ -155,6 +161,8 @@ export const attachSocketTunnel = (
       for (const controller of calls.values()) controller.abort();
     });
     socket.on('message', (data) => {
+      // A closing socket still delivers frames until the other side confirms.
+      if (socket.readyState !== socket.OPEN) return;
       const frame = parseFrame(data);
       if (!frame) {
         socket.close(1003);
