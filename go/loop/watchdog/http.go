@@ -2,16 +2,15 @@ package watchdog
 
 import (
 	"context"
-	"crypto/subtle"
 	"net/http"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Handler serves probes and metrics. A check that has not succeeded for a
+// Handler serves probes. A check that has not succeeded for a
 // while makes the replica unready, which is the alert for the watchdog itself.
-func (w *Watchdog) Handler(metricsToken string) http.Handler {
+func (w *Watchdog) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(out http.ResponseWriter, r *http.Request) {
@@ -23,15 +22,6 @@ func (w *Watchdog) Handler(metricsToken string) http.Handler {
 		}
 		out.WriteHeader(http.StatusOK)
 	})
-	if metricsToken != "" {
-		mux.HandleFunc("GET /internal/v1/metrics", func(out http.ResponseWriter, r *http.Request) {
-			if subtle.ConstantTimeCompare([]byte("Bearer "+metricsToken), []byte(r.Header.Get("Authorization"))) != 1 {
-				http.Error(out, "unauthenticated", http.StatusUnauthorized)
-				return
-			}
-			w.Metrics.Handler().ServeHTTP(out, r)
-		})
-	}
 	return mux
 }
 
@@ -55,13 +45,13 @@ func (w *Watchdog) Collect(out chan<- prometheus.Metric) {
 	defer w.mu.Unlock()
 	write := func(kind prometheus.ValueType, values map[string]float64) {
 		for name, value := range values {
-			out <- prometheus.MustNewConstMetric(prometheus.NewDesc("loop_watchdog_"+name, helps[name], nil, nil), kind, value)
+			out <- prometheus.MustNewConstMetric(prometheus.NewDesc("agent_runtime_watchdog_"+name, helps[name], nil, nil), kind, value)
 		}
 	}
 	write(prometheus.GaugeValue, w.gauges)
 	write(prometheus.CounterValue, w.counters)
-	alerts := prometheus.NewDesc("loop_watchdog_alerts", "Conditions that need a person, by check. The log says more.", []string{"check"}, nil)
-	fresh := prometheus.NewDesc("loop_watchdog_check_age_seconds", "Time since a check last succeeded.", []string{"check"}, nil)
+	alerts := prometheus.NewDesc("agent_runtime_watchdog_alerts", "Conditions that need a person, by check. The log says more.", []string{"check"}, nil)
+	fresh := prometheus.NewDesc("agent_runtime_watchdog_check_age_seconds", "Time since a check last succeeded.", []string{"check"}, nil)
 	for _, c := range w.checks {
 		out <- prometheus.MustNewConstMetric(alerts, prometheus.GaugeValue, float64(len(c.active)), c.Name)
 		out <- prometheus.MustNewConstMetric(fresh, prometheus.GaugeValue, time.Since(c.healthy).Seconds(), c.Name)

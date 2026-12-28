@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -70,7 +71,7 @@ func TestMetricsNameTheEngine(t *testing.T) {
 	defer reply.Body.Close()
 	body, _ := io.ReadAll(reply.Body)
 	for _, want := range []string{
-		`things_total{engine="go-v1"} 0`, `loop_build_info{deployment="d",engine="go-v1",release="r1",service="worker",version="2.1.0"} 1`, "go_goroutines ",
+		`things_total{engine="go-v1"} 0`, `agent_runtime_build_info{deployment="d",engine="go-v1",release="r1",service="worker",version="2.1.0"} 1`, "go_goroutines ",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("%s is missing", want)
@@ -78,14 +79,32 @@ func TestMetricsNameTheEngine(t *testing.T) {
 	}
 }
 
-func TestNoPortWithoutAnAddress(t *testing.T) {
-	r := NewRegistry(Info{})
-	stop, err := r.Listen("", slog.New(slog.DiscardHandler))
+func TestMetricsHaveAPortOfTheirOwn(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	addr := free.Addr().String()
+	free.Close()
+	r, log := NewRegistry(Info{}), slog.New(slog.DiscardHandler)
+	stop, err := r.Listen(addr, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := http.Get("http://" + addr + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply.Body.Close()
+	if reply.StatusCode != http.StatusOK {
+		t.Error(reply.Status)
+	}
+	// A second program on this computer learns what to change.
+	if _, err = r.Listen(addr, log); err == nil || !strings.Contains(err.Error(), Addr) {
+		t.Error(err)
+	}
 	stop()
-	if _, err = r.Listen("not an address", slog.New(slog.DiscardHandler)); err == nil {
-		t.Fatal("a wrong address is ignored")
+	if _, err = http.Get("http://" + addr + "/metrics"); err == nil {
+		t.Error("still served")
 	}
 }

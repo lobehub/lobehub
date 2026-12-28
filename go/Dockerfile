@@ -19,4 +19,4 @@ COPY --from=build /out/loop-worker /loop-worker
 COPY --from=build /out/gateway /loop-gateway
 COPY --from=build /out/loop-watchdog /loop-watchdog
 USER 65532:65532
-EXPOSE 8080 8081 8082
+EXPOSE 8080 8081 8082 9090

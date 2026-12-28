@@ -37,6 +37,7 @@ func serve(t *testing.T, env map[string]string) (base string, done <-chan error,
 	}
 	t.Setenv("LOOP_GATEWAY_MODE", "standalone")
 	t.Setenv("LOOP_GATEWAY_ADDR", addr)
+	t.Setenv(observe.Addr, "127.0.0.1:0")
 	t.Setenv("LOOP_GATEWAY_SERVICE_TOKEN", secret())
 	t.Setenv("LOOP_GATEWAY_JWT_SECRET", secret())
 	t.Setenv("LOOP_CHECKPOINT_REDIS_URL", testredis.URL(t))

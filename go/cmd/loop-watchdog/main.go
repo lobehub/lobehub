@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -38,10 +37,6 @@ func main() {
 }
 
 func run() error {
-	token := os.Getenv("LOOP_WATCHDOG_METRICS_TOKEN")
-	if token != "" && (len(token) < 32 || strings.TrimSpace(token) != token) {
-		return errors.New("metrics requires a read-only token of at least 32 bytes")
-	}
 	deployment := os.Getenv("LOOP_DEPLOYMENT_ID")
 	registry := observe.NewRegistry(about)
 	counted := metrics.NewWatchdog(registry.Registerer())
@@ -56,7 +51,7 @@ func run() error {
 	}
 	defer shared.Close()
 	shared.AddHook(counted.Redis())
-	metrics.Pool(registry.Registerer(), "loop_watchdog", pool.Stat)
+	metrics.Pool(registry.Registerer(), "agent_runtime_watchdog", pool.Stat)
 	db, turns := store.New(pool), ledger.New(shared, ledger.Config{Deployment: deployment, Worker: "watchdog-" + rand.Text()})
 	w, err := watchdog.New(watchdog.Config{Ledger: turns, Store: db, Metrics: registry, Engine: engine.New(turns, engine.Config{Store: db, Metrics: counted}), Checks: []watchdog.Check{watchdog.Traces(shared, deployment), watchdog.Receipts(shared, deployment), watchdog.Memory(shared)}})
 	if err != nil {
@@ -70,7 +65,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	server := &http.Server{
-		Addr: cmp.Or(os.Getenv("LOOP_WATCHDOG_ADDR"), ":8082"), Handler: w.Handler(token),
+		Addr: cmp.Or(os.Getenv("LOOP_WATCHDOG_ADDR"), ":8082"), Handler: w.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	failed := make(chan error, 1)

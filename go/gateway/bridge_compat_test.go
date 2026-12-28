@@ -137,7 +137,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	stats := gw.stats()
-	metrics := string(adminRead(t, &testServer{Server: gw, url: ts.URL}, "/metrics", "", 200))
+	metrics := scrape(t, gw.cfg.Metrics)
 	for _, role := range []string{"agent", "device"} {
 		prefix := "bridge_" + role + "_"
 		if stats[prefix+"handshakes"] == 0 || stats[prefix+"idle_closes"] == 0 || stats[prefix+"sent_frames"] == 0 ||
@@ -145,7 +145,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 			stats[prefix+"window_capacity_bytes"] != 0 || stats[prefix+"idle_milliseconds"] == 0 {
 			t.Fatal("invalid per-role budget", stats)
 		}
-		if !strings.Contains(metrics, `loop_gateway_peer_sent_frames_total{engine="go-v1",role="`+role+`"} `) || strings.Contains(metrics, init.OperationID) {
+		if !strings.Contains(metrics, `agent_runtime_gateway_peer_sent_frames_total{engine="go-v1",role="`+role+`"} `) || strings.Contains(metrics, init.OperationID) {
 			t.Fatal("invalid metric dimensions")
 		}
 	}

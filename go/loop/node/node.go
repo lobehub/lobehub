@@ -5,7 +5,6 @@ package node
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -56,8 +55,7 @@ type Config struct {
 	RequestSecret string
 	// DeviceURL is the gateway of the devices, which takes the same token. The
 	// host makes the calls of devices when it is empty.
-	DeviceURL    string
-	MetricsToken string
+	DeviceURL string
 	// Release is equal for all workers of one rollout.
 	Release string
 	// Version is that of LobeHub Server. Providers see it.
@@ -93,9 +91,6 @@ func (c *Config) check() error {
 		if !good(token) || slices.Contains(secrets[:i], token) {
 			return errors.New("distinct service, host and gateway tokens of at least 32 bytes required")
 		}
-	}
-	if c.MetricsToken != "" && (!good(c.MetricsToken) || slices.Contains(secrets, c.MetricsToken)) {
-		return errors.New("metrics requires a separate read-only token of at least 32 bytes")
 	}
 	if c.Slots < 1 || c.Slots > 4096 {
 		return errors.New("invalid number of slots")
@@ -267,22 +262,14 @@ func (n *Node) Handler() http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	if n.cfg.MetricsToken != "" {
-		want, numbers := []byte("Bearer "+n.cfg.MetricsToken), n.cfg.Metrics.Handler()
-		mux.HandleFunc("GET /internal/v1/metrics", func(w http.ResponseWriter, r *http.Request) {
-			if subtle.ConstantTimeCompare(want, []byte(r.Header.Get("Authorization"))) != 1 {
-				http.Error(w, "unauthenticated", http.StatusUnauthorized)
-				return
-			}
-			numbers.ServeHTTP(w, r)
-		})
-	}
 	return mux
 }
 
 // measure registers what the parts of this process say about themselves.
 func (n *Node) measure(to prometheus.Registerer) {
-	gauge := func(name, help string, value func() float64) { metrics.Gauge(to, "loop_worker_"+name, help, value) }
+	gauge := func(name, help string, value func() float64) {
+		metrics.Gauge(to, "agent_runtime_worker_"+name, help, value)
+	}
 	gauge("active_turns", "Turns that this process works on.", func() float64 { return float64(n.engine.Running()) })
 	gauge("slots", "Turns that this process can work on at once.", func() float64 { return float64(n.cfg.Slots) })
 	gauge("draining", "1 while this process leaves.", func() float64 {
@@ -294,5 +281,5 @@ func (n *Node) measure(to prometheus.Registerer) {
 	gauge("redis_connections", "Connections to Redis.", func() float64 { return float64(n.redis.PoolStats().TotalConns) })
 	// The name that the previous engine gives this number.
 	metrics.Gauge(to, "lobehub_agent_runs_executing", "Runs that a process works on now.", func() float64 { return float64(n.engine.Running()) })
-	metrics.Pool(to, "loop_worker", n.sql.Stat)
+	metrics.Pool(to, "agent_runtime_worker", n.sql.Stat)
 }

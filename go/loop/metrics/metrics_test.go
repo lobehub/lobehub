@@ -137,7 +137,7 @@ func TestCallsToTheHost(t *testing.T) {
 	m.Called("OnTurnEvent", time.Second, nil)
 	m.Called("ExecuteTool", time.Second, connect.NewError(connect.CodeUnavailable, errors.New("away")))
 	got := scrape(t, r)
-	if got[`loop_worker_host_rpc_seconds_count{code="ok",method="OnTurnEvent"}`] != 1 || got[`loop_worker_host_rpc_seconds_count{code="unavailable",method="ExecuteTool"}`] != 1 {
+	if got[`agent_runtime_worker_host_rpc_seconds_count{code="ok",method="OnTurnEvent"}`] != 1 || got[`agent_runtime_worker_host_rpc_seconds_count{code="unavailable",method="ExecuteTool"}`] != 1 {
 		t.Fatal(got)
 	}
 }
@@ -154,7 +154,7 @@ func TestAWatchdogHasOnlyItsPart(t *testing.T) {
 		t.Error(got)
 	}
 	for name := range got {
-		if strings.HasPrefix(name, "loop_worker_") || strings.Contains(name, "lease_renewals") {
+		if strings.HasPrefix(name, "agent_runtime_worker_") || strings.Contains(name, "lease_renewals") {
 			t.Error(name)
 		}
 	}

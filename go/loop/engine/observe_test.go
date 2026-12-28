@@ -94,8 +94,8 @@ func TestARunIsCountedAsThePreviousEngineDid(t *testing.T) {
 	if took := w.number("lobehub_agent_step_phase_seconds_sum", `phase="llm.stream"`); took < 1 {
 		t.Errorf("the pause before the second attempt is missing: %v", took)
 	}
-	w.equal(w.number("loop_worker_turn_wait_seconds_count", `reason="start"`), 1.0)
-	w.becomes(1, "loop_worker_events_total", `kind="finished"`, `outcome="delivered"`)
+	w.equal(w.number("agent_runtime_worker_turn_wait_seconds_count", `reason="start"`), 1.0)
+	w.becomes(1, "agent_runtime_worker_events_total", `kind="finished"`, `outcome="delivered"`)
 
 	lines := w.logged("agent.run")
 	w.equal(len(lines), 1)
@@ -149,7 +149,7 @@ func TestAWaitAndTheEndAreTwoStops(t *testing.T) {
 	w.finished("done", "done")
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
 	w.equal(w.number("lobehub_agent_runs_stopped_total"), 2.0)
-	w.equal(w.number("loop_worker_turn_wait_seconds_count", `reason="wake"`), 1.0)
+	w.equal(w.number("agent_runtime_worker_turn_wait_seconds_count", `reason="wake"`), 1.0)
 }
 
 func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
@@ -164,7 +164,7 @@ func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
 	_, kill := w.engine()
 	<-started
 	kill()
-	w.equal(w.number("loop_worker_break_offs_total", `cause="shutdown"`), 1.0)
+	w.equal(w.number("agent_runtime_worker_break_offs_total", `cause="shutdown"`), 1.0)
 	// A real power cut leaves the lease behind.
 	key := durable.Prefix(w.dep, durable.Partition("op")) + "run:"
 	w.ok(w.redis.HSet(context.Background(), key+digestOf("op")+":head", "leaseUntil", 0, "token", "gone").Err())
@@ -173,7 +173,7 @@ func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
 	w.finished("done", "done")
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
 	w.equal(w.number("lobehub_agent_runs_stopped_total"), 1.0)
-	w.equal(w.number("loop_worker_turn_wait_seconds_count", `reason="takeover"`), 1.0)
+	w.equal(w.number("agent_runtime_worker_turn_wait_seconds_count", `reason="takeover"`), 1.0)
 }
 
 // Why a summary failed is said without the words of the provider or of a

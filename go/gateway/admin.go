@@ -61,8 +61,6 @@ func (s *Server) wireAdmin() {
 		}
 		reply(w, response)
 	})
-	// The same as on the port for metrics, for a scrape that brings the token.
-	admin.Handle("GET /metrics", s.cfg.Metrics.Handler())
 	admin.HandleFunc("GET /operations", s.operations)
 	admin.HandleFunc("GET /operations/{id}", s.operations)
 	admin.HandleFunc("GET /operations/{id}/events", s.events)

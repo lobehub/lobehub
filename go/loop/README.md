@@ -29,9 +29,8 @@ each process with only its own secrets. Never expose them in client config.
 | `LOOP_GATEWAY_INTERNAL_URL`                | Worker                                   | Private gateway HTTP(S) base, e.g. `http://127.0.0.1:8081`                                                                                                                                                                                                                     |
 | `LOOP_WORKER_ADDR`                         | Worker                                   | Listen address, defaults to `:8080`                                                                                                                                                                                                                                            |
 | `LOOP_CONCURRENCY`                         | Worker                                   | Concurrent turns, defaults to 8                                                                                                                                                                                                                                                |
-| `LOOP_METRICS_ADDR`                        | Worker, watchdog, gateway                | Optional address, e.g. `:9090`, that serves `GET /metrics` without a credential. Keep it private. See [Metrics and logs](#metrics-and-logs)                                                                                                                                    |
-| `AGENT_LOOP_LOG_SAMPLE_RATE`               | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                 |
-| `LOOP_WORKER_METRICS_TOKEN`                | Worker, monitoring                       | Optional dedicated read-only credential for private metrics                                                                                                                                                                                                                    |
+| `AGENT_RUNTIME_METRICS_ADDR`               | Worker, watchdog, gateway                | Listen address of `GET /metrics`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                                                     |
+| `AGENT_RUNTIME_LOG_SAMPLE_RATE`            | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                 |
 | `LOOP_DATABASE_URL`, else `DATABASE_URL`   | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql)                                                                                                                                                                                |
 | `LOOP_RELEASE`                             | Worker, watchdog, gateway                | Equal for all replicas of one rollout. Turns that a replica leaves behind avoid its release for a while                                                                                                                                                                        |
 | `LOOP_LOBEHUB_VERSION`                     | Worker, watchdog, gateway                | Version of LobeHub Server, which some providers are told and the logs name                                                                                                                                                                                                     |
@@ -39,7 +38,6 @@ each process with only its own secrets. Never expose them in client config.
 | `LOOP_TRACE_S3_*`                          | Worker                                   | Private bucket for the recordings of running turns: `ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and optionally `ENABLE_PATH_STYLE`. Recordings expire, so the bucket must hold nothing else                                                           |
 | `LOOP_TRACE_R2_*`                          | Worker                                   | The same settings for the bucket where LobeHub has always kept its traces. Finished ones are written there and never removed                                                                                                                                                   |
 | `LOOP_WATCHDOG_ADDR`                       | Watchdog                                 | Listen address, defaults to `:8082`                                                                                                                                                                                                                                            |
-| `LOOP_WATCHDOG_METRICS_TOKEN`              | Watchdog, monitoring                     | Optional read-only credential for its metrics                                                                                                                                                                                                                                  |
 | `LOOP_GATEWAY_ADDR`                        | Gateway                                  | Listen address, defaults to `:8081`                                                                                                                                                                                                                                            |
 | `LOOP_GATEWAY_ALLOWED_ORIGINS`             | Gateway                                  | Comma-separated exact browser origins including scheme and port                                                                                                                                                                                                                |
 | `LOOP_GATEWAY_URL`                         | Host                                     | Browser-facing gateway base used by the v2 mux                                                                                                                                                                                                                                 |
@@ -73,8 +71,8 @@ Use a separate terminal for each service.
 
 ```sh
 go run ./cmd/gateway
-go run ./cmd/loop-worker
-go run ./cmd/loop-watchdog
+AGENT_RUNTIME_METRICS_ADDR=:9091 go run ./cmd/loop-worker
+AGENT_RUNTIME_METRICS_ADDR=:9092 go run ./cmd/loop-watchdog
 ```
 
 After SIGTERM a worker takes no more turns. Answers of models are finished
@@ -122,7 +120,7 @@ Upstash service. What it promises decides what a failure of Redis costs:
   state is gone. It is not started again. Messages already in PostgreSQL are not
   affected. The service evicts only keys that expire. The keys of a running turn
   do not, but the records of calls to devices do, so do not set a storage limit.
-  Watch the usage with an alert instead. `loop_watchdog_redis_used_bytes` has it when
+  Watch the usage with an alert instead. `agent_runtime_watchdog_redis_used_bytes` has it when
   the user of the watchdog may run `INFO`; there is no `redis_limit_bytes` then.
 
 For a disposable local test:
@@ -199,17 +197,16 @@ while turns continue running.
 ## Metrics and logs
 
 The worker, the watchdog and the gateway serve Prometheus metrics at
-`GET /metrics` on `LOOP_METRICS_ADDR`. The address needs no credential and must
-not be public. The paths with a token serve the same: the worker's and the
-watchdog's `/internal/v1/metrics`, and the gateway's `/internal/v1/admin/metrics`.
+`GET /metrics` on port 9090, and nowhere else. It asks for no credential, so let
+only the monitoring reach that port.
 
 | Series                            | Content                                                                                                                           |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `lobehub_agent_*{engine="go-v1"}` | What means the same in both engines. LobeHub Server exports them with `engine="legacy"`                                           |
-| `loop_worker_*`                   | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host                      |
-| `loop_watchdog_*`                 | The queue, turns that are not settled, traces that are not written, how much Redis holds, and what the watchdog repaired or ended |
-| `loop_gateway_*`                  | Connections, publishers, devices, bridges                                                                                         |
-| `loop_build_info`                 | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`                                   |
+| `agent_runtime_worker_*`          | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host                      |
+| `agent_runtime_watchdog_*`        | The queue, turns that are not settled, traces that are not written, how much Redis holds, and what the watchdog repaired or ended |
+| `agent_runtime_gateway_*`         | Connections, publishers, devices, bridges                                                                                         |
+| `agent_runtime_build_info`        | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`                                   |
 
 [`metrics/shared.json`](metrics/shared.json) names the series and labels that
 both engines have, and [`metrics/stream.json`](metrics/stream.json) what they
@@ -217,7 +214,7 @@ report of the same events. Tests on both sides read them. Do not give one of
 these names to a number that means something else in one engine.
 
 - No label holds an ID or a model. A provider or trigger that is not in the list becomes `other`.
-- `loop_gateway_running` and `loop_gateway_retained` count the whole cluster in every replica. Use `max`, not `sum`.
+- `agent_runtime_gateway_running` and `agent_runtime_gateway_retained` count the whole cluster in every replica. Use `max`, not `sum`.
 - A human answer continues the same run here and begins a new one in the previous engine, so compare rates of failure rather than numbers of runs.
 
 All three write JSON lines to the standard error output, with the levels of pino
@@ -228,7 +225,7 @@ is the `operationId` in LobeHub Server's log and the ID in `lh trace op`:
 | Message                                                         | From    | Says                                                                                                |
 | --------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
 | `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                                                 |
-| `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_LOOP_LOG_SAMPLE_RATE`                         |
+| `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_RUNTIME_LOG_SAMPLE_RATE`                      |
 | `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost. Subject to the same share |
 | `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, and how many events                                    |
 | `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                             |

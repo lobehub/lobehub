@@ -32,12 +32,12 @@ var (
 )
 
 // New registers what a worker counts.
-func New(to prometheus.Registerer) *Metrics { return build(to, to, "loop_worker_") }
+func New(to prometheus.Registerer) *Metrics { return build(to, to, "agent_runtime_worker_") }
 
 // NewWatchdog registers the part that a watchdog has too: it ends runs that
 // lost their workers, and uses the same stores.
 func NewWatchdog(to prometheus.Registerer) *Metrics {
-	return build(to, prometheus.NewRegistry(), "loop_watchdog_")
+	return build(to, prometheus.NewRegistry(), "agent_runtime_watchdog_")
 }
 
 func build(to, worker prometheus.Registerer, prefix string) *Metrics {
@@ -65,11 +65,11 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 		stored:   histogram(worker, "trace_seconds", "How long successful work on a trace took.", slow, "work"),
 	}
 	m.lease = prometheus.NewHistogram(prometheus.HistogramOpts{
-		Name: "loop_worker_lease_interval_seconds", Help: "Time between two renewals of a lease that succeeded. It runs out after 20 seconds.",
+		Name: "agent_runtime_worker_lease_interval_seconds", Help: "Time between two renewals of a lease that succeeded. It runs out after 20 seconds.",
 		Buckets: []float64{1, 4, 5, 5.5, 6, 8, 10, 15, 20},
 	})
 	m.gaps = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "loop_worker_trace_gaps_total", Help: "Saves whose part of the trace was left out because Redis had no room for it.",
+		Name: "agent_runtime_worker_trace_gaps_total", Help: "Saves whose part of the trace was left out because Redis had no room for it.",
 	})
 	worker.MustRegister(m.lease, m.gaps)
 	// Rates and alerts need the zero before the first one.

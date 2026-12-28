@@ -1,8 +1,10 @@
 package observe
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -13,20 +15,22 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-// Addr is the variable that names the port for metrics. It asks for no
-// credential, so nobody but the monitoring may reach it.
-const Addr = "LOOP_METRICS_ADDR"
+// Addr is the variable that names another port for metrics than defaultAddr,
+// for several programs on one computer.
+const Addr = "AGENT_RUNTIME_METRICS_ADDR"
+
+const defaultAddr = ":9090"
 
 // Registry holds the metrics of one process.
 type Registry struct{ all *prometheus.Registry }
 
 // NewRegistry begins with the usual numbers of a Go process, and with
-// loop_build_info, which names what runs here.
+// agent_runtime_build_info, which names what runs here.
 func NewRegistry(info Info) *Registry {
 	r := &Registry{all: prometheus.NewRegistry()}
 	r.all.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	build := prometheus.NewGauge(prometheus.GaugeOpts{
-		Name: "loop_build_info", Help: "Always 1. The labels say what this process is.",
+		Name: "agent_runtime_build_info", Help: "Always 1. The labels say what this process is.",
 		ConstLabels: prometheus.Labels{"service": info.Service, "deployment": info.Deployment, "release": info.Release, "version": info.Version},
 	})
 	build.Set(1)
@@ -46,14 +50,12 @@ func (r *Registry) Handler() http.Handler {
 }
 
 // Listen serves GET /metrics on a port of its own until the returned function
-// is called. Without an address it does nothing.
+// is called. It asks for no credential, so nobody but the monitoring may reach
+// that port. Without an address it is defaultAddr.
 func (r *Registry) Listen(addr string, log *slog.Logger) (stop func(), err error) {
-	if addr == "" {
-		return func() {}, nil
-	}
-	listener, err := net.Listen("tcp", addr)
+	listener, err := net.Listen("tcp", cmp.Or(addr, defaultAddr))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the port for metrics, which %s can change: %w", Addr, err)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", r.Handler())

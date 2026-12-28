@@ -89,7 +89,7 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 	write(t, observer, request{Type: "subscribe", OperationID: "op1"})
 	read(t, observer, "agent_event")
 	read(t, observer, "resume_complete")
-	for _, path := range []string{"stats", "operations", "operations/op1", "metrics"} {
+	for _, path := range []string{"stats", "operations", "operations/op1"} {
 		requestHTTP("admin/"+path, cfg.AdminToken, "", 200)
 	}
 	admin := requestHTTP("admin/operations/op1/events?after=0", cfg.AdminToken, "", 200)

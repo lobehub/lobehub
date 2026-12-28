@@ -48,7 +48,7 @@ func run() error {
 		RPCURL: os.Getenv("LOOP_HOST_RPC_URL"), RPCToken: os.Getenv("LOOP_HOST_RPC_TOKEN"),
 		GatewayURL: os.Getenv("LOOP_GATEWAY_INTERNAL_URL"), GatewayToken: os.Getenv("LOOP_GATEWAY_SERVICE_TOKEN"),
 		DeviceURL: os.Getenv("LOOP_DEVICE_GATEWAY_INTERNAL_URL"), RequestSecret: mark,
-		MetricsToken: os.Getenv("LOOP_WORKER_METRICS_TOKEN"), Release: os.Getenv("LOOP_RELEASE"),
+		Release: os.Getenv("LOOP_RELEASE"),
 		Version: os.Getenv("LOOP_LOBEHUB_VERSION"), Hosted: os.Getenv("LOOP_HOSTED") == "1", Slots: slots, Env: os.LookupEnv,
 	})
 	if err != nil {

@@ -152,7 +152,7 @@ func (w *Watchdog) Raise(ctx context.Context, name, message string, attrs ...any
 	w.Log.Error("watchdog alert: "+message, append([]any{"check", c.Name, "alert", name}, attrs...)...)
 }
 
-// Gauge and Count publish numbers as loop_watchdog_<name>.
+// Gauge and Count publish numbers as agent_runtime_watchdog_<name>.
 func (w *Watchdog) Gauge(name string, value float64) {
 	w.mu.Lock()
 	w.gauges[name] = value

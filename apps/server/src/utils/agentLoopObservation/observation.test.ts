@@ -229,7 +229,7 @@ describe('agentLoopObservation', () => {
     });
 
     it('still logs a step whose own phases ran slow', async () => {
-      vi.stubEnv('AGENT_LOOP_LOG_SAMPLE_RATE', '0');
+      vi.stubEnv('AGENT_RUNTIME_LOG_SAMPLE_RATE', '0');
       let now = 0;
       vi.spyOn(performance, 'now').mockImplementation(() => now);
       const fast = createStepObservation('op_fast', 0);

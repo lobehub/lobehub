@@ -100,8 +100,8 @@ func TestMetricsSurviveTheSharedStore(t *testing.T) {
 	s.publisher(t, s.init)
 	text := scrape(t, cfg.Metrics)
 	for _, line := range []string{
-		`loop_gateway_connections{engine="go-v1"} 1`, `loop_gateway_publishers{engine="go-v1"} 1`, `loop_gateway_running{engine="go-v1"} 1`,
-		`loop_gateway_redis_up{engine="go-v1"} 1`, `loop_gateway_forwarded_total{engine="go-v1"} `,
+		`agent_runtime_gateway_connections{engine="go-v1"} 1`, `agent_runtime_gateway_publishers{engine="go-v1"} 1`, `agent_runtime_gateway_running{engine="go-v1"} 1`,
+		`agent_runtime_gateway_redis_up{engine="go-v1"} 1`, `agent_runtime_gateway_forwarded_total{engine="go-v1"} `,
 	} {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
@@ -114,12 +114,12 @@ func TestMetricsSurviveTheSharedStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	text = scrape(t, cfg.Metrics)
-	if !strings.Contains(text, `loop_gateway_redis_up{engine="go-v1"} 0`) || !strings.Contains(text, "loop_gateway_connections{") || strings.Contains(text, "loop_gateway_running{") {
+	if !strings.Contains(text, `agent_runtime_gateway_redis_up{engine="go-v1"} 0`) || !strings.Contains(text, "agent_runtime_gateway_connections{") || strings.Contains(text, "agent_runtime_gateway_running{") {
 		t.Fatal(text)
 	}
 }
 
-// Both ways to read the numbers tell how each bridge is.
+// They are on a port of their own only, see observe.Registry.Listen.
 func TestMetricsTellTheBridgesApart(t *testing.T) {
 	secret := func() string { return rand.Text() + rand.Text() }
 	away := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "away", 503) }))
@@ -137,19 +137,17 @@ func TestMetricsTellTheBridgesApart(t *testing.T) {
 	if stream.Call(t.Context(), "open", nil, nil) == nil {
 		t.Fatal("connected")
 	}
-	labelled, plain := scrape(t, cfg.Metrics), string(adminRead(t, s, "/metrics", "", 200))
+	adminRead(t, s, "/metrics", "", 404)
+	text := scrape(t, cfg.Metrics)
 	// An alert looks for this one: without it the gateway counts as gone.
-	if !strings.Contains(plain, "loop_build_info{") {
-		t.Error("the token path does not say what runs here")
+	if !strings.Contains(text, "agent_runtime_build_info{") {
+		t.Error("nothing says what runs here")
 	}
 	for role, want := range map[string][2]string{"agent": {"0", "2"}, "device": {"1", "0"}} {
 		for name, value := range map[string]string{"peer_up": want[0], "peer_dials_failed_total": want[1], "peer_broken_total": "0", "peer_pending": "0"} {
-			line := "loop_gateway_" + name + `{engine="go-v1",role="` + role + `"} ` + value + "\n"
-			if !strings.Contains(labelled, line) {
+			line := "agent_runtime_gateway_" + name + `{engine="go-v1",role="` + role + `"} ` + value + "\n"
+			if !strings.Contains(text, line) {
 				t.Error(line)
-			}
-			if !strings.Contains(plain, line) {
-				t.Error("the token path lacks", line)
 			}
 		}
 	}

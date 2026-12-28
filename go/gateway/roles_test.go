@@ -156,8 +156,8 @@ func TestReplicaAdminSources(t *testing.T) {
 		if json.Unmarshal(adminRead(t, b, "/stats", "", 200), &data) != nil || data.AgentAuthority != "cluster" || data.DeviceAuthority != "disabled" || data.Running != running || data.Retained != retained || data.Publishers != 0 {
 			t.Fatal(data)
 		}
-		raw := string(adminRead(t, b, "/metrics", "", 200))
-		if !strings.Contains(raw, fmt.Sprintf("loop_gateway_running{engine=\"go-v1\"} %d\n", running)) || !strings.Contains(raw, fmt.Sprintf("loop_gateway_retained{engine=\"go-v1\"} %d\n", retained)) {
+		raw := scrape(t, b.cfg.Metrics)
+		if !strings.Contains(raw, fmt.Sprintf("agent_runtime_gateway_running{engine=\"go-v1\"} %d\n", running)) || !strings.Contains(raw, fmt.Sprintf("agent_runtime_gateway_retained{engine=\"go-v1\"} %d\n", retained)) {
 			t.Fatal(raw)
 		}
 	}

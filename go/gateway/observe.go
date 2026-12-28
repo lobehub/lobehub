@@ -104,7 +104,7 @@ func (n numbers) Collect(out chan<- prometheus.Metric) {
 		if strings.HasSuffix(name, "_total") {
 			kind = prometheus.CounterValue
 		}
-		out <- prometheus.MustNewConstMetric(prometheus.NewDesc("loop_gateway_"+name, help, labels, nil), kind, value, held...)
+		out <- prometheus.MustNewConstMetric(prometheus.NewDesc("agent_runtime_gateway_"+name, help, labels, nil), kind, value, held...)
 	}
 	if shared {
 		up := 1.0

@@ -25,52 +25,52 @@ const engineOf = (outcome: NewTopicOutcome) => (outcome === 'chosen' ? 'go-v1' :
 
 export function installLoopHostMetrics(registers: Registry[]) {
   const phaseDuration = new Histogram({
-    name: 'lobehub_loop_host_phase_seconds',
+    name: 'lobehub_agent_runtime_host_phase_seconds',
     help: 'Go turn host durations. Phases overlap and represent distinct intervals.',
     buckets,
     registers,
     labelNames: ['phase', 'outcome'] as const,
   });
   const ioDuration = new Histogram({
-    name: 'lobehub_loop_host_io_seconds',
+    name: 'lobehub_agent_runtime_host_io_seconds',
     help: 'Individual I/O durations within the innermost Go turn host phase.',
     buckets: buckets.slice(0, 21),
     registers,
     labelNames: ['phase', 'resource'] as const,
   });
   const ioBytes = new Counter({
-    name: 'lobehub_loop_host_io_bytes_total',
+    name: 'lobehub_agent_runtime_host_io_bytes_total',
     help: 'Observed byte counts where available, including estimated Redis string sizes.',
     registers,
     labelNames: ['phase', 'resource'] as const,
   });
   const ioWithoutSize = new Counter({
-    name: 'lobehub_loop_host_io_without_size_total',
+    name: 'lobehub_agent_runtime_host_io_without_size_total',
     help: 'I/O calls without a byte measurement.',
     registers,
     labelNames: ['phase', 'resource'] as const,
   });
   const traceBytes = new Counter({
-    name: 'lobehub_loop_host_trace_bytes_total',
+    name: 'lobehub_agent_runtime_host_trace_bytes_total',
     help: 'Compressed bytes read from the diagnostic archive.',
     registers,
     labelNames: ['stage'] as const,
   });
   const calls = new Histogram({
-    name: 'lobehub_loop_host_worker_rpc_seconds',
-    help: 'Calls of this server to the Go worker, by method and Connect code. The worker measures the other direction as loop_worker_host_rpc_seconds.',
+    name: 'lobehub_agent_runtime_host_worker_rpc_seconds',
+    help: 'Calls of this server to the Go worker, by method and Connect code. The worker measures the other direction as agent_runtime_worker_host_rpc_seconds.',
     buckets: buckets.slice(4, 19),
     registers,
     labelNames: ['method', 'code'] as const,
   });
   const newTopics = new Counter({
-    name: 'lobehub_loop_new_topics_total',
+    name: 'lobehub_agent_runtime_new_topics_total',
     help: 'New topics of agents that are set to the Go engine: the engine that they got, and why.',
     registers,
     labelNames: ['engine', 'reason'] as const,
   });
   const unstarted = new Counter({
-    name: 'lobehub_loop_runs_not_started_total',
+    name: 'lobehub_agent_runtime_runs_not_started_total',
     help: 'Runs that this server accepted and that ended before the Go engine had them. lobehub_agent_runs_stopped_total has none of these, for either engine.',
     registers,
     labelNames: ['outcome'] as const,

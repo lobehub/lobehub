@@ -396,26 +396,23 @@ func TestProbesAndMetrics(t *testing.T) {
 		return broken
 	}})
 	scan(dog)
-	token := strings.Repeat("m", 32)
-	server := httptest.NewServer(dog.Handler(token))
+	server := httptest.NewServer(dog.Handler())
 	defer server.Close()
-	get := func(path, token string) int {
-		r, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		reply, err := http.DefaultClient.Do(r)
+	get := func(path string) int {
+		reply, err := http.Get(server.URL + path)
 		w.ok(err)
 		reply.Body.Close()
 		return reply.StatusCode
 	}
-	if get("/healthz", "") != 200 || get("/readyz", "") != 200 || get("/internal/v1/metrics", "") != 401 || get("/internal/v1/metrics", token) != 200 {
+	if get("/healthz") != 200 || get("/readyz") != 200 || get("/metrics") != 404 || get("/internal/v1/metrics") != 404 {
 		t.Fatal("wrong probes")
 	}
 	out := httptest.NewRecorder()
 	dog.Metrics.Handler().ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	text := out.Body.String()
 	for _, line := range []string{
-		`loop_watchdog_check_errors_total{engine="go-v1"} 1`, `loop_watchdog_workers_ready{engine="go-v1"} 0`, `loop_watchdog_alerts{check="extra",engine="go-v1"} 1`,
-		`loop_watchdog_queued_turns{engine="go-v1"} `, `loop_watchdog_unconfirmed_turns{engine="go-v1"} `,
+		`agent_runtime_watchdog_check_errors_total{engine="go-v1"} 1`, `agent_runtime_watchdog_workers_ready{engine="go-v1"} 0`, `agent_runtime_watchdog_alerts{check="extra",engine="go-v1"} 1`,
+		`agent_runtime_watchdog_queued_turns{engine="go-v1"} `, `agent_runtime_watchdog_unconfirmed_turns{engine="go-v1"} `,
 	} {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
@@ -423,7 +420,7 @@ func TestProbesAndMetrics(t *testing.T) {
 	}
 	// A check that never succeeds makes the replica unready.
 	dog.checks[len(dog.checks)-1].healthy = time.Now().Add(-2 * time.Minute)
-	if get("/readyz", "") != 503 {
+	if get("/readyz") != 503 {
 		t.Fatal("still ready")
 	}
 }

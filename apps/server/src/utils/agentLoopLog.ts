@@ -107,7 +107,7 @@ const write = (level: keyof typeof levels, msg: string, { error, ...fields }: Lo
 export const loopLog = {
   error: (msg: string, fields: LoopLogFields = {}) => write('error', msg, fields),
   info: (msg: string, fields: LoopLogFields = {}) => write('info', msg, fields),
-  /** For what happens many times in a run: follows `AGENT_LOOP_LOG_SAMPLE_RATE`. */
+  /** For what happens many times in a run: follows `AGENT_RUNTIME_LOG_SAMPLE_RATE`. */
   sampled: (msg: string, fields: LoopLogFields & { operationId: string }) => {
     if (isOperationSampled(fields.operationId)) write('info', msg, fields);
   },

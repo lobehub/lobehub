@@ -11,7 +11,7 @@ import (
 
 // rate is the share of runs whose lines are written. LobeHub Server reads the
 // same variable and picks the same runs.
-var rate = sync.OnceValue(func() float64 { return parseRate(os.Getenv("AGENT_LOOP_LOG_SAMPLE_RATE")) })
+var rate = sync.OnceValue(func() float64 { return parseRate(os.Getenv("AGENT_RUNTIME_LOG_SAMPLE_RATE")) })
 
 func parseRate(text string) float64 {
 	if strings.TrimSpace(text) == "" {
