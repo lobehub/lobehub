@@ -19,6 +19,9 @@ class DisplayInput {
   static bool HasAccessibilityAccess();
   // Asks for Accessibility: prompts and lists the app under Privacy & Security → Accessibility.
   static bool RequestAccessibilityAccess();
+  // What a keyboard sets on this key's events besides the modifiers: Fn on the function and
+  // navigation keys, numeric pad on the keypad and the arrows. Shortcuts are recorded with them.
+  static CGEventFlags HardwareFlags(uint16_t keyCode);
 
   DisplayInput();
   ~DisplayInput();
@@ -35,7 +38,7 @@ class DisplayInput {
  private:
   CGPoint ToGlobal(double x, double y) const;
   void PostMouse(CGEventType type, CGMouseButton button, int clickState);
-  void Post(CGEventRef event);
+  void Post(CGEventRef event, CGEventFlags extra = 0);
   CGEventFlags ModifierFlags() const;
 
   CGEventSourceRef source_ = nullptr;

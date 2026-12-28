@@ -281,6 +281,7 @@ static constexpr int kAudioBitrate = 64'000;
 }
 - (void)wheelDx:(double)dx dy:(double)dy x:(double)x y:(double)y { if (_input) _input->Wheel(dx, dy, x, y); }
 - (void)key:(uint16_t)keyCode down:(BOOL)down { if (_input) _input->Key(keyCode, down); }
++ (uint64_t)hardwareFlagsForKeyCode:(uint16_t)keyCode { return DisplayInput::HardwareFlags(keyCode); }
 - (void)close {
   if (!_input) return;
   _input->Close();

@@ -197,6 +197,8 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 - (void)wheelDx:(double)dx dy:(double)dy x:(double)x y:(double)y;
 /** A macOS virtual key code (kVK_*). */
 - (void)key:(uint16_t)keyCode down:(BOOL)down;
+/** The flags a keyboard gives this key besides the modifiers (CGEventFlags: Fn, numeric pad). */
++ (uint64_t)hardwareFlagsForKeyCode:(uint16_t)keyCode NS_SWIFT_NAME(hardwareFlags(forKeyCode:));
 - (void)close;
 @end
 
