@@ -168,12 +168,37 @@ describe('agent documents recorded as replay sources', () => {
     expect(text).not.toContain('SECRET');
   });
 
-  it('keeps later results of a run whose earlier answers were dropped', async () => {
-    const result = (id: string, documentId: string) =>
+  it('records a document a tool named only when it is one of the agent’s listed documents', async () => {
+    // Saved tool output and documents created during the run are bindings too, but were never
+    // part of the documents a prompt is built from. Recording them would reset the history for
+    // the next agent of a group, which does not hold them.
+    const { snapshotDocuments } = await run({
+      agentDocuments: many(130),
+      contextReplay: {
+        findHeldDocuments: async () => ({ docs_Archive: ['archive'], docs_Zero: ['binding-0'] }),
+        invocationId: 'a2',
+      },
+      messages: [
+        user('u1'),
+        {
+          content: 'docs_Archive docs_Zero',
+          id: 't1',
+          plugin: { apiName: 'crawl', identifier: 'web' },
+          role: 'tool',
+          tool_call_id: 'c1',
+        } as unknown as UIChatMessage,
+      ],
+    });
+    expect(snapshotDocuments).toContain('document:binding-0');
+    expect(snapshotDocuments).not.toContain('document:archive');
+  });
+
+  it('keeps later and unrelated results of a run whose earlier answers were dropped', async () => {
+    const result = (id: string, documentId: string, identifier = 'builtin-knowledge-base') =>
       ({
         content: `RESULT ${id} ${documentId}`,
         id,
-        plugin: { apiName: 'searchKnowledgeBase', identifier: 'builtin-knowledge-base' },
+        plugin: { apiName: 'searchKnowledgeBase', identifier },
         role: 'tool',
         tool_call_id: `call-${id}`,
       }) as unknown as UIChatMessage;
@@ -199,6 +224,8 @@ describe('agent documents recorded as replay sources', () => {
       contextReplay: { findHeldDocuments: async () => ({}), invocationId: 'a4' },
       messages: [
         user('u1'),
+        call('a0', 't0', false),
+        result('t0', '0b0c7a7e-5a3c-4a37-9c53-1f6f6f1f2a3b {"file_path":"/tmp/x"}', 'sandbox'),
         call('a1', 't1', false),
         result('t1', 'docs_Gone'),
         call('a2', 't2', true),
@@ -209,6 +236,7 @@ describe('agent documents recorded as replay sources', () => {
     });
 
     // `a2` answered from a revoked document, and `t1` names one that is no longer the agent's.
+    expect(text).toContain('RESULT t0');
     expect(text).not.toContain('RESULT t1');
     expect(text).not.toContain('RESULT t2');
     expect(text).toContain('RESULT t3');

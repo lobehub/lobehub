@@ -229,6 +229,14 @@ describe('AgentDocumentModel.findBindingIdsByRefs', () => {
     ).toEqual({});
   });
 
+  it('accepts more ids than a statement can have parameters', async () => {
+    const mine = await model.create(agentId, 'mine.md', 'x');
+    const ids = Array.from({ length: 70_000 }, (_, index) => `docs_none_${index}`);
+    expect(await model.findBindingIdsByRefs(agentId, [...ids, mine.documentId])).toEqual({
+      [mine.documentId]: [mine.id],
+    });
+  });
+
   it('still finds a document that is removed, unreadable or private, but no folder', async () => {
     const removed = await model.create(agentId, 'removed.md', 'x');
     await model.delete(removed.id);

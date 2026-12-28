@@ -3,7 +3,7 @@ import type { ContextReplaySnapshot } from '@lobechat/types';
 import { and, eq, inArray, min, sql } from 'drizzle-orm';
 
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { messagePlugins, messages } from '@/database/schemas';
+import { messagePlugins, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { isUuid } from '@/database/utils/uuid';
 import { redisService } from '@/server/services/redis';
@@ -43,7 +43,9 @@ const conversationFacts = async (db: LobeChatDatabase, topicIds: string[]) => {
     concat_ws(' ', ${messages.content}, ${messagePlugins.arguments}, ${messagePlugins.state}::text),
     '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:docs|file)_[0-9A-Za-z_]+', 'g'
   )`;
-  const [byAgent, toolIds] = await Promise.all([
+  const [created, byAgent, toolIds] = await Promise.all([
+    // The first messages may have been deleted since.
+    db.select({ startedAt: topics.createdAt }).from(topics).where(inArray(topics.id, topicIds)),
     db
       .select({ agentId: messages.agentId, startedAt: min(messages.createdAt) })
       .from(messages)
@@ -57,7 +59,9 @@ const conversationFacts = async (db: LobeChatDatabase, topicIds: string[]) => {
   ]);
   return {
     agentIds: byAgent.flatMap(({ agentId }) => agentId ?? []),
-    startedAt: new Date(Math.min(...byAgent.map(({ startedAt }) => startedAt!.getTime()))),
+    startedAt: new Date(
+      Math.min(...[...created, ...byAgent].map(({ startedAt }) => startedAt!.getTime())),
+    ),
     toolIds: toolIds.flatMap(({ match }) => matchDocumentIds(match)),
   };
 };

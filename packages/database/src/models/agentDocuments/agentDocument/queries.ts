@@ -476,7 +476,7 @@ export async function findBindingIdsByRefs(
   const unique = [...new Set(ids)];
   // One lookup per id type, each through its own index; an OR over all three reads every
   // document of the agent instead.
-  const lookup = async (values: string[], column: PgColumn) =>
+  const lookup = async (values: string[], column: PgColumn, value = sql`ref.value`) =>
     values.length === 0
       ? []
       : ctx.db
@@ -485,7 +485,10 @@ export async function findBindingIdsByRefs(
           .innerJoin(documents, eq(agentDocuments.documentId, documents.id))
           .where(
             and(
-              inArray(column, values),
+              // One parameter for all ids: tool results can name more than a statement accepts.
+              // As an array and not a joined set, which the planner matches by reading every
+              // document of the agent.
+              sql`${column} = ANY(ARRAY(SELECT ${value} FROM ${refRows(values)}))`,
               agentDocOwnership(withPrivateDocuments(ctx)),
               eq(agentDocuments.agentId, agentId),
               ne(documents.fileType, DOCUMENT_FOLDER_TYPE),
@@ -495,6 +498,7 @@ export async function findBindingIdsByRefs(
     lookup(
       unique.filter((id) => isUuid(id)),
       agentDocuments.id,
+      sql`ref.value::uuid`,
     ),
     lookup(
       unique.filter((id) => id.startsWith('docs_')),

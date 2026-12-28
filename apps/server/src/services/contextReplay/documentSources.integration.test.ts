@@ -34,7 +34,7 @@ beforeEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: agentId, userId });
-  await db.insert(topics).values({ id: topicId, userId });
+  await db.insert(topics).values({ createdAt: startedAt, id: topicId, userId });
   await db.insert(messages).values(
     ['u1', 'a1', 'u2', 'a2'].map((id, index) => ({
       agentId,
@@ -457,6 +457,25 @@ describe('agent documents as context sources', () => {
       topicId,
       userId,
     });
+    await db
+      .update(agentDocuments)
+      .set({ policyLoad: PolicyLoad.PROGRESSIVE, updatedAt: new Date('2025-12-15T00:00:00Z') })
+      .where(eq(agentDocuments.id, rules.id));
+
+    await step(['u1', 'a1', 'u2'], 'a2');
+    expect(stored.get(first.snapshot.invocationId)?.sourceIds).toContain(`document:${rules.id}`);
+  });
+
+  it('counts from the creation of the topic when its first messages were deleted', async () => {
+    await seed(1000);
+    const rules = await createRules();
+    store();
+    const first = await step(['u1'], 'a1');
+    const stored = store(await asLegacy(first.snapshot));
+    await db
+      .update(topics)
+      .set({ createdAt: new Date('2025-12-01T00:00:00Z') })
+      .where(eq(topics.id, topicId));
     await db
       .update(agentDocuments)
       .set({ policyLoad: PolicyLoad.PROGRESSIVE, updatedAt: new Date('2025-12-15T00:00:00Z') })

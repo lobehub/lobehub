@@ -1,6 +1,9 @@
 import type { UIChatMessage } from '@lobechat/types';
 
-import { collectDocumentReads } from '../../../processors/RevokedDocumentResultFilter';
+import {
+  collectDocumentReads,
+  isDocumentTool,
+} from '../../../processors/RevokedDocumentResultFilter';
 import {
   type AgentDocumentInjectionPosition,
   collectInjectedDocumentRefs,
@@ -80,6 +83,15 @@ export const prepareContextReplay = async (
   const documents = agentDocumentSources(params, visibleMessages);
   const namedIds = replay.findHeldDocuments ? collectNamedDocumentIds(visibleMessages) : [];
   const heldDocuments = (namedIds.length > 0 && (await replay.findHeldDocuments?.(namedIds))) || {};
+  // Only documents the prompt is built from. A run's saved tool output and the documents it just
+  // created are bindings as well, and the next agent of a group, which does not hold them, would
+  // judge them revoked and drop the history.
+  const listedIds = new Set(params.agentDocuments?.map((doc) => doc.id));
+  const toolNamedIds = new Set(
+    Object.values(heldDocuments)
+      .flat()
+      .filter((id) => listedIds.has(id)),
+  );
   const knowledge = [
     ...(params.knowledge?.fileContents ?? []).map((file) => `file:${file.fileId}`),
     ...(params.knowledge?.knowledgeBases ?? []).map((kb) => `knowledgeBase:${kb.id}`),
@@ -91,9 +103,7 @@ export const prepareContextReplay = async (
       (read) => `document-read:${read.documentId}`,
     ),
     ...documents,
-    ToolNamedDocuments: [...new Set(Object.values(heldDocuments).flat())].map(
-      (id) => `document:${id}`,
-    ),
+    ToolNamedDocuments: [...toolNamedIds].map((id) => `document:${id}`),
     ActiveTopicDocumentContextInjector: initial?.activeTopicDocument
       ? [
           `document:${initial.activeTopicDocument.agentDocumentId ?? initial.activeTopicDocument.documentId}`,
@@ -278,14 +288,18 @@ export const prepareContextReplay = async (
     );
   const currentTurn = (messages: UIChatMessage[]) => {
     const lastRevokedAnswer = messages.findLastIndex(answeredFromRevoked);
-    // The binding of a deleted document cannot be looked up any more. So a result an answer from
-    // a revoked source could see goes when it names any id that is not a document of the agent
-    // now. Later results stay: dropping them on every step would make the run repeat its calls.
+    // The binding of a deleted document cannot be looked up any more. So a document tool's result
+    // that an answer from a revoked source could see goes when it names any id that is not a
+    // document of the agent now. Later results stay: dropping them on every step would make the
+    // run repeat its calls.
     const namesRevokedDocument = (message: UIChatMessage, index: number) =>
-      collectNamedDocumentIds([message]).some((id) =>
-        heldDocuments[id]
-          ? heldDocuments[id].some((bindingId) => revoked.has(`document:${bindingId}`))
-          : !!replay.findHeldDocuments && index < lastRevokedAnswer,
+      collectNamedDocumentIds([message]).some(
+        (id) =>
+          [id, ...(heldDocuments[id] ?? [])].some((ref) => revoked.has(`document:${ref}`)) ||
+          (!heldDocuments[id] &&
+            !!replay.findHeldDocuments &&
+            index < lastRevokedAnswer &&
+            isDocumentTool(message.plugin?.identifier)),
       );
     const revokedCalls = new Set(
       messages
