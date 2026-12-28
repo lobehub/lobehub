@@ -119,14 +119,15 @@ const composer = (extra: object, clientCapabilities?: string[]) =>
     ...extra,
   } as never);
 
-const runTask = async (extra: object = {}) => {
-  const task = await new TaskModel(db, userId).create({
+const createTask = (extra: object = {}) =>
+  new TaskModel(db, userId).create({
     assigneeAgentId: agentId,
     instruction: 'Build it',
     name: 'Build',
+    ...extra,
   } as never);
-  return new TaskRunnerService(db, userId).runTask({ taskId: task.id, ...extra });
-};
+const runTask = async (extra: object = {}, task: object = {}) =>
+  new TaskRunnerService(db, userId).runTask({ taskId: (await createTask(task)).id, ...extra });
 
 const wakeWebhook = async (row: object, source: string) => {
   const { id } = await new InboundWebhookModel(db, userId, undefined, vault as never).create({
@@ -299,6 +300,15 @@ const cases: { engine: 'go-v1' | 'legacy'; name: string; start: () => Promise<St
     engine: 'go-v1',
     name: 'a task, after its dependency',
     start: () => runTask({ trigger: 'dependency' }),
+  },
+  // It opens a topic of its own, whatever its parent runs on.
+  {
+    engine: 'go-v1',
+    name: 'a subtask',
+    start: async () => {
+      const parent = await createTask({ assigneeAgentId: null });
+      return runTask({}, { parentTaskId: parent.id });
+    },
   },
   {
     engine: 'go-v1',
