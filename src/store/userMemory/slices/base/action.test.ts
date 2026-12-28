@@ -183,7 +183,6 @@ describe('userMemory base actions', () => {
 /** Every replica-backed slice's purge action (see `purgeAllMemories`). */
 const REPLICA_CLEARS = [
   'internal_clearMemoryReplicas',
-  'internal_clearTopicMemories',
   'internal_clearHomeReplicas',
   'internal_clearActivityList',
   'internal_clearContextList',
@@ -296,7 +295,7 @@ describe('purgeAllMemories', () => {
       useCacheScope('user-2:personal');
       return undefined as never;
     });
-    stubReplicaClears([], { internal_clearTopicMemories: false });
+    stubReplicaClears([], { internal_clearHomeReplicas: false });
 
     await expect(useUserMemoryStore.getState().purgeAllMemories()).rejects.toThrow(
       'Failed to purge persisted memories from local storage',
