@@ -6,6 +6,8 @@ import type {
 } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { boardTitleRect } from './boardTitle';
+import { EDGE_LABEL_HEIGHT, edgeLabelWidth } from './Canvas/edgeLabel';
 import { boardFileUrl, buildBoardModel, computeEdgePath } from './model';
 
 const rect = (x: number, y: number, w = 640, h = 400) => ({ h, w, x, y });
@@ -225,6 +227,58 @@ const item = {
   taskId: 'task_1',
   title: '首次进入',
 } as ArtboardItem;
+
+describe('titles above a stacked board', () => {
+  const upper = board('upper', { rect: rect(0, 0, 390, 844), title: '先认识一下' });
+  const build = (title: string, label = '点开始', y = 1000) => {
+    const lower = board('lower', { rect: rect(0, y, 390, 844), title });
+    const [built] = buildBoardModel(
+      {
+        ...item,
+        content: {
+          ...content,
+          boards: [upper, lower],
+          edges: [{ ...edge('e', 'lower', 'upper'), label }],
+        },
+      } as ArtboardItem,
+      null,
+    ).edges;
+    return { built, title: boardTitleRect(lower)! };
+  };
+
+  it('runs the line through the middle when the title is short', () => {
+    expect(build('登录').built.points[0][0]).toBe(195);
+  });
+
+  it('moves the line past a title that reaches the middle, and keeps it straight', () => {
+    const { built, title } = build('老账号：只给一张卡片');
+
+    expect(built.points[0][0]).toBeGreaterThan(title.x + title.w);
+    expect(built.points[0][0]).toBeLessThan(390);
+    expect(built.points.at(-1)![0]).toBe(built.points[0][0]);
+  });
+
+  it('puts the label between the upper board and the title, inside the column', () => {
+    const { built, title } = build('老账号：只给一张卡片');
+
+    expect(built.labelHidden).toBeUndefined();
+    expect(built.ly - EDGE_LABEL_HEIGHT / 2).toBeGreaterThanOrEqual(844);
+    expect(built.ly + EDGE_LABEL_HEIGHT / 2).toBeLessThanOrEqual(title.y);
+    expect(built.lx + edgeLabelWidth('点开始') / 2).toBeLessThanOrEqual(390);
+  });
+
+  it('stops just above the title when it fills the whole row', () => {
+    const { built, title } = build('老账号：只给一张卡片，不再重新走一遍引导');
+
+    expect(built.points[0][0]).toBe(195);
+    expect(built.points[0][1]).toBeLessThan(title.y);
+    expect(built.ly + EDGE_LABEL_HEIGHT / 2).toBeLessThan(built.points[0][1]);
+  });
+
+  it('leaves the label to hover when the gap only has room for the title', () => {
+    expect(build('老账号：只给一张卡片', '点开始', 890).built.labelHidden).toBe(true);
+  });
+});
 
 describe('buildBoardModel', () => {
   const model = buildBoardModel(item, '/artboard-files/tok/');
