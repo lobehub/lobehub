@@ -1,4 +1,5 @@
 import { type AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import { isGoOperation } from '@lobechat/const/operationId';
 import {
   CODEX_COLLABORATION_MODES,
   HETERO_PERMISSION_MODES,
@@ -305,7 +306,7 @@ const authorizeOperationCallback = async (
   options: { allowTerminalOperation?: boolean } = {},
 ) => {
   // An external agent never runs under the id of a Go turn.
-  if (operationId.startsWith('op_go_')) throw new TRPCError({ code: 'FORBIDDEN' });
+  if (isGoOperation(operationId)) throw new TRPCError({ code: 'FORBIDDEN' });
   if (ctx.heteroAuthKind !== 'operation') return;
   if (!ctx.heteroOperation) throw new TRPCError({ code: 'UNAUTHORIZED' });
   try {

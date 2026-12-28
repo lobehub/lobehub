@@ -7,6 +7,7 @@
  *
  * Runs like parity.integration.test.ts.
  */
+import { isGoOperation } from '@lobechat/const/operationId';
 import { and, eq } from 'drizzle-orm';
 import Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -41,7 +42,7 @@ const { atWork, database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-ins for the vendors listen on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
-  process.env.REDIS_URL = process.env.LOOP_INTEROP_REDIS_URL;
+  process.env.REDIS_URL = process.env.AGENT_RUNTIME_INTEROP_REDIS_URL;
   process.env.REDIS_PREFIX = `without-go-${process.pid}`;
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
@@ -75,7 +76,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 /** An MCP server with one tool. */
 const openConnector = () =>
@@ -109,11 +110,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     connector = await openConnector();
     players = await openPlayers(database, redisUrl!, new Redis(redisUrl!));
     db = players.db;
-    workerUrl = process.env.LOOP_WORKER_URL!;
+    workerUrl = process.env.AGENT_RUNTIME_WORKER_URL!;
   }, 300_000);
 
   afterEach(() => {
-    process.env.LOOP_WORKER_URL = workerUrl;
+    process.env.AGENT_RUNTIME_WORKER_URL = workerUrl;
     atWork.current = undefined;
   });
   afterAll(() => {
@@ -122,13 +123,10 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
   });
 
   const loseGo = ({ engine }: Pick<Stage, 'engine'>) => {
-    if (engine === 'go-v1') delete process.env.LOOP_WORKER_URL;
+    if (engine === 'go-v1') delete process.env.AGENT_RUNTIME_WORKER_URL;
   };
   const engines = async () =>
-    (await operationsOf(db)).map(({ id, status }) => [
-      id.startsWith('op_go_') ? 'go' : 'ts',
-      status,
-    ]);
+    (await operationsOf(db)).map(({ id, status }) => [isGoOperation(id) ? 'go' : 'ts', status]);
   const metadata = async () =>
     (await db.select().from(topics).where(eq(topics.id, topicId)))[0].metadata!;
 
@@ -180,6 +178,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
   const withConnector = (permission: 'auto' | 'needs_approval'): Partial<Scenario> => ({
     agent: { plugins: ['notes'] },
     prepare: (db) => connect(db, permission),
+    // Until when a connector may ask is counted from the call itself.
+    read: async (db) =>
+      JSON.parse(
+        JSON.stringify(await storedIn(db)).replaceAll(/"mcpInvocationDeadline":\d+,?/g, ''),
+      ),
   });
   const find = (id: string) => ({ args: {}, id, name: 'notes____find' });
 
@@ -211,7 +214,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             expect(left.harness).toBe('go-v1');
             expect(left).not.toHaveProperty('loopBranch');
           }
-          process.env.LOOP_WORKER_URL = workerUrl;
+          process.env.AGENT_RUNTIME_WORKER_URL = workerUrl;
           await say(stage, 'And then?');
           await stage.until('done');
           if (stage.engine === 'go-v1')

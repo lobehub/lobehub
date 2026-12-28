@@ -72,7 +72,7 @@ func remote(t *testing.T, answer func(asked) (payload any, code string)) Client 
 
 func remoteCall() Request {
 	return Request{
-		Target: Target{UserID: "alice", DeviceID: "laptop"}, OperationID: "op_go_1", ToolCallID: "d", ActionID: "d", DispatchID: "d",
+		Target: Target{UserID: "alice", DeviceID: "laptop"}, OperationID: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", ToolCallID: "d", ActionID: "d", DispatchID: "d",
 		RouteVersion: 3, SessionEpoch: 7, Identifier: "lobe-local-system", ToolName: "readFile", Arguments: json.RawMessage(`{"path":"<a>"}`),
 		DeadlineMS: time.Now().Add(time.Minute).UnixMilli(), TimeoutMS: 45000,
 	}

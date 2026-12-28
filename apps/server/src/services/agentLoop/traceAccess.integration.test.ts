@@ -38,9 +38,9 @@ const read = async (request: object, secret = token) => {
 beforeEach(async () => {
   vi.mocked(loopTraceStores).mockReturnValue(stores);
   // Nothing else is configured: reading needs neither a gateway nor a worker.
-  vi.stubEnv('LOOP_DEPLOYMENT_ID', 'test');
-  vi.stubEnv('LOOP_TRACE_READ_TOKEN', token);
-  vi.stubEnv('LOOP_SERVICE_TOKEN', 's'.repeat(32));
+  vi.stubEnv('AGENT_RUNTIME_DEPLOYMENT_ID', 'test');
+  vi.stubEnv('AGENT_RUNTIME_TRACE_READ_TOKEN', token);
+  vi.stubEnv('AGENT_RUNTIME_SERVICE_TOKEN', 's'.repeat(32));
   await db.insert(users).values({ id: userId });
   await db.insert(topics).values({ id: topicId, userId });
   await db.insert(op).values([
@@ -75,14 +75,17 @@ describe('steps of a running turn for DC', () => {
     const index = { id };
     expect((await read({ index }, 's'.repeat(32))).status).toBe(403);
     expect((await read({ deploymentId: 'elsewhere', index })).status).toBe(403);
-    vi.stubEnv('LOOP_TRACE_READ_TOKEN', 's'.repeat(32));
+    vi.stubEnv('AGENT_RUNTIME_TRACE_READ_TOKEN', 's'.repeat(32));
     expect((await read({ index }, 's'.repeat(32))).status).toBe(403);
   });
 
   it('refuses the previous engine, unknown runs and unbounded pages', async () => {
     expect((await read({ index: { id: legacy } })).status).toBe(400);
     expect((await read({ index: { id, limit: 101 } })).status).toBe(400);
-    expect((await read({ index: { id: 'op_go_unknown' } })).status).toBe(404);
+    expect(
+      (await read({ index: { id: 'op_1798459200000_agt_a_tpc_unknown_go_0123456789abcdef' } }))
+        .status,
+    ).toBe(404);
     vi.mocked(loopTraceStores).mockReturnValue({ snapshots: new MemoryObjects() });
     expect((await read({ index: { id } })).status).not.toBe(200);
   });

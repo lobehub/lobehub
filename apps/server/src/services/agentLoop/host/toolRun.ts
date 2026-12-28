@@ -35,8 +35,9 @@ import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 import type { McpInteraction, ToolExecutionContext } from '@/server/services/toolExecution/types';
 
+import { childKey } from '../identity';
 import type { ChildLauncher } from './children';
-import { childTurnId, type HostOperation } from './operation';
+import type { HostOperation } from './operation';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
 import { captureToolRow, type ToolRowChanges } from './toolRow';
 
@@ -236,6 +237,12 @@ function registerEvalHooks({ db, operation, run }: ToolCall) {
     ]);
 }
 
+/** Go waits for the end of this run, so it has to be the one that was started. */
+const startedAs = ({ operationId }: { operationId?: string }) => {
+  if (!operationId) throw new Error('A child was started without an operation');
+  return operationId;
+};
+
 /**
  * Runs one call exactly as the previous engine does, through its own tool
  * transport. Differs in two ways: rows of the turn are returned instead of
@@ -290,15 +297,15 @@ export async function runTool(call: ToolCall): Promise<ToolRunReply> {
     cancelVirtualSubAgent: (params) => children.cancelSubAgent(params, parent),
     execGroupMember: async (params) => {
       const index = row.anchors.findIndex((anchor) => anchor.id === params.anchorMessageId);
-      const turnId = childTurnId(request.dispatchId, Math.max(index, 0));
-      const member = await children.startMember({ ...params, turnId }, parent);
-      if (member.started) (row.anchors[index] ?? row).childTurnId = member.operationId ?? turnId;
+      const key = childKey(request.dispatchId, Math.max(index, 0));
+      const member = await children.startMember({ ...params, key }, parent);
+      if (member.started) (row.anchors[index] ?? row).childTurnId = startedAs(member);
       return member;
     },
     execVirtualSubAgent: async (params) => {
-      const turnId = childTurnId(request.dispatchId);
-      const child = await children.startSubAgent({ ...params, turnId }, parent);
-      if (child.success && !child.steered) row.childTurnId = child.operationId || turnId;
+      const key = childKey(request.dispatchId);
+      const child = await children.startSubAgent({ ...params, key }, parent);
+      if (child.success && !child.steered) row.childTurnId = startedAs(child);
       return child;
     },
     hookDispatcher: hooksFor(!!call.cleared, !!call.answered),

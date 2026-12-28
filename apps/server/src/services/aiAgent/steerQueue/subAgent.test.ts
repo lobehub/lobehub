@@ -59,7 +59,11 @@ describe('queueSubAgentSteer', () => {
   });
 
   it('gives a Go child the same instruction for every try, only to join', async () => {
-    const child = { ...params, id: 'stable', operationId: 'op_go_' + 'e'.repeat(32) };
+    const child = {
+      ...params,
+      id: 'stable',
+      operationId: 'op_1798459200000_agt_a_tpc_b_go_' + 'e'.repeat(32),
+    };
     mocks.give.mockResolvedValueOnce('unknown').mockResolvedValueOnce('queued');
     await expect(queueSubAgentSteer(ctx, child)).resolves.toEqual({
       queued: false,

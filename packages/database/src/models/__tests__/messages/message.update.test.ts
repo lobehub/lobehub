@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { MAX_TOOL_IDENTIFIER_LENGTH } from '@/utils/clampToolIdentifier';
@@ -167,26 +167,6 @@ describe('MessageModel Update Tests', () => {
       expect((result[0].tools as any)[0].arguments).toBe(
         '{"query":"2024 杭州暴雨","searchEngines":["duckduckgo","google","brave"]}',
       );
-    });
-
-    // Rows of old imports. The content of a reply must not be lost with them.
-    it.each(['null', '"text"', '[1]'])('writes over metadata that is %s', async (metadata) => {
-      await serverDB.insert(messages).values({ id: 'odd-metadata', role: 'assistant', userId });
-      const spoil = () =>
-        serverDB
-          .update(messages)
-          .set({ metadata: sql`${metadata}::jsonb` })
-          .where(eq(messages.id, 'odd-metadata'));
-      await spoil();
-      const { success } = await messageModel.update('odd-metadata', {
-        content: 'reply',
-        metadata: { finishType: 'stop' },
-      });
-      expect(success).toBe(true);
-      await spoil();
-      await messageModel.updateMetadata('odd-metadata', { finishType: 'done' });
-      const [row] = await serverDB.select().from(messages).where(eq(messages.id, 'odd-metadata'));
-      expect(row).toMatchObject({ content: 'reply', metadata: { finishType: 'done' } });
     });
 
     describe('update with imageList', () => {

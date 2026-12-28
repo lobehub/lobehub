@@ -1,0 +1,145 @@
+{
+  "cases": [
+    {
+      "go": true,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "what the Go engine writes"
+    },
+    {
+      "go": true,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_0123456789012345",
+      "note": "the shortest digest, digits only"
+    },
+    {
+      "go": true,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be63907da3a5c00312a13e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "the longest digest"
+    },
+    {
+      "go": true,
+      "id": "op_1798459200000_inbox-agent_V1StGXR8_Z5jdHi6B-myT_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "agent and topic with ids of an older form"
+    },
+    {
+      "go": true,
+      "id": "op_1798459200000_agt_go_tpc_go_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "agent and topic that contain the mark themselves"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_9fRnPApi",
+      "note": "what the previous engine writes"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_0a1b2c3d",
+      "note": "previous engine, its random part looks like hex"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_x_go_0a1b2c3d",
+      "note": "previous engine, topic id ends in the mark and the random part looks like hex"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_x_go_3e73d6f8d0a4be63907da3a5c00312a1_9fRnPApi",
+      "note": "previous engine, topic id contains the mark and a digest"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_go_tpc_lMs3V4bpXa5x_9fRnPApi",
+      "note": "previous engine, agent id contains the mark"
+    },
+    {
+      "go": false,
+      "id": "op_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "the form the Go engine had before its release, never in production"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be63907da3a5c00312a1_v3_0123456789abcdef01234567",
+      "note": "the trace id listed for older clients, not an operation"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be6",
+      "note": "digest too short"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be63907da3a5c00312a13e73d6f8d0a4be63907da3a5c00312a10",
+      "note": "digest too long"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3E73D6F8D0A4BE63907DA3A5C00312A1",
+      "note": "digest in upper case"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be63907da3a5c00312a1\n",
+      "note": "followed by a line break"
+    },
+    {
+      "go": false,
+      "id": "xop_1798459200000_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "does not start with the id"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200_agt_6OfrfD6sRP2x_tpc_lMs3V4bpXa5x_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "time in seconds"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "neither agent nor topic"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_l Ms3_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "a space inside"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_l\u000bMs3_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "a vertical tab inside, which not every language counts as a space"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_l\u00a0Ms3_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "a no-break space inside"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000_agt_6OfrfD6sRP2x_tpc_l\u4e2dMs3_go_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "a letter outside ASCII"
+    },
+    {
+      "go": false,
+      "id": "op_1798459200000",
+      "note": "only the first part, as typed to look a run up"
+    },
+    {
+      "go": false,
+      "id": "op_worktree_tpc_lMs3V4bpXa5x",
+      "note": "previous engine, first send into a worktree"
+    },
+    {
+      "go": false,
+      "id": "op_intervention_3e73d6f8d0a4be63907da3a5c00312a1",
+      "note": "previous engine, goes on after an answer"
+    },
+    {
+      "go": false,
+      "id": "op_V1StGXR8",
+      "note": "an operation of the browser"
+    },
+    {
+      "go": false,
+      "id": "",
+      "note": "empty"
+    }
+  ],
+  "pattern": "^op_[0-9]{13}_[!-~]+_go_[0-9a-f]{16,64}$"
+}

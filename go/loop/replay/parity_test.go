@@ -25,11 +25,11 @@ const recordedVersion = "2.3.11"
 
 // TestTurnsMatchTypeScript replays turns that the TypeScript runtime ran, and
 // compares every byte it sent and every row it left behind.
-// loop/scripts/record-turns.sh writes the files. LOOP_TURNS_DIR points the test at a
+// loop/scripts/record-turns.sh writes the files. AGENT_RUNTIME_TURNS_DIR points the test at a
 // larger generated set.
 func TestTurnsMatchTypeScript(t *testing.T) {
 	dir := "testdata"
-	if other := os.Getenv("LOOP_TURNS_DIR"); other != "" {
+	if other := os.Getenv("AGENT_RUNTIME_TURNS_DIR"); other != "" {
 		dir = other
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.turns.jsonl*"))

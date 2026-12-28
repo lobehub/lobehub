@@ -9,7 +9,6 @@ import type {
   OperationSkillSet,
   PipelineContextMetadata,
   ToolDiscoveryConfig,
-  UserMemoryData,
 } from '@lobechat/context-engine';
 import { mentionsTopic } from '@lobechat/context-engine';
 import { type ContextSnapshot, gatherContextFacts, runContextEngineering } from '@lobechat/mecha';
@@ -59,7 +58,6 @@ import {
   createBrowserContextFactProviders,
   resolveBrowserConnectorFeatures,
 } from './contextFactProviders';
-import { combineUserMemoryData, resolveTopicMemories, resolveUserPersona } from './memoryManager';
 import { resolveClientSkills } from './skillEngineering';
 
 const log = debug('context-engine:contextEngineering');
@@ -241,23 +239,6 @@ export const contextEngineeringDetailed = async ({
   const knowledgeBases = agentKnowledgeBases
     .filter((kb) => kb.enabled)
     .map((kb) => ({ description: kb.description, id: kb.id, name: kb.name }));
-
-  // Resolve user memories: topic memories and user persona are independent layers
-  // Both functions now read from cache only (no network requests) to avoid blocking sendMessage
-  let userMemoryData: UserMemoryData | undefined;
-  if (enableUserMemories) {
-    const topicMemories = resolveTopicMemories();
-    const persona = resolveUserPersona();
-    userMemoryData = combineUserMemoryData(topicMemories, persona);
-  }
-
-  const userMemoryConfig =
-    enableUserMemories && userMemoryData
-      ? {
-          enabled: enableUserMemories,
-          memories: userMemoryData,
-        }
-      : undefined;
 
   // Build tool discovery config if lobe-activator is enabled
   const enabledToolSet = new Set(tools || []);
@@ -450,11 +431,10 @@ export const contextEngineeringDetailed = async ({
       // NOTICE(@nekomeowww): required by builtin-tool-memory/src/systemRole.ts —
       // the browser knows the effective effort (agent override, else the user
       // setting), which the agent row alone cannot tell.
-      memory_effort: () => (userMemoryConfig ? (memoryContext?.effort ?? '') : ''),
+      memory_effort: () => (enableUserMemories ? (memoryContext?.effort ?? '') : ''),
     },
     world: {
       group: agentGroup,
-      userMemory: userMemoryConfig,
       userTimezone,
     },
   };

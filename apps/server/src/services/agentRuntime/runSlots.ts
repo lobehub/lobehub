@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import { and, inArray } from 'drizzle-orm';
 
 import type { AcquireAgentRunSlotResult } from '@/business/server/agent-run/runConcurrency';
@@ -46,7 +47,7 @@ const releaseSettledTurns = async (owner: AgentRunSlotOwner): Promise<boolean> =
   if (!readLoopDeployment()) return false;
   const { userId, workspaceId } = owner;
   const holders = await redisService.agentRunSlots.holders(workspaceId ? { workspaceId } : userId);
-  const turns = holders.filter((id) => id.startsWith('op_go_'));
+  const turns = holders.filter(isGoOperation);
   if (!turns.length) return false;
   const db = await getServerDB();
   const settled = await db

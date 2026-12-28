@@ -495,7 +495,7 @@ describe('TopicItem active state', () => {
           runningOperation: {
             assistantMessageId: 'msg',
             engine: 'go-v1',
-            operationId: 'op_go_1',
+            operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
           },
         }}
       />

@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { isGoOperation } from '@lobechat/const/operationId';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
@@ -137,7 +138,7 @@ export async function openPlayers(
       userInterventionConfig: { approvalMode: 'headless' },
       ...scenario.send,
     });
-    expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1' && !scenario.before);
+    expect(isGoOperation(operationId)).toBe(engine === 'go-v1' && !scenario.before);
     const noted: unknown[] = [];
     await scenario.act?.({
       db,
@@ -148,9 +149,9 @@ export async function openPlayers(
           .from(messages)
           .where(eq(messages.topicId, topicId));
         for (const { id } of rows) await redisService.contextReplay.discard(userId, id);
-        const kept = await redis.keys(`loop:context:*:${userId}:*`);
+        const kept = await redis.keys(`agent:context:*:${userId}:*`);
         const [run] = (await operations()).slice(-1);
-        if (run.id.startsWith('op_go_')) expect(kept).not.toHaveLength(0);
+        if (isGoOperation(run.id)) expect(kept).not.toHaveLength(0);
         if (kept.length > 0) await redis.del(...kept);
       },
       moveTopic: async () => {
@@ -250,10 +251,10 @@ export async function openPlayers(
     const actual = await play(scenario(), 'go-v1').catch((error) => {
       throw new Error(`${error}\n${worker.log.join('')}`);
     });
-    if (process.env.LOOP_INTEROP_DUMP)
+    if (process.env.AGENT_RUNTIME_INTEROP_DUMP)
       writeFileSync(
         path.join(
-          process.env.LOOP_INTEROP_DUMP,
+          process.env.AGENT_RUNTIME_INTEROP_DUMP,
           `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
         JSON.stringify({ actual, expected, log: worker.log.join('') }, null, 1),

@@ -1,7 +1,6 @@
 import { runsExternalAgent } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 
-import { opensOnGo } from '@/database/utils/agentEngine';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { directCommandId } from '@/server/services/agentLoop/identity';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';

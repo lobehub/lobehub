@@ -27,6 +27,7 @@ import {
   topics,
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { storedObject } from '../../utils/jsonObject';
 import { preserveLoopFields, withoutLoopFields } from '../../utils/loopMessageMetadata';
 import { notShareVisitorTopic } from '../../utils/shareVisitor';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
@@ -113,7 +114,7 @@ export class MessageWriteMutations extends MessageScope {
       await trx
         .update(topics)
         .set({
-          metadata: sql`coalesce(${topics.metadata},'{}'::jsonb)||'{"conversationMode":"agent"}'::jsonb`,
+          metadata: sql`${storedObject(topics.metadata)} || '{"conversationMode":"agent"}'::jsonb`,
         })
         .where(scope);
     }

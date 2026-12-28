@@ -131,8 +131,11 @@ describe('a turn Go does not know', () => {
 
   it('leaves a branch and a topic that belong to a later turn alone', async () => {
     const later = {
-      loopBranch: { activeTurnId: 'op_go_later', historyRev: 9 },
-      runningOperation: { operationId: 'op_go_later' },
+      loopBranch: {
+        activeTurnId: 'op_1798459200000_agt_a_tpc_later_go_0123456789abcdef',
+        historyRev: 9,
+      },
+      runningOperation: { operationId: 'op_1798459200000_agt_a_tpc_later_go_0123456789abcdef' },
     };
     await db
       .update(topics)

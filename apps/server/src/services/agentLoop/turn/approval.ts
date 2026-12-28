@@ -4,14 +4,14 @@ import type { UserInterventionConfig, UserToolConfig } from '@lobechat/types';
 
 import { UserModel } from '@/database/models/user';
 import { mergeContinuationUserInterventionConfig } from '@/server/routers/lambda/aiAgent/continuationInterventionConfig';
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
 
 import type { HostOperation } from '../host/operation';
 import type { TurnServices } from './services';
 
 /** Longer than a call waits for its decision. */
 const keepMs = 7 * 24 * 60 * 60_000;
-const key = (turnId: string) => `approval:${turnId}`;
+const key = (turnId: string): HostKey => `approval:${turnId}`;
 
 /** Called when a turn parks. The row of a turn does not say under which settings it runs. */
 export async function keepApproval(store: HostStore, turnId: string, approval?: Approval) {

@@ -65,7 +65,7 @@ export function turnServices(
       const request = create(SignalRequestSchema, { ...init, sentAtMs: BigInt(Date.now()) });
       return insist(() => client.signal(request));
     },
-    store: createHostStore(deployment.LOOP_DEPLOYMENT_ID),
+    store: createHostStore(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
     view: (init) => client.getView(create(GetViewRequestSchema, init)),
   };
 }

@@ -20,23 +20,23 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 const (
-	issuer           = "urn:lobehub:loop"
-	deviceAudience   = issuer + ":device"
-	terminalAudience = issuer + ":terminal"
-	lease            = 120 * time.Second
-	maxSessions      = 32768
-	maxUserSessions  = 512 // far more devices than one person has
-	maxPending       = 4096
+	lease           = 120 * time.Second
+	maxSessions     = 32768
+	maxUserSessions = 512 // far more devices than one person has
+	maxPending      = 4096
 )
 
 type Config struct {
-	RouteVersion                                                                                 uint64
-	Cluster                                                                                      *ClusterConfig
-	CheckpointRedisURL, DeploymentID, HostURL, JWTSecret, ServiceToken, ReceiptToken, GrantToken string
-	AllowedOrigins                                                                               []string
+	RouteVersion uint64
+	Cluster      *ClusterConfig
+	// Keys check the tickets of devices and terminals.
+	Keys                                                                              *verify.Verifier
+	CheckpointRedisURL, DeploymentID, HostURL, ServiceToken, ReceiptToken, GrantToken string
+	AllowedOrigins                                                                    []string
 }
 
 type Stats struct{ Devices, Terminals, Dispatches, Receipts, Pending uint64 }
@@ -117,13 +117,13 @@ type session struct {
 
 type claims struct {
 	jwt.RegisteredClaims
-	DeviceID            string `json:"deviceId"`
-	WorkspaceID         string `json:"workspaceId"`
-	TerminalID          string `json:"terminalId"`
+	DeviceID            string `json:"device_id"`
+	WorkspaceID         string `json:"device_workspace_id"`
+	TerminalID          string `json:"terminal_id"`
 	Access              string `json:"access"`
-	DeviceGrantRevision string `json:"deviceGrantRevision,omitempty"`
-	DeviceOwnerID       string `json:"deviceOwnerId,omitempty"`
-	BodyDigest          string `json:"bodyDigest,omitempty"`
+	DeviceGrantRevision string `json:"device_grant_revision"`
+	DeviceOwnerID       string `json:"device_owner_id"`
+	BodyDigest          string `json:"body_digest"`
 	deviceOwner         string
 }
 
@@ -135,21 +135,37 @@ func (c claims) target() Target {
 	return Target{UserID: subject, DeviceID: c.DeviceID, WorkspaceID: c.WorkspaceID}
 }
 
-func (h *Hub) verify(token, aud string) (claims, bool) {
+// verify returns what a ticket of this kind says. Only verify.ErrInvalid is about
+// the ticket: without the public keys nothing is known about it.
+func (h *Hub) verify(ctx context.Context, token string, kind verify.Expect) (claims, error) {
 	var c claims
 	if len(token) == 0 || len(token) > 4096 {
-		return c, false
+		return c, verify.ErrInvalid
 	}
-	_, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) { return []byte(h.cfg.JWTSecret), nil },
-		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(issuer), jwt.WithAudience(aud), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
-	rpc := aud == ptyAudience || aud == fileVersionAudience
-	if !rpc && (c.DeviceOwnerID != "" || c.BodyDigest != "") {
-		return c, false
+	found, err := h.cfg.Keys.Verify(ctx, token, kind)
+	if err != nil {
+		return c, err
 	}
-	if c.DeviceGrantRevision != "" && ((aud != terminalAudience && !rpc) || c.WorkspaceID == "" || len(c.DeviceGrantRevision) != 64 || h.cfg.GrantToken == "") {
-		return c, false
+	if err := found.Decode(&c); err != nil {
+		return claims{}, err
 	}
-	return c, err == nil && len(c.Audience) == 1 && c.IssuedAt != nil && c.ExpiresAt.After(c.IssuedAt.Time) && c.ExpiresAt.Sub(c.IssuedAt.Time) <= 5*time.Minute && c.target().valid()
+	rpc := kind.Purpose == verify.LoopTerminalRPC.Purpose || kind.Purpose == verify.LoopFileVersion.Purpose
+	if !rpc && (c.DeviceOwnerID != "" || c.BodyDigest != "") ||
+		c.DeviceGrantRevision != "" && (!rpc && kind.Purpose != verify.LoopTerminal.Purpose || c.WorkspaceID == "" || len(c.DeviceGrantRevision) != 64 || h.cfg.GrantToken == "") ||
+		!c.target().valid() {
+		return claims{}, verify.ErrInvalid
+	}
+	return c, nil
+}
+
+// refuse answers a request whose ticket is no good. It can be repeated with the
+// same ticket when the gateway has no keys to check it.
+func refuse(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, verify.ErrInvalid) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	Refuse(w, r)
 }
 
 func New(cfg Config) (*Hub, error) {
@@ -163,13 +179,16 @@ func New(cfg Config) (*Hub, error) {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, errors.New("device host base URL required")
 	}
-	keys := []string{cfg.ServiceToken, cfg.ReceiptToken, cfg.JWTSecret}
+	if cfg.Keys == nil {
+		return nil, errors.New("the device gateway has no keys to check tickets with")
+	}
+	keys := []string{cfg.ServiceToken, cfg.ReceiptToken}
 	if cfg.GrantToken != "" {
 		keys = append(keys, cfg.GrantToken)
 	}
 	for i, key := range keys {
 		if len(key) < 32 || strings.TrimSpace(key) != key || slices.Contains(keys[:i], key) {
-			return nil, errors.New("configure distinct gateway, device receipt, grant and JWT secrets of at least 32 bytes")
+			return nil, errors.New("configure distinct gateway, device receipt and grant secrets of at least 32 bytes")
 		}
 	}
 	peers, err := newReplicas(cfg.Cluster)

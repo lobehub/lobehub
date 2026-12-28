@@ -32,7 +32,7 @@ describe('a run of Go that a topic still names', () => {
       agentShareId,
       assistantMessageId: 'reply',
       engine: 'go-v1',
-      operationId: 'op_go_1',
+      operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
       topicId: 'topic',
     });
   const tickets = () => [

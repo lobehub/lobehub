@@ -10,7 +10,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
-import { agents, messages, topics, users } from '@/database/schemas';
+import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
 import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
@@ -108,17 +108,26 @@ describe('submitWorktreeTurn', () => {
     expect(old.topic.metadata!.scheduledRun).toMatchObject({
       operationId: `op_worktree_${old.topic.id}`,
     });
-    const { topic } = await submitWorktreeTurn(deps, {
-      ...input,
-      clientCapabilities: ['go-v1'],
-    }).finally(async () => {
+    const capable = { ...input, clientCapabilities: ['go-v1'] };
+    // The ID holds the time, so nothing but the topic tells a repeated request.
+    const [{ topic }, second, third] = await (async () => {
+      const both = await Promise.all([
+        submitWorktreeTurn(deps, capable),
+        submitWorktreeTurn(deps, capable),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return [...both, await submitWorktreeTurn(deps, capable)];
+    })().finally(async () => {
       vi.unstubAllEnvs();
       await useEngine({});
     });
+    for (const repeated of [second, third])
+      expect(repeated.topic.metadata!.scheduledRun).toEqual(topic.metadata!.scheduledRun);
+    expect(await db.$count(agentOperations, eq(agentOperations.topicId, input.topicId))).toBe(1);
     expect(topic.metadata!.harness).toBe('go-v1');
     const run = topic.metadata!.scheduledRun as { operationId: string };
     // The engine accepts no other form.
-    expect(run.operationId).toMatch(/^op_go_[\da-f]{32}$/);
+    expect(run.operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
     expect(await topicModel.findById(input.topicId)).toMatchObject({
       metadata: { harness: 'go-v1', scheduledRun: run },
       status: 'scheduled',

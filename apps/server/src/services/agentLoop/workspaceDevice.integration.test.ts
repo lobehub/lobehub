@@ -139,7 +139,7 @@ describe('public workspace device execution', () => {
     expect((await read())?.deviceOwnerId).toBe(holder);
   });
   it('keeps a terminal that a scoped approval opened, and nothing else', async () => {
-    const by = { operationId: 'op_go_asked' };
+    const by = { operationId: 'op_1798459200000_agt_a_tpc_asked_go_0123456789abcdef' };
     const ask = async (scope: 'once' | 'operation') => {
       const { request } = await grants.request({ deviceId, granteeId: userId, ...by });
       await grants.decide({
@@ -155,7 +155,9 @@ describe('public workspace device execution', () => {
       const id = await ask(scope);
       // Not for another run, and not for the person at a terminal of their own.
       expect(await access()).toBeUndefined();
-      expect(await access({ operationId: 'op_go_other' })).toBeUndefined();
+      expect(
+        await access({ operationId: 'op_1798459200000_agt_a_tpc_other_go_0123456789abcdef' }),
+      ).toBeUndefined();
       const opened = await access(by);
       expect(opened?.deviceOwnerId).toBe(holder);
       if (scope === 'once') expect(await access(by)).toBeUndefined();

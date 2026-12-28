@@ -4,7 +4,7 @@ const settings = vi.hoisted(() => ({
   INTERNAL_RPC_PORT: undefined as number | undefined,
   INTERNAL_RPC_TOKENS: [
     { name: 'oidc', token: 'token-of-oidc' },
-    { name: 'loop', token: 'token-of-loop' },
+    { name: 'agent-runtime', token: 'token-of-loop' },
   ],
 }));
 vi.mock('@/envs/internalRpc', () => ({ internalRpcEnv: settings }));
@@ -39,12 +39,12 @@ describe('the service of the execution engine', () => {
     for (const [name, value] of Object.entries({
       APP_URL: 'http://localhost:3010',
       INTERNAL_RPC_PORT: '3313',
-      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
-      LOOP_DEPLOYMENT_ID: 'local',
-      LOOP_GATEWAY_JWT_SECRET: 'j'.repeat(32),
-      LOOP_GATEWAY_URL: 'http://localhost:8001/',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://localhost:8002/',
+      INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
+      JWKS_KEY: 'configured',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+      AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:8001/',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002/',
     }))
       vi.stubEnv(name, value);
     const response = await onTurnEvent('token-of-loop');

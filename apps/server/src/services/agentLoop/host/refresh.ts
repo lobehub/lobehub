@@ -3,7 +3,7 @@ import type { SkillMeta } from '@lobechat/context-engine';
 import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
 
 import type { HostOperation } from './operation';
 import { openToolRuntime, type ToolRunFacts, type ToolStepFacts } from './runtime';
@@ -91,7 +91,7 @@ export async function materialsAfter(
 }
 
 const keepMs = 7 * 24 * 60 * 60_000;
-const startKey = (dispatchId: string) => `parent:${dispatchId}`;
+const startKey = (dispatchId: string): HostKey => `child:parent:${dispatchId}`;
 
 /** Before a call starts a child: whoever hands in its answer has only the child. */
 export async function keepParentCall(

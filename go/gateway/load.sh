@@ -23,8 +23,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=$arch go test -c -o "$work/gateway.test" ./gatew
 docker run --rm --network=none --read-only --tmpfs /tmp:rw,size=256m --memory=4g --cpus=4 \
   --pids-limit=512 --ulimit nofile=65536:65536 --cap-drop ALL --security-opt=no-new-privileges \
   --mount "type=bind,source=$work/gateway.test,target=/gateway.test,readonly" \
-  -e GOMAXPROCS=4 -e LOOP_LOAD_ISOLATED=1 -e LOOP_GATEWAY_LOAD_MODE="$mode" \
-  -e LOOP_GATEWAY_LOAD="${LOOP_GATEWAY_LOAD:-10000}" \
-  -e LOOP_GATEWAY_LOAD_CYCLE="${LOOP_GATEWAY_LOAD_CYCLE:-30s}" \
-  --entrypoint /gateway.test "${LOOP_LOAD_IMAGE:-redis:7-alpine}" \
+  -e GOMAXPROCS=4 -e AGENT_RUNTIME_LOAD_ISOLATED=1 -e AGENT_RUNTIME_GATEWAY_LOAD_MODE="$mode" \
+  -e AGENT_RUNTIME_GATEWAY_LOAD="${AGENT_RUNTIME_GATEWAY_LOAD:-10000}" \
+  -e AGENT_RUNTIME_GATEWAY_LOAD_CYCLE="${AGENT_RUNTIME_GATEWAY_LOAD_CYCLE:-30s}" \
+  --entrypoint /gateway.test "${AGENT_RUNTIME_LOAD_IMAGE:-redis:7-alpine}" \
   -test.timeout=9m -test.v -test.run="^${test_name}$"

@@ -16,7 +16,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 type testServer struct {
@@ -29,7 +31,7 @@ func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	server, err := New(Config{
 		ServiceToken:   rand.Text() + rand.Text(),
-		JWTSecret:      rand.Text() + rand.Text(),
+		Keys:           testticket.Keys(),
 		AllowedOrigins: []string{"https://example.test"},
 	})
 	if err != nil {
@@ -40,26 +42,15 @@ func newTestServer(t *testing.T) *testServer {
 	return &testServer{server, ts.URL, Init{OperationID: "op1", UserID: "owner", StreamID: "s1", Epoch: 1, AgentID: "agent", TopicID: "topic"}}
 }
 
-func validClaims(userID string) jwt.RegisteredClaims {
-	now := time.Now()
-	return jwt.RegisteredClaims{
-		Issuer: ticketIssuer, Audience: jwt.ClaimStrings{ticketAudience}, Subject: userID,
-		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(5 * time.Minute)),
-	}
-}
-
-func sign(t *testing.T, claims jwt.Claims, key string) string {
+// viewTicket is for one run.
+func viewTicket(t testing.TB, user, view, operation string) string {
 	t.Helper()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(key))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return token
+	return testticket.Sign(t, verify.LoopBrowser, user, map[string]any{"view": view, "operation_id": operation})
 }
 
 func (s *testServer) dial(t *testing.T, user string) *websocket.Conn {
 	t.Helper()
-	token := sign(t, validClaims(user), s.cfg.JWTSecret)
+	token := testticket.Browser(t, user)
 	ws, _, err := websocket.Dial(t.Context(), s.url+browserPath+"?clientId=client&token="+token, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": {"https://example.test"}},
 	})

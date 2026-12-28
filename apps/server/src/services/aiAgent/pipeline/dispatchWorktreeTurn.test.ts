@@ -138,7 +138,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('a turn submitted for the Go engine', () => {
-  const submitted = { ...run, operationId: 'op_go_1' };
+  const submitted = { ...run, operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef' };
   const start = () => dispatchWorktreeTurn(submitted, { db: {} as LobeChatDatabase, topic });
   beforeEach(() => {
     mocks.renameStart.mockResolvedValue(true);
@@ -151,7 +151,9 @@ describe('a turn submitted for the Go engine', () => {
 
     expect(mocks.renameStart).not.toHaveBeenCalled();
     expect(mocks.execAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ reservedOperationId: 'op_go_1' }),
+      expect.objectContaining({
+        reservedOperationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      }),
     );
   });
 
@@ -159,8 +161,12 @@ describe('a turn submitted for the Go engine', () => {
     await expect(start()).resolves.toMatchObject({ success: true });
 
     const operationId = mocks.renameStart.mock.calls[0][2];
-    expect(mocks.renameStart).toHaveBeenCalledExactlyOnceWith(topic.id, 'op_go_1', operationId);
-    expect(operationId).not.toMatch(/^op_go_/);
+    expect(mocks.renameStart).toHaveBeenCalledExactlyOnceWith(
+      topic.id,
+      'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      operationId,
+    );
+    expect(operationId).not.toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
     expect(mocks.execAgent).toHaveBeenCalledWith(
       expect.objectContaining({ reservedOperationId: operationId }),
     );

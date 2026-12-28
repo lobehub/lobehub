@@ -156,7 +156,7 @@ export async function createKubernetesLifecycle(
   const host = options.host ?? process;
   const logger = options.logger ?? console;
   const env = options.env ?? process.env;
-  const defaultTimeoutMs = env.LOOP_WORKER_URL
+  const defaultTimeoutMs = env.AGENT_RUNTIME_WORKER_URL
     ? GO_SHUTDOWN_TIMEOUT_MS
     : DEFAULT_SHUTDOWN_TIMEOUT_MS;
   let drainDelayMs =

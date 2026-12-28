@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { ExecAgentResult } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
@@ -31,7 +32,7 @@ import type { InternalExecAgentParams } from '../types';
 const log = debug('lobe-server:ai-agent-service');
 
 /** An operation the Go engine executes. */
-const isTurnId = (operationId: string) => operationId.startsWith('op_go_');
+const isTurnId = (operationId: string) => isGoOperation(operationId);
 
 export type MayStopRun = (operationId: string) => Promise<boolean>;
 

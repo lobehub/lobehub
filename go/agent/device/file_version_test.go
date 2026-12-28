@@ -1,13 +1,11 @@
 package device
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/golang-jwt/jwt/v5"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 func TestVersionQueryScope(t *testing.T) {
@@ -62,16 +60,11 @@ func TestFileVersionRPC(t *testing.T) {
 			}
 			const body = `{"api":"editFile","args":{"file_path":"/scope/notes"},"__loopDirectory":{"root":"/","path":"/scope"}}`
 			issue := func(raw string) string {
-				now := time.Now()
-				c := claims{RegisteredClaims: jwt.RegisteredClaims{Issuer: issuer, Subject: actor, Audience: jwt.ClaimStrings{fileVersionAudience}, ID: rand.Text(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(30 * time.Second))}, DeviceID: target.DeviceID, WorkspaceID: target.WorkspaceID, BodyDigest: digest([]byte(raw))}
+				revision := ""
 				if actor != target.UserID {
-					c.DeviceOwnerID, c.DeviceGrantRevision = target.UserID, strings.Repeat("a", 64)
+					revision = strings.Repeat("a", 64)
 				}
-				ticket, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(home.cfg.JWTSecret))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return ticket
+				return requestTicket(t, verify.LoopFileVersion, target, actor, revision, raw)
 			}
 			query := "&userId=alice"
 			if mode == "shared" {

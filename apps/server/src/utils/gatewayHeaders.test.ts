@@ -13,18 +13,20 @@ const { appEnv, gatewayEnv, loop } = vi.hoisted(() => ({
     GATEWAY_REQUEST_SECRET: undefined as string | undefined,
   },
   loop: {
-    LOOP_DEVICE_GATEWAY_URL: 'https://go-gateway.test',
-    LOOP_DEVICE_RECEIPT_TOKEN: 'receipt-token',
+    AGENT_RUNTIME_DEVICE_GATEWAY_URL: 'https://go-gateway.test',
+    AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'receipt-token',
   },
 }));
 vi.mock('@/envs/app', () => ({ appEnv }));
 vi.mock('@/envs/gateway', () => ({ gatewayEnv }));
 vi.mock('@/server/modules/AgentLoop/configuration', () => ({
-  goServesDevices: () => loop.LOOP_DEVICE_GATEWAY_URL,
+  goServesDevices: () => loop.AGENT_RUNTIME_DEVICE_GATEWAY_URL,
   readLoopDeployment: () => loop,
   requireLoopDeployment: () => loop,
 }));
-vi.mock('@/server/modules/AgentLoop/deviceProof', () => ({ deviceProof: async () => 'proof' }));
+vi.mock('@/server/modules/AgentLoop/tickets', () => ({
+  issueLoopRequestTicket: async () => 'proof',
+}));
 vi.mock('@/server/routers/lambda/device/guards', () => ({
   assertDeviceExecAllowed: async () => ({}),
   DeviceExecNeedsApproval: Error,

@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import {
   type AgentOperationCompletionReason,
   type AgentOperationStatus,
@@ -57,6 +58,7 @@ export interface AgentAbandonmentMark {
    */
   handoff?: Record<string, unknown>;
   phase: 'claimed' | 'finalized' | 'handoff_pending';
+  /** Why the run was given up. Set by the claim and kept through the later phases. */
   reason?: string;
 }
 
@@ -189,7 +191,7 @@ export class AgentOperationModel {
    * the primary key; only an idle reservation with the same identity may be initialized.
    */
   async recordStart(params: RecordOperationStartParams): Promise<void> {
-    if (params.operationId.startsWith('op_go_')) throw new Error('Reserved operation identity');
+    if (isGoOperation(params.operationId)) throw new Error('Reserved operation identity');
     const values = operationStart(params, this.userId, this.workspaceId);
     const reservationIdentity = and(
       eq(agentOperations.id, params.operationId),
@@ -533,13 +535,7 @@ export class AgentOperationModel {
    * that was already finalised.
    */
   async markAbandonmentFinalized(operationId: string): Promise<void> {
-    const mark: AgentAbandonmentMark = { phase: 'finalized' };
-    await this.db
-      .update(agentOperations)
-      .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
-      })
-      .where(and(eq(agentOperations.id, operationId), this.legacyOwnership()));
+    await this.replaceAbandonmentMark(operationId, { phase: 'finalized' });
   }
 
   /**
@@ -557,15 +553,23 @@ export class AgentOperationModel {
     operationId: string,
     handoff: Record<string, unknown>,
   ): Promise<void> {
-    const mark: AgentAbandonmentMark = {
+    await this.replaceAbandonmentMark(operationId, {
       at: new Date().toISOString(),
       handoff,
       phase: 'handoff_pending',
-    };
+    });
+  }
+
+  /** Move the mark to its next phase. The reason of the claim stays: often nothing else records it. */
+  private async replaceAbandonmentMark(
+    operationId: string,
+    mark: AgentAbandonmentMark,
+  ): Promise<void> {
+    const reason = sql`jsonb_strip_nulls(jsonb_build_object('reason', ${agentOperations.metadata} #> '{abandonment,reason}'))`;
     await this.db
       .update(agentOperations)
       .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
+        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || jsonb_build_object('abandonment', ${JSON.stringify(mark)}::jsonb || ${reason})`,
       })
       .where(and(eq(agentOperations.id, operationId), this.legacyOwnership()));
   }

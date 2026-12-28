@@ -7,12 +7,12 @@ import { afterEach, beforeEach, vi } from 'vitest';
 export const loopEnv = {
   APP_URL: 'http://localhost:3010',
   INTERNAL_RPC_PORT: '3313',
-  INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
-  LOOP_DEPLOYMENT_ID: 'test',
-  LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
-  LOOP_GATEWAY_URL: 'http://localhost:8001',
-  LOOP_SERVICE_TOKEN: 's'.repeat(32),
-  LOOP_WORKER_URL: 'http://localhost:8002',
+  INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
+  JWKS_KEY: 'configured',
+  AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
+  AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:8001',
+  AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+  AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002',
 };
 
 export const deployGo = () => {

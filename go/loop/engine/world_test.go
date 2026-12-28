@@ -100,7 +100,7 @@ func newWorld(t *testing.T) *world {
 	var err error
 	w.redis, err = durable.Open(testredis.URL(t), w.dep, 32)
 	w.ok(err)
-	db := testdb.Open(t, "../store/grants.sql", "lobehub_loop")
+	db := testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	w.sql, w.worker = db.Owner, db.Service(t)
 	t.Cleanup(func() {
 		ctx := context.Background()

@@ -67,7 +67,7 @@ describe('agentSteerQueueRouter.append — live run on the requested surface', (
     'waiting_for_human',
     'waiting_for_client',
   ] as const)('hands a message to an old %s Go turn of a thread', async (status) => {
-    const id = 'op_go_' + crypto.randomUUID().replaceAll('-', '');
+    const id = 'op_1798459200000_agt_a_tpc_b_go_' + crypto.randomUUID().replaceAll('-', '');
     const createdAt = new Date(Date.now() - 7 * 86400000);
     await startRun({
       id,
@@ -87,7 +87,10 @@ describe('agentSteerQueueRouter.append — live run on the requested surface', (
     expect(append).not.toHaveBeenCalled();
   });
   it('ignores idle Go reservations even on an otherwise matching surface', async () => {
-    await startRun({ id: 'op_go_' + crypto.randomUUID().replaceAll('-', ''), status: 'idle' });
+    await startRun({
+      id: 'op_1798459200000_agt_a_tpc_b_go_' + crypto.randomUUID().replaceAll('-', ''),
+      status: 'idle',
+    });
     await expect(appendTo({})).resolves.toEqual({ queued: false, reason: 'idle' });
     expect(append).not.toHaveBeenCalled();
     expect(queue).not.toHaveBeenCalled();

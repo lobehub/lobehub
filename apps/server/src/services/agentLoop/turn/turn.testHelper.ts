@@ -17,7 +17,7 @@ import { memoryStore } from '@/server/services/redis/loopHost';
 
 import type { SignalInit, TurnServices } from './services';
 
-export const turnId = 'op_go_0123456789abcdef0123456789abcdef';
+export const turnId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
 
 export const answer = (
   status = SignalStatus.ACCEPTED,

@@ -116,7 +116,8 @@ describe('runs of the Go engine', () => {
   it.each(['linked', 'reserved'])(
     'excludes %s Go rows from every legacy lease and wait transition',
     async (kind) => {
-      const id = kind === 'linked' ? operation.id : 'op_go_' + 'f'.repeat(32);
+      const id =
+        kind === 'linked' ? operation.id : 'op_1798459200000_agt_a_tpc_b_go_' + 'f'.repeat(32);
       const metadata = kind === 'linked' ? { loop: { deploymentId: 'local' } } : {};
       if (kind === 'reserved') {
         await expect(model.recordStart({ ...scope, operationId: id })).rejects.toThrow('Reserved');

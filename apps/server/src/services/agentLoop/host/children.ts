@@ -23,7 +23,7 @@ export interface ChildParent {
 }
 
 /**
- * Assembles the context of a child turn and starts it. A repeated `turnId`
+ * Assembles the context of a child turn and starts it. A repeated `key`
  * must return the first result, because a call can be sent more than once.
  *
  * Neither function writes a row of the parent. The tool row and the anchors
@@ -35,11 +35,11 @@ export interface ChildLauncher {
     parent: ChildParent,
   ) => Promise<CancelVirtualSubAgentResult>;
   startMember: (
-    params: ExecGroupMemberParams & { turnId: string },
+    params: ExecGroupMemberParams & { key: string },
     parent: ChildParent,
   ) => Promise<ExecGroupMemberResult>;
   startSubAgent: (
-    params: ExecVirtualSubAgentParams & { turnId: string },
+    params: ExecVirtualSubAgentParams & { key: string },
     parent: ChildParent,
   ) => Promise<ExecSubAgentResult>;
   /**

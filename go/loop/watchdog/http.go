@@ -2,7 +2,6 @@ package watchdog
 
 import (
 	"context"
-	"crypto/subtle"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,9 +10,9 @@ import (
 	"time"
 )
 
-// Handler serves probes and metrics. A check that has not succeeded for a
+// Handler serves probes. A check that has not succeeded for a
 // while makes the replica unready, which is the alert for the watchdog itself.
-func (w *Watchdog) Handler(metricsToken string) http.Handler {
+func (w *Watchdog) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(out http.ResponseWriter, r *http.Request) {
@@ -25,16 +24,6 @@ func (w *Watchdog) Handler(metricsToken string) http.Handler {
 		}
 		out.WriteHeader(http.StatusOK)
 	})
-	if metricsToken != "" {
-		mux.HandleFunc("GET /internal/v1/metrics", func(out http.ResponseWriter, r *http.Request) {
-			if subtle.ConstantTimeCompare([]byte("Bearer "+metricsToken), []byte(r.Header.Get("Authorization"))) != 1 {
-				http.Error(out, "unauthenticated", http.StatusUnauthorized)
-				return
-			}
-			out.Header().Set("Content-Type", "text/plain; version=0.0.4")
-			_, _ = out.Write([]byte(w.metrics()))
-		})
-	}
 	return mux
 }
 
@@ -49,20 +38,21 @@ func (w *Watchdog) stale() (names []string) {
 	return names
 }
 
+// metrics are for the port of their own that they get. This one has none.
 func (w *Watchdog) metrics() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var b strings.Builder
 	write := func(kind string, values map[string]float64) {
 		for _, name := range slices.Sorted(maps.Keys(values)) {
-			fmt.Fprintf(&b, "# TYPE loop_watchdog_%s %s\nloop_watchdog_%s %g\n", name, kind, name, values[name])
+			fmt.Fprintf(&b, "# TYPE agent_runtime_watchdog_%s %s\nagent_runtime_watchdog_%s %g\n", name, kind, name, values[name])
 		}
 	}
 	write("gauge", w.gauges)
 	write("counter", w.counters)
-	b.WriteString("# TYPE loop_watchdog_alerts gauge\n")
+	b.WriteString("# TYPE agent_runtime_watchdog_alerts gauge\n")
 	for _, c := range w.checks {
-		fmt.Fprintf(&b, "loop_watchdog_alerts{check=%q} %d\n", c.Name, len(c.active))
+		fmt.Fprintf(&b, "agent_runtime_watchdog_alerts{check=%q} %d\n", c.Name, len(c.active))
 	}
 	return b.String()
 }

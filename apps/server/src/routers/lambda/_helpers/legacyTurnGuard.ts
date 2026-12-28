@@ -1,4 +1,5 @@
 import { runsExternalAgent } from '@lobechat/const';
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { ChatTopicMetadata, SendMessageGatewayHandoff } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
@@ -46,7 +47,7 @@ export function assertLegacyOperation(operation: {
   id: string;
   metadata?: Record<string, unknown> | null;
 }) {
-  if (operation.metadata?.loop || operation.id.startsWith('op_go_')) requiresGateway();
+  if (operation.metadata?.loop || isGoOperation(operation.id)) requiresGateway();
 }
 
 type AgentReader = Pick<AgentModel, 'getAgentToolPolicy'>;

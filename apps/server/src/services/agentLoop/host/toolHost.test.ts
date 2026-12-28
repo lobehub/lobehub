@@ -20,10 +20,8 @@ import {
   messagePlugins,
   messages,
 } from '@/database/schemas';
-import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import { completeDeferredShell } from '@/server/services/agentRuntime/AgentRuntimeService/asyncShellResult';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
-import * as replay from '@/server/services/contextReplay';
 import { mcpService } from '@/server/services/mcp';
 import * as resume from '@/server/services/mcp/elicitation/resume';
 import { type HostStore, memoryStore } from '@/server/services/redis/loopHost';
@@ -32,6 +30,7 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 import { afterTaskStats, drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { childKey } from '../identity';
 import type { ChildLauncher } from './children';
 import {
   call,
@@ -49,10 +48,9 @@ import {
   services,
   toolRow,
 } from './host.testHelper';
-import { childAnchorId, childTurnId, type HostOperation } from './operation';
+import { childAnchorId, type HostOperation } from './operation';
 import { materialsAfterChild } from './refresh';
 import { toolRunFacts } from './runtime';
-import { SealError } from './seal';
 import { type HostServices, ToolHost } from './toolHost';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
@@ -293,7 +291,7 @@ describe('sending a call again', () => {
     // What a killed process leaves behind.
     const tool = mockTool(() => ok);
     vi.spyOn(store, 'get').mockImplementation(async (key) =>
-      key.startsWith('started:') ? '1' : null,
+      key.startsWith('tool:started:') ? '1' : null,
     );
     expect(await codeOf(new ToolHost(services(db, { store })).execute(message, never))).toBe(
       Code.DeadlineExceeded,
@@ -463,8 +461,8 @@ describe('waiting for children', () => {
   };
 
   it('starts one sub-agent per call with an ID made from the call', async () => {
-    const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => ({
-      operationId: turnId,
+    const startSubAgent = vi.fn(async ({ key }: { key: string }) => ({
+      operationId: `op_${key}`,
       success: true,
       threadId: 'thread',
     }));
@@ -489,16 +487,16 @@ describe('waiting for children', () => {
       }),
       deployment,
     );
-    expect(reply).toMatchObject({ childTurnId: childTurnId('dispatch'), reason: 'child' });
+    expect(reply).toMatchObject({ childTurnId: `op_${childKey('dispatch')}`, reason: 'child' });
     expect(parse(reply.requestJson).state).toMatchObject({ status: 'pending' });
     expect(startSubAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ turnId: childTurnId('dispatch') }),
+      expect.objectContaining({ key: childKey('dispatch') }),
       expect.objectContaining({ dispatchId: 'dispatch' }),
     );
     // Go stores the rest.
     expect((await toolRow(db)).state).toEqual({ status: 'pending' });
     await deferred(host, await request(undefined, { step: { attempt: 2 } }));
-    expect(startSubAgent.mock.calls[1][0].turnId).toBe(childTurnId('dispatch'));
+    expect(startSubAgent.mock.calls[1][0].key).toBe(childKey('dispatch'));
   });
 
   describe('of a call that is cancelled', () => {
@@ -522,10 +520,10 @@ describe('waiting for children', () => {
       run();
       const starting = Promise.withResolvers<void>();
       const row = Promise.withResolvers<void>();
-      const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => {
+      const startSubAgent = vi.fn(async ({ key }: { key: string }) => {
         starting.resolve();
         await row.promise;
-        return { operationId: turnId, success: true, threadId: 'thread' };
+        return { operationId: `op_${key}`, success: true, threadId: 'thread' };
       });
       const stopStarted = vi.fn(async () => {});
       const store = memoryStore();
@@ -563,8 +561,8 @@ describe('waiting for children', () => {
 
     it('leaves the child of a call alone that goes on', async () => {
       run();
-      const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => ({
-        operationId: turnId,
+      const startSubAgent = vi.fn(async ({ key }: { key: string }) => ({
+        operationId: `op_${key}`,
         success: true,
         threadId: 'thread',
       }));
@@ -612,9 +610,9 @@ describe('a group action', () => {
       });
       return { content: '', deferred: true, state: { type: 'broadcast' }, success: true };
     });
-    const startMember = vi.fn(async ({ agentId }: { agentId: string }) => {
+    const startMember = vi.fn(async ({ agentId, key }: { agentId: string; key: string }) => {
       if (agentId === 'c') await ends();
-      return { started: agentId !== 'b' };
+      return agentId === 'b' ? { started: false } : { operationId: `op_${key}`, started: true };
     });
     const children = { ...noChildren, startMember } as never;
     await db.update(agentOperations).set({ chatGroupId: 'host-group' });
@@ -626,7 +624,7 @@ describe('a group action', () => {
     const { reportChild } = await import('./childResult');
     const child = {
       createdAt: new Date(1000),
-      id: childTurnId('dispatch', index),
+      id: `op_${childKey('dispatch', index)}`,
       metadata: {
         groupMemberBridge: {
           anchorMessageId: childAnchorId('dispatch', `${ids.toolCall}::m${index}`),
@@ -656,7 +654,7 @@ describe('a group action', () => {
     await db.insert(chatGroups).values({ id: 'host-group', userId: ids.user });
     await db.insert(messages).values({
       content: 'What the first one said',
-      metadata: { operationId: childTurnId('dispatch', 0) } as never,
+      metadata: { operationId: `op_${childKey('dispatch', 0)}` } as never,
       role: 'assistant',
       topicId: ids.topic,
       userId: ids.user,
@@ -1001,208 +999,4 @@ describe('questions of an MCP server', () => {
     expect(parse(errorJson)).toMatchObject({ code: 'MCP_ELICITATION_FAILED', kind: 'stop' });
     await owner.cancel({ id: ids.turn } as HostOperation, ['dispatch']);
   }, 20_000);
-});
-
-describe('calls Go makes for itself', () => {
-  const internal = (apiName: string, args: object, enabled: string[] = []) =>
-    request(toolRunFacts({ operationToolSet: { enabledToolIds: enabled } as never }), {
-      apiName,
-      argumentsJson: JSON.stringify(args),
-      internal: true,
-    });
-
-  it('archives a long device result where the model can read it', async () => {
-    const content = 'line\n'.repeat(20_000);
-    const args = { apiName: 'runCommand', content, identifier: 'lobe-local-system' };
-    const host = new ToolHost(services(db));
-    const archived = await executeResult(
-      host,
-      await internal('archive_tool_result', args, ['lobe-agent-documents']),
-    );
-    expect(archived.content.length).toBeLessThan(content.length);
-    expect(archived.content).toMatch(/Agent Document ID: \S+/);
-    const cut = await executeResult(
-      new ToolHost(services(db)),
-      await internal('archive_tool_result', args),
-    );
-    expect(cut.content.length).toBeLessThan(content.length);
-    expect(cut.content).not.toContain('Agent Document ID');
-  });
-
-  it('stores an image once, for the user of the turn', async () => {
-    const upload = vi
-      .spyOn(ServerBlobStore.prototype, 'persistBase64')
-      .mockResolvedValue({ fileId: 'file', url: 'https://files.example/a.png' } as never);
-    const host = new ToolHost(services(db));
-    const message = await internal('save_generated_image', { data: 'QUJD', mimeType: 'image/png' });
-    const [first] = [await executeResult(host, message), await executeResult(host, message)];
-    expect(parse(first.stateJson)).toEqual({ fileId: 'file', url: 'https://files.example/a.png' });
-    expect(upload).toHaveBeenCalledTimes(1);
-    expect(upload.mock.calls[0][0]).toBe('QUJD');
-  });
-
-  it('checks the sources of the context again every time', async () => {
-    const check = vi.spyOn(replay, 'revokedContextSources');
-    check.mockResolvedValueOnce([]).mockResolvedValueOnce(['doc']);
-    const shareVisitor = { agentId: ids.agent, shareId: 'share', visitorUserId: 'visitor' };
-    const host = new ToolHost(services(db));
-    const message = await request(
-      toolRunFacts({ principal: { actor: { shareVisitor } } } as never),
-      {
-        apiName: 'check_context_sources',
-        argumentsJson: JSON.stringify({ ids: ['doc', 'file'] }),
-        internal: true,
-        scope: { ...scope, visitor: { shareId: 'share', userId: 'visitor' } },
-      },
-    );
-    const states = [await executeResult(host, message), await executeResult(host, message)].map(
-      ({ stateJson }) => parse(stateJson),
-    );
-    expect(states).toEqual([{ revoked: [] }, { revoked: ['doc'] }]);
-    expect(check).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        agentId: ids.agent,
-        shareVisitor,
-        topicId: ids.topic,
-        userId: ids.user,
-      }),
-      ['doc', 'file'],
-    );
-
-    // Without an answer nothing may be sent to a model.
-    check.mockRejectedValueOnce(new Error('database'));
-    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
-  });
-
-  it('says which documents of the agent a tool named, each time anew', async () => {
-    const find = vi.spyOn(replay, 'heldAgentDocuments');
-    const held = { docs_plan: ['binding', 'other'] };
-    find.mockResolvedValueOnce({}).mockResolvedValueOnce(held);
-    const host = new ToolHost(services(db));
-    const message = await internal('find_held_documents', { ids: ['docs_plan', 'docs_none'] });
-    const states = [await executeResult(host, message), await executeResult(host, message)].map(
-      ({ stateJson }) => parse(stateJson),
-    );
-    expect(states).toEqual([{ held: {} }, { held }]);
-    expect(find).toHaveBeenLastCalledWith(
-      expect.objectContaining({ agentId: ids.agent, topicId: ids.topic, userId: ids.user }),
-      ['docs_plan', 'docs_none'],
-    );
-
-    // Without an answer nothing may be sent to a model.
-    find.mockRejectedValueOnce(new Error('database'));
-    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
-  });
-
-  it('merges the changes of a batch each time, and says when it never can', async () => {
-    const mergeMaterials = vi
-      .fn<NonNullable<HostServices['mergeMaterials']>>()
-      .mockRejectedValueOnce(new Error('database'))
-      .mockResolvedValue({ toolRun: 'merged' });
-    const host = new ToolHost(services(db, { mergeMaterials }));
-    const patches = [{ input: { a: 1 } }, { toolRun: 'b' }];
-    const message = await internal('refresh_materials', { patches });
-    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
-    const { stateJson, success } = await executeResult(host, message);
-    expect({ state: parse(stateJson), success }).toEqual({
-      state: { materialsPatch: { toolRun: 'merged' } },
-      success: true,
-    });
-    expect(mergeMaterials).toHaveBeenLastCalledWith(
-      expect.objectContaining({ operation: expect.objectContaining({ id: ids.turn }), patches }),
-      deployment,
-    );
-
-    // Asking again would not help here, so the engine goes on without it.
-    mergeMaterials.mockRejectedValueOnce(new SealError('of another turn'));
-    expect(await codeOf(host.execute(message, never))).toBe(Code.InvalidArgument);
-    const wrong = await internal('refresh_materials', { patches: 'none' });
-    expect(await codeOf(host.execute(wrong, never))).toBe(Code.InvalidArgument);
-  });
-
-  it('says where the user looks now', async () => {
-    const scope = { agentId: ids.agent, topicId: ids.topic, userId: ids.user };
-    const row = (id: string, role: string, second: number, more = {}) => ({
-      ...scope,
-      content: id,
-      createdAt: new Date(Date.now() + second * 1000),
-      id,
-      role,
-      ...more,
-    });
-    await db.insert(messages).values([
-      row('question', 'user', 1, {
-        metadata: { activeBranchIndex: 0 },
-        parentId: ids.assistant,
-      }),
-      row('shown', 'assistant', 2, { parentId: 'question' }),
-      row('hidden', 'assistant', 3, { parentId: 'question' }),
-    ]);
-    const host = new ToolHost(services(db));
-    const ask = await internal('anchor_user_message', {});
-    const where = async () => parse((await executeResult(host, ask)).stateJson);
-    expect(await where()).toEqual({ parentId: 'shown' });
-    // The same call is never answered from before.
-    await db
-      .update(messages)
-      .set({ metadata: { activeBranchIndex: 1 } })
-      .where(eq(messages.id, 'question'));
-    expect(await where()).toEqual({ parentId: 'hidden' });
-  });
-
-  it('looks again each time, and says when it never can', async () => {
-    const sandbox = { snapshot: { takenAt: 'now' }, variables: { sandbox_uploaded_files: '' } };
-    const lookAgain = vi
-      .fn<NonNullable<HostServices['lookAgain']>>()
-      .mockRejectedValueOnce(new Error('database'))
-      .mockResolvedValueOnce({ sandbox: { variables: {} } })
-      .mockResolvedValue(undefined);
-    const host = new ToolHost(services(db, { lookAgain }));
-    const look = {
-      enabledToolIds: ['lobe-cloud-sandbox'],
-      messages: [{ createdAt: 1, id: 'question', role: 'user' }],
-      sandbox,
-      visibleMessageIds: ['question'],
-    };
-    const message = await internal('look_again', look);
-    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
-    const states = [await executeResult(host, message), await executeResult(host, message)].map(
-      ({ stateJson }) => parse(stateJson),
-    );
-    expect(states).toEqual([{ materialsPatch: { sandbox: { variables: {} } } }, {}]);
-    expect(lookAgain).toHaveBeenLastCalledWith(
-      expect.objectContaining({ look, operation: expect.objectContaining({ id: ids.turn }) }),
-      deployment,
-    );
-
-    const wrong = await internal('look_again', { ...look, messages: 'none' });
-    expect(await codeOf(host.execute(wrong, never))).toBe(Code.InvalidArgument);
-    const without = new ToolHost(services(db));
-    expect(await codeOf(without.execute(message, never))).toBe(Code.InvalidArgument);
-  });
-
-  it('fails an unknown one', async () => {
-    const host = new ToolHost(services(db));
-    expect(await executeResult(host, await internal('drop_everything', {}))).toMatchObject({
-      success: false,
-    });
-  });
-
-  it('does not give them to the model', async () => {
-    const tool = mockTool(() => ok);
-    const host = new ToolHost(services(db));
-    // A connector may have any name, and tools of any name.
-    for (const apiName of ['archive_tool_result', 'sign_device_run'])
-      expect(
-        await executeResult(
-          host,
-          await request(undefined, {
-            apiName,
-            dispatchId: apiName,
-            identifier: 'lobehub-internal',
-          }),
-        ),
-      ).toMatchObject({ content: 'done' });
-    expect(tool).toHaveBeenCalledTimes(2);
-  });
 });

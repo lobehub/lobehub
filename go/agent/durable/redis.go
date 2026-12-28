@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
 const (
@@ -35,7 +37,7 @@ func Partition(id string) int { return int(sha256.Sum256([]byte(id))[0]) % Parti
 // installations never share an index. A partition's due set and Turn keys
 // can be updated atomically without cross-slot access.
 func Prefix(deployment string, partition int) string {
-	return "loop:exec:v1:{" + digest(deployment) + ":" + strconv.Itoa(partition) + "}:"
+	return keys.Exec + "{" + digest(deployment) + ":" + strconv.Itoa(partition) + "}:"
 }
 
 func TurnKey(deployment, turn string) string {

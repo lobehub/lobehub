@@ -12,7 +12,7 @@ import { clean, deployment, ids, seed } from '../host/host.testHelper';
 import { toolCatalog } from '../toolCatalog';
 import { giveUpAfterMs, launch, restart, restartAfterMs } from './launch';
 
-const turnId = 'op_go_0123456789abcdef0123456789abcdef';
+const turnId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
 const mocks = vi.hoisted(() => ({
   buildRunState: vi.fn(),
   buildStartRequest: vi.fn(),
@@ -46,7 +46,7 @@ const accept = async (ageMs = 0, loop: object = {}) => {
         _hooks: [{ id: 'hook', type: 'afterStep' }],
         loop: {
           ask: 'sealed',
-          deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+          deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
           generation: 1,
           ...loop,
         },

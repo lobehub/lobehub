@@ -200,7 +200,7 @@ describe('AgentInterventionRepository', () => {
   });
 
   it('leaves an operation of the Go engine to go on by itself', async () => {
-    const goOperationId = 'op_go_agent-intervention-repo';
+    const goOperationId = 'op_1798459200000_agt_a_tpc_agent-intervention-repo_go_0123456789abcdef';
     await serverDB.insert(agentOperations).values({
       id: goOperationId,
       status: 'waiting_for_human',

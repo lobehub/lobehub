@@ -1,8 +1,6 @@
 import type { LobeChatDatabase } from '@/database/type';
-import {
-  issueLoopGatewayTicket,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
+import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { issueLoopGatewayTicket } from '@/server/modules/AgentLoop/tickets';
 
 import { isEnded } from './host/operation';
 import { findTurn, turnNotFound, visitorOf } from './turn/access';
@@ -39,12 +37,9 @@ export async function issueVisitorTicket(
     throw turnNotFound();
   return {
     engine: 'go-v1' as const,
-    gatewayUrl: deployment.LOOP_GATEWAY_URL,
+    gatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL,
     operationId,
     scope: 'visitor' as const,
-    token: await issueLoopGatewayTicket(visitorUserId, deployment, {
-      operationId,
-      scope: 'visitor',
-    }),
+    token: await issueLoopGatewayTicket(visitorUserId, { operationId, scope: 'visitor' }),
   };
 }

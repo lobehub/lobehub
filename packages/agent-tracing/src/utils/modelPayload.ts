@@ -44,10 +44,13 @@ type ModelPayload = {
   tools?: unknown[];
 };
 
-const cache = new WeakMap<
-  readonly StepSnapshot[],
-  { length: number; payloads: Map<number, ModelPayload> }
->();
+interface Payloads {
+  byIndex: Map<number, ModelPayload>;
+  byStep: Map<StepSnapshot, ModelPayload>;
+  length: number;
+}
+
+const cache = new WeakMap<readonly StepSnapshot[], Payloads>();
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -57,11 +60,12 @@ const record = (value: unknown): Record<string, unknown> =>
  * Older runtime traces keep a partial request on context.payload and may
  * record an unchanged toolset once. Resolve refs once per immutable snapshot,
  * including when inspecting all calls of a long trajectory. */
-export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number): ModelPayload {
+function payloadsOf(steps: readonly StepSnapshot[]): Payloads {
   const cached = cache.get(steps);
-  if (cached?.length === steps.length) return cached.payloads.get(stepIndex) ?? {};
+  if (cached?.length === steps.length) return cached;
   const engines = resolveContextEngineSteps(steps);
-  const payloads = new Map<number, ModelPayload>();
+  const byIndex = new Map<number, ModelPayload>();
+  const byStep = new Map<StepSnapshot, ModelPayload>();
   let tools: unknown[] | undefined;
   for (const step of [...steps].sort((a, b) => a.stepIndex - b.stepIndex)) {
     if (missingModelEvidence(step)) {
@@ -82,28 +86,42 @@ export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number
     const raw = complete ? input.tools : (runtime.tools ?? input.tools);
     const currentTools = Array.isArray(raw) ? raw : complete ? [] : undefined;
     if (currentTools !== undefined) tools = currentTools;
-    payloads.set(step.stepIndex, {
+    const payload = {
       currentTools,
       params: Object.keys(params).length ? params : undefined,
       tools,
-    });
+    };
+    byStep.set(step, payload);
+    // The previous engine can record an index twice. The first record is the call, and tools
+    // that only the second one has still count.
+    const first = byIndex.get(step.stepIndex);
+    if (!first) byIndex.set(step.stepIndex, payload);
+    else if (!step.loop) byIndex.set(step.stepIndex, { ...first, tools });
   }
-  cache.set(steps, { length: steps.length, payloads });
-  return payloads.get(stepIndex) ?? {};
+  const payloads = { byIndex, byStep, length: steps.length };
+  cache.set(steps, payloads);
+  return payloads;
 }
+
+export const modelPayloadAt = (steps: readonly StepSnapshot[], stepIndex: number): ModelPayload =>
+  payloadsOf(steps).byIndex.get(stepIndex) ?? {};
+
+/** Of this very record, also when another one has the same index. */
+export const modelPayloadOf = (steps: readonly StepSnapshot[], step: StepSnapshot): ModelPayload =>
+  payloadsOf(steps).byStep.get(step) ?? modelPayloadAt(steps, step.stepIndex);
 
 /** The function definitions to show for one step. The previous engine records
  * them only on the steps that rebuilt them, and only those steps show them. */
 export const shownTools = (step: StepSnapshot, steps: readonly StepSnapshot[]) =>
   step.loop
-    ? modelPayloadAt(steps, step.stepIndex).tools
+    ? modelPayloadOf(steps, step).tools
     : (step.context?.payload as { tools?: unknown[] } | undefined)?.tools;
 
 /** A detached Go step has no preceding pool. Materialize its model parameters
  * without expanding or editing the archived snapshot. */
 export function resolvedContext(step: StepSnapshot, steps: readonly StepSnapshot[]) {
   if (!step.loop || step.stepType !== 'call_llm') return step.context;
-  const { params, tools } = modelPayloadAt(steps, step.stepIndex);
+  const { params, tools } = modelPayloadOf(steps, step);
   if (!params && !tools) return step.context;
   return {
     phase: 'call_llm',

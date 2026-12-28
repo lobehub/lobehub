@@ -1,32 +1,17 @@
 'use client';
 
-import { ActionIcon, Button, DropdownMenu, Empty, Flexbox, Text } from '@lobehub/ui';
-import { SkillsIcon } from '@lobehub/ui/icons';
-import { MoreHorizontalIcon } from 'lucide-react';
-import { useState } from 'react';
+import { Button, Flexbox, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import AsyncError from '@/components/AsyncError';
-import PublishedTime from '@/components/PublishedTime';
-import DelayedFallback from '@/components/Skeleton/Delayed';
-import { SkillContentSkeleton } from '@/components/Skeleton/SkillPage';
+import AgentOwnedSkillDetailContent from '@/features/AgentOwnedSkillModal/DetailContent';
 import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
-import {
-  agentOwnedSkillActions,
-  agentOwnedSkillSelectors,
-  useAgentOwnedSkillStore,
-} from '@/store/agentOwnedSkill';
-import { isTrpcErrorCode } from '@/utils/trpcError';
+import { usePortalShareUrl } from '@/features/Portal/components/PortalMoreMenu/shareUrl';
 
 import NoteBox from './NoteBox';
 import PanelHero from './PanelHero';
 import { PanelContent } from './SidePanel';
-import SkillFiles from './SkillFiles';
 import type { Assistant, OwnSkill } from './useAssistants';
-
-/** The latest versions; the rest are one click away. */
-const SHOWN_VERSIONS = 3;
 
 interface OwnSkillPanelProps {
   assistant: Assistant;
@@ -37,35 +22,23 @@ interface OwnSkillPanelProps {
 
 /** A skill an assistant wrote for itself: nobody else has it until it joins the library. */
 const OwnSkillPanel = ({ assistant, onClose, onPromote, skill }: OwnSkillPanelProps) => {
-  const { t } = useTranslation(['setting', 'chat', 'common']);
-  const [all, setAll] = useState(false);
-  const params = { agentId: skill.agentId, skillId: skill.id };
-  const { error, revalidate } = agentOwnedSkillActions.useFetchSkillDetail(params);
-  const detail = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillDetail(params));
-  const { buildMenuItems } = useAgentOwnedSkillMenu(skill.agentId, assistant.mine, onClose);
-  const missing = isTrpcErrorCode(error, 'NOT_FOUND');
-  const versions = detail?.versions ?? [];
-  const menu = buildMenuItems({ id: skill.id, name: skill.title || skill.name }).filter(
-    // The notice below has the button.
-    (item) => !!item && 'key' in item && item.key === 'delete',
-  );
+  const { t } = useTranslation(['setting', 'chat']);
+  const title = skill.title || skill.name;
+  const { remove } = useAgentOwnedSkillMenu(skill.agentId, assistant.mine, onClose);
+  const copyLink = usePortalShareUrl(`/skills/${skill.id}`);
 
   return (
-    <PanelContent
-      actions={
-        menu.length > 0 && (
-          <DropdownMenu items={menu} placement={'bottomRight'}>
-            <ActionIcon icon={MoreHorizontalIcon} size={'small'} title={t('common:more')} />
-          </DropdownMenu>
-        )
-      }
-      onClose={onClose}
-    >
-      <Flexbox gap={20} padding={16}>
+    <PanelContent title={title} onClose={onClose}>
+      <Flexbox flex={'none'} gap={16} paddingBlock={'16px 8px'} paddingInline={16}>
         <PanelHero
           description={skill.description}
           name={skill.name}
-          title={skill.title || skill.name}
+          title={title}
+          version={skill.latestVersion}
+          menu={{
+            copyLink,
+            delete: assistant.mine ? () => remove({ id: skill.id, name: title }) : undefined,
+          }}
         />
         <NoteBox row>
           <AgentAvatar
@@ -94,55 +67,8 @@ const OwnSkillPanel = ({ assistant, onClose, onPromote, skill }: OwnSkillPanelPr
             </Button>
           )}
         </NoteBox>
-        {versions.length > 0 && (
-          <Flexbox gap={8}>
-            <Text fontSize={12} type={'secondary'}>
-              {t('skillCenter.own.versions')}
-            </Text>
-            {(all ? versions : versions.slice(0, SHOWN_VERSIONS)).map((version) => (
-              <Flexbox horizontal align={'baseline'} gap={12} key={version.id}>
-                <Text fontSize={13} style={{ flex: 'none' }} type={'secondary'}>
-                  {t('skillCenter.own.version', { version: version.version })}
-                </Text>
-                <Text ellipsis fontSize={13} style={{ flex: 1, minWidth: 0 }}>
-                  {version.note || t('chat:agentOwnedSkill.versions.noNote')}
-                </Text>
-                <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
-                  {version.version === detail?.latestVersion ? (
-                    t('chat:agentOwnedSkill.versions.current')
-                  ) : (
-                    <PublishedTime
-                      date={new Date(version.createdAt).toISOString()}
-                      style={{ color: 'inherit' }}
-                    />
-                  )}
-                </Text>
-              </Flexbox>
-            ))}
-            {!all && versions.length > SHOWN_VERSIONS && (
-              <Button
-                size={'small'}
-                style={{ alignSelf: 'flex-start' }}
-                type={'text'}
-                onClick={() => setAll(true)}
-              >
-                {t('skillCenter.own.allVersions', { count: versions.length })}
-              </Button>
-            )}
-          </Flexbox>
-        )}
-        {missing ? (
-          <Empty description={t('chat:agentOwnedSkill.detail.notFound')} icon={SkillsIcon} />
-        ) : detail ? (
-          <SkillFiles content={detail.skillMd} files={detail.files} />
-        ) : error ? (
-          <AsyncError error={error} variant={'block'} onRetry={() => void revalidate()} />
-        ) : (
-          <DelayedFallback>
-            <SkillContentSkeleton />
-          </DelayedFallback>
-        )}
       </Flexbox>
+      <AgentOwnedSkillDetailContent agentId={skill.agentId} key={skill.id} skillId={skill.id} />
     </PanelContent>
   );
 };

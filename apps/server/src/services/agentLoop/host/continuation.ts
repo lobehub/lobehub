@@ -28,7 +28,7 @@ export type Continuation =
 
 const context = (deployment: LoopDeployment, turnId: string, dispatchId: string) => [
   'continuation',
-  deployment.LOOP_DEPLOYMENT_ID,
+  deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
   turnId,
   dispatchId,
 ];

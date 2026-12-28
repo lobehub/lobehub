@@ -58,9 +58,5 @@ export async function loadOperation(
   return { ...row, trigger: accepted?.trigger ?? row.trigger };
 }
 
-/** The same call always starts the same child, however often it is sent. */
-export const childTurnId = (dispatchId: string, index = 0) =>
-  `op_go_${sha256(JSON.stringify(['child', dispatchId, index])).slice(0, 32)}`;
-
 export const childAnchorId = (dispatchId: string, toolCallId: string) =>
   `msg_${sha256(JSON.stringify(['anchor', dispatchId, toolCallId])).slice(0, 32)}`;

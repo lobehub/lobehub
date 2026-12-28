@@ -11,12 +11,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/node"
 	"github.com/lobehub/lobehub/go/loop/store"
@@ -31,17 +31,13 @@ func main() {
 }
 
 func run() error {
-	token := os.Getenv("LOOP_WATCHDOG_METRICS_TOKEN")
-	if token != "" && (len(token) < 32 || strings.TrimSpace(token) != token) {
-		return errors.New("metrics requires a read-only token of at least 32 bytes")
-	}
-	deployment := os.Getenv("LOOP_DEPLOYMENT_ID")
-	pool, err := node.OpenDatabase(cmp.Or(os.Getenv("LOOP_DATABASE_URL"), os.Getenv("DATABASE_URL")), 0)
+	deployment := settings.DeploymentID()
+	pool, err := node.OpenDatabase(os.Getenv("DATABASE_URL"), 0)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	shared, err := durable.Open(os.Getenv("LOOP_CHECKPOINT_REDIS_URL"), deployment, 4)
+	shared, err := durable.Open(os.Getenv("AGENT_RUNTIME_REDIS_URL"), deployment, 4)
 	if err != nil {
 		return err
 	}
@@ -54,7 +50,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	server := &http.Server{
-		Addr: cmp.Or(os.Getenv("LOOP_WATCHDOG_ADDR"), ":8082"), Handler: w.Handler(token),
+		Addr: cmp.Or(os.Getenv("AGENT_RUNTIME_WATCHDOG_ADDR"), ":8082"), Handler: w.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	failed := make(chan error, 1)

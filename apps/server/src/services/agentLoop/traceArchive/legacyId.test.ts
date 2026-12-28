@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import { isLegacyTraceId, legacyTraceId, legacyTraceOperation } from './legacyId';
 
-const id = `op_go_${'e'.repeat(32)}`;
+const id = `op_1798459200000_agt_a_tpc_b_go_${'e'.repeat(32)}`;
 const scope = { userId: 'user-1', workspaceId: 'workspace-1' };
-const operation = { agentId: 'agt_a', id, topicId: 'tpc_b' };
+const operation = { id };
 
 describe('the names old clients know a trace by', () => {
-  const listed = legacyTraceId(scope, operation, 'tpc_b', 1000)!;
+  const listed = legacyTraceId(scope, operation, 1000)!;
 
   it('changes with the progress, because old clients keep a file for each name', () => {
-    expect(listed).toMatch(/^op_go_e{32}_agt_a_tpc_b_v1000_[\da-f]{24}$/);
-    expect(legacyTraceId(scope, operation, 'tpc_b', 1001)).not.toBe(listed);
+    expect(listed).toMatch(/^op_1798459200000_agt_a_tpc_b_go_e{32}_v1000_[\da-f]{24}$/);
+    expect(legacyTraceId(scope, operation, 1001)).not.toBe(listed);
     expect(legacyTraceOperation(listed)).toBe(id);
     expect(legacyTraceOperation(id)).toBeUndefined();
   });
@@ -32,8 +32,12 @@ describe('the names old clients know a trace by', () => {
   });
 
   it('is left out when old clients could not use it', () => {
-    expect(legacyTraceId(scope, { ...operation, agentId: null }, 'tpc_b', 1)).toBeUndefined();
-    expect(legacyTraceId(scope, operation, null, 1)).toBeUndefined();
-    expect(legacyTraceId(scope, operation, `tpc_${'x'.repeat(250)}`, 1)).toBeUndefined();
+    for (const other of [
+      id.replace('agt_a', 'agent'),
+      id.replace('tpc_b', 'topic'),
+      id.replace('tpc_b', `tpc_${'x'.repeat(200)}`),
+      id.replace('_go_', '_'),
+    ])
+      expect(legacyTraceId(scope, { id: other }, 1)).toBeUndefined();
   });
 });

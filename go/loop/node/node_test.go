@@ -23,11 +23,11 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
@@ -121,12 +121,12 @@ func newLobehub(t *testing.T) *lobehub {
 	t.Helper()
 	t.Parallel()
 	l := &lobehub{t: t}
-	db := testdb.Open(t, "../store/grants.sql", "lobehub_loop")
+	db := testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	l.sql, l.account = db.Owner, db.Service(t)
 	env := map[string]string{"KEY_VAULTS_SECRET": secret}
 	l.config = Config{
 		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(), RPCToken: rand.Text() + rand.Text(),
-		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", MetricsToken: rand.Text() + rand.Text(), Version: "2.1.0", Slots: 4,
+		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0", Slots: 4,
 		Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
 	}
@@ -139,7 +139,7 @@ func newLobehub(t *testing.T) *lobehub {
 		}
 	})
 
-	gate, err := gateway.New(gateway.Config{ServiceToken: l.config.GatewayToken, JWTSecret: secret + secret, AllowedOrigins: []string{"https://lobehub.test"}})
+	gate, err := gateway.New(gateway.Config{ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), AllowedOrigins: []string{"https://lobehub.test"}})
 	ok(t, err)
 	server := httptest.NewServer(l.marked(gate))
 	t.Cleanup(func() { _ = gate.Close(); server.Close() })
@@ -166,9 +166,9 @@ func newLobehub(t *testing.T) *lobehub {
 	l.exec(`INSERT INTO users (id) VALUES ('u')`)
 	l.exec(`INSERT INTO agents (id, slug, user_id) VALUES ('agt', 'agt', 'u')`)
 	l.exec(`INSERT INTO topics (id, user_id, agent_id, status, metadata) VALUES ('tpc', 'u', 'agt', 'running',
-		'{"runningOperation":{"operationId":"op_go_1"},"loopBranch":{"id":"b","activeTurnId":"op_go_1","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
+		'{"runningOperation":{"operationId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"},"loopBranch":{"id":"b","activeTurnId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
 	l.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('q', 'user', 'hi', 'u', 'tpc'), ('a1', 'assistant', '...', 'u', 'tpc')`)
-	l.exec(fmt.Sprintf(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_go_1', 'u', 'agt', 'tpc', 'running', now(), '{"loop":{"generation":1,"deploymentId":%q}}')`, l.config.Deployment))
+	l.exec(fmt.Sprintf(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'u', 'agt', 'tpc', 'running', now(), '{"loop":{"generation":1,"deploymentId":%q}}')`, l.config.Deployment))
 	// Count the statements that write each table. One statement that writes
 	// two tables counts twice.
 	l.exec(`CREATE TABLE writes (place text, kind text);
@@ -237,7 +237,7 @@ func (l *lobehub) worker() *worker {
 func (l *lobehub) request() *loopv1.StartRequest {
 	manifest := `{"identifier":"math","meta":{"title":"Math"},"type":"builtin","api":[{"name":"add","description":"Adds","parameters":{"type":"object","properties":{}}}]}`
 	return &loopv1.StartRequest{
-		TurnId: "op_go_1", UserMessageId: "q", AssistantMessageId: "a1",
+		TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", UserMessageId: "q", AssistantMessageId: "a1",
 		Scope: &loopv1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", BranchId: "b", HistoryRev: 4, Generation: 1, Trigger: "chat"},
 		Context: &loopv1.TurnContext{MaterialsJson: `{"input":{"systemRole":"Be brief.","messages":[{"id":"q","role":"user","content":"hi","createdAt":1767323045000,"updatedAt":1767323045000}]},
 			"model":{"agent":{"chatConfig":{}},"facts":{"cards":[{"id":"m","providerId":"openai","abilities":{"functionCall":true}}]}}}`},
@@ -273,16 +273,10 @@ func (l *lobehub) finished() *loopv1.Finished {
 // the turn ends.
 func (l *lobehub) watch() <-chan []string {
 	l.t.Helper()
-	now := time.Now()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Issuer: "urn:lobehub:loop", Audience: jwt.ClaimStrings{"urn:lobehub:loop:gateway"}, Subject: "u",
-		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
-	}).SignedString([]byte(secret + secret))
-	ok(l.t, err)
-	conn, _, err := websocket.Dial(l.t.Context(), l.gate+"/v2/ws?clientId=c&token="+token, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://lobehub.test"}}})
+	conn, _, err := websocket.Dial(l.t.Context(), l.gate+"/v2/ws?clientId=c&token="+testticket.Browser(l.t, "u"), &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://lobehub.test"}}})
 	ok(l.t, err)
 	conn.SetReadLimit(4 << 20)
-	ok(l.t, wsjson.Write(l.t.Context(), conn, map[string]any{"type": "subscribe", "operationId": "op_go_1"}))
+	ok(l.t, wsjson.Write(l.t.Context(), conn, map[string]any{"type": "subscribe", "operationId": "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"}))
 	out := make(chan []string, 1)
 	go func() {
 		defer conn.CloseNow()
@@ -416,13 +410,14 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	if status, _ := first.get(t, "/readyz", ""); status != http.StatusOK {
 		t.Fatal(status)
 	}
-	if status, _ := first.get(t, "/internal/v1/metrics", l.config.ServiceToken); status != http.StatusUnauthorized {
-		t.Fatal(status)
+	for _, path := range []string{"/internal/v1/metrics", "/metrics"} {
+		if status, _ := first.get(t, path, l.config.ServiceToken); status != http.StatusNotFound {
+			t.Fatal(path, "shows the metrics on this port", status)
+		}
 	}
 	first.Drain()
-	status, text := first.get(t, "/internal/v1/metrics", l.config.MetricsToken)
-	if status != http.StatusOK || !strings.Contains(text, "loop_worker_active_turns 1\n") || !strings.Contains(text, "loop_worker_draining 1\n") {
-		t.Fatal(status, text)
+	if text := first.metrics(); !strings.Contains(text, "agent_runtime_worker_active_turns 1\n") || !strings.Contains(text, "agent_runtime_worker_draining 1\n") {
+		t.Fatal(text)
 	}
 	if status, _ := first.get(t, "/readyz", ""); status != http.StatusServiceUnavailable {
 		t.Fatal(status)
@@ -430,7 +425,7 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	second := l.worker()
 	// The words are only in the first process.
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		view, err := second.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op_go_1", Visibility: "owner"})
+		view, err := second.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Visibility: "owner"})
 		ok(t, err)
 		if strings.Contains(view.String(), "Let me add.") {
 			break
@@ -461,17 +456,16 @@ func TestConfig(t *testing.T) {
 	}
 	ok(t, good.check())
 	for name, change := range map[string]func(*Config){
-		"no host":        func(c *Config) { c.HostURL = "" },
-		"no RPC port":    func(c *Config) { c.RPCURL = "" },
-		"no RPC token":   func(c *Config) { c.RPCToken = "" },
-		"one RPC token":  func(c *Config) { c.RPCToken = c.ServiceToken },
-		"a password":     func(c *Config) { c.GatewayURL = "https://u:p@gate" },
-		"short token":    func(c *Config) { c.ServiceToken = "a" },
-		"one token":      func(c *Config) { c.GatewayToken = c.ServiceToken },
-		"shared metrics": func(c *Config) { c.MetricsToken = c.ServiceToken },
-		"device gateway": func(c *Config) { c.DeviceURL = "wss://gate" },
-		"no slots":       func(c *Config) { c.Slots = 0 },
-		"release":        func(c *Config) { c.Release = "a|b" },
+		"no host":       func(c *Config) { c.HostURL = "" },
+		"no RPC port":   func(c *Config) { c.RPCURL = "" },
+		"no RPC token":  func(c *Config) { c.RPCToken = "" },
+		"one RPC token": func(c *Config) { c.RPCToken = c.ServiceToken },
+		"a password":    func(c *Config) { c.GatewayURL = "https://u:p@gate" },
+		"short token":   func(c *Config) { c.ServiceToken = "a" },
+		"one token":     func(c *Config) { c.GatewayToken = c.ServiceToken },
+		"a WebSocket":   func(c *Config) { c.GatewayURL = "wss://gate" },
+		"no slots":      func(c *Config) { c.Slots = 0 },
+		"release":       func(c *Config) { c.Release = "a|b" },
 	} {
 		c := good
 		change(&c)
@@ -512,5 +506,13 @@ func TestGate(t *testing.T) {
 		if c.want == 0 && (err != nil || route.GetEngine() != "go-v1") || c.want != 0 && connect.CodeOf(err) != c.want {
 			t.Errorf("%d %s: %v %v", c.status, c.answer, route, err)
 		}
+		// A gateway that does not answer may still have the device.
+		if got, want := g.noDevices(t.Context()), c.want == 0 && strings.Contains(c.answer, "disabled"); got != want {
+			t.Errorf("%d %s: no devices: %t", c.status, c.answer, got)
+		}
+	}
+	server.Close()
+	if g.noDevices(t.Context()) {
+		t.Error("a gateway that is away serves no devices")
 	}
 }

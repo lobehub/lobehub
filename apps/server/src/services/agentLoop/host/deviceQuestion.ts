@@ -6,7 +6,7 @@ import type {
   McpElicitationResponse,
 } from '@lobechat/mcp-elicitation/types';
 
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
 
 import { pollMs, wait } from './execution';
 
@@ -27,10 +27,11 @@ interface DeviceQuestion {
   request: McpElicitationRequest;
 }
 
-const callKey = ({ identity }: Pick<DeviceCall, 'identity'>) =>
-  `device-call:${identity.operationId}:${identity.assistantMessageId}:${identity.toolCallId}`;
-const questionKey = (call: DeviceCall, index: number) => `${callKey(call)}:question:${index}`;
-const answerKey = (call: DeviceCall, index: number) => `${callKey(call)}:answer:${index}`;
+const callKey = ({ identity }: Pick<DeviceCall, 'identity'>): HostKey =>
+  `tool:device-call:${identity.operationId}:${identity.assistantMessageId}:${identity.toolCallId}`;
+const questionKey = (call: DeviceCall, index: number): HostKey =>
+  `${callKey(call)}:question:${index}`;
+const answerKey = (call: DeviceCall, index: number): HostKey => `${callKey(call)}:answer:${index}`;
 
 const cancelled: McpElicitationResponse = { action: 'cancel' };
 const left = ({ deadline }: DeviceCall) => deadline - Date.now();
@@ -118,7 +119,7 @@ export async function claimDeviceCall(
 ): Promise<boolean> {
   await assertDeviceCall(store, call);
   if (left(call) <= 0) return false;
-  const key = `${callKey(call)}:producer`;
+  const key: HostKey = `${callKey(call)}:producer`;
   const claim = `${producerId}:${fingerprint}`;
   return (await store.setNew(key, claim, left(call))) || (await store.get(key)) === claim;
 }

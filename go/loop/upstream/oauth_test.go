@@ -33,7 +33,7 @@ func database(t *testing.T) (*pgxpool.Pool, *store.Store) {
 			t.Fatal(err)
 		}
 	}
-	db := testdb.Open(t, "../store/grants.sql", "lobehub_loop")
+	db := testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	pool := db.Owner
 	_, err := pool.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_1')")
 	must(err)

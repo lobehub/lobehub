@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { Code, ConnectError } from '@connectrpc/connect';
+import { isGoOperation } from '@lobechat/const/operationId';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
@@ -78,7 +79,7 @@ const deviceResult = z.object({
   engine: z.literal('go-v1'),
   actionId: z.string().min(1),
   dispatchId: z.string().min(1),
-  operationId: z.string().startsWith('op_go_').min(7),
+  operationId: z.string().refine(isGoOperation),
   toolCallId: z.string().min(1),
   userId: z.string().min(1),
   workspaceId: z.string().optional(),
@@ -101,7 +102,7 @@ export function deviceReceiptAuth(): MiddlewareHandler {
   const authenticateLegacy = deviceGatewayServiceAuth();
   return async (c, next) => {
     const config = readLoopDeployment();
-    if (!config || !authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN))
+    if (!config || !authenticated(c, config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN))
       return authenticateLegacy(c, next);
     try {
       const { operationId } = deviceResult.parse(await c.req.json());
@@ -153,7 +154,10 @@ app.use('*', async (c, next) => (readLoopDeployment() ? next() : c.notFound()));
 
 app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
   const config = readLoopDeployment();
-  if (!config?.LOOP_DEVICE_GATEWAY_URL || !authenticated(c, config.LOOP_DEVICE_GRANT_TOKEN))
+  if (
+    !config?.AGENT_RUNTIME_DEVICE_GATEWAY_URL ||
+    !authenticated(c, config.AGENT_RUNTIME_DEVICE_GRANT_TOKEN)
+  )
     return c.json({ error: 'Forbidden' }, 403);
   const input = terminalGrantInput.parse(await c.req.json());
   return c.json(await resolveTerminalGrant(await getServerDB(), input));
@@ -161,10 +165,10 @@ app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
 
 app.post('/admin/turns/:turnId/stop', async (c) => {
   const config = readLoopDeployment();
-  if (!config || !authenticated(c, config.LOOP_ADMIN_TOKEN))
+  if (!config || !authenticated(c, config.AGENT_RUNTIME_ADMIN_TOKEN))
     return c.json({ error: 'Forbidden' }, 403);
   const input = adminInput.parse(await c.req.json());
-  if (input.deploymentId !== config.LOOP_DEPLOYMENT_ID) revoked();
+  if (input.deploymentId !== config.AGENT_RUNTIME_DEPLOYMENT_ID) revoked();
   const db = await getServerDB();
   const turnId = c.req.param('turnId');
   await stopTurn(turnServices(db, config), turnId, {

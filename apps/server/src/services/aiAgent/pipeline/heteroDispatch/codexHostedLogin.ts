@@ -1,5 +1,5 @@
 import { getCodexAppServerUnsupportedArgs } from '@lobechat/heterogeneous-agents/codexAppServerParams';
-import type { AgentRunCredential, DeviceClient } from '@lobechat/types';
+import type { AgentRunChatGPTTokensSecret, DeviceClient } from '@lobechat/types';
 import {
   CODEX_COLLABORATION_MODE_RUNTIME,
   CODEX_HOSTED_LOGIN_RUNTIME,
@@ -18,6 +18,9 @@ import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
 const log = debug('lobe-server:ai-agent-service');
 
+type IssuedCodexHostedLogin =
+  { credential: { provider: 'codex'; secret: AgentRunChatGPTTokensSecret } } | { error: string };
+
 export interface CodexHostedLoginDispatch {
   accountId: string;
   /** The connection that said it takes a hosted login; the run is pinned to it. */
@@ -25,9 +28,55 @@ export interface CodexHostedLoginDispatch {
   /** Whether the device has a Codex login of its own, for a run that explicitly chose it. */
   isDeviceSignedIn: () => Promise<boolean>;
   /** The credential to send, or why this run cannot go out. */
-  issue: () => Promise<{ credential: AgentRunCredential } | { error: string }>;
+  issue: () => Promise<IssuedCodexHostedLogin>;
   supportsCollaborationMode: boolean;
 }
+
+/** The login to send with a run, or why the run cannot go out. */
+const issueCodexHostedLogin = async (
+  service: CodexHostedLoginService,
+  params: { args?: string[]; resume: boolean },
+): Promise<IssuedCodexHostedLogin> => {
+  // Only the app-server runtime takes the login, and it cannot honor these.
+  const unsupported = getCodexAppServerUnsupportedArgs([...(params.args ?? [])], {
+    resume: params.resume,
+  });
+  if (unsupported.length > 0)
+    return {
+      error: `Your Codex login kept by LobeHub does not work with these custom arguments: ${unsupported.join(' ')}. Remove them from the agent's settings and try again.`,
+    };
+  try {
+    const secret = await service.issueRunSecret();
+    if (!secret) return { error: new CodexHostedLoginExpiredError().message };
+    return { credential: { provider: 'codex', secret } };
+  } catch (error) {
+    if (error instanceof CodexHostedLoginExpiredError) return { error: error.message };
+    log('execAgent: hosted Codex login failed: %O', error);
+    return { error: 'Could not read your Codex login. Try again in a moment.' };
+  }
+};
+
+/**
+ * The login a Codex run in the cloud sandbox signs in with. Unlike a device, the sandbox has none
+ * of its own to fall back to, so a run without one is refused here instead of failing in there.
+ */
+export const issueCodexSandboxLogin = async (
+  deps: Pick<HeteroDispatchDeps, 'db' | 'userId'>,
+  params: {
+    heterogeneousProvider: HeteroDispatchInput['heterogeneousProvider'];
+    resume: boolean;
+  },
+): Promise<{ accountId: string; secret: AgentRunChatGPTTokensSecret } | { error: string }> => {
+  const service = new CodexHostedLoginService(deps.db, deps.userId);
+  const account = await service.getAccount();
+  if (!account) return { error: 'Sign in to Codex to run it in the cloud sandbox.' };
+
+  const issued = await issueCodexHostedLogin(service, {
+    args: params.heterogeneousProvider?.args,
+    resume: params.resume,
+  });
+  return 'error' in issued ? issued : { accountId: account.id, secret: issued.credential.secret };
+};
 
 /**
  * The hosted ChatGPT login a Codex run may use, when its owner has one and the device can take it.
@@ -70,28 +119,8 @@ export const prepareCodexHostedLogin = async (
         { userId: deps.userId, workspaceId: params.deviceWorkspaceId },
         device.id,
       ),
-    issue: async () => {
-      // Only the app-server runtime takes the login, and it cannot honor these.
-      const unsupported = getCodexAppServerUnsupportedArgs(
-        [...(heterogeneousProvider?.args ?? [])],
-        {
-          resume: params.resume,
-        },
-      );
-      if (unsupported.length > 0)
-        return {
-          error: `Your Codex login kept by LobeHub does not work with these custom arguments: ${unsupported.join(' ')}. Remove them from the agent's settings and try again.`,
-        };
-      try {
-        const secret = await service.issueRunSecret();
-        if (!secret) return { error: new CodexHostedLoginExpiredError().message };
-        return { credential: { provider: 'codex', secret } };
-      } catch (error) {
-        if (error instanceof CodexHostedLoginExpiredError) return { error: error.message };
-        log('execAgent: hosted Codex login failed: %O', error);
-        return { error: 'Could not read your Codex login. Try again in a moment.' };
-      }
-    },
+    issue: () =>
+      issueCodexHostedLogin(service, { args: heterogeneousProvider?.args, resume: params.resume }),
     supportsCollaborationMode: runtimes.includes(CODEX_COLLABORATION_MODE_RUNTIME),
   };
 };

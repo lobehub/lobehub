@@ -1,9 +1,11 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentOperationStatus } from '@lobechat/types';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, not, or } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { goOperation } from '@/database/utils/operationSource';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 /** Statuses of a run that still owns its conversation, parked ones included. */
@@ -24,7 +26,7 @@ export interface LiveRunContext {
 export const isRunAlive = (ctx: LiveRunContext, userId: string, operationId: string) =>
   new TopicModel(ctx.db, userId, ctx.workspaceId ?? undefined).isRunningOperationAlive(ctx.db, {
     assistantMessageId: '',
-    ...(operationId.startsWith('op_go_') && { engine: 'go-v1' as const }),
+    ...(isGoOperation(operationId) && { engine: 'go-v1' as const }),
     operationId,
   });
 
@@ -51,7 +53,7 @@ export const findOwnLiveRuns = async (
         isNull(agentOperations.parentOperationId),
         eq(agentOperations.userId, scope.userId),
         // A Go Channel reservation is an idle placeholder until admission.
-        sql`(${agentOperations.status} <> 'idle' or left(${agentOperations.id},6) <> 'op_go_')`,
+        or(ne(agentOperations.status, 'idle'), not(goOperation())),
         inArray(agentOperations.status, LIVE_STATUSES),
       ),
     )

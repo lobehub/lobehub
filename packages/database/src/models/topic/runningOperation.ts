@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentOperationStatus, ChatTopicMetadata } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
@@ -457,7 +458,7 @@ export const isRunningOperationAlive = async (
   // Without that engine nobody keeps the lease, so its turns age like any run.
   if (
     runningOperation.engine === 'go-v1' &&
-    runningOperation.operationId.startsWith('op_go_') &&
+    isGoOperation(runningOperation.operationId) &&
     !lacksGo()
   )
     return true;

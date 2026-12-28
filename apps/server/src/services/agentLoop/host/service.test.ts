@@ -44,12 +44,12 @@ const portOf = (server: { address: () => unknown }) => (server.address() as Addr
 beforeAll(async () => {
   worker.listen(0, '127.0.0.1');
   await once(worker, 'listening');
-  deployment = { ...base, LOOP_WORKER_URL: `http://127.0.0.1:${portOf(worker)}` };
+  deployment = { ...base, AGENT_RUNTIME_WORKER_URL: `http://127.0.0.1:${portOf(worker)}` };
   const answer = createRpcHandler({
-    credentials: [{ name: 'loop', token: 'host' }],
+    credentials: [{ name: 'agent-runtime', token: 'host' }],
     services: [
       rpcService(HostService, {
-        callers: ['loop'],
+        callers: ['agent-runtime'],
         implementation: hostService(db, deployment),
         options: loopHostOptions,
       }),
