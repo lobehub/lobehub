@@ -11,6 +11,9 @@ import type { RegistrySkill } from '@/database/models/agentSkillRegistry';
 
 import type { RegistrySkillDetail, SkillRegistryService } from './index';
 
+/** Recent versions included when an agent reads a skill before editing it. */
+const AUTHORING_VERSION_HISTORY_LIMIT = 20;
+
 const toSummary = (skill: RegistrySkill): AgentSkillSummary => ({
   description: skill.description,
   id: skill.id,
@@ -80,7 +83,11 @@ export const createSkillAuthoringService = (
       await service.getAgentSkill(
         agentId,
         { id, name },
-        { includeFiles: true, includeVersions: true },
+        {
+          includeFiles: true,
+          includeVersions: true,
+          versionLimit: AUTHORING_VERSION_HISTORY_LIMIT,
+        },
       ),
     ),
   listSkills: async ({ agentId }) => (await service.listAgentSkills(agentId)).map(toSummary),

@@ -29,6 +29,7 @@ import {
   SkillResourceService,
 } from '@/server/services/skill';
 import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
+import { resolveSkillZipUrl } from '@/server/services/skill/zipMaterializer';
 import { releaseSkillZips } from '@/server/services/skill/zipStorage';
 import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
@@ -518,17 +519,21 @@ export const agentSkillsRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
       }
 
-      if (!skill.zipFileHash) {
-        return { name: skill.name, url: null };
+      const resolved = await resolveSkillZipUrl(
+        {
+          db: ctx.serverDB,
+          fileModel: ctx.fileModel,
+          fileService: ctx.fileService,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        },
+        skill,
+      );
+      if (!resolved) {
+        return { name: skill.name, url: null, zipHash: null };
       }
 
-      const fileInfo = await ctx.fileModel.checkHash(skill.zipFileHash);
-      if (!fileInfo.isExist || !fileInfo.url) {
-        return { name: skill.name, url: null };
-      }
-
-      const fullUrl = await ctx.fileService.getFullFileUrl(fileInfo.url);
-      return { name: skill.name, url: fullUrl || null };
+      return { name: skill.name, url: resolved.fullUrl, zipHash: resolved.zipHash };
     }),
 
   /** Everything `lh skill pull` needs to write one version to disk. */
@@ -538,8 +543,16 @@ export const agentSkillsRouter = router({
       const skill = await ctx.skillModel.findById(input.id);
       if (!skill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
 
-      const file = skill.zipFileHash ? await ctx.fileModel.checkHash(skill.zipFileHash) : undefined;
-      const zipUrl = file?.url ? await ctx.fileService.getFullFileUrl(file.url) : null;
+      const resolved = await resolveSkillZipUrl(
+        {
+          db: ctx.serverDB,
+          fileModel: ctx.fileModel,
+          fileService: ctx.fileService,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        },
+        skill,
+      );
       return {
         content: skill.content ?? '',
         description: skill.description ?? '',
@@ -548,7 +561,7 @@ export const agentSkillsRouter = router({
         name: skill.name,
         resourcePaths: Object.keys(skill.resources ?? {}),
         version: skill.latestVersion ?? 0,
-        zipUrl: zipUrl || null,
+        zipUrl: resolved?.fullUrl || null,
       };
     }),
 

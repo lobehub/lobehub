@@ -6,13 +6,17 @@ import { unzip } from 'fflate';
 /** Above this many files, a package is read from its zip and not file by file. */
 export const MAX_FILES_READ_ONE_BY_ONE = 25;
 /** Storage reads that run at once when files are read one by one. */
-export const PACKAGE_READ_CONCURRENCY = 5;
+export const PACKAGE_READ_CONCURRENCY = 16;
 
 interface PackageReaderParams {
   /** The files that are going to be read. */
   files: SkillResourceMeta[];
+  /** Resolves many content hashes to their storage keys in one query. */
+  findUrlsByHashes?: (hashes: string[]) => Promise<Map<string, string>>;
   /** Reads one stored object by content hash: a database query plus a storage read. */
   readByHash: (hash: string) => Promise<Uint8Array>;
+  /** Reads one stored object directly from its resolved storage key. */
+  readByUrl?: (url: string) => Promise<Uint8Array>;
   /** The zip that holds the files. */
   zipFileHash?: string | null;
 }
@@ -41,14 +45,17 @@ const unpackByHash = async (
 /**
  * Prepares reading many files of one skill package. More than
  * {@link MAX_FILES_READ_ONE_BY_ONE} files come out of the package's zip in one
- * read; whatever the zip does not give is still read one by one.
+ * read when a zip is present; whatever is not read from the zip resolves its
+ * storage keys in one batched query (when provided) and reads concurrently.
  *
  * Returns:
  * - A function that reads one of `files`; it rejects when storage has no such file.
  */
 export const createPackageReader = async ({
   files,
+  findUrlsByHashes,
   readByHash,
+  readByUrl,
   zipFileHash,
 }: PackageReaderParams): Promise<(file: SkillResourceMeta) => Promise<Uint8Array>> => {
   const stored = files.filter((file) => file.content === undefined);
@@ -62,8 +69,20 @@ export const createPackageReader = async ({
     }
   }
 
-  return async ({ content, fileHash }) =>
-    content === undefined
-      ? (unpacked.get(fileHash) ?? readByHash(fileHash))
-      : new TextEncoder().encode(content);
+  let urlsByHash = new Map<string, string>();
+  if (findUrlsByHashes && readByUrl) {
+    const missingHashes = stored.map((file) => file.fileHash).filter((hash) => !unpacked.has(hash));
+    if (missingHashes.length > 0) {
+      urlsByHash = await findUrlsByHashes(missingHashes);
+    }
+  }
+
+  return async ({ content, fileHash }) => {
+    if (content !== undefined) return new TextEncoder().encode(content);
+    const fromZip = unpacked.get(fileHash);
+    if (fromZip) return fromZip;
+    const url = urlsByHash.get(fileHash);
+    if (url && readByUrl) return readByUrl(url);
+    return readByHash(fileHash);
+  };
 };

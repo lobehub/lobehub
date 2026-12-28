@@ -296,6 +296,19 @@ export class FileModel {
     return new Set(rows.map((row) => row.hash));
   };
 
+  /**
+   * Storage URLs for `hashes` recorded in `global_files`, in one query.
+   */
+  findUrlsByHashes = async (hashes: string[]): Promise<Map<string, string>> => {
+    const unique = [...new Set(hashes)];
+    if (unique.length === 0) return new Map();
+    const rows = await this.db
+      .select({ hash: globalFiles.hashId, url: globalFiles.url })
+      .from(globalFiles)
+      .where(inArray(globalFiles.hashId, unique));
+    return new Map(rows.filter((row) => !!row.url).map((row) => [row.hash, row.url]));
+  };
+
   private deleteInTransaction = async (
     id: string,
     removeGlobalFile: boolean,
