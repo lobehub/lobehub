@@ -13,11 +13,6 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
   confirmModal: ui.confirm,
   toast: { error: ui.error },
 }));
-vi.mock('@/store/serverConfig', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useServerConfigStore: (selector: (state: object) => unknown) =>
-    selector({ serverConfig: { goAgentGatewayUrl: 'https://go.test' } }),
-}));
 
 const onGo = { chatConfig: { newTopicHarness: 'go-v1' } };
 const open = (metadata: object, agent: object, chat: object = {}) => {

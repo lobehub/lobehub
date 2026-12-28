@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isLoopOpenForNewTopics, mayEnableLoop } from '@/business/server/agent-run/loopAccess';
+import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
 import { getTestDB } from '@/database/core/getTestDB';
 import { agents, chatGroups, topics, users } from '@/database/schemas';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -11,7 +11,6 @@ import { setAgentHarness, upgradeTopicHarness } from './harness';
 
 vi.mock('@/business/server/agent-run/loopAccess', () => ({
   isLoopOpenForNewTopics: vi.fn(),
-  mayEnableLoop: vi.fn(),
 }));
 vi.mock('@/server/modules/AgentLoop/configuration', () => ({ readLoopDeployment: vi.fn() }));
 
@@ -29,7 +28,6 @@ const metadataOf = async (id: string) =>
 
 beforeEach(async () => {
   vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(true);
-  vi.mocked(mayEnableLoop).mockResolvedValue(true);
   vi.mocked(readLoopDeployment).mockReturnValue({} as never);
   await db.insert(users).values([{ id: owner }, { id: other }]);
   await db.insert(agents).values([
@@ -71,32 +69,30 @@ describe('setAgentHarness', () => {
     });
   });
 
-  it('lets a user turn it on for their own agents, when they are offered it', async () => {
-    const turnOn = (by: string) =>
-      setAgentHarness(db, { actor: { by, source: 'user' }, agentId, enabled: true });
-    await expect(turnOn(other)).rejects.toMatchObject({ code: 'FORBIDDEN', reason: 'not_allowed' });
-    vi.mocked(mayEnableLoop).mockResolvedValue(false);
-    await expect(turnOn(owner)).rejects.toMatchObject({ reason: 'not_allowed' });
-    expect(await configOf(agentId)).toBeNull();
-  });
-
-  it('lets an operator turn it on for any agent, and its user turn it off', async () => {
-    vi.mocked(mayEnableLoop).mockResolvedValue(false);
-    await setAgentHarness(db, { actor: operator, agentId, enabled: true });
-    vi.mocked(readLoopDeployment).mockReturnValue(undefined);
-    expect(await setAgentHarness(db, { actor: user, agentId, enabled: false })).toMatchObject({
-      changed: true,
-      enabled: false,
+  it('leaves it to whoever may edit the agent, not only to its creator', async () => {
+    const actor = { by: other, source: 'user' as const };
+    expect(await setAgentHarness(db, { actor, agentId, enabled: true })).toMatchObject({
+      change: actor,
+      enabled: true,
     });
   });
 
-  it('refuses an agent or a server that cannot run it', async () => {
-    const turnOn = (id: string) =>
-      setAgentHarness(db, { actor: operator, agentId: id, enabled: true });
-    await expect(turnOn('harness-external')).rejects.toMatchObject({ reason: 'external_agent' });
-    await expect(turnOn('harness-deleted')).rejects.toMatchObject({ reason: 'not_found' });
+  it('is saved on a server without the engine', async () => {
     vi.mocked(readLoopDeployment).mockReturnValue(undefined);
-    await expect(turnOn(agentId)).rejects.toMatchObject({ reason: 'unavailable' });
+    for (const enabled of [true, false])
+      expect(await setAgentHarness(db, { actor: user, agentId, enabled })).toMatchObject({
+        changed: true,
+        enabled,
+      });
+  });
+
+  it.each([
+    ['harness-external', 'external_agent'],
+    ['harness-deleted', 'not_found'],
+  ])('refuses %s: %s', async (id, reason) => {
+    await expect(
+      setAgentHarness(db, { actor: operator, agentId: id, enabled: true }),
+    ).rejects.toMatchObject({ reason });
   });
 });
 
@@ -127,13 +123,6 @@ describe('upgradeTopicHarness', () => {
     });
   });
 
-  it('asks a user to be offered the engine, unless the agent is set to it', async () => {
-    vi.mocked(mayEnableLoop).mockResolvedValue(false);
-    await expect(upgrade('harness-topic')).rejects.toMatchObject({ reason: 'not_allowed' });
-    await setAgentHarness(db, { actor: operator, agentId, enabled: true });
-    expect(await upgrade('harness-topic')).toMatchObject({ changed: true });
-  });
-
   it.each([
     ['harness-in-group', 'group'],
     ['harness-in-external', 'external_agent'],
@@ -150,7 +139,12 @@ describe('upgradeTopicHarness', () => {
     vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
     await expect(upgrade('harness-topic', operator)).rejects.toMatchObject({ reason: 'paused' });
     expect(await metadataOf('harness-topic')).toEqual({ workingDirectory: '/repo' });
+  });
+
+  it('is saved on a server without the engine, whatever its switch says', async () => {
+    vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
     vi.mocked(readLoopDeployment).mockReturnValue(undefined);
-    await expect(upgrade('harness-topic')).rejects.toMatchObject({ reason: 'unavailable' });
+    expect(await upgrade('harness-topic')).toMatchObject({ changed: true });
+    expect(await metadataOf('harness-topic')).toMatchObject({ harness: 'go-v1' });
   });
 });

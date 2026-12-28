@@ -1,7 +1,7 @@
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isLoopOpenForNewTopics, mayEnableLoop } from '@/business/server/agent-run/loopAccess';
+import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
 
 import { admitsNewTopics, followsAgentEngine } from './admission';
 import {
@@ -15,7 +15,6 @@ import {
 
 vi.mock('@/business/server/agent-run/loopAccess', () => ({
   isLoopOpenForNewTopics: vi.fn(),
-  mayEnableLoop: vi.fn(),
 }));
 
 const env = {
@@ -31,7 +30,6 @@ const env = {
 
 beforeEach(() => {
   vi.mocked(isLoopOpenForNewTopics).mockReset().mockResolvedValue(true);
-  vi.mocked(mayEnableLoop).mockReset().mockResolvedValue(true);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -70,12 +68,22 @@ describe('Go deployment policy', () => {
     expect(goServesDevices(env)).toBeUndefined();
   });
 
-  it('keeps a bound topic running for a user who is not offered the engine', async () => {
-    vi.mocked(mayEnableLoop).mockResolvedValue(false);
+  it('sends clients to the agent gateway they already use, unless Go has an address of its own', () => {
+    const { LOOP_GATEWAY_URL, ...bridged } = env;
+    const addressOf = (change: Record<string, string>) =>
+      readLoopDeployment({ ...bridged, ...change })?.LOOP_GATEWAY_URL;
+    expect(addressOf({ AGENT_GATEWAY_URL: 'https://gateway.test/' })).toBe('https://gateway.test');
+    expect(addressOf({ AGENT_GATEWAY_URL: 'https://gateway.test', LOOP_GATEWAY_URL })).toBe(
+      'http://localhost:8001',
+    );
+    // Turns would run, and nobody could follow them.
+    expect(addressOf({})).toBeUndefined();
+  });
+
+  it('issues a ticket for one turn', async () => {
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     const config = requireLoopDeployment();
-    expect(await getLoopClientConfig('alice', config)).toEqual({
-      goAgentGatewayConfigurable: false,
+    expect(getLoopClientConfig('alice', config)).toEqual({
       goAgentGatewayUrl: 'http://localhost:8001',
     });
     const token = await issueLoopGatewayTicket('alice', config, {
@@ -107,11 +115,10 @@ describe('Go deployment policy', () => {
   it('issues only an actor-bound, short-lived gateway ticket', async () => {
     const deployment = readLoopDeployment(env)!;
     expect(deployment.LOOP_GATEWAY_URL).toBe('http://localhost:8001');
-    expect(await getLoopClientConfig('bob', deployment)).toEqual({
-      goAgentGatewayConfigurable: true,
+    expect(getLoopClientConfig('bob', deployment)).toEqual({
       goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
     });
-    expect(await getLoopClientConfig(undefined, deployment)).toEqual({});
+    expect(getLoopClientConfig(undefined, deployment)).toEqual({});
     const ticket = await issueLoopGatewayTicket('alice', deployment);
     const { payload } = await jwtVerify(
       ticket,

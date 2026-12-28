@@ -3,7 +3,7 @@ import type { HarnessChange } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 
-import { isLoopOpenForNewTopics, mayEnableLoop } from '@/business/server/agent-run/loopAccess';
+import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import { agents, topics } from '@/database/schemas';
@@ -17,10 +17,8 @@ export type HarnessActor = Pick<HarnessChange, 'by' | 'source'>;
 const refusals = {
   external_agent: 'An external agent runs its own engine.',
   group: 'Group conversations run on the previous engine.',
-  not_allowed: 'You cannot turn on the new engine for this agent.',
   not_found: 'The agent or conversation was not found.',
   paused: 'The new engine takes no new conversations at the moment. Try again later.',
-  unavailable: 'This server does not have the new engine.',
 } as const;
 
 export type HarnessChangeRefusal = keyof typeof refusals;
@@ -29,12 +27,7 @@ export class HarnessChangeError extends TRPCError {
   constructor(readonly reason: HarnessChangeRefusal) {
     super({
       cause: { data: { code: 'HarnessChangeRefused', reason } } as unknown as Error,
-      code:
-        reason === 'not_found'
-          ? 'NOT_FOUND'
-          : reason === 'not_allowed'
-            ? 'FORBIDDEN'
-            : 'PRECONDITION_FAILED',
+      code: reason === 'not_found' ? 'NOT_FOUND' : 'PRECONDITION_FAILED',
       message: refusals[reason],
     });
   }
@@ -71,7 +64,7 @@ export interface SetAgentHarnessResult {
  * Turn the Go engine on or off for the new topics of an agent, for everyone who uses it. Topics
  * that exist keep their engine. The caller has checked that the actor may edit the agent.
  *
- * A user turns it on for agents of their own, if they are offered it. Off is always possible.
+ * It is saved on a server without the engine too, and takes effect once that has one.
  */
 export async function setAgentHarness(
   db: LobeChatDatabase,
@@ -79,13 +72,12 @@ export async function setAgentHarness(
 ): Promise<SetAgentHarnessResult> {
   const agent = (await findAgent(db, agentId)) ?? refuse('not_found');
   const isEnabled = agent.chatConfig?.newTopicHarness === 'go-v1';
-  if (enabled && !isEnabled) {
-    if (!readLoopDeployment()) refuse('unavailable');
-    if (runsExternalAgent({ agencyConfig: agent.agencyConfig, model: agent.model }))
-      refuse('external_agent');
-    if (actor.source === 'user' && !(agent.userId === actor.by && (await mayEnableLoop(actor.by))))
-      refuse('not_allowed');
-  }
+  if (
+    enabled &&
+    !isEnabled &&
+    runsExternalAgent({ agencyConfig: agent.agencyConfig, model: agent.model })
+  )
+    refuse('external_agent');
 
   const model = new AgentModel(db, agent.userId, agent.workspaceId ?? undefined);
   const [updated] = await model.setNewTopicHarness(
@@ -116,7 +108,9 @@ export interface UpgradeTopicHarnessResult {
  * on its engine, the next one starts on the new one. The caller has checked that the actor may
  * write in the topic.
  *
- * A user needs to be offered the engine, or to use an agent that is set to it.
+ * On a server without the engine it is saved, and the topic stays on the previous one until there
+ * is one. While the engine takes no new topics it takes no moved ones either: nobody could move
+ * them back.
  */
 export async function upgradeTopicHarness(
   db: LobeChatDatabase,
@@ -137,7 +131,6 @@ export async function upgradeTopicHarness(
 
   const topic = await find();
   if (topic.metadata?.harness === 'go-v1') return unchanged(topic);
-  if (!readLoopDeployment()) refuse('unavailable');
   if (topic.groupId) refuse('group');
   const agent = (topic.agentId && (await findAgent(db, topic.agentId))) || refuse('not_found');
   if (
@@ -147,13 +140,7 @@ export async function upgradeTopicHarness(
     })
   )
     refuse('external_agent');
-  if (
-    actor.source === 'user' &&
-    agent.chatConfig?.newTopicHarness !== 'go-v1' &&
-    !(await mayEnableLoop(actor.by))
-  )
-    refuse('not_allowed');
-  if (!(await isLoopOpenForNewTopics())) refuse('paused');
+  if (readLoopDeployment() && !(await isLoopOpenForNewTopics())) refuse('paused');
 
   const model = new TopicModel(db, topic.userId, topic.workspaceId ?? undefined, undefined, {
     includeShareVisitor: true,

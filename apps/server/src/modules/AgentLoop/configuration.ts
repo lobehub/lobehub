@@ -1,7 +1,6 @@
 import { SignJWT } from 'jose';
 import { z } from 'zod';
 
-import { mayEnableLoop } from '@/business/server/agent-run/loopAccess';
 import { isLoopDeploymentAllowed } from '@/business/server/agent-run/loopDeployment';
 import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
 
@@ -25,6 +24,10 @@ const deploymentSchema = z
     LOOP_DEVICE_GRANT_TOKEN: secret.optional(),
     LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
     LOOP_GATEWAY_JWT_SECRET: secret,
+    /**
+     * Where clients follow turns. They go through the agent gateway they already use, which is
+     * bridged to Go, unless a deployment lets them reach the Go gateway itself.
+     */
     LOOP_GATEWAY_URL: endpoint,
     LOOP_SERVICE_TOKEN: secret,
     LOOP_WORKER_URL: endpoint,
@@ -81,7 +84,10 @@ export type LoopDeployment = z.infer<typeof deploymentSchema>;
  */
 export function readLoopDeployment(env: Record<string, string | undefined> = process.env) {
   if (!env.LOOP_DEPLOYMENT_ID || !isLoopDeploymentAllowed(env.APP_URL)) return;
-  const result = deploymentSchema.safeParse(env);
+  const result = deploymentSchema.safeParse({
+    ...env,
+    LOOP_GATEWAY_URL: env.LOOP_GATEWAY_URL || env.AGENT_GATEWAY_URL,
+  });
   // A shared callback cannot tell a legacy sender from the Go gateway
   // if both have been provisioned with the same secret.
   if (
@@ -120,12 +126,9 @@ export function requireLoopDeployment(deployment = readLoopDeployment()) {
 }
 
 /** What the browser is told. Never send the deployment object itself. */
-export async function getLoopClientConfig(userId?: string, deployment = readLoopDeployment()) {
+export function getLoopClientConfig(userId?: string, deployment = readLoopDeployment()) {
   if (!userId || !deployment) return {};
-  return {
-    goAgentGatewayConfigurable: await mayEnableLoop(userId),
-    goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
-  };
+  return { goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL };
 }
 
 export async function issueLoopGatewayTicket(

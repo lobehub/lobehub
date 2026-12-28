@@ -39,7 +39,6 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
-import { harnessRefusal } from '@/utils/harnessChangeError';
 
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
@@ -70,12 +69,8 @@ const EngineEditor = memo(() => {
     setSavingHarness(true);
     try {
       await setAgentHarness(agentId, enabled);
-    } catch (error) {
-      toast.error(
-        harnessRefusal(error) === 'not_allowed'
-          ? t('settingAgent.newTopicHarness.notAllowed')
-          : t('operationFailed', { ns: 'common' }),
-      );
+    } catch {
+      toast.error(t('operationFailed', { ns: 'common' }));
     } finally {
       setSavingHarness(false);
     }

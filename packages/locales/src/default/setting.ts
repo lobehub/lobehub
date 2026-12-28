@@ -2020,7 +2020,6 @@ export default {
   'settingAgent.model.desc': 'The model it answers with.',
   'settingAgent.newTopicHarness.desc':
     'Applies to everyone who uses this agent, and only to new topics, including those of its tasks. Existing topics stay as they are.',
-  'settingAgent.newTopicHarness.notAllowed': 'Only the creator of this agent can turn this on.',
   'settingAgent.newTopicHarness.title': 'Use the new engine for new topics',
   'settingAgent.model.title': 'Model',
   'settingAgent.reasoning.desc': 'Thinking longer is more accurate, but slower and costlier.',

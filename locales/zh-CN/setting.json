@@ -2247,7 +2247,6 @@
   "settingAgent.name.placeholder": "请输入助理名称",
   "settingAgent.name.title": "名称",
   "settingAgent.newTopicHarness.desc": "对所有使用这个智能体的人生效，只影响之后新建的话题，包括任务新建的话题。已有话题不变。",
-  "settingAgent.newTopicHarness.notAllowed": "只有这个智能体的创建者可以开启。",
   "settingAgent.newTopicHarness.title": "新话题使用新版引擎",
   "settingAgent.personalName.label": "名字",
   "settingAgent.personalName.pickFailed": "名字保存失败，请重试",

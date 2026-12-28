@@ -89,16 +89,6 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
 
 const labState = vi.hoisted(() => ({ enableTopicBugReport: false, showHarnessSettings: false }));
 const harnessFixture = vi.hoisted(() => ({ bound: false }));
-vi.mock('@/store/serverConfig', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useServerConfigStore: (select: (state: object) => unknown) =>
-    select({
-      serverConfig: {
-        goAgentGatewayConfigurable: true,
-        goAgentGatewayUrl: 'https://gateway.test',
-      },
-    }),
-}));
 const bugReportTargetMock = vi.hoisted(() => vi.fn());
 vi.mock('@/business/client/hooks/useTopicBugReportMenuItem', () => ({
   useTopicBugReportMenuItem: (target: unknown) => {
