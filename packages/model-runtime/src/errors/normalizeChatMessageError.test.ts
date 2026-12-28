@@ -346,6 +346,20 @@ describe('platform admission 403s', () => {
     expect(normalized.attribution).toBeUndefined();
   });
 
+  it('keeps the driver or socket error behind a wrapped failure', () => {
+    const socket = Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), {
+      code: 'ECONNREFUSED',
+    });
+    const query = normalizeChatMessageError(
+      new Error('Failed query: select 1\nparams: ', { cause: socket }),
+    );
+    expect(query).toMatchObject({
+      body: { cause: { code: 'ECONNREFUSED', message: 'connect ECONNREFUSED 10.0.0.1:5432' } },
+      type: 'DatabasePersistError',
+    });
+    expect(normalizeChatMessageError(new Error('boom')).body).not.toHaveProperty('cause');
+  });
+
   it('drops a reference that belonged to the type the error had before it was refined', () => {
     const cliError = { errorRef: 'H9002', type: 'HeteroAgentRuntimeError' as const };
     const refined = normalizeChatMessageError({ ...cliError, message: 'Failed query: select 1' });
