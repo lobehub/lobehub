@@ -51,6 +51,9 @@ const EMPTY_VALUES = new Set(['', '...', '…', '-', 'n/a', 'na', 'none', 'todo'
 /** `Acceptance:` field from the template, optionally bold or in a list item. */
 const ACCEPTANCE_FIELD = /^[\t ]*(?:[*-][\t ]*)?(?:\*\*)?acceptance(?:\*\*)?:(.*)$/gim;
 
+/** `Go engine:` field from the template, which sits next to it and says nothing about acceptance. */
+const GO_ENGINE_FIELD = /^[\t ]*(?:[*-][\t ]*)?(?:\*\*)?go engine(?:\*\*)?:.*$/gim;
+
 /** Free-form sections maintainers use instead of the field, in English or Chinese. */
 const EVIDENCE_HEADING =
   /^#{1,6}[\t ].*(?:\b(?:acceptance|verification|test(?:s|ing| plan)?|how to test)\b|验收|验证|测试).*$/gim;
@@ -108,7 +111,8 @@ const sectionAfter = (body, index, level = 6) =>
   body.slice(index).split(new RegExp(`^#{1,${level}}\\s`, 'm'))[0];
 
 /** Every place the description may hold acceptance evidence, normalized. */
-const readEvidence = (body) => {
+const readEvidence = (description) => {
+  const body = description.replaceAll(GO_ENGINE_FIELD, '');
   const values = [];
   for (const match of body.matchAll(ACCEPTANCE_FIELD)) {
     const inline = normalize(match[1]);
