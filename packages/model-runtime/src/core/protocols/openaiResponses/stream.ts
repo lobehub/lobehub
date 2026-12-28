@@ -32,7 +32,51 @@ const toResponsesError = (error: { code?: string | null; message?: string | null
 
 type ResponsesStreamContext = StreamContext & {
   emittedRefusalParts?: Set<string>;
+  emittedTextParts?: Set<string>;
+  hasUnkeyedText?: boolean;
   responseTools?: Map<number, { id: string; index: number; name: string; namespace?: string }>;
+};
+
+// Compatible providers may omit the item ID on a delta or done event.
+// Track both identifiers so a later snapshot can still match the same part.
+const markTextPart = (
+  context: ResponsesStreamContext,
+  itemId: string,
+  outputIndex: number,
+  contentIndex = 0,
+) => {
+  if (context.hasUnkeyedText) return false;
+
+  const keys: string[] = [];
+  if (itemId) keys.push(`id:${itemId}:${contentIndex}`);
+  if (outputIndex !== undefined) keys.push(`index:${outputIndex}:${contentIndex}`);
+
+  // Non-streaming responses synthesize anonymous deltas before replaying output.
+  if (!keys.length) context.hasUnkeyedText = true;
+  const seen = (context.emittedTextParts ??= new Set());
+  const fresh = !keys.some((key) => seen.has(key));
+  for (const key of keys) seen.add(key);
+  return fresh;
+};
+
+// Some compatible providers send text only in final events. Each snapshot repeats
+// the whole part, so never append it to text already streamed for that part.
+const collectFinalText = (
+  context: ResponsesStreamContext,
+  item: OpenAI.Responses.ResponseOutputItem,
+  outputIndex: number,
+): StreamProtocolChunk[] => {
+  if (item.type !== 'message' || item.role !== 'assistant') return [];
+
+  const chunks: StreamProtocolChunk[] = [];
+  item.content?.forEach((part, index) => {
+    if (part.type !== 'output_text' || !part.text) return;
+
+    if (!markTextPart(context, item.id, outputIndex, index)) return;
+
+    chunks.push({ data: part.text, id: item.id, type: 'text' });
+  });
+  return chunks;
 };
 
 const transformOpenAIStream = (
@@ -151,7 +195,19 @@ const transformOpenAIStream = (
         } satisfies StreamProtocolToolCallChunk;
       }
       case 'response.output_text.delta': {
+        if (chunk.delta)
+          markTextPart(streamContext, chunk.item_id, chunk.output_index, chunk.content_index);
         return { data: chunk.delta, id: chunk.item_id, type: 'text' };
+      }
+
+      case 'response.output_text.done': {
+        if (
+          !chunk.text ||
+          !markTextPart(streamContext, chunk.item_id, chunk.output_index, chunk.content_index)
+        )
+          return { data: chunk, id: streamContext.id, type: 'data' };
+
+        return { data: chunk.text, id: chunk.item_id, type: 'text' };
       }
 
       case 'response.refusal.delta':
@@ -239,25 +295,31 @@ const transformOpenAIStream = (
           return chunks;
         }
 
+        const chunks = collectFinalText(streamContext, chunk.item, chunk.output_index);
         if (streamContext.returnedCitationArray?.length) {
-          return {
+          chunks.push({
             data: { citations: streamContext.returnedCitationArray },
             id: chunk.item.id,
             type: 'grounding',
-          };
+          });
         }
 
-        return { data: null, id: chunk.item.id, type: 'text' };
+        return chunks.length ? chunks : { data: null, id: chunk.item.id, type: 'text' };
       }
 
       case 'response.completed': {
+        const chunks =
+          chunk.response.output?.flatMap((item, index) =>
+            collectFinalText(streamContext, item, index),
+          ) ?? [];
         if (chunk.response.usage) {
           delete streamContext.usageMissingDiagnostics;
-          return {
+          chunks.push({
             data: convertOpenAIResponseUsage(chunk.response.usage, payload),
             id: chunk.response.id,
             type: 'usage',
-          };
+          });
+          return chunks;
         }
 
         streamContext.usageMissingDiagnostics = {
@@ -272,7 +334,8 @@ const transformOpenAIStream = (
           terminalStatus: chunk.response.status,
         };
 
-        return { data: chunk, id: streamContext.id, type: 'data' };
+        chunks.push({ data: chunk, id: streamContext.id, type: 'data' });
+        return chunks;
       }
 
       /**

@@ -72,6 +72,17 @@ describe('nonStreamToStream', () => {
           type: 'response.completed',
         },
       ]);
+
+      const onFinal = vi.fn();
+      await readStreamChunk(
+        OpenAIResponsesStream(transformResponseAPIToStream(mockResponse), {
+          callbacks: { onFinal },
+          enableStreaming: false,
+        }),
+      );
+      expect(onFinal).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Hello! How can I help you today?' }),
+      );
     });
 
     it('shows every refusal part of a non-streaming response', async () => {
