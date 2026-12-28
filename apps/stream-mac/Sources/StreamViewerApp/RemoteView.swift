@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import AVFoundation
 import StreamLink
 import StreamProtocol
@@ -69,6 +70,10 @@ public final class RemoteView: NSView {
   private var frameLayout: DeviceFrameLayout?
 
   private let display = AVSampleBufferDisplayLayer()
+  /// The last picture, blurred and stretched to fill, over the stream while the window takes a new
+  /// source's shape: no black bars while it resizes, whatever the new stream sends first.
+  private let cover = CALayer()
+  public private(set) var covered = false
   /// Room around the window in its picture (a menu's, for its shadow): drawn outside the view, so
   /// only the window shows.
   public var pictureInsets = NSEdgeInsets() { didSet { needsLayout = true } }
@@ -87,18 +92,31 @@ public final class RemoteView: NSView {
     bezel.lineWidth = 1
     layer?.addSublayer(bezel)
     layer?.addSublayer(display)
+    cover.contentsGravity = .resizeAspectFill
+    cover.masksToBounds = true
+    cover.isHidden = true
+    cover.zPosition = 10
+    cover.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+    layer?.addSublayer(cover)
     registerForDraggedTypes([.fileURL])
   }
 
   required init?(coder: NSCoder) { fatalError("not used") }
 
   public override var acceptsFirstResponder: Bool { true }
+
+  /// Whether the pointer is over the picture: only then are ⌘ shortcuts (and the system's, through
+  /// the helper's tap) the other Mac's; outside they are this Mac's menus and screenshots.
+  public var pointerInside = true
+  /// The pointer came over the picture (true) or left it (false).
+  public var onPointerInside: ((Bool) -> Void)?
   public override var isFlipped: Bool { false }
 
   public override func layout() {
     super.layout()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    cover.frame = bounds
     if let deviceBody {
       let layout = DeviceFrameLayout.fit(deviceBody, unfolded: DeviceFrameLayout.unfolded(deviceBody, picture: pictureSize),
                                          in: bounds.insetBy(dx: 12, dy: 12))
@@ -124,7 +142,58 @@ public final class RemoteView: NSView {
     super.updateTrackingAreas()
     trackingAreas.forEach(removeTrackingArea)
     addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+    // Over the picture or not, also while another app is in front: the keys follow it when this
+    // window comes back.
+    addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
   }
+
+  public override func mouseEntered(with event: NSEvent) { pointerMoved(inside: true) }
+  public override func mouseExited(with event: NSEvent) { pointerMoved(inside: false) }
+
+  private func pointerMoved(inside: Bool) {
+    guard inside != pointerInside else { return }
+    pointerInside = inside
+    onPointerInside?(inside)
+  }
+
+  /// Covers the stream with its last picture, blurred. False when there is none to take.
+  @discardableResult
+  public func coverWithLastPicture() -> Bool {
+    guard #available(macOS 14.4, *), let buffer = display.sampleBufferRenderer.displayedPixelBuffer() else { return false }
+    let image = CIImage(cvPixelBuffer: buffer)
+    let blurred = image.clampedToExtent().applyingGaussianBlur(sigma: max(12, image.extent.width / 80)).cropped(to: image.extent)
+    guard let picture = Self.ciContext.createCGImage(blurred, from: image.extent) else { return false }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    cover.removeAllAnimations()
+    cover.contents = picture
+    cover.frame = bounds
+    cover.opacity = 1
+    cover.isHidden = false
+    CATransaction.commit()
+    covered = true
+    return true
+  }
+
+  /// Fades the cover away, after `delay` (the window's resize).
+  public func uncover(after delay: TimeInterval = 0) {
+    guard covered else { return }
+    covered = false
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self, !self.covered else { return }
+      CATransaction.begin()
+      CATransaction.setAnimationDuration(0.25)
+      CATransaction.setCompletionBlock { [weak self] in
+        guard let self, !self.covered else { return }
+        self.cover.isHidden = true
+        self.cover.contents = nil
+      }
+      self.cover.opacity = 0
+      CATransaction.commit()
+    }
+  }
+
+  private static let ciContext = CIContext()
 
   /// The picture's size in pixels, from the latest parameter sets.
   public var picture: CGSize { pictureSize }
@@ -273,8 +342,16 @@ public final class RemoteView: NSView {
     addCursorRect(bounds, cursor: remoteCursor ?? .arrow)
   }
 
-  public override func keyDown(with event: NSEvent) { key(event, .down) }
-  public override func keyUp(with event: NSEvent) { key(event, .up) }
+  public override func keyDown(with event: NSEvent) {
+    // A shortcut no menu here took, with the pointer away from the picture: not the other Mac's.
+    if !pointerInside, event.modifierFlags.contains(.command) { return }
+    key(event, .down)
+  }
+
+  public override func keyUp(with event: NSEvent) {
+    if !pointerInside, event.modifierFlags.contains(.command), !heldKeys.contains(event.keyCode) { return }
+    key(event, .up)
+  }
 
   public override func flagsChanged(with event: NSEvent) {
     let code = event.keyCode
@@ -300,7 +377,7 @@ public final class RemoteView: NSView {
 
   /// Menu shortcuts go to the remote Mac too; the items stay reachable with the mouse.
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    guard window?.firstResponder === self else { return false }
+    guard window?.firstResponder === self, pointerInside else { return false }
     key(event, event.type == .keyUp ? .up : .down)
     return true
   }

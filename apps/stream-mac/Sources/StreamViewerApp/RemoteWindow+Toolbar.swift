@@ -10,7 +10,11 @@ extension RemoteWindow {
 
   func wireToolbar() {
     bar.clipboardSync = clipboardSyncOn
-    toolbar.onSelect = { [weak self] source in self?.send(["type": "select", "source": Self.json(source)]) }
+    toolbar.onSelect = { [weak self] source in
+      guard let self else { return }
+      if source != self.showing { self.coverWhileSwitching() }
+      self.send(["type": "select", "source": Self.json(source)])
+    }
     toolbar.onListWindows = { [weak self] in self?.send(["type": "list-windows"]) }
     toolbar.onDeviceButton = { [weak self] name in
       for phase in [PressPhase.down, .up] { self?.session.input(.button(.init(name: name, phase: phase))) }
@@ -70,6 +74,30 @@ extension RemoteWindow {
       panel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -16),
     ])
     refreshToolbar()
+    installMenuBar()
+  }
+
+  /// The app's menu bar: the toolbar's actions with their shortcuts, and what every Mac app has.
+  private func installMenuBar() {
+    let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? window.title
+    let menuBar = ViewerMenuBar(appName: name, hooks: .init(
+      state: { [weak self] in
+        guard let self else { return .init(statsShown: false, sound: false, clipboardSync: nil, pinned: false, live: false) }
+        return .init(statsShown: self.bar.statsShown, sound: self.bar.sound, clipboardSync: self.bar.syncOffered ? self.bar.clipboardSync : nil,
+                     pinned: self.toolbar.pinned, live: self.bar.live)
+      },
+      fit: { [weak self] in self?.perform(.fit) },
+      toggleStats: { [weak self] in self?.perform(.stats) },
+      toggleSound: { [weak self] in self?.perform(.sound) },
+      sendClipboard: { [weak self] in self?.toolbar.onClipboardSend?() },
+      fetchClipboard: { [weak self] in self?.toolbar.onClipboardFetch?() },
+      toggleSync: { [weak self] in
+        guard let self else { return }
+        self.toolbar.onClipboardSync?(!self.clipboardSyncOn)
+      },
+      togglePin: { [weak self] in self?.toolbar.togglePin() }))
+    menuBar.install()
+    self.menuBar = menuBar
   }
 
   func refreshToolbar() { toolbar.apply(bar) }

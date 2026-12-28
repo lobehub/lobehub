@@ -30,7 +30,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   private var simulators: [SimulatorEntry] = []
   private var phones: [AndroidEntry] = []
   private var display = ControlMessage.Sources.Display(available: true)
-  private var pinned = false
+  private(set) var pinned = false
   private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
   enum Group: String, CaseIterable {
@@ -295,7 +295,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     }
     if id == Self.pinId {
       item.image = ToolbarGlyphs.image(.pin, on: pinned)
-      item.label = pinned ? "Unpin" : "Pin on top"
+      item.label = T(pinned ? "streaming.menu.unpin" : "streaming.menu.pin")
       item.toolTip = item.label
       return
     }
@@ -338,11 +338,14 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
   @objc private func infoPressed(_ sender: NSToolbarItem) {
     if sender.itemIdentifier == Self.statsId { onAction?(.stats) }
-    if sender.itemIdentifier == Self.pinId {
-      pinned.toggle()
-      onPin?(pinned)
-      decorate(Self.pinId)
-    }
+    if sender.itemIdentifier == Self.pinId { togglePin() }
+  }
+
+  /// Pin on top, or unpin (the toolbar's button and the Window menu).
+  func togglePin() {
+    pinned.toggle()
+    onPin?(pinned)
+    decorate(Self.pinId)
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {

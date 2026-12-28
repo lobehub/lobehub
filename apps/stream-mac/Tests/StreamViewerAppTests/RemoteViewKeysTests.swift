@@ -71,3 +71,42 @@ private func flagged(_ type: NSEvent.EventType, _ keyCode: UInt16, _ flags: NSEv
   view.releaseKeys()
   #expect(sent.count == 2)
 }
+
+/// With the pointer outside the picture (over the toolbar, the title bar, another window) ⌘
+/// shortcuts are this Mac's: its menus and its screenshots; typing still goes to the other Mac.
+@MainActor
+@Test func shortcutsStayHereWhileThePointerIsOutsideThePicture() {
+  let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+  let view = RemoteView(frame: .init(x: 0, y: 0, width: 100, height: 100))
+  window.contentView = view
+  window.makeFirstResponder(view)
+  var sent: [String] = []
+  view.onInput = { if case let .key(key) = $0 { sent.append("\(key.code) \(key.phase.rawValue)") } }
+
+  view.pointerInside = false
+  #expect(!view.performKeyEquivalent(with: flagged(.keyDown, 9, .command)))
+  view.keyDown(with: flagged(.keyDown, 9, .command))
+  #expect(sent.isEmpty)
+  view.keyDown(with: flagged(.keyDown, 0, []))
+  #expect(sent == ["KeyA down"])
+
+  sent = []
+  view.pointerInside = true
+  #expect(view.performKeyEquivalent(with: flagged(.keyDown, 9, .command)))
+  #expect(sent.contains("KeyV down"))
+}
+
+@MainActor
+@Test func thePictureSaysWhenThePointerComesAndGoes() {
+  let view = RemoteView(frame: .init(x: 0, y: 0, width: 100, height: 100))
+  var seen: [Bool] = []
+  view.onPointerInside = { seen.append($0) }
+  let event = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                     context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+  view.mouseExited(with: event)
+  #expect(!view.pointerInside)
+  view.mouseEntered(with: event)
+  view.mouseEntered(with: event)
+  #expect(seen == [false, true])
+  #expect(view.pointerInside)
+}

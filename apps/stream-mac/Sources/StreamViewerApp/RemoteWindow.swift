@@ -22,6 +22,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   var sourcePixels: CGSize?
   let statsLabel = NSTextField(labelWithString: "")
   var statsPanel: NSView?
+  var menuBar: ViewerMenuBar?
   var framesThisSecond = 0
   var bytesThisSecond = 0
   var unitsReceived = 0
@@ -41,6 +42,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   let deviceId: String
   let relayOnly: Bool
   var framesShown = 0
+  /// The new source's size in pixels: its first picture of that size lifts the cover.
+  var uncoverAt: CGSize?
   private var keyUpMonitor: Any?
   private var unlockShown = false
   private var selectedOnce = false
@@ -143,6 +146,11 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       DispatchQueue.main.async {
         guard let self else { return }
         self.view.show(unit)
+        // The new source's picture is up: the cover goes once the window has its shape.
+        if self.view.covered, let size = self.uncoverAt, self.view.picture == size {
+          self.uncoverAt = nil
+          self.view.uncover(after: 0.3)
+        }
         self.framesShown += 1
         self.framesThisSecond += 1
         self.unitsReceived += 1
@@ -159,6 +167,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
     link.onRtt = { [weak self] rtt in DispatchQueue.main.async { self?.rttMs = rtt } }
     link.onSystemKeys = { [weak self] taken, missing in DispatchQueue.main.async { self?.systemKeysAnswered(taken, missing) } }
+    view.onPointerInside = { [weak self] _ in self?.updateSystemKeys() }
     wireToolbar()
     session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
     session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
@@ -202,9 +211,11 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
       toolbar.show(title: Self.title(of: selected.source, name: window.title))
       if selected.source != showing {
+        if !view.covered { coverWhileSwitching() }
         view.deviceBody = nil
         view.releaseKeys()
       }
+      if view.covered { uncoverAt = CGSize(width: selected.width, height: selected.height) }
       showing = selected.source
       // The desktop repeats a held key only when told; a Simulator or phone repeats it itself.
       view.forwardsRepeats = selected.source.kind != .simulator && selected.source.kind != .android
@@ -442,7 +453,19 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     }
   }
 
+  /// Blurs the last picture over the stream until the new source shows (at most a few seconds).
+  func coverWhileSwitching() {
+    guard view.coverWithLastPicture() else { return }
+    uncoverAt = nil
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+      guard let self, self.view.covered else { return }
+      self.uncoverAt = nil
+      self.view.uncover()
+    }
+  }
+
   public func windowDidBecomeKey(_ notification: Notification) {
+    view.pointerInside = view.bounds.contains(view.convert(window.mouseLocationOutsideOfEventStream, from: nil))
     // What is copied crosses over only when sync is on for this Mac (the Electron viewer's choice).
     session.setInStream(clipboardSyncOn)
     updateSystemKeys()
@@ -454,10 +477,11 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     session.setInStream(false)
   }
 
-  /// System shortcuts (⌘Tab, ⌘Space) go to the other Mac while this window is in front and its
-  /// stream is up; connecting or ended, they stay with this Mac. The helper takes them from macOS.
+  /// System shortcuts (⌘Tab, ⌘Space, screenshots) go to the other Mac while this window is in front,
+  /// its stream is up and the pointer is over the picture; otherwise they stay with this Mac. The
+  /// helper takes them from macOS.
   private func updateSystemKeys() {
-    let want = window.isKeyWindow && state == "connected"
+    let want = window.isKeyWindow && state == "connected" && view.pointerInside
     guard want != keysWanted else { return }
     keysWanted = want
     link.wantSystemKeys(want)
