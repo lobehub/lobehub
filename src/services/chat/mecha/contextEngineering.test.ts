@@ -817,50 +817,20 @@ describe('contextEngineering', () => {
       expect(content[1].image_url.url).toBe('data:image/png;base64,abc123');
     });
 
-    it('should merge custom memory placeholder variables', async () => {
+    it('should inject only the user persona when user memories are enabled', async () => {
       const messages: UIChatMessage[] = [
         {
-          role: 'system',
-          content:
-            'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}',
-          createdAt: Date.now(),
-          id: 'memory-placeholder-test',
-          updatedAt: Date.now(),
-        },
-        {
-          role: 'user',
           content: 'Hello',
           createdAt: Date.now(),
-          id: 'memory-placeholder-user',
+          id: 'memory-user',
+          role: 'user',
           updatedAt: Date.now(),
         },
       ];
-
-      // Mock topic memories and user persona separately
-      vi.spyOn(memoryManager, 'resolveTopicMemories').mockReturnValue({
-        activities: [],
-        contexts: [
-          {
-            accessedAt: new Date('2024-01-01T00:00:00.000Z'),
-            associatedObjects: [],
-            associatedSubjects: [],
-            createdAt: new Date('2024-01-01T00:00:00.000Z'),
-            currentStatus: 'active',
-            description: 'Weekly syncs for LobeHub',
-            id: 'ctx-1',
-            metadata: {},
-            scoreImpact: 0.8,
-            scoreUrgency: 0.5,
-            tags: ['project'],
-            title: 'LobeHub',
-            type: 'project',
-            updatedAt: new Date('2024-01-02T00:00:00.000Z'),
-            userMemoryIds: ['mem-1'],
-          } as never,
-        ],
-        preferences: [],
+      vi.spyOn(memoryManager, 'resolveUserPersona').mockReturnValue({
+        narrative: 'Builds LobeHub',
+        tagline: 'Engineer',
       });
-      vi.spyOn(memoryManager, 'resolveUserPersona').mockReturnValue(undefined);
 
       const result = await contextEngineering({
         enableUserMemories: true,
@@ -869,23 +839,36 @@ describe('contextEngineering', () => {
         provider: 'openai',
       });
 
-      // Keep the original system message as-is, followed by the model context
-      expect(result[0].role).toBe('system');
-      expect(result[0].content).toContain(
-        'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}\n\nCurrent model:',
-      );
-      expect(result[0].content).not.toContain('Current date');
-
-      // Memory context is injected as a consolidated user message before the first user message
-      // Note: meta/id fields are removed by the engine cleanup step, so assert via content.
+      // The injection is consolidated into a user message before the first user message.
       const injection = result.find(
         (m: any) => m.role === 'user' && String(m.content).includes('<user_memory>'),
       );
-      expect(injection).toBeDefined();
-      expect(injection!.role).toBe('user');
-      expect(injection!.content).toContain('<user_memory>');
-      expect(injection!.content).toContain('<contexts count="1">');
-      expect(injection!.content).toContain('<context id="ctx-1" title="LobeHub">');
+      expect(injection?.content).toContain('Builds LobeHub');
+      expect(injection?.content).not.toContain('<contexts');
+      expect(injection?.content).not.toContain('<preferences');
+      expect(injection?.content).not.toContain('<activities');
+    });
+
+    it('should not inject the user persona when user memories are disabled', async () => {
+      const resolveUserPersona = vi.spyOn(memoryManager, 'resolveUserPersona');
+
+      const result = await contextEngineering({
+        enableUserMemories: false,
+        messages: [
+          {
+            content: 'Hello',
+            createdAt: Date.now(),
+            id: 'memory-off-user',
+            role: 'user',
+            updatedAt: Date.now(),
+          },
+        ],
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+      expect(resolveUserPersona).not.toHaveBeenCalled();
+      expect(JSON.stringify(result)).not.toContain('<user_memory>');
     });
 
     it('should handle missing placeholder variables gracefully', async () => {
