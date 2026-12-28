@@ -26,6 +26,19 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   #expect(big == screen)
 }
 
+@Test func onALockedMacTheWindowsSaySoAndTakeNoInput() {
+  var state = ProxyState()
+  #expect(state.takesInput && state.notice == nil)
+  state.busy = true
+  #expect(state.takesInput && state.notice != nil)
+  state.locked = true
+  // Typing would go into the lock screen's password field.
+  #expect(!state.takesInput)
+  #expect(state.notice?.contains("locked") == true)
+  state.locked = false
+  #expect(state.takesInput)
+}
+
 @Test func puttingAWindowBackTakesWhatIsAttachedUnderItFirst() {
   // 2 is a badge on 1, 3 a panel on the badge, 4 a panel of another window.
   let parents = [2: 1, 3: 2, 4: 9]

@@ -250,6 +250,8 @@ public final class DesktopPublisher: @unchecked Sendable {
         try windowStreams.open(windowId, options: .init(codec: hello?.decoders.hevc == true ? .h265 : .h264,
                                                         scale: quality.scale, viewport: viewport))
         if windowInput == nil { windowInput = options.openInput(true) }
+        // Its windows' viewers hear when the Mac locks, as the desktop's does.
+        screenLock.watch()
       } catch WindowStreams.Failure.tooMany {
         sendError("too_many_windows", "Close a window from this Mac first: \(WindowStreams.slots) stream at once.")
       } catch {

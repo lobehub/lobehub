@@ -18,15 +18,8 @@ public final class ProxyAppController: NSObject {
   private var started = false
   /// Windows the person closed here: a list that still has them (closing takes a moment) does not reopen them.
   private var closedHere: Set<Int> = []
-  /// The other Mac has no virtual display for the windows.
-  private var limited = false
-  /// Someone is using the other Mac.
-  private var busy = false
-  private var notice: String? {
-    if busy { return String(localized: "Someone is using that Mac: its windows are not brought forward for you") }
-    if limited { return String(localized: "No virtual display there: pointing may reach the window in front") }
-    return nil
-  }
+  private var state = ProxyState()
+  private var notice: String? { state.notice }
   public var onEnded: ((String?) -> Void)?
 
   public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int]) {
@@ -109,10 +102,13 @@ public final class ProxyAppController: NSObject {
       }
     case let .windowFrame(change): fusion[change.windowId]?.follow(change.frame)
     case let .windowPlacement(placement):
-      limited = placement.mode == .inPlace
+      state.limited = placement.mode == .inPlace
       for window in fusion.values { window.setNotice(notice) }
     case let .peerActivity(activity):
-      busy = activity.active
+      state.busy = activity.active
+      for window in fusion.values { window.setNotice(notice) }
+    case let .screenLock(lock):
+      state.locked = lock.locked
       for window in fusion.values { window.setNotice(notice) }
     case let .windowClosed(ref):
       fusion.removeValue(forKey: ref.windowId)?.close()
@@ -143,7 +139,7 @@ public final class ProxyAppController: NSObject {
     let window = FusionWindow(windowId: windowId, title: title)
     if let parent { window.attach(to: parent) }
     window.setNotice(notice)
-    window.onInput = { [session] in session.input($0) }
+    window.onInput = { [weak self, session] in if self?.state.takesInput != false { session.input($0) } }
     // Files let go on it go into that window on the other Mac.
     window.view.onDropFiles = { [session] urls, point in session.drop(urls, x: point.x, y: point.y, windowId: windowId) }
     window.onResized = { [weak self] size in
@@ -181,4 +177,23 @@ public final class ProxyAppController: NSObject {
   }
 
   private func send(_ message: ControlMessage) { link.send(message) }
+}
+
+/// What the windows of a remote app say over their picture, and whether they pass input on.
+struct ProxyState {
+  /// The other Mac has no virtual display for the windows.
+  var limited = false
+  /// Someone is using the other Mac.
+  var busy = false
+  /// The other Mac is locked: its windows are not shown and typing would reach its password field.
+  var locked = false
+
+  var takesInput: Bool { !locked }
+
+  var notice: String? {
+    if locked { return String(localized: "That Mac is locked: unlock it from its own viewer to use its windows") }
+    if busy { return String(localized: "Someone is using that Mac: its windows are not brought forward for you") }
+    if limited { return String(localized: "No virtual display there: pointing may reach the window in front") }
+    return nil
+  }
 }
