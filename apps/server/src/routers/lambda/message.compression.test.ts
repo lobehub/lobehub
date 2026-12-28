@@ -60,9 +60,9 @@ it('asks for an idle branch only in a conversation of the Go engine', async () =
   await compress();
   goTopics.mockResolvedValueOnce([{ id: 'topic' }]);
   await compress();
-  expect(createCompressionGroup.mock.calls.map(([, , options]) => options.requireIdleBranch)).toEqual(
-    [false, true],
-  );
+  expect(
+    createCompressionGroup.mock.calls.map(([, , options]) => options.requireIdleBranch),
+  ).toEqual([false, true]);
 });
 
 it.each([

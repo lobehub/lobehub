@@ -120,7 +120,7 @@ describe('aiChatRouter', () => {
 
     expect(mockCreateTopic).toHaveBeenCalledWith(
       {
-        creationContext: 'admitted-turn',
+        followAgentEngine: false,
         messages: ['a', 'b'],
         sessionId: 's1',
         title: 'T',
@@ -631,7 +631,7 @@ describe('aiChatRouter', () => {
     // Topic created first
     expect(mockCreateTopic).toHaveBeenCalledWith(
       {
-        creationContext: 'admitted-turn',
+        followAgentEngine: false,
         messages: undefined,
         sessionId: 's1',
         title: 'New Topic',
