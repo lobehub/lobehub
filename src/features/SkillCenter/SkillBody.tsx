@@ -1,22 +1,25 @@
 'use client';
 
 import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
+import { Center } from '@lobehub/ui';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import DelayedFallback from '@/components/Skeleton/Delayed';
 import { SkillContentSkeleton } from '@/components/Skeleton/SkillPage';
+import SkillViewer from '@/features/SkillViewer';
 import { useElectronStore } from '@/store/electron';
 import { skillSyncSelectors } from '@/store/electron/selectors';
 import { useToolStore } from '@/store/tool';
 
 import { flattenSkillFiles, librarySkillMarkdown } from './librarySkillContent';
-import SkillFiles from './SkillFiles';
 
 const Pending = ({ error, onRetry }: { error?: unknown; onRetry: () => unknown }) =>
   error ? (
-    <AsyncError error={error} variant={'block'} onRetry={() => void onRetry()} />
+    <Center flex={1}>
+      <AsyncError error={error} variant={'block'} onRetry={() => void onRetry()} />
+    </Center>
   ) : (
     <DelayedFallback>
       <SkillContentSkeleton />
@@ -33,8 +36,17 @@ export const LibrarySkillBody = ({ id }: { id: string }) => {
     [data?.resourceTree, t],
   );
 
-  if (!data?.skillDetail) return <Pending error={error} onRetry={revalidate} />;
-  return <SkillFiles content={librarySkillMarkdown(data.skillDetail)} files={files} />;
+  const skill = data?.skillDetail;
+
+  if (!skill) return <Pending error={error} onRetry={revalidate} />;
+  return (
+    <SkillViewer
+      content={librarySkillMarkdown(skill)}
+      entityId={`library-skill:${skill.id}:${new Date(skill.updatedAt).getTime()}`}
+      files={files}
+      filesPosition={'start'}
+    />
+  );
 };
 
 LibrarySkillBody.displayName = 'LibrarySkillBody';
@@ -55,7 +67,15 @@ export const LocalSkillBody = ({ dir }: { dir: string }) => {
   );
 
   if (!content) return <Pending error={error} onRetry={revalidate} />;
-  return <SkillFiles content={content.skillMd} files={files} />;
+  return (
+    <SkillViewer
+      content={content.skillMd}
+      // A folder has no revision: what it says tells a saved edit apart.
+      entityId={`local-skill:${dir}:${content.skillMd}`}
+      files={files}
+      filesPosition={'start'}
+    />
+  );
 };
 
 LocalSkillBody.displayName = 'LocalSkillBody';

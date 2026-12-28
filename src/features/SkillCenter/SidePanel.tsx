@@ -58,7 +58,7 @@ export const SidePanel = ({
   return (
     <RightPanel
       expandFollowsSelection
-      defaultWidth={440}
+      defaultWidth={520}
       expand={open}
       maxWidth={760}
       minWidth={360}
@@ -78,6 +78,7 @@ interface PanelContentProps {
   children: ReactNode;
   footer?: ReactNode;
   onClose: () => void;
+  /** Stays in sight while the panel scrolls. */
   title?: string;
 }
 

@@ -7,9 +7,9 @@ import { useTranslation } from 'react-i18next';
 
 import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import AgentOwnedSkillDetailContent from '@/features/AgentOwnedSkillModal/DetailContent';
+import { LibrarySkillBody } from '@/features/SkillCenter/SkillBody';
 
 import { usePortalSkill } from './context';
-import LibrarySkillContent from './LibrarySkillContent';
 
 const Body = () => {
   const { t } = useTranslation(['chat', 'common']);
@@ -20,7 +20,7 @@ const Body = () => {
       <AgentOwnedSkillDetailContent agentId={agentId} skillId={skillId} viewStore={viewStore} />
     );
 
-  if (inLibrary) return <LibrarySkillContent skillId={skillId} />;
+  if (inLibrary) return <LibrarySkillBody id={skillId} />;
 
   if (!failure) return <ArticleSketch />;
 
