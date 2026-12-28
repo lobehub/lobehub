@@ -373,6 +373,11 @@ export const RedisKeys = {
      * Full key: aiGeneration:home_brief:{userId}
      */
     homeBrief: (userId: string): string => `home_brief:${userId}`,
+    /**
+     * Held while a background summary of the topic is being generated and saved.
+     * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
+     */
+    topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.

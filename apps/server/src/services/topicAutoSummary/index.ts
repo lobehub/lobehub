@@ -24,6 +24,7 @@ import { messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import { AiGenerationService } from '@/server/services/aiGeneration';
+import { redisService } from '@/server/services/redis';
 import { resolveSystemAgentModelConfig } from '@/server/services/systemAgent/modelConfig';
 
 import { classifyTopicSummaryFailure, isBudgetRefusal, type TopicSummaryFailure } from './failure';
@@ -35,12 +36,21 @@ const MAX_MESSAGE_CHARS = 12_000;
 const MAX_PREVIOUS_SUMMARY_CHARS = 20_000;
 const MAX_TRANSCRIPT_CHARS = 60_000;
 
+/**
+ * A workflow step has to answer within 120 seconds: CloudFront gives up on the origin then, and QStash
+ * delivers the step again while this one is still waiting. A longer QStash timeout would not help.
+ * Without a limit here a provider that never answers holds the call for 300 seconds per SDK attempt.
+ * The rest of the 120 seconds is for loading the topic and saving the result.
+ */
+const MODEL_CALL_TIMEOUT_MS = 90_000;
+
 type SkipReason = 'disabled' | 'empty' | 'stale';
 
 export interface TopicAutoSummaryResult {
   reason?:
     | SkipReason
     | 'deferred'
+    | 'inflight'
     | 'insufficient-budget'
     | 'invalid-output'
     | 'no-executor'
@@ -119,9 +129,35 @@ export class TopicAutoSummaryService {
     });
   };
 
+  /**
+   * Summarize the topic unless another run is doing so right now. The lease comes before the topic is
+   * read, so a run that gets it next already sees the summary the previous one saved.
+   */
   summarize = async (
     topicId: string,
     options: { force?: boolean } = {},
+  ): Promise<TopicAutoSummaryResult> => {
+    const lease = await redisService.topicSummaryLease.acquire(topicId);
+    if (!lease) {
+      const line = JSON.stringify({
+        event: 'topic_auto_summary.inflight_skipped',
+        topicId,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+      console.info(`[topic-auto-summary] ${line}`);
+      return { reason: 'inflight', summarized: false };
+    }
+    try {
+      return await this.generateAndSave(topicId, options);
+    } finally {
+      await lease.release();
+    }
+  };
+
+  private generateAndSave = async (
+    topicId: string,
+    options: { force?: boolean },
   ): Promise<TopicAutoSummaryResult> => {
     const loaded = await this.loadContext(topicId, options.force);
     if ('reason' in loaded) return { reason: loaded.reason, summarized: false };
@@ -153,6 +189,7 @@ export class TopicAutoSummaryService {
     }
 
     const ai = new AiGenerationService(this.db, this.userId, this.workspaceId);
+    const signal = AbortSignal.timeout(MODEL_CALL_TIMEOUT_MS);
     let output: { description?: string; summary?: string };
     try {
       output = (await ai.generateObject(
@@ -164,6 +201,7 @@ export class TopicAutoSummaryService {
         },
         {
           metadata: { trigger: RequestTrigger.TopicSummary },
+          signal,
           tracing: {
             promptVersion: TOPIC_AUTO_SUMMARY_PROMPT_VERSION,
             scenario: TRACING_SCENARIOS.TopicAutoSummary,
@@ -181,7 +219,7 @@ export class TopicAutoSummaryService {
         log('skip topic %s: %s has no executor outside a browser tab', topicId, provider);
         return { reason: 'no-executor', summarized: false };
       }
-      const failure = classifyTopicSummaryFailure(error);
+      const failure = classifyTopicSummaryFailure(error, signal);
       logFailure(failureContext, failure);
       // The budget ran out between the check above and the call.
       if (isBudgetRefusal(error)) return { reason: 'insufficient-budget', summarized: false };
@@ -210,6 +248,7 @@ export class TopicAutoSummaryService {
 
     const updated = await new TopicSummaryModel(this.db).updateSummaryIfCurrent({
       description,
+      force: options.force,
       lastMessageId: latest.id,
       lastMessageUpdatedAt: latest.updatedAt,
       summary,
@@ -218,7 +257,7 @@ export class TopicAutoSummaryService {
 
     if (updated) return { summarized: true };
     // The call is paid for but its result is dropped, so say so: a topic that shows up here run after
-    // run points at a broken fence, not at a busy conversation.
+    // run points at a broken fence, not at a busy conversation or at a run that saved first.
     this.logStale('summarize', topicId, latest);
     return { reason: 'stale', summarized: false };
   };
@@ -239,12 +278,14 @@ export class TopicAutoSummaryService {
     const { config, historySummary, latest, transcript } = loaded.context;
 
     const { model, provider } = await this.resolveModel(config);
+    const signal = AbortSignal.timeout(MODEL_CALL_TIMEOUT_MS);
     let result: Awaited<ReturnType<typeof analyzeTopic>>;
     try {
       result = await analyzeTopic({
         db: this.db,
         model,
         provider,
+        signal,
         summary: historySummary?.slice(-MAX_PREVIOUS_SUMMARY_CHARS) || undefined,
         topicId,
         transcript,
@@ -253,7 +294,7 @@ export class TopicAutoSummaryService {
       });
     } catch (error) {
       if (isClientOnlyModelError(error)) return { analyzed: false, reason: 'no-executor' };
-      const failure = classifyTopicSummaryFailure(error);
+      const failure = classifyTopicSummaryFailure(error, signal);
       logFailure(this.failureContext('analyze', topicId, model, provider), failure);
       if (failure.retryable) return { analyzed: false, reason: 'deferred' };
       // The summary step already moved the watermark, so a settled analysis
