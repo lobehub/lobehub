@@ -19,6 +19,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -62,6 +63,8 @@ type Config struct {
 	AdminToken                                                          string
 	CheckpointRedisURL, DeploymentID, HostURL, ReceiptToken, GrantToken string
 	AgentBridge, DeviceBridge                                           *bridge.Config
+	// Metrics gets the numbers of this gateway, unless it is nil.
+	Metrics *observe.Registry
 }
 
 type Server struct {
@@ -189,6 +192,12 @@ func New(cfg Config) (*Server, error) {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	if cfg.Metrics != nil {
+		if err := cfg.Metrics.Registerer().Register(numbers{s}); err != nil {
+			_ = s.Close()
+			return nil, err
+		}
+	}
 	s.connections.Add(1)
 	go s.reapLoop()
 	return s, nil

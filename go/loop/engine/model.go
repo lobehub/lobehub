@@ -318,7 +318,9 @@ func (t *turn) discovery(found object) object {
 }
 
 // request sends the prompt until a model answers or the error is final.
-func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, error) {
+func (t *turn) request(ctx context.Context, p *prompt) (_ *provider.Completion, err error) {
+	asked := t.inquire()
+	defer func() { asked.over(err) }()
 	for {
 		if err := t.stillReadable(ctx, p.sources); err != nil {
 			return nil, err
@@ -335,6 +337,7 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 			Attempt: t.Failed + 1, MaxAttempts: rules.MaxModelAttempts(t.model().Provider), StartedAt: started,
 			Closing: t.Forced != "",
 		}))
+		asked.tried(completion)
 		if err == nil || errors.Is(err, ErrStopped) {
 			t.keepImages(ctx, completion)
 		}

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 type envelope struct {
@@ -282,7 +284,11 @@ func (h *Hub) local(ctx context.Context, p packet) response {
 	}
 }
 
-func (h *Hub) dispatch(ctx context.Context, s *session, r Request) response {
+func (h *Hub) dispatch(ctx context.Context, s *session, r Request) (out response) {
+	started := time.Now()
+	defer func() {
+		slog.Info("a device was called", observe.OperationID, r.OperationID, "dispatchId", r.DispatchID, "status", out.Result.Status, "refused", out.Error, "ms", time.Since(started).Milliseconds())
+	}()
 	remaining := time.Until(time.UnixMilli(r.DeadlineMS))
 	if remaining <= 0 || remaining > 24*time.Hour || !validID(r.ToolName) || !json.Valid(r.Arguments) {
 		return response{Error: Invalid}

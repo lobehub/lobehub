@@ -55,6 +55,8 @@ type turn struct {
 	before []any
 	last   object
 	clock  *clock
+	// replies are the requests of the current step that ended, for its log line.
+	replies []replyLine
 	// trial is set when the request is only measured.
 	trial *trial
 	// alarm wakes the turn when its parent does not wait any longer.

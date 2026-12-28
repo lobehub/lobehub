@@ -21,6 +21,14 @@ const most = 64 << 20
 type Client struct {
 	host  loopv1connect.HostServiceClient
 	token string
+	// Called hears of every call that ended, unless it is nil.
+	Called func(method string, took time.Duration, err error)
+}
+
+func (c *Client) called(method string, started time.Time, err error) {
+	if c.Called != nil {
+		c.Called(method, time.Since(started), err)
+	}
 }
 
 // New returns a client for the port of LobeHub Server for internal calls.
@@ -52,7 +60,9 @@ func (c *Client) authorize(ctx context.Context) context.Context {
 }
 
 // ExecuteTool passes on what the host reports until the call has a result.
-func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) (err error) {
+	started := time.Now()
+	defer func() { c.called("ExecuteTool", started, err) }()
 	stream, err := c.host.ExecuteTool(c.authorize(ctx), request)
 	if err != nil {
 		return err
@@ -67,6 +77,8 @@ func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 }
 
 func (c *Client) OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error {
+	started := time.Now()
 	_, err := c.host.OnTurnEvent(c.authorize(ctx), event)
+	c.called("OnTurnEvent", started, err)
 	return err
 }

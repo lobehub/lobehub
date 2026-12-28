@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strconv"
 	"time"
+
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // writeBack writes the finished trace where the previous engine put it. This
@@ -22,7 +24,10 @@ func (s *Service) writeBack(ctx context.Context, turn string) error {
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go s.hold(work, cancel, turn, token)
-	if err = s.final(work, turn, token, raw); err != nil && !errors.Is(err, errLost) {
+	started := time.Now()
+	err = s.final(work, turn, token, raw)
+	s.tellWork(ctx, "final", started, err)
+	if err != nil && !errors.Is(err, errLost) {
 		s.retry(ctx, turn, token, "final", err)
 	}
 	return err
@@ -84,7 +89,7 @@ func (s *Service) create(ctx context.Context, turn string, src *source) error {
 		return err
 	}
 	if gaps > 0 {
-		s.log.Warn("a finished trace has gaps", "turn", turn, "missing", gaps, "steps", src.received)
+		s.log.Warn("a finished trace has gaps", observe.OperationID, turn, "missing", gaps, "steps", src.received)
 	}
 	return nil
 }
@@ -96,10 +101,10 @@ func (s *Service) addResults(ctx context.Context, turn string, src *source) erro
 	in, tag, err := s.snapshots.Open(ctx, src.about.Path)
 	if errors.Is(err, errMissing) {
 		if src.newest == nil {
-			s.log.Warn("a result came after its trace was deleted", "turn", turn)
+			s.log.Warn("a result came after its trace was deleted", observe.OperationID, turn)
 			return nil
 		}
-		s.log.Warn("a finished trace was deleted, and is written once more", "turn", turn)
+		s.log.Warn("a finished trace was deleted, and is written once more", observe.OperationID, turn)
 		return s.create(ctx, turn, src)
 	}
 	if err != nil {

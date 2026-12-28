@@ -1028,3 +1028,28 @@ func TestWakeOnlyWhatStillWaits(t *testing.T) {
 		t.Fatal("woken")
 	}
 }
+
+func TestLoad(t *testing.T) {
+	f := setup(t)
+	l := f.worker("w", "")
+	see := func(due, unfinished, unconfirmed int64) Load {
+		t.Helper()
+		got, err := l.Load(f.ctx)
+		f.ok(err)
+		if got.Due != due || got.Unfinished != unfinished || got.Unconfirmed != unconfirmed {
+			t.Fatalf("%+v", got)
+		}
+		return got
+	}
+	see(0, 0, 0)
+	f.start(l, "a")
+	f.start(l, "b")
+	time.Sleep(20 * time.Millisecond)
+	if got := see(2, 2, 0); got.Oldest <= 0 || got.Oldest > time.Minute {
+		t.Fatal(got.Oldest)
+	}
+	c := f.claimed(l)
+	see(1, 2, 0)
+	f.ok(c.Save(f.ctx, Change{Events: [][]byte{[]byte("one")}}))
+	see(1, 2, 1)
+}

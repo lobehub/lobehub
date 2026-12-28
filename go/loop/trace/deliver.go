@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -117,7 +119,9 @@ func (s *Service) ship(ctx context.Context, turn string) error {
 	work, cancel := context.WithTimeout(ctx, s.uploadLease*9/10)
 	defer cancel()
 	if raw[0] == "publish" {
+		started := time.Now()
 		err = s.publish(work, turn, token, raw[1:])
+		s.tellWork(ctx, "upload", started, err)
 	} else {
 		err = s.clean(work, turn, token, raw[0], raw[1])
 	}
@@ -127,12 +131,20 @@ func (s *Service) ship(ctx context.Context, turn string) error {
 	return err
 }
 
+// tellWork reports work that ended. Another worker took over what was lost, and
+// a process that stops leaves the rest to others.
+func (s *Service) tellWork(ctx context.Context, work string, started time.Time, err error) {
+	if !errors.Is(err, errLost) && ctx.Err() == nil {
+		s.worked(work, time.Since(started), err)
+	}
+}
+
 func (s *Service) retry(ctx context.Context, turn, token, work string, cause error) {
 	call, cancel := short(ctx)
 	defer cancel()
 	failures, _ := s.run(call, retryScript, turn, token, work).Int()
 	if ctx.Err() == nil && (failures == 1 || failures%10 == 0) {
-		s.log.Warn("a trace is stored later", "turn", turn, "work", work, "failures", failures, "error", cause)
+		s.log.Warn("a trace is stored later", observe.OperationID, turn, "work", work, "failures", failures, "error", cause)
 	}
 }
 
@@ -163,7 +175,7 @@ func (s *Service) publish(ctx context.Context, turn, token string, raw []string)
 	var broken []error
 	u.steps, broken = readQueue(u.about, raw[9+attached:])
 	for _, err := range broken {
-		s.log.Error("a step of a trace cannot be read", "turn", turn, "error", err)
+		s.log.Error("a step of a trace cannot be read", observe.OperationID, turn, "error", err)
 		u.gap = true
 	}
 	objects := s.recordings.leased(func(ctx context.Context) error {
@@ -189,7 +201,7 @@ func (s *Service) publish(ctx context.Context, turn, token string, raw []string)
 		return errLost
 	}
 	if next.State == "incomplete" && u.end != nil {
-		s.log.Warn("a trace is incomplete", "turn", turn, "reason", next.Missing, "steps", next.Received)
+		s.log.Warn("a trace is incomplete", observe.OperationID, turn, "reason", next.Missing, "steps", next.Received)
 	}
 	return nil
 }

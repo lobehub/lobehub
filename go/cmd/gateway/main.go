@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,17 +17,23 @@ import (
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/gateway"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 func main() {
+	about := observe.Info{
+		Service: "gateway", Deployment: os.Getenv("LOOP_DEPLOYMENT_ID"), Release: os.Getenv("LOOP_RELEASE"), Version: os.Getenv("LOOP_LOBEHUB_VERSION"),
+	}
+	slog.SetDefault(observe.NewLogger(os.Stderr, about))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
-		log.Fatal(err)
+	if err := run(ctx, observe.NewRegistry(about)); err != nil {
+		slog.Error("gateway stopped", "error", err)
+		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, registry *observe.Registry) error {
 	cfg := gateway.Config{
 		Mode:               os.Getenv("LOOP_GATEWAY_MODE"),
 		ServiceToken:       os.Getenv("LOOP_GATEWAY_SERVICE_TOKEN"),
@@ -37,6 +43,7 @@ func run(ctx context.Context) error {
 		ReceiptToken: os.Getenv("LOOP_DEVICE_RECEIPT_TOKEN"),
 		GrantToken:   os.Getenv("LOOP_DEVICE_GRANT_TOKEN"),
 		HostURL:      os.Getenv("LOOP_HOST_URL"),
+		Metrics:      registry,
 	}
 	for name, target := range map[string]*uint64{"LOOP_AGENT_ROUTE_VERSION": &cfg.AgentRouteVersion, "LOOP_DEVICE_ROUTE_VERSION": &cfg.DeviceRouteVersion} {
 		if raw := os.Getenv(name); raw != "" {
@@ -91,6 +98,11 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer gw.Close()
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), slog.Default())
+	if err != nil {
+		return err
+	}
+	defer quiet()
 	addr := os.Getenv("LOOP_GATEWAY_ADDR")
 	if addr == "" {
 		addr = ":8081"
@@ -101,7 +113,7 @@ func run(ctx context.Context) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- server.ListenAndServe() }()
-	log.Printf("Standalone gateway on %s", addr)
+	slog.Info("starting gateway", "addr", addr)
 	select {
 	case err := <-errc:
 		if errors.Is(err, http.ErrServerClosed) {
@@ -111,7 +123,7 @@ func run(ctx context.Context) error {
 	case <-ctx.Done():
 		drain, finish := context.WithTimeout(context.Background(), 30*time.Second)
 		if err := gw.Drain(drain); err != nil {
-			log.Print("Gateway drain deadline reached")
+			slog.Warn("the gateway leaves although not all connections have ended")
 		}
 		finish()
 		// Cancel idle native task streams before HTTP waits for their handlers.

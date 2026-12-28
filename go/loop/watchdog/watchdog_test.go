@@ -410,8 +410,13 @@ func TestProbesAndMetrics(t *testing.T) {
 	if get("/healthz", "") != 200 || get("/readyz", "") != 200 || get("/internal/v1/metrics", "") != 401 || get("/internal/v1/metrics", token) != 200 {
 		t.Fatal("wrong probes")
 	}
-	text := dog.metrics()
-	for _, line := range []string{"loop_watchdog_check_errors_total 1\n", "loop_watchdog_workers_ready 0\n", `loop_watchdog_alerts{check="extra"} 1`} {
+	out := httptest.NewRecorder()
+	dog.Metrics.Handler().ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	text := out.Body.String()
+	for _, line := range []string{
+		`loop_watchdog_check_errors_total{engine="go-v1"} 1`, `loop_watchdog_workers_ready{engine="go-v1"} 0`, `loop_watchdog_alerts{check="extra",engine="go-v1"} 1`,
+		`loop_watchdog_queued_turns{engine="go-v1"} `, `loop_watchdog_unconfirmed_turns{engine="go-v1"} `,
+	} {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
 		}

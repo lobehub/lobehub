@@ -7,6 +7,7 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `cmd/oidc`                        | The open-source program. It only passes `business.Default()` to `server.Run` |
 | `server`                          | Configuration, start and stop, health checks, the internal port              |
 | `caller`                          | Which internal service sent a request, by its own token                      |
+| `observe`                         | Log lines and metrics of the agent loop and its gateway                      |
 | `business`                        | Business Slots: what a deployment may replace                                |
 | `oidc/store`                      | Queries, the generated code for them, and `grants.sql`                       |
 | `oidc/provider`                   | The OAuth and OpenID Connect endpoints                                       |

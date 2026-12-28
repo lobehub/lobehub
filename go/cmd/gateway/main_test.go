@@ -18,6 +18,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testredis"
 	"github.com/lobehub/lobehub/go/gateway"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 func secret() string { return rand.Text() + rand.Text() }
@@ -46,7 +47,7 @@ func serve(t *testing.T, env map[string]string) (base string, done <-chan error,
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	ended := make(chan error, 1)
-	go func() { ended <- run(ctx) }()
+	go func() { ended <- run(ctx, observe.NewRegistry(observe.Info{})) }()
 	base = "http://" + addr
 	client := &http.Client{Timeout: 5 * time.Second}
 	for {
@@ -101,7 +102,7 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 	}
 
 	t.Setenv("GATEWAY_REQUEST_SECRET", "edge secret")
-	if err := run(t.Context()); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
+	if err := run(t.Context(), observe.NewRegistry(observe.Info{})); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
 		t.Error(err)
 	}
 }

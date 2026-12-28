@@ -274,7 +274,7 @@ func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules
 	}
 	t.Call = nil
 	if err != nil && completion != nil && !errors.Is(err, ErrStopped) {
-		t.log.Warn("a summary broke off", "error", err)
+		t.log.Warn("a summary broke off", "error", provider.Brief(err))
 	}
 	return completion, err
 }

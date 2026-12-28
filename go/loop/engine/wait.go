@@ -138,6 +138,7 @@ func (t *turn) park(ctx context.Context) error {
 	}
 	t.showTold()
 	t.show("parked", js.Obj("status", w.Status))
+	t.stopped(w.Status, w.Status, w.Since)
 	return errSettled
 }
 

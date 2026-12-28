@@ -15,9 +15,15 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/loop/node"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
+var about = observe.Info{
+	Service: "worker", Deployment: os.Getenv("LOOP_DEPLOYMENT_ID"), Release: os.Getenv("LOOP_RELEASE"), Version: os.Getenv("LOOP_LOBEHUB_VERSION"),
+}
+
 func main() {
+	slog.SetDefault(observe.NewLogger(os.Stderr, about))
 	if err := run(); err != nil {
 		slog.Error("worker stopped", "error", err)
 		os.Exit(1)
@@ -33,7 +39,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	registry := observe.NewRegistry(about)
 	n, err := node.New(node.Config{
+		Metrics:  registry,
 		RedisURL: os.Getenv("LOOP_CHECKPOINT_REDIS_URL"), Deployment: os.Getenv("LOOP_DEPLOYMENT_ID"),
 		DatabaseURL: cmp.Or(os.Getenv("LOOP_DATABASE_URL"), os.Getenv("DATABASE_URL")),
 		HostURL:     os.Getenv("LOOP_HOST_URL"), ServiceToken: os.Getenv("LOOP_SERVICE_TOKEN"),
@@ -55,6 +63,11 @@ func run() error {
 	if os.Getenv("LOOP_TRACE_S3_BUCKET") == "" {
 		slog.Info("LOOP_TRACE_S3_BUCKET is not set: turns are not recorded")
 	}
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), slog.Default())
+	if err != nil {
+		return err
+	}
+	defer quiet()
 	// Signals and views of long turns keep coming while this process drains.
 	server := &http.Server{
 		Addr: cmp.Or(os.Getenv("LOOP_WORKER_ADDR"), ":8080"), Handler: n.Handler(),

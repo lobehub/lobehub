@@ -421,8 +421,20 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	}
 	first.Drain()
 	status, text := first.get(t, "/internal/v1/metrics", l.config.MetricsToken)
-	if status != http.StatusOK || !strings.Contains(text, "loop_worker_active_turns 1\n") || !strings.Contains(text, "loop_worker_draining 1\n") {
+	if status != http.StatusOK || !strings.Contains(text, `loop_worker_active_turns{engine="go-v1"} 1`) || !strings.Contains(text, `loop_worker_draining{engine="go-v1"} 1`) {
 		t.Fatal(status, text)
+	}
+	for _, name := range []string{
+		`loop_worker_redis_seconds_count{engine="go-v1",outcome="ok"}`, `loop_worker_database_seconds_count{engine="go-v1",outcome="ok"}`,
+		`loop_worker_starts_total{engine="go-v1",outcome="accepted"} 1`, `loop_worker_turn_wait_seconds_count{engine="go-v1",reason="start"} 1`,
+		`lobehub_agent_runs_executing{engine="go-v1"} 1`,
+	} {
+		if !strings.Contains(text, name) {
+			t.Error(name, "is missing in", text)
+		}
+	}
+	if strings.Contains(text, "op_go_1") {
+		t.Error("the ID of a run became a label")
 	}
 	if status, _ := first.get(t, "/readyz", ""); status != http.StatusServiceUnavailable {
 		t.Fatal(status)
@@ -479,7 +491,7 @@ func TestConfig(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	if _, err := OpenDatabase("postgres://u:hunter2@host:port/db", 1); err == nil || strings.Contains(err.Error(), "hunter2") {
+	if _, err := OpenDatabase("postgres://u:hunter2@host:port/db", 1, nil); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Error(err)
 	}
 }
