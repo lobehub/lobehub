@@ -1,0 +1,56 @@
+import Foundation
+import StreamLink
+import StreamPublisher
+import StreamProtocol
+import Testing
+@testable import StreamHelper
+
+/// The first booted Simulator of this Mac, if any: picked to watch only, never to touch.
+private func bootedSimulator() -> SimulatorEntry? { (try? Simulators.list())?.first { $0.state == .booted } }
+
+@Test(.enabled(if: bootedSimulator() != nil, "needs a booted Simulator"))
+func aViewerSeesABootedSimulatorWithItsBody() async throws {
+  let simulator = try #require(bootedSimulator())
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  // The person at this Mac allows nothing: a Simulator needs no desktop consent.
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _ in ConsentResult(granted: false, credential: nil) }
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "sim.viewer")))
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+  defer { app.close() }
+  func controls() -> [ControlMessage] {
+    received.messages.compactMap { message in
+      guard message.type == "control", let data = message.message?.data else { return nil }
+      return StreamProtocol.parseControl(data)
+    }
+  }
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true}}"#.utf8))).frame())
+  // The sources list it.
+  try await eventually(10) {
+    controls().contains { if case let .sources(s) = $0 { s.simulators.contains { $0.udid == simulator.udid } } else { false } }
+  }
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"select","source":{"kind":"simulator","udid":"\#(simulator.udid)"}}"#.utf8))).frame())
+  // Its picture, at its own size, and its body.
+  try await eventually(15) { received.keyframes > 0 }
+  #expect(controls().contains { if case let .selected(s) = $0 { s.source == .simulator(udid: simulator.udid) && s.width > 0 } else { false } })
+  try await eventually(10) {
+    controls().contains { if case let .deviceBody(b) = $0 { b.udid == simulator.udid && b.body.screen.width > 0 } else { false } }
+  }
+  // No consent was asked, so none was refused.
+  #expect(!controls().contains { if case let .error(e) = $0 { e.code == "consent_denied" } else { false } })
+}

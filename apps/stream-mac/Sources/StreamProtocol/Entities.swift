@@ -62,6 +62,9 @@ public struct SimulatorEntry: Codable, Equatable, Sendable {
   public var runtime: String
   public var state: State
   public var udid: String
+  public init(name: String, runtime: String, state: State, udid: String) {
+    self.name = name; self.runtime = runtime; self.state = state; self.udid = udid
+  }
 }
 
 public struct AndroidEntry: Codable, Equatable, Sendable, Validated {
@@ -69,11 +72,15 @@ public struct AndroidEntry: Codable, Equatable, Sendable, Validated {
   public var model: String
   public var serial: String
   public var state: State
+  public init(model: String, serial: String, state: State) { self.model = model; self.serial = serial; self.state = state }
   var isValid: Bool { model.within(200) && serial.within(128) }
 }
 
 public struct DeviceScreen: Codable, Equatable, Sendable, Validated {
   public var height, radius, width, x, y: Double
+  public init(height: Double, radius: Double, width: Double, x: Double, y: Double) {
+    self.height = height; self.radius = radius; self.width = width; self.x = x; self.y = y
+  }
   var isValid: Bool {
     isPoints(height, positive: true) && isPoints(radius) && isPoints(width, positive: true) && isPoints(x) && isPoints(y)
   }
@@ -84,14 +91,19 @@ public struct DeviceBody: Codable, Equatable, Sendable, Validated {
     public enum Side: String, Codable, Sendable { case left, right, top }
     public var length, offset: Double
     public var side: Side
+    public init(length: Double, offset: Double, side: Side) { self.length = length; self.offset = offset; self.side = side }
   }
   public struct Fold: Codable, Equatable, Sendable {
     public var height, hingeRadius: Double
     public var screen: DeviceScreen
     public var width: Double
+    public init(height: Double, hingeRadius: Double, screen: DeviceScreen, width: Double) {
+      self.height = height; self.hingeRadius = hingeRadius; self.screen = screen; self.width = width
+    }
   }
   public struct HomeButton: Codable, Equatable, Sendable {
     public var diameter, y: Double
+    public init(diameter: Double, y: Double) { self.diameter = diameter; self.y = y }
   }
   public var buttons: [Button]
   public var fold: Fold?
@@ -101,6 +113,11 @@ public struct DeviceBody: Codable, Equatable, Sendable, Validated {
   public var radius: Double
   public var screen: DeviceScreen
   public var width: Double
+  public init(buttons: [Button], fold: Fold?, height: Double, homeButton: HomeButton?, model: String, radius: Double,
+              screen: DeviceScreen, width: Double) {
+    self.buttons = buttons; self.fold = fold; self.height = height; self.homeButton = homeButton; self.model = model
+    self.radius = radius; self.screen = screen; self.width = width
+  }
 
   var isValid: Bool {
     buttons.count <= 16 && buttons.allSatisfy { isPoints($0.length) && isPoints($0.offset) }

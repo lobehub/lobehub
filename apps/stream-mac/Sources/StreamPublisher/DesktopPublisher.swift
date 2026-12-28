@@ -58,30 +58,36 @@ public struct DesktopPublisherOptions: Sendable {
 /// current source keeps streaming until a new one is allowed, so a refusal leaves the viewer where
 /// it was. Control runs on one serial queue; frames go straight from the capture queue.
 public final class DesktopPublisher: @unchecked Sendable {
-  private struct Active {
+  struct Active {
     var source: StreamSource
     var capture: ScreenCapture
     var input: PointerKeyboard?
     var watcher: DispatchSourceTimer?
+    /// A Simulator's or phone's own input, clipboard and sound.
+    var device: DeviceInput?
+    var clipboard: ClipboardBackend?
+    var tap: LHAudioTap?
   }
 
   private static let encoderReportMs = 1000.0
   private static let watchIntervalMs = 1000
 
-  private let session: PublisherSession
-  private let options: DesktopPublisherOptions
-  private let queue = DispatchQueue(label: "lobehub.stream.publisher")
+  let session: PublisherSession
+  let options: DesktopPublisherOptions
+  let queue = DispatchQueue(label: "lobehub.stream.publisher")
 
   // Only on `queue`.
-  private var hello: ControlMessage.Hello?
+  var hello: ControlMessage.Hello?
   private var quality = StreamQuality()
   private var desktopAllowed = false
-  private var generation = 0
-  private var active: Active?
-  private var aimd = AimdController(Bitrate.profile(.display, link: nil))
-  private var link: StreamLink?
+  var generation = 0
+  var active: Active?
+  /// The names of Simulators selected, for the streaming indicator.
+  var simulatorNames: [String: String] = [:]
+  var aimd = AimdController(Bitrate.profile(.display, link: nil))
+  var link: StreamLink?
   private var lastEncoderReportMs = -Double.infinity
-  private var closed = false
+  var closed = false
   /// The viewer's sound switch, once it has used it; until then the desktop has sound.
   private var audioChoice: Bool?
   private let audioGate = AudioGate()
@@ -118,7 +124,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     let access = access
     let send: (ClipboardWire) -> Void = { [session] wire in session.sendClipboard(wire.data, binary: wire.binary) }
     clipboard = ClipboardServer(
-      backend: { [pasteboard = options.pasteboard] in access.streamingDesktop ? pasteboard : nil },
+      backend: { [pasteboard = options.pasteboard] in access.streamingDesktop ? pasteboard : access.deviceClipboard },
       send: send,
       sync: PublisherClipboardSync(queue: clipboardQueue, allowed: { access.desktopAllowed && access.streamingDesktop },
                                    pasteboard: options.pasteboard, send: send))
@@ -175,12 +181,10 @@ public final class DesktopPublisher: @unchecked Sendable {
       hello = next
       watchActivity()
       options.onPublishing?(next.viewerName, nil)
-      // Simulators and phones stream from the LobeHub app; this publisher has the desktop only.
-      var sources = ControlMessage.Sources(display: .init(available: true), simulators: [])
-      sources.windows = true
-      session.sendControl(.sources(sources))
+      sendSources()
     case let .select(selection): select(selection.source)
     case .listWindows: sendWindows()
+    case let .hinge(hinge): active?.device?.hinge(hinge.angle)
     case let .quality(next): setQuality(next)
     case let .audio(choice):
       audioChoice = choice.enabled
@@ -248,8 +252,12 @@ public final class DesktopPublisher: @unchecked Sendable {
   private func select(_ source: StreamSource) {
     generation += 1
     let current = generation
+    if case let .simulator(udid) = source {
+      selectSimulator(udid, generation: current)
+      return
+    }
     guard source.kind == .display || source.kind == .window else {
-      sendError("source_unavailable", "This Mac streams its desktop and windows here; choose one of those.")
+      sendError("source_unavailable", "This Mac streams its desktop, its windows and its Simulators here; choose one of those.")
       return
     }
     withConsent(generation: current) { [self] in openSelected(source) }
@@ -298,11 +306,12 @@ public final class DesktopPublisher: @unchecked Sendable {
     }
   }
 
-  private func openNow(_ source: StreamSource) {
+  func openNow(_ source: StreamSource) {
     closeActive()
     do {
       active = try open(source)
       access.update(desktopAllowed: desktopAllowed, active: active.map { ($0.source, $0.input != nil) }, link: link)
+      access.deviceClipboard = active?.clipboard
       announce(source)
       activateExtras(source)
     } catch let failure as SourceFailure {
@@ -315,6 +324,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   private struct SourceFailure: Error { var code: String; var message: String }
 
   private func open(_ source: StreamSource) throws -> Active {
+    if case let .simulator(udid) = source { return try openSimulator(udid) }
     guard ScreenCapture.hasScreenRecordingAccess || LHDisplay.requestScreenRecordingAccess() else {
       options.onPermissionNeeded?("screen")
       throw SourceFailure(code: "screen_recording_denied", message: "LobeHub is not allowed to record the screen of the streamed Mac. Allow it under Privacy & Security → Screen Recording there.")
@@ -401,7 +411,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     return timer
   }
 
-  private func captureStopped(_ source: StreamSource, _ message: String) {
+  func captureStopped(_ source: StreamSource, _ message: String) {
     guard active?.source == source else { return }
     // A closed window hands the viewer back the whole desktop, which it was allowed to see.
     if source.kind == .window {
@@ -420,6 +430,8 @@ public final class DesktopPublisher: @unchecked Sendable {
       let entry = (try? LHWindows.list())?.first { $0.windowId == UInt32(windowId) }
       let name = entry.map { [$0.app, $0.title].filter { !$0.isEmpty }.joined(separator: " — ") } ?? ""
       options.onPublishing?(viewerName, PublishingSource(kind: "window", name: name))
+    case let .simulator(udid):
+      options.onPublishing?(viewerName, PublishingSource(kind: "simulator", name: simulatorNames[udid] ?? udid))
     default:
       options.onPublishing?(viewerName, PublishingSource(kind: "display", name: nil))
     }
@@ -429,11 +441,14 @@ public final class DesktopPublisher: @unchecked Sendable {
     guard let current = active else { return }
     active = nil
     access.update(desktopAllowed: desktopAllowed, active: nil, link: link)
+    access.deviceClipboard = nil
     cursor.stop()
     audioGate.enabled = false
     current.watcher?.cancel()
     current.capture.close()
     current.input?.close()
+    current.device?.close()
+    current.tap?.close()
     if !closed { options.onPublishing?(hello?.viewerName ?? "", nil) }
   }
 
@@ -511,6 +526,10 @@ public final class DesktopPublisher: @unchecked Sendable {
       }, onPress: { if !someoneHere { _ = LHWindows.focusWindow(windowId) } })
       return
     }
+    if let device = active?.device {
+      device.apply(message)
+      return
+    }
     guard let current = active, let input = current.input else { return }
     switch current.source {
     case let .window(windowId):
@@ -559,6 +578,11 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   /// Cursor, lock screen and sound follow the source that just opened.
   private func activateExtras(_ source: StreamSource) {
+    if case .simulator = source {
+      cursor.stop()
+      applyAudio()
+      return
+    }
     screenLock.watch()
     var width = ScreenCapture.mainDisplayFrame.width
     if case let .window(windowId) = source {
@@ -571,7 +595,14 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   /// The desktop's sound is captured with its picture; the switch only gates it.
   private func applyAudio() {
-    guard active != nil else { return }
+    guard let current = active else { return }
+    if case let .simulator(udid) = current.source {
+      // A Simulator starts silent: its sound is not the viewer's desktop.
+      let enabled = audioChoice ?? false
+      applySimulatorAudio(udid, enabled: enabled)
+      session.sendControl(.audio(.init(enabled: enabled)))
+      return
+    }
     let enabled = audioChoice ?? true
     audioGate.enabled = enabled
     session.sendControl(.audio(.init(enabled: enabled)))
@@ -586,90 +617,8 @@ public final class DesktopPublisher: @unchecked Sendable {
     screenLock.unlock(password)
   }
 
-  private func sendError(_ code: String, _ message: String) {
+  func sendError(_ code: String, _ message: String) {
     session.sendControl(.error(.init(code: code, message: message)))
   }
 }
 
-/// Tells the viewer the picture's codec and size with its first frame, and again when the size
-/// changes: the viewer reconfigures its decoder on it.
-private final class SelectedOnce: @unchecked Sendable {
-  private let lock = NSLock()
-  private var size: (Int, Int)?
-  private let session: PublisherSession
-  private let codec: VideoCodec
-  private let source: StreamSource
-
-  init(session: PublisherSession, codec: VideoCodec, source: StreamSource) {
-    self.session = session; self.codec = codec; self.source = source
-  }
-
-  func announce(width: Int, height: Int) {
-    let changed = lock.withLock { () -> Bool in
-      guard size?.0 != width || size?.1 != height else { return false }
-      size = (width, height)
-      return true
-    }
-    if changed {
-      session.sendControl(.selected(.init(codec: codec == .h264 ? .h264 : .hevc, height: height, source: source, width: width)))
-    }
-  }
-}
-
-private extension UInt64 {
-  var ms: Double { Double(self) / 1_000_000 }
-}
-
-/// Whether captured sound goes out; read on the audio queue, set on the control queue.
-private final class AudioGate: @unchecked Sendable {
-  private let lock = NSLock()
-  private var value = false
-  var enabled: Bool {
-    get { lock.withLock { value } }
-    set { lock.withLock { value = newValue } }
-  }
-}
-
-/// The control queue's state as the clipboard and files queues may read it.
-private final class Access: @unchecked Sendable {
-  private let lock = NSLock()
-  private var allowed = false
-  private var source: StreamSource?
-  private var control = false
-  private var currentLink: StreamLink?
-
-  func update(desktopAllowed: Bool, active: (StreamSource, Bool)?, link: StreamLink?) {
-    lock.withLock {
-      allowed = desktopAllowed
-      source = active?.0
-      control = active?.1 ?? false
-      currentLink = link
-    }
-  }
-
-  var desktopAllowed: Bool { lock.withLock { allowed } }
-  var canControl: Bool { lock.withLock { control } }
-  var link: StreamLink? { lock.withLock { currentLink } }
-  var streamingDesktop: Bool {
-    lock.withLock { source.map { $0.kind == .display || $0.kind == .window } ?? false }
-  }
-
-  /// Where what is streamed is now, in global points.
-  func frame() -> CGRect? {
-    switch lock.withLock({ source }) {
-    case .display: return ScreenCapture.mainDisplayFrame
-    case let .window(windowId):
-      var frame = CGRect.zero
-      return LHWindows.frameOfWindow(UInt32(windowId), frame: &frame, title: nil) ? frame : nil
-    default: return nil
-    }
-  }
-}
-
-/// Shows a saved file in Finder for the person at this Mac.
-private func NSWorkspaceReveal(_ file: URL) {
-  let process = Process()
-  process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-  process.arguments = ["-R", file.path]
-  try? process.run()
-}

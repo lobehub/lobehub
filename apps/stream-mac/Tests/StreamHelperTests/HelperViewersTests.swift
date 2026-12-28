@@ -6,50 +6,6 @@ import StreamProtocol
 import Testing
 @testable import StreamHelper
 
-/// Plays Device Gateway between a viewing helper ("studio") and a publishing one ("air") in one process.
-private final class FakeRelay: @unchecked Sendable {
-  var viewers: HelperViewers!
-  var sessions: HelperSessions!
-  private let lock = NSLock()
-  private var _kinds: [String] = []
-  var kinds: [String] { lock.withLock { _kinds } }
-
-  private func delivery(_ signal: StreamSignal, from: String, ice: Bool = false) -> StreamSignalDelivery {
-    var object: [String: Any] = ["kind": signal.kind, "sessionId": signal.sessionId, "fromDeviceId": from]
-    if let payload = signal.payload, let data = try? JSONEncoder().encode(payload) { object["payload"] = try? JSONSerialization.jsonObject(with: data) }
-    if ice { object["iceServers"] = [[String: Any]]() }
-    let data = try! JSONSerialization.data(withJSONObject: object)
-    return try! JSONDecoder().decode(StreamSignalDelivery.self, from: data)
-  }
-
-  func fromViewer(_ signal: StreamSignal) {
-    lock.withLock { _kinds.append("v:\(signal.kind)") }
-    if signal.kind == "open" {
-      sessions.handle(delivery(signal, from: "studio", ice: true))
-      var ice = signal; ice.kind = "ice_servers"
-      viewers.handle(delivery(ice, from: "air", ice: true))
-      return
-    }
-    sessions.handle(delivery(signal, from: "studio"))
-  }
-
-  func fromPublisher(_ signal: StreamSignal) {
-    lock.withLock { _kinds.append("p:\(signal.kind)") }
-    viewers.handle(delivery(signal, from: "air"))
-  }
-}
-
-private final class Received: @unchecked Sendable {
-  private let lock = NSLock()
-  private var frames: [ViewerLinkFrame] = []
-  func add(_ frame: ViewerLinkFrame) { lock.withLock { frames.append(frame) } }
-  var all: [ViewerLinkFrame] { lock.withLock { frames } }
-  var messages: [ViewerLinkMessage] {
-    all.compactMap { if case let .message(data) = $0 { try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) } else { nil } }
-  }
-  var keyframes: Int { all.filter { if case let .video(v) = $0 { v.key } else { false } }.count }
-}
-
 @Test func aViewerAppOpensAnotherMacAndGetsItsDesktop() async throws {
   let relay = FakeRelay()
   let viewers = HelperViewers(send: { relay.fromViewer($0) })

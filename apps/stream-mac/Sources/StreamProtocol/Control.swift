@@ -64,6 +64,7 @@ public enum ControlMessage: Equatable, Sendable {
   public struct DeviceBodyMessage: Codable, Equatable, Sendable {
     public var body: DeviceBody
     public var udid: String
+    public init(body: DeviceBody, udid: String) { self.body = body; self.udid = udid }
   }
   public struct WindowTitle: Codable, Equatable, Sendable { public var window: WindowEntry
     public init(window: WindowEntry) { self.window = window } }
@@ -87,6 +88,7 @@ public enum ControlMessage: Equatable, Sendable {
     public enum State: String, Codable, Sendable { case booting, booted, failed }
     public var state: State
     public var udid: String
+    public init(state: State, udid: String) { self.state = state; self.udid = udid }
   }
   public struct UnattendedCredential: Codable, Equatable, Sendable {
     public var credential: String

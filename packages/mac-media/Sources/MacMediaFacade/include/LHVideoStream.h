@@ -42,6 +42,16 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
                                  error:(NSError **)error NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
+/** A booted iOS Simulator's screen at its own size; a foldable reports which display it shows
+ with a {"type": "panel", "screenId", "sideways"} event. */
+- (nullable instancetype)initWithSimulator:(NSString *)udid
+                              developerDir:(NSString *)developerDir
+                                     codec:(LHVideoCodec)codec
+                                   bitrate:(NSInteger)bitrate
+                                   onFrame:(void (^)(LHEncodedFrame *frame))onFrame
+                                   onEvent:(void (^)(NSDictionary<NSString *, id> *event))onEvent
+                                     error:(NSError **)error;
+
 /** The next frame is a keyframe; a still screen hands its last frame over again to become it. */
 - (void)requestKeyframe;
 - (void)setBitrate:(NSInteger)bitsPerSecond;
@@ -51,6 +61,35 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 @property(nonatomic, readonly) NSInteger encoderDropped;
 /** 20 ms Opus packets encoded from what the Mac plays (given onAudio). */
 @property(nonatomic, readonly) NSInteger audioPackets;
+@end
+
+/** Touches, keys, hardware buttons and a foldable's hinge into a booted Simulator (its HID service;
+ no window, focus or permission). Events: {"type": "hid-ready"} and {"type": "hid-error", "message"}. */
+@interface LHSimulatorInput : NSObject
+- (nullable instancetype)initWithUdid:(NSString *)udid
+                         developerDir:(NSString *)developerDir
+                              onEvent:(void (^)(NSDictionary<NSString *, id> *event))onEvent
+                                error:(NSError **)error;
+- (instancetype)init NS_UNAVAILABLE;
+/** phase 0 down, 1 move, 2 up; points are NSValue CGPoints, 0..1 of the unrotated screen from the top left. */
+- (void)touchPhase:(NSInteger)phase points:(NSArray<NSValue *> *)points screenId:(uint32_t)screenId;
+/** A HID consumer-page button (Home 0x40, Lock 0x30, Siri 0xcf, volume 0xe9 / 0xea). */
+- (void)buttonUsage:(uint16_t)usage down:(BOOL)down;
+/** A USB HID keyboard usage (page 0x07). */
+- (void)key:(uint16_t)usage down:(BOOL)down;
+/** Opens a foldable from 0 (closed) to 180 degrees. */
+- (void)hinge:(double)degrees;
+- (void)close;
+@end
+
+/** The sound of one process tree (a Simulator's launchd_sim), as 20 ms Opus packets. */
+@interface LHAudioTap : NSObject
+- (nullable instancetype)initWithRootPid:(pid_t)rootPid
+                                onPacket:(void (^)(NSData *opusPacket, double captureUs))onPacket
+                                 onEvent:(void (^)(NSDictionary<NSString *, id> *event))onEvent
+                                   error:(NSError **)error;
+- (instancetype)init NS_UNAVAILABLE;
+- (void)close;
 @end
 
 /** The system cursor's current shape. */

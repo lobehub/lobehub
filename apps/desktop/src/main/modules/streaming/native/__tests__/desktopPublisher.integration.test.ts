@@ -72,7 +72,8 @@ describe.skipIf(!loopbackAvailable)('Swift desktop publisher ↔ Electron viewer
       display: { available: true },
       quality: true,
       scale: true,
-      simulators: [],
+      // This Mac's own Simulators, whichever there are.
+      simulators: expect.any(Array),
     });
 
     // Window titles are the desktop's content: none before the person at the Mac allowed it.

@@ -9,6 +9,9 @@
 #import "Pasteboard.h"
 #import "ScreenLock.h"
 #import "DisplaySource.h"
+#import "ProcessTapSource.h"
+#import "SimulatorHID.h"
+#import "SimulatorSource.h"
 #import "VideoEncoder.h"
 #import "WindowList.h"
 
@@ -46,7 +49,7 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
 static constexpr int kAudioBitrate = 64'000;
 
 @implementation LHVideoStream {
-  std::unique_ptr<DisplaySource> _source;
+  std::unique_ptr<FrameSource> _source;
   std::unique_ptr<VideoEncoder> _encoder;
   // Declared after _source: the source is stopped (no more PCM) before the encoder goes.
   std::unique_ptr<OpusEncoder> _audioEncoder;
@@ -75,7 +78,9 @@ static constexpr int kAudioBitrate = 64'000;
   _encoder = std::make_unique<VideoEncoder>(config, [frameHandler](EncodedFrame &&frame) {
     frameHandler([[LHEncodedFrame alloc] initWithFrame:std::move(frame)]);
   });
-  _source = std::make_unique<DisplaySource>((int)width, (int)height, windowId);
+  auto display = std::make_unique<DisplaySource>((int)width, (int)height, windowId);
+  DisplaySource *displaySource = display.get();
+  _source = std::move(display);
   std::string message;
   if (onAudio) {
     void (^audioHandler)(NSData *, double) = [onAudio copy];
@@ -87,10 +92,44 @@ static constexpr int kAudioBitrate = 64'000;
       return nil;
     }
     OpusEncoder *audioEncoder = _audioEncoder.get();
-    _source->SetAudioHandler([audioEncoder](const float *pcm, size_t frames, double captureUs) {
+    displaySource->SetAudioHandler([audioEncoder](const float *pcm, size_t frames, double captureUs) {
       audioEncoder->Push(pcm, frames, captureUs);
     });
   }
+  VideoEncoder *encoder = _encoder.get();
+  bool started = _source->Start(
+      [encoder](CVPixelBufferRef pixels, double captureUs) { encoder->Encode(pixels, captureUs); },
+      [eventHandler](NSDictionary *event) { eventHandler(event); }, &message);
+  if (!started) {
+    [self close];
+    if (error) *error = MakeError(message);
+    return nil;
+  }
+  return self;
+}
+
+- (nullable instancetype)initWithSimulator:(NSString *)udid
+                              developerDir:(NSString *)developerDir
+                                     codec:(LHVideoCodec)codec
+                                   bitrate:(NSInteger)bitrate
+                                   onFrame:(void (^)(LHEncodedFrame *))onFrame
+                                   onEvent:(void (^)(NSDictionary<NSString *, id> *))onEvent
+                                     error:(NSError **)error {
+  if (!(self = [super init])) return nil;
+  std::string message;
+  _source.reset(SimulatorSource::Open(udid.UTF8String, developerDir.UTF8String, &message));
+  if (!_source) {
+    if (error) *error = MakeError(message);
+    return nil;
+  }
+  EncoderConfig config;
+  config.codec = codec == LHVideoCodecHEVC ? Codec::HEVC : Codec::H264;
+  config.bitrate = (int)bitrate;
+  void (^frameHandler)(LHEncodedFrame *) = [onFrame copy];
+  void (^eventHandler)(NSDictionary *) = [onEvent copy];
+  _encoder = std::make_unique<VideoEncoder>(config, [frameHandler](EncodedFrame &&frame) {
+    frameHandler([[LHEncodedFrame alloc] initWithFrame:std::move(frame)]);
+  });
   VideoEncoder *encoder = _encoder.get();
   bool started = _source->Start(
       [encoder](CVPixelBufferRef pixels, double captureUs) { encoder->Encode(pixels, captureUs); },
@@ -123,6 +162,101 @@ static constexpr int kAudioBitrate = 64'000;
   _closed = YES;
   if (_source) _source->Stop();    // no more Encode() calls after this
   if (_encoder) _encoder->Close();  // flushes; no more frames after this
+}
+@end
+
+@implementation LHSimulatorInput {
+  std::unique_ptr<SimulatorHID> _hid;
+}
+
+- (nullable instancetype)initWithUdid:(NSString *)udid
+                         developerDir:(NSString *)developerDir
+                              onEvent:(void (^)(NSDictionary<NSString *, id> *))onEvent
+                                error:(NSError **)error {
+  if (!(self = [super init])) return nil;
+  void (^eventHandler)(NSDictionary *) = [onEvent copy];
+  std::string message;
+  _hid.reset(SimulatorHID::Open(udid.UTF8String, developerDir.UTF8String,
+                                [eventHandler](NSDictionary *event) { eventHandler(event); }, &message));
+  if (!_hid) {
+    if (error) *error = MakeError(message);
+    return nil;
+  }
+  return self;
+}
+
+- (void)dealloc { [self close]; }
+
+- (void)touchPhase:(NSInteger)phase points:(NSArray<NSValue *> *)points screenId:(uint32_t)screenId {
+  if (!_hid) return;
+  std::vector<TouchPoint> list;
+  for (NSValue *value in points) {
+    CGPoint point = value.pointValue;
+    list.push_back({point.x, point.y});
+  }
+  _hid->Touch(phase == 0 ? TouchPhase::Down : phase == 1 ? TouchPhase::Move : TouchPhase::Up, list, screenId);
+}
+
+- (void)buttonUsage:(uint16_t)usage down:(BOOL)down {
+  if (_hid) _hid->Button(0x0C, usage, down ? KeyState::Down : KeyState::Up);
+}
+
+- (void)key:(uint16_t)usage down:(BOOL)down {
+  if (_hid) _hid->Key(usage, down ? KeyState::Down : KeyState::Up);
+}
+
+- (void)hinge:(double)degrees {
+  if (_hid) _hid->Hinge(degrees);
+}
+
+- (void)close {
+  if (!_hid) return;
+  _hid->Close();
+  _hid.reset();
+}
+@end
+
+@implementation LHAudioTap {
+  std::unique_ptr<ProcessTapSource> _source;
+  // Declared after _source: the tap stops (no more PCM) before the encoder goes.
+  std::unique_ptr<OpusEncoder> _encoder;
+  BOOL _closed;
+}
+
+- (nullable instancetype)initWithRootPid:(pid_t)rootPid
+                                onPacket:(void (^)(NSData *, double))onPacket
+                                 onEvent:(void (^)(NSDictionary<NSString *, id> *))onEvent
+                                   error:(NSError **)error {
+  if (!(self = [super init])) return nil;
+  void (^packetHandler)(NSData *, double) = [onPacket copy];
+  void (^eventHandler)(NSDictionary *) = [onEvent copy];
+  std::string message;
+  _encoder = std::make_unique<OpusEncoder>(kAudioBitrate, [packetHandler](EncodedAudio &&packet) {
+    packetHandler([NSData dataWithBytes:packet.data.data() length:packet.data.size()], packet.captureUs);
+  });
+  if (!_encoder->Init(&message)) {
+    if (error) *error = MakeError(message);
+    return nil;
+  }
+  _source = std::make_unique<ProcessTapSource>(rootPid);
+  OpusEncoder *encoder = _encoder.get();
+  bool started = _source->Start(
+      [encoder](const float *pcm, size_t frames, double captureUs) { encoder->Push(pcm, frames, captureUs); },
+      [eventHandler](NSDictionary *event) { eventHandler(event); }, &message);
+  if (!started) {
+    [self close];
+    if (error) *error = MakeError(message);
+    return nil;
+  }
+  return self;
+}
+
+- (void)dealloc { [self close]; }
+
+- (void)close {
+  if (_closed) return;
+  _closed = YES;
+  if (_source) _source->Stop();
 }
 @end
 

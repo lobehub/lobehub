@@ -8,6 +8,8 @@ public final class ScreenCapture: @unchecked Sendable {
   public enum Target: Equatable, Sendable {
     case display
     case window(UInt32)
+    /// A booted Simulator's screen, at its own size.
+    case simulator(udid: String, developerDir: String)
   }
 
   public struct Frame: Sendable {
@@ -33,9 +35,32 @@ public final class ScreenCapture: @unchecked Sendable {
   public init(target: Target, width: Int, height: Int, codec: VideoCodec, bitrate: Int,
               onFrame: @escaping @Sendable (Frame) -> Void,
               onStopped: @escaping @Sendable (String) -> Void,
-              onAudio: (@Sendable (_ opusPacket: Data, _ captureUs: Int64) -> Void)? = nil) throws {
+              onAudio: (@Sendable (_ opusPacket: Data, _ captureUs: Int64) -> Void)? = nil,
+              onPanel: (@Sendable (_ screenId: UInt32, _ sideways: Bool) -> Void)? = nil) throws {
     self.codec = codec
     let windowId: UInt32 = if case let .window(id) = target { id } else { 0 }
+    let deliver: (LHEncodedFrame) -> Void = { frame in
+      onFrame(Frame(data: frame.data, paramSets: frame.paramSets, key: frame.key,
+                    captureUs: Int64(frame.captureUs), encodedUs: Int64(frame.encodedUs),
+                    width: frame.width, height: frame.height))
+    }
+    let events: ([String: Any]) -> Void = { event in
+      switch event["type"] as? String {
+      case "stopped": onStopped(event["message"] as? String ?? "capture stopped")
+      case "panel":
+        onPanel?((event["screenId"] as? NSNumber)?.uint32Value ?? 0, (event["sideways"] as? NSNumber)?.boolValue ?? false)
+      default: break
+      }
+    }
+    if case let .simulator(udid, developerDir) = target {
+      do {
+        stream = try LHVideoStream(simulator: udid, developerDir: developerDir, codec: codec == .h264 ? .H264 : .HEVC,
+                                   bitrate: bitrate, onFrame: deliver, onEvent: events)
+      } catch {
+        throw Failure(description: error.localizedDescription)
+      }
+      return
+    }
     do {
       stream = try LHVideoStream(
         width: width, height: height, windowId: windowId, codec: codec == .h264 ? .H264 : .HEVC,
