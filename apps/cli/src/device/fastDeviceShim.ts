@@ -62,10 +62,14 @@ const SHELL_OP_RE = /[|&;<>\\x60\\n]|\\$\\(/;
 const EXPLICIT_PATH_RE = /^(?:\\/|\\.\\.?\\/|~\\/|[A-Za-z]:\\\\)/;
 const WORKSPACE_ID_RE = /^ws_[\\w-]+$/;
 
-function fallback() {
+function fallback(stdinPayload) {
   const child = spawn(FALLBACK_EXEC_PATH, [FALLBACK_CLI_ENTRY, ...process.argv.slice(2)], {
-    stdio: 'inherit',
+    stdio: stdinPayload !== undefined ? ['pipe', 'inherit', 'inherit'] : 'inherit',
   });
+  if (stdinPayload !== undefined && child.stdin) {
+    child.stdin.on('error', () => {});
+    child.stdin.end(stdinPayload);
+  }
   child.on('exit', (code, signal) => {
     if (signal) {
       try { process.kill(process.pid, signal); } catch {}
@@ -491,6 +495,12 @@ async function main() {
 
     const effectiveArgv = normalizeRemoteExecArgv(parsed.cmdArgv);
     const wantAgentFiles = parsed.opts.agentFiles !== false && isAgentFilesEnabled();
+    const hostSupportsRenderedAgentFiles =
+      Array.isArray(poolState.capabilities) &&
+      poolState.capabilities.includes('rendered-agent-files');
+    // Older pool hosts emit raw agent_files.data without rendered; delegate to
+    // the full CLI so device_agent_files instructions/skills are never dropped.
+    if (wantAgentFiles && !hostSupportsRenderedAgentFiles) return fallback();
     const req = {
       ...(wantAgentFiles ? { agentFilesSessionKey: sessionKey } : {}),
       argv: effectiveArgv,
@@ -621,6 +631,7 @@ async function main() {
   if (!target) return fallback();
 
   let req;
+  let consumedStdin;
   if (sub === 'read') {
     const imageDir = opts.imageDir ? path.resolve(opts.imageDir) : undefined;
     req = {
@@ -639,6 +650,7 @@ async function main() {
     let replaceAll = Boolean(opts.all);
     if (oldString === undefined && newString === undefined && !process.stdin.isTTY) {
       const raw = await readStdinUtf8();
+      consumedStdin = Buffer.from(raw, 'utf8');
       let payload;
       try { payload = JSON.parse(raw); } catch (err) {
         process.stderr.write('Invalid JSON on stdin: ' + err.message + '\\n');
@@ -652,7 +664,7 @@ async function main() {
       newString = payload.new;
       if (payload.replaceAll === true) replaceAll = true;
     }
-    if (oldString === undefined || newString === undefined) return fallback();
+    if (oldString === undefined || newString === undefined) return fallback(consumedStdin);
     req = {
       ...(cwd ? { cwd } : {}),
       ...(opts.dryRun ? { dryRun: true } : {}),
@@ -667,8 +679,10 @@ async function main() {
     let bytes;
     if (opts.from !== undefined) bytes = fs.readFileSync(opts.from);
     else if (opts.content !== undefined) bytes = Buffer.from(opts.content, 'utf8');
-    else if (!process.stdin.isTTY) bytes = Buffer.from(await readStdinUtf8(), 'utf8');
-    else return fallback();
+    else if (!process.stdin.isTTY) {
+      bytes = Buffer.from(await readStdinUtf8(), 'utf8');
+      consumedStdin = bytes;
+    } else return fallback();
     req = {
       ...(opts.append ? { append: true } : {}),
       contentBase64: bytes.toString('base64'),
@@ -688,10 +702,10 @@ async function main() {
   try {
     res = await requestPoolUnary(poolState, req);
   } catch {
-    return fallback();
+    return fallback(consumedStdin);
   }
   if (!res?.ok) {
-    if (res?.code === 'host_unavailable' || res?.code === 'stopping') return fallback();
+    if (res?.code === 'host_unavailable' || res?.code === 'stopping') return fallback(consumedStdin);
     process.stderr.write((res?.error || 'Remote operation failed') + '\\n');
     process.exit(1);
   }

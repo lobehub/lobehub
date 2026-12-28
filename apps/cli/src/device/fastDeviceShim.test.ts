@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -259,5 +260,122 @@ describe('fastDeviceShim', () => {
 
     // All 5 real RBEP commands reused the single prewarmed session without invoking fallback!
     expect(sessionOpens).toBe(1);
+
+    // 6. Concurrent batch read across 18 distinct directories (> MAX_FS_MOUNTS_PER_SESSION = 16)
+    // must keep active borrowed mounts open until all reads finish.
+    const manyPaths: string[] = [];
+    for (let i = 0; i < 18; i += 1) {
+      const subDir = path.join(remoteRoot, `dir-${i}`);
+      fs.mkdirSync(subDir, { recursive: true });
+      const filePath = path.join(subDir, `file-${i}.txt`);
+      fs.writeFileSync(filePath, `payload-${i}\n`);
+      manyPaths.push(filePath);
+    }
+    const manyOut = await runShim(info!.shimPath, ['device', 'read', ...manyPaths], env);
+    for (let i = 0; i < 18; i += 1) {
+      expect(manyOut).toContain(`payload-${i}`);
+    }
+  });
+
+  it('replays consumed stdin to fallback CLI when pool fails after reading stdin, and falls back for legacy pool hosts lacking rendered-agent-files', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fast-shim-stdin-'));
+    tempDirs.push(tmp);
+    const cliHome = path.join(tmp, 'cli-home');
+    fs.mkdirSync(path.join(cliHome, 'device-sessions'), { recursive: true });
+
+    const fakeCli = path.join(tmp, 'fake-cli.mjs');
+    fs.writeFileSync(
+      fakeCli,
+      `const chunks = [];
+for await (const c of process.stdin) chunks.push(c);
+process.stdout.write('FALLBACK_ARGS=' + process.argv.slice(2).join(' ') + '|STDIN=' + Buffer.concat(chunks).toString('utf8'));
+`,
+    );
+
+    // Fake legacy pool host (no capabilities field) that answers cache_get, then returns `stopping` on fs_write.
+    const sockPath = path.join(tmp, 'legacy-pool.sock');
+    const poolToken = 'legacy-tok';
+    const gwKey = gatewayCacheKeyFor('https://api.lobehub.com');
+    const server = net.createServer((socket) => {
+      socket.setEncoding('utf8');
+      let buf = '';
+      socket.on('data', (chunk) => {
+        buf += chunk;
+        const nl = buf.indexOf('\n');
+        if (nl === -1) return;
+        const req = JSON.parse(buf.slice(0, nl));
+        if (req.op === 'cache_get') {
+          socket.end(JSON.stringify({ ok: true, result: { [gwKey]: 'https://gw.test' } }) + '\n');
+        } else {
+          socket.end(JSON.stringify({ code: 'stopping', error: 'stopping', ok: false }) + '\n');
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+    // Legacy rbep-pool.json without `capabilities`
+    fs.writeFileSync(
+      path.join(cliHome, 'rbep-pool.json'),
+      JSON.stringify({ endpoint: sockPath, pid: process.pid, token: poolToken, version: '0.1.0' }),
+    );
+    fs.writeFileSync(
+      path.join(cliHome, 'device-sessions', 'tpc_legacy.json'),
+      JSON.stringify({ deviceId: 'dev-1', updatedAt: new Date().toISOString() }),
+    );
+
+    const info = ensureFastDeviceShim({
+      cliEntry: fakeCli,
+      execPath: process.execPath,
+      home: cliHome,
+      platform: 'linux',
+    });
+    expect(info).toBeDefined();
+
+    const env = {
+      ...process.env,
+      LOBEHUB_CLI_HOME: path.relative(os.homedir(), cliHome),
+      LOBEHUB_JWT: 'personal-jwt',
+      LOBEHUB_SERVER: 'https://api.lobehub.com',
+      LOBEHUB_TOPIC_ID: 'tpc_legacy',
+    };
+
+    // 1. Piped `device write` replays consumed stdin intact to fallback when pool returns `stopping`.
+    const writeFallbackOut = await new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, [info!.shimPath, 'device', 'write', 'target.txt'], {
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.on('data', (d) => {
+        out += d.toString();
+      });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (code === 0) resolve(out);
+        else reject(new Error(`exit ${code}`));
+      });
+      child.stdin.end('PRESERVE ME');
+    });
+    expect(writeFallbackOut).toBe('FALLBACK_ARGS=device write target.txt|STDIN=PRESERVE ME');
+
+    // 2. Legacy pool host without `rendered-agent-files` capability delegates `device exec` (when agent files enabled) to fallback CLI.
+    const execFallbackOut = await new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, [info!.shimPath, 'device', 'exec', '--', 'hostname'], {
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.on('data', (d) => {
+        out += d.toString();
+      });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (code === 0) resolve(out);
+        else reject(new Error(`exit ${code}`));
+      });
+      child.stdin.end();
+    });
+    expect(execFallbackOut).toBe('FALLBACK_ARGS=device exec -- hostname|STDIN=');
   });
 });

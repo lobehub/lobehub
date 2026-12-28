@@ -70,13 +70,20 @@ export interface RbepPoolHostOptions {
   version: string;
 }
 
+interface PooledFsMountEntry {
+  activeBorrowers: number;
+  evicted: boolean;
+  key: string;
+  mountPromise: Promise<RemoteFs>;
+}
+
 interface PooledSessionEntry {
   activeOps: number;
   client: OpenedRbepClientSession['client'];
   closed: boolean;
   deviceId: string;
   expiresAt: number;
-  fsMounts: Map<string, Promise<RemoteFs>>;
+  fsMounts: Map<string, PooledFsMountEntry>;
   gatewayUrl: string;
   idleTimer?: NodeJS.Timeout;
   keepaliveTimer?: NodeJS.Timeout;
@@ -270,6 +277,7 @@ export class RbepPoolHost {
       this.endpoint = endpoint;
       this.token = randomBytes(24).toString('hex');
       writePoolHostState(home, {
+        capabilities: ['prewarm', 'rendered-agent-files'],
         endpoint: this.endpoint,
         pid: process.pid,
         token: this.token,
@@ -366,8 +374,9 @@ export class RbepPoolHost {
     if (this.sessions.get(entry.key) === entry) {
       this.sessions.delete(entry.key);
     }
-    for (const mountPromise of entry.fsMounts.values()) {
-      void mountPromise
+    for (const mount of entry.fsMounts.values()) {
+      mount.evicted = true;
+      void mount.mountPromise
         .then((fsHandle) => {
           try {
             fsHandle.close();
@@ -499,8 +508,33 @@ export class RbepPoolHost {
    * Reuses mounted `RemoteFs` streams across `fs_read|fs_edit|fs_write|fs_cp`
    * calls on the same pooled RBEP session, saving a full `FsOpen` round-trip
    * (~200ms over WAN) on every warm file operation.
+   *
+   * Tracks active borrowers so evicting an entry under high concurrency never
+   * closes a mount while another operation is still reading/writing through it.
    */
   private createPooledOpenFs(entry: PooledSessionEntry) {
+    const closeMountNow = (mount: PooledFsMountEntry) => {
+      void mount.mountPromise
+        .then((oldFs) => {
+          try {
+            oldFs.close();
+          } catch {
+            // ignore
+          }
+        })
+        .catch(() => {});
+    };
+
+    const evictMount = (mount: PooledFsMountEntry) => {
+      if (entry.fsMounts.get(mount.key) === mount) {
+        entry.fsMounts.delete(mount.key);
+      }
+      mount.evicted = true;
+      if (mount.activeBorrowers === 0) {
+        closeMountNow(mount);
+      }
+    };
+
     return async (
       client: OpenedRbepClientSession['client'],
       root: string,
@@ -511,39 +545,63 @@ export class RbepPoolHost {
       const roKey = `ro\0${root}`;
       const cacheKey = readOnly ? roKey : rwKey;
 
-      let mountPromise =
-        entry.fsMounts.get(rwKey) ?? (readOnly ? entry.fsMounts.get(roKey) : undefined);
-      if (!mountPromise) {
+      let mount = entry.fsMounts.get(rwKey) ?? (readOnly ? entry.fsMounts.get(roKey) : undefined);
+      if (!mount) {
         if (entry.fsMounts.size >= MAX_FS_MOUNTS_PER_SESSION) {
-          const oldestKey = entry.fsMounts.keys().next().value;
-          if (oldestKey !== undefined) {
-            const oldest = entry.fsMounts.get(oldestKey);
-            entry.fsMounts.delete(oldestKey);
-            void oldest
-              ?.then((oldFs) => {
-                try {
-                  oldFs.close();
-                } catch {
-                  // ignore
-                }
-              })
-              .catch(() => {});
+          // Prefer evicting the oldest idle mount; only defer-close an active one
+          // if every cached slot is concurrently borrowed.
+          let victim: PooledFsMountEntry | undefined;
+          for (const candidate of entry.fsMounts.values()) {
+            if (candidate.activeBorrowers === 0) {
+              victim = candidate;
+              break;
+            }
           }
+          victim ??= entry.fsMounts.values().next().value;
+          if (victim) evictMount(victim);
         }
-        mountPromise = openRemoteFs(client, root, { readOnly }).catch((err) => {
-          if (entry.fsMounts.get(cacheKey) === mountPromise) {
-            entry.fsMounts.delete(cacheKey);
-          }
-          throw err;
-        });
-        entry.fsMounts.set(cacheKey, mountPromise);
+        const created: PooledFsMountEntry = {
+          activeBorrowers: 0,
+          evicted: false,
+          key: cacheKey,
+          mountPromise: openRemoteFs(client, root, { readOnly }).catch((err) => {
+            if (entry.fsMounts.get(cacheKey) === created) {
+              entry.fsMounts.delete(cacheKey);
+            }
+            created.evicted = true;
+            throw err;
+          }),
+        };
+        entry.fsMounts.set(cacheKey, created);
+        mount = created;
       }
 
-      const handle = await mountPromise;
-      // Borrowed proxy: caller's `finally { fs.close() }` keeps the pooled mount alive.
+      // Reserve the borrower before awaiting so another concurrent acquisition
+      // sees this mount as in-use and won't close it out from under us.
+      mount.activeBorrowers += 1;
+      let handle: RemoteFs;
+      try {
+        handle = await mount.mountPromise;
+      } catch (err) {
+        mount.activeBorrowers = Math.max(0, mount.activeBorrowers - 1);
+        throw err;
+      }
+
+      let released = false;
+      const releaseBorrower = () => {
+        if (released) return;
+        released = true;
+        mount.activeBorrowers = Math.max(0, mount.activeBorrowers - 1);
+        if (mount.evicted && mount.activeBorrowers === 0) {
+          closeMountNow(mount);
+        }
+      };
+
+      // Borrowed proxy: caller's `finally { fs.close() }` releases this borrow
+      // and closes the underlying mount only if it was already evicted.
       return new Proxy(handle, {
         get(target, prop, receiver) {
-          if (prop === 'close') return () => {};
+          if (prop === 'close') return releaseBorrower;
           const value = Reflect.get(target, prop, receiver);
           if (typeof value !== 'function') return value;
           return (...args: unknown[]) => {
@@ -551,19 +609,13 @@ export class RbepPoolHost {
               const res = (value as (...a: unknown[]) => unknown).apply(target, args);
               if (res && typeof (res as Promise<unknown>).catch === 'function') {
                 return (res as Promise<unknown>).catch((err) => {
-                  if (isSessionClosedError(err)) {
-                    entry.fsMounts.delete(rwKey);
-                    entry.fsMounts.delete(roKey);
-                  }
+                  if (isSessionClosedError(err)) evictMount(mount);
                   throw err;
                 });
               }
               return res;
             } catch (err) {
-              if (isSessionClosedError(err)) {
-                entry.fsMounts.delete(rwKey);
-                entry.fsMounts.delete(roKey);
-              }
+              if (isSessionClosedError(err)) evictMount(mount);
               throw err;
             }
           };
