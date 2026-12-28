@@ -24,6 +24,7 @@ import type {
   StreamSignalMessage,
   SystemInfoRequestMessage,
   SystemInfoResponseMessage,
+  ToolCallCancelMessage,
   ToolCallCompletionAckMessage,
   ToolCallCompletionMessage,
   ToolCallRequestMessage,
@@ -396,10 +397,11 @@ export class GatewayClient extends EventEmitter {
   /**
    * Capabilities declared in every later auth message. They can change while the app runs (Xcode
    * installed, permissions granted), so they are set rather than fixed at construction; a change
-   * reaches the gateway on the next (re)connect.
+   * reaches the gateway on the next (re)connect. Each part of the app declares its own; the ones
+   * it leaves out stay as they are.
    */
   setCapabilities(capabilities: DeviceCapabilities): void {
-    this.capabilities = capabilities;
+    this.capabilities = { ...this.capabilities, ...capabilities };
   }
 
   /** Signals another device of this account for a streaming session; dropped while disconnected. */
@@ -608,6 +610,11 @@ export class GatewayClient extends EventEmitter {
 
         case 'tool_call_request': {
           this.emit('tool_call_request', message as ToolCallRequestMessage);
+          break;
+        }
+
+        case 'tool_call_cancel': {
+          this.emit('tool_call_cancel', message as ToolCallCancelMessage);
           break;
         }
 
