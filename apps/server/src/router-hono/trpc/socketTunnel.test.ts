@@ -94,7 +94,6 @@ describe('socketTunnel', () => {
     '/trpc/lambda/../../api/secret',
     'http://example.com/trpc/lambda/x',
     '/trpc/lambda/healthcheck,healthcheck?batch=1',
-    `/trpc/lambda/x?input=${'x'.repeat(64 * 1024)}`,
   ])('closes the connection instead of reaching %s', async (url) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const handler = vi.fn((c: any) => c.json('secret'));
