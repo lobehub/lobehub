@@ -17,6 +17,9 @@ describe('code that both engines have', () => {
     assert.deepEqual(findUnfollowed([engine, 'go/loop/engine/engine.go'], ''), []);
     assert.deepEqual(findUnfollowed([engine, 'go/gateway/mux.go'], ''), [engine]);
     assert.deepEqual(findUnfollowed([engine, 'go/loop/README.md'], ''), [engine]);
+    const card = 'packages/model-bank/src/aiModels/openai.ts';
+    assert.deepEqual(findUnfollowed([card], ''), [card]);
+    assert.deepEqual(findUnfollowed([card, 'go/loop/provider/catalog.json'], ''), []);
   });
 
   it('leaves tests, documents and other code alone', () => {
@@ -24,7 +27,7 @@ describe('code that both engines have', () => {
       'packages/agent-runtime/src/core/__tests__/runtime.test.ts',
       'packages/context-engine/src/engine.test.ts',
       'packages/model-runtime/README.md',
-      'packages/model-bank/src/aiModels/openai.ts',
+      'packages/model-bank/src/const/ttsParameters.ts',
       'src/store/chat/index.ts',
     ];
     assert.deepEqual(findUnfollowed(files, ''), []);
