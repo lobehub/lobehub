@@ -103,12 +103,14 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   state.source = .display
   let ids = ViewerToolbar.identifiers(for: state).map(\.rawValue)
   // The window list is a group of its own: choosing what to show is not fitting the window.
-  #expect(ids == ["source", "NSToolbarFlexibleSpaceItem", "windows", "NSToolbarSpaceItem", "action.fit", "NSToolbarSpaceItem",
+  #expect(ids == ["navigation", "NSToolbarFlexibleSpaceItem", "action.fit", "NSToolbarSpaceItem",
                   "action.sound", "action.clipboard", "action.quality", "NSToolbarSpaceItem", "stats", "pin"])
+  // What is shown, then which window of it: one capsule before the title.
+  #expect(ViewerToolbar.navigation(for: state).map(\.rawValue) == ["source", "windows"])
   // A phone adds its buttons as a group of their own; it has no window picker.
   state.source = .android(serial: "x")
   let phone = ViewerToolbar.identifiers(for: state).map(\.rawValue)
-  #expect(!phone.contains("windows"))
+  #expect(ViewerToolbar.navigation(for: state).map(\.rawValue) == ["source"])
   #expect(phone.contains("action.back") && phone.contains("action.deviceButtons"))
   #expect(phone.filter { $0 == "NSToolbarSpaceItem" }.count == 3)
 }
@@ -133,6 +135,8 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   toolbar.menuNeedsUpdate(toolbar.windowsMenu)
   #expect(titles(toolbar.windowsMenu).contains("caffeinate"))
   #expect(!titles(toolbar.windowsMenu).contains(T("streaming.window.loading")))
+  // It pops up from its segment and shows every item, the whole desktop first.
+  #expect(toolbar.windowsMenu.items.first?.title == T("streaming.window.desktop"))
 }
 
 @MainActor @Test func aListArrivingWhileTheMenuIsOpenFillsItWithoutReopening() {

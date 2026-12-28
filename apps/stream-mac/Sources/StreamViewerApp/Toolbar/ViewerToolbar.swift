@@ -34,7 +34,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
   enum Group: String, CaseIterable {
-    case windows, view, media, device, info
+    case view, media, device, info
 
     static func of(_ action: ViewerToolbarState.Action) -> Group {
       switch action {
@@ -46,6 +46,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     }
   }
 
+  private static let navigationId = NSToolbarItem.Identifier("navigation")
   private static let sourceId = NSToolbarItem.Identifier("source")
   private static let windowsId = NSToolbarItem.Identifier("windows")
   private static let statsId = NSToolbarItem.Identifier("stats")
@@ -58,11 +59,15 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   }
 
   /// The toolbar's items for `state`, in order: the groups apart, each item of one group together.
+  /// What is shown, then which window of it: one capsule before the title.
+  static func navigation(for state: ViewerToolbarState) -> [NSToolbarItem.Identifier] {
+    [sourceId] + (state.windowPicker != .hidden ? [windowsId] : [])
+  }
+
   static func identifiers(for state: ViewerToolbarState) -> [NSToolbarItem.Identifier] {
-    var ids: [NSToolbarItem.Identifier] = [sourceId, .flexibleSpace]
+    var ids: [NSToolbarItem.Identifier] = [navigationId, .flexibleSpace]
     for group in Group.allCases {
       var members = state.items.filter { Group.of($0.action) == group && $0.action != .stats }.map { id($0.action) }
-      if group == .windows, state.windowPicker != .hidden { members.insert(windowsId, at: 0) }
       if group == .info { members = [statsId, pinId] }
       guard !members.isEmpty else { continue }
       if ids.last != .flexibleSpace { ids.append(.space) }
@@ -87,7 +92,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] { Self.identifiers(for: state) }
 
   func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
-    var all: [NSToolbarItem.Identifier] = [Self.sourceId, Self.windowsId, Self.statsId, Self.pinId, .flexibleSpace, .space]
+    var all: [NSToolbarItem.Identifier] = [Self.navigationId, Self.sourceId, Self.windowsId, Self.statsId, Self.pinId, .flexibleSpace, .space]
     all += [ViewerToolbarState.Action.fit, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
     return all
   }
@@ -96,6 +101,20 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     if let existing = items[id] { return existing }
     let item: NSToolbarItem
     switch id {
+    case Self.navigationId:
+      // One capsule, as Finder's view switcher: what is shown, then which window of it, each opening
+      // its menu on a click.
+      navigation.segmentStyle = .automatic
+      navigation.trackingMode = .momentary
+      navigation.target = self
+      navigation.action = #selector(navigationPressed(_:))
+      let group = NSToolbarItem(itemIdentifier: id)
+      group.view = navigation
+      group.isNavigational = true
+      group.label = T("streaming.source.placeholder")
+      items[id] = group
+      setNavigation(state)
+      return group
     case Self.sourceId:
       let menu = NSMenuToolbarItem(itemIdentifier: id)
       menu.menu = sourceMenu
@@ -104,7 +123,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       menu.isNavigational = true
       item = menu
     case Self.windowsId:
-      item = menuItem(id, kind: "windows", image: ToolbarGlyphs.image(.window, on: false), label: T("streaming.window.title"), menu: windowsMenu)
+      let windows = menuItem(id, kind: "windows", image: ToolbarGlyphs.image(.window, on: false), label: T("streaming.window.title"), menu: windowsMenu)
+      item = windows
     case Self.statsId, Self.pinId:
       item = NSToolbarItem(itemIdentifier: id)
       item.target = self
@@ -169,10 +189,59 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       while !toolbar.items.isEmpty { toolbar.removeItem(at: toolbar.items.count - 1) }
       for (index, id) in wanted.enumerated() { toolbar.insertItem(withItemIdentifier: id, at: index) }
     }
-    items[Self.sourceId]?.isEnabled = next.connection != .ended && (!simulators.isEmpty || !phones.isEmpty || display.available)
+    setNavigation(next)
     for id in items.keys { decorate(id) }
     updateSubtitle()
     if listNow { onListWindows?() }
+  }
+
+  /// The source picker and the window list as segments of one control.
+  private let navigation = NSSegmentedControl()
+  private var sourceTitle = ""
+  private static let windowSegmentWidth: CGFloat = 34
+
+  private func setNavigation(_ state: ViewerToolbarState) {
+    let members = Self.navigation(for: state)
+    navigation.segmentCount = members.count
+    navigation.setImage(Self.titleImage(sourceTitle), forSegment: 0)
+    navigation.setToolTip(T("streaming.source.placeholder"), forSegment: 0)
+    navigation.setEnabled(state.connection != .ended && (!simulators.isEmpty || !phones.isEmpty || display.available), forSegment: 0)
+    if members.count > 1 {
+      navigation.setImage(ToolbarGlyphs.image(.window, on: false), forSegment: 1)
+      navigation.setToolTip(T("streaming.window.title"), forSegment: 1)
+      navigation.setEnabled(state.live, forSegment: 1)
+    }
+    navigation.setWidth(0, forSegment: 0)
+    if members.count > 1 { navigation.setWidth(Self.windowSegmentWidth, forSegment: 1) }
+    navigation.sizeToFit()
+  }
+
+  /// The source's name with the system's pull-down chevron after it, as one template image.
+  private static func titleImage(_ title: String) -> NSImage {
+    let text = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)])
+    let chevron = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold)) ?? NSImage()
+    let textSize = text.size()
+    let size = NSSize(width: ceil(textSize.width) + 5 + chevron.size.width, height: max(ceil(textSize.height), chevron.size.height))
+    let image = NSImage(size: size, flipped: false) { _ in
+      text.draw(at: NSPoint(x: 0, y: (size.height - textSize.height) / 2))
+      chevron.draw(in: NSRect(x: size.width - chevron.size.width, y: (size.height - chevron.size.height) / 2,
+                              width: chevron.size.width, height: chevron.size.height))
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = title
+    return image
+  }
+
+  @objc private func navigationPressed(_ sender: NSSegmentedControl) {
+    let segment = sender.selectedSegment
+    guard segment >= 0 else { return }
+    let menu = segment == 0 ? sourceMenu : windowsMenu
+    if menu === windowsMenu { menuNeedsUpdate(menu) }
+    // Under the segment, left-aligned with it, as a pull-down's menu.
+    let x = segment == 0 ? 0 : sender.bounds.width - Self.windowSegmentWidth
+    menu.popUp(positioning: nil, at: NSPoint(x: x, y: sender.bounds.maxY + 6), in: sender)
   }
 
   func show(title text: String) {
@@ -195,7 +264,9 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   private func fill(_ menu: NSMenu, with fresh: NSMenu) {
     let moved = fresh.items
     fresh.removeAllItems()
-    menu.items = moved
+    // A toolbar pull-down takes its menu's first item as its title and never shows it; the window
+    // list pops up from its segment and shows them all.
+    menu.items = (menu === windowsMenu ? [] : [NSMenuItem(title: "", action: nil, keyEquivalent: "")]) + moved
   }
 
   func show(sources next: ControlMessage.Sources) {
@@ -450,7 +521,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       row.state = chosen ? .on : .off
       if chosen { title = row.title.components(separatedBy: " · ").first ?? row.title }
     }
-    items[Self.sourceId]?.title = title
+    sourceTitle = title
+    setNavigation(state)
   }
 
   private func item(_ title: String, symbol: String? = nil, _ run: @escaping () -> Void) -> NSMenuItem {
