@@ -141,6 +141,9 @@ bool DisplaySource::Start(FrameHandler onFrame, EventHandler onEvent, std::strin
   config.minimumFrameInterval = CMTimeMake(1, 60);
   config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
   config.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+  // In sRGB, which the stream says it is (BT.709): left in the display's own space (Display P3 on a
+  // MacBook), its colours would be shown as sRGB and come out washed out on the viewer.
+  config.colorSpaceName = kCGColorSpaceSRGB;
   // The viewer's own pointer already sits where the remote one is, without the round trip; a
   // captured cursor would draw a second, lagging one beside it.
   config.showsCursor = NO;
@@ -197,6 +200,10 @@ void DisplaySource::OnSample(CMSampleBufferRef sample) {
   if (!status || status.integerValue != SCFrameStatusComplete) return;
   CVPixelBufferRef pixelBuffer = CMSampleBufferGetImageBuffer(sample);
   if (!pixelBuffer) return;
+  // The capture converts to sRGB but labels the curve BT.709. Believed, the encoder converts it
+  // again (or a decoder shows it at gamma 1.96), and every mid-tone comes out lighter and paler.
+  CVBufferSetAttachment(pixelBuffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB,
+                        kCVAttachmentMode_ShouldPropagate);
   NSNumber *displayTime = info[SCStreamFrameInfoDisplayTime];
   double captureUs = displayTime ? MachTicksToUs(displayTime.unsignedLongLongValue) : NowUs();
   if (last_) CVPixelBufferRelease(last_);

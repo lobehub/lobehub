@@ -65,6 +65,13 @@ bool VideoEncoder::EnsureSession(int width, int height) {
 
   VTSessionSetProperty(session, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
   VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
+  // Says what the pictures are, so every decoder, AVFoundation's and Chromium's, shows the colours
+  // the Mac shows: sRGB primaries and curve (the capture converts to sRGB), BT.709 YCbCr. Tagged
+  // with BT.709's curve instead, macOS shows it at gamma 1.96 and every mid-tone comes out lighter.
+  // The captured frames carry the same tags, so nothing is converted on the way in.
+  VTSessionSetProperty(session, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2);
+  VTSessionSetProperty(session, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_sRGB);
+  VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2);
   VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
                        config_.codec == Codec::HEVC ? kVTProfileLevel_HEVC_Main_AutoLevel
                                                     : kVTProfileLevel_H264_High_AutoLevel);
