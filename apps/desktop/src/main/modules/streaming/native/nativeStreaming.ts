@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { release as osRelease } from 'node:os';
 
 import type { DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
@@ -11,14 +12,20 @@ import { NativeHelperSupervisor } from './supervisor';
 
 /**
  * Streaming on a Mac goes through the native helper and viewer (apps/stream-mac) when the app has
- * them; `LOBEHUB_NATIVE_STREAM=0` turns them off, and a build without them (a development one that
- * did not build apps/stream-mac) keeps the Electron streaming.
+ * them and the Mac runs macOS 14.2 or later (Darwin 23.2, what the helper is built for);
+ * `LOBEHUB_NATIVE_STREAM=0` turns them off, and a build without them (a development one that did
+ * not build apps/stream-mac) keeps the Electron streaming.
  */
 export const nativeStreamEnabled = (
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
   helperExists: () => boolean = () => existsSync(nativeHelperPath(process.resourcesPath, env)),
-) => platform === 'darwin' && env.LOBEHUB_NATIVE_STREAM !== '0' && helperExists();
+  darwinRelease: string = osRelease(),
+) => {
+  if (platform !== 'darwin' || env.LOBEHUB_NATIVE_STREAM === '0') return false;
+  const [major = 0, minor = 0] = darwinRelease.split('.').map(Number);
+  return (major > 23 || (major === 23 && minor >= 2)) && helperExists();
+};
 
 /** The streaming indicator shows the Electron and the native publisher's viewers together. */
 export const mergePublishing = (

@@ -104,6 +104,18 @@ describe('NativeHelperSupervisor', () => {
     });
   });
 
+  it('says whether a helper is there to show another Mac', async () => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const supervisor = make();
+    expect(supervisor.isAttached).toBe(false);
+    supervisor.start();
+    await flush();
+    expect(supervisor.isAttached).toBe(true);
+    link.hangUp();
+    expect(supervisor.isAttached).toBe(false);
+  });
+
   it('uses a helper that is already running', async () => {
     const link = fakeLink();
     connect.mockResolvedValueOnce(link);

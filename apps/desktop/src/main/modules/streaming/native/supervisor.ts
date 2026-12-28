@@ -53,6 +53,11 @@ export class NativeHelperSupervisor {
 
   constructor(private readonly deps: NativeHelperSupervisorDeps) {}
 
+  /** Whether a helper is connected (it shows other Macs in its viewer apps). */
+  get isAttached() {
+    return this.link !== undefined;
+  }
+
   /** Whether stream opens currently reach the helper. */
   get isReady() {
     return this.ready;

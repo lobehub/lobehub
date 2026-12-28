@@ -15,6 +15,14 @@ describe('nativeStreamEnabled', () => {
     // Elsewhere there is no native streaming.
     expect(nativeStreamEnabled({}, 'win32', has)).toBe(false);
   });
+
+  it('keeps the Electron streaming on a Mac older than the helper needs (macOS 14.2)', () => {
+    const has = () => true;
+    expect(nativeStreamEnabled({}, 'darwin', has, '23.1.0')).toBe(false);
+    expect(nativeStreamEnabled({}, 'darwin', has, '22.6.0')).toBe(false);
+    expect(nativeStreamEnabled({}, 'darwin', has, '23.2.0')).toBe(true);
+    expect(nativeStreamEnabled({}, 'darwin', has, '27.3.0')).toBe(true);
+  });
 });
 
 describe('mergePublishing', () => {
