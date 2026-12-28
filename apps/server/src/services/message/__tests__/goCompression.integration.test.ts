@@ -6,10 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompressionGroupScopeError } from '@/database/repositories/compression';
 import { agents, messageGroups, messages, threads, topics, users } from '@/database/schemas';
 import { type BranchHead, initialBranch } from '@/database/utils/loopBranch';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { MessageService } from '../index';
 
 vi.mock('@/server/services/file', () => ({ FileService: vi.fn() }));
+
+useGoDeployment();
 
 const db = await getTestDB();
 const userId = 'go-compression-user';
