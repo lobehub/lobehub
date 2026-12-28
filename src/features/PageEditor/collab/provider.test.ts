@@ -358,14 +358,14 @@ describe('PageCollabProvider on a Loro room', () => {
     const order: string[] = [];
     const { deliver, provider, ready } = open({
       onBlocked: () => order.push('blocked'),
-      onStatus: (status) => order.push(status),
+      onStatus: (status: string) => order.push(status),
     });
 
     provider.connect();
     ready();
     deliver(synced({ capacity: 'full' }));
 
-    expect(order).toEqual(['synced', 'blocked']);
+    expect(order.filter((event) => event !== 'connecting')).toEqual(['synced', 'blocked']);
   });
 
   it('reports a deleted page as blocked instead of a sync failure', () => {

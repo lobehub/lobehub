@@ -13,6 +13,7 @@ import { useUserStore } from '@/store/user';
 import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
 
 import { usePageEditorStore, useStoreApi } from '../store';
+import { dropOutgrownRoom } from './dropOutgrownRoom';
 import { getLoroCollab } from './loroCollab';
 import { loroServiceOf } from './loroService';
 import { keepOfflineEdits, restoreOfflineEdits, takeOfflineEdits } from './offlineEdits';
@@ -26,7 +27,7 @@ import {
   noteRoomReset,
   useRoomFallback,
 } from './roomFallback';
-import { applyRoomRefusal, applyRoomStatus } from './roomStatus';
+import { applyRoomRefusal, applyRoomSizeBlocked, applyRoomStatus } from './roomStatus';
 import { usePresenceColor } from './usePresenceColor';
 import { useTabAway } from './useTabAway';
 import { whenBodyFilled } from './whenBodyFilled';
@@ -109,6 +110,10 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
         collab: { access: 'edit', pending: 0, status: 'connecting', ...state.collab, ...next },
       }));
 
+    const getCollab = () => storeApi.getState().collab;
+    // The room stores what it holds and closes; every member goes on alone.
+    const dropRoom = () => void dropOutgrownRoom(documentId!, { getCollab, setCollab });
+
     const provider = new PageCollabProvider(
       documentId!,
       doc,
@@ -118,7 +123,8 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
         onAccess: (access) => setCollab({ access }),
         onBlocked: (blocked) =>
           applyRoomRefusal(blocked, {
-            getCollab: () => storeApi.getState().collab,
+            dropRoom,
+            getCollab,
             // Offered again once the page reopens on its stored body.
             keepOfflineEdits: () =>
               keepOfflineEdits(documentId!, storeApi.getState().editor, provider.pendingCount),
@@ -136,10 +142,15 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
         onPendingChange: (pending) => setCollab({ pending }),
         onSize: (size) => {
           useDocumentStore.getState().setDocumentSize(documentId!, size);
-          // The room takes no edit past the grace: read-only until it says otherwise.
-          setCollab({ sizeBlocked: size.state === 'blocked' });
+          // The room takes no edit past the grace: the page leaves it to be trimmed alone.
+          applyRoomSizeBlocked(size.state === 'blocked', {
+            dropRoom,
+            largeDocument: readLargeDocument(),
+            setCollab,
+          });
         },
-        onSizeBlocked: () => setCollab({ sizeBlocked: true }),
+        onSizeBlocked: () =>
+          applyRoomSizeBlocked(true, { dropRoom, largeDocument: readLargeDocument(), setCollab }),
         onReset: () => {
           keepOfflineEdits(documentId!, storeApi.getState().editor, provider.pendingCount);
           // A room that keeps sending the page back to the start would remount it forever.

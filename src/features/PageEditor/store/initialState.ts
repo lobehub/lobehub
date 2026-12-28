@@ -47,6 +47,11 @@ export interface PageCollabState {
   capacity?: 'full' | 'near_full' | 'ok';
   /** This member edited the page in the room; from then on the room holds the page's edit lock. */
   edited?: boolean;
+  /**
+   * The page outgrew its room and is leaving it for single-writer editing: the
+   * room stores what it holds and closes, so the page is read-only until then.
+   */
+  leavingRoom?: boolean;
   pending: number;
   /** Joins the room again after it failed to sync. */
   retry?: () => void;

@@ -10,14 +10,26 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+const flags = vi.hoisted(() => ({ largeDocument: false }));
+
 vi.mock('../store', () => ({
   usePageEditorStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector(editorState.value),
+  useStoreApi: () => ({ getState: () => editorState.value, setState: vi.fn() }),
+}));
+
+vi.mock('@/store/serverConfig', () => ({
+  useServerConfigStore: (selector: (state: typeof flags) => unknown) => selector(flags),
+}));
+
+vi.mock('@/store/serverConfig/selectors', () => ({
+  serverConfigSelectors: { enableLargeDocument: (s: typeof flags) => s.largeDocument },
 }));
 
 describe('CollabBlockedBanner', () => {
   beforeEach(() => {
     resetRoomFallbacks();
+    flags.largeDocument = false;
     editorState.value = {
       collab: { access: 'edit', pending: 0, status: 'synced' },
       documentId: 'doc_1',
@@ -87,5 +99,33 @@ describe('CollabBlockedBanner', () => {
 
     expect(screen.getByText('pageEditor.collab.tooLarge.title')).toBeInTheDocument();
     expect(screen.queryByText('pageEditor.collab.nearFull.title')).not.toBeInTheDocument();
+  });
+
+  // The page leaves a room it outgrew on its own: one member edits it at a time.
+  it('tells the writer a page leaving the room it outgrew goes on alone', () => {
+    editorState.value = {
+      collab: { access: 'edit', leavingRoom: true, pending: 0, status: 'synced' },
+      documentId: 'doc_1',
+    };
+
+    render(<CollabBlockedBanner />);
+
+    expect(screen.getByText('pageEditor.collab.singleWriter.title')).toBeInTheDocument();
+  });
+
+  it('offers to leave a full room again when leaving it on its own failed', () => {
+    flags.largeDocument = true;
+    editorState.value = {
+      collab: { access: 'edit', blocked: 'too_large', pending: 0, status: 'synced' },
+      documentId: 'doc_1',
+    };
+
+    render(<CollabBlockedBanner />);
+
+    expect(screen.getByText('pageEditor.collab.tooLarge.leaveTitle')).toBeInTheDocument();
+    expect(screen.getByText('pageEditor.collab.tooLarge.leaveDescription')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'pageEditor.collab.tooLarge.leaveRoom' }),
+    ).toBeInTheDocument();
   });
 });
