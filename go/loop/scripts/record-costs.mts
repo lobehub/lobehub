@@ -41,7 +41,7 @@ const NAMES = [
 ];
 const unit = (name: string): any =>
   pick<() => any>([
-    () => ({ name, rate: pick([0, 0.075, 1.25, 10]), strategy: 'fixed', unit: chance(0.9) ? 'millionTokens' : pick(['millionCharacters', 'image']) }),
+    () => ({ name, rate: pick([0, 0.017, 0.075, 0.2777777777777778, 1.25, 10]), strategy: 'fixed', unit: chance(0.9) ? 'millionTokens' : pick(['millionCharacters', 'image']) }),
     () => ({ name, strategy: 'tiered', tiers: pick([[], [{ rate: 1, upTo: 200_000 }, { rate: 2.5, upTo: 'infinity' }], [{ rate: 1, upTo: 1000 }, { rate: 3, upTo: 32_000 }]]), unit: 'millionTokens' }),
     () => ({
       name, strategy: 'lookup', unit: 'millionTokens',
@@ -89,6 +89,22 @@ for (const [price, total, hour] of [
   [{ strategy: 'tiered', tiers: [{ rate: 0.125, upTo: 100_000 }, { rate: 0.625, upTo: 'infinity' }] }, 100_000, 99_992],
 ] as const)
   emit('cost', { pricing: writes(price), usage: written(total, hour) }, () => charge(writes(price), written(total, hour)));
+// The charge is rounded once, from the exact decimal product and quotient.
+const lookup = (prices: any, param: string) => ({ lookup: { prices, pricingParams: [param] }, strategy: 'lookup' });
+for (const [currency, name, price, given] of [
+  ['CNY', 'textInput_cacheWrite', { rate: 0.017, strategy: 'fixed' }, written(49_840, 0)],
+  ['CNY', 'textInput_cacheWrite', lookup({ '1h': 0.16, '5m': 0.1 }, 'ttl'), written(214, 1)],
+  ['USD', 'textInput_cacheWrite', { rate: 0.2777777777777778, strategy: 'fixed' }, written(3, 1)],
+  ['USD', 'textInput_cacheWrite', { rate: 1, strategy: 'fixed' }, written(3_000_000_000_000_000, 2)],
+  ['USD', 'textInput_cacheWrite', { rate: 1, strategy: 'fixed' }, written(10.5, 0.7)],
+  ['USD', 'textInput', { rate: 0.017, strategy: 'fixed' }, { totalInputTokens: 3000 }],
+  ['USD', 'textOutput', { strategy: 'tiered', tiers: [{ rate: 0.017, upTo: 'infinity' }] }, { outputTextTokens: 3000 }],
+  ['CNY', 'textOutput', { rate: 3.333_333_333_333_333_4e-8, strategy: 'fixed' }, { outputTextTokens: 3 }],
+  ['CNY', 'textInput', lookup({ '[false]': 0.1 }, 'thinkingMode'), { totalInputTokens: 213 }],
+] as const) {
+  const pricing = { currency, units: [{ name, unit: 'millionTokens', ...price }] };
+  emit('cost', { pricing, usage: given }, () => charge(pricing, given));
+}
 const lifetimes = ['openai/GPT-5', 'openai/x', 'o3', 'o', 'chatgpt-4o', 'my-gpt-4', 'a/b/glm-5', 'Kimi-k2', 'moonshot-v1', 'gemini-3-pro', 'google/gemini', 'claude-opus-5', 'deepseek-v4', ''];
 for (const id of lifetimes) emit('cacheTTL', id, () => resolveImplicitCacheTTLSeconds(id));
 for (let i = 0; i < Number(count) * 100; i++) {
