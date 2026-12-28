@@ -36,6 +36,14 @@ type Expect struct {
 	// Subject and Claims are what the token must have, besides "exp".
 	Subject bool
 	Claims  []string
+	// Check refuses claims that contradict each other. It may be nil.
+	Check func(Claims) error
+	// MaxTTL is the longest time from "iat" to "exp", which the token then must
+	// have both. Not checked when zero.
+	MaxTTL time.Duration
+	// Skew is how far "iat" may be in the future, since clocks differ. It does
+	// not make a token last longer. Used with MaxTTL only.
+	Skew time.Duration
 }
 
 // Claims are those of a valid token.
@@ -180,14 +188,14 @@ func Token(set jose.JSONWebKeySet, token string, now time.Time, expect ...Expect
 	}
 	err = invalid("no kind of token is expected")
 	for _, it := range expect {
-		if err = it.refuse(claims); err == nil {
+		if err = it.refuse(claims, now); err == nil {
 			return claims, nil
 		}
 	}
 	return nil, err
 }
 
-func (e Expect) refuse(claims Claims) error {
+func (e Expect) refuse(claims Claims, now time.Time) error {
 	for name, want := range map[string]string{"iss": e.Issuer, "aud": e.Audience, "purpose": e.Purpose} {
 		value, present := claims[name]
 		if list, ok := value.([]any); ok && name == "aud" && len(list) == 1 {
@@ -204,6 +212,23 @@ func (e Expect) refuse(claims Claims) error {
 	for _, name := range required {
 		if value := claims[name]; value == nil || value == "" {
 			return invalid(name + " is missing")
+		}
+	}
+	if e.MaxTTL > 0 {
+		start, ok := claims["iat"].(float64)
+		end, _ := claims["exp"].(float64)
+		switch {
+		case !ok:
+			return invalid("iat is missing")
+		case start > float64(now.Add(e.Skew).Unix()):
+			return invalid("it is from the future")
+		case end <= start || end-start > e.MaxTTL.Seconds():
+			return invalid("it lasts too long")
+		}
+	}
+	if e.Check != nil {
+		if err := e.Check(claims); err != nil {
+			return invalid(err.Error())
 		}
 	}
 	return nil
