@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { publishesDesktop, WIN_STREAM_FLAG } from './publishing';
 
-const addon = (supported: boolean, exports: string[] = ['openDisplayStream']) => ({
+// `has` looks at the native binding's own exports: the display stream is its VideoStream class.
+const addon = (supported: boolean, exports: string[] = ['VideoStream']) => ({
   has: (name: string) => supported && exports.includes(name),
   isSupported: () => supported,
 });

@@ -4,6 +4,7 @@ import * as winStream from '@lobechat/electron-win-stream';
 export const WIN_STREAM_FLAG = 'LOBEHUB_WIN_STREAM';
 
 interface WindowsAddon {
+  /** Whether the native binding exports `name`; the display stream is its `VideoStream` class. */
   has: (name: string) => boolean;
   isSupported: () => boolean;
 }
@@ -20,5 +21,5 @@ export const publishesDesktop = (
 ): boolean => {
   if (platform === 'darwin') return true;
   if (platform !== 'win32') return false;
-  return env[WIN_STREAM_FLAG] === '1' && addon.isSupported() && addon.has('openDisplayStream');
+  return env[WIN_STREAM_FLAG] === '1' && addon.isSupported() && addon.has('VideoStream');
 };
