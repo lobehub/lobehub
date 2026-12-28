@@ -684,7 +684,10 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
   });
 
   describe('agent.user.message signal gate', () => {
-    const runWithAgent = async (agent: { chatConfig: Record<string, unknown>; slug: string }) => {
+    const runWithAgent = async (
+      agent: { chatConfig: Record<string, unknown>; slug: string },
+      run: Partial<Parameters<AiAgentService['execAgent']>[0]> = {},
+    ) => {
       mockGetAgentConfig.mockResolvedValue({
         ...agent,
         id: 'agent-gate',
@@ -694,7 +697,12 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
         systemRole: '',
       });
 
-      await service.execAgent({ agentId: 'agent-gate', prompt: 'Hello' });
+      await service.execAgent({
+        agentId: 'agent-gate',
+        prompt: 'Hello',
+        trigger: RequestTrigger.Chat,
+        ...run,
+      });
 
       return vi
         .mocked(enqueueAgentSignalSourceEvent)
@@ -721,6 +729,65 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       const calls = await runWithAgent({ chatConfig: {}, slug: 'inbox' });
 
       expect(calls).toHaveLength(1);
+    });
+
+    it('enqueues in the workspace the turn runs in', async () => {
+      service = new AiAgentService(mockDb, userId, { workspaceId: 'ws-1' });
+
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0][1]).toEqual({ agentId: 'agent-gate', userId, workspaceId: 'ws-1' });
+    });
+
+    it('enqueues a personal turn without a workspace', async () => {
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(calls[0][1].workspaceId).toBeUndefined();
+    });
+
+    it.each([
+      ['a Channel run', { trigger: 'channel' }],
+      ['a scheduled run', { trigger: RequestTrigger.Cron }],
+      ['a task run', { trigger: RequestTrigger.Task }],
+      ['a sub-agent', { appContext: { isSubAgent: true, isolationThread: true } }],
+      [
+        'a stranger messaging the bot',
+        {
+          botContext: {
+            applicationId: 'app-1',
+            isOwner: false,
+            platform: 'discord',
+            platformThreadId: 'thread-1',
+            senderExternalUserId: 'stranger-1',
+          },
+          trigger: RequestTrigger.Bot,
+        },
+      ],
+    ])('does not feed the signal channel for %s', async (_, run) => {
+      service = new AiAgentService(mockDb, userId, { workspaceId: 'ws-1' });
+
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' }, run);
+
+      expect(mockCreateOperation).toHaveBeenCalledOnce();
+      expect(calls).toHaveLength(0);
+    });
+
+    it('logs a failed enqueue and still runs the turn', async () => {
+      const error = new Error('agent not found');
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(enqueueAgentSignalSourceEvent).mockRejectedValueOnce(error);
+
+      await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(mockCreateOperation).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(consoleError).toHaveBeenCalledWith(
+          '[AgentSignal] Failed to enqueue the user message source event:',
+          error,
+        ),
+      );
+      consoleError.mockRestore();
     });
 
     it('marks the first message of a conversation as the conversation root', async () => {

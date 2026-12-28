@@ -35,7 +35,10 @@ class SimulatorHID {
                             std::string *error);
   ~SimulatorHID();
 
-  void Touch(TouchPhase phase, std::vector<TouchPoint> points);
+  // `screenId` picks a foldable's display; 0 is the main one of any device.
+  void Touch(TouchPhase phase, std::vector<TouchPoint> points, uint32_t screenId);
+  // Opens or closes a foldable, from 0 (closed) to 180 degrees (flat).
+  void Hinge(double degrees);
   // usagePage/usageCode from the HID consumer page (0x0C), e.g. Menu 0x40 for Home.
   void Button(uint16_t usagePage, uint16_t usageCode, KeyState state);
   // USB HID keyboard usage (page 0x07).

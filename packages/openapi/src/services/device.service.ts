@@ -220,13 +220,15 @@ export class DeviceRestService extends BaseService {
     if (canEditWorkspaceDevice(this.actor.workspaceRole, this.userId, row.userId, row)) return;
 
     const grants = new DeviceExecGrantModel(this.db, this.workspaceId);
-    const grant = await grants.findActive(id, this.userId);
-    if (!grant) {
+    const acquired = await grants.acquireActive(id, this.userId);
+    if (!acquired) {
       throw this.createAuthorizationError(
         'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
       );
     }
-    await grants.touch(grant.id);
+    if (!acquired.singleUse) {
+      await grants.touch(acquired.grant.id);
+    }
   }
 
   private audit(entry: Omit<DeviceAuditEntry, 'resourceType'>) {

@@ -320,8 +320,12 @@ const resolveConnectorDevice = async (
       serverDB,
       userId,
     });
-    const apps = mcpApps && (await resolveMcpDeviceFeatures(userId, target)).includes('apps');
-    return { ...target, apps };
+    const features = mcpApps ? await resolveMcpDeviceFeatures(userId, target) : [];
+    // Thrown so that it isn't kept: a device that is still connecting answers the next try
+    if (cached && !features) {
+      throw new ConnectorToolCallError('PRECONDITION_FAILED', DEVICE_DID_NOT_ANSWER);
+    }
+    return { ...target, apps: !!features?.includes('apps') };
   };
   try {
     return cached
@@ -343,6 +347,8 @@ const resolveConnectorDevice = async (
   }
 };
 
+const DEVICE_DID_NOT_ANSWER =
+  'The device that runs this connector did not answer. It may still be connecting; try again in a moment.';
 const DEVICE_SERVES_NO_VIEWS =
   'The app on the device that runs this connector is too old to show interactive views. Update the desktop app or the `lh` CLI on that computer, then try again.';
 
@@ -562,20 +568,27 @@ export const callConnectorToolById = async (
     failure = error instanceof Error ? error : new Error(String(error));
     throw error;
   } finally {
-    report({
-      errorCode: failure ? 'CALL_FAILED' : undefined,
-      errorMessage: failure?.message,
-      identifier: connector.identifier,
-      mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
-      meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
-      requestPayload: params.args,
-      result,
-      startTime,
-      success: !failure,
-      toolName: params.toolName,
-    });
+    // A call that never picked an account did not reach the server.
+    if (!isAccountSelectionFailure(result))
+      report({
+        errorCode: failure ? 'CALL_FAILED' : undefined,
+        errorMessage: failure?.message,
+        identifier: connector.identifier,
+        mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
+        meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
+        requestPayload: params.args,
+        result,
+        startTime,
+        success: !failure,
+        toolName: params.toolName,
+      });
   }
 };
+
+const ACCOUNT_SELECTION_ERROR = 'CONNECTOR_ACCOUNT_SELECTION';
+
+const isAccountSelectionFailure = (result: unknown): boolean =>
+  (result as { error?: { type?: string } } | undefined)?.error?.type === ACCOUNT_SELECTION_ERROR;
 
 /**
  * The Market reporter for a marketplace MCP server's call, the way its plugin's
@@ -647,7 +660,7 @@ const resolveCallAccount = async (
     return { argsStr: resolved.argsStr, fresh, linkName: resolved.linkName };
   } catch (error) {
     if (error instanceof ConnectorLinkSelectionError)
-      return { failure: failedToolResult(error.message, 'CONNECTOR_ACCOUNT_SELECTION') };
+      return { failure: failedToolResult(error.message, ACCOUNT_SELECTION_ERROR) };
     throw error;
   }
 };

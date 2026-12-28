@@ -80,7 +80,8 @@ const currentTopicLength = (s: ChatStoreState): number =>
   currentTopicsWithoutSystemTriggers(s)?.length || 0;
 
 const hasPersistedRunningTopic = (s: ChatStoreState): boolean =>
-  currentTopics(s)?.some((topic) => topic.status === 'running') ?? false;
+  currentTopics(s)?.some((topic) => topic.status === 'running' && !topic.channelRun?.forGuest) ??
+  false;
 
 const currentTopicCount = (s: ChatStoreState): number => currentTopicData(s)?.total || 0;
 

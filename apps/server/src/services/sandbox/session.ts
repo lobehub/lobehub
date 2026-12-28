@@ -231,13 +231,14 @@ const resolvePlacement = async (
       const access = accessFor(drive);
       if (!access || isShareVisitorRun) return;
       if (
+        !access.quotaBytes ||
         (!instanceId && folder === undefined) ||
         !topic ||
         +new Date(topic.createdAt) >= Date.parse(access.startsAt)
       ) {
         return { claim: null, drive, mode: DEFAULT_SANDBOX_MODE };
       }
-      if (access.readOnly || !access.quotaBytes) {
+      if (access.readOnly) {
         return {
           claim: null,
           drive,

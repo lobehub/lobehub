@@ -16,8 +16,9 @@ import type { PendingSkillSynthesis, RecordedSkillIntent } from '../skillIntentR
  * prompt.
  *
  * These tests pin the completion-stage handler in isolation: the parked
- * candidate is read, the turn trajectory (tool sequence + final product) is
- * assembled into the synthesis prompt, the skill seed anchors to the completed
+ * candidate is read, the run is dispatched in its own topic with a reference to
+ * the whole turn (user message → assistant reply) to read with `lh topic view` —
+ * never an embedded, capped prefix — the receipt anchors to the completed
  * assistant message (not a floating mainline root), and the candidate is
  * consumed exactly once so a duplicate completion cannot re-synthesize.
  */
@@ -27,17 +28,6 @@ const USER_MESSAGE_ID = 'msg_user';
 const ASSISTANT_MESSAGE_ID = 'msg_assistant';
 const USER_REQUEST =
   'Assign T199 to device 2, research and build an MVP, then write a complete report.';
-
-// The assistant turn's tool sequence — the reusable "how" that the inbound
-// prompt alone could not capture (it did not exist yet at user-message time).
-const ASSISTANT_TOOLS = [
-  { apiName: 'searchAgent', arguments: '{"query":"device 2"}', identifier: 'lobehub-agent' },
-  {
-    apiName: 'assignTask',
-    arguments: '{"taskId":"T199","deviceId":"cc-2"}',
-    identifier: 'lobehub-task',
-  },
-];
 
 const buildPendingSynthesis = (
   overrides: Partial<PendingSkillSynthesis> = {},
@@ -64,18 +54,6 @@ const buildParkedRecord = (
   ...(pendingSynthesis ? { pendingSynthesis } : {}),
 });
 
-// db.query.messages.findMany feeds assembleTrajectoryContext; ordering mirrors
-// the turn window (user request first, assistant product + tool calls last).
-const trajectoryRows = [
-  { content: USER_REQUEST, id: USER_MESSAGE_ID, role: 'user', tools: null },
-  {
-    content: 'T-199 已启动，初步 MVP 与报告已产出。',
-    id: ASSISTANT_MESSAGE_ID,
-    role: 'assistant',
-    tools: ASSISTANT_TOOLS,
-  },
-];
-
 // MessageModel.findById resolves through db.query.messages.findFirst; the handler
 // walks assistant -> user parent, so the two calls return in that order.
 const ASSISTANT_ROW = {
@@ -97,7 +75,7 @@ const USER_ROW = {
 
 const createDb = () => {
   const findFirst = vi.fn().mockResolvedValueOnce(ASSISTANT_ROW).mockResolvedValueOnce(USER_ROW);
-  const findMany = vi.fn().mockResolvedValue(trajectoryRows);
+  const findMany = vi.fn().mockResolvedValue([]);
   const db = {
     query: { messages: { findFirst, findMany } },
     select: () => ({ from: () => ({ where: () => sql`select 1` }) }),
@@ -173,27 +151,33 @@ describe('createCompletionSkillSynthesisSourceHandler', () => {
     expect(handler.type).toBe('source');
   });
 
-  it('synthesizes the parked candidate off the completed-turn trajectory and anchors to the assistant turn', async () => {
-    const { dispatch, handler, write } = createHarness();
+  it('hands the whole completed turn to a run in its own topic and anchors the receipt to the assistant turn', async () => {
+    const { dispatch, findMany, handler, write } = createHarness();
 
     await handler.handle(createSource(), createContext());
 
     expect(dispatch).toHaveBeenCalledTimes(1);
     const dispatched = dispatch.mock.calls[0][0];
 
-    // Acceptance: the seed anchors to the completed assistant turn, not the user
-    // message — so it is not a floating `parent_id=null` mainline root.
+    // Acceptance: the receipt anchors to the completed assistant turn, not the
+    // user message — so it is not a floating `parent_id=null` mainline root.
     expect(dispatched.marker.anchorMessageId).toBe(ASSISTANT_MESSAGE_ID);
-    expect(dispatched.sourceMessageId).toBe(ASSISTANT_MESSAGE_ID);
+    expect(dispatched.marker.topicId).toBe(TOPIC_ID);
     expect(dispatched.marker.triggerMessageId).toBe(USER_MESSAGE_ID);
 
-    // Acceptance: the synthesis prompt carries the tool sequence + final product
-    // (trajectory), not just the user prompt.
+    // Acceptance: the run gets its own topic — no user topic, no isolation thread.
+    expect(dispatched.topicId).toBeUndefined();
+    expect(dispatched.sourceMessageId).toBeUndefined();
+
+    // Acceptance: the prompt names the whole turn to read with `lh topic view` instead
+    // of embedding a capped prefix (the old 40-message cap read the turn up front).
+    expect(findMany).not.toHaveBeenCalled();
     expect(dispatched.prompt).toContain(USER_REQUEST);
-    expect(dispatched.prompt).toContain('lobehub-task.assignTask');
-    expect(dispatched.prompt).toContain('lobehub-agent.searchAgent');
-    expect(dispatched.prompt).toContain('completion_trajectory');
-    expect(dispatched.prompt).toContain('<turn_trajectory>');
+    expect(dispatched.prompt).toContain(`\`lh topic view ${TOPIC_ID}\``);
+    expect(dispatched.prompt).toContain(
+      `starting at message ${USER_MESSAGE_ID} ending at message ${ASSISTANT_MESSAGE_ID}`,
+    );
+    expect(dispatched.prompt).not.toContain('<turn_trajectory>');
 
     // Acceptance: the parked candidate is consumed exactly once on a genuine
     // dispatch so a duplicate completion cannot re-synthesize.
@@ -340,9 +324,7 @@ describe('completion skill synthesis end-to-end (emit -> handler, no operation-m
     expect(dispatch).toHaveBeenCalledTimes(1);
     const dispatched = dispatch.mock.calls[0][0];
     expect(dispatched.marker.anchorMessageId).toBe(ASSISTANT_MESSAGE_ID);
-    expect(dispatched.sourceMessageId).toBe(ASSISTANT_MESSAGE_ID);
-    expect(dispatched.prompt).toContain('<turn_trajectory>');
-    expect(dispatched.prompt).toContain('lobehub-task.assignTask');
+    expect(dispatched.prompt).toContain(`ending at message ${ASSISTANT_MESSAGE_ID}`);
     // The parked candidate is consumed so a duplicate completion cannot re-run.
     expect(write).toHaveBeenCalledWith(
       expect.objectContaining({ feedbackMessageId: USER_MESSAGE_ID, pendingSynthesis: undefined }),

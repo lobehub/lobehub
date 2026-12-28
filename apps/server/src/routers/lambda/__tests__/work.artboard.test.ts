@@ -96,3 +96,39 @@ describe('workRouter.deleteWork · published artboard', () => {
     );
   });
 });
+
+describe('workRouter.registerArtboard', () => {
+  const provenance = {
+    changeType: 'created' as const,
+    rootOperationId: 'op_1',
+    toolIdentifier: 'builtin-artboard',
+    toolName: 'createArtboard',
+  };
+
+  it('registers a board from its own row, ignoring a title or project the client sends', async () => {
+    const board = await new ArtboardModel(serverDB, userId).create({
+      projectId,
+      title: '头像风格',
+    });
+
+    const work = await caller().registerArtboard({
+      ...provenance,
+      artboardId: board.id,
+      projectId: 'prj_someone_else',
+      title: 'Forged',
+    } as Parameters<ReturnType<typeof caller>['registerArtboard']>[0]);
+
+    expect(work).toMatchObject({ resourceId: board.id, title: '头像风格', type: 'artboard' });
+  });
+
+  it("refuses a board the caller cannot open, so nobody lists another person's work", async () => {
+    const other = 'work-artboard-other-user';
+    await serverDB.insert(users).values({ id: other });
+    const board = await new ArtboardModel(serverDB, other).create({ title: 'Private' });
+
+    await expect(
+      caller().registerArtboard({ ...provenance, artboardId: board.id }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await new WorkModel(serverDB, userId).findArtboardWork(board.id)).toBeNull();
+  });
+});

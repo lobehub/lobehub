@@ -226,7 +226,7 @@ describe('createAnthropicCompatibleRuntime', () => {
     });
 
     await expect(
-      new Runtime({ apiKey: 'test-key' }).chat({ model: 'deepseek-v4-flash' } as any),
+      new Runtime({ apiKey: 'test-key' }).chat({ messages: [], model: 'deepseek-v4-flash' } as any),
     ).rejects.toMatchObject({
       error: {
         ctx: 1_048_576,
@@ -275,7 +275,7 @@ describe('createAnthropicCompatibleRuntime', () => {
     });
 
     await expect(
-      new Runtime({ apiKey: 'test-key' }).chat({ model: 'deepseek-v4-flash' } as any),
+      new Runtime({ apiKey: 'test-key' }).chat({ messages: [], model: 'deepseek-v4-flash' } as any),
     ).rejects.toMatchObject({ errorType: AgentRuntimeErrorType.RequestBodyTooLarge });
   });
 
@@ -301,7 +301,7 @@ describe('createAnthropicCompatibleRuntime', () => {
     );
 
     await expect(
-      new Runtime({ apiKey: 'test-key' }).chat({ model: 'test-model' } as any),
+      new Runtime({ apiKey: 'test-key' }).chat({ messages: [], model: 'test-model' } as any),
     ).rejects.toMatchObject({ errorType: expectedErrorType });
   });
 

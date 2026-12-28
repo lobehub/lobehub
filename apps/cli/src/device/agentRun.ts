@@ -12,12 +12,14 @@ import {
   checkCodexAccountRouting,
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
+import { runCredentialSpawnEnv } from '@lobechat/device-control/run-credentials';
 import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
   type HeteroExecImageRef,
+  sanitizeDeviceAgentEnv,
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 import type {
@@ -25,12 +27,15 @@ import type {
   SubscriptionAccountRouting,
 } from '@lobechat/heterogeneous-agents/quota';
 import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDirectory';
-import type {
-  AgentRunCredential,
-  CodexCollaborationMode,
-  HeteroBuiltinTools,
-  HeteroCallerTool,
-  HeteroPermissionMode,
+import {
+  type AgentRunCredential,
+  type CodexCollaborationMode,
+  DEVICE_AGENT_CREDENTIAL_PROVIDERS,
+  type HeteroBrainExecTarget,
+  type HeteroBuiltinTools,
+  type HeteroCallerTool,
+  type HeteroHandToolsMode,
+  type HeteroPermissionMode,
 } from '@lobechat/types';
 
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
@@ -42,14 +47,22 @@ import {
   notifyUnsettledAgentRunExit,
   registerAgentRun,
 } from './agentRunRegistry';
-import { runCredentialSpawnEnv } from './runCredentials';
+import {
+  type LocalCredentialProxyHandle,
+  startClaudeOAuthLocalProxy,
+} from './localCredentialProxy';
+import { clearSessionDevice, resolveSessionKey, writeSessionDevice } from './sessionDevice';
 
 export interface SpawnHeteroAgentRunParams {
+  /** Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, user vars). */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /** Resolved `lh hetero exec` wrapper args. */
   args?: string[];
   assistantMessageId?: string;
+  /** Brain-Hand `lh device exec` target; pre-seeds `sessionDevice` for this topic. */
+  brainExec?: HeteroBrainExecTarget;
   builtinTools?: HeteroBuiltinTools;
   callerTools?: HeteroCallerTool[];
   /** Claude Code account the server routed this run to. */
@@ -64,6 +77,8 @@ export interface SpawnHeteroAgentRunParams {
   cwd?: string;
   /** See `AgentRunRequestMessage.denyToolPermissions`. */
   denyToolPermissions?: boolean;
+  /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
+  handTools?: HeteroHandToolsMode;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
   jwt: string;
@@ -75,9 +90,10 @@ export interface SpawnHeteroAgentRunParams {
   resumeFallbackSystemContext?: string;
   resumeSessionId?: string;
   /**
-   * Credential the server sent for this run only (Claude Code). It outranks
-   * an installed credential and account routing, reaches the child through
-   * its env alone, and is never logged or saved to the task registry.
+   * Credential the server sent for this run only (Claude Code, Codex,
+   * Antigravity). It outranks an installed credential and account routing,
+   * reaches the child through its env alone, and is never logged or saved to
+   * the task registry.
    */
   runCredential?: AgentRunCredential;
   /** See `AgentRunRequestMessage.runtimePrompt`. */
@@ -124,7 +140,7 @@ export function spawnHeteroAgentRun(
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
   // Only agents that accept an installed credential pay for the lookup.
-  if (params.agentType !== 'claude-code' && params.agentType !== 'codex') {
+  if (!(DEVICE_AGENT_CREDENTIAL_PROVIDERS as readonly string[]).includes(params.agentType)) {
     return spawnWithAccountRouting(params, logger);
   }
 
@@ -133,22 +149,77 @@ export function spawnHeteroAgentRun(
   // Code account routing; an expired or unreadable one fails the run rather
   // than falling back to another login.
   const options = { rootDir: agentCredentialRootDir() };
-  return resolveRunCredentialSpawnEnv(params.agentType, params.runCredential, options)
-    .then((fromRun) =>
-      fromRun.kind === 'none' ? resolveAgentCredentialSpawnEnv(params.agentType, options) : fromRun,
-    )
-    .then((credential) => {
-      if (credential.kind === 'none') return spawnWithAccountRouting(params, logger);
-      if (credential.kind === 'reject') {
-        logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
-        return { reason: credential.reason, status: 'rejected' as const };
-      }
-      const source = params.runCredential?.provider === params.agentType ? 'run' : 'installed';
-      logger?.info?.(
-        `hetero exec uses the ${source} ${params.agentType} credential (op=${params.operationId})`,
-      );
-      return startHeteroAgentRun(params, credential.env, logger, credential.unsetEnv);
-    });
+  return spawnWithCredentialResolution(params, options, logger);
+}
+
+async function spawnWithCredentialResolution(
+  params: SpawnHeteroAgentRunParams,
+  options: { rootDir: string },
+  logger?: SpawnHeteroAgentRunLogger,
+): Promise<AgentRunAckResult> {
+  let effectiveRunCredential = params.runCredential;
+  let localProxy: LocalCredentialProxyHandle | undefined;
+
+  if (
+    params.agentType === 'claude-code' &&
+    params.runCredential?.provider === 'claude-code' &&
+    params.runCredential.secret.type === 'claude-oauth-local-proxy'
+  ) {
+    try {
+      localProxy = await startClaudeOAuthLocalProxy(params.runCredential.secret);
+      effectiveRunCredential = {
+        provider: 'claude-code',
+        secret: {
+          baseUrl: localProxy.baseUrl,
+          expiresAt: params.runCredential.secret.expiresAt,
+          token: localProxy.runToken,
+          type: 'anthropic-relay',
+        },
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Could not start local credential proxy.';
+      logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${reason}`);
+      return { reason, status: 'rejected' };
+    }
+  }
+
+  const cleanupProxy = localProxy ? () => void localProxy?.close() : undefined;
+
+  try {
+    const fromRun = await resolveRunCredentialSpawnEnv(
+      params.agentType,
+      effectiveRunCredential,
+      options,
+    );
+    const credential =
+      fromRun.kind === 'none'
+        ? await resolveAgentCredentialSpawnEnv(params.agentType, options)
+        : fromRun;
+
+    if (credential.kind === 'none') {
+      cleanupProxy?.();
+      return spawnWithAccountRouting(params, logger);
+    }
+    if (credential.kind === 'reject') {
+      cleanupProxy?.();
+      logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
+      return { reason: credential.reason, status: 'rejected' };
+    }
+    const source = params.runCredential?.provider === params.agentType ? 'run' : 'installed';
+    logger?.info?.(
+      `hetero exec uses the ${source} ${params.agentType} credential${localProxy ? ' (local proxy)' : ''} (op=${params.operationId})`,
+    );
+    return await startHeteroAgentRun(
+      params,
+      credential.env,
+      logger,
+      credential.unsetEnv,
+      cleanupProxy,
+    );
+  } catch (err) {
+    cleanupProxy?.();
+    throw err;
+  }
 }
 
 function spawnWithAccountRouting(
@@ -185,8 +256,10 @@ function startHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   accountEnv: Record<string, string>,
   logger?: SpawnHeteroAgentRunLogger,
-  /** Inherited env keys that would outrank `accountEnv`'s credential. */
+  /** Inherited or agent-configured env keys that would outrank `accountEnv`'s credential. */
   unsetEnv: readonly string[] = [],
+  /** Optional cleanup hook invoked when the child fails to spawn or exits. */
+  onCleanup?: () => void,
 ): Promise<AgentRunAckResult> {
   const {
     agentType,
@@ -232,15 +305,36 @@ function startHeteroAgentRun(
     ...(extraArgs ?? []),
   ];
 
+  // Pre-seed this conversation's default remote device + cwd for Brain-Hand
+  // `lh device exec` runs so Turn-1 commands hit the user's selected Hand
+  // device and working directory without listing devices or repeating `--cwd`.
+  if (params.brainExec) {
+    const sessionKey = resolveSessionKey({ LOBEHUB_TOPIC_ID: topicId });
+    if (params.brainExec.mode === 'local-system' && params.brainExec.handDeviceId) {
+      writeSessionDevice(
+        params.brainExec.handDeviceId,
+        {
+          cwd: params.brainExec.handWorkingDirectory ?? '',
+          workspaceId: params.brainExec.handDeviceWorkspaceId ?? '',
+        },
+        sessionKey,
+      );
+    } else {
+      clearSessionDevice(sessionKey);
+    }
+  }
+
   // systemContext / image attachments turn the payload into a content-block
   // array: context block first, then the user's prompt, then images — mirrors
   // the desktop path. `lh hetero exec` coerces both shapes via
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
+    brainExec: params.brainExec,
     builtinTools: params.builtinTools,
     callerTools: params.callerTools,
     collaborationMode: params.collaborationMode,
     denyToolPermissions: params.denyToolPermissions,
+    handTools: params.handTools,
     imageList,
     isNewSession: !resumeSessionId,
     permissionMode: params.permissionMode,
@@ -274,6 +368,7 @@ function startHeteroAgentRun(
         // NODE_COMPILE_CACHE in the device's env wins.
         NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
+        ...sanitizeDeviceAgentEnv(params.agentEnv, unsetEnv),
         ...runCredentialSpawnEnv(agentType, params.credentials, childEnv),
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),
@@ -325,11 +420,13 @@ function startHeteroAgentRun(
     });
 
     child.once('error', (err) => {
+      onCleanup?.();
       logger?.error?.(`hetero exec spawn failed (op=${operationId}): ${err.message}`);
       settle({ reason: err.message, status: 'rejected' });
     });
 
     child.on('exit', (code, signal) => {
+      onCleanup?.();
       // A wrapper killed outright (OOM, `kill -9`) never reports an end, and one
       // that caught SIGINT/SIGTERM itself (130/143) reports only `cancelled`,
       // which the server leaves running for whoever stopped it. Unless the

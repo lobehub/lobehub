@@ -5,7 +5,10 @@ import {
   type LocalHeterogeneousAgentType,
   type LocalRuntimeHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
+import {
+  readHeterogeneousErrorContext,
+  toHeterogeneousRunError,
+} from '@lobechat/heterogeneous-agents/errors';
 import {
   classifyHeteroProcessFailure,
   isHeteroStatusGuideErrorData,
@@ -14,7 +17,12 @@ import {
   HETERO_TEXT_SPLICE_CAPABILITY,
   type HeteroResyncChannel,
 } from '@lobechat/heterogeneous-agents/textSnapshot';
-import { type ChatMessageError, ThreadStatus, ThreadType } from '@lobechat/types';
+import {
+  AgentRuntimeErrorType,
+  type ChatMessageError,
+  ThreadStatus,
+  ThreadType,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -54,8 +62,11 @@ import {
   HeteroTraceRecorder,
   type HeteroTraceTotals,
 } from './HeteroTraceRecorder';
+import { readIngestRejection } from './ingestRejection';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
+import { resolveRunMeterSignal } from './runMeterSignal';
+import { endHeteroRun, signalHeteroRun } from './runReport';
 
 const log = debug('lobe-server:hetero-agent-service');
 
@@ -171,17 +182,17 @@ export const normalizeHeterogeneousFinishError = (
   error: HeterogeneousFinishError | undefined,
 ): HeterogeneousFinishError | undefined => {
   if (!error) return error;
-  const normalized = normalizeHeterogeneousMessageError(
-    { ...error, type: 'AgentRuntimeError' },
+  const type = AgentRuntimeErrorType.HeteroAgentRuntimeError;
+  const normalized = toHeterogeneousRunError({ ...error, type }, agentType);
+  if (readHeterogeneousErrorContext(normalized))
+    return { ...normalized, message: normalized.message ?? error.message, type };
+
+  // Nothing claimed it. CLIs released before the dedicated type send the generic one.
+  const unclassified = toHeterogeneousRunError(
+    error as ChatMessageError,
     agentType,
-  );
-  if (normalized.errorRef)
-    return {
-      ...normalized,
-      message: normalized.message ?? error.message,
-      type: 'AgentRuntimeError',
-    };
-  if (isHeteroStatusGuideErrorData(error.body)) return error;
+  ) as HeterogeneousFinishError;
+  if (isHeteroStatusGuideErrorData(error.body)) return unclassified;
 
   const body = error.body;
   const bodyDetails = body
@@ -192,12 +203,12 @@ export const normalizeHeterogeneousFinishError = (
   const detail = [error.message, bodyDetails].filter(Boolean).join('\n');
   const classified = classifyHeteroProcessFailure({ agentType, detail });
 
-  if (!classified) return error;
+  if (!classified) return unclassified;
 
-  return normalizeHeterogeneousMessageError({
+  return toHeterogeneousRunError({
     body: { ...classified },
     message: classified.message,
-    type: 'AgentRuntimeError',
+    type,
   }) as HeterogeneousFinishError;
 };
 
@@ -218,7 +229,7 @@ const buildIngestRejectionError = (
     rejection.reason === 'stale-operation'
       ? 'This run was replaced while it was still working, so its output was not saved. Send the message again.'
       : 'This run had already been closed when its output arrived, so nothing was saved. Send the message again.',
-  type: 'AgentRuntimeError',
+  type: AgentRuntimeErrorType.HeteroAgentRuntimeError,
 });
 
 export interface HeterogeneousAgentServiceOptions {
@@ -362,6 +373,13 @@ export class HeterogeneousAgentService {
       return this.rejectIngest(operationId, 'operation-not-running', events.length);
     }
 
+    const meterSignal = resolveRunMeterSignal(events);
+    if (meterSignal) {
+      const { userId, workspaceId } = this;
+      const signal = { ...meterSignal, operationId, userId, workspaceId };
+      void signalHeteroRun(signal, this.agentOperationModel);
+    }
+
     await this.trackCallerToolCalls(operationId, events);
 
     // Record the execution trace WHILE the batch is persisted and published,
@@ -449,7 +467,8 @@ export class HeterogeneousAgentService {
           operationId,
           err.message,
         );
-        return this.rejectIngest(operationId, 'stale-operation', events.length);
+        const { activeOperationId } = err;
+        return this.rejectIngest(operationId, 'stale-operation', events.length, activeOperationId);
       }
       throw err;
     }
@@ -539,11 +558,13 @@ export class HeterogeneousAgentService {
     operationId: string,
     reason: HeteroIngestRejectionReason,
     droppedEvents: number,
+    supersededBy?: string,
   ): Promise<HeterogeneousIngestResult> {
     const marker: HeteroIngestRejectionMarker = {
       at: new Date().toISOString(),
       droppedEvents,
       reason,
+      ...(supersededBy && { supersededBy }),
     };
 
     try {
@@ -553,28 +574,6 @@ export class HeterogeneousAgentService {
     }
 
     return { accepted: false, reason };
-  }
-
-  /**
-   * Read back the refusal {@link rejectIngest} stamped, if any. Never throws: a
-   * failed read must leave the producer's own verdict standing rather than
-   * fabricate a failure for a run that was fine.
-   */
-  private async readIngestRejection(
-    operationId: string,
-  ): Promise<HeteroIngestRejectionMarker | undefined> {
-    try {
-      const operation = await this.agentOperationModel.findById(operationId);
-      const marker = (operation?.metadata as Record<string, unknown> | null | undefined)
-        ?.heteroIngestRejection;
-
-      return marker && typeof marker === 'object'
-        ? (marker as HeteroIngestRejectionMarker)
-        : undefined;
-    } catch (err) {
-      log('heteroFinish: failed to read ingest rejection op=%s (non-fatal): %O', operationId, err);
-      return undefined;
-    }
   }
 
   async heteroFinish(params: HeterogeneousFinishParams): Promise<void> {
@@ -595,18 +594,34 @@ export class HeterogeneousAgentService {
     // the topic/task as if it had been answered. Downgrade it here, where the
     // refusal was recorded, so every terminal consumer below (error bubble,
     // operation row, completion hooks, bot callback) agrees it failed.
+    //
+    // A run the user's next message replaced is the exception: the conversation
+    // moved on to the newer run, so it settles as interrupted, without an error
+    // card. A current CLI stops on the refusal and reports `error` itself, so
+    // that result is corrected as well.
+    const ingestRejection =
+      reportedResult === 'success' || reportedResult === 'error'
+        ? await readIngestRejection(this.agentOperationModel, operationId)
+        : undefined;
+    const superseded = !!ingestRejection?.superseded;
     const rejection =
-      reportedResult === 'success' ? await this.readIngestRejection(operationId) : undefined;
-    const result: HeterogeneousFinishResult = rejection ? 'error' : reportedResult;
+      reportedResult === 'success' && !superseded ? ingestRejection?.marker : undefined;
+    const result: HeterogeneousFinishResult = superseded
+      ? 'interrupted'
+      : rejection
+        ? 'error'
+        : reportedResult;
     // The CLI sends its terminal error on its own, apart from the ingested
     // events: redact it the same way before it is logged, stored or published.
     const reported = params.error ? redactOutputSecrets([params.error]) : undefined;
     if (reported?.secrets.length) {
       this.reportOutputSecrets({ agentType, operationId, secrets: reported.secrets, topicId });
     }
-    const error = rejection
-      ? buildIngestRejectionError(rejection)
-      : normalizeHeterogeneousFinishError(agentType, reported?.events[0]);
+    const error = superseded
+      ? undefined
+      : rejection
+        ? buildIngestRejectionError(rejection)
+        : normalizeHeterogeneousFinishError(agentType, reported?.events[0]);
 
     if (rejection) {
       log(
@@ -784,6 +799,8 @@ export class HeterogeneousAgentService {
       } catch (err) {
         log('heteroFinish: failed to settle stale operation row (non-fatal): %O', err);
       }
+      const { userId, workspaceId } = this;
+      await endHeteroRun({ operationId, reason: completionReason, userId, workspaceId });
       const stalePrepared = await tracePrepared;
       if (stalePrepared)
         await writePreparedHeteroTrace(this.operationOwner(operationId), stalePrepared);

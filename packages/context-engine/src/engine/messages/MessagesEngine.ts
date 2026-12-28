@@ -88,6 +88,7 @@ import {
   UserMemoryInjector,
   WorkspaceContextInjector,
 } from '../../providers';
+import { currentUserMessageOf } from '../../providers/AgentDocumentInjector/shared';
 import { SelectedToolInjector } from '../../providers/SelectedToolInjector';
 import type { ContextProcessor } from '../../types';
 import { parseReferDocumentTags } from '../documentReference';
@@ -101,7 +102,7 @@ import type { MessagesEngineParams, MessagesEngineResult } from './types';
 const log = debug('context-engine:MessagesEngine');
 
 /** `AttachmentsIdentifier` from `@lobechat/builtin-tool-attachments`, inlined to avoid a package cycle */
-const ATTACHMENTS_TOOL_ID = 'lobe-attachments';
+const ATTACHMENTS_TOOL_ID = 'builtin-attachments';
 const AGENT_DOCUMENTS_TOOL_ID = 'lobe-agent-documents';
 /** `SkillsIdentifier` from `@lobechat/builtin-tool-skills`, inlined for the same reason */
 const SKILLS_TOOL_ID = 'builtin-skills';
@@ -289,10 +290,7 @@ export class MessagesEngine {
     const isTodoEnabled = effectiveTodos !== undefined;
 
     const toolIds = toolsConfig?.tools || [];
-    const currentUserMessage = [...messages]
-      .reverse()
-      .find((m) => m.role === 'user' && typeof m.content === 'string')?.content as
-      string | undefined;
+    const currentUserMessage = currentUserMessageOf(messages);
 
     // Mirror the injection gates of SkillContextProvider / ToolSystemRoleProvider
     // (enable flags + FC support + the shared select predicates) so
@@ -339,6 +337,7 @@ export class MessagesEngine {
       currentUserMessage,
       documents: agentDocuments,
       enabled: hasAgentDocuments,
+      injectableRefs: this.params.contextReplay?.injectableDocumentRefs,
     };
 
     return [
@@ -386,10 +385,11 @@ export class MessagesEngine {
       new ProjectInstructionsInjector({ instructions: projectInstructions }),
       // Agent identity (name/title) — lets the model answer "who are you?"
       // with the user-given name. Group chat establishes identity through
-      // GroupContextInjector instead, so it is suppressed there.
+      // GroupContextInjector instead, so only the speaking style is kept there.
       new AgentIdentityInjector({
-        enabled: !isGroupContextEnabled,
-        identity: agentIdentity,
+        identity: isGroupContextEnabled
+          ? { speakingStyle: agentIdentity?.speakingStyle }
+          : agentIdentity,
       }),
       // The agent's own accounts + inbox, as first-class state. Injected right
       // after the person's identity because it refines "who am I" with "and I

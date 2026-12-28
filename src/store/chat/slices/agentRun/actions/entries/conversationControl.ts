@@ -1,5 +1,10 @@
 // Disable the auto sort key eslint rule to make the code more logic and readable
-import { type AgentRuntimeContext } from '@lobechat/agent-runtime';
+import {
+  ABORTED_TOOL_CONTENT,
+  type AgentRuntimeContext,
+  type HumanApprovedToolPayload,
+  toolCallFromMessage,
+} from '@lobechat/agent-runtime';
 import { MESSAGE_CANCEL_FLAT } from '@lobechat/const';
 import {
   type ChatTopicStatus,
@@ -18,6 +23,7 @@ import {
 } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import { type AgentRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
+import { discardStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { type OptimisticUpdateContext } from '@/store/chat/slices/message/actions/optimisticUpdate';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
@@ -43,6 +49,12 @@ import { submitRemoteHeteroIntervention } from './remoteHeteroIntervention';
  */
 
 type Setter = StoreSetter<ChatStore>;
+
+interface ToolApprovalOptions {
+  editedArguments?: Record<string, unknown>;
+  onLegacyEditFallback?: () => Promise<void>;
+  rememberToolKey?: string;
+}
 
 const canonicalizeResolutionPayload = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalizeResolutionPayload);
@@ -108,6 +120,8 @@ export class ConversationControlActionImpl {
   readonly #interventionResolutionRequestIds = new Map<string, string>();
   /** Stable per-intervention idempotency key reused by transport retries. */
   readonly #heteroResolutionRequestIds = new Map<string, string>();
+  // Stop can cancel the interim operation while its approval write still has to finish.
+  readonly #approvingTools = new Set<string>();
   readonly #interventions = createInterventionProjection(() => this.#get());
 
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
@@ -189,6 +203,7 @@ export class ConversationControlActionImpl {
       // The server owns the decision now: keep a claimed one, undo a lost one before the refresh.
       if (result.state === 'claimed') this.#interventions.settle(params.toolMessageIds);
       else this.#interventions.rollback(params.toolMessageIds);
+      discardStagedToolArguments(params.toolMessageIds);
       if (result.state === 'claimed' && params.context) {
         for (const id of params.toolMessageIds) {
           this.#get().internal_confirmQuestionSubmission(id, params.action, params.context);
@@ -548,15 +563,8 @@ export class ConversationControlActionImpl {
     });
   };
 
-  /**
-   * Honor a Stop pressed during the optimistic-write window. Interim ops
-   * (approve / submit / skip) are created synchronously, but their optimistic
-   * updates await, so a Stop landing in that gap cancels the op via
-   * `stopGenerating` → `cancelOperations`. Detect the cancelled/terminal op and
-   * bail before starting the run instead of resurrecting a stopped conversation.
-   * `cancelOperation` flips status but keeps the record, so a real Stop always
-   * leaves the op present here. Mirrors regenerateUserMessage's preflight guard.
-   */
+  // stopGenerating cancels interim ops synchronously and keeps the record.
+  // Check before starting an irreversible write or launching a new run.
   #wasInterimOpStopped = (operationId: string): boolean => {
     const op = this.#get().operations[operationId];
     return !!op && op.status !== 'running';
@@ -638,6 +646,7 @@ export class ConversationControlActionImpl {
         await settleStopped();
         return true;
       }
+      discardStagedToolArguments(toolMessageIds);
       this.#get().completeOperation(operationId);
       return true;
     } catch (error) {
@@ -660,72 +669,66 @@ export class ConversationControlActionImpl {
     toolMessageId: string,
     _assistantGroupId: string,
     context?: ConversationContext,
-    options?: {
-      editedArguments?: Record<string, unknown>;
-      onLegacyEditFallback?: () => Promise<void>;
-      rememberToolKey?: string;
-    },
+    options?: ToolApprovalOptions,
+  ): Promise<void> => {
+    if (this.#approvingTools.has(toolMessageId)) return;
+    this.#approvingTools.add(toolMessageId);
+    return this.#approveTool(toolMessageId, context, options).finally(() => {
+      this.#approvingTools.delete(toolMessageId);
+    });
+  };
+
+  #approveTool = async (
+    toolMessageId: string,
+    context?: ConversationContext,
+    options?: ToolApprovalOptions,
   ): Promise<void> => {
     const { executeClientAgent, startOperation, completeOperation } = this.#get();
-
-    // Build effective context from provided context or global state
+    const getTool = dbMessageSelectors.getDbMessageById(toolMessageId);
+    const toolMessage = getTool(this.#get());
+    if (!toolMessage) return;
+    // Legacy cards can lack a status.
+    const intervention = toolMessage.pluginIntervention ?? toolMessage.plugin?.intervention;
+    if (intervention?.resolving || (intervention?.status && intervention.status !== 'pending'))
+      return;
+    const toolCallId = toolMessage.tool_call_id;
+    if (!toolCallId) return console.warn('[approveToolCalling] missing tool_call_id; skipping');
     const effectiveContext: ConversationContext = context ?? {
       agentId: this.#get().activeAgentId,
       topicId: this.#get().activeTopicId,
       threadId: this.#get().activeThreadId,
     };
-
-    const { agentId, topicId, threadId, scope } = effectiveContext;
-
-    // 1. Get tool message and verify it exists
-    const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
-    if (!toolMessage) return;
-    let approvedToolCall = toolMessage.plugin;
-
-    // Create an operation to carry the context for optimistic updates
-    // This ensures optimistic updates use the correct agentId/topicId
+    const { agentId, topicId, threadId } = effectiveContext;
     const { operationId } = startOperation({
       type: 'approveToolCalling',
-      // Carry the full effective context (groupId / documentId / scope / …) so the
-      // interim op lands in the same messageMapKey bucket the UI queries. A cherry-
-      // picked context without groupId would bucket group conversations under
-      // `main_<agentId>` while the UI reads `group_<groupId>`, so the input-loading
-      // whitelist never matches there. Mirrors execServerAgentRuntime's execContext.
-      context: {
-        ...effectiveContext,
-        messageId: toolMessageId,
-      },
+      // Keep the full context so Stop and input loading find the same group or page.
+      context: { ...effectiveContext, messageId: toolMessageId },
     });
-
     const optimisticContext = { operationId };
     const rollbackLocalDecision = this.#interventions.applyLocalDecision(
       [toolMessageId],
       { status: 'approved' },
       optimisticContext,
     );
-    const shouldUseGatewayResume = await resolveGatewayResume(
-      effectiveContext,
-      [toolMessageId],
-      this.#get,
-    );
-
-    // Local runtime persists the decision itself. A Gateway claim needs the row still
-    // `pending` on the server, so it must not persist an optimistic approval first.
-
-    if (shouldUseGatewayResume) {
-      const toolCallId = toolMessage.tool_call_id;
-      if (!toolCallId) {
-        console.warn(
-          '[approveToolCalling][server] tool message missing tool_call_id; skipping resume',
-        );
-        rollbackLocalDecision();
-        completeOperation(operationId);
-        return;
-      }
-      // A share run belongs to the agent's owner, so a server-side `remember`
-      // would write the OWNER's allow list (the share mirror rejects it). A
-      // visitor's "don't ask again" approves once and lands in their own allow
-      // list instead, which their share runs send as `userInterventionConfig`.
+    const failApproval = (error: unknown): never => {
+      rollbackLocalDecision();
+      this.#get().failOperation(operationId, {
+        type: 'approveToolCalling',
+        message: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    };
+    // Only the source claim carries staged edits; every other path runs what the row stores.
+    let stagedEdits = options?.editedArguments && options.onLegacyEditFallback;
+    const saveStagedEdits = async () => {
+      await stagedEdits?.();
+      stagedEdits = undefined;
+    };
+    if (
+      await resolveGatewayResume(effectiveContext, [toolMessageId], this.#get).catch(failApproval)
+    ) {
+      // Shared agents use the visitor's local allow list. Server-side remember
+      // would write the owner's allow list, which the share endpoint rejects.
       const remembersOnServer = !!options?.rememberToolKey && !effectiveContext.agentShareId;
       if (
         await this.#resumeGatewayApproval({
@@ -745,13 +748,7 @@ export class ConversationControlActionImpl {
             }
           },
           operationId,
-          prepareLegacy: async () => {
-            if (!options?.editedArguments) return;
-            await options.onLegacyEditFallback?.();
-            approvedToolCall =
-              dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get())?.plugin ??
-              approvedToolCall;
-          },
+          prepareLegacy: saveStagedEdits,
           resumeLegacy: async (params) => {
             await this.#get().executeGatewayAgent({
               ...params,
@@ -765,30 +762,35 @@ export class ConversationControlActionImpl {
         return;
     }
 
+    await saveStagedEdits().catch(failApproval);
+    // Stop can still undo the projection here. Once the write starts, finish the approved tool.
+    if (this.#wasInterimOpStopped(operationId)) return rollbackLocalDecision();
+    const current = getTool(this.#get())?.pluginIntervention;
+    if (current?.resolving || current?.status === 'aborted' || current?.status === 'rejected') {
+      rollbackLocalDecision();
+      return completeOperation(operationId);
+    }
     this.#writeTopicStatus(effectiveContext, 'active');
-    // Park → resume: a new op continues the run paused on this tool's approval.
     this.#emitRunResumed(effectiveContext, {
       operationId,
       parentMessageId: toolMessageId,
       runtimeType: 'client',
     });
-    await this.#interventions.settleAfter([toolMessageId], () =>
-      this.#get().optimisticUpdateMessagePlugin(
+    await this.#get()
+      .optimisticUpdateMessagePlugin(
         toolMessageId,
         { intervention: { status: 'approved' } },
         optimisticContext,
-      ),
-    );
+      )
+      .catch(failApproval);
+    this.#interventions.settle([toolMessageId]);
 
-    // 3. Get current messages for state construction using context
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     const currentRequestMetadata = this.#getRequestMetadataFromMessageChain(
       toolMessageId,
       runInputs.messages,
     );
 
-    // 4. Create agent state and context with user intervention config
     const { state, context: initialContext } = this.#get().internal_createAgentState({
       ...runInputs,
       parentMessageId: toolMessageId,
@@ -798,18 +800,16 @@ export class ConversationControlActionImpl {
       operationId,
     });
 
-    // 5. Override context with 'human_approved_tool' phase
     const agentRuntimeContext: AgentRuntimeContext = {
       ...initialContext,
       phase: 'human_approved_tool',
       payload: {
-        approvedToolCall,
+        approvedToolCall: toolCallFromMessage(getTool(this.#get()) ?? toolMessage),
         parentMessageId: toolMessageId,
         skipCreateToolMessage: true,
-      },
+      } satisfies HumanApprovedToolPayload,
     };
 
-    // 7. Execute agent runtime from tool message position
     try {
       await executeClientAgent({
         context: effectiveContext,
@@ -819,8 +819,6 @@ export class ConversationControlActionImpl {
         initialState: state,
         initialContext: agentRuntimeContext,
         metadata: currentRequestMetadata,
-        // Pass parent operation ID to establish parent-child relationship
-        // This ensures proper cancellation propagation
         parentOperationId: operationId,
       });
       if (options?.rememberToolKey) {
@@ -835,6 +833,28 @@ export class ConversationControlActionImpl {
         message: err.message || 'Unknown error',
       });
     }
+  };
+
+  /** The server has no record of a run parked in the browser, so its rows are closed from here. */
+  #stopClientBatch = async (ids: string[], context: ConversationContext): Promise<void> => {
+    const rollback = this.#interventions.applyLocalDecision(
+      ids,
+      { status: 'aborted' },
+      { context },
+    );
+    const { optimisticUpdateMessageContent, optimisticUpdateMessagePlugin } = this.#get();
+    try {
+      for (const id of ids) {
+        const intervention = { status: 'aborted' as const };
+        await optimisticUpdateMessageContent(id, ABORTED_TOOL_CONTENT, undefined, { context });
+        await optimisticUpdateMessagePlugin(id, { intervention }, { context });
+        this.#interventions.settle([id]);
+      }
+    } catch (error) {
+      rollback();
+      throw error;
+    }
+    this.#writeTopicStatus(context, 'active');
   };
 
   /** Stop the authoritative sealed batch; a parked run no longer has an active client operation. */
@@ -881,6 +901,9 @@ export class ConversationControlActionImpl {
     const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
 
     try {
+      if (targets.every((message) => message?.pluginIntervention?.runtimeType === 'client'))
+        return await this.#stopClientBatch(addressable, effectiveContext);
+
       const sourceResolution = await this.tryResolveAgentInterventionBySource({
         action: { scope: 'operation', type: 'stop' },
         context: effectiveContext,
@@ -900,6 +923,7 @@ export class ConversationControlActionImpl {
       for (const id of addressable) {
         this.#interventions.dispatch(id, { status: 'aborted' }, { context: effectiveContext });
       }
+      discardStagedToolArguments(addressable);
       this.#completeOpsById(pausedOpIds);
     } catch (error) {
       console.error('[stopPendingApproval] failed:', error);
@@ -973,6 +997,8 @@ export class ConversationControlActionImpl {
       toolMessageIds: approvedIds,
     });
     if (!resumed) {
+      // Release the batch projection before claiming each pending card locally.
+      rollbackLocalDecision();
       this.#get().completeOperation(operationId);
       for (const toolMessageId of toolMessageIds) {
         await this.approveToolCalling(toolMessageId, '', effectiveContext);
@@ -998,7 +1024,7 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
+    const { agentId, topicId, threadId } = effectiveContext;
 
     const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
     if (!toolMessage) return;
@@ -1129,11 +1155,9 @@ export class ConversationControlActionImpl {
       );
     }
 
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-
     // A completed interaction result resumes without a synthetic user message or tool re-execution.
     if (!shouldCreateUserMessage) {
-      const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+      const runInputs = await readClientRunInputs(this.#get, effectiveContext);
       const requestMetadata = this.#getRequestMetadataFromMessageChain(
         toolMessageId,
         runInputs.messages,
@@ -1210,7 +1234,7 @@ export class ConversationControlActionImpl {
     // optimisticCreateMessage above is another await round-trip after the earlier
     // guard, and executeClientAgent would otherwise start a fresh child run that
     // wasn't present when the cancellation propagated.
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 3. Resume agent from user message (not tool re-execution)
@@ -1258,7 +1282,7 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
+    const { agentId, topicId, threadId } = effectiveContext;
 
     const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
     if (!toolMessage) return;
@@ -1384,7 +1408,6 @@ export class ConversationControlActionImpl {
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 2. Create a user message indicating the skip
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
     const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
     const userMessageContent = reason
       ? t('tool.intervention.skipMessageWithReason', { ns: 'chat', reason })
@@ -1416,7 +1439,7 @@ export class ConversationControlActionImpl {
     // optimisticCreateMessage above is another await round-trip after the guard
     // before it, and executeClientAgent would otherwise start a fresh child run
     // that wasn't present when the cancellation propagated.
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 3. Resume agent from user message
@@ -1463,8 +1486,6 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
-
     const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
     if (!toolMessage) return;
     const shouldUseGatewayStop = await resolveGatewayResume(
@@ -1475,13 +1496,7 @@ export class ConversationControlActionImpl {
 
     const { operationId } = startOperation({
       type: 'cancelToolInteraction',
-      context: {
-        agentId,
-        topicId: topicId ?? undefined,
-        threadId: threadId ?? undefined,
-        scope,
-        messageId: toolMessageId,
-      },
+      context: { ...effectiveContext, messageId: toolMessageId },
     });
 
     const optimisticContext = { operationId };
@@ -1848,21 +1863,13 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
-
     const toolMessage = dbMessageSelectors.getDbMessageById(messageId)(this.#get());
     if (!toolMessage) return;
 
     // Create an operation to carry the context for optimistic updates
     const { operationId } = startOperation({
       type: 'rejectToolCalling',
-      context: {
-        agentId,
-        topicId: topicId ?? undefined,
-        threadId: threadId ?? undefined,
-        scope,
-        messageId,
-      },
+      context: { ...effectiveContext, messageId },
     });
 
     const optimisticContext = { operationId };
@@ -1937,6 +1944,7 @@ export class ConversationControlActionImpl {
           }
           this.#writeTopicStatus(effectiveContext, 'active');
           this.#completeOpsById(pausedOpIds);
+          discardStagedToolArguments([messageId]);
           completeOperation(operationId);
           return;
         }
@@ -1987,7 +1995,7 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
+    const { agentId, topicId, threadId } = effectiveContext;
 
     // Server-mode: start a **new** Gateway op with `decision='rejected_continue'`.
     // Server persists the rejection on the target tool message and resumes
@@ -2013,13 +2021,7 @@ export class ConversationControlActionImpl {
       const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
       const { operationId } = startOperation({
         type: 'rejectToolCalling',
-        context: {
-          agentId,
-          topicId: topicId ?? undefined,
-          threadId: threadId ?? undefined,
-          scope,
-          messageId,
-        },
+        context: { ...effectiveContext, messageId },
       });
 
       try {
@@ -2066,6 +2068,7 @@ export class ConversationControlActionImpl {
           }
           this.#writeTopicStatus(effectiveContext, 'active');
           this.#completeOpsById(pausedOpIds);
+          discardStagedToolArguments([messageId]);
           completeOperation(operationId);
           return;
         }
@@ -2083,19 +2086,13 @@ export class ConversationControlActionImpl {
     }
 
     // Client-mode path: reject first (persists rejection + updates content),
-    // then spin up a local runtime with phase='user_input' to continue.
+    // then spin up a local runtime from the rejected tool's result to continue.
     await this.#get().rejectToolCalling(messageId, reason, context);
 
     // Create an operation to manage the continue execution
     const { operationId } = startOperation({
       type: 'rejectToolCalling',
-      context: {
-        agentId,
-        topicId: topicId ?? undefined,
-        threadId: threadId ?? undefined,
-        scope,
-        messageId,
-      },
+      context: { ...effectiveContext, messageId },
     });
 
     // Park → resume: this local op continues the run paused on the rejected tool.
@@ -2105,9 +2102,7 @@ export class ConversationControlActionImpl {
       runtimeType: 'client',
     });
 
-    // Get current messages for state construction using context
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     const requestMetadata = this.#getRequestMetadataFromMessageChain(messageId, runInputs.messages);
 
     // Create agent state and context to continue from rejected tool message
@@ -2120,10 +2115,11 @@ export class ConversationControlActionImpl {
       operationId,
     });
 
-    // Override context with 'userInput' phase to continue as if user provided feedback
+    // `tool_result` parks again while siblings are undecided; `user_input` would call the model.
     const agentRuntimeContext: AgentRuntimeContext = {
       ...initialContext,
-      phase: 'user_input',
+      phase: 'tool_result',
+      payload: { parentMessageId: messageId },
     };
 
     // Execute agent runtime from rejected tool message position to continue

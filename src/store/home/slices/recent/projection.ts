@@ -1,4 +1,4 @@
-import type { RecentItem } from '@lobechat/types';
+import type { RecentItem, ResourceCreatorAgent, ResourceCreatorFilter } from '@lobechat/types';
 
 import { defineReplica } from '@/libs/replica';
 import type { fileService } from '@/services/file';
@@ -51,9 +51,19 @@ export const recentListResource = defineReplica<RecentListParams, RecentItem[]>(
 
 export type DocsHomeTab = 'mine' | 'recent' | 'shared';
 
-export interface DocsHomeParams {
+export interface DocsHomeParams extends ResourceCreatorFilter {
   tab: DocsHomeTab;
 }
+
+/** A tab without a filter keeps the bare tab name as its key. */
+export const createDocsHomeKey = ({ creatorAgentId, creatorUserId, tab }: DocsHomeParams): string =>
+  [
+    tab,
+    creatorUserId && `user:${creatorUserId}`,
+    creatorAgentId !== undefined && `agent:${creatorAgentId ?? 'none'}`,
+  ]
+    .filter(Boolean)
+    .join('/');
 
 /** Rows the Docs home list shows; it fetches one head page per tab. */
 export const DOCS_HOME_LIMIT = 50;
@@ -61,6 +71,8 @@ export const DOCS_HOME_LIMIT = 50;
 /** One row of the Docs home list: a page or an uploaded file. */
 export interface DocsHomeRow {
   createdAt: Date | string;
+  /** The agent that made it on the owner's behalf; `null` when the owner did. */
+  creatorAgent?: ResourceCreatorAgent | null;
   emoji?: string;
   fileType: string;
   id: string;
@@ -81,6 +93,7 @@ export const toDocsHomeRow = (item: DocsHomeItem): DocsHomeRow => {
   const uploader = item.uploader;
   return {
     createdAt: item.createdAt,
+    creatorAgent: item.creatorAgent ?? null,
     emoji: typeof emoji === 'string' ? emoji : undefined,
     fileType: item.fileType,
     id: item.id,
@@ -100,12 +113,13 @@ export const toDocsHomeRow = (item: DocsHomeItem): DocsHomeRow => {
 };
 
 /**
- * The Docs home list, one entry per tab. localStorage keeps the first frame
+ * The Docs home list, one entry per tab and creator filter. localStorage keeps the first frame
  * instant; the cache scope already carries the workspace.
  */
 export const docsHomeListResource = defineReplica<DocsHomeParams, DocsHomeRow[]>({
-  key: ({ tab }) => tab,
+  key: createDocsHomeKey,
   name: 'docsHomeList',
   storage: 'localStorage',
-  version: 1,
+  // v2: rows carry the agent that made them; v1 snapshots would credit the user.
+  version: 2,
 });

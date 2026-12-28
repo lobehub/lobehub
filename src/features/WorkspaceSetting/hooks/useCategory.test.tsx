@@ -109,8 +109,12 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Appearance,
       WorkspaceSettingsTabs.Hotkey,
       WorkspaceSettingsTabs.Conversation,
-      SettingsTabs.Memory,
     ]);
+    // A member's own memory settings close the Agent group, as in personal settings.
+    expect(
+      result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Agent)?.items.at(-1)
+        ?.key,
+    ).toBe(SettingsTabs.Memory);
     expect(generalGroup?.items.map((item) => item.key)).not.toContain(
       WorkspaceSettingsTabs.Profile,
     );
@@ -120,6 +124,7 @@ describe('workspace settings useCategory', () => {
     );
 
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
+      WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
     ]);
@@ -153,7 +158,7 @@ describe('workspace settings useCategory', () => {
       wrapper: wrapperWithMcpEvents,
     });
     const orderedKeys = withConnection.current.map((group) => group.key);
-    // Runtime sits right under the Agent group that uses it, before Connection.
+    // Runtime sits under the Agent group that uses it, before Connection.
     expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource)).toBe(
       orderedKeys.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
     );
@@ -180,7 +185,6 @@ describe('workspace settings useCategory', () => {
 
     const itemKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
 
-    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.OAuthApps);
 
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
@@ -211,14 +215,7 @@ describe('workspace settings useCategory', () => {
     expect(getItemKeys()).toContain(WorkspaceSettingsTabs.Devices);
   });
 
-  it('shows OAuth Apps when the Labs preference is enabled', () => {
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
+  it('always shows OAuth Apps', () => {
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
     const systemGroup = result.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.System,
@@ -250,27 +247,6 @@ describe('workspace settings useCategory', () => {
   it('hides API Key from viewers but keeps Labs in the account System group (Diagnostics is desktop-only)', () => {
     mocks.canCreateContent = false;
     mocks.canManageWorkspace = false;
-
-    const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
-    const systemGroup = result.current.find(
-      (group) => group.key === WorkspaceSettingsGroupKey.System,
-    );
-
-    expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.Labs,
-      WorkspaceSettingsTabs.About,
-    ]);
-  });
-
-  it('adds OAuth Apps to the viewer System group when the Labs preference is enabled', () => {
-    mocks.canCreateContent = false;
-    mocks.canManageWorkspace = false;
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
 
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
     const systemGroup = result.current.find(
@@ -350,8 +326,9 @@ describe('workspace settings useCategory account set', () => {
     const accountItems = result.current
       .filter((group) => group.scope === 'account')
       .flatMap((group) => group.items);
+    const allItems = result.current.flatMap((group) => group.items);
 
-    expect(accountItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
+    expect(allItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
       '/settings/memory',
     );
     expect(accountItems.find((item) => item.key === SettingsTabs.Referral)?.href).toBe(

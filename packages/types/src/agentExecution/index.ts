@@ -100,6 +100,14 @@ export interface AgentSignalOperationMarker {
   /** Topic the run is scoped to. */
   topicId?: string;
   /**
+   * Who started the run. `'user'` marks a run the user asked for explicitly (the
+   * conversation's "Save as skill" entry): its completion is projected even when
+   * Labs → Self-evolving is off, because the user, not a background policy,
+   * started it. `'nightly-review'` marks a Skill Curator run the nightly review started, gated
+   * by the nightly-review switch instead. Absent for background self-iteration.
+   */
+  trigger?: 'nightly-review' | 'user';
+  /**
    * Causal message source for the signal. For user-feedback flows this is the
    * user message that triggered the receipt; it is not necessarily the message
    * where the receipt should render.
@@ -708,13 +716,16 @@ export interface ExecVirtualSubAgentParams {
   /**
    * What the child inherits when the parent runs inside an eval attempt: the
    * attempt's prompt context (session clock), its runtime (tool forwarding,
-   * Memory scope) and its step cap. Without these the child leaves the sandbox:
+   * Memory scope), its step cap and the contender's choice on replaying
+   * reasoning. Without these the child leaves the sandbox:
    * it reaches real services, the caller's own Memory and the wall clock, and
    * runs with no step limit.
    */
   eval?: {
     context?: { envPrompt?: string; sessionDate?: string; timezone?: string };
     maxSteps?: number;
+    /** The contender's choice on replaying reasoning; `null` sends none. */
+    preserveThinkingOverride?: boolean | null;
     runtime?: {
       /** The parent's tool allowlist; the child may not reach past it either. */
       allowedTools?: string[];

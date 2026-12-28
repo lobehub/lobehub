@@ -57,7 +57,7 @@ import {
   useServerConfigStore,
 } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { WorkspaceSettingsTabs } from '@/types/workspaceSettings';
 
 export enum WorkspaceSettingsGroupKey {
@@ -121,7 +121,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
   // up, never to Viewer. Without this the tab leads to a list request that
   // immediately 403s.
   const { allowed: canCreateContent } = usePermission('create_content');
-  const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
   const { hideDocs } = useServerConfigStore(featureFlagsSelectors);
   const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
@@ -174,21 +173,15 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Conversation,
               label: t('tab.conversation'),
             },
-            // Notification preferences, memory and referral exist only as
-            // personal pages; listing them keeps the account set the same in
-            // every space. The workspace's own Notifications tab stays in the
+            // Notification preferences and referral exist only as personal
+            // pages; listing them keeps the account set the same in every
+            // space. The workspace's own Notifications tab stays in the
             // Workspace group.
             (enableBusinessFeatures || isDesktop) && {
               href: `/settings/${SettingsTabs.Notification}`,
               icon: BellIcon,
               key: SettingsTabs.Notification,
               label: t('tab.notification'),
-            },
-            {
-              href: `/settings/${SettingsTabs.Memory}`,
-              icon: BrainCircuit,
-              key: SettingsTabs.Memory,
-              label: t('tab.memory'),
             },
             enableBusinessFeatures && {
               href: `/settings/${SettingsTabs.Referral}`,
@@ -313,6 +306,15 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: TagIcon,
               key: WorkspaceSettingsTabs.Labels,
               label: t('workspaceSetting.tab.labels'),
+            },
+            // The member's own memory settings, listed where personal settings
+            // list them. They are personal in every space, so the item opens
+            // the personal page.
+            {
+              href: `/settings/${SettingsTabs.Memory}`,
+              icon: BrainCircuit,
+              key: SettingsTabs.Memory,
+              label: t('tab.memory'),
             },
           ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Agent,
@@ -439,7 +441,7 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Advanced,
               label: t('tab.diagnostics'),
             },
-            enableOAuthApps && {
+            {
               icon: AppWindowIcon,
               key: WorkspaceSettingsTabs.OAuthApps,
               label: tAuth('tab.oauthApps'),
@@ -467,7 +469,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
       tLabs,
       tSubscription,
       slug,
-      enableOAuthApps,
       canManageWorkspace,
       canViewBilling,
       canCreateContent,

@@ -3,6 +3,7 @@ import { createElement, type PropsWithChildren } from 'react';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { realtimeHub } from '@/libs/realtime';
 import { cacheScope, createReplicaState } from '@/libs/replica';
 import { scmService } from '@/services/scm';
 import { topicService } from '@/services/topic';
@@ -470,6 +471,31 @@ describe('background runs in the active topic', () => {
     expect(scmService.hasWakeTarget).toHaveBeenCalledWith(context.topicId);
     // One entry read checks for an existing run; no SCM target means no polling.
     expect(topicService.getTopicDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a run another client started in any open topic, without polling', async () => {
+    vi.useFakeTimers();
+    const subscribe = vi.spyOn(realtimeHub, 'subscribe');
+    vi.mocked(scmService.hasWakeTarget).mockResolvedValue(false);
+    const { result } = renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(topicService.getTopicDetail).toHaveBeenCalledTimes(1);
+
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue({
+      ...topic,
+      metadata: { runningOperation },
+      status: 'running',
+    });
+    const [, onRun] = subscribe.mock.calls.find(
+      ([filter]) => filter.kind === 'operation' && filter.topicId === context.topicId,
+    )!;
+    await act(async () => {
+      onRun({ kind: 'operation', operationId: runningOperation.operationId, status: 'running' });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.isInputVisiblyLoading).toBe(true);
   });
 
   it('starts watching once a local run links the topic to a pull request', async () => {

@@ -22,6 +22,7 @@ import { notTrashed } from '@/database/utils/softDelete';
 
 import { AgentRuntimeService } from './AgentRuntimeService';
 import { GroupMemberAnchorNotFoundError } from './AgentRuntimeService/groupMember';
+import { endRunMeter } from './runMeterReport';
 
 const log = debug('lobe-server:parked-intervention-expiry');
 
@@ -248,6 +249,8 @@ export class ParkedInterventionExpiry {
       .returning({ id: agentOperations.id });
 
     if (claimed.length === 0) return 'answered';
+    // A run the user answered went on in its continuation, which this leaves alone.
+    await endRunMeter({ operationId, reason: 'interrupted', userId });
     log('[%s] expired parked run on topic %s', operationId, topicId);
     return 'expired';
   }

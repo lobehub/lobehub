@@ -22,11 +22,11 @@ const RemoveWebhookRouteIntervention = ({
       <Flexbox paddingBlock={'0 8px'}>
         <Text weight={500}>{target?.name?.trim() || tAgent('webhook.defaultName')}</Text>
       </Flexbox>
-      <Row label={t('builtins.lobe-webhook.intervention.routeTarget')}>
+      <Row label={t('builtins.builtin-webhook.intervention.routeTarget')}>
         {args?.routeId || destination(args?.target ?? 'channel')}
       </Row>
       <Text style={{ fontSize: 12 }} type={'secondary'}>
-        {t('builtins.lobe-webhook.intervention.routeRemoveDesc')}
+        {t('builtins.builtin-webhook.intervention.routeRemoveDesc')}
       </Text>
     </Flexbox>
   );

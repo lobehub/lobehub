@@ -237,6 +237,8 @@ const agentShape = {
   description: z.string().nullable(),
   id: z.string(),
   model: z.string().nullable(),
+  /** Personal name the product labels the agent with; `title` is its role and the fallback label. */
+  name: z.string().nullable(),
   /** Stored model parameters (temperature, top_p, …), owned by the client. */
   params: jsonObjectSchema.nullable(),
   personal: z.boolean(),

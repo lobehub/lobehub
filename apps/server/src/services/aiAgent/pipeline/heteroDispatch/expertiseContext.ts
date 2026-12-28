@@ -7,7 +7,7 @@ import pMap from 'p-map';
 import { ExpertiseModel } from '@/database/models/expertise';
 import { UserModel } from '@/database/models/user';
 
-import type { AgentShareGate } from '../../shareGate';
+import type { AgentShareGate } from '../../shareGate/types';
 
 /**
  * The most the `<expertise>` block may take of a hetero run's payload, in UTF-8 bytes.

@@ -60,4 +60,21 @@ describe('useStepWindow', () => {
     expect(result.current.visible).toHaveLength(55);
     expect(result.current.visible.at(-1)).toBe(124);
   });
+
+  it('expands upward immediately when revealIndex points above the tail window', () => {
+    const { rerender, result } = renderHook(
+      ({ items, revealIndex }) => useStepWindow(items, 5, 10, revealIndex),
+      { initialProps: { items: steps(20), revealIndex: undefined as number | undefined } },
+    );
+
+    expect(result.current.hiddenCount).toBe(15);
+
+    rerender({ items: steps(20), revealIndex: 2 });
+    expect(result.current.hiddenCount).toBe(2);
+    expect(result.current.visible[0]).toBe(2);
+
+    // Keeps the revealed step mounted even after the target clears.
+    rerender({ items: steps(20), revealIndex: undefined });
+    expect(result.current.hiddenCount).toBe(2);
+  });
 });

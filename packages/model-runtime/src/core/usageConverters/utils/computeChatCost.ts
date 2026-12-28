@@ -1,7 +1,7 @@
 import type { ModelTokensUsage } from '@lobechat/types';
+import { computeCacheWriteCredits, weighCacheWriteTokens } from '@lobechat/utils/pricing';
 import debug from 'debug';
 import type {
-  FixedPricingUnit,
   LookupPricingUnit,
   Pricing,
   PricingUnit,
@@ -269,10 +269,24 @@ const toUSDCredits = (
  */
 const creditsToUSD = (credits: number) => credits / CREDITS_PER_DOLLAR;
 
-/**
- * Returns raw credits, which will be rounded up uniformly at the final aggregation stage.
- */
-const computeFixedCredits = (unit: FixedPricingUnit, quantity: number) => quantity * unit.rate;
+const quotesOnlyDefaultTTL = (unit: LookupPricingUnit) =>
+  unit.lookup.pricingParams.includes('ttl') && !('1h' in unit.lookup.prices);
+
+const computeCredits = (
+  unit: PricingUnit,
+  quantity: number,
+  rate: number,
+  usage: ModelTokensUsage,
+) => {
+  if (
+    unit.name === 'textInput_cacheWrite' &&
+    (unit.strategy !== 'lookup' || quotesOnlyDefaultTTL(unit))
+  ) {
+    return computeCacheWriteCredits(usage, rate);
+  }
+
+  return quantity * rate;
+};
 
 /**
  * Google provider uses new pricing for entire input and output when exceeding threshold, not tiered calculation
@@ -281,7 +295,7 @@ const computeFixedCredits = (unit: FixedPricingUnit, quantity: number) => quanti
 const computeTieredCredits = (
   unit: TieredPricingUnit,
   quantity: number,
-  tierQuantity?: number,
+  usage: ModelTokensUsage,
 ): { credits: number; segments: Array<{ credits: number; quantity: number; rate: number }> } => {
   if (quantity <= 0) return { credits: 0, segments: [] };
 
@@ -289,8 +303,8 @@ const computeTieredCredits = (
   const tiers = unit.tiers ?? [];
   if (tiers.length === 0) return { credits: 0, segments };
 
-  // Use tierQuantity (from tierBy) to select the tier, but bill based on actual quantity
-  const lookupQuantity = tierQuantity ?? quantity;
+  // Select the tier by prompt length, independently of the weighted cache-write quantity.
+  const lookupQuantity = usage.totalInputTokens ?? usage.inputTextTokens ?? quantity;
 
   // Google and other providers charge the entire quantity at the new rate when exceeding threshold
   const matchedTier =
@@ -301,7 +315,7 @@ const computeTieredCredits = (
 
   if (!matchedTier) return { credits: 0, segments };
 
-  const credits = quantity * matchedTier.rate;
+  const credits = computeCredits(unit, quantity, matchedTier.rate, usage);
   segments.push({ credits, quantity, rate: matchedTier.rate });
 
   return { credits, segments };
@@ -435,7 +449,7 @@ const computeLookupCredits = (
   }
 
   return {
-    credits: quantity * lookupRate,
+    credits: computeCredits(unit, quantity, lookupRate, usage),
     key,
   };
 };
@@ -453,6 +467,42 @@ const resolveQuantity = (
   const resolver = UNIT_QUANTITY_RESOLVERS[unit.name as PricingUnitName];
   const quantity = resolver?.(usage, context);
   return typeof quantity === 'number' ? quantity : undefined;
+};
+
+/**
+ * Splits cache writes between the TTL prices a lookup card quotes. Everything else, including
+ * writes whose split is unknown, is priced as one quantity with the caller's params.
+ */
+const resolveLookupPortions = (
+  unit: LookupPricingUnit,
+  quantity: number,
+  usage: ModelTokensUsage,
+  options: ComputeChatCostOptions | undefined,
+): { options: ComputeChatCostOptions | undefined; quantity: number }[] => {
+  const oneHourTokens = usage.inputWriteCacheTokens1h;
+  if (
+    unit.name !== 'textInput_cacheWrite' ||
+    oneHourTokens === undefined ||
+    !unit.lookup.pricingParams.includes('ttl')
+  ) {
+    return [{ options, quantity }];
+  }
+
+  // A card may quote the default TTL alone.
+  if (quotesOnlyDefaultTTL(unit)) {
+    const lookupParams = { ...options?.lookupParams, ttl: DEFAULT_CACHE_TTL };
+    return [{ options: { ...options, lookupParams }, quantity: weighCacheWriteTokens(usage) }];
+  }
+
+  return [
+    { quantity: quantity - oneHourTokens, ttl: DEFAULT_CACHE_TTL },
+    { quantity: oneHourTokens, ttl: '1h' },
+  ]
+    .filter((portion) => portion.quantity > 0)
+    .map(({ quantity, ttl }) => ({
+      options: { ...options, lookupParams: { ...options?.lookupParams, ttl } },
+      quantity,
+    }));
 };
 
 /**
@@ -504,8 +554,7 @@ export const computeChatCost = (
       if (unit.unit !== 'millionTokens' && unit.unit !== 'millionCharacters')
         throw new Error(`Unsupported chat pricing unit: ${unit.unit}`);
 
-      const fixedUnit = unit as FixedPricingUnit;
-      const rawCredits = computeFixedCredits(fixedUnit, quantity);
+      const rawCredits = computeCredits(unit, quantity, unit.rate, usage);
       const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
       breakdown.push({
         cost: creditsToUSD(usdCredits),
@@ -518,15 +567,9 @@ export const computeChatCost = (
     }
 
     if (unit.strategy === 'tiered') {
-      const tieredUnit = unit as TieredPricingUnit;
-      // Use totalInputTokens to determine the tier — providers like OpenAI and Google
-      // set pricing tiers based on total prompt size, not per-unit quantity.
-      const tierQuantity = usage.totalInputTokens ?? usage.inputTextTokens;
-      const { credits: rawCredits, segments } = computeTieredCredits(
-        tieredUnit,
-        quantity,
-        tierQuantity,
-      );
+      const pricedQuantity =
+        unit.name === 'textInput_cacheWrite' ? weighCacheWriteTokens(usage) : quantity;
+      const { credits: rawCredits, segments } = computeTieredCredits(unit, pricedQuantity, usage);
       const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
       breakdown.push({
         cost: creditsToUSD(usdCredits),
@@ -541,23 +584,25 @@ export const computeChatCost = (
 
     if (unit.strategy === 'lookup') {
       const lookupUnit = unit as LookupPricingUnit;
-      const {
-        credits: rawCredits,
-        key,
-        issues: lookupIssue,
-      } = computeLookupCredits(lookupUnit, quantity, usage, options);
+      for (const portion of resolveLookupPortions(lookupUnit, quantity, usage, options)) {
+        const {
+          credits: rawCredits,
+          key,
+          issues: lookupIssue,
+        } = computeLookupCredits(lookupUnit, portion.quantity, usage, portion.options);
 
-      if (lookupIssue) issues.push(lookupIssue);
+        if (lookupIssue) issues.push(lookupIssue);
 
-      const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
-      breakdown.push({
-        cost: creditsToUSD(usdCredits),
-        credits: usdCredits,
-        lookupKey: key,
-        quantity,
-        currency,
-        unit,
-      });
+        const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
+        breakdown.push({
+          cost: creditsToUSD(usdCredits),
+          credits: usdCredits,
+          lookupKey: key,
+          quantity: portion.quantity,
+          currency,
+          unit,
+        });
+      }
       continue;
     }
 

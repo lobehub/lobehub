@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import SlidesFileIcon from '@/components/FileIcon/SlidesFileIcon';
+
 import {
   getCollectionCoverUrl,
   getCollectionFanUrls,
@@ -30,6 +32,26 @@ describe('getWorkTypeDescriptor', () => {
     expect(descriptor.getDescription(item)).toBe('A brand new kind of work');
     // Unknown types expose no open action, so their cards render inert.
     expect(descriptor.getOpenTarget(item)).toBeNull();
+  });
+
+  it('draws a link by the kind of thing it opens, and any other link as a link', () => {
+    const iconOf = (kind?: string) => {
+      const item = {
+        event: { metadata: kind ? { linkKind: kind } : null },
+        id: 'work-link-1',
+        resourceType: 'link',
+        type: 'external',
+        url: 'https://docs.example.com/a/one',
+      } as any;
+      return getWorkTypeDescriptor(item).getIcon(item);
+    };
+    const kinds = 'artboard checklist document report slides table video webpage whiteboard'.split(
+      ' ',
+    );
+    const plain = iconOf();
+    expect(new Set([plain, ...kinds.map(iconOf)]).size).toBe(kinds.length + 1);
+    expect(iconOf('kind-from-a-newer-cli')).toBe(plain);
+    expect(iconOf('constructor')).toBe(plain);
   });
 
   describe('file open target', () => {
@@ -103,10 +125,50 @@ describe('getWorkTypeDescriptor', () => {
       expect(getWorkTypeDescriptor(item).getTitle(item)).toBe('slides.pptx');
     });
 
+    it('carries the file name rather than the title an agent chose', () => {
+      const item = {
+        ...baseFileItem,
+        event: { metadata: { fileId: 'file-1', filePath: '/tmp/deck/slides.pptx' } },
+        title: 'Quarterly review',
+      } as unknown as Parameters<typeof getWorkTypeDescriptor>[0];
+
+      expect(getWorkTypeDescriptor(item).getOpenTarget(item)).toMatchObject({
+        fileId: 'file-1',
+        name: 'slides.pptx',
+      });
+    });
+
     it('yields no target when neither fileId nor a safe url exists', () => {
       const item = { ...baseFileItem, url: null } as any;
 
       expect(getWorkTypeDescriptor(item).getOpenTarget(item)).toBeNull();
+    });
+
+    it.each(['/tmp/deck/slides.pptx', '/tmp/deck/legacy.ppt', '/tmp/deck/Q4.PPTX'])(
+      'uses the dedicated full-tile SlidesFileIcon for %s',
+      (filePath) => {
+        const item = {
+          ...baseFileItem,
+          description: filePath,
+          event: { metadata: { filePath } },
+        } as any;
+        const descriptor = getWorkTypeDescriptor(item);
+
+        expect(descriptor.getIcon(item)).toBe(SlidesFileIcon);
+        expect(descriptor.isTileIcon?.(item)).toBe(true);
+      },
+    );
+
+    it('keeps the standard file badge for non-slide entity files like pdf', () => {
+      const item = {
+        ...baseFileItem,
+        description: '/tmp/deck/appendix.pdf',
+        event: { metadata: { filePath: '/tmp/deck/appendix.pdf' } },
+      } as any;
+      const descriptor = getWorkTypeDescriptor(item);
+
+      expect(descriptor.getIcon(item)).not.toBe(SlidesFileIcon);
+      expect(descriptor.isTileIcon?.(item)).toBe(false);
     });
   });
 

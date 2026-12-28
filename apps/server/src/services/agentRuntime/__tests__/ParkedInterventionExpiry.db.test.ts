@@ -23,6 +23,9 @@ const runtime = vi.hoisted(() => ({
   loadGroupMemberBridge: vi.fn(),
 }));
 
+const endRunMeter = vi.hoisted(() => vi.fn());
+vi.mock('../runMeterReport', () => ({ endRunMeter }));
+
 vi.mock('../AgentRuntimeService', () => ({
   // A class, so `new` works under every Vitest version (an arrow mock is not constructible).
   AgentRuntimeService: class {
@@ -168,6 +171,8 @@ describe('ParkedInterventionExpiry (real database)', () => {
     expect(after.operation.completedAt).toBeInstanceOf(Date);
     expect(after.topic.status).toBe('active');
     expect(after.v2.status).toBe('session_ended');
+    // Its time is closed too, or the run would look open for good.
+    expect(endRunMeter).toHaveBeenCalledWith({ operationId, reason: 'interrupted', userId });
   });
 
   it('clears the topic running-operation marker that names the run', async () => {
@@ -205,6 +210,7 @@ describe('ParkedInterventionExpiry (real database)', () => {
     const after = await snapshot();
     expect(after.card.intervention?.status).toBe('pending');
     expect(after.operation.status).toBe('waiting_for_human');
+    expect(endRunMeter).not.toHaveBeenCalled();
   });
 
   it('does not hand the topic back while a newer run owns it', async () => {

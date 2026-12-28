@@ -79,6 +79,18 @@ describe('resourceService.updateResource', () => {
     expect(result.parentId).toBe('folder-2');
   });
 
+  it('leaves the creator unknown when the single-item endpoint does not report one', async () => {
+    mockGetKnowledgeItem
+      .mockResolvedValueOnce(createKnowledgeItem({ id: 'file-1' }))
+      .mockResolvedValueOnce(createKnowledgeItem({ id: 'file-1', name: 'Renamed' }));
+
+    const result = await resourceService.updateResource('file-1', { name: 'Renamed' });
+
+    // `null` would claim that no agent and no member made it.
+    expect(result.creatorAgent).toBeUndefined();
+    expect(result.uploader).toBeUndefined();
+  });
+
   it('keeps document updates on documentService.updateDocument', async () => {
     mockGetKnowledgeItem
       .mockResolvedValueOnce(

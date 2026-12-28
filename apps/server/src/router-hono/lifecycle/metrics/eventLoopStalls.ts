@@ -15,6 +15,8 @@
 export const DEFAULT_SAMPLE_INTERVAL_MS = 10;
 export const DEFAULT_WINDOW_MS = 30_000;
 export const DEFAULT_STALL_THRESHOLD_MS = 500;
+/** Shorter lag is the timer's own jitter, which would add up over a long request. */
+const BLOCKED_MIN_MS = 50;
 
 export interface StallClock {
   clearTimeout: (handle: unknown) => void;
@@ -69,6 +71,7 @@ export const createEventLoopStalls = ({
   let running = false;
   let stalls = 0;
   let stallMs = 0;
+  let blockedMs = 0;
 
   const openRequests = () => {
     try {
@@ -95,6 +98,7 @@ export const createEventLoopStalls = ({
     const now = clock.now();
     const lagMs = Math.max(0, now - expectedAt);
     if (lagMs > currentMaxMs) currentMaxMs = lagMs;
+    if (lagMs >= BLOCKED_MIN_MS) blockedMs += lagMs;
     if (lagMs >= stallThresholdMs) {
       stalls += 1;
       stallMs += lagMs;
@@ -116,6 +120,14 @@ export const createEventLoopStalls = ({
   }
 
   return {
+    /**
+     * Total time the loop was blocked, including a stretch that just ended and whose late sample
+     * has not run yet.
+     */
+    blockedMs: () => {
+      const overdueMs = running ? clock.now() - expectedAt : 0;
+      return blockedMs + (overdueMs >= BLOCKED_MIN_MS ? overdueMs : 0);
+    },
     snapshot: () => ({
       recentMaxSeconds: toSeconds(Math.max(previousMaxMs, currentMaxMs)),
       stallSeconds: toSeconds(stallMs),

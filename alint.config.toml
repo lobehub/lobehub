@@ -876,6 +876,25 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/reuse-signal-and-lifecycle-wrappers" = "warn"
 
+# Postgres connections: an 'error' event without a listener ends the process, and `pool.on('error')`
+# only covers idle connections. Every runtime pool goes through `observePoolErrors`. Starts at `warn`.
+[[config.group]]
+files = [ "apps/server/src/**/*.ts", "packages/database/src/**/*.ts" ]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/*TestUtils.ts", "**/getTestDB.ts" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/observe-pg-connection-errors" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/observe-pg-connection-errors/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/observe-pg-connection-errors" = "warn"
+
 # Docker images: stable layers (runtime, system binaries such as ffmpeg, dependencies) come
 # before the app layers and stay reproducible, so a code change re-uploads only the app
 # (lobehub#24874, lobehub#24875). Starts at `warn`.

@@ -3,6 +3,7 @@ import { type Context as OtContext } from '@lobechat/observability-otel/api';
 import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
 import { parseClientMetadata } from '@lobechat/utils/server';
+import { TRPCError } from '@trpc/server';
 import { parse } from 'cookie';
 import debug from 'debug';
 
@@ -15,8 +16,13 @@ import { hasActiveWorkspaceMembership } from '@/database/models/workspace';
 import { normalizeWorkspaceId } from '@/database/utils/workspace';
 import { authEnv, LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
 import { extractTraceContext } from '@/libs/observability/traceparent';
-import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
+import {
+  assertOIDCUserActive,
+  isOIDCUserInactiveError,
+  revocableIssuedAt,
+} from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import {
   type LlmRelayRequest,
   readLlmRelayRequest,
@@ -103,12 +109,19 @@ export interface AuthContext {
    */
   apiKeyScopes?: string[] | null;
   /**
+   * The Better Auth session the request signed in with; `undefined` for any other auth method.
+   * Lets the signed-in device tell itself apart in the session list.
+   */
+  authSessionId?: string;
+  /**
    * Where the request came from, located by an edge the server verifies (`getRequestClientGeo`);
    * `undefined` when none did. Never taken from client input.
    */
   clientGeo?: RequestClientGeo | null;
   clientIp?: string | null;
   clientMetadata?: ClientMetadata;
+  /** Server-side tool callers only: restrict generated media to this conversation and kind. */
+  generationShareScope?: { topicId: string; type: 'image' | 'video' };
   /**
    * Set with `heteroOperationScope`: what the operation token was minted for,
    * so a route open to several capabilities can tell which of its writes this
@@ -171,6 +184,7 @@ export const createContextInner = async (params?: {
   actingAgentId?: string | null;
   apiKeyScopes?: string[] | null;
   authFailure?: string;
+  authSessionId?: string;
   clientGeo?: RequestClientGeo | null;
   clientMetadata?: ClientMetadata;
   clientIp?: string | null;
@@ -195,6 +209,7 @@ export const createContextInner = async (params?: {
   return {
     actingAgentId: params?.actingAgentId,
     apiKeyScopes: params?.apiKeyScopes,
+    authSessionId: params?.authSessionId,
     clientGeo: params?.clientGeo,
     clientMetadata: params?.clientMetadata || { type: 'unknown' },
     clientIp: params?.clientIp,
@@ -375,7 +390,7 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
       if (oidcAuthToken) {
         // Validate the stateless JWT first, then check the current user state
         // so banned/deleted accounts cannot keep using an already-issued token.
-        const tokenInfo = await validateOIDCJWT(oidcAuthToken);
+        const tokenInfo = await validateOIDCJWT(oidcAuthToken, { verifier: 'trpc' });
 
         const operationClaims =
           tokenInfo.tokenData.purpose === HETERO_OPERATION_JWT_PURPOSE
@@ -399,7 +414,9 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
         };
         userId = tokenInfo.userId;
         const db = await getServerDB();
-        await assertOIDCUserActive(db, userId);
+        await assertOIDCUserActive(db, userId, {
+          issuedAt: revocableIssuedAt(tokenInfo.tokenData),
+        });
         log('OIDC authentication successful, userId: %s', userId);
 
         const oidcClientId =
@@ -427,6 +444,10 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
         });
       }
 
+      // Nobody knows whether the token is valid, so this is not a signed-out user.
+      if (error instanceof TokenKeysUnavailableError)
+        throw new TRPCError({ cause: error, code: 'SERVICE_UNAVAILABLE', message: error.message });
+
       // If OIDC authentication fails, log error and continue with other authentication methods
       if (oidcAuthToken) {
         authFailure = describeOIDCAuthFailure(error);
@@ -453,6 +474,7 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
     return createContextInner({
       ...commonContext,
       authFailure,
+      authSessionId: userId ? session?.session.id : undefined,
       traceContext,
       userId,
     });

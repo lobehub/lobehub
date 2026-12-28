@@ -86,6 +86,12 @@ if (macCommunicationEntitlements) {
     `    <string>${macTeamId}</string>`,
     '    <key>com.apple.developer.usernotifications.communication</key>',
     '    <true/>',
+    // The device identity LobeHub and Lobot share (electron-mac-keychain). Restricted like the one
+    // above, so it must stay out of entitlements.mac.plist, which helpers inherit without a profile.
+    '    <key>keychain-access-groups</key>',
+    '    <array>',
+    `      <string>${macTeamId}.com.lobehub.device-secret</string>`,
+    '    </array>',
     '  </dict>',
   ].join('\n');
   await fs.writeFile(
@@ -405,6 +411,7 @@ const config = {
   mac: {
     binaries: [
       'Contents/Resources/app.asar.unpacked/node_modules/font-list/libs/darwin/fontlist',
+      'Contents/Resources/app.asar.unpacked/node_modules/@lobechat/electron-mac-stream/build/Release/lobehub-drop',
       'Contents/Resources/bin/auv',
     ],
     // 'maximum' zips with 15-pass deflate: 7.7x slower for 0.2% smaller, up to 20 min on Intel CI. dmg.format keeps UDBZ separately.

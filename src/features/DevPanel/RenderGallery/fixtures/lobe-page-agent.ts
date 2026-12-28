@@ -3,7 +3,7 @@
 import { defineFixtures, single } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-page-agent',
+  identifier: 'builtin-page-agent',
   meta: {
     description: 'Page Agent inspector previews for document operations.',
     title: 'Page Agent',
@@ -68,16 +68,20 @@ export default defineFixtures({
     modifyNodes: single({
       args: {
         operations: [
-          { afterId: 'h-1', kind: 'insertAfter', xml: '<para>Updated description.</para>' },
-          {
-            id: 'p-2',
-            kind: 'modify',
-            xml: '<para id="p-2">Now mentions Segmented body tabs.</para>',
-          },
-          { id: 'p-3', kind: 'remove' },
+          { action: 'insert', afterId: 'h-1', litexml: '<p>Updated description.</p>' },
+          { action: 'modify', litexml: '<p id="p-2">Now mentions Segmented body tabs.</p>' },
+          { action: 'remove', id: 'p-3' },
         ],
       },
-      pluginState: { applied: 3 },
+      pluginState: {
+        results: [
+          { action: 'insert', success: true },
+          { action: 'modify', error: 'The paragraph no longer exists', success: false },
+          { action: 'remove', success: true },
+        ],
+        successCount: 2,
+        totalCount: 3,
+      },
     }),
     replaceText: single({
       args: {

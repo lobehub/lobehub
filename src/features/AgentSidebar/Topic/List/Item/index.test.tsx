@@ -5,6 +5,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { useBriefStore } from '@/store/brief';
+import type { BriefItem } from '@/store/brief/types';
+
 import { TopicListScopeContext } from '../../TopicListScope';
 import TopicItem from './index';
 import type * as MetaCardData from './metaCardData';
@@ -258,6 +262,7 @@ describe('TopicItem active state', () => {
     runningStartTimeMock.value = undefined;
     topicUnreadCompletedMock.value = false;
     topicMetaCardMock.value = undefined;
+    useBriefStore.setState({ briefListMap: {} });
     onlyMineMock.value = false;
     currentUserIdMock.value = 'user-1';
     showRunningTimeMock.value = true;
@@ -379,6 +384,25 @@ describe('TopicItem active state', () => {
       'data-href',
       '/team/agent/agt_test/tpc_test',
     );
+  });
+
+  it('marks a conversation with an open decision until its agent works again', () => {
+    useBriefStore.setState({
+      briefListMap: {
+        unresolved: [
+          { id: 'brf_1', topicId: 'tpc_test', type: 'decision' },
+        ] as unknown as BriefItem[],
+      },
+    });
+    const icon = TOPIC_STATUS_VISUALS.waitingForHuman.icon.displayName!;
+    const marks = () => screen.queryAllByTestId('topic-item-icon').map((node) => node.dataset.icon);
+
+    const { rerender } = render(<TopicItem id="tpc_test" title="Topic" />);
+    expect(marks()).toContain(icon);
+
+    rerender(<TopicItem id="tpc_test" status="running" title="Topic" />);
+    expect(marks()).not.toContain(icon);
+    expect(screen.getByTestId('ring-loading')).toBeInTheDocument();
   });
 
   it('shows running elapsed time in the nav item extra slot', () => {

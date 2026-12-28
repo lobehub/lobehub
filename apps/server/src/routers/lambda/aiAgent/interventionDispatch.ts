@@ -24,7 +24,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionStateTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import type { AiAgentService } from '@/server/services/aiAgent';
-import type { AgentShareGate } from '@/server/services/aiAgent/shareGate';
+import type { AgentShareGate } from '@/server/services/aiAgent/shareGate/types';
 import {
   ForeignLiveRunError,
   TopicStartReservationError,

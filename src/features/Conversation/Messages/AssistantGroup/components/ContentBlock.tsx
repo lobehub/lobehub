@@ -1,4 +1,6 @@
 import { Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { memo, useCallback } from 'react';
 
@@ -17,6 +19,54 @@ import { resolveTaskCompletionSource } from '../utils/taskCompletionSource';
 import MessageContent from './MessageContent';
 import TaskCompletionNotice from './TaskCompletionNotice';
 import type { RenderableAssistantContentBlock } from './types';
+
+const LOCATE_HIGHLIGHT = ':is([data-message-locate-highlight])';
+const REDUCED_MOTION = '@media (prefers-reduced-motion: reduce)';
+
+const backgroundReset = {
+  backgroundAttachment: 'initial',
+  backgroundClip: 'initial',
+  backgroundImage: 'initial',
+  backgroundOrigin: 'initial',
+  backgroundPositionX: 'initial',
+  backgroundPositionY: 'initial',
+  backgroundRepeat: 'initial',
+  backgroundSize: 'initial',
+} as const;
+
+const locateHighlight = stylex.keyframes({
+  '0%, 100%': { ...backgroundReset, backgroundColor: 'transparent' },
+  '15%, 55%': { ...backgroundReset, backgroundColor: cssVar.colorPrimaryBg },
+});
+
+const styles = stylex.create({
+  root: {
+    borderRadius: { default: null, [LOCATE_HIGHLIGHT]: cssVar.borderRadius },
+    backgroundColor: {
+      default: null,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: cssVar.colorPrimaryBg },
+    },
+    backgroundImage: {
+      default: null,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: 'none' },
+    },
+    animationName: {
+      default: null,
+      [LOCATE_HIGHLIGHT]: locateHighlight,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: 'none' },
+    },
+    animationDuration: {
+      default: null,
+      [LOCATE_HIGHLIGHT]: '1400ms',
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: '0s' },
+    },
+    animationTimingFunction: {
+      default: null,
+      [LOCATE_HIGHLIGHT]: cssVar.motionEaseOut,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: 'ease' },
+    },
+  },
+});
 
 interface ContentBlockProps extends RenderableAssistantContentBlock {
   assistantId: string;
@@ -136,7 +186,7 @@ const ContentBlock = memo<ContentBlockProps>(
     if (compact) gap = onlyStepRows ? 0 : 4;
 
     return (
-      <Flexbox gap={gap} id={domId ?? id}>
+      <Flexbox className={stylex.props(styles.root).className} gap={gap} id={domId ?? id}>
         {taskCompletionNotice}
 
         {showReasoning && (

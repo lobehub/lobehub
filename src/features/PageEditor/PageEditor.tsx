@@ -3,9 +3,10 @@
 import { DEFAULT_BLOCK_ANCHOR_PADDING, EditorProvider } from '@lobehub/editor/react';
 import { cssVar, Flexbox } from '@lobehub/ui';
 import type { FC, MouseEvent, ReactNode, UIEvent } from 'react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
+import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
@@ -20,6 +21,7 @@ import { StyleSheet } from '@/utils/styles';
 import { focusEditorAtBlankPoint } from './blankAreaClick';
 import CollabBlockedBanner from './collab/CollabBlockedBanner';
 import { usePageCollabEligible, usePageCollabEnabled } from './collab/usePageCollab';
+import { usePageContentTypography } from './contentTypography/usePageContentTypography';
 import DocumentComments from './DocumentComments';
 import BlockCommentMarker from './DocumentComments/BlockCommentMarker';
 import { DocumentCommentsProvider } from './DocumentComments/context';
@@ -125,8 +127,12 @@ interface PageEditorProps {
   onDocumentIdChange?: (newId: string) => void;
   onEmojiChange?: (emoji: string | undefined) => void;
   onSave?: () => void;
+  /** Offered in the header while `reading`. */
+  onStartEditing?: () => void;
   onTitleChange?: (title: string) => void;
   pageId?: string;
+  /** Open the page for reading. Defaults to false. */
+  reading?: boolean;
   /**
    * Render the built-in right panel (page copilot / history). Defaults to true.
    * Set false when an outer layout supplies its own right panel (e.g. the
@@ -171,6 +177,14 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   const editorPaneRef = useRef<HTMLDivElement>(null);
   const contentWrapperRef = useRef<HTMLDivElement>(null);
   const editorContentRef = useRef<HTMLDivElement>(null);
+  const contentTypography = usePageContentTypography();
+  const editorContentStyle = useMemo(
+    () => ({
+      ...(mobile ? styles.editorContentMobile : styles.editorContent),
+      ...contentTypography.style,
+    }),
+    [mobile, contentTypography.style],
+  );
 
   const isUserInteractingWithEditor = useCallback(() => {
     if (isPointerInsideEditorPaneRef.current) return true;
@@ -400,14 +414,16 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
           </Flexbox>
         ) : (
           <WideScreenContainer
+            minWidth={PAGE_COLUMN_WIDTH}
             wrapperStyle={{ cursor: editable ? 'text' : 'default' }}
             onChange={notifyEditorLayoutChange}
             onClick={handleBlankAreaClick}
           >
             <Flexbox
               flex={1}
+              lang={contentTypography.lang}
               ref={editorContentRef}
-              style={mobile ? styles.editorContentMobile : styles.editorContent}
+              style={editorContentStyle}
               {...{ [GUTTER_COLUMN_ATTRIBUTE]: true }}
             >
               <TitleSection />
@@ -491,10 +507,12 @@ export const PageEditor: FC<PageEditorProps> = ({
   onDocumentIdChange,
   onEmojiChange,
   onSave,
+  onStartEditing,
   onTitleChange,
   onBack,
   title,
   emoji,
+  reading = false,
   rightPanel,
   syncPageAgentActiveState,
 }) => {
@@ -524,10 +542,12 @@ export const PageEditor: FC<PageEditorProps> = ({
           knowledgeBaseId={knowledgeBaseId}
           metaReadOnly={metaReadOnly}
           pageId={pageId}
+          reading={reading}
           title={title}
           onBack={onBack}
           onCollabReset={collabEnabled ? handleCollabReset : undefined}
           onDocumentIdChange={onDocumentIdChange}
+          onStartEditing={onStartEditing}
           onDelete={() => {
             if (!canEdit) return;
 

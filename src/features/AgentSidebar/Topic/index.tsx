@@ -1,5 +1,6 @@
 'use client';
 
+import { CHANNEL_IDLE_REFRESH_MS } from '@lobechat/const';
 import {
   AccordionHeader,
   AccordionItem,
@@ -12,19 +13,24 @@ import {
   Spin,
   Text,
 } from '@lobehub/ui';
-import { useDocumentVisibility } from 'ahooks';
+import { useDocumentVisibility, useInterval } from 'ahooks';
 import React, { memo, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
+import { useBriefStore } from '@/store/brief';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
+import { useUserStore } from '@/store/user';
+import { authSelectors } from '@/store/user/selectors';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import Actions from './Actions';
 import Filter from './Filter';
+import { useAgentTopicSources } from './hooks/useAgentTopicSources';
 import List from './List';
 import ToggleGroups from './ToggleGroups';
 import { useTopicActionsDropdownMenu } from './useDropdownMenu';
@@ -61,7 +67,21 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
   // nothing — and the sweep re-runs on the next visibility change anyway.
   const documentVisibility = useDocumentVisibility();
   const dropdownMenu = useTopicActionsDropdownMenu();
+  const { sources } = useAgentTopicSources();
+  const channelsEnabled = useChannelsEnabled();
+  const refreshTopicList = useChatStore((s) => s.refreshTopicList);
+  // Members keep asking the agent in its Channels without notifying this page.
+  const refreshForChannels =
+    expanded && documentVisibility !== 'hidden' && channelsEnabled && sources.includes('channel');
+  useInterval(
+    () => void refreshTopicList(),
+    refreshForChannels ? CHANNEL_IDLE_REFRESH_MS : undefined,
+  );
   const { isRevalidating } = useFetchChatTopics();
+  // Rows mark the conversations with an open decision from the home page's feed.
+  const isLogin = useUserStore(authSelectors.isLogin);
+  const useFetchBriefs = useBriefStore((s) => s.useFetchBriefs);
+  useFetchBriefs(isLogin);
 
   // Sweep on EVERY expand, not once per session. A latched watchdog missed every
   // run that leaked its terminal frame after it had already fired, and such a row

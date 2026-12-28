@@ -27,6 +27,7 @@ export {
   messageStateSelectors,
   virtuaListSelectors,
 } from './selectors';
+export type { RowTail } from './slices/data/selectors';
 
 const devtools = createDevtools('conversation');
 

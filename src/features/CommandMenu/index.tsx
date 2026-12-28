@@ -1,6 +1,6 @@
 'use client';
 
-import { stopPropagation } from '@lobehub/ui';
+import { cx, stopPropagation } from '@lobehub/ui';
 import { Command, defaultFilter } from 'cmdk';
 import { CornerDownLeft } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
@@ -11,17 +11,26 @@ import AgentAvatar from '@/components/AgentAvatar';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useGlobalStore } from '@/store/global';
 
-import { useCommandMenuAnalytics } from './analytics';
+import { buildSearchQueryKey, useCommandMenuAnalytics } from './analytics';
 import AskAgentCommands from './AskAgentCommands';
-import AskAIMenu from './AskAIMenu';
 import { CommandMenuProvider, useCommandMenuContext } from './CommandMenuContext';
 import CommandFooter from './components/CommandFooter';
 import CommandInput from './components/CommandInput';
+import FilterBar from './components/FilterBar';
+import TopicPreviewPane from './components/TopicPreviewPane';
+import { useIsPreviewViewportWide } from './hooks/useWidePreviewViewport';
 import MainMenu from './MainMenu';
 import SearchResults from './SearchResults';
 import { styles } from './styles';
 import ThemeMenu from './ThemeMenu';
+import type { TopicPreviewTarget } from './types';
 import { useCommandMenu } from './useCommandMenu';
+import { cycleTypeFilter, scoreCommandItem } from './utils/searchFilters';
+import {
+  type CommandSelectionState,
+  lookupPreviewTarget,
+  reconcilePreviewSelection,
+} from './utils/topicPreviewTarget';
 
 const CLOSE_ANIMATION_DURATION = 150;
 
@@ -46,7 +55,9 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     hasSearch,
     hasSearchResponse,
     isSearching,
+    isSearchRefreshing,
     isSearchValidating,
+    retrySearch,
     searchQuery,
     searchError,
     searchResults,
@@ -54,17 +65,42 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   } = useCommandMenu();
 
   const {
+    activeAgentId,
+    clearAgentScope,
+    isCommandPrefix,
+    launchMode,
     menuContext,
     page,
     pages,
+    resetFilters,
     search,
     setPages,
     setSearch,
     setSelectedAgent,
     setTypeFilter,
+    sortMode,
+    timeRangePreset,
     typeFilter,
   } = useCommandMenuContext();
-  const analyticsResultKey = searchQuery ? `${searchQuery}\u0000${typeFilter ?? 'all'}` : '';
+  const isMentionMode = search.trimStart().startsWith('@');
+  const isRootView = !page && !selectedAgent && !isMentionMode;
+  const showFilterBar = isRootView && !isCommandPrefix;
+  const showMainMenu =
+    isRootView &&
+    (isCommandPrefix || (launchMode !== 'search' && !typeFilter && timeRangePreset === 'all'));
+  const isPreviewViewportWide = useIsPreviewViewportWide();
+  const isTopicPreviewMode =
+    isRootView && !isCommandPrefix && (typeFilter === 'topic' || typeFilter === 'message');
+  const showTopicPreviewPane = isTopicPreviewMode && isPreviewViewportWide;
+  const showEmptySearchHint = isRootView && !hasSearch && !isCommandPrefix && !showMainMenu;
+
+  const analyticsResultKey = buildSearchQueryKey(
+    searchQuery,
+    typeFilter,
+    activeAgentId,
+    timeRangePreset,
+    sortMode,
+  );
   const [visibleSearchResults, setVisibleSearchResults] = useState<VisibleSearchResults>();
   const handleVisibleResultCountChange = useCallback(
     (count: number) => {
@@ -77,73 +113,167 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   );
   const hasVisibleResultCount = visibleSearchResults?.key === analyticsResultKey;
   const searchAnalytics = useCommandMenuAnalytics({
-    enabled: !page && !selectedAgent && !search.trimStart().startsWith('@'),
+    activeAgentId,
+    enabled: isRootView && !isCommandPrefix,
     hasError: Boolean(searchError),
     hasResponse: hasSearchResponse && hasVisibleResultCount,
     isValidating: isSearchValidating,
     menuContext,
     resultCount: hasVisibleResultCount ? (visibleSearchResults?.count ?? 0) : 0,
     searchQuery,
+    sortMode,
+    timeRangePreset,
     typeFilter,
   });
 
-  // Ref for Command.List to control scroll position
+  // Refs for dialog portal container, input focus restoration, and list scroll reset
+  const dialogContainerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  // State for controlled selection value (undefined lets cmdk auto-select first item)
-  const [value, setValue] = useState<string | undefined>();
+  const isClosingRef = useRef(isClosing);
+  isClosingRef.current = isClosing;
+  const previewMapRef = useRef<Map<string, TopicPreviewTarget | undefined> | null>(null);
+  // Keep cmdk selection value and preview target atomic so Enter and the preview pane never diverge
+  const [selection, setSelection] = useState<CommandSelectionState>({
+    previewTarget: undefined,
+    value: '',
+  });
 
-  // Reset scroll position and selection when search, page, or selectedAgent changes
+  const handlePreviewItemMapChange = useCallback(
+    (
+      map: Map<string, TopicPreviewTarget | undefined>,
+      firstTarget: TopicPreviewTarget | undefined,
+      firstKey: string | undefined,
+    ) => {
+      if (!isTopicPreviewMode) return;
+      previewMapRef.current = map;
+      setSelection((current) => reconcilePreviewSelection(current, map, firstKey, firstTarget));
+    },
+    [isTopicPreviewMode],
+  );
+
+  useEffect(() => {
+    if (!isTopicPreviewMode || !hasSearch) {
+      previewMapRef.current = null;
+      setSelection((current) =>
+        current.previewTarget === undefined ? current : { ...current, previewTarget: undefined },
+      );
+    }
+  }, [hasSearch, isTopicPreviewMode]);
+
+  // Explicitly focus the command input on mount because HTML autoFocus inside
+  // a dynamically portaled overlay can miss focus after button clicks or hotkeys.
+  useEffect(() => {
+    inputRef.current?.focus();
+    const frame = requestAnimationFrame(() => {
+      if (!dialogContainerRef.current?.contains(document.activeElement)) {
+        inputRef.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const restoreInputFocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (isClosingRef.current) return;
+      if (dialogContainerRef.current?.querySelector('[role="menu"]')) return;
+      inputRef.current?.focus();
+    });
+  }, []);
+
+  const getDropdownFinalFocus = useCallback(
+    () => (isClosingRef.current ? false : (inputRef.current ?? false)),
+    [],
+  );
+
+  const handleClearFilters = useCallback(() => {
+    searchAnalytics.trackFilterChange();
+    resetFilters();
+    restoreInputFocus();
+  }, [resetFilters, restoreInputFocus, searchAnalytics]);
+
+  const handleSearchAllScope = useCallback(() => {
+    searchAnalytics.trackFilterChange();
+    clearAgentScope();
+    restoreInputFocus();
+  }, [clearAgentScope, restoreInputFocus, searchAnalytics]);
+
+  const handleRetrySearch = useCallback(() => {
+    void retrySearch();
+  }, [retrySearch]);
+
+  // Reset scroll position and selection when search, filters, page, or selectedAgent changes
   useEffect(() => {
     if (listRef.current) {
       listRef.current.scrollTop = 0;
     }
-    setValue(undefined);
-  }, [search, page, selectedAgent]);
+    const firstEnabled =
+      listRef.current
+        ?.querySelector('[cmdk-item]:not([aria-disabled="true"])')
+        ?.getAttribute('data-value') ?? '';
+    const mapped = lookupPreviewTarget(previewMapRef.current, firstEnabled);
+    setSelection({ previewTarget: mapped, value: firstEnabled });
+  }, [search, page, selectedAgent, typeFilter, timeRangePreset, sortMode, activeAgentId]);
 
-  // Clear search input when entering certain submenu pages (but not ask-ai)
+  // Clear search input when entering a submenu page
   useEffect(() => {
-    if (page && page !== 'ask-ai') {
+    if (page) {
       setSearch('');
     }
   }, [page, setSearch]);
 
-  // Search result items (value prefixed with "search-result ") are already ranked
-  // and ordered server-side — topics/messages by recency. cmdk would otherwise
-  // re-rank them by fuzzy match against the query; returning a constant keeps their
-  // server order (cmdk's sort is stable). They are force-mounted, so visibility is
-  // unaffected. The constant is below a strong command match (1 = exact, ~0.9 =
-  // prefix) so a well-matching built-in command still ranks above search results,
-  // but above incidental fuzzy matches — preserving the prior "rank after built-in
-  // commands" intent while fixing the within-group ordering.
   const commandFilter = useCallback(
-    (itemValue: string, searchValue: string, keywords?: string[]) => {
-      if (itemValue.startsWith('search-result ')) return 0.5;
-      return defaultFilter?.(itemValue, searchValue, keywords) ?? 0;
-    },
-    [],
+    (itemValue: string, searchValue: string, keywords?: string[]) =>
+      scoreCommandItem(
+        itemValue,
+        searchValue,
+        keywords,
+        (v, s, k) => defaultFilter?.(v, s, k) ?? 0,
+        { isCommandPrefix },
+      ),
+    [isCommandPrefix],
   );
+
+  const isSearchEmptyOrError =
+    hasSearch &&
+    !isCommandPrefix &&
+    (Boolean(searchError) || (hasVisibleResultCount && (visibleSearchResults?.count ?? 0) === 0));
+  const previewEmptyMode = !hasSearch
+    ? 'search-empty'
+    : isSearchEmptyOrError
+      ? 'no-results'
+      : 'select-topic';
+  const hasActionableItems = !showEmptySearchHint && !isSearchEmptyOrError;
 
   return (
     <div className={styles.overlay} data-closing={isClosing} onClick={onClose}>
-      <div onClick={stopPropagation}>
+      <div ref={dialogContainerRef} onClick={stopPropagation}>
         <Command
           className={styles.commandRoot}
           data-closing={isClosing}
+          data-wide={showTopicPreviewPane || undefined}
           filter={commandFilter}
-          shouldFilter={page !== 'ask-ai' && !selectedAgent && !search.trimStart().startsWith('@')}
-          value={value}
-          onValueChange={setValue}
+          shouldFilter={!selectedAgent && !isMentionMode}
+          value={selection.value}
           onKeyDown={(e) => {
+            // Portaled FilterBar dropdowns bubble React key events here; let menus
+            // consume Escape/Tab/arrows without closing the palette or cycling chips.
+            if (e.defaultPrevented || (e.target as Element | null)?.closest('[role="menu"]')) {
+              return;
+            }
             // Enter key to send message to selected agent
-            if (e.key === 'Enter' && selectedAgent && search.trim()) {
+            if (e.key === 'Enter' && !e.shiftKey && selectedAgent && search.trim()) {
               e.preventDefault();
               handleSendToSelectedAgent();
               return;
             }
-            // Tab key to ask AI
-            if (e.key === 'Tab' && page !== 'ask-ai' && !selectedAgent) {
+            // Tab / Shift+Tab cycles primary entity filter chips
+            if (e.key === 'Tab' && showFilterBar) {
               e.preventDefault();
-              setPages([...pages, 'ask-ai']);
+              searchAnalytics.trackFilterChange();
+              setTypeFilter(
+                cycleTypeFilter(typeFilter, Boolean(activeAgentId), e.shiftKey ? -1 : 1),
+              );
               return;
             }
             // Escape goes to previous page, clears selected agent, or closes
@@ -157,7 +287,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                 onClose();
               }
             }
-            // Backspace clears selected agent when search is empty, or goes to previous page
+            // Backspace clears @mention or pops subpages; filter/agent scope stays explicit
             if (e.key === 'Backspace' && !search) {
               if (selectedAgent) {
                 e.preventDefault();
@@ -168,75 +298,110 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
               }
             }
           }}
+          onValueChange={(next) => {
+            const mapped = lookupPreviewTarget(previewMapRef.current, next);
+            setSelection((current) =>
+              current.value === next && current.previewTarget === mapped
+                ? current
+                : { previewTarget: mapped, value: next },
+            );
+          }}
         >
           <CommandInput
+            inputRef={inputRef}
+            isValidating={isSearchValidating && hasSearch}
+            onBack={handleBack}
             onInputChange={searchAnalytics.trackInputChange}
-            onTypeFilterChange={searchAnalytics.trackFilterChange}
           />
 
-          <Command.List ref={listRef}>
-            {/* Hide cmdk's Empty when we have search results or are loading them,
-               since force-mounted items aren't counted by cmdk's internal filter.
-               The unfiltered search view also renders the marketplace fallback
-               entries whenever the search settles with no results, so it is
-               never truly empty. */}
-            {!(
-              hasSearch &&
-              (searchResults.length > 0 ||
-                isSearching ||
-                (!page && !selectedAgent && !typeFilter && !search.trimStart().startsWith('@')))
-            ) && <Command.Empty>{t('cmdk.noResults')}</Command.Empty>}
+          {showFilterBar && (
+            <FilterBar
+              finalFocusTarget={getDropdownFinalFocus}
+              portalContainer={dialogContainerRef}
+              onFilterChange={searchAnalytics.trackFilterChange}
+              onRestoreFocus={restoreInputFocus}
+            />
+          )}
 
-            {/* Show send command when agent is selected */}
-            {selectedAgent && (
-              <Command.Group>
-                <Command.Item
-                  disabled={!search.trim()}
-                  value="send-to-agent"
-                  onSelect={handleSendToSelectedAgent}
-                >
-                  <AgentAvatar
-                    agentId={selectedAgent.id}
-                    avatar={selectedAgent.avatar}
-                    name={selectedAgent.title}
-                    shape="square"
-                    size={20}
-                  />
-                  <div className={styles.itemContent}>
-                    <div className={styles.itemLabel}>
-                      {t('cmdk.sendToAgent', { agent: selectedAgent.title } as any)}
+          <div className={cx(styles.splitBody, showTopicPreviewPane && styles.splitBodyWide)}>
+            <Command.List ref={listRef}>
+              {/* SearchResults owns all 4 states whenever search is active */}
+              {!(hasSearch && !isCommandPrefix) && !showEmptySearchHint && (
+                <Command.Empty>{t('cmdk.noResults')}</Command.Empty>
+              )}
+
+              {/* Show send command when agent is selected */}
+              {selectedAgent && (
+                <Command.Group>
+                  <Command.Item
+                    disabled={!search.trim()}
+                    value="send-to-agent"
+                    onSelect={handleSendToSelectedAgent}
+                  >
+                    <AgentAvatar
+                      agentId={selectedAgent.id}
+                      avatar={selectedAgent.avatar}
+                      name={selectedAgent.title}
+                      shape="square"
+                      size={20}
+                    />
+                    <div className={styles.itemContent}>
+                      <div className={styles.itemLabel}>
+                        {t('cmdk.sendToAgent', { agent: selectedAgent.title } as any)}
+                      </div>
                     </div>
-                  </div>
-                  <CornerDownLeft className={styles.icon} />
-                </Command.Item>
-              </Command.Group>
-            )}
+                    <CornerDownLeft className={styles.icon} />
+                  </Command.Item>
+                </Command.Group>
+              )}
 
-            {/* @ mention agent commands */}
-            {!page && !selectedAgent && <AskAgentCommands />}
+              {/* @ mention agent commands */}
+              {!page && !selectedAgent && <AskAgentCommands />}
 
-            {/* Hide MainMenu and SearchResults when in @ mention mode */}
-            {!page && !selectedAgent && !search.trimStart().startsWith('@') && <MainMenu />}
+              {/* Render server search results ABOVE built-in commands */}
+              {isRootView && hasSearch && !isCommandPrefix && (
+                <SearchResults
+                  isLoading={isSearching}
+                  isRefreshing={isSearchRefreshing}
+                  results={searchResults}
+                  searchError={searchError}
+                  searchQuery={searchQuery}
+                  typeFilter={typeFilter}
+                  onClearFilters={handleClearFilters}
+                  onClose={onClose}
+                  onPreviewItemMapChange={handlePreviewItemMapChange}
+                  onResultClick={searchAnalytics.trackResultClick}
+                  onRetry={handleRetrySearch}
+                  onSearchAllScope={handleSearchAllScope}
+                  onSetTypeFilter={setTypeFilter}
+                  onTypeFilterChange={searchAnalytics.trackFilterChange}
+                  onVisibleResultCountChange={handleVisibleResultCountChange}
+                />
+              )}
 
-            {page === 'theme' && <ThemeMenu />}
-            {page === 'ask-ai' && <AskAIMenu />}
+              {/* Empty search view: concise prompt only, no recent-topics list */}
+              {showEmptySearchHint && (
+                <div className={styles.emptyHint}>
+                  {activeAgentId ? t('cmdk.search.emptyHintInAgent') : t('cmdk.search.emptyHint')}
+                </div>
+              )}
 
-            {!page && !selectedAgent && hasSearch && !search.trimStart().startsWith('@') && (
-              <SearchResults
-                isLoading={isSearching}
-                results={searchResults}
-                searchQuery={searchQuery}
-                typeFilter={typeFilter}
-                onClose={onClose}
-                onResultClick={searchAnalytics.trackResultClick}
-                onSetTypeFilter={setTypeFilter}
-                onTypeFilterChange={searchAnalytics.trackFilterChange}
-                onVisibleResultCountChange={handleVisibleResultCountChange}
+              {/* Built-in commands */}
+              {showMainMenu && <MainMenu />}
+
+              {page === 'theme' && <ThemeMenu />}
+            </Command.List>
+
+            {showTopicPreviewPane && (
+              <TopicPreviewPane
+                emptyMode={previewEmptyMode}
+                isRefreshing={isSearchRefreshing}
+                target={hasSearch ? selection.previewTarget : undefined}
               />
             )}
-          </Command.List>
+          </div>
 
-          <CommandFooter />
+          <CommandFooter hasActionableItems={hasActionableItems} />
         </Command>
       </div>
     </div>
@@ -251,7 +416,11 @@ CommandMenuContent.displayName = 'CommandMenuContent';
  * Search everything in LobeHub.
  */
 const CommandMenu = memo(() => {
-  const [open, setOpen] = useGlobalStore((s) => [s.status.showCommandMenu, s.updateSystemStatus]);
+  const [open, openOptions, toggleCommandMenu] = useGlobalStore((s) => [
+    s.status.showCommandMenu,
+    s.commandMenuOpenOptions,
+    s.toggleCommandMenu,
+  ]);
   const [mounted, setMounted] = useState(false);
   const [appRoot, setAppRoot] = useState<HTMLElement | null>(null);
   const [isClosing, setIsClosing] = useState(false);
@@ -313,16 +482,16 @@ const CommandMenu = memo(() => {
     if (isClosing) return;
     setIsClosing(true);
     setTimeout(() => {
-      setOpen({ showCommandMenu: false });
+      toggleCommandMenu(false);
       setIsVisible(false);
       setIsClosing(false);
     }, CLOSE_ANIMATION_DURATION);
-  }, [isClosing, setOpen]);
+  }, [isClosing, toggleCommandMenu]);
 
   if (!mounted || !isVisible || !appRoot) return null;
 
   return createPortal(
-    <CommandMenuProvider pathname={pathname} onClose={handleClose}>
+    <CommandMenuProvider launchOptions={openOptions} pathname={pathname} onClose={handleClose}>
       <CommandMenuContent isClosing={isClosing} onClose={handleClose} />
     </CommandMenuProvider>,
     appRoot,

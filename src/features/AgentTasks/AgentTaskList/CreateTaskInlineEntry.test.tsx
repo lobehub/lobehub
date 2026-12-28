@@ -174,6 +174,14 @@ vi.mock('@/store/global', () => ({
 
 const userSettingsMock = vi.hoisted(() => ({ general: {} as Record<string, unknown> }));
 
+// Filing under a project is covered by `CreateTaskInlineEntry.project.test.tsx`.
+vi.mock('../features/ProjectSelector', () => ({ default: () => null }));
+vi.mock('@/store/project', () => ({
+  useLoadedProjectList: () => [],
+  useProjectStore: (selector: (s: unknown) => unknown) =>
+    selector({ useFetchProjectList: () => ({ isValidating: false }) }),
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({

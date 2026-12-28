@@ -1,4 +1,5 @@
 import type {
+  BuiltinSkillManifest,
   CreateSkillInput,
   GitHubSkillBatchInput,
   GitHubSkillDiscovery,
@@ -17,6 +18,16 @@ import type {
 } from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import { readSkillMarkdownTitle } from '@/utils/skillMarkdown';
+
+export interface SkillLocation {
+  /** The agent whose own skill it is; a library skill has none. */
+  agentId?: string;
+  description?: string | null;
+  id: string;
+  name: string;
+  title?: string;
+}
 
 class AgentSkillService {
   // ===== Create =====
@@ -66,6 +77,11 @@ class AgentSkillService {
 
   async importFromMarket(identifier: string): Promise<SkillImportResult | undefined> {
     return lambdaClient.agentSkills.importFromMarket.mutate({ identifier });
+  }
+
+  /** Skills the server provides on top of the bundled ones, without their content. */
+  async listProvided(): Promise<BuiltinSkillManifest[]> {
+    return lambdaClient.agentSkills.listProvided.query();
   }
 
   /**
@@ -124,9 +140,26 @@ class AgentSkillService {
     return lambdaClient.agentSkills.listAllAgentOwned.query();
   }
 
-  /** Which agent owns a skill, for a link that carries only its id (`/skills/:id`). */
+  /** Which agent owns a skill; rejects with NOT_FOUND for one in the library. */
   locateAgentOwned(id: string) {
     return lambdaClient.agentSkills.locateAgentOwned.query({ id });
+  }
+
+  /**
+   * Where a skill lives, for a link that carries only its id (`/skills/:id`): in
+   * the library, or with one agent. The library goes first because it answers a
+   * miss with nothing, while the owner lookup rejects.
+   */
+  async locate(id: string): Promise<SkillLocation> {
+    const skill = await this.getById(id);
+    if (!skill) return this.locateAgentOwned(id);
+
+    return {
+      description: skill.description,
+      id: skill.id,
+      name: skill.name,
+      title: readSkillMarkdownTitle(skill.content),
+    };
   }
 
   /** One of an agent's own skills, with its `SKILL.md`, files and versions. */
@@ -139,7 +172,17 @@ class AgentSkillService {
     return lambdaClient.agentSkills.deleteAgentOwned.mutate(params);
   }
 
-  /** Moves an agent's own skill into the library; the agent stays bound to it. */
+  /** What keeps a library skill from becoming one agent's own; null when nothing does. */
+  checkMoveToAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.checkMoveToAgentOwned.query(params);
+  }
+
+  /** Makes a library skill one agent's own; it leaves the library. */
+  moveToAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.moveToAgentOwned.mutate(params);
+  }
+
+  /** Moves an agent's own skill into the library; the agent keeps it turned on. */
   promoteAgentOwned(params: { agentId: string; id: string; visibility: SkillVisibility }) {
     return lambdaClient.agentSkills.promoteAgentOwned.mutate(params);
   }

@@ -78,6 +78,32 @@ export class AcpRpcResponseError extends Error {
   }
 }
 
+/** The agent has no usable credentials, and its own sign-in did not provide them either. */
+export class AcpAuthRequiredError extends Error {
+  constructor(
+    readonly method: string,
+    cause: Error,
+  ) {
+    super(cause.message, { cause });
+    this.name = 'AcpAuthRequiredError';
+  }
+}
+
+const ACP_AUTH_REQUIRED_CODE = -32_000;
+
+/**
+ * Whether the agent refused a request because it is not signed in. ACP names -32000
+ * "Authentication required", but agents also send that code for spent quotas and sessions they
+ * could not create, so the message has to say it too.
+ */
+export const isAcpAuthRequiredError = (
+  error: unknown,
+): error is AcpAuthRequiredError | AcpRpcResponseError =>
+  error instanceof AcpAuthRequiredError ||
+  (error instanceof AcpRpcResponseError &&
+    error.rpcError.code === ACP_AUTH_REQUIRED_CODE &&
+    /\bauth(?:entication)?[ _]required\b/i.test(error.message));
+
 /**
  * Reusable ACP transport: a persistent newline-delimited JSON-RPC 2.0 client
  * over a child process's stdio. Agent-specific lifecycle and event mapping
@@ -120,13 +146,13 @@ export class AcpStdioClient {
     child.stdin?.once('error', (error) => {
       if (!this.closed) this.fail(error);
     });
-    child.stdout?.on('data', (chunk: Buffer) => this.consumeStdout(chunk));
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => this.consumeStdout(chunk));
     child.stdout?.once('end', () => this.consumeRemainingStdout());
     child.stdout?.once('error', (error) => this.fail(error));
-    child.stderr?.on('data', (chunk: Buffer) => {
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
       void Promise.resolve()
         .then(() => {
-          if (!this.closed) return this.options.onStderr(chunk.toString('utf8'));
+          if (!this.closed) return this.options.onStderr(chunk);
         })
         .catch((error) => this.fail(this.toError(error)));
     });
@@ -193,9 +219,15 @@ export class AcpStdioClient {
     if (signal !== null) this.shutdownProcess(signal);
   }
 
-  private consumeStdout(chunk: Buffer): void {
+  /**
+   * Frame newline-delimited JSON-RPC records on `\n` only (`trim()` strips any
+   * trailing `\r`). Do not replace with `node:readline`: `readline` also splits
+   * on bare `\r` and Unicode line separators U+2028/U+2029, which are valid
+   * unescaped characters inside JSON strings and would corrupt a single message.
+   */
+  private consumeStdout(chunk: string): void {
     if (this.closed) return;
-    this.stdoutBuffer += chunk.toString('utf8');
+    this.stdoutBuffer += chunk;
 
     let newlineIndex: number;
     while ((newlineIndex = this.stdoutBuffer.indexOf('\n')) !== -1) {

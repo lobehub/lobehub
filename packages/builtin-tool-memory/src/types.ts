@@ -4,7 +4,11 @@ import type {
   ContextMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
+  RemoveMemoryActionSchema,
+  UpdateActivityToolInputSchema,
+  UpdateContextToolInputSchema,
   UpdateIdentityToolInputSchema,
+  UpdatePreferenceToolInputSchema,
 } from '@lobechat/memory-user-memory/schemas';
 import type { QueryTaxonomyOptionsResult, SearchMemoryResult } from '@lobechat/types';
 import type { z } from 'zod';
@@ -15,9 +19,15 @@ export const MemoryApiName = {
   addIdentityMemory: 'addIdentityMemory',
   addPreferenceMemory: 'addPreferenceMemory',
   queryTaxonomyOptions: 'queryTaxonomyOptions',
+  removeActivityMemory: 'removeActivityMemory',
+  removeContextMemory: 'removeContextMemory',
   removeIdentityMemory: 'removeIdentityMemory',
+  removePreferenceMemory: 'removePreferenceMemory',
   searchUserMemory: 'searchUserMemory',
+  updateActivityMemory: 'updateActivityMemory',
+  updateContextMemory: 'updateContextMemory',
   updateIdentityMemory: 'updateIdentityMemory',
+  updatePreferenceMemory: 'updatePreferenceMemory',
 } as const;
 
 export type MemoryApiNameType = (typeof MemoryApiName)[keyof typeof MemoryApiName];
@@ -39,8 +49,14 @@ export const MEMORY_WRITE_API_NAMES: ReadonlySet<MemoryApiNameType> = new Set([
   MemoryApiName.addContextMemory,
   MemoryApiName.addIdentityMemory,
   MemoryApiName.addPreferenceMemory,
+  MemoryApiName.removeActivityMemory,
+  MemoryApiName.removeContextMemory,
   MemoryApiName.removeIdentityMemory,
+  MemoryApiName.removePreferenceMemory,
+  MemoryApiName.updateActivityMemory,
+  MemoryApiName.updateContextMemory,
   MemoryApiName.updateIdentityMemory,
+  MemoryApiName.updatePreferenceMemory,
 ]);
 
 /** @deprecated Use MemoryApiName instead */
@@ -100,6 +116,38 @@ export interface UpdateIdentityMemoryState {
 export type RemoveIdentityMemoryParams = z.infer<typeof RemoveIdentityActionSchema>;
 export interface RemoveIdentityMemoryState {
   identityId?: string;
+  reason?: string;
+}
+
+// Update / Remove Context, Preference, Activity
+/** Raw tool arguments: the model may send null for fields it leaves unchanged. */
+export type UpdateContextMemoryParams = z.input<typeof UpdateContextToolInputSchema>;
+export interface UpdateContextMemoryState {
+  contextId?: string;
+}
+export type RemoveContextMemoryParams = z.infer<typeof RemoveMemoryActionSchema>;
+export interface RemoveContextMemoryState {
+  contextId?: string;
+  reason?: string;
+}
+
+export type UpdatePreferenceMemoryParams = z.input<typeof UpdatePreferenceToolInputSchema>;
+export interface UpdatePreferenceMemoryState {
+  preferenceId?: string;
+}
+export type RemovePreferenceMemoryParams = z.infer<typeof RemoveMemoryActionSchema>;
+export interface RemovePreferenceMemoryState {
+  preferenceId?: string;
+  reason?: string;
+}
+
+export type UpdateActivityMemoryParams = z.input<typeof UpdateActivityToolInputSchema>;
+export interface UpdateActivityMemoryState {
+  activityId?: string;
+}
+export type RemoveActivityMemoryParams = z.infer<typeof RemoveMemoryActionSchema>;
+export interface RemoveActivityMemoryState {
+  activityId?: string;
   reason?: string;
 }
 

@@ -18,6 +18,7 @@ import { uuid } from '@/utils/uuid';
 
 vi.mock('@/server/services/agentSignal/featureGate', () => ({
   isAgentSignalEnabledForUser: vi.fn().mockResolvedValue(true),
+  isNightlyReviewEnabledForUser: vi.fn().mockResolvedValue(true),
 }));
 
 const createWorkflowContext = <TPayload>(requestPayload: TPayload) => {
@@ -90,8 +91,7 @@ describe('runAgentSignalWorkflow', () => {
     const parentMessageId = `msg_${uuid()}`;
     const baseTimestamp = new Date('2026-01-01T00:00:00.000Z').getTime();
     let capturedSourceEvent:
-      | AgentSignalSourceEvent<typeof AGENT_SIGNAL_SOURCE_TYPES.agentUserMessage>
-      | undefined;
+      AgentSignalSourceEvent<typeof AGENT_SIGNAL_SOURCE_TYPES.agentUserMessage> | undefined;
 
     await db.insert(users).values({ id: userId });
 
@@ -392,8 +392,7 @@ describe('runAgentSignalWorkflow', () => {
     const assistantMessageId = `msg_${uuid()}`;
     const baseTimestamp = new Date('2026-01-03T00:00:00.000Z').getTime();
     let capturedSourceEvent:
-      | AgentSignalSourceEvent<typeof AGENT_SIGNAL_SOURCE_TYPES.agentUserMessage>
-      | undefined;
+      AgentSignalSourceEvent<typeof AGENT_SIGNAL_SOURCE_TYPES.agentUserMessage> | undefined;
 
     await db.insert(users).values({ id: userId });
 

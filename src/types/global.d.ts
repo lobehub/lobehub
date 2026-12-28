@@ -4,7 +4,7 @@ import { type IEditor } from '@lobehub/editor';
 
 import { type ChatInputEditor } from '@/features/ChatInput';
 
-import { type SPAServerConfig } from './spaServerConfig';
+import { type SPABootstrap, type SPAServerConfig } from './spaServerConfig';
 
 declare global {
   interface Window {
@@ -19,6 +19,8 @@ declare global {
     /** Chat input editor of the main composer, mounted by MainChatInput while it is on screen */
     __mainEditor?: ChatInputEditor;
     __SERVER_CONFIG__: SPAServerConfig | undefined;
+    /** Signed-in user's bootstrap, rendered into the main shell; read via `@/libs/spaBootstrap`. */
+    __SPA_BOOTSTRAP__?: SPABootstrap;
     lobeEnv?: {
       chromeVersion?: string;
       darwinMajorVersion?: number;

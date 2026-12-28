@@ -1,3 +1,4 @@
+import type { ModelTokensUsage } from '@lobechat/types';
 import type { LookupPricingUnit, Pricing, PricingUnit, PricingUnitName } from 'model-bank';
 
 /**
@@ -136,6 +137,24 @@ export function getCachedTextInputUnitRate(pricing?: Pricing): number | undefine
 export function getWriteCacheInputUnitRate(pricing?: Pricing): number | undefined {
   return getUnitRateByName(pricing, 'textInput_cacheWrite');
 }
+
+type CacheWriteUsage = Pick<ModelTokensUsage, 'inputWriteCacheTokens' | 'inputWriteCacheTokens1h'>;
+
+/**
+ * A 1h write costs 2 / 1.25 = 8/5 of a 5m write. Price fractional quantities in fifths
+ * so rounding the weight before multiplying cannot add a credit at the final ceiling.
+ */
+export const computeCacheWriteCredits = (
+  { inputWriteCacheTokens = 0, inputWriteCacheTokens1h = 0 }: CacheWriteUsage,
+  rate: number,
+): number => {
+  const fifths = inputWriteCacheTokens * 5 + inputWriteCacheTokens1h * 3;
+  return fifths % 5 === 0 ? (fifths / 5) * rate : (fifths * rate) / 5;
+};
+
+/** Cache-write tokens expressed in 5-minute writes. */
+export const weighCacheWriteTokens = (usage: CacheWriteUsage): number =>
+  computeCacheWriteCredits(usage, 1);
 
 /**
  * Get cached audio input unit rate from pricing

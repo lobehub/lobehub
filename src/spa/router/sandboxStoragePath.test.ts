@@ -4,9 +4,9 @@ import { legacySandboxStoragePath } from './sandboxStoragePath';
 
 describe('legacySandboxStoragePath', () => {
   it.each([
-    ['/settings/drive', '/resource/sandbox-storage'],
-    ['/settings/drive/', '/resource/sandbox-storage'],
-    ['/acme/settings/drive', '/acme/resource/sandbox-storage'],
+    ['/settings/drive', '/resource/drive'],
+    ['/settings/drive/', '/resource/drive'],
+    ['/acme/settings/drive', '/acme/resource/drive'],
   ])('%s → %s', (from, to) => {
     expect(legacySandboxStoragePath(from)).toBe(to);
   });

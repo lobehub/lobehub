@@ -5,7 +5,12 @@ import type {
   WorkingDirConfig,
   WorktreeStartRun,
 } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
+import {
+  allowsAgentWorkingDirectory,
+  isCheckoutOfSource,
+  isWorkingDirectorySelectionFixed,
+  RequestTrigger,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
 
@@ -130,6 +135,21 @@ export const submitWorktreeTurn = async (
     throw new TRPCError({
       code: 'PRECONDITION_FAILED',
       message: 'The agent is fixed to another execution target.',
+    });
+  }
+  // A worktree of the fixed directory is still that directory; any other repo is not.
+  if (
+    !allowsAgentWorkingDirectory(config, {
+      deviceId: worktree.deviceId,
+      path: worktree.sourcePath,
+    }) ||
+    // `path` is the checkout git runs in, so it must be that repo too.
+    (isWorkingDirectorySelectionFixed(config) &&
+      !isCheckoutOfSource(worktree.path, worktree.sourcePath))
+  ) {
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'The agent is fixed to another working directory.',
     });
   }
   // Agent → agent attribution and relay bound, as an `execAgent` send applies them.

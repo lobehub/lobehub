@@ -418,13 +418,14 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
     { preserveThinking: undefined, provider: 'meta', replay: true },
     { preserveThinking: false, provider: 'meta', replay: true },
     { preserveThinking: true, provider: 'meta', replay: true },
-    { preserveThinking: undefined, provider: 'openai', replay: false },
+    { preserveThinking: undefined, provider: 'openai', replay: true },
     { preserveThinking: false, provider: 'openai', replay: false },
-    { preserveThinking: true, provider: 'openai', replay: false },
+    { preserveThinking: true, provider: 'openai', replay: true },
   ])(
-    'should preserve opaque Meta replay without changing other providers ($provider, preserveThinking=$preserveThinking)',
+    'should always replay for Meta and follow the saved choice elsewhere ($provider, preserveThinking=$preserveThinking)',
     async ({ preserveThinking, provider, replay }) => {
       const model = 'muse-spark-1.3';
+      getModelReasoningConfigMock.mockResolvedValue({ preserveThinking });
       loadModelsMock.mockResolvedValue([
         { abilities: { reasoning: true }, id: model, providerId: provider, settings: {} },
       ]);
@@ -446,7 +447,7 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
       ];
       const hints = await resolveServerCallLlmContextHints({
         ctx: createCtx(),
-        world: { agent: { chatConfig: { preserveThinking } } },
+        world: { agent: { chatConfig: {} } },
         llmPayload: { messages } as unknown as CallLLMPayload,
         model,
         provider,
@@ -588,6 +589,30 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
     });
 
     expect(hints.resolvedExtendParams).toEqual({ reasoning_effort: 'high' });
+  });
+
+  it('passes the run override on preserveThinking over the user setting', async () => {
+    loadModelsMock.mockResolvedValue([
+      {
+        abilities: {},
+        id: 'gpt-4',
+        providerId: 'openai',
+        settings: { extendParams: ['preserveThinking'] },
+      },
+    ]);
+    getModelReasoningConfigMock.mockResolvedValue({ preserveThinking: true });
+    const hintsWith = (preserveThinkingOverride?: boolean | null) =>
+      resolveServerCallLlmContextHints({
+        ctx: createCtx(),
+        world: { agent: { chatConfig: {}, preserveThinkingOverride } },
+        llmPayload,
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+    expect((await hintsWith()).preserveThinkingForPayload).toBe(true);
+    expect((await hintsWith(false)).preserveThinkingForPayload).toBe(false);
+    expect((await hintsWith(null)).preserveThinkingForPayload).toBeUndefined();
   });
 
   it('should derive the DeepSeek V4 thinking opt-out from the instance config', async () => {

@@ -12,6 +12,7 @@
   "brief.action.fail": "Fail goal",
   "brief.action.feedback": "Feedback",
   "brief.action.ignore": "Ignore",
+  "brief.action.openConversation": "Open conversation",
   "brief.action.openGoal": "Open goal",
   "brief.action.requestChanges": "Request changes",
   "brief.action.retire": "Retire task",

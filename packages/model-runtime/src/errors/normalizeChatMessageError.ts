@@ -1,8 +1,9 @@
 import { AgentRuntimeErrorType, ChatErrorType, type ChatMessageError } from '@lobechat/types';
+import { ModelProvider } from 'model-bank';
 
 import { isRecord } from '../utils/object';
 import { refineErrorCode } from './refine';
-import { getErrorCodeSpec } from './specs';
+import { formatErrorRef, getErrorCodeSpec } from './specs';
 import { hasExplicitUpstreamQuota } from './upstreamQuota';
 
 /** Pull a usable HTTP status out of the nested upstream error object. */
@@ -139,50 +140,115 @@ const truncateStack = (stack: string | undefined): string | undefined => {
  * JSONB, S3 trace snapshots, agent-gateway WS push, dashboards) all get the
  * same shape without re-running pattern matching themselves.
  */
-/** The model gateway's message for a model tier the user's plan does not include. */
-const PLAN_GATE_PATTERN = /available on paid plans only/i;
+/** The model gate's messages for a model the user's plan does not include. */
+export const PLAN_GATE_PATTERN =
+  /available on paid plans only|is not included in this plan|needs a Plus, Pro or Max subscription|requires Auto or a top-up package|require a Max plan or a paid Workspace plan/i;
+
+/** `body.reason` of a usage-security refusal the user clears by finishing onboarding. */
+const NOT_ONBOARDED_REASON = 'not_onboarded';
+
+const forbiddenCodeOf = ({ body, message }: ChatMessageError) => {
+  const { reason, tier } = isRecord(body) ? body : {};
+  if (typeof reason === 'string' && reason)
+    return reason === NOT_ONBOARDED_REASON
+      ? ChatErrorType.OnboardingRequired
+      : ChatErrorType.UsageSecurityBlocked;
+  if ((typeof tier === 'string' && tier) || PLAN_GATE_PATTERN.test(message ?? ''))
+    return ChatErrorType.PlanModelNotIncluded;
+};
 
 /**
  * Classification for a platform admission refusal that arrives as a bare HTTP 403.
  *
  * The model gateway rejects a call it will not serve before any provider sees it, either
- * because the user's plan does not include the model tier or because a usage-security gate
- * holds the account (`body.reason`). Both carry the numeric `Forbidden` type, which has no
- * spec, so they were stored with no category and read as unknown failures. Both are the
- * account's state, not a runtime fault, so they are classified as user-side. The `type`
- * stays as is, because the chat error renderer picks its card from it.
+ * because the user's plan does not include the model (`body.tier`) or because a usage-security
+ * gate holds the account (`body.reason`). Both carry the numeric `Forbidden` type, which has no
+ * spec, so the dedicated code is put next to it, in `code` and `errorRef`. The `type` stays as
+ * is: shipped clients pick the upgrade and onboarding cards from it.
  *
  * A bare `Forbidden` with neither marker is left unclassified on purpose: the refusal lost
  * its explanation somewhere upstream, which is a defect to fix rather than a user state.
  */
 const classifyForbidden = (formatted: ChatMessageError): ChatMessageError | undefined => {
   if (String(formatted.type) !== String(ChatErrorType.Forbidden)) return undefined;
-  const reason = isRecord(formatted.body) ? formatted.body.reason : undefined;
-  const category =
-    typeof reason === 'string' && reason
-      ? 'auth'
-      : PLAN_GATE_PATTERN.test(formatted.message ?? '')
-        ? 'quota'
-        : undefined;
-  if (!category) return undefined;
+  const spec = getErrorCodeSpec(forbiddenCodeOf(formatted));
+  if (!spec) return undefined;
 
   return {
     ...formatted,
-    attribution: 'user',
-    category,
-    countAsFailure: false,
-    httpStatus: 403,
-    isFallback: false,
-    retryable: false,
-    severity: 'warning',
+    attribution: spec.attribution,
+    category: spec.category,
+    code: spec.code,
+    countAsFailure: spec.countAsFailure,
+    errorRef: formatErrorRef(spec.code),
+    httpStatus: spec.httpStatus,
+    isFallback: spec.isFallback ?? false,
+    numericId: spec.numericId,
+    retryable: spec.retryable,
+    severity: spec.severity,
   };
 };
 
-const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
+export interface NormalizeChatMessageErrorOptions {
+  /**
+   * The provider the run was configured with. A router reaches other upstreams on its behalf, and
+   * some adapters name that upstream (`azure`, `google`, …) in the error instead.
+   */
+  configuredProvider?: string;
+}
+
+const extractConfiguredProvider = (body: unknown): string | undefined =>
+  isRecord(body) && typeof body.configuredProvider === 'string'
+    ? body.configuredProvider
+    : undefined;
+
+/** The limits an upstream account can run into, whoever owns that account. */
+const ACCOUNT_LIMIT_CODES = new Set<string>([
+  AgentRuntimeErrorType.InsufficientQuota,
+  AgentRuntimeErrorType.RateLimitExceeded,
+]);
+
+/**
+ * On the platform's own provider the exhausted upstream account belongs to LobeHub, so the user
+ * cannot fix it: file it with the provider like any other failure of that channel. The adapters
+ * assign the type from the upstream reply without knowing whose key it was. A user's own LobeHub
+ * allowance has separate codes (`FreePlanLimit`, `SubscriptionPlanLimit`, …) and stays on the user.
+ *
+ * An error that names the upstream keeps the configured provider on its body, so a later pass
+ * without the option (message write, client) reaches the same answer.
+ */
+const platformLimitFields = (
+  code: string,
+  body: unknown,
+  configuredProvider: string | undefined,
+): Partial<ChatMessageError> | undefined => {
+  const provider = extractProvider(body);
+  if ((configuredProvider ?? provider) !== ModelProvider.LobeHub || !ACCOUNT_LIMIT_CODES.has(code))
+    return undefined;
+
+  return {
+    ...(provider !== ModelProvider.LobeHub && {
+      body: { ...(isRecord(body) ? body : {}), configuredProvider },
+    }),
+    ...(code === AgentRuntimeErrorType.InsufficientQuota && {
+      attribution: 'provider',
+      countAsFailure: true,
+      severity: 'error',
+    }),
+  };
+};
+
+const enrichWithSpec = (
+  formatted: ChatMessageError,
+  options?: NormalizeChatMessageErrorOptions,
+): ChatMessageError => {
   // Generic `ProviderBizError` is re-derived from the message / HTTP status into
   // a more specific code before enrichment, so the catch-all doesn't swallow
   // rate-limits, network drops, quota, etc. Specific codes pass through.
+  const configuredProvider =
+    options?.configuredProvider ?? extractConfiguredProvider(formatted.body);
   const refined = refineErrorCode({
+    configuredProvider,
     errorType: String(formatted.type),
     httpStatus: extractHttpStatus(formatted.body),
     message: formatted.message,
@@ -198,8 +264,12 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
   const spec = getErrorCodeSpec(String(type));
   if (!spec) return classifyForbidden(formatted) ?? formatted;
 
+  // A reference stamped for the type this error no longer has would name another failure.
+  const { errorRef, ...rest } = formatted;
+
   return {
-    ...formatted,
+    ...rest,
+    ...(errorRef && type === formatted.type ? { errorRef } : {}),
     attribution: spec.attribution,
     category: spec.category,
     countAsFailure: spec.countAsFailure,
@@ -208,6 +278,7 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
     numericId: spec.numericId,
     retryable: spec.retryable,
     severity: spec.severity,
+    ...platformLimitFields(spec.code, formatted.body, configuredProvider),
     type,
   };
 };
@@ -231,7 +302,10 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
  *    mapped to `AgentRuntimeError` with a real extracted message. This branch is
  *    the single canonical replacement for the hetero-specific `toChatMessageError`.
  */
-export const normalizeChatMessageError = (error: unknown): ChatMessageError => {
+export const normalizeChatMessageError = (
+  error: unknown,
+  options?: NormalizeChatMessageErrorOptions,
+): ChatMessageError => {
   if (
     isRecord(error) &&
     (typeof error.errorType === 'string' || typeof error.errorType === 'number')
@@ -248,11 +322,14 @@ export const normalizeChatMessageError = (error: unknown): ChatMessageError => {
       extractErrorMessage(payload.error) ??
       String(payload.errorType);
 
-    return enrichWithSpec({
-      body: buildPayloadBody(payload, error, message),
-      message,
-      type: payload.errorType,
-    });
+    return enrichWithSpec(
+      {
+        body: buildPayloadBody(payload, error, message),
+        message,
+        type: payload.errorType,
+      },
+      options,
+    );
   }
 
   // Path 2: already-normalized ChatMessageError shape — has `type` but not
@@ -277,11 +354,14 @@ export const normalizeChatMessageError = (error: unknown): ChatMessageError => {
       isRecord(responseBody) && responseBody !== formatted.body
         ? { ...(isRecord(formatted.body) ? formatted.body : {}), ...responseBody }
         : formatted.body;
-    return enrichWithSpec({
-      ...formatted,
-      ...(body === undefined ? {} : { body }),
-      ...(message ? { message } : {}),
-    });
+    return enrichWithSpec(
+      {
+        ...formatted,
+        ...(body === undefined ? {} : { body }),
+        ...(message ? { message } : {}),
+      },
+      options,
+    );
   }
 
   if (error instanceof Error) {
@@ -293,15 +373,18 @@ export const normalizeChatMessageError = (error: unknown): ChatMessageError => {
     // Error hooks attach display fields such as `traceId` through `_responseBody` — also on
     // plain Errors, e.g. a provider stream that fails with `TypeError: terminated`.
     const responseBody = (error as { _responseBody?: unknown })._responseBody;
-    return enrichWithSpec({
-      body: {
-        ...(isRecord(responseBody) ? responseBody : {}),
-        name: error.name,
-        stack: truncateStack(error.stack),
+    return enrichWithSpec(
+      {
+        body: {
+          ...(isRecord(responseBody) ? responseBody : {}),
+          name: error.name,
+          stack: truncateStack(error.stack),
+        },
+        message: error.message,
+        type: ChatErrorType.InternalServerError,
       },
-      message: error.message,
-      type: ChatErrorType.InternalServerError,
-    });
+      options,
+    );
   }
 
   // Path 4: arbitrary thrown value. A loosely-typed object (no `errorType`, no
@@ -312,20 +395,26 @@ export const normalizeChatMessageError = (error: unknown): ChatMessageError => {
   // `toChatMessageError`, then runs through `enrichWithSpec` so even these get
   // classification (the bare hetero formatter never did).
   if (isRecord(error)) {
-    return enrichWithSpec({
-      body: error,
-      message: extractErrorMessage(error) ?? 'Agent runtime error',
-      type:
-        typeof error.code === 'string'
-          ? (getErrorCodeSpec(error.code)?.code ?? AgentRuntimeErrorType.AgentRuntimeError)
-          : AgentRuntimeErrorType.AgentRuntimeError,
-    });
+    return enrichWithSpec(
+      {
+        body: error,
+        message: extractErrorMessage(error) ?? 'Agent runtime error',
+        type:
+          typeof error.code === 'string'
+            ? (getErrorCodeSpec(error.code)?.code ?? AgentRuntimeErrorType.AgentRuntimeError)
+            : AgentRuntimeErrorType.AgentRuntimeError,
+      },
+      options,
+    );
   }
 
   const message = typeof error === 'string' ? error : 'Agent runtime error';
-  return enrichWithSpec({
-    body: { message },
-    message,
-    type: AgentRuntimeErrorType.AgentRuntimeError,
-  });
+  return enrichWithSpec(
+    {
+      body: { message },
+      message,
+      type: AgentRuntimeErrorType.AgentRuntimeError,
+    },
+    options,
+  );
 };

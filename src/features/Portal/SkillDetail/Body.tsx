@@ -1,0 +1,42 @@
+'use client';
+
+import { Button, Center, Empty } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
+import { FileWarningIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
+import AgentOwnedSkillDetailContent from '@/features/AgentOwnedSkillModal/DetailContent';
+
+import { usePortalSkill } from './context';
+import LibrarySkillContent from './LibrarySkillContent';
+
+const Body = () => {
+  const { t } = useTranslation(['chat', 'common']);
+  const { agentId, failure, inLibrary, retry, skillId, viewStore } = usePortalSkill();
+
+  if (agentId)
+    return (
+      <AgentOwnedSkillDetailContent agentId={agentId} skillId={skillId} viewStore={viewStore} />
+    );
+
+  if (inLibrary) return <LibrarySkillContent skillId={skillId} />;
+
+  if (!failure) return <ArticleSketch />;
+
+  if (failure === 'notFound')
+    return (
+      <Center flex={1}>
+        <Empty description={t('agentOwnedSkill.detail.notFound')} icon={SkillsIcon} />
+      </Center>
+    );
+
+  return (
+    <Center flex={1} gap={12}>
+      <Empty description={t('agentSkillModal.loadFailed')} icon={FileWarningIcon} />
+      <Button onClick={retry}>{t('retry', { ns: 'common' })}</Button>
+    </Center>
+  );
+};
+
+export default Body;

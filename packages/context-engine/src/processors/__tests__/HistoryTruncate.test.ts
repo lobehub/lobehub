@@ -210,7 +210,13 @@ describe('HistoryTruncateProcessor', () => {
       it('should count Compare group as a single unit', () => {
         const messagesWithCompare = [
           { id: '1', content: 'User message', role: 'user' },
-          { content: 'Compare message', id: '2', metadata: { compare: true }, parentId: '1', role: 'user' },
+          {
+            content: 'Compare message',
+            id: '2',
+            metadata: { compare: true },
+            parentId: '1',
+            role: 'user',
+          },
           { content: 'Column 1', id: '3', parentId: '2', role: 'assistant' },
           { content: 'Column 2', id: '4', parentId: '2', role: 'assistant' },
         ];
@@ -239,7 +245,13 @@ describe('HistoryTruncateProcessor', () => {
             tools: [{ id: '5' }],
           },
           { id: '5', parentId: '4', role: 'tool' },
-          { agentId: 'agent-1', content: 'Final assistant', id: '6', parentId: '5', role: 'assistant' },
+          {
+            agentId: 'agent-1',
+            content: 'Final assistant',
+            id: '6',
+            parentId: '5',
+            role: 'assistant',
+          },
           { id: '7', content: 'User 3', role: 'user' },
         ];
 
@@ -254,6 +266,126 @@ describe('HistoryTruncateProcessor', () => {
         expect(result).toHaveLength(4);
         expect(result.map((m: any) => m.id)).toEqual(['4', '5', '6', '7']);
       });
+    });
+  });
+
+  describe('a run whose prompt was never stored', () => {
+    const slice = (list: any[], historyCount: number) =>
+      getSlicedMessages(list, { enableHistoryCount: true, historyCount }).map(
+        (message: any) => message.id ?? 'prompt',
+      );
+    const prompt = { content: 'do the task', role: 'user' };
+    /** An answer as a run holds it before reading it back: provider-shaped calls only. */
+    const answer = (id: string, ...callIds: string[]) => ({
+      id,
+      role: 'assistant',
+      ...(callIds.length > 0 && { tool_calls: callIds.map((callId) => ({ id: callId })) }),
+    });
+    const result = (id: string, callId: string, parentId?: string) => ({
+      id,
+      parentId,
+      role: 'tool',
+      tool_call_id: callId,
+    });
+    /** The same answer as a database row. */
+    const row = (id: string, parentId: string, ...callIds: string[]) => ({
+      agentId: 'agent-1',
+      id,
+      parentId,
+      role: 'assistant',
+      tools: callIds.map((callId) => ({ id: callId })),
+    });
+
+    it('counts all steps of the running turn as one', () => {
+      const list = [
+        { id: 'q1', role: 'user' },
+        { id: 'a1', role: 'assistant' },
+        prompt,
+        answer('s1', 'c1', 'c2'),
+        result('t1', 'c1'),
+        result('t2', 'c2'),
+        answer('s2', 'c3'),
+        result('t3', 'c3'),
+      ];
+      const run = ['s1', 't1', 't2', 's2', 't3'];
+
+      expect(slice(list, 2)).toEqual(['prompt', ...run]);
+      expect(slice(list, 3)).toEqual(['a1', 'prompt', ...run]);
+      expect(slice(list, 4)).toEqual(['q1', 'a1', 'prompt', ...run]);
+    });
+
+    it('counts each stored turn before the prompt as one', () => {
+      const list = [
+        { id: 'q1', role: 'user' },
+        row('a1', 'q1', 'c1'),
+        result('t1', 'c1', 'a1'),
+        row('a2', 't1'),
+        prompt,
+      ];
+
+      expect(slice(list, 2)).toEqual(['a1', 't1', 'a2', 'prompt']);
+      expect(slice(list, 3)).toEqual(['q1', 'a1', 't1', 'a2', 'prompt']);
+    });
+
+    it('starts a new turn after an answer without calls, after another agent and after a user message', () => {
+      const list = [
+        prompt,
+        answer('s1', 'c1'),
+        result('t1', 'c1'),
+        answer('s2'),
+        { ...answer('s3', 'c3'), agentId: 'agent-1' },
+        result('t3', 'c3'),
+        { ...answer('s4', 'c4'), agentId: 'agent-2' },
+        result('t4', 'c4'),
+        { id: 'steer', role: 'user' },
+        answer('s5', 'c5'),
+        result('t5', 'c5'),
+      ];
+
+      expect(slice(list, 2)).toEqual(['prompt', 'steer', 's5', 't5']);
+      expect(slice(list, 3)).toEqual(['prompt', 's4', 't4', 'steer', 's5', 't5']);
+      expect(slice(list, 4)).toEqual(['prompt', 's3', 't3', 's4', 't4', 'steer', 's5', 't5']);
+    });
+
+    it('counts the bookkeeping rows under a group tool with that tool', () => {
+      const list = [
+        { id: 'q1', role: 'user' },
+        row('a1', 'q1', 'c1'),
+        result('t1', 'c1', 'a1'),
+        result('anchor', 'c1:0', 't1'),
+        prompt,
+      ];
+
+      expect(slice(list, 3)).toEqual(['q1', 'a1', 't1', 'anchor', 'prompt']);
+    });
+
+    it('keeps the prompt when newer groups fill the limit, and counts it once the limit reaches it', () => {
+      const list = [
+        { id: 'q1', role: 'user' },
+        { id: 'a1', role: 'assistant' },
+        prompt,
+        answer('s1', 'c1'),
+        result('t1', 'c1'),
+        { id: 'steer', role: 'user' },
+        answer('s2', 'c2'),
+        result('t2', 'c2'),
+      ];
+
+      expect(slice(list, 1)).toEqual(['prompt', 's2', 't2']);
+      expect(slice(list, 2)).toEqual(['prompt', 'steer', 's2', 't2']);
+      expect(slice(list, 4)).toEqual(['prompt', 's1', 't1', 'steer', 's2', 't2']);
+      expect(slice(list, 5)).toEqual(['a1', 'prompt', 's1', 't1', 'steer', 's2', 't2']);
+    });
+
+    it('leaves the count of a list without such a prompt as it was', () => {
+      const list = [
+        { id: 'q1', role: 'user' },
+        row('a1', 'q1', 'c1'),
+        result('t1', 'c1', 'a1'),
+        row('a2', 't1'),
+      ];
+
+      expect(slice(list, 2)).toEqual(['t1', 'a2']);
     });
   });
 

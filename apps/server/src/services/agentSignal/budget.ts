@@ -9,10 +9,11 @@ const log = debug('lobe-server:agent-signal:budget');
 /**
  * Per-user daily budgets Agent Signal enforces.
  *
- * Only the satisfaction classifier is metered per day; everyday background runs have no count
- * cap, and nightly review is bounded per night by its own topic quota.
+ * The satisfaction classifier and the skill runs the nightly review starts by itself are metered
+ * per day; other background runs have no count cap, and nightly review is bounded per night by
+ * its own topic quota.
  */
-export type AgentSignalDailyBudgetKind = 'feedback-classifier';
+export type AgentSignalDailyBudgetKind = 'feedback-classifier' | 'skill-curation';
 
 /** Outcome of one budget acquisition. */
 export interface AgentSignalBudgetDecision {
@@ -27,7 +28,13 @@ export interface AgentSignalBudgetDecision {
 
 const DAILY_LIMITS: Record<AgentSignalDailyBudgetKind, number> = {
   'feedback-classifier': AGENT_SIGNAL_DEFAULTS.dailyFeedbackClassifierBudgetPerUser,
+  'skill-curation': AGENT_SIGNAL_DEFAULTS.dailySkillCurationBudgetPerUser,
 };
+
+const countUse = (kind: AgentSignalDailyBudgetKind, scope: { userId: string; utcDay: string }) =>
+  kind === 'skill-curation'
+    ? redisService.agentSignal.countSkillCuration(scope)
+    : redisService.agentSignal.countClassifierCall(scope);
 
 /** Formats the UTC calendar day used as the budget window, e.g. `2026-10-11`. */
 export const toUtcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
@@ -59,7 +66,7 @@ export const acquireAgentSignalDailyBudget = async (input: {
 
   let count: number | undefined;
   try {
-    count = await redisService.agentSignal.countClassifierCall({
+    count = await countUse(input.kind, {
       userId: input.userId,
       utcDay: toUtcDay(input.now ?? Date.now()),
     });

@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Hono } from 'hono';
 
 import { afterTaskStats, drainAfterTasks } from '../utils/requestScope';
+import { RESUMABLE_STREAM_PATHS } from './lifecycle/lifecycle';
 
 const DEFAULT_PORT = 3011;
 
@@ -19,6 +20,8 @@ export interface StandaloneOptions {
   host: string;
   keepAliveTimeoutMs: number;
   logger?: StandaloneLogger;
+  /** The last step of a shutdown, when no request or after() task is left. */
+  onDrained?: () => Promise<unknown>;
   port: number;
   /** Unset: no bound of its own, as under the Kubernetes lifecycle, whose watchdog bounds it. */
   shutdownTimeoutMs?: number;
@@ -114,10 +117,17 @@ export type ShutdownResult = 'closed' | 'timeout';
 
 export const createStandaloneServer = (app: Hono, options: StandaloneOptions) => {
   const fallbackHost = `${options.host}:${options.port}`;
+  const open = new Map<ServerResponse, IncomingMessage>();
+  let closing: Promise<ShutdownResult> | undefined;
   const server = createServer((request, response) => {
     const controller = new AbortController();
+    open.set(response, request);
+    if (closing) response.shouldKeepAlive = false;
     response.once('close', () => {
+      open.delete(response);
       if (!response.writableFinished) controller.abort();
+      // Its connection would hold the exit until the keep-alive timeout.
+      if (closing) setImmediate(() => server.closeIdleConnections());
     });
 
     void (async () => {
@@ -146,7 +156,6 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
     const { queued, running } = afterTaskStats();
     return queued + running;
   };
-  let closing: Promise<ShutdownResult> | undefined;
 
   const close = () => {
     closing ??= new Promise<ShutdownResult>((resolve) => {
@@ -173,17 +182,24 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
           );
         }, options.drainProgressIntervalMs ?? 30_000);
         progress.unref();
-        void drainAfterTasks().then(() => {
+        void drainAfterTasks().then(async () => {
           clearInterval(progress);
-          clearTimeout(timer);
           logger.info(
             `[after] drained ${afterTaskStats().completed - completedBefore} after() task(s) in ` +
               `${Date.now() - drainStartedAt} ms`,
           );
+          await options.onDrained?.();
+          clearTimeout(timer);
           resolve('closed');
         });
       });
       server.closeIdleConnections();
+      for (const [response, request] of open) {
+        if (!response.headersSent) response.shouldKeepAlive = false;
+        // Subscriptions never end by themselves. Their clients connect again.
+        if (RESUMABLE_STREAM_PATHS.includes(request.url?.split('?', 1)[0] ?? ''))
+          request.socket.destroy();
+      }
     });
 
     return closing;

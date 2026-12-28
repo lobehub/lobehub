@@ -202,7 +202,7 @@ describe('Home InputArea useSend', () => {
     activeWorkspaceSlugMock.value = null;
   });
 
-  it('routes cold homepage sends to the created topic instead of relying on ChatHydration timing', async () => {
+  it('opens cold homepage sends in place and routes them to the created topic', async () => {
     const { result } = renderHook(() => useSend());
     const params: Parameters<SendButtonHandler>[0] = {
       clearContent: vi.fn(),
@@ -222,7 +222,8 @@ describe('Home InputArea useSend', () => {
         onTopicCreated: expect.any(Function),
       }),
     );
-    expect(routerMock.push).toHaveBeenCalledWith('/agent/agt_inbox');
+    // In place, beside the Home sidebar: the draft page names its agent until the topic exists.
+    expect(routerMock.push).toHaveBeenCalledWith('/topic?agent=agt_inbox', { replace: true });
 
     const sentPayload = sendMessageMock.mock.calls[0][0];
 
@@ -233,7 +234,11 @@ describe('Home InputArea useSend', () => {
       await sentPayload.onTopicCreated('tpc_created');
     });
 
-    expect(routerMock.replace).toHaveBeenCalledWith('/agent/agt_inbox/tpc_created');
+    expect(routerMock.replace).toHaveBeenCalledWith('/topic/tpc_created', {
+      flushSync: true,
+      query: { agent: 'agt_inbox' },
+      replace: true,
+    });
   });
 
   describe('when the server refuses the run after Home navigated away', () => {
@@ -350,7 +355,7 @@ describe('Home InputArea useSend', () => {
         message: 'hello custom agent',
       }),
     );
-    expect(routerMock.push).toHaveBeenCalledWith('/agent/agt_custom');
+    expect(routerMock.push).toHaveBeenCalledWith('/topic?agent=agt_custom', { replace: true });
   });
 
   it('captures the active workspace slug in default homepage sends', async () => {

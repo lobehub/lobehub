@@ -708,6 +708,7 @@ export const execAgentThreadRun = async (
       // Explicit sub-agent model override resolved at the spawn site.
       model: options.model,
       parentOperationId: recordedParentOperationId,
+      preserveThinkingOverride: inheritedEval?.preserveThinkingOverride,
       prompt: instruction,
       provider: options.provider,
       ...(options.timeLimitMs && { timeLimitMs: options.timeLimitMs }),

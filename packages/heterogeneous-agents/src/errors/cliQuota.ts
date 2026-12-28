@@ -16,6 +16,10 @@ const CLI_CREDIT_REMEDY_PATTERNS = [/\/usage-credits\b/i] as const;
 
 export const CLI_CREDIT_LIMIT_PATTERNS = [
   /you'?ve reached your .{0,40}\blimit\b/i,
+  /credit balance is too low/i,
+  /balance cannot cover this request/i,
+  /insufficient balance/i,
+  /预扣费额度失败/,
   ...CLI_CREDIT_REMEDY_PATTERNS,
 ] as const;
 
@@ -28,7 +32,7 @@ export const CLI_USER_RATE_LIMIT_PATTERNS = [
   // to the overloaded (retry) guide.
   /you'?ve hit your \S+ limit/i,
   ...CLI_CREDIT_LIMIT_PATTERNS,
-  /\bindividual quota reached\b/i,
+  /\b(?:individual|third-party) quota reached\b/i,
   /usage limit reached/i,
   /\blimit reached\b/i,
   // Gateways/proxies in front of the API localize the same quota rejection,

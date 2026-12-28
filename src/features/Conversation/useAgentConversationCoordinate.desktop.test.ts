@@ -127,6 +127,19 @@ describe('useAgentConversationCoordinate (desktop)', () => {
     expect(result.current).toEqual(['agent-of-topic', 'tpc_1', null]);
   });
 
+  /** @example A Home send's draft (`/topic?agent=`), then its first topic before the detail loads. */
+  it("resolves a Home send's draft and its new topic from the query's agent", () => {
+    route.params = {};
+    route.search = new URLSearchParams('agent=agent-home');
+
+    const draft = renderHook(() => useAgentConversationCoordinate());
+    expect(draft.result.current).toEqual(['agent-home', null, null]);
+
+    route.params = { topicId: 'tpc_new' };
+    const created = renderHook(() => useAgentConversationCoordinate());
+    expect(created.result.current).toEqual(['agent-home', 'tpc_new', null]);
+  });
+
   it('resolves a standalone topic from the Recent row before its detail loads', () => {
     route.params = { topicId: 'tpc_2' };
     route.search = new URLSearchParams();

@@ -1,7 +1,7 @@
 import { Button, TextArea, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ArrowUp } from 'lucide-react';
+import { CornerDownLeft } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -107,7 +107,7 @@ const Composer = ({ action, autoFocus, hint, nowAction, onSend, placeholder }: C
           <Button
             aria-label={action}
             disabled={empty || !!sending}
-            icon={<ArrowUp size={ICON_SIZE.sm} strokeWidth={2.4} />}
+            icon={<CornerDownLeft size={ICON_SIZE.sm} strokeWidth={2.4} />}
             loading={sending === 'add'}
             shape="circle"
             size="small"

@@ -23,6 +23,9 @@ import { CompletionLifecycle } from './CompletionLifecycle';
 import { getServerHooks } from './hooks/serverHooks';
 import type { SerializedHook } from './hooks/types';
 import { OperationTraceRecorder } from './OperationTraceRecorder';
+import { endRunMeter } from './runMeterReport';
+import { readVisitorRunOwner, visitorRunOwnerOf } from './runOwner';
+import { settleRunResources } from './settleRunResources';
 import { createDefaultSnapshotStore } from './snapshotStore';
 
 const log = debug('lobe-server:abandon-operation');
@@ -394,6 +397,12 @@ export class AbandonOperationService {
           e,
         );
       }
+    } else if (!origin.lineage?.isSubAgent) {
+      // An idle step boundary has no hook dispatch, but the run still owns its resources.
+      const owner =
+        visitorRunOwnerOf(state.principal?.actor?.shareVisitor) ??
+        readVisitorRunOwner(row?.metadata);
+      if (owner) await settleRunResources(owner, operationId, 'error');
     }
 
     // Safety net for the durable row. `dispatchHooks` owns the rich terminal
@@ -416,6 +425,13 @@ export class AbandonOperationService {
           origin.userId,
           origin.workspaceId,
         ).settleLive(operationId, 'error');
+        // The dispatch above skips a sub-agent, whose run is measured all the same.
+        await endRunMeter({
+          lost: true,
+          operationId,
+          reason: 'error',
+          userId: origin.userId,
+        });
         if (settled) {
           log('[%s] durable row settled by abandon safety net', operationId);
         }
@@ -713,13 +729,17 @@ export class AbandonOperationService {
       // Task keeps a `running` topic forever and a Goal waits on it indefinitely.
       // A newer operation owning the topic means this callback cannot prove which
       // run the hooks belong to, the same rule `heteroFinish` applies.
-      if (settled.ownershipUnproven) return;
+      const visitorRunOwner = readVisitorRunOwner(op.metadata);
       const serializedHooks = settled.hooks ?? readDurableHooks(op.metadata);
       if (
-        !serializedHooks?.length &&
-        !getServerHooks().some((hook) => hook.type === 'onComplete' || hook.type === 'onError')
-      )
+        settled.ownershipUnproven ||
+        (!serializedHooks?.length &&
+          !getServerHooks().some((hook) => hook.type === 'onComplete' || hook.type === 'onError'))
+      ) {
+        // A newer topic owner suppresses hooks, not cleanup of this operation's own hold.
+        if (visitorRunOwner) await settleRunResources(visitorRunOwner, operationId, 'error');
         return;
+      }
 
       try {
         await new CompletionLifecycle(this.db, op.userId, op.workspaceId ?? undefined, {
@@ -741,9 +761,12 @@ export class AbandonOperationService {
           // as a conflicting terminal owner, which would skip the hooks. Either way
           // this abandonment already retired the row (its claim, or the write above),
           // so the lifecycle's write is the run's end, not a replay.
-          preClaimedAbandoned
-            ? { settledAsAbandoned: true, skipErrorMessageWrite: true, terminalClaimed: true }
-            : { skipErrorMessageWrite: true, terminalClaimed: true },
+          {
+            ...(preClaimedAbandoned && { settledAsAbandoned: true }),
+            skipErrorMessageWrite: true,
+            terminalClaimed: true,
+            ...(visitorRunOwner && { visitorRunOwner }),
+          },
         );
       } catch (e) {
         reportSettleFailure(
@@ -752,6 +775,8 @@ export class AbandonOperationService {
         );
       }
     } finally {
+      // The lifecycle above is skipped for a run without hooks or a proven owner.
+      await endRunMeter({ lost: true, operationId, reason: 'error', userId: op.userId });
       // Last, because the lifecycle's terminal write above sets the counters
       // it has no state for to null, which would erase the totals written here.
       if ((op.metadata as Record<string, unknown> | null)?.heterogeneousRuntimeConfig) {

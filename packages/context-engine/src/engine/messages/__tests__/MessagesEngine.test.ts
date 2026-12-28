@@ -814,7 +814,7 @@ describe('MessagesEngine', () => {
 
       it('names readAttachment when the final tool set carries it', async () => {
         const text = await userText(
-          oversizedParams({ toolsConfig: { tools: ['lobe-attachments'] } }),
+          oversizedParams({ toolsConfig: { tools: ['builtin-attachments'] } }),
         );
 
         expect(text).toContain('call readAttachment with fileId="big-file" and offset=401');
@@ -835,7 +835,7 @@ describe('MessagesEngine', () => {
         const text = await userText(
           oversizedParams({
             capabilities: { isCanUseFC: () => false },
-            toolsConfig: { tools: ['lobe-attachments'] },
+            toolsConfig: { tools: ['builtin-attachments'] },
           }),
         );
 
@@ -979,7 +979,7 @@ describe('MessagesEngine', () => {
             {
               function: {
                 arguments: '{}',
-                name: 'lobe-page-agent____modifyNodes',
+                name: 'builtin-page-agent____modifyNodes',
               },
               id: 'call_1',
               type: 'function',
@@ -1007,7 +1007,7 @@ describe('MessagesEngine', () => {
       const params = createBasicParams({
         messages,
         toolsConfig: {
-          disabledToolIdentifiers: ['lobe-page-agent'],
+          disabledToolIdentifiers: ['builtin-page-agent'],
           tools: ['lobe-agent-documents'],
         },
       });
@@ -1019,7 +1019,8 @@ describe('MessagesEngine', () => {
       expect(
         result.messages.some(
           (m) =>
-            m.role === 'assistant' && JSON.stringify(m).includes('lobe-page-agent____modifyNodes'),
+            m.role === 'assistant' &&
+            JSON.stringify(m).includes('builtin-page-agent____modifyNodes'),
         ),
       ).toBe(false);
       expect(result.metadata.disabledToolCallFilter).toEqual({

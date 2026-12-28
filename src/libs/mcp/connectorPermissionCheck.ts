@@ -1,6 +1,6 @@
 import { hasCallableMcpEndpoint } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import { connectorIdentifierCandidates } from '@lobechat/types';
+import { builtinToolIdentifierCandidates, connectorIdentifierCandidates } from '@lobechat/types';
 
 import { ConnectorModel, type ConnectorRunTarget } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
@@ -40,8 +40,10 @@ export async function getConnectorToolPermission(
     const toolSet = (
       await connectorModel.resolveToolSets(target, connectorIdentifierCandidates(identifier))
     ).find((row) => row.toolIdentifier === identifier && hasCallableMcpEndpoint(row));
-    const connector =
-      toolSet ?? (await connectorModel.resolveByIdentifiers([identifier], target))[0];
+    // A renamed builtin tool keeps the permissions saved under its old id
+    const candidates = builtinToolIdentifierCandidates(identifier);
+    const rows = toolSet ? [] : await connectorModel.resolveByIdentifiers(candidates, target);
+    const connector = toolSet ?? rows.find((row) => row.identifier === candidates[0]) ?? rows[0];
     if (!connector) return null;
 
     const toolModel = new ConnectorToolModel(db, userId, workspaceId, { agentRun: true });

@@ -8,6 +8,7 @@ import {
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
   resolveClaudeCodeEntrypoint,
+  sanitizeDeviceAgentEnv,
   shareVisitorContextPrompt,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
@@ -16,6 +17,7 @@ import {
   formatContextSelections,
   formatPageSelections,
   formatSentAtTag,
+  speakingStylePrompt,
 } from '@lobechat/prompts';
 import {
   applyTopicModelToHeterogeneousProvider,
@@ -486,10 +488,13 @@ export const prepareHeteroRun = async (
       : undefined;
 
   await permissionModeReportPromise;
+  const agentEnv = sanitizeDeviceAgentEnv(
+    heterogeneousProvider?.type === heteroType ? heterogeneousProvider.env : undefined,
+  );
   const heteroParams = {
+    ...(agentEnv && { agentEnv }),
     agentType: heteroType,
     assistantMessageId,
-    // Forward only the launch source choice to the device, not the agent's env.
     claudeCodeEntrypoint:
       heteroType === 'claude-code'
         ? resolveClaudeCodeEntrypoint(
@@ -534,6 +539,7 @@ export const prepareHeteroRun = async (
         : buildHeterogeneousSystemPrompt(heteroType, {
             builtinTools: callerToolPlan.builtinTools,
             credentialRequests: capabilities.includes('vault:request'),
+            speakingStyle: speakingStylePrompt(agentConfig.chatConfig?.speakingStyle),
             systemRole: agentConfig.systemRole,
           }),
       callerToolPlan.systemPromptContext,

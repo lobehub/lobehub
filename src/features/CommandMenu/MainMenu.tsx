@@ -26,9 +26,13 @@ import { useCommandMenuContext } from './CommandMenuContext';
 import { CommandItem } from './components';
 import ContextCommands from './ContextCommands';
 import { useCommandMenu } from './useCommandMenu';
+import { stripWorkspacePrefix } from './utils/context';
 
 const MainMenu = memo(() => {
-  const { pathname, menuContext, setPages, pages, onClose } = useCommandMenuContext();
+  const { isCommandPrefix, pathname, menuContext, search, setPages, pages, onClose } =
+    useCommandMenuContext();
+  const normalizedPathname = stripWorkspacePrefix(pathname ?? '/');
+  const hideAboutGroup = search.trim().length > 0 && !isCommandPrefix;
   const { t } = useTranslation('common');
   const { allowed: canCreate } = usePermission('create_content');
   const { enabled: dashboardEnabled } = useHomeDashboardFeature();
@@ -152,7 +156,7 @@ const MainMenu = memo(() => {
               ? t(route.keywordsKey as any).split(' ')
               : route.keywords;
             return (
-              !pathname?.startsWith(route.pathPrefix) && (
+              !normalizedPathname.startsWith(route.pathPrefix) && (
                 <CommandItem
                   icon={<RouteIcon />}
                   key={route.id}
@@ -167,47 +171,49 @@ const MainMenu = memo(() => {
           })}
       </Command.Group>
 
-      <Command.Group heading={t('cmdk.about')}>
-        <CommandItem
-          icon={<FeatherIcon />}
-          keywords={t('cmdk.keywords.contactUs').split(' ')}
-          value="contact-via-email"
-          onSelect={() => {
-            // Close the palette through the context handler (which runs the exit
-            // animation and clears the local `isVisible` state) before opening the
-            // modal. `openFeedbackModal` only flips the store flag, which alone
-            // doesn't unmount the palette — so without this it stays on screen.
-            onClose();
-            openFeedbackModal();
-          }}
-        >
-          {t('cmdk.contactUs')}
-        </CommandItem>
-        <CommandItem
-          icon={<GithubIcon />}
-          keywords={t('cmdk.keywords.submitIssue').split(' ')}
-          value="submit-issue"
-          onSelect={() => handleExternalLink(FEEDBACK)}
-        >
-          {t('cmdk.submitIssue')}
-        </CommandItem>
-        <CommandItem
-          icon={<Star />}
-          keywords={t('cmdk.keywords.starGitHub').split(' ')}
-          value="star-github"
-          onSelect={() => handleExternalLink(SOCIAL_URL.github)}
-        >
-          {t('cmdk.starOnGitHub')}
-        </CommandItem>
-        <CommandItem
-          icon={<DiscordIcon />}
-          keywords={t('cmdk.keywords.discord').split(' ')}
-          value="discord"
-          onSelect={() => handleExternalLink(SOCIAL_URL.discord)}
-        >
-          {t('cmdk.communitySupport')}
-        </CommandItem>
-      </Command.Group>
+      {!hideAboutGroup && (
+        <Command.Group heading={t('cmdk.about')}>
+          <CommandItem
+            icon={<FeatherIcon />}
+            keywords={t('cmdk.keywords.contactUs').split(' ')}
+            value="contact-via-email"
+            onSelect={() => {
+              // Close the palette through the context handler (which runs the exit
+              // animation and clears the local `isVisible` state) before opening the
+              // modal. `openFeedbackModal` only flips the store flag, which alone
+              // doesn't unmount the palette — so without this it stays on screen.
+              onClose();
+              openFeedbackModal();
+            }}
+          >
+            {t('cmdk.contactUs')}
+          </CommandItem>
+          <CommandItem
+            icon={<GithubIcon />}
+            keywords={t('cmdk.keywords.submitIssue').split(' ')}
+            value="submit-issue"
+            onSelect={() => handleExternalLink(FEEDBACK)}
+          >
+            {t('cmdk.submitIssue')}
+          </CommandItem>
+          <CommandItem
+            icon={<Star />}
+            keywords={t('cmdk.keywords.starGitHub').split(' ')}
+            value="star-github"
+            onSelect={() => handleExternalLink(SOCIAL_URL.github)}
+          >
+            {t('cmdk.starOnGitHub')}
+          </CommandItem>
+          <CommandItem
+            icon={<DiscordIcon />}
+            keywords={t('cmdk.keywords.discord').split(' ')}
+            value="discord"
+            onSelect={() => handleExternalLink(SOCIAL_URL.discord)}
+          >
+            {t('cmdk.communitySupport')}
+          </CommandItem>
+        </Command.Group>
+      )}
     </>
   );
 });

@@ -5,7 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { electronStylish } from '@/styles/electron';
 
 import type { ViewerSnapshot } from './client/ViewerClient';
-import { DISPLAY_SOURCE, isDesktopValue, type SimulatorEntry } from './client/viewerState';
+import {
+  type AndroidEntry,
+  androidValue,
+  DISPLAY_SOURCE,
+  isDesktopValue,
+  type SimulatorEntry,
+} from './client/viewerState';
 
 interface SourcePickerProps {
   onSelect: (value: string) => void;
@@ -38,9 +44,32 @@ const SimulatorLabel = memo<{ booting: boolean; simulator: SimulatorEntry }>(
 
 SimulatorLabel.displayName = 'StreamSimulatorLabel';
 
+const AndroidLabel = memo<{ phone: AndroidEntry }>(({ phone }) => {
+  const { t } = useTranslation('device');
+  const state =
+    phone.state === 'unauthorized'
+      ? t('streaming.source.unauthorized')
+      : phone.state === 'offline'
+        ? t('streaming.source.offline')
+        : undefined;
+  return (
+    <Flexbox horizontal align={'baseline'} gap={6} style={{ minWidth: 0 }}>
+      <Text ellipsis>{phone.model}</Text>
+      {state && (
+        <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+          {state}
+        </Text>
+      )}
+    </Flexbox>
+  );
+});
+
+AndroidLabel.displayName = 'StreamAndroidLabel';
+
 /**
- * What the viewer streams: the Mac's main display, or one of its Simulators (a shut-down one boots
- * on selection). Lives in the title bar; disabled until the publisher has listed its sources.
+ * What the viewer streams: the Mac's main display, one of its Simulators (a shut-down one boots on
+ * selection) or an Android phone plugged into it. Lives in the title bar; disabled until the
+ * publisher has listed its sources. A phone that has not allowed USB debugging is listed but disabled.
  */
 const SourcePicker = memo<SourcePickerProps>(({ onSelect, simulatorsOnly, snapshot }) => {
   const { t } = useTranslation('device');
@@ -71,6 +100,18 @@ const SourcePicker = memo<SourcePickerProps>(({ onSelect, simulatorsOnly, snapsh
           ),
           title: `${simulator.name} · ${simulator.runtime}`,
           value: simulator.udid,
+        })),
+      });
+    }
+    const phones = simulatorsOnly ? [] : (sources.android ?? []);
+    if (phones.length > 0) {
+      groups.push({
+        label: t('streaming.source.groupAndroid'),
+        options: phones.map((phone) => ({
+          disabled: phone.state !== 'device',
+          label: <AndroidLabel phone={phone} />,
+          title: phone.model,
+          value: androidValue(phone.serial),
         })),
       });
     }

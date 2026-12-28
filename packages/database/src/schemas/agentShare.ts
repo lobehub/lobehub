@@ -1,9 +1,11 @@
 import type {
+  AgentShareBillingMode,
   AgentShareDemoCase,
   AgentShareGrantSource,
   AgentShareToolGrant,
   AgentShareVisibility,
 } from '@lobechat/types';
+import { AGENT_SHARE_BILLING_MODES } from '@lobechat/types';
 import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { createdAt, timestamps, timestamptz } from './_helpers';
@@ -34,6 +36,12 @@ export interface AgentShareConfig {
    * identifier closed. Absent reads as off.
    */
   autoGrantAgentTools?: boolean;
+  /**
+   * Who funds visitor runs of this share: `owner` (default, the share's owning
+   * account or workspace) or `visitor` (the signed-in visitor's active account
+   * or workspace).
+   */
+  billingMode?: AgentShareBillingMode;
   /**
    * Tool and skill identifiers the creator chose NOT to grant: dismissed from
    * the "new on this Agent" prompt, or unticked in a picker. Grants nothing and
@@ -159,6 +167,8 @@ export interface AgentShareConfig {
    */
   toolGrants?: AgentShareToolGrant[];
 }
+
+export { AGENT_SHARE_BILLING_MODES, type AgentShareBillingMode };
 
 /** How a share's tip entry speaks to visitors; see `AgentShareConfig.tipStyle`. */
 export const AGENT_SHARE_TIP_STYLES = ['playful', 'formal'] as const;

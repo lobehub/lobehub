@@ -17,6 +17,7 @@ import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
 import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
+import { bindFileRef } from '../../repositories/fileRef';
 import {
   messagePlugins,
   messageQueries,
@@ -260,6 +261,11 @@ export class MessageWriteMutations extends MessageScope {
           ),
         { fileCount: files.length },
       );
+      await bindFileRef(trx, {
+        fileIds: files,
+        ref: { id, type: 'message' },
+        userId: this.userId,
+      });
     }
 
     if (fileChunks && fileChunks.length > 0 && ragQueryId) {
@@ -483,6 +489,11 @@ export class MessageWriteMutations extends MessageScope {
                   ),
                 { imageCount: imageList.length },
               );
+              await bindFileRef(trx, {
+                fileIds: imageList.map((file) => file.id),
+                ref: { id, type: 'message' },
+                userId: this.userId,
+              });
             }
 
             // 2. Merge non-usage metadata. A usage-bearing update also removes

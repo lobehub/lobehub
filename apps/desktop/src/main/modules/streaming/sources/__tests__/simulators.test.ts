@@ -45,6 +45,17 @@ describe('parseSimctlDevices', () => {
     ]);
   });
 
+  it('lists a device that has an iOS runtime of its own', () => {
+    const devices = {
+      'com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4': [
+        { isAvailable: true, name: 'iPhone Duo', state: 'Booted', udid: 'F' },
+      ],
+    };
+    expect(parseSimctlDevices(JSON.stringify({ devices }))).toEqual([
+      { name: 'iPhone Duo', runtime: 'iOS 27.2', state: 'booted', udid: 'F' },
+    ]);
+  });
+
   it('returns nothing for output it cannot read', () => {
     expect(parseSimctlDevices('not json')).toEqual([]);
     expect(parseSimctlDevices('{}')).toEqual([]);

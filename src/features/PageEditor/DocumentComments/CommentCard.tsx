@@ -12,6 +12,7 @@ import {
 } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronRight, MessageCircle, Pencil, Trash } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -42,6 +43,8 @@ import { isOptimisticDocumentComment } from './optimistic';
 import { COMMENT_INPUT_MAX_HEIGHT, fallback, HIGHLIGHTED_CLASS_NAMES, styles } from './styles';
 
 interface CommentCardProps {
+  /** More action icons, after reply, edit and delete. */
+  actions?: ReactNode;
   comment: DocumentCommentItem;
   /** Narrow-column layout for a card in the gutter: no avatar gutter, tighter spacing. */
   compact?: boolean;
@@ -53,6 +56,8 @@ interface CommentCardProps {
   onReply?: () => void;
   onUpdate: DocumentCommentUpdateHandler;
   replying?: boolean;
+  /** Whether the quoted run heads the card. False where the card points at the run itself. */
+  showQuote?: boolean;
   /**
    * Who a reply answers when it carries no explicit target — the thread's
    * root author. A flat (compact) list has no indentation to imply it, so
@@ -70,24 +75,26 @@ const hasDocumentCommentEditorData = (editorData: DocumentCommentItem['editorDat
     Object.keys(editorData).length > 0,
   );
 
-const CommentContent = memo<
-  Pick<DocumentCommentItem, 'content' | 'editorData'> & { compact?: boolean }
->(({ compact, content, editorData }) => (
-  <div className={fallback.commentContent}>
-    {hasDocumentCommentEditorData(editorData) ? (
-      <RichTextMessage editorState={editorData} variant={'default'} />
-    ) : (
-      <Markdown fontSize={compact ? 14 : 16} variant={'chat'}>
-        {content}
-      </Markdown>
-    )}
-  </div>
-));
+/** A comment body: the chat scale at any card width, rich or Markdown-only. */
+export const CommentContent = memo<Pick<DocumentCommentItem, 'content' | 'editorData'>>(
+  ({ content, editorData }) => (
+    <div className={fallback.commentContent}>
+      {hasDocumentCommentEditorData(editorData) ? (
+        <RichTextMessage editorState={editorData} />
+      ) : (
+        <Markdown fontSize={14} variant={'chat'}>
+          {content}
+        </Markdown>
+      )}
+    </div>
+  ),
+);
 
 CommentContent.displayName = 'DocumentCommentContent';
 
 const CommentCard = memo<CommentCardProps>(
   ({
+    actions,
     comment,
     compact = false,
     focusScroll = true,
@@ -96,6 +103,7 @@ const CommentCard = memo<CommentCardProps>(
     onReply,
     onUpdate,
     replying,
+    showQuote = true,
     threadAuthor,
     variant = 'root',
   }) => {
@@ -233,7 +241,7 @@ const CommentCard = memo<CommentCardProps>(
         }
       >
         {/* In the gutter the quote heads the card: it is what the card is about. */}
-        {anchor && compact && (
+        {anchor && compact && showQuote && (
           <AnchorQuote
             anchor={anchor}
             orphaned={anchorOrphaned}
@@ -415,59 +423,58 @@ const CommentCard = memo<CommentCardProps>(
               />
             </ChatInput>
           ) : (
-            <CommentContent
-              compact={compact}
-              content={comment.content}
-              editorData={comment.editorData}
-            />
+            <CommentContent content={comment.content} editorData={comment.editorData} />
           )}
         </div>
 
-        {!optimistic && !editing && (onReply || comment.canEdit || comment.canDelete) && (
-          <Flexbox
-            horizontal
-            gap={4}
-            className={
-              stylex.props(
-                styles.actions,
-                variant === 'reply' && styles.replyCardActions,
-                compact && styles.actionsCompact,
-              ).className
-            }
-          >
-            {onReply && (
-              <ActionIcon
-                aria-label={t('pageEditor.comments.replyAction')}
-                aria-pressed={replying}
-                disabled={mutating}
-                icon={MessageCircle}
-                size={'small'}
-                title={t('pageEditor.comments.replyAction')}
-                onClick={onReply}
-              />
-            )}
-            {comment.canEdit && (
-              <ActionIcon
-                aria-label={t('pageEditor.comments.edit')}
-                disabled={mutating}
-                icon={Pencil}
-                size={'small'}
-                title={t('pageEditor.comments.edit')}
-                onClick={handleEdit}
-              />
-            )}
-            {comment.canDelete && (
-              <ActionIcon
-                aria-label={t('pageEditor.comments.delete')}
-                icon={Trash}
-                loading={mutating}
-                size={'small'}
-                title={t('pageEditor.comments.delete')}
-                onClick={handleDelete}
-              />
-            )}
-          </Flexbox>
-        )}
+        {!optimistic &&
+          !editing &&
+          (onReply || comment.canEdit || comment.canDelete || actions) && (
+            <Flexbox
+              horizontal
+              gap={4}
+              className={
+                stylex.props(
+                  styles.actions,
+                  variant === 'reply' && styles.replyCardActions,
+                  compact && styles.actionsCompact,
+                ).className
+              }
+            >
+              {onReply && (
+                <ActionIcon
+                  aria-label={t('pageEditor.comments.replyAction')}
+                  aria-pressed={replying}
+                  disabled={mutating}
+                  icon={MessageCircle}
+                  size={'small'}
+                  title={t('pageEditor.comments.replyAction')}
+                  onClick={onReply}
+                />
+              )}
+              {comment.canEdit && (
+                <ActionIcon
+                  aria-label={t('pageEditor.comments.edit')}
+                  disabled={mutating}
+                  icon={Pencil}
+                  size={'small'}
+                  title={t('pageEditor.comments.edit')}
+                  onClick={handleEdit}
+                />
+              )}
+              {comment.canDelete && (
+                <ActionIcon
+                  aria-label={t('pageEditor.comments.delete')}
+                  icon={Trash}
+                  loading={mutating}
+                  size={'small'}
+                  title={t('pageEditor.comments.delete')}
+                  onClick={handleDelete}
+                />
+              )}
+              {actions}
+            </Flexbox>
+          )}
       </Flexbox>
     );
   },

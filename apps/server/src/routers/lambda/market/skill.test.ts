@@ -317,3 +317,20 @@ describe('skillRouter.getSkillCategories', () => {
     },
   );
 });
+
+describe('skillRouter rejects identifiers that would re-route the Market request', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(['../user/creds/kv?', "' OR '1'='1", '..%2fadmin'])(
+    'getSkillDetail(%j) answers BAD_REQUEST without calling Market',
+    async (identifier) => {
+      const caller = await createCaller();
+
+      await expect(caller.getSkillDetail({ identifier })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(mockGetSkillDetail).not.toHaveBeenCalled();
+      expect(mockGetSkillDownloadUrl).not.toHaveBeenCalled();
+    },
+  );
+});

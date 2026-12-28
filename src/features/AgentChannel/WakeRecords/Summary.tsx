@@ -9,6 +9,7 @@ import AsyncError from '@/components/AsyncError';
 import { densityTokens } from '@/styles/density.stylex';
 import { formatShortenNumber } from '@/utils/format';
 
+import type { WakeRecordsSource } from './source';
 import { useWakeSummary } from './useWakeRecords';
 
 const styles = stylex.create({
@@ -34,10 +35,10 @@ const LABEL_KEY: Record<Metric, string> = {
 };
 
 /** Last-30-days counts: what the bot did with the messages it judged, and how many you marked. */
-export const Summary = ({ botId }: { botId: string }) => {
+export const Summary = ({ source }: { source: WakeRecordsSource }) => {
   const { t: _t } = useTranslation('agent');
   const t = _t as (key: string) => string;
-  const { data, error, isLoading, mutate } = useWakeSummary(botId);
+  const { data, error, isLoading, mutate } = useWakeSummary(source);
 
   return (
     <Flexbox horizontal gap={8} wrap={'wrap'}>

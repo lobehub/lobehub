@@ -85,13 +85,37 @@ describe('AgentDocumentModel.findContextByAgent', () => {
     expect(rows.find((row) => row.filename === 'notes.md')?.description).toBeNull();
   });
 
-  it('keeps only always documents and folders when asked', async () => {
+  it('keeps only always documents when asked, whatever else the agent holds', async () => {
     const rows = await model.findContextByAgent(agentId, { excludeProgressive: true });
 
-    expect(rows.map((row) => row.filename).sort()).toEqual(['.tool-results', 'style.md']);
-    expect(rows.find((row) => row.filename === 'style.md')).toMatchObject({
+    expect(rows.map((row) => row.filename)).toEqual(['style.md']);
+    expect(rows[0]).toMatchObject({
       content: 'Always follow the style guide.',
       policyLoad: PolicyLoad.ALWAYS,
     });
+  });
+
+  it('adds the folder that holds an always document, so an archived one is recognized', async () => {
+    const [archive] = await serverDB
+      .select({ id: documents.id })
+      .from(documents)
+      .where(eq(documents.filename, '.tool-results'));
+    const archived = await model.create(agentId, 'output.txt', 'tool output', {
+      policyLoad: PolicyLoad.ALWAYS,
+    });
+    await serverDB
+      .update(documents)
+      .set({ parentId: archive.id })
+      .where(eq(documents.id, archived.documentId));
+    await createFolder('unrelated', PolicyLoad.PROGRESSIVE);
+
+    const rows = await model.findContextByAgent(agentId, { excludeProgressive: true });
+
+    expect(rows.map((row) => row.filename).sort()).toEqual([
+      '.tool-results',
+      'output.txt',
+      'style.md',
+    ]);
+    expect(rows.find((row) => row.filename === '.tool-results')?.isFolder).toBe(true);
   });
 });

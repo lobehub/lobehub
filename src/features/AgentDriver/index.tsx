@@ -28,6 +28,7 @@ import {
   resolveHarnessModel,
   runDriverSwitch,
 } from './switchPlan';
+import { getTileStyle } from './tileStyle';
 
 const HARNESS = 'lobehub';
 
@@ -45,7 +46,7 @@ interface DriverTileProps {
   selected: boolean;
 }
 
-/** One driver as a tile; the chosen one is outlined, and one that cannot be picked is dimmed. */
+/** One driver as a tile; the chosen one is filled, and one that cannot be picked is dimmed. */
 const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, selected }) => (
   <Flexbox
     horizontal
@@ -53,15 +54,8 @@ const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, sel
     aria-checked={selected}
     gap={10}
     role={'radio'}
+    style={getTileStyle({ disabled, selected })}
     tabIndex={disabled ? -1 : 0}
-    style={{
-      background: selected ? cssVar.colorFillTertiary : 'transparent',
-      border: `1px solid ${selected ? cssVar.colorText : cssVar.colorBorderSecondary}`,
-      borderRadius: 10,
-      cursor: disabled ? 'not-allowed' : 'pointer',
-      opacity: disabled ? 0.5 : 1,
-      padding: '10px 12px',
-    }}
     onClick={() => {
       if (!disabled) onChoose();
     }}

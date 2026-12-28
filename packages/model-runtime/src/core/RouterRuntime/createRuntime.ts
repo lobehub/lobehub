@@ -32,7 +32,6 @@ import { postProcessModelList } from '../../utils/postProcessModelList';
 import { getDurationMs } from '../../utils/timing';
 import { createVideoWithCompletionMode } from '../../utils/videoCompletionMode';
 import type { LobeRuntimeAI } from '../BaseAI';
-import type { ApiType } from './apiTypes';
 import { withAttemptUsage } from './attemptIdentity';
 import { getChatAttemptObservation, observeChatAttempt } from './chatAttempt';
 import { createChatAttemptFallbackCheck, resolveHoldReasoning } from './chatFallbackHooks';
@@ -50,6 +49,7 @@ import type {
 } from './routerOptions';
 import { createRouteRun } from './routeRun';
 import {
+  createChatRouteContext,
   normalizeRouterOptions,
   resolveMatchedRouter,
   resolvePinnedRoute,
@@ -69,14 +69,6 @@ export type {
 } from './routerOptions';
 
 const log = debug('lobe-model-runtime:router-runtime');
-
-const RAW_AUDIO_API_TYPES = new Set<ApiType>(['google', 'openai', 'vertexai', 'xiaomimimo']);
-
-const hasRawAudioInput = (payload: ChatStreamPayload) =>
-  payload.messages.some(
-    (message) =>
-      Array.isArray(message.content) && message.content.some((part) => part.type === 'audio_url'),
-  );
 
 export const createRouterRuntime = ({
   id,
@@ -441,17 +433,10 @@ export const createRouterRuntime = ({
      */
     async chat(payload: ChatStreamPayload, options?: ChatMethodOptions) {
       try {
-        const containsRawAudio = hasRawAudioInput(payload);
+        const routeContext = createChatRouteContext(payload, options);
 
         if (params.onRouteAttemptFinished && params.shouldFallbackChatAttempt) {
-          return await this.runChatWithStreamFallback(payload, options, {
-            allowedApiTypes: containsRawAudio ? RAW_AUDIO_API_TYPES : undefined,
-            metadata: options?.metadata,
-            method: 'chat',
-            pricingContext: options?.pricingContext,
-            toolsCount: payload.tools?.length ?? 0,
-            user: options?.user,
-          });
+          return await this.runChatWithStreamFallback(payload, options, routeContext);
         }
 
         return await this.runWithFallback(
@@ -466,14 +451,7 @@ export const createRouterRuntime = ({
                   params.onRouteAttemptFinished,
                 )
               : runtime.chat!(payload, options),
-          {
-            allowedApiTypes: containsRawAudio ? RAW_AUDIO_API_TYPES : undefined,
-            metadata: options?.metadata,
-            method: 'chat',
-            pricingContext: options?.pricingContext,
-            toolsCount: payload.tools?.length ?? 0,
-            user: options?.user,
-          },
+          routeContext,
           options?.signal,
         );
       } catch (e) {

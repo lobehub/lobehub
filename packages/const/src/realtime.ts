@@ -4,6 +4,8 @@
  * must match the gateway's pattern: lowercase, starting with a letter, at most 32 characters.
  */
 export const REALTIME_USER_TOPICS = {
+  /** The user's briefs: one was created, read, resolved or deleted. */
+  briefs: 'briefs',
   /** The inbox: a notification was delivered, read or archived. */
   notifications: 'notifications',
 } as const;

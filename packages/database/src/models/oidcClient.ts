@@ -200,6 +200,14 @@ export class OidcClientModel {
       .where(and(eq(oidcClients.id, id), this.ownership()));
   };
 
+  markIssuerMigrated = async (id: string) => {
+    const now = new Date();
+    return this.db
+      .update(oidcClients)
+      .set({ issuerMigratedAt: now, updatedAt: now })
+      .where(and(eq(oidcClients.id, id), this.ownership()));
+  };
+
   delete = async (id: string) => {
     return this.db.transaction(async (trx) => {
       const [client] = await trx

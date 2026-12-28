@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as workspaceHooks from '@/business/client/hooks/useActiveWorkspaceId';
 import { cacheScope } from '@/libs/replica';
+import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { userService } from '@/services/user';
 
@@ -68,6 +69,7 @@ describe('uninstalled builtin tools replica', () => {
   };
 
   beforeEach(() => {
+    resetCacheScopeBroadcast();
     useScope(`builtin-user-${randomUUID()}:personal`);
     act(() => useToolStore.setState(initialBuiltinToolState));
   });
@@ -90,12 +92,12 @@ describe('uninstalled builtin tools replica', () => {
     const read = useToolStore.getState().getUninstalledBuiltinToolsForRun;
     const first = read();
     const second = read();
-    settings.resolve(userState({ uninstalledBuiltinTools: ['lobe-calculator'] }));
+    settings.resolve(userState({ uninstalledBuiltinTools: ['builtin-calculator'] }));
     await expect(Promise.all([first, second])).resolves.toEqual([
-      ['lobe-calculator'],
-      ['lobe-calculator'],
+      ['builtin-calculator'],
+      ['builtin-calculator'],
     ]);
-    await expect(read()).resolves.toEqual(['lobe-calculator']);
+    await expect(read()).resolves.toEqual(['builtin-calculator']);
     expect(userService.getUserState).toHaveBeenCalledTimes(1);
   });
 
@@ -372,5 +374,25 @@ describe('uninstalled builtin tools replica', () => {
     });
     // The list survived the revalidation round-trip.
     expect(useToolStore.getState().uninstalledBuiltinTools).toEqual(['a']);
+  });
+
+  it('drops the previous workspace view immediately on a scope switch without a mounted hook', async () => {
+    vi.mocked(userService.getUserState).mockResolvedValue(
+      userState({ uninstalledBuiltinTools: ['builtin-calculator'] }),
+    );
+    await useToolStore.getState().getUninstalledBuiltinToolsForRun();
+    expect(
+      useToolStore.getState().uninstalledBuiltinToolsReplica.entries[UNINSTALLED_BUILTIN_TOOLS_KEY]
+        ?.source,
+    ).toBe('server');
+
+    const switched = `builtin-user-${randomUUID()}:workspace-2`;
+    useScope(switched);
+    act(() => broadcastCacheScope(switched));
+
+    expect(
+      useToolStore.getState().uninstalledBuiltinToolsReplica.entries[UNINSTALLED_BUILTIN_TOOLS_KEY],
+    ).toBeUndefined();
+    expect(useToolStore.getState().uninstalledBuiltinTools).toEqual(defaultUninstalledBuiltinTools);
   });
 });

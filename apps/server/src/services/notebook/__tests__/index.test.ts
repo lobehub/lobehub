@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentModel } from '@/database/models/document';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { DocumentService } from '@/server/services/document';
-import { assertDocumentWriteWithinLimit } from '@/server/services/document/writeLimit';
+import {
+  assertDocumentCreateWithinCountLimit,
+  assertDocumentWriteWithinLimit,
+} from '@/server/services/document/writeLimit';
 
 import { NotebookRuntimeService } from '../index';
 
@@ -11,6 +14,7 @@ vi.mock('@/database/models/document');
 vi.mock('@/database/models/topicDocument');
 vi.mock('@/server/services/document');
 vi.mock('@/server/services/document/writeLimit', () => ({
+  assertDocumentCreateWithinCountLimit: vi.fn(),
   assertDocumentWriteWithinLimit: vi.fn(),
 }));
 
@@ -26,6 +30,7 @@ describe('NotebookRuntimeService', () => {
     vi.clearAllMocks();
 
     mockDocumentModel = {
+      countPersonalAuthoredDocuments: vi.fn().mockResolvedValue(0),
       create: vi.fn(),
       delete: vi.fn(),
       findById: vi.fn(),
@@ -143,6 +148,25 @@ describe('NotebookRuntimeService', () => {
           totalLineCount: 1,
         }),
       ).rejects.toThrow('too long');
+      expect(mockDocumentModel.create).not.toHaveBeenCalled();
+    });
+
+    it('creates nothing when the document count limit refuses creation', async () => {
+      vi.mocked(assertDocumentCreateWithinCountLimit).mockRejectedValueOnce(
+        new Error('Document limit reached'),
+      );
+
+      await expect(
+        service.createDocument({
+          content: 'x',
+          fileType: 'markdown',
+          source: 's',
+          sourceType: 'api',
+          title: 't',
+          totalCharCount: 1,
+          totalLineCount: 1,
+        }),
+      ).rejects.toThrow('Document limit reached');
       expect(mockDocumentModel.create).not.toHaveBeenCalled();
     });
 

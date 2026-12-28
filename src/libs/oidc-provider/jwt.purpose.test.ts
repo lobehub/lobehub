@@ -8,6 +8,7 @@ const { authEnvMock } = vi.hoisted(() => ({
   authEnvMock: { INTERNAL_JWT_EXPIRATION: '30s', JWKS_KEY: '' },
 }));
 
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv: authEnvMock }));
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });

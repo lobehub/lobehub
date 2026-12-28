@@ -62,7 +62,7 @@ describe('run fee claim', () => {
     const claim: RunFeeClaim = {};
 
     await expect(claimRunFee(claim, { hold: true, userId: 'u1' })).rejects.toThrow('insufficient');
-    await releaseUnstartedRunFee(claim, 'u1');
+    await releaseUnstartedRunFee(claim);
 
     expect(fees.releaseAgentRunFee).not.toHaveBeenCalled();
   });
@@ -91,8 +91,8 @@ describe('run fee claim', () => {
     const claim: RunFeeClaim = {};
     await claimRunFee(claim, { hold: true, userId: 'u1' });
     const provisional = claim.holderId;
-    await bindRunFee(claim, 'u1', 'op_1');
-    await releaseUnstartedRunFee(claim, 'u1');
+    await bindRunFee(claim, 'op_1');
+    await releaseUnstartedRunFee(claim);
 
     expect(fees.rebindAgentRunFee).toHaveBeenCalledWith('u1', provisional, 'op_1');
     expect(fees.releaseAgentRunFee).toHaveBeenCalledWith('u1', 'op_1');
@@ -116,7 +116,7 @@ describe('run fee claim', () => {
     const claim: RunFeeClaim = {};
     await claimRunFee(claim, { hold: true, userId: 'u1' });
     claim.handedOff = true;
-    await releaseUnstartedRunFee(claim, 'u1');
+    await releaseUnstartedRunFee(claim);
 
     expect(fees.releaseAgentRunFee).not.toHaveBeenCalled();
   });

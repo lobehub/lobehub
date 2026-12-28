@@ -32,6 +32,7 @@ import {
   getTopicBoundDeviceId,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { getLatestHeteroSessionId } from '@/helpers/heteroSessionByWorkingDirectory';
 import { agentService } from '@/services/agent';
 import { aiAgentService, MAX_CLIENT_OPERATION_SNAPSHOT } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
@@ -112,6 +113,7 @@ import { useUserMemoryStore } from '@/store/userMemory';
 import { toTitleText } from '@/utils/markdownToTxt';
 import { aggregateSubagentMetrics } from '@/utils/subagentMetrics';
 
+import { resolveBuilderTarget } from '../../dispatch/builderTarget';
 import { materializeLocalSystemToolSnapshots } from '../../transports/client/localSystemToolSnapshots';
 import type { CommandSendOverrides } from '../commandBus';
 import {
@@ -131,6 +133,7 @@ import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../p
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
+import { mergeTopicMetadata } from './mergeTopicMetadata';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
 import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
@@ -1105,14 +1108,12 @@ export class ConversationLifecycleActionImpl {
         : undefined;
     const sandboxInstanceMetadata = toSandboxTopicMetadata(pendingSandboxSelection);
     /** First-send persistence bypasses turnSetup, so both runtime paths must carry the effort snapshot. */
-    const optimisticTopicMetadata =
-      newTopicReasoningSnapshot || sandboxInstanceMetadata
-        ? {
-            ...workingDirectoryMetadata,
-            ...sandboxInstanceMetadata,
-            ...newTopicReasoningSnapshot,
-          }
-        : workingDirectoryMetadata;
+    const optimisticTopicMetadata = mergeTopicMetadata(
+      workingDirectoryMetadata,
+      sandboxInstanceMetadata,
+      newTopicReasoningSnapshot,
+      resolveBuilderTarget(operationContext, this.#get()),
+    );
 
     // The sidebar row was already inserted (title + model) before the awaits
     // above; the cwd/repos metadata only resolves here, so patch it on now.
@@ -1489,14 +1490,10 @@ export class ConversationLifecycleActionImpl {
           ? pageSelections
           : persistedMetadata?.pageSelections;
 
-        // Read heterogeneous-agent session id from topic metadata for multi-turn
-        // resume. The sessionId is dropped when the saved cwd doesn't match the
-        // current one (else CC emits "No conversation found with session ID"),
-        // and a topic just moved from another machine resumes the session it left.
-        // Store lookup first (freshest optimistic edits), but fall back to the
-        // server row resolved above — the paginated store misses deep-linked
-        // older topics, and a miss here silently dropped `--resume` even when
-        // the cwd resolution already used the topic's bound workingDirectory.
+        // Resume the topic's session for this cwd, or one it left in another
+        // directory or on another machine. Store lookup first (freshest edits),
+        // then the server row above: the paginated store misses deep-linked
+        // older topics, and a miss here silently dropped `--resume`.
         const topic =
           (heteroContext.topicId
             ? topicSelectors.getTopicById(heteroContext.topicId)(this.#get())
@@ -1505,6 +1502,9 @@ export class ConversationLifecycleActionImpl {
         const { cwdChanged, reason, resumeBindingKey, resumeSessionId } =
           resolveHeteroResumeWithCarryover(topic?.metadata, workingDirectory, {
             agentType: heterogeneousProvider.type,
+            latestSessionId: getLatestHeteroSessionId(
+              this.#get().dbMessagesMap[messageMapKey(heteroExecutionContext)],
+            ),
             currentBindingKey: providerBinding
               ? undefined
               : getNativeHeteroSessionBindingKey(heterogeneousProvider.type),

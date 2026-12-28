@@ -26,6 +26,8 @@ export const AUDITED_DEVICE_OPERATIONS: ReadonlySet<string> = new Set([
   'readExternalAssetForPublish',
   'renameProjectFile',
   'revertGitFile',
+  'startAgentCliInstall',
+  'startAgentCliUpdate',
   'statPath',
   'trashProjectFiles',
   'writeProjectFile',

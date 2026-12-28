@@ -31,10 +31,11 @@ const TitleSection = memo(() => {
   return (
     <Flexbox
       gap={16}
-      paddingBlock={16}
       ref={containerRef}
       style={{
         cursor: 'default',
+        // The title leads the page: a wider gap than between paragraphs keeps it off the body.
+        paddingBlock: '16px 32px',
       }}
       onMouseEnter={() => setIsHoveringTitle(true)}
       onMouseLeave={() => setIsHoveringTitle(false)}
@@ -79,18 +80,20 @@ const TitleSection = memo(() => {
 
       {/* Title Input */}
       {showTitleSkeleton ? (
-        <Skeleton height={44} width={320} />
+        <Skeleton height={32} width={240} />
       ) : (
         <TextArea
           autoSize={{ minRows: 1 }}
           placeholder={t('pageEditor.titlePlaceholder')}
           {...getTitleTextAreaInteractionProps(canEdit)}
           {...{ [PAGE_TITLE_INPUT_ATTRIBUTE]: true }}
+          styles={{ input: { lineHeight: 1.35 } }}
           value={title}
           variant={'borderless'}
           style={{
-            fontSize: 36,
-            fontWeight: 600,
+            border: 'none',
+            fontSize: 24,
+            fontWeight: 700,
             padding: 0,
             resize: 'none',
             width: '100%',

@@ -4,6 +4,7 @@ import { DOWNLOAD_URL } from '@lobechat/const';
 import type { DeviceScope, DeviceVisibility } from '@lobechat/types';
 import { Button, createStaticStyles, cssVar, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
 import {
+  CircleCheckIcon,
   DownloadIcon,
   KeyRoundIcon,
   MonitorDownIcon,
@@ -18,6 +19,9 @@ import CommandLine from '@/components/CommandLine';
 import ImperativeModal from '@/components/ImperativeModal';
 import { lambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
+
+import OwnDeviceLimitGate from './OwnDeviceLimitGate';
+import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
 const styles = createStaticStyles(({ css }) => ({
   footer: css`
@@ -47,6 +51,14 @@ const styles = createStaticStyles(({ css }) => ({
     width: 1px;
     margin-block-start: 4px;
     background: ${cssVar.colorBorderSecondary};
+  `,
+  slotFreedBanner: css`
+    padding-block: 8px;
+    padding-inline: 12px;
+    border: 1px solid ${cssVar.colorSuccessBorder};
+    border-radius: ${cssVar.borderRadiusLG};
+
+    background: ${cssVar.colorSuccessBg};
   `,
 }));
 
@@ -103,10 +115,25 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
     const { t } = useTranslation('setting');
     const workspaceId = useActiveWorkspaceId();
     const isWorkspace = scope === 'workspace';
+    const quotaScope = isWorkspace ? 'workspace' : 'personal';
+    // Only collaborative public workspace devices consume the workspace cap;
+    // enrolling a private workspace device is never blocked by quota.
+    const quotaApplies = !isWorkspace || visibility === 'public';
+
+    const { data: quota } = useOwnDeviceQuota(quotaScope, open && quotaApplies, {
+      // Refresh promptly when returning from a checkout tab or plans modal.
+      focusThrottleInterval: 5_000,
+    });
+    const isFull = quotaApplies && isOwnDeviceQuotaFull(quota);
 
     const [active, setActive] = useState<'cli' | 'desktop'>(initialTab ?? 'desktop');
+    const [slotFreed, setSlotFreed] = useState(false);
     useEffect(() => {
-      if (open) setActive(isWorkspace ? 'cli' : (initialTab ?? 'desktop'));
+      if (open) {
+        setActive(isWorkspace ? 'cli' : (initialTab ?? 'desktop'));
+      } else {
+        setSlotFreed(false);
+      }
     }, [open, initialTab, isWorkspace]);
 
     // A one-time pairing code turns the sign-in step into a single pasteable command, so a
@@ -195,6 +222,69 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
       </Flexbox>
     );
 
+    const wizardContent = (
+      <Flexbox gap={20}>
+        {!isWorkspace && !isFull && (
+          <Text color={cssVar.colorTextTertiary}>{t('devices.connectWizard.subtitle')}</Text>
+        )}
+
+        {isWorkspace ? null : (
+          <Tabs
+            activeKey={active}
+            items={[
+              {
+                icon: <Icon icon={MonitorDownIcon} />,
+                key: 'desktop',
+                label: t('devices.connectWizard.method.desktop'),
+              },
+              {
+                icon: <Icon icon={TerminalIcon} />,
+                key: 'cli',
+                label: t('devices.connectWizard.method.cli'),
+              },
+            ]}
+            styles={{
+              list: { display: 'flex', width: '100%' },
+              tab: { flex: 1 },
+            }}
+            onChange={(key) => setActive(key as 'cli' | 'desktop')}
+          />
+        )}
+
+        {!isWorkspace && active === 'desktop' ? (
+          <Flexbox>
+            <Step
+              desc={t('devices.connectWizard.desktop.step1Desc')}
+              index={1}
+              title={t('devices.connectWizard.desktop.step1')}
+            >
+              <a href={DOWNLOAD_URL.default} rel="noreferrer" target="_blank">
+                <Button
+                  icon={<Icon icon={DownloadIcon} />}
+                  variant={isFull ? 'outline' : 'primary'}
+                >
+                  {t('devices.connectWizard.desktop.downloadLink')}
+                </Button>
+              </a>
+            </Step>
+            <Step
+              desc={t('devices.connectWizard.desktop.step2Desc')}
+              index={2}
+              title={t('devices.connectWizard.desktop.step2')}
+            />
+            <Step
+              last
+              desc={t('devices.connectWizard.desktop.step3Desc')}
+              index={3}
+              title={t('devices.connectWizard.desktop.step3')}
+            />
+          </Flexbox>
+        ) : (
+          cliSteps
+        )}
+      </Flexbox>
+    );
+
     return (
       <ImperativeModal
         footer={null}
@@ -212,68 +302,36 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
         onCancel={onClose}
       >
         <Flexbox gap={20}>
-          {!isWorkspace && (
-            <Text color={cssVar.colorTextTertiary}>{t('devices.connectWizard.subtitle')}</Text>
-          )}
-
-          {isWorkspace ? null : (
-            <Tabs
-              activeKey={active}
-              items={[
-                {
-                  icon: <Icon icon={MonitorDownIcon} />,
-                  key: 'desktop',
-                  label: t('devices.connectWizard.method.desktop'),
-                },
-                {
-                  icon: <Icon icon={TerminalIcon} />,
-                  key: 'cli',
-                  label: t('devices.connectWizard.method.cli'),
-                },
-              ]}
-              styles={{
-                list: { display: 'flex', width: '100%' },
-                tab: { flex: 1 },
-              }}
-              onChange={(key) => setActive(key as 'cli' | 'desktop')}
+          {isFull ? (
+            <OwnDeviceLimitGate
+              connectSteps={wizardContent}
+              count={quota.count}
+              limit={quota.limit}
+              scope={quotaScope}
+              onSlotFreed={() => setSlotFreed(true)}
             />
-          )}
-
-          {!isWorkspace && active === 'desktop' ? (
-            <Flexbox>
-              <Step
-                desc={t('devices.connectWizard.desktop.step1Desc')}
-                index={1}
-                title={t('devices.connectWizard.desktop.step1')}
-              >
-                <a href={DOWNLOAD_URL.default} rel="noreferrer" target="_blank">
-                  <Button icon={<Icon icon={DownloadIcon} />} variant={'primary'}>
-                    {t('devices.connectWizard.desktop.downloadLink')}
-                  </Button>
-                </a>
-              </Step>
-              <Step
-                desc={t('devices.connectWizard.desktop.step2Desc')}
-                index={2}
-                title={t('devices.connectWizard.desktop.step2')}
-              />
-              <Step
-                last
-                desc={t('devices.connectWizard.desktop.step3Desc')}
-                index={3}
-                title={t('devices.connectWizard.desktop.step3')}
-              />
-            </Flexbox>
           ) : (
-            cliSteps
+            <>
+              {slotFreed && quota && quota.limit !== null && (
+                <Flexbox horizontal align={'center'} className={styles.slotFreedBanner} gap={8}>
+                  <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
+                  <Text fontSize={13}>
+                    {t('devices.ownQuota.gate.slotFreed', {
+                      count: quota.count,
+                      limit: quota.limit,
+                    })}
+                  </Text>
+                </Flexbox>
+              )}
+              {wizardContent}
+              <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
+                <Icon icon={ShieldCheckIcon} style={{ color: cssVar.colorTextTertiary }} />
+                <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                  {t('devices.connectWizard.footer')}
+                </Text>
+              </Flexbox>
+            </>
           )}
-
-          <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
-            <Icon icon={ShieldCheckIcon} style={{ color: cssVar.colorTextTertiary }} />
-            <Text color={cssVar.colorTextTertiary} fontSize={12}>
-              {t('devices.connectWizard.footer')}
-            </Text>
-          </Flexbox>
         </Flexbox>
       </ImperativeModal>
     );

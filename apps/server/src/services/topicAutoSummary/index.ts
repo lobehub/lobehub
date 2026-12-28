@@ -1,4 +1,4 @@
-import { TRACING_SCENARIOS } from '@lobechat/const';
+import { getTopicAutoSummaryPick, TRACING_SCENARIOS } from '@lobechat/const';
 import type { TracingOptions } from '@lobechat/llm-generation-tracing';
 import {
   chainTopicAutoSummary,
@@ -8,11 +8,17 @@ import {
 import type { SystemAgentItem, UserSystemAgentConfig } from '@lobechat/types';
 import { AgentRuntimeErrorType, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
+import { hasBudgetForModelCall } from '@/business/server/modelBudget';
 import { analyzeTopic, isTopicAnalysisEnabled } from '@/business/server/topicAnalysis';
 import { TopicAnalysisModel } from '@/database/models/topicAnalysis';
-import { topicSummaryEligibleMessage, TopicSummaryModel } from '@/database/models/topicSummary';
+import {
+  messageUpdatedAtIso,
+  newestMessageFirst,
+  topicSummaryEligibleMessage,
+  TopicSummaryModel,
+} from '@/database/models/topicSummary';
 import { UserModel } from '@/database/models/user';
 import { messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -20,7 +26,7 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { resolveSystemAgentModelConfig } from '@/server/services/systemAgent/modelConfig';
 
-import { classifyTopicSummaryFailure, type TopicSummaryFailure } from './failure';
+import { classifyTopicSummaryFailure, isBudgetRefusal, type TopicSummaryFailure } from './failure';
 
 const log = debug('lobe-server:service:topic-auto-summary');
 
@@ -32,19 +38,25 @@ const MAX_TRANSCRIPT_CHARS = 60_000;
 type SkipReason = 'disabled' | 'empty' | 'stale';
 
 export interface TopicAutoSummaryResult {
-  reason?: SkipReason | 'invalid-output' | 'no-executor' | 'provider-rejected';
+  reason?:
+    | SkipReason
+    | 'deferred'
+    | 'insufficient-budget'
+    | 'invalid-output'
+    | 'no-executor'
+    | 'provider-rejected';
   summarized: boolean;
 }
 
 export interface TopicAnalysisOutcome {
   analyzed: boolean;
-  reason?: SkipReason | 'invalid-output' | 'no-executor' | 'provider-rejected';
+  reason?: SkipReason | 'deferred' | 'invalid-output' | 'no-executor' | 'provider-rejected';
 }
 
 interface TopicContext {
   config: Partial<SystemAgentItem> | undefined;
   historySummary: string | null;
-  latest: { id: string; updatedAt: Date };
+  latest: { id: string; updatedAt: string };
   transcript: string;
 }
 
@@ -80,9 +92,7 @@ const logFailure = (context: FailureContext, failure: TopicSummaryFailure) => {
     userId: context.userId,
     workspaceId: context.workspaceId,
   });
-  // A retryable failure fails the step and is retried; a settled one ends here.
-  if (failure.retryable) console.error(`[topic-auto-summary] ${line}`);
-  else console.warn(`[topic-auto-summary] ${line}`);
+  console.warn(`[topic-auto-summary] ${line}`);
 };
 
 export class TopicAutoSummaryService {
@@ -92,6 +102,20 @@ export class TopicAutoSummaryService {
     private readonly workspaceId?: string,
   ) {}
 
+  /**
+   * Whether this user, or the workspace they act in, has anything left to spend on a summary. The
+   * dispatch asks once per payer; `summarize` then checks the price of the actual conversation.
+   */
+  hasBudget = async (): Promise<boolean> => {
+    const { model, provider } = await this.resolveModel(await this.loadConfig());
+    return hasBudgetForModelCall({
+      model,
+      provider,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+  };
+
   summarize = async (
     topicId: string,
     options: { force?: boolean } = {},
@@ -100,21 +124,33 @@ export class TopicAutoSummaryService {
     if ('reason' in loaded) return { reason: loaded.reason, summarized: false };
     const { config, historySummary, latest, transcript } = loaded.context;
 
-    const { model, provider } = await resolveSystemAgentModelConfig({
-      taskConfig: config,
-      taskKey: 'topicAutoSummary',
-    });
+    const { model, provider } = await this.resolveModel(config);
     const failureContext = this.failureContext('summarize', topicId, model, provider);
+    const { messages: prompt } = chainTopicAutoSummary({
+      customPrompt: config?.customPrompt,
+      previousSummary: historySummary?.slice(-MAX_PREVIOUS_SUMMARY_CHARS),
+      transcript,
+    });
+    // Skipping leaves the watermark where it is, so the topic is picked up again once the budget is
+    // back.
+    const hasBudget = await hasBudgetForModelCall({
+      messages: prompt,
+      model,
+      provider,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    if (!hasBudget) {
+      log('skip topic %s: no budget left for %s/%s', topicId, provider, model);
+      return { reason: 'insufficient-budget', summarized: false };
+    }
+
     const ai = new AiGenerationService(this.db, this.userId, this.workspaceId);
     let output: { description?: string; summary?: string };
     try {
       output = (await ai.generateObject(
         {
-          ...chainTopicAutoSummary({
-            customPrompt: config?.customPrompt,
-            previousSummary: historySummary?.slice(-MAX_PREVIOUS_SUMMARY_CHARS),
-            transcript,
-          }),
+          messages: prompt,
           model,
           provider,
           schema: TOPIC_AUTO_SUMMARY_JSON_SCHEMA,
@@ -140,11 +176,14 @@ export class TopicAutoSummaryService {
       }
       const failure = classifyTopicSummaryFailure(error);
       logFailure(failureContext, failure);
-      if (failure.retryable) throw error;
-      // Retrying a settled failure only calls (and bills) the model again for
-      // the same answer. Without a summary the watermark never moves, so every
-      // dispatch run would also re-queue the topic: record the failure instead,
-      // and a new message makes the topic a candidate again.
+      // The budget ran out between the check above and the call.
+      if (isBudgetRefusal(error)) return { reason: 'insufficient-budget', summarized: false };
+      // Throwing here would make the workflow endpoint answer 500 and have
+      // QStash replay the run, so every transient provider error became a 5xx.
+      // Return instead: the watermark stays put and the next dispatch run
+      // retries the topic. Settled failures are recorded so the dispatch stops
+      // re-queueing the topic until a new message arrives.
+      if (failure.retryable) return { reason: 'deferred', summarized: false };
       await this.markFailed(topicId, latest, failure.errorType);
       return {
         reason:
@@ -170,7 +209,11 @@ export class TopicAutoSummaryService {
       topicId,
     });
 
-    return updated ? { summarized: true } : { reason: 'stale', summarized: false };
+    if (updated) return { summarized: true };
+    // The call is paid for but its result is dropped, so say so: a topic that shows up here run after
+    // run points at a broken fence, not at a busy conversation.
+    this.logStale('summarize', topicId, latest);
+    return { reason: 'stale', summarized: false };
   };
 
   /**
@@ -188,10 +231,7 @@ export class TopicAutoSummaryService {
     if ('reason' in loaded) return { analyzed: false, reason: loaded.reason };
     const { config, historySummary, latest, transcript } = loaded.context;
 
-    const { model, provider } = await resolveSystemAgentModelConfig({
-      taskConfig: config,
-      taskKey: 'topicAutoSummary',
-    });
+    const { model, provider } = await this.resolveModel(config);
     let result: Awaited<ReturnType<typeof analyzeTopic>>;
     try {
       result = await analyzeTopic({
@@ -208,7 +248,7 @@ export class TopicAutoSummaryService {
       if (isClientOnlyModelError(error)) return { analyzed: false, reason: 'no-executor' };
       const failure = classifyTopicSummaryFailure(error);
       logFailure(this.failureContext('analyze', topicId, model, provider), failure);
-      if (failure.retryable) throw error;
+      if (failure.retryable) return { analyzed: false, reason: 'deferred' };
       // The summary step already moved the watermark, so a settled analysis
       // failure only needs to end the step without a retry.
       return {
@@ -230,8 +270,22 @@ export class TopicAutoSummaryService {
       topicId,
       usage: await analysisModel.snapshotTopicUsage(topicId),
     });
-    return saved ? { analyzed: true } : { analyzed: false, reason: 'stale' };
+    if (saved) return { analyzed: true };
+    this.logStale('analyze', topicId, latest);
+    return { analyzed: false, reason: 'stale' };
   };
+
+  private loadConfig = async (): Promise<Partial<SystemAgentItem> | undefined> => {
+    const settings = await new UserModel(this.db, this.userId).getUserSettings();
+    const systemAgent = settings?.systemAgent as Partial<UserSystemAgentConfig> | undefined;
+    return systemAgent?.topicAutoSummary as Partial<SystemAgentItem> | undefined;
+  };
+
+  private resolveModel = (config: Partial<SystemAgentItem> | undefined) =>
+    resolveSystemAgentModelConfig({
+      taskConfig: getTopicAutoSummaryPick(config),
+      taskKey: 'topicAutoSummary',
+    });
 
   private failureContext = (
     stage: FailureStage,
@@ -247,6 +301,18 @@ export class TopicAutoSummaryService {
     workspaceId: this.workspaceId,
   });
 
+  private logStale = (stage: FailureStage, topicId: string, latest: TopicContext['latest']) => {
+    const line = JSON.stringify({
+      event: `topic_auto_summary.${stage}_stale`,
+      lastMessageId: latest.id,
+      lastMessageUpdatedAt: latest.updatedAt,
+      topicId,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    console.warn(`[topic-auto-summary] ${line}`);
+  };
+
   /** Advance the watermark past a snapshot the model cannot summarize. */
   private markFailed = (topicId: string, latest: TopicContext['latest'], reason: string) =>
     new TopicSummaryModel(this.db).markSummaryFailed({
@@ -256,17 +322,15 @@ export class TopicAutoSummaryService {
       topicId,
     });
 
-  /** Shared opt-in, ownership and visitor guards, then the bounded recent transcript. */
+  /** Shared default-on opt-out, ownership and visitor guards, then the bounded recent transcript. */
   private loadContext = async (
     topicId: string,
     force?: boolean,
   ): Promise<{ reason: SkipReason } | { context: TopicContext }> => {
-    const settings = await new UserModel(this.db, this.userId).getUserSettings();
-    const systemAgent = settings?.systemAgent as Partial<UserSystemAgentConfig> | undefined;
-    const config = systemAgent?.topicAutoSummary as Partial<SystemAgentItem> | undefined;
-    // Opt-in, so an absent setting means disabled — the dispatch query filters on
-    // the same default, and this guard also covers replays that skip dispatch.
-    if (!force && config?.enabled !== true) return { reason: 'disabled' };
+    const config = await this.loadConfig();
+    // Default-on: only an explicit `enabled: false` opts out — the dispatch query
+    // filters on the same default, and this guard also covers replays that skip dispatch.
+    if (!force && config?.enabled === false) return { reason: 'disabled' };
 
     const ownership = this.workspaceId
       ? eq(messages.workspaceId, this.workspaceId)
@@ -302,11 +366,11 @@ export class TopicAutoSummaryService {
         content: messages.content,
         id: messages.id,
         role: messages.role,
-        updatedAt: messages.updatedAt,
+        updatedAt: messageUpdatedAtIso,
       })
       .from(messages)
       .where(and(ownership, eq(messages.topicId, topicId), topicSummaryEligibleMessage))
-      .orderBy(desc(messages.updatedAt))
+      .orderBy(...newestMessageFirst)
       .limit(MAX_MESSAGES);
 
     const latest = recent[0];

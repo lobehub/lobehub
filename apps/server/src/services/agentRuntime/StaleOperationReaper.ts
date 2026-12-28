@@ -1,11 +1,23 @@
 import type { AgentRuntimeContext, AgentState } from '@lobechat/agent-runtime';
 import {
-  isExternalAgentType,
-  isLocalHeterogeneousType,
-  isLocalRuntimeHeterogeneousType,
+  EXTERNAL_AGENT_TYPES,
+  LOCAL_HETEROGENEOUS_AGENT_TYPES,
+  LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
 } from '@lobechat/heterogeneous-agents';
 import debug from 'debug';
-import { and, asc, eq, gte, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import urlJoin from 'url-join';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -41,12 +53,21 @@ const DEFAULT_LIMIT = 50;
  * recover: production carries ~21k `running` rows whose lease froze more than a
  * day ago (the oldest from May), every one of them without coordinator state
  * and therefore `skipped`. The 50-row window was the same 50 dead rows on every
- * tick, so a run that died five minutes ago was never examined. Coordinator
- * state lives for two hours (`AgentStateManager` TTL), so nothing older than a
- * day can be redriven anyway, and a stateless heterogeneous run is retired well
- * inside it (see `HETERO_SILENCE_MS`).
+ * tick, so a run that died five minutes ago was never examined. A stateless
+ * heterogeneous run is retired well inside a day (see `HETERO_SILENCE_MS`).
  */
 const DEFAULT_LOOKBACK_MS = 24 * 60 * 60_000;
+
+/**
+ * How far back a run driven by this server is worth examining.
+ *
+ * Coordinator state lives for two hours (`AgentStateManager` TTL) and a step
+ * refreshes the lease before it saves, so past this window the state is gone
+ * and the run can only be `skipped`. Such a row stays `running` until it leaves
+ * the lookback, and the scan is oldest first: about 50 of them within a day
+ * would fill every page and hide the run that died five minutes ago.
+ */
+const RESUMABLE_WINDOW_MS = 2 * 60 * 60_000 + 2 * DEFAULT_STALE_AFTER_MS;
 
 /**
  * Oldest `created_at` a candidate may have, applied to both `running` scans.
@@ -63,11 +84,14 @@ const DEFAULT_LOOKBACK_MS = 24 * 60 * 60_000;
  */
 const DEFAULT_MAX_RUN_AGE_MS = 7 * 24 * 60 * 60_000;
 
+const HETEROGENEOUS_PROVIDERS: string[] = [
+  ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
+  ...EXTERNAL_AGENT_TYPES,
+  ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+];
+
 const isHeterogeneousProvider = (provider: string | null | undefined): boolean =>
-  !!provider &&
-  (isLocalHeterogeneousType(provider) ||
-    isExternalAgentType(provider) ||
-    isLocalRuntimeHeterogeneousType(provider));
+  !!provider && HETEROGENEOUS_PROVIDERS.includes(provider);
 
 /** Bound how many overlapping topics one sweep reports. */
 const CONCURRENT_FOREGROUND_REPORT_LIMIT = 20;
@@ -166,7 +190,18 @@ export class StaleOperationReaper {
     const notBefore = new Date(now - (params?.lookbackMs ?? DEFAULT_LOOKBACK_MS));
     const createdAfter = new Date(now - (params?.maxRunAgeMs ?? DEFAULT_MAX_RUN_AGE_MS));
 
-    const candidates = await this.listStaleRunning({ createdAfter, limit, notBefore, staleBefore });
+    const candidates = await this.listStaleRunning({
+      createdAfter,
+      heteroStaleBefore,
+      limit,
+      notBefore,
+      resumableAfter: new Date(Math.max(notBefore.getTime(), now - RESUMABLE_WINDOW_MS)),
+      staleBefore,
+    });
+    // More runs than one page: the newest wait for a later tick, up to a minute each.
+    if (candidates.length > 0 && candidates.length >= limit) {
+      console.warn(JSON.stringify({ event: 'agent.stale_sweep_truncated', limit }));
+    }
     const result: ReapStaleOperationsResult = {
       abandoned: 0,
       alive: 0,
@@ -189,7 +224,7 @@ export class StaleOperationReaper {
       } catch (e) {
         // One poisoned row must not abort the rest of the sweep.
         result.failed += 1;
-        log('[%s] recovery failed: %O', candidate.id, e);
+        console.error('[StaleOperationReaper] recovery of %s failed: %O', candidate.id, e);
       }
     }
 
@@ -278,15 +313,25 @@ export class StaleOperationReaper {
    */
   private async listStaleRunning({
     createdAfter,
+    heteroStaleBefore,
     limit,
     notBefore,
+    resumableAfter,
     staleBefore,
   }: {
     createdAfter: Date;
+    heteroStaleBefore: Date;
     limit: number;
     notBefore: Date;
+    resumableAfter: Date;
     staleBefore: Date;
   }) {
+    const isHetero = inArray(agentOperations.provider, HETEROGENEOUS_PROVIDERS);
+    const isNative = or(
+      isNull(agentOperations.provider),
+      notInArray(agentOperations.provider, HETEROGENEOUS_PROVIDERS),
+    );
+
     return (
       this.db
         // Only what recovery needs: everything else about the run is read from
@@ -306,6 +351,12 @@ export class StaleOperationReaper {
             // See DEFAULT_LOOKBACK_MS: without this floor the oldest-first
             // window is permanently filled by long-dead rows.
             gte(agentOperations.updatedAt, notBefore),
+            // Rows `recover` could only skip must not take a place in the page:
+            // a native run past its state, a quiet CLI inside its own window.
+            or(
+              and(isNative, gte(agentOperations.updatedAt, resumableAfter)),
+              and(isHetero, lt(agentOperations.updatedAt, heteroStaleBefore)),
+            ),
             // Index bound only — see DEFAULT_MAX_RUN_AGE_MS.
             gte(agentOperations.createdAt, createdAfter),
             // A never-heartbeated row is only meaningful once it is older than
@@ -418,6 +469,7 @@ export class StaleOperationReaper {
       operationId,
       staleBefore,
       maxRedriveAttempts,
+      stepIndex,
     );
 
     if (attempt === null) {
@@ -433,8 +485,9 @@ export class StaleOperationReaper {
       );
     }
 
+    let messageId: string;
     try {
-      await this.queueService.scheduleMessage({
+      messageId = await this.queueService.scheduleMessage({
         context,
         // Distinct per attempt: a shared key would let the provider dedupe a
         // genuinely needed second redrive away and strand the operation again.
@@ -443,13 +496,11 @@ export class StaleOperationReaper {
         operationId,
         priority: 'normal',
         retryDelay:
-          typeof state.metadata?.queueRetryDelay === 'string'
-            ? state.metadata.queueRetryDelay
+          typeof state.host?.queue?.retryDelay === 'string'
+            ? state.host.queue.retryDelay
             : undefined,
         retries:
-          typeof state.metadata?.queueRetries === 'number'
-            ? state.metadata.queueRetries
-            : undefined,
+          typeof state.host?.queue?.retries === 'number' ? state.host.queue.retries : undefined,
         stepIndex,
       });
     } catch (e) {
@@ -465,7 +516,19 @@ export class StaleOperationReaper {
       throw e;
     }
 
-    log('[%s][%d] redriven (attempt %d/%d)', operationId, stepIndex, attempt, maxRedriveAttempts);
+    // A redrive is a run that stalled for minutes: always logged, with the queue
+    // message id, so what became of the delivery can be looked up from here.
+    console.warn(
+      JSON.stringify({
+        attempt,
+        event: 'agent.stale_redrive',
+        leaseAgeMs: Date.now() - new Date(candidate.updatedAt).getTime(),
+        maxAttempts: maxRedriveAttempts,
+        messageId,
+        operationId,
+        stepIndex,
+      }),
+    );
     return 'redriven';
   }
 
@@ -568,7 +631,7 @@ export class StaleOperationReaper {
       `stale_lease_${reason}`,
       { settledAsAbandoned: true },
     );
-    log('[%s] abandoned (reason=%s)', operationId, reason);
+    console.warn(JSON.stringify({ event: 'agent.stale_abandon', operationId, reason }));
 
     return 'abandoned';
   }

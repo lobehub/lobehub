@@ -26,6 +26,10 @@ import type { LobeChatDatabase } from '@/database/type';
 import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
+import {
+  resolveVisitorDeviceRoute,
+  VISITOR_FENCE_OUTDATED,
+} from '@/server/services/deviceGateway/visitorRoute';
 import { FileService } from '@/server/services/file';
 import type { MarketService } from '@/server/services/market';
 import {
@@ -54,6 +58,7 @@ import { pageSandboxWrapper, type SandboxWrapper } from './pageSandboxSync';
 import { resolveContentWorkspaceId, resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { createSandboxMarketService } from './sandboxMarket';
 import { resolveSkillActivationResources } from './skillActivation';
+import type { SkillDeviceExecution } from './skillDevice';
 import { type ServerRuntimeRegistration } from './types';
 
 const log = debug('lobe-server:skills-runtime');
@@ -89,40 +94,6 @@ const isPrepareTimeout = (error?: string) =>
   (/"error"\s*:\s*"TIMEOUT"/.test(error) ||
     error.startsWith('DEVICE_RESPONSE_TIMEOUT') ||
     /aborted due to timeout/i.test(error));
-
-/**
- * Device-execution wiring for the exec APIs, present only when the run's
- * execution plan routed a device (`plan.kind === 'device'` — the aiAgent sets
- * `context.activeDeviceId` from exactly that condition). When present,
- * `execScript` runs ON the device instead of the cloud sandbox: skill archives
- * are prepared device-side via the `prepareSkillDirectory` RPC and the command
- * executes through the local-system tool over the device gateway.
- */
-interface SkillDeviceExecution {
-  deviceId: string;
-  executionTimeoutMs?: number;
-  /**
-   * The run's resolved Local Sandbox decision (`context.localSandbox`), the
-   * same value the local-system device-proxy applies to `runCommand`.
-   */
-  localSandbox?: boolean;
-  /** `context.localSandboxNetwork`; only meaningful with {@link localSandbox}. */
-  localSandboxNetwork?: boolean;
-  /** The run's model and provider, exported to the command as `LOBEHUB_MODEL` / `LOBEHUB_PROVIDER`. */
-  model?: string;
-  operationId?: string;
-  /**
-   * Filesystem skills already living on the device (project/device SKILL.md).
-   * execScript resolves their SKILL.md directory as cwd, mirroring the
-   * prepared-archive skills.
-   */
-  projectSkills?: { location: string; name: string }[];
-  provider?: string;
-  /** Lazily resolved workspace principal — see `resolveRunWorkspaceId`. */
-  resolveWorkspaceId: () => Promise<string | undefined>;
-  /** cwd fallback when no activated skill resolves to a directory. */
-  workingDirectory?: string;
-}
 
 interface ActivatedSkillArchive {
   name: string;
@@ -601,6 +572,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       const archives = await this.resolveActivatedSkillArchives(activatedSkills);
       const archiveByName = new Map(archives.map((a) => [a.name.toLowerCase(), a]));
       const workspaceId = await device.resolveWorkspaceId();
+      const route = await resolveVisitorDeviceRoute(
+        this.serverDB,
+        { deviceId: device.deviceId, userId: this.userId, workspaceId },
+        device.visitor,
+      );
+      if (route.kind === 'refused') return fail(route.message);
+      const fence = route.kind === 'fenced' ? route.fence : undefined;
 
       // Resolve each activated skill to a device directory in activation
       // order; the LAST resolvable one wins as cwd — mirrors the sandbox
@@ -632,6 +610,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           archive.zipHash,
           deviceGateway.prepareSkillDirectory({
             deviceId: device.deviceId,
+            fence,
             url: archive.url,
             userId: this.userId,
             workspaceId,
@@ -668,6 +647,8 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           // not know — the client predates this RPC, hand back to the caller
           // for the sandbox fallback.
           if (prepared.error?.includes('Unknown device RPC method')) {
+            // A visitor's run never moves elsewhere: the client is too old to isolate it.
+            if (fence) return fail(VISITOR_FENCE_OUTDATED);
             log('Device %s predates prepareSkillDirectory, falling back', device.deviceId);
             return LEGACY_DEVICE_CLIENT;
           }
@@ -694,7 +675,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // A fenced run writes only to the agent's working directory: `runDir` is
       // the device's shared skill cache, which must stay out of the fence so a
       // fenced run cannot plant code a later unfenced run executes.
-      if (device.localSandbox && !device.workingDirectory) {
+      if (device.localSandbox && !device.workingDirectory && !fence) {
         return fail(
           'Local Sandbox requires a working directory. Set one for this agent (or topic) and run the command again.',
         );
@@ -726,6 +707,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           deviceId: device.deviceId,
           operationId: device.operationId,
           userId: this.userId,
+          visitor: device.visitor,
           workspaceId,
         },
         {
@@ -1109,6 +1091,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
           // Same lazy workspace-principal recovery as the local-system runtime,
           // so workspace devices are addressed under the right gateway pool.
           resolveWorkspaceId: resolveDeviceWorkspaceId,
+          visitor: context.agentShareVisitor,
           workingDirectory: context.workingDirectory,
         }
       : undefined;
@@ -1162,7 +1145,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       sandboxSpecification: sandbox.specification,
       sandboxWorkingDir: sandbox.workingDir,
       serverDB: context.serverDB,
-      shareVisitorBlocked: !!context.agentShareVisitor,
+      shareVisitorBlocked: !!context.agentShareVisitor || !!context.answersSomeoneElse,
       skillModel,
       topicId: context.topicId,
       userId: context.userId,

@@ -3,8 +3,10 @@ import type {
   AgentRunCredential,
   CodexCollaborationMode,
   DeviceMetricSample,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -374,6 +376,12 @@ export interface ExecSessionOpenMessage {
 
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
+  /**
+   * Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * user-defined vars). Spread below run/account credentials and `LOBEHUB_*`.
+   * Omitted by older servers; ignored by older clients.
+   */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /**
@@ -384,6 +392,13 @@ export interface AgentRunRequestMessage {
   args?: string[];
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
+  /**
+   * Brain-Hand `lh device exec` mode: keeps the CLI's native harness inside an
+   * isolated empty scratch directory and pre-seeds `sessionDevice` with the
+   * user's Hand device and working directory. Only sent to clients advertising
+   * `hetero-brain-exec-v1`.
+   */
+  brainExec?: HeteroBrainExecTarget;
   /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
   builtinTools?: HeteroBuiltinTools;
   /**
@@ -425,7 +440,8 @@ export interface AgentRunRequestMessage {
   collaborationMode?: CodexCollaborationMode;
   /**
    * One-use reference to the credentials the run's requester allowed. A managed device redeems it
-   * with its own identity; any other device and an older client ignore it.
+   * with its own identity, a computer the requester connected with that person's login; any other
+   * device and an older client get nothing for it.
    */
   credentialTicket?: string;
   cwd?: string;
@@ -435,6 +451,13 @@ export interface AgentRunRequestMessage {
    * run on the agent owner's machine). An older `lh` ignores it.
    */
   denyToolPermissions?: boolean;
+  /**
+   * Brain-hand execution mode: strips Claude Code's native local tools and host
+   * settings and mounts direct Hand MCP tools on `lobe_cc` routed to the chosen
+   * Hand execution environment. Only sent to clients advertising
+   * `hetero-hand-proxy-v1`.
+   */
+  handTools?: HeteroHandToolsMode;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so
@@ -701,6 +724,12 @@ export interface StreamSignalMessage {
   type: 'stream_signal';
 }
 
+export interface StreamRelayQuota {
+  bitrateMbps: number | null;
+  fileBytes: number | null;
+  remainingBytes: number | null;
+}
+
 /**
  * Gateway → device. `fromDeviceId` is stamped by the gateway from the sender's connection. `open`
  * and `ice_servers` carry TURN credentials; `reject` may come from the gateway itself with
@@ -711,6 +740,12 @@ export interface StreamSignalDeliveryMessage {
   iceServers?: StreamIceServer[];
   kind: StreamSignalKind | 'ice_servers';
   payload?: unknown;
+  /**
+   * On `open` and `ice_servers` with TURN: what the plan lets this month's relay carry. A relayed
+   * session keeps its picture under `bitrateMbps` and its files under `fileBytes`; `null` is no
+   * limit. Absent from gateways that do not meter the relay.
+   */
+  relayQuota?: StreamRelayQuota;
   /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
   relayUnavailable?: boolean;
   sessionId: string;

@@ -7,7 +7,11 @@ import { isRecord } from '@lobechat/utils/object';
 
 import type { AskUserBridge, InterventionAnswer } from '../../askUser/AskUserBridge';
 import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
-import { ACP_PROTOCOL_VERSION, AcpAgentSession } from '../../core/acp/agentSession';
+import {
+  ACP_PROTOCOL_VERSION,
+  AcpAgentSession,
+  buildAcpFailureDetails,
+} from '../../core/acp/agentSession';
 import type {
   TraeAcpImagePromptBlock,
   TraeAcpPromptBlock,
@@ -404,7 +408,12 @@ export class CopilotAcpSession extends AcpAgentSession<
       error.rpcError.data.details
         ? `${error.message}: ${error.rpcError.data.details}`
         : error.message;
-    await this.pushToPipeline({ message: detail, type: 'copilot_error' });
+    const details = buildAcpFailureDetails(error, isCopilotAcpSessionNotFoundError(error));
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: detail,
+      type: 'copilot_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

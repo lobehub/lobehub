@@ -1,7 +1,8 @@
 import { ModelProvider } from 'model-bank';
 
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
-import type { ChatCompletionTool, ChatResponseFormat, ChatStreamPayload } from '../../types';
+import { mapResponseFormatToResponsesText } from '../../core/protocols/openaiResponses/responseFormat';
+import type { ChatCompletionTool, ChatStreamPayload } from '../../types';
 import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
 import { isRecord } from '../../utils/object';
 import { createXAIImage } from './createImage';
@@ -78,29 +79,6 @@ const sanitizeXAITools = (tools?: ChatCompletionTool[]) =>
       },
     };
   });
-
-/**
- * xAI Responses API accepts structured output constraints under `text.format`,
- * while callers still send OpenAI Chat Completions compatible `response_format`.
- */
-const mapResponseFormatToResponsesText = (
-  responseFormat?: ChatResponseFormat,
-  text?: ChatStreamPayload['text'],
-) => {
-  if (!responseFormat) return text;
-
-  if (responseFormat.type === 'json_schema') {
-    return {
-      ...text,
-      format: { type: 'json_schema', ...responseFormat.json_schema },
-    };
-  }
-
-  return {
-    ...text,
-    format: { type: responseFormat.type },
-  };
-};
 
 /**
  * Payload handlers shared with the `supergrok` provider, which talks to the

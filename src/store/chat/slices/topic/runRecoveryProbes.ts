@@ -5,7 +5,7 @@ import {
 } from '@lobechat/utils/topicRunRecovery';
 
 const NULL_RETRY_DELAY = 10 * 60_000;
-type Topic = Pick<ChatTopic, 'id' | 'metadata' | 'status' | 'updatedAt' | 'userId'>;
+type Topic = Pick<ChatTopic, 'channelRun' | 'id' | 'metadata' | 'status' | 'updatedAt' | 'userId'>;
 
 // A heartbeat renews the same run without changing updatedAt.
 const version = (topic: Topic) =>
@@ -44,6 +44,8 @@ export class RunRecoveryProbes {
       const deadline = topicRunRecoveryAt(metadata, new Date(updatedAt).getTime());
       const key = version(topic);
       if (
+        // A guest's Channel run can carry the viewer's user id but is read-only.
+        topic.channelRun?.forGuest ||
         (userId && topic.userId && topic.userId !== userId) ||
         metadata?.scheduledRun ||
         hasLiveTaskCallbackReservation(metadata, now) ||

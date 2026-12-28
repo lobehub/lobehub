@@ -10,6 +10,7 @@ import { resolveCliDirName } from '../constants/identity';
 import type * as ServiceStatusModule from '../service/status';
 import type { ConnectServiceStatus } from '../service/status';
 import { CliMaintenance } from './maintenance';
+import { WorkQueue } from './workQueue';
 
 const { spawn, child, readConnectServices } = vi.hoisted(() => {
   return {
@@ -58,12 +59,19 @@ afterEach(async () => {
   vi.clearAllMocks();
   await rm(home, { force: true, recursive: true });
 });
-const create = (activeTasks = () => 0, daemon = true, shutdown = vi.fn()) =>
+const createWork = (running: { shell?: number; terminal?: number } = {}) =>
+  new WorkQueue({
+    'agent run': () => 0,
+    'shell': () => running.shell ?? 0,
+    'terminal': () => running.terminal ?? 0,
+    'tunnel': () => 0,
+  });
+const create = (work = createWork(), daemon = true, shutdown = vi.fn()) =>
   new CliMaintenance({
-    activeTasks,
     daemon,
     restartArgs: ['connect', '--workspace', 'workspace-a', '--public'],
     shutdown,
+    work,
   });
 const service = (overrides: Partial<ConnectServiceStatus> = {}): ConnectServiceStatus => ({
   active: true,
@@ -109,40 +117,54 @@ describe('CLI maintenance admission', () => {
   });
 
   it('rejects background tasks and releases the gate after refusal', async () => {
-    const maintenance = create(() => 2);
+    const work = createWork({ shell: 2 });
+    const maintenance = create(work);
     await expect(maintenance.restart({ requestId: id, update: false })).rejects.toThrow(
       'active tasks',
     );
     expect(spawn).not.toHaveBeenCalled();
-    expect(await maintenance.run(async () => 'available')).toBe('available');
+    expect(await work.run('request', async () => 'available')).toBe('available');
   });
 
-  it('counts an in-flight request and rejects a restart before it finishes', async () => {
-    const maintenance = create();
-    let finish!: () => void;
-    const running = maintenance.run(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    await expect(maintenance.restart({ requestId: id, update: false })).rejects.toThrow(
-      'active tasks',
-    );
-    finish();
-    await running;
+  it('does not let an open terminal hold back a restart someone asked for', async () => {
+    const maintenance = create(createWork({ terminal: 1 }));
     expect((await maintenance.getState()).activeTasks).toBe(0);
+    await maintenance.restart({ requestId: id, update: false });
+    expect(spawn).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['request', 'exec session'] as const)(
+    'rejects a restart before a running %s ends',
+    async (kind) => {
+      const work = createWork();
+      const maintenance = create(work);
+      let finish!: () => void;
+      const running = work.run(
+        kind,
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      await expect(maintenance.restart({ requestId: id, update: false })).rejects.toThrow(
+        'active tasks',
+      );
+      finish();
+      await running;
+      expect((await maintenance.getState()).activeTasks).toBe(0);
+    },
+  );
 
   it('starts only after acknowledgement, blocks new work, and deduplicates across processes', async () => {
-    const maintenance = create();
+    const work = createWork();
+    const maintenance = create(work);
     const state = await maintenance.restart({ requestId: id, update: false });
     expect(state.operation?.id).toBe(id);
     expect(child.value.send).not.toHaveBeenCalled();
     maintenance.afterResponse();
     maintenance.afterResponse();
     expect(child.value.send).toHaveBeenCalledTimes(1);
-    await expect(maintenance.run(async () => true)).rejects.toThrow('updating or restarting');
+    await expect(work.run('request', async () => true)).rejects.toThrow('updating or restarting');
     await maintenance.restart({ requestId: id, update: false });
     const restarted = create();
     expect((await restarted.restart({ requestId: id, update: false })).operation?.id).toBe(id);

@@ -4,7 +4,6 @@ import {
   Button,
   confirmModal,
   createModal,
-  cssVar,
   Flexbox,
   Icon,
   Input,
@@ -115,7 +114,7 @@ const SettingContent = memo<SettingContentProps>(({ initialValues, id }) => {
   return (
     <Flexbox>
       <Form form={form} layout={'vertical'}>
-        <Flexbox gap={16}>
+        <Flexbox gap={16} style={{ paddingBlock: '0 24px', paddingInline: 16 }}>
           <SectionTitle>{t('createNewAiProvider.basicTitle')}</SectionTitle>
 
           <Form.Field label={t('createNewAiProvider.id.title')} style={itemStyle}>
@@ -174,13 +173,7 @@ const SettingContent = memo<SettingContentProps>(({ initialValues, id }) => {
           </Form.Field>
         </Flexbox>
       </Form>
-      <ModalFooter
-        style={{
-          borderBlockStart: `1px solid ${cssVar.colorBorderSecondary}`,
-          marginTop: 16,
-          padding: 0,
-        }}
-      >
+      <ModalFooter>
         <Button danger disabled={loading} onClick={handleDelete}>
           {t('delete', { ns: 'common' })}
         </Button>
@@ -199,7 +192,7 @@ export const createSettingModal = (props: SettingContentProps): ModalInstance =>
     content: <SettingContent {...props} />,
     footer: null,
     maskClosable: true,
-
+    styles: { content: { padding: 0 } },
     title: (
       <Flexbox horizontal align={'center'} gap={8}>
         <Icon icon={BrainIcon} />

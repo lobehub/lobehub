@@ -3,6 +3,29 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { attachPointerInput } from './pointerInput';
 
+describe('attachPointerInput touches', () => {
+  it('uses the locator for a picture that is not shown flat, and ignores a press off it', () => {
+    const canvas = document.createElement('canvas');
+    canvas.setPointerCapture = () => {};
+    const sent: ViewerInput[] = [];
+    let point: { x: number; y: number } | undefined = { x: 0.25, y: 0.75 };
+    const input = attachPointerInput(canvas, {
+      isDisplay: () => false,
+      locate: () => (_event, clamp) => point ?? (clamp ? { x: 0, y: 0 } : undefined),
+      sendInput: (message) => sent.push(message),
+    });
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1 }));
+    point = undefined;
+    canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2 }));
+    input.detach();
+    expect(sent).toEqual([
+      { phase: 'down', points: [{ x: 0.25, y: 0.75 }], t: 'touch' },
+      { phase: 'up', points: [{ x: 0, y: 0 }], t: 'touch' },
+    ]);
+  });
+});
+
 describe('attachPointerInput keys', () => {
   let canvas: HTMLCanvasElement;
   let button: HTMLButtonElement;

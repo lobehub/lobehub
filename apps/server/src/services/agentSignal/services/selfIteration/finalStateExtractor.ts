@@ -1,5 +1,7 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
+import { normalizeCompletionMessages } from '@/server/services/agentRuntime/CompletionLifecycle/messageContent';
+
 /**
  * Tool result kind discriminator.
  *
@@ -51,6 +53,8 @@ const parseContent = (content: unknown): unknown => {
  * - Tool messages in state.messages carry a `pluginState.kind` or a top-level
  *   `kind` field set by the self-iteration tool implementation.
  * - Messages without a `kind` field are silently skipped.
+ * - Tool results may be folded into an `assistantGroup`, the shape every step reloads
+ *   `state.messages` into; they are expanded back before reading.
  *
  * Returns:
  * - Array of ToolResultWithKind matching the requested kind, in message order.
@@ -61,8 +65,7 @@ export const extractFromFinalState = (
 ): ToolResultWithKind[] => {
   const results: ToolResultWithKind[] = [];
 
-  for (const message of finalState.messages ?? []) {
-    if (!isRecord(message)) continue;
+  for (const message of normalizeCompletionMessages(finalState.messages ?? [])) {
     if (message.role !== 'tool') continue;
 
     const content = parseContent(message.content);

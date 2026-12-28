@@ -1,7 +1,7 @@
 'use client';
 
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
-import { memo, Suspense, useMemo } from 'react';
+import { memo, Suspense, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessConversationAnalytics } from '@/business/client/hooks/useBusinessConversationAnalytics';
@@ -12,6 +12,8 @@ import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import GuestRunHint from '@/features/ChannelRunTopics/GuestRunHint';
+import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
@@ -19,14 +21,18 @@ import { VLIST_CLASS_NAME } from '@/features/Conversation/ChatList/constants';
 import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMessageDeepLink';
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
   MessageForwardFooter,
 } from '@/features/Conversation/MessageForward';
+import MessageItem from '@/features/Conversation/Messages';
 import SplitDropZone from '@/features/Conversation/SplitDropZone';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
+import { useHomeComposerHandoff } from '@/features/Home/composerHandoff';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useScheduledRunWatch } from '@/hooks/useScheduledRunWatch';
@@ -34,29 +40,34 @@ import { useTopicRunEvents } from '@/hooks/useTopicRunEvents';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { threadSelectors, topicSelectors } from '@/store/chat/selectors';
+import { operationSelectors, threadSelectors, topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import ExposeMainEditor from './ExposeMainEditor';
 import HeterogeneousChatInput from './HeterogeneousChatInput';
 import MainChatInput from './MainChatInput';
 import MessageFromUrl from './MainChatInput/MessageFromUrl';
+import SkillCaptureBar from './SkillCaptureBar';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
+import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 
 const FLOATING_HEADER_SPACE = 44;
+const HEADER_CONTENT_GAP = 16;
 
 const styles = createStaticStyles(({ css }) => ({
   // When the chat column is wide enough for the header to float above the
   // full-bleed list (see Conversation/Header), this in-list spacer keeps the
   // first message clear of it while still letting content scroll underneath.
   // A list row is used instead of scroller padding, which breaks virtua's
-  // offset math. Height matches the 44px NavHeader.
+  // offset math. Height matches the 44px NavHeader plus a small gap so the
+  // first message never hugs the header; when the header sits in flow (narrow
+  // column) the spacer still leaves that gap under the header's bottom border.
   floatingHeaderSpacer: css`
-    height: 0;
+    height: ${HEADER_CONTENT_GAP}px;
 
     @container agent-chat-layout (min-width: 1200px) {
-      height: ${FLOATING_HEADER_SPACE}px;
+      height: ${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px;
     }
   `,
   // The standard scrollbar-width / scrollbar-color have no track inset, so the
@@ -74,7 +85,7 @@ const styles = createStaticStyles(({ css }) => ({
       }
 
       .${VLIST_CLASS_NAME}::-webkit-scrollbar-track {
-        margin-block-start: ${FLOATING_HEADER_SPACE}px;
+        margin-block-start: ${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px;
         background-color: transparent;
       }
 
@@ -95,6 +106,10 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
+const renderReadOnlyMessage = (index: number, id: string) => (
+  <MessageItem disableEditing id={id} index={index} key={id} />
+);
+
 /**
  * ConversationArea
  *
@@ -105,6 +120,10 @@ const Conversation = memo(() => {
   const { t } = useTranslation('chat');
   const context = useAgentContext();
   const messageDeepLink = useMessageDeepLink();
+  // A send from Home lands here: the composer slides down from where Home had it.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const messageViewportRef = useRef<HTMLDivElement>(null);
+  useHomeComposerHandoff(composerRef, messageViewportRef);
 
   // Get raw dbMessages from ChatStore for this context
   // ConversationStore will parse them internally to generate displayMessages
@@ -127,6 +146,10 @@ const Conversation = memo(() => {
   // read-only — the parent agent drives their execution, so hide the input.
   const isSubagentThread = useChatStore(threadSelectors.isActiveThreadSubagent);
 
+  // A guest's Channel run is read here and continued by the guest in the Channel: the server
+  // refuses every write to it.
+  const guestRun = useGuestRun(context.topicId);
+
   // Auto-reconnect to running Gateway operation on topic load
   const runningOperation = useChatStore((s) =>
     context.topicId
@@ -134,6 +157,22 @@ const Conversation = memo(() => {
       : undefined,
   );
   useGatewayReconnect(context.topicId, runningOperation, context.agentId);
+
+  // The "Save as skill" entry belongs to a finished main-line run of a LobeHub agent (a CLI
+  // agent's tools are not LobeHub skills); it is re-checked each time a reply finishes.
+  const isGenerating = useChatStore(operationSelectors.isAgentRuntimeRunningByContext(context));
+  const skillCapture = useSkillCaptureSuggestion({
+    agentId: context.agentId,
+    enabled:
+      !isGenerating &&
+      !runningOperation &&
+      !isSubagentThread &&
+      !guestRun &&
+      !isHeterogeneousAgent &&
+      !context.threadId,
+    topicId: context.topicId,
+  });
+
   // A run started on another device pushes here, so it streams without a refetch.
   useTopicRunEvents(context.topicId, context.agentId);
 
@@ -165,6 +204,16 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: context.agentId,
+    conversationKey: chatKey,
+    enabled: !isSubagentThread && !guestRun && !topicPending,
+    topicId: context.topicId ?? undefined,
+  });
+  const { reportActivity } = useConversationManagedDeviceKeepAlive({
+    agentId: context.agentId,
+    topicId: context.topicId,
+  });
 
   const hooks = useMemo(
     () =>
@@ -173,8 +222,15 @@ const Conversation = memo(() => {
         topicDetailSendGuard,
         businessAnalyticsHooks,
         chatFollowUpHooks,
+        nextMessageSuggestionHooks,
       ),
-    [slugRouteSendGuard, topicDetailSendGuard, businessAnalyticsHooks, chatFollowUpHooks],
+    [
+      slugRouteSendGuard,
+      topicDetailSendGuard,
+      businessAnalyticsHooks,
+      chatFollowUpHooks,
+      nextMessageSuggestionHooks,
+    ],
   );
 
   return (
@@ -188,24 +244,40 @@ const Conversation = memo(() => {
         <Flexbox
           className={styles.messageViewport}
           flex={1}
+          ref={messageViewportRef}
           width={'100%'}
           style={{
             overflowX: 'hidden',
             overflowY: 'auto',
             position: 'relative',
           }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+          onWheelCapture={reportActivity}
         >
           {topicPending ? (
             <TopicMigrationPlaceholder agentId={context.agentId} topicId={context.topicId} />
           ) : (
             <RenderProfiler region={'messages'}>
               <ChatList
+                enableTopicFind
                 printable
+                disableActionsBar={!!guestRun}
                 headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
+                itemContent={guestRun ? renderReadOnlyMessage : undefined}
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}
                 footerSlot={
-                  isSubagentThread ? (
+                  guestRun ? (
+                    <GuestRunHint run={guestRun} />
+                  ) : skillCapture.suggestion ? (
+                    <SkillCaptureBar
+                      agentId={context.agentId!}
+                      mutate={skillCapture.mutate}
+                      suggestion={skillCapture.suggestion}
+                      topicId={context.topicId!}
+                    />
+                  ) : isSubagentThread ? (
                     <Flexbox
                       horizontal
                       align={'center'}
@@ -230,10 +302,18 @@ const Conversation = memo(() => {
           )}
         </Flexbox>
       </SplitDropZone>
-      {!isSubagentThread && !topicPending && (
-        <MessageForwardFooter>
-          {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
-        </MessageForwardFooter>
+      {!isSubagentThread && !guestRun && !topicPending && (
+        <div
+          style={{ display: 'contents' }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+        >
+          <MessageForwardFooter>
+            <div ref={composerRef} style={{ flex: 'none' }}>
+              {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+            </div>
+          </MessageForwardFooter>
+        </div>
       )}
       {topicPending && (
         <Flexbox horizontal align={'center'} justify={'center'} paddingBlock={6} paddingInline={16}>

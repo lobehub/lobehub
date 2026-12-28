@@ -2,9 +2,18 @@
 
 import { HeterogeneousAgentSessionErrorCode } from '@lobechat/electron-client-ipc';
 import { ChatErrorType } from '@lobechat/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeHeterogeneousAgent } from '../transports/hetero/heterogeneousAgentExecutor';
+import {
+  claimLocalRunFee,
+  type LocalRunFeeClaim,
+  settleLocalRunFee,
+} from '../transports/hetero/localRunFee';
+import {
+  LOCAL_RUN_HEARTBEAT_MS,
+  trackLocalRunWaiting,
+} from '../transports/hetero/localRunHeartbeat';
 import {
   ccInit,
   ccResult,
@@ -16,6 +25,8 @@ import {
 
 const mockBeginFee = vi.fn();
 const mockFinishFee = vi.fn();
+const mockHeartbeat = vi.fn();
+const mockMeasure = vi.fn();
 const mockSendPrompt = vi.fn();
 const mockStartSession = vi.fn();
 const mockUpdateMessageError = vi.fn();
@@ -29,6 +40,8 @@ vi.mock('@/services/aiAgent', () => ({
   aiAgentService: {
     beginLocalHeteroRunFee: (...args: any[]) => mockBeginFee(...args),
     finishLocalHeteroRunFee: (...args: any[]) => mockFinishFee(...args),
+    heartbeatLocalHeteroRun: (...args: any[]) => mockHeartbeat(...args),
+    measureLocalHeteroRun: (...args: any[]) => mockMeasure(...args),
   },
 }));
 
@@ -100,7 +113,7 @@ describe('heterogeneousAgentExecutor run fee', () => {
     await executeHeterogeneousAgent(() => createMockStore(), defaultParams);
 
     expect(mockBeginFee).toHaveBeenCalledWith(
-      { topicId: 'topic-1' },
+      { agentId: 'agent-1', agentType: 'claude-code', topicId: 'topic-1' },
       { signal: expect.any(AbortSignal), workspaceId: null },
     );
     expect(mockBeginFee.mock.invocationCallOrder[0]).toBeLessThan(
@@ -180,6 +193,19 @@ describe('heterogeneousAgentExecutor run fee', () => {
       expect.anything(),
     );
     expect(mockFinishFee).not.toHaveBeenCalled();
+  });
+
+  it('does not start the CLI when the Workspace already runs as many tasks as it may', async () => {
+    mockBeginFee.mockRejectedValue(new Error(ChatErrorType.AgentConcurrencyLimitExceeded));
+
+    await executeHeterogeneousAgent(() => createMockStore(), defaultParams);
+
+    expect(mockStartSession).not.toHaveBeenCalled();
+    expect(mockUpdateMessageError).toHaveBeenCalledWith(
+      'ast-initial',
+      expect.objectContaining({ type: ChatErrorType.AgentConcurrencyLimitExceeded }),
+      expect.anything(),
+    );
   });
 
   it('still runs when the fee hold fails for another reason', async () => {
@@ -288,7 +314,6 @@ describe('heterogeneousAgentExecutor run fee', () => {
   });
 
   it.each([
-    ['a continuation', { continuesRun: true }],
     ['a transcript replay', { replayTranscript: true, resumeSessionId: 'cc-sess-1' }],
     ['a sub-agent', { context: { ...defaultParams.context, scope: 'sub_agent' as const } }],
     [
@@ -299,6 +324,149 @@ describe('heterogeneousAgentExecutor run fee', () => {
     await executeHeterogeneousAgent(() => createMockStore(), { ...defaultParams, ...overrides });
 
     expect(mockBeginFee).not.toHaveBeenCalled();
+    expect(mockMeasure).not.toHaveBeenCalled();
     expect(mockFinishFee).not.toHaveBeenCalled();
+  });
+
+  it('measures a continuation without holding a fee', async () => {
+    mockMeasure.mockResolvedValue({ feeId: 'local_hetero_2_time' });
+
+    await executeHeterogeneousAgent(() => createMockStore(), {
+      ...defaultParams,
+      continuesRun: true,
+    });
+
+    expect(mockBeginFee).not.toHaveBeenCalled();
+    expect(mockMeasure).toHaveBeenCalledWith(
+      { agentId: 'agent-1', agentType: 'claude-code', topicId: 'topic-1' },
+      { signal: expect.any(AbortSignal), workspaceId: null },
+    );
+    expect(mockFinishFee).toHaveBeenCalledWith(
+      expect.objectContaining({ feeId: 'local_hetero_2_time' }),
+      expect.anything(),
+    );
+  });
+
+  it('runs a continuation unmeasured, and never charges it, on a server without the endpoint', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockMeasure.mockRejectedValue(new Error('No such procedure'));
+
+    await executeHeterogeneousAgent(() => createMockStore(), {
+      ...defaultParams,
+      continuesRun: true,
+    });
+
+    expect(mockSendPrompt).toHaveBeenCalled();
+    expect(mockBeginFee).not.toHaveBeenCalled();
+    expect(mockFinishFee).not.toHaveBeenCalled();
+    // No fee was due, so the log must not send anyone looking for one.
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('run time will not be measured'),
+      expect.any(Error),
+    );
+    logged.mockRestore();
+  });
+
+  it('starts a continuation without waiting for its measurement, and ends it when the answer is late', async () => {
+    let answer!: (value: { feeId: string }) => void;
+    mockMeasure.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const context = { agentId: 'agent-1', scope: 'main', topicId: 'topic-1' } as const;
+    const claim: LocalRunFeeClaim = {};
+
+    await expect(claimLocalRunFee(claim, { context, continuesRun: true })).resolves.toBeUndefined();
+    await settleLocalRunFee(claim, { aborted: false, failed: false });
+    expect(mockFinishFee).not.toHaveBeenCalled();
+
+    answer({ feeId: 'local_hetero_2_late' });
+    await vi.waitFor(() =>
+      expect(mockFinishFee).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ feeId: 'local_hetero_2_late', reason: 'done' }),
+        expect.anything(),
+      ),
+    );
+    expect(claim.heartbeat).toBeUndefined();
+  });
+});
+
+describe('local run heartbeat', () => {
+  const context = { agentId: 'agent-1', scope: 'main', topicId: 'topic-1' } as const;
+  const event = (type: string, toolCallId = 'question-1') =>
+    ({ data: { toolCallId }, stepIndex: 0, timestamp: 0, type }) as any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    mockBeginFee.mockResolvedValue({ feeId: 'local_hetero_1_fee' });
+    mockFinishFee.mockResolvedValue({ success: true });
+    mockHeartbeat.mockResolvedValue({ success: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reports a question asked before the run had its id', async () => {
+    let answer!: (value: { feeId: string }) => void;
+    mockMeasure.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const claim: LocalRunFeeClaim = {};
+    await claimLocalRunFee(claim, { context, continuesRun: true });
+    trackLocalRunWaiting(claim, event('agent_intervention_request'));
+    expect(mockHeartbeat).not.toHaveBeenCalled();
+
+    answer({ feeId: 'local_hetero_2_time' });
+    await claim.measuring;
+    expect(mockHeartbeat).toHaveBeenCalledExactlyOnceWith(
+      { feeId: 'local_hetero_2_time', waiting: true },
+      expect.anything(),
+    );
+    clearInterval(claim.heartbeat);
+  });
+
+  it('beats once a minute until the run settles, even when the server refuses it', async () => {
+    mockHeartbeat.mockRejectedValue(new Error('No such procedure'));
+    const claim: LocalRunFeeClaim = {};
+    await claimLocalRunFee(claim, { context });
+
+    await vi.advanceTimersByTimeAsync(LOCAL_RUN_HEARTBEAT_MS * 3);
+    expect(mockHeartbeat).toHaveBeenCalledTimes(3);
+
+    await settleLocalRunFee(claim, { aborted: false, failed: false });
+    await vi.advanceTimersByTimeAsync(LOCAL_RUN_HEARTBEAT_MS * 3);
+    expect(mockHeartbeat).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports a question to the user and its answer at once, each only once', async () => {
+    const claim: LocalRunFeeClaim = {};
+    await claimLocalRunFee(claim, { context });
+
+    trackLocalRunWaiting(claim, event('tool_start'));
+    trackLocalRunWaiting(claim, event('agent_intervention_request'));
+    trackLocalRunWaiting(claim, event('agent_intervention_request'));
+    trackLocalRunWaiting(claim, event('agent_intervention_response'));
+
+    expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true, false]);
+    await settleLocalRunFee(claim, { aborted: false, failed: false });
+  });
+
+  it('works again once every question is over, answered or returned without an answer', async () => {
+    const claim: LocalRunFeeClaim = {};
+    await claimLocalRunFee(claim, { context });
+
+    trackLocalRunWaiting(claim, event('agent_intervention_request', 'question-1'));
+    trackLocalRunWaiting(claim, event('agent_intervention_request', 'question-2'));
+    trackLocalRunWaiting(claim, event('tool_result', 'another-tool'));
+    trackLocalRunWaiting(claim, event('agent_intervention_response', 'question-1'));
+    expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true]);
+
+    trackLocalRunWaiting(claim, event('tool_result', 'question-2'));
+    expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true, false]);
+    await settleLocalRunFee(claim, { aborted: false, failed: false });
+  });
+
+  it('starts no heartbeat for a run the server does not follow', async () => {
+    await claimLocalRunFee({}, { context, replayTranscript: true });
+    await vi.advanceTimersByTimeAsync(LOCAL_RUN_HEARTBEAT_MS * 2);
+
+    expect(mockHeartbeat).not.toHaveBeenCalled();
   });
 });
