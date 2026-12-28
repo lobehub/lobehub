@@ -211,7 +211,8 @@ knows the device nor reads the Redis of LobeHub.
   read.
 - Clients get these calls through the gateway they follow runs at. One without
   the relay routes for runs of this engine makes the call fail with
-  `relay_unsupported`, and new topics start on the previous engine.
+  `relay_unsupported`. Where the settings already show that, new topics start on
+  the previous engine.
 
 ## Optional bridge routes
 
