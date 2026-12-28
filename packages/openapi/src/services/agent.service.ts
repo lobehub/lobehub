@@ -6,6 +6,7 @@ import type { FileItem, KnowledgeBaseItem, NewAgent } from '@/database/schemas';
 import { agents, agentsToSessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { getNewAgentPlugins } from '@/database/utils/agentConfig';
+import { keepStoredHarness } from '@/database/utils/agentEngine';
 import { idGenerator, randomSlug } from '@/database/utils/idGenerator';
 import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
 import { TrashService } from '@/server/services/trash';
@@ -243,10 +244,11 @@ export class AgentService extends BaseService {
           // Same reason as `agencyConfig` above: the schema exposes 13 of
           // `LobeAgentChatConfig`'s fields, so replacing the object would drop
           // the two dozen a caller has no way to send back.
-          updateData.chatConfig =
+          updateData.chatConfig = keepStoredHarness(
             request.chatConfig === null
               ? null
-              : mergeJsonPatch(existingAgent.chatConfig, request.chatConfig);
+              : mergeJsonPatch(existingAgent.chatConfig, request.chatConfig),
+          );
         }
         if (request.description !== undefined) updateData.description = request.description ?? null;
         if (request.plugins !== undefined) updateData.plugins = request.plugins;

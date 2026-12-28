@@ -8,6 +8,7 @@ export const mockAgents = () => ({
     getBuiltinAgent: vi.fn(),
     getSessionConfig: vi.fn(),
     queryAgents: vi.fn(),
+    setAgentHarness: vi.fn(),
     updateAgentConfig: vi.fn(),
     updateAgentMeta: vi.fn(),
   },

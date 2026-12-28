@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -101,11 +102,17 @@ type candidate struct {
 	due   time.Time
 }
 
-// ready is how many turns that are due a worker looks at.
-const ready = 1024
+const (
+	// ready is how many turns that are due a worker looks at.
+	ready = 1024
+	// crowd is how many turns that waited longest are as good as each other. If
+	// all workers wanted the very first one, a claim would cost each of them a
+	// command.
+	crowd = 64
+)
 
-// Next claims the due turn whose group holds the fewest places here. It returns
-// nil when there is nothing to do.
+// Next claims a due turn whose group holds the fewest places here, one of those
+// that waited longest. It returns nil when there is nothing to do.
 func (l *Ledger) Next(ctx context.Context, room Room) (*Claim, string, error) {
 	found, err := l.book.Due(ctx, "due", ready)
 	if err != nil || len(found) == 0 {
@@ -118,6 +125,16 @@ func (l *Ledger) Next(ctx context.Context, room Room) (*Claim, string, error) {
 	slices.SortStableFunc(due, func(a, b candidate) int {
 		return cmp.Or(room.Running[a.group]-room.Running[b.group], a.due.Compare(b.due))
 	})
+	for rest := due; len(rest) > 0; {
+		here := room.Running[rest[0].group]
+		end := slices.IndexFunc(rest, func(c candidate) bool { return room.Running[c.group] != here })
+		if end < 0 {
+			end = len(rest)
+		}
+		equal := rest[:min(end, crowd)]
+		rand.Shuffle(len(equal), func(i, j int) { equal[i], equal[j] = equal[j], equal[i] })
+		rest = rest[len(equal):]
+	}
 	// Those that cannot be claimed after all are on the list by mistake, or have
 	// to wait for another worker.
 	var others []agenda.Seen

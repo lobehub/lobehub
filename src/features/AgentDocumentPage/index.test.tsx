@@ -47,7 +47,7 @@ vi.mock('@/features/Portal/Document/SourceEditor', () => ({
   ),
 }));
 
-vi.mock('@/features/EditorCanvas/CharLimitBanner', () => ({ default: () => null }));
+vi.mock('@/features/EditorCanvas/SizeLimitBanner', () => ({ default: () => null }));
 
 const chatState = vi.hoisted(() => ({
   current: { activeAgentId: undefined, activeTopicId: undefined } as Record<string, unknown>,

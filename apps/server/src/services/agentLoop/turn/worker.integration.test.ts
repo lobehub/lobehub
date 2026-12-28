@@ -618,7 +618,7 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
 
   describe('an agent that is mentioned directly', () => {
     const [mentionedId, externalId] = ['agt_mentioned', 'agt_external'];
-    const user = { userId } as never;
+    const user = { clientCapabilities: ['go-v1'], userId } as never;
     const [chat, run, message] = [
       aiChatRouter.createCaller(user),
       aiAgentRouter.createCaller(user),

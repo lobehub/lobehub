@@ -86,7 +86,7 @@ describe('a server without the Go engine it was made for', () => {
 
   it('keeps the choice of a user for the time the engine is there', async () => {
     const { id } = await model.create({ agentId, title: 'Old' });
-    await model.updateMetadata(id, { harness: 'go-v1' });
+    await model.upgradeHarness(id, { at: new Date().toISOString(), by: userId, source: 'user' });
     expect((await stored(id))?.harness).toBe('go-v1');
   });
 

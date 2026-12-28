@@ -6,6 +6,8 @@ import Projects from './index';
 
 const mocks = vi.hoisted(() => ({
   canManage: true,
+  isHydrated: true,
+  isValidating: false,
   openCreateProjectModal: vi.fn(),
   projects: [] as { id: string; name: string; slug?: string }[] | undefined,
 }));
@@ -32,8 +34,8 @@ vi.mock('@/store/project', () => ({
   useLoadedProjectList: () => mocks.projects,
   useProjectStore: () => () => ({
     error: undefined,
-    isHydrated: true,
-    isValidating: false,
+    isHydrated: mocks.isHydrated,
+    isValidating: mocks.isValidating,
     revalidate: vi.fn(),
   }),
 }));
@@ -56,6 +58,8 @@ const renderSection = () =>
 describe('HomeSidebar Projects section', () => {
   beforeEach(() => {
     mocks.canManage = true;
+    mocks.isHydrated = true;
+    mocks.isValidating = false;
     mocks.projects = [];
     mocks.openCreateProjectModal.mockClear();
   });
@@ -81,5 +85,23 @@ describe('HomeSidebar Projects section', () => {
 
     expect(screen.getByText('LobeHub')).toBeInTheDocument();
     expect(screen.queryByText('sidebar.emptyAction')).toBeNull();
+  });
+
+  it('hides the header spinner on cold cache miss before projects have loaded', () => {
+    mocks.projects = undefined;
+    mocks.isHydrated = true;
+    mocks.isValidating = true;
+    const { container } = renderSection();
+
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('shows the header spinner when revalidating a loaded project list', () => {
+    mocks.projects = [{ id: 'p1', name: 'LobeHub' }];
+    mocks.isHydrated = true;
+    mocks.isValidating = true;
+    const { container } = renderSection();
+
+    expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
   });
 });

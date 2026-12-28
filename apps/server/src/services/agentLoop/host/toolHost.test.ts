@@ -1015,6 +1015,69 @@ describe('questions of an MCP server', () => {
     expect(callTool).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['is handed over', 'other'],
+    ['is taken', 'owner'],
+  ])('gets the answer to an open call although Redis fails while it %s', async (_name, broken) => {
+    const store = memoryStore();
+    const callTool = vi.spyOn(mcpService, 'callTool').mockImplementation(async (params: any) => {
+      const reply = await params.elicitation.host.request(requests.name, {
+        signal: params.elicitation.signal,
+      });
+      return { content: `got ${reply.content?.name ?? reply.action}`, state: {}, success: true };
+    });
+    /** Every kind of access to the answer fails once. */
+    const failing = new Set(['delete', 'get', 'set', 'setNew']);
+    const flaky = Object.fromEntries(
+      Object.entries(store).map(([name, run]) => [
+        name,
+        async (key: string, ...rest: unknown[]) => {
+          if (`${key}`.startsWith('tool:answer') && failing.delete(name))
+            throw new Error('Redis does not answer');
+          return (run as (...all: unknown[]) => unknown)(key, ...rest);
+        },
+      ]),
+    ) as unknown as HostStore;
+    const hostOf = (name: string) =>
+      new ToolHost(services(db, { store: name === broken ? flaky : store }));
+    const [owner, other] = [hostOf('owner'), hostOf('other')];
+    const { continuation } = await suspended(owner);
+    const reply = await message({
+      answerJson: '{"input":{"action":"accept","content":{"name":"Ann"}}}',
+      continuation,
+    });
+    // Go sends it again until there is a result.
+    let refused = 0;
+    while ((await codeOf(other.execute(reply, never))) === Code.Unavailable) refused += 1;
+    expect(refused).toBeLessThan(5);
+    expect((await executeResult(other, reply)).content).toBe('got Ann');
+    expect(callTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count an answered call as lost while it goes on', async () => {
+    const store = memoryStore();
+    const end = Promise.withResolvers<void>();
+    const goesOn = Promise.withResolvers<void>();
+    vi.spyOn(mcpService, 'callTool').mockImplementation(async (params: any) => {
+      await params.elicitation.host.request(requests.name, { signal: params.elicitation.signal });
+      goesOn.resolve();
+      await end.promise;
+      return { content: 'done', state: {}, success: true };
+    });
+    const { continuation } = await suspended(new ToolHost(services(db, { store })));
+    const reply = await message({ answerJson: '{"input":{"action":"decline"}}', continuation });
+    const send = () => executeResult(new ToolHost(services(db, { store })), reply);
+    const first = send();
+    await goesOn.promise;
+    // The first request was cut off, and Go sends it again while the tool is at work. That is
+    // longer than an answer may wait for its call.
+    const again = send();
+    await new Promise((resolve) => setTimeout(resolve, 11_000));
+    end.resolve();
+    const results = await Promise.all([first, again]);
+    expect(results.map(({ content }) => content)).toEqual(['done', 'done']);
+  }, 30_000);
+
   it('gives up an open call whose process is gone', async () => {
     const owner = new ToolHost(services(db));
     vi.spyOn(mcpService, 'callTool').mockImplementation(async (params: any) => {

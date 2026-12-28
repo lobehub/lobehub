@@ -32,6 +32,8 @@ import { FileService } from '@/server/services/file';
 import { resolvePageAccess } from '@/server/services/pageCollab';
 import { snapshotPageThroughRoom } from '@/server/services/pageCollab/bodyWriter';
 import { dropPageRooms } from '@/server/services/pageCollab/notify';
+import { leaveBlockedPageRoom } from '@/server/services/pageCollab/singleWriter';
+import { withStoredPageSize } from '@/server/services/pageCollab/size';
 import {
   assertCanPerformResourceAction,
   buildResourcePermissionState,
@@ -333,7 +335,9 @@ export const documentRouter = router({
       // KB-scoped documents inherit the KB's public visibility, so direct
       // reads must honor the restricted-KB (member No-access) policy too.
       await assertContentsNotInRestrictedKnowledgeBase(ctx, [input.id]);
-      const doc = await getDocumentForViewer(ctx, input.id);
+      const found = await getDocumentForViewer(ctx, input.id);
+      // Its size against the plan, for the reader's size notice.
+      const doc = found ? await withStoredPageSize(found) : found;
       // `source` is a storage key for file-backed documents; sign it so PDF viewers
       // and downloads receive a usable URL. Absolute URLs (web sources) pass through.
       if (
@@ -423,6 +427,23 @@ export const documentRouter = router({
         writeSource: 'user',
       });
       return { recorded };
+    }),
+
+  /**
+   * Leaves a page's room that refuses every edit because the page is past its
+   * plan's size limit ("switch to single-writer to trim"). The room is dropped
+   * (its edits were never saved) and tells every member to edit the stored body
+   * one at a time; a room no longer blocked stays, and the page's size comes back.
+   */
+  leaveBlockedRoom: documentProcedure
+    .use(withScopedPermission('document:update'))
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertContentsNotInRestrictedKnowledgeBase(ctx, [input.id]);
+      if ((await resolvePageAccess(ctx.serverDB, ctx.userId, input.id)) !== 'edit') {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'No permission to edit this page' });
+      }
+      return leaveBlockedPageRoom(ctx.serverDB, input.id);
     }),
 
   getFolderBreadcrumb: documentProcedure

@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import AsyncError from '@/components/AsyncError';
 import { HtmlDocumentFrame } from '@/components/HtmlPreview';
 import ArticleSketch from '@/components/Skeleton/Sketch/Article';
-import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
+import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import FileNotFound from '@/features/FileNotFound';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
 import TableOfContents, { TOC_RAIL_GUTTER } from '@/features/PageEditor/TableOfContents';
@@ -115,9 +115,9 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
       await performSave(documentId, undefined, { saveSource: 'manual' });
       const latestDocument = useDocumentStore.getState().documents[documentId];
       if (latestDocument?.isDirty) {
-        // A length refusal already has its toast and banner; a second, vaguer
+        // A size refusal already has its toast and banner; a second, vaguer
         // "save failed" line would only repeat it.
-        setError(latestDocument.charLimitError ? undefined : t('skillFrontmatter.saveFailed'));
+        setError(latestDocument.sizeLimitError ? undefined : t('skillFrontmatter.saveFailed'));
         return;
       }
 
@@ -256,7 +256,7 @@ const DocumentBody = memo(() => {
         {/* Above the scroll host, so the plan page-size notice stays in view. */}
         {(renderMode.mode === 'editor' || renderMode.mode === 'highlight') && (
           <Flexbox paddingInline={16}>
-            <CharLimitBanner documentId={documentId} />
+            <SizeLimitBanner documentId={documentId} />
           </Flexbox>
         )}
         <div

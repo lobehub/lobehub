@@ -2,14 +2,14 @@
 import { AGENT_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { checkDocumentCharLimit } from '@/business/server/document/writeLimit';
+import { checkDocumentSizeLimit } from '@/business/server/document/writeLimit';
 import { AgentAccess } from '@/database/models/agentDocuments';
 
 import { AgentDocumentVfsService } from './index';
 import { db, mockAgentDocumentModel, resetVfsMocks, userId } from './testUtils';
 
 vi.mock('@/business/server/document/writeLimit', () => ({
-  checkDocumentCharLimit: vi.fn(),
+  checkDocumentSizeLimit: vi.fn(),
 }));
 
 vi.mock('@/database/models/agentDocuments', () => ({
@@ -30,7 +30,7 @@ vi.mock('../file', () => ({
   }),
 }));
 
-const check = vi.mocked(checkDocumentCharLimit);
+const check = vi.mocked(checkDocumentSizeLimit);
 
 const ctx = { agentId: 'agent-1' };
 
@@ -46,11 +46,11 @@ const existingDoc = (content: string) => ({
   updatedAt: new Date('2024-01-02T00:00:00.000Z'),
 });
 
-describe('AgentDocumentVfsService per-document character limit', () => {
+describe('AgentDocumentVfsService per-document size limit', () => {
   beforeEach(() => {
     resetVfsMocks();
     check.mockReset();
-    check.mockResolvedValue({ allowed: false, limit: 10, plan: 'free' });
+    check.mockResolvedValue({ limit: 10, plan: 'free' });
     mockAgentDocumentModel.create.mockResolvedValue(existingDoc('x'));
     mockAgentDocumentModel.update.mockResolvedValue(undefined);
   });
@@ -61,7 +61,7 @@ describe('AgentDocumentVfsService per-document character limit', () => {
     const service = new AgentDocumentVfsService(db, userId);
 
     await expect(service.write('./notes.md', 'x'.repeat(50), ctx)).rejects.toMatchObject({
-      cause: { data: { code: 'DocumentCharLimitExceeded', limit: 10 } },
+      cause: { data: { code: 'DocumentSizeLimitExceeded', limit: 10 } },
     });
     expect(mockAgentDocumentModel.create).not.toHaveBeenCalled();
   });
@@ -73,7 +73,7 @@ describe('AgentDocumentVfsService per-document character limit', () => {
 
     await expect(
       service.write('./notes.md', 'x'.repeat(50), ctx, { contentFormat: 'raw' }),
-    ).rejects.toMatchObject({ cause: { data: { code: 'DocumentCharLimitExceeded' } } });
+    ).rejects.toMatchObject({ cause: { data: { code: 'DocumentSizeLimitExceeded' } } });
     expect(mockAgentDocumentModel.update).not.toHaveBeenCalled();
   });
 
@@ -96,12 +96,24 @@ describe('AgentDocumentVfsService per-document character limit', () => {
     (service as any).deps.writeThroughRoom = writeThroughRoom;
 
     await expect(service.write('./notes.md', 'x'.repeat(50), ctx)).rejects.toMatchObject({
-      cause: { data: { code: 'DocumentCharLimitExceeded' } },
+      cause: { data: { code: 'DocumentSizeLimitExceeded' } },
     });
     expect(mockAgentDocumentModel.update).not.toHaveBeenCalled();
   });
 
-  it('allows a rewrite that does not make an over-limit document longer', async () => {
+  it('saves a raw rewrite that grows into the grace band', async () => {
+    mockAgentDocumentModel.findByParentAndFilename.mockResolvedValue(existingDoc('short'));
+
+    const service = new AgentDocumentVfsService(db, userId);
+    await service.write('./notes.md', 'x'.repeat(11), ctx, { contentFormat: 'raw' });
+
+    expect(check).toHaveBeenCalledWith(
+      expect.objectContaining({ bodyBytes: 11, previousBytes: 5 }),
+    );
+    expect(mockAgentDocumentModel.update).toHaveBeenCalled();
+  });
+
+  it('allows a rewrite that does not make an over-limit document larger', async () => {
     mockAgentDocumentModel.findByParentAndFilename.mockResolvedValue(existingDoc('x'.repeat(100)));
 
     const service = new AgentDocumentVfsService(db, userId);

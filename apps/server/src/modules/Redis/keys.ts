@@ -383,6 +383,16 @@ export const RedisKeys = {
      * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
      */
     topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
+    /**
+     * Circuit breaker of the background topic summary for one payer and model.
+     * Full key: aiGeneration:topic_summary_breaker:v1:{userId}:{workspaceId}:{provider}:{model}:{part}
+     */
+    topicSummaryBreaker: (
+      target: { model: string; provider: string; userId: string; workspaceId?: string },
+      part: 'failures' | 'open' | 'opens' | 'probe',
+    ): string =>
+      // Users name their own providers and models, so either may contain the separator.
+      `topic_summary_breaker:v1:${target.userId}:${target.workspaceId ?? ''}:${encodeURIComponent(target.provider)}:${encodeURIComponent(target.model)}:${part}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.
@@ -447,6 +457,12 @@ export const RedisKeys = {
      * Full key: lobechat:page_room_state:v1:{documentId}
      */
     pageRoomState: (documentId: string): string => `page_room_state:v1:${documentId}`,
+    /**
+     * Set while a page's members left its size-blocked room to edit it alone; a new
+     * room is refused while it is set and the page's edit lock is held.
+     * Full key: lobechat:page_single_writer:v1:{documentId}
+     */
+    pageSingleWriter: (documentId: string): string => `page_single_writer:v1:${documentId}`,
     /**
      * When one conversation's temporary cloud sandbox was last used, seen alive, and found recycled.
      * Full key: lobechat:ephemeral_sandbox:v1:{userId}:{topicId}

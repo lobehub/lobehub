@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDocumentStore } from '@/store/document';
 import { useUserStore } from '@/store/user';
 
-import { markRoomUnreadable, resetRoomFallbacks } from './roomFallback';
+import { markRoomTooLarge, markRoomUnreadable, resetRoomFallbacks } from './roomFallback';
 import { usePageCollabEligible } from './usePageCollab';
 
 const serverConfig = vi.hoisted(() => ({
@@ -41,6 +41,14 @@ describe('usePageCollabEligible', () => {
   it('keeps a page whose room this client cannot read on its stored body', () => {
     loadDocument('ws_1');
     markRoomUnreadable('doc_1');
+
+    expect(renderHook(() => usePageCollabEligible('doc_1')).result.current).toBe(false);
+  });
+
+  // Its body saves over HTTP under the edit lock, like a page without rooms.
+  it('keeps a page too large for its room on its stored body', () => {
+    loadDocument('ws_1');
+    markRoomTooLarge('doc_1');
 
     expect(renderHook(() => usePageCollabEligible('doc_1')).result.current).toBe(false);
   });

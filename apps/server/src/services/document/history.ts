@@ -12,6 +12,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 
 import { releaseDocumentBodyKeys, resolveDocumentBody, toStoredDocumentBody } from './bodyStorage';
+import { isLargeDocumentEnabled } from './largeDocumentGate';
 import type {
   CompareDocumentHistoryItemsParams,
   CompareDocumentHistoryItemsResult,
@@ -95,7 +96,11 @@ export class DocumentHistoryService {
 
     const editorIds = mergeEditorIds(params.editorIds);
     // Resolved only when a version is written: a joined llm_call run writes none.
-    const storedBody = () => toStoredDocumentBody(params.documentId, params.editorData);
+    const storedBody = () =>
+      toStoredDocumentBody(params.documentId, params.editorData, {
+        // The flag of the writer, read only for a body large enough to tier.
+        largeDocument: () => isLargeDocumentEnabled(this.userId),
+      });
 
     // One agent run keeps one version: the state before its first edit. Later
     // edits of the same run only join their editors to it.
