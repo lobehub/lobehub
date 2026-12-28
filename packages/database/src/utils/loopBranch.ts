@@ -6,6 +6,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { threads, topics } from '../schemas/topic';
 import type { LobeChatDatabase } from '../type';
 import { lacksGo } from './agentEngine';
+import { storedObject } from './jsonObject';
 
 export type BranchOwner = { userId: string; workspaceId?: string | null };
 export type BranchHead = {
@@ -99,7 +100,7 @@ export async function writeBranch(
   next: BranchHead,
 ) {
   const table = threadId ? threads : topics;
-  const input = sql`coalesce(nullif(${table.metadata},'null'::jsonb),'{}'::jsonb)`;
+  const input = storedObject(table.metadata);
   const matches = expected
     ? sql`${table.metadata}->'loopBranch'=${JSON.stringify(expected)}::jsonb`
     : sql`not jsonb_exists(${input},'loopBranch')`;

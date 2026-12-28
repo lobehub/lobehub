@@ -4,6 +4,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { storedObject } from '@/database/utils/jsonObject';
 
 import { type HostOperation, isEnded } from '../host/operation';
 
@@ -226,7 +227,7 @@ export async function endUnstarted(
           error
             ? { content: '', error }
             : {
-                metadata: sql`coalesce(${messages.metadata}, '{}'::jsonb) || '{"interruptedMidStream": true}'::jsonb`,
+                metadata: sql`${storedObject(messages.metadata)} || '{"interruptedMidStream": true}'::jsonb`,
               },
         )
         .where(eq(messages.id, answerId));

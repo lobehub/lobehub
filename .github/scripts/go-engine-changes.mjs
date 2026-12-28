@@ -5,7 +5,8 @@
  * at the names of the files.
  *
  * Usage: node .github/scripts/go-engine-changes.mjs
- * Reads the merge commit of the pull request, whose first parent is the target branch.
+ * Reads the merge commit of the pull request, whose first parent is the target branch, and
+ * PR_TITLE, PR_BRANCH, PR_AUTHOR and PR_AUTHOR_TYPE.
  *
  * Node builtins only: runs before dependencies are installed.
  */
@@ -14,9 +15,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const { EMPTY_VALUES, GO_ENGINE_FIELD, stripComments } = createRequire(import.meta.url)(
-  './pr-admission-check.cjs',
-);
+const { EMPTY_VALUES, GO_ENGINE_FIELD, isAutomated, stripComments } = createRequire(
+  import.meta.url,
+)('./pr-admission-check.cjs');
 
 const GO_ENGINE = 'go/loop/';
 
@@ -62,6 +63,14 @@ export const findUnfollowed = (files, body, { copied = COPIED, engine = [GO_ENGI
   return changed.length > 0 && !readReason(body) ? changed : [];
 };
 
+/**
+ * Releases, syncs between the branches and pull requests of bots bring what was checked before.
+ * Drafts and those of the team are checked like all others.
+ */
+export const isSkipped = ({ author, authorType, branch, title }) =>
+  isAutomated({ head: { ref: branch }, title, user: { login: author, type: authorType } }) ||
+  /^sync\/main-to-canary-/.test(branch ?? '');
+
 /** What the pull request changes, from its merge commit. */
 export const changedFiles = () =>
   // Without rename detection, a file that moved away is listed too.
@@ -73,6 +82,14 @@ export const changedFiles = () =>
     .filter(Boolean);
 
 const main = () => {
+  const { PR_AUTHOR, PR_AUTHOR_TYPE, PR_BRANCH, PR_TITLE } = process.env;
+  const pr = {
+    author: PR_AUTHOR,
+    authorType: PR_AUTHOR_TYPE,
+    branch: PR_BRANCH,
+    title: PR_TITLE,
+  };
+  if (isSkipped(pr)) return console.log('Not checked: a release, a sync or a bot.');
   const unfollowed = findUnfollowed(changedFiles(), process.env.PR_BODY);
   if (unfollowed.length === 0) return console.log('Go follows, or does not have to.');
   console.log(

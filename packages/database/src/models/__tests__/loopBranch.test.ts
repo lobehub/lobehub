@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -75,5 +75,15 @@ describe('branch ownership', () => {
       threadId,
     });
     expect(await mark({})).toEqual({ ...turn, childOperations: [] });
+  });
+  it.each(['null', '[{"title":"lost"}]'])('starts a branch over stored %s', async (metadata) => {
+    await db
+      .update(topics)
+      .set({ metadata: sql`${metadata}::jsonb` })
+      .where(eq(topics.id, topicId));
+    const head = initialBranch();
+    expect(await writeBranch(db, owner, topicId, null, null, head)).toBe(true);
+    const [row] = await db.select().from(topics).where(eq(topics.id, topicId));
+    expect(row.metadata).toEqual({ loopBranch: head });
   });
 });
