@@ -175,6 +175,9 @@ type Config struct {
 	Idle func(turn string, open []Awaited) bool
 	// After is time.After for the pause before a request is sent again.
 	After func(time.Duration) <-chan time.Time
+	// Recorded says that Models has the answers of the user's devices too, so
+	// that none is asked.
+	Recorded bool
 }
 
 // Engine runs the turns that the ledger hands out.

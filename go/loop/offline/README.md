@@ -135,7 +135,8 @@ An iteration:
 - `calls[].answer` needs `content`, `reasoning`, `toolCalls`, `finishReason` and
   `usage`; `null` is fine. `toolCalls` are the ones the model sent: `id`, `type`,
   `function.name`, `function.arguments`. Optional: `thinking`, `contentParts`,
-  `reasoningParts`, `speed`, `grounding`, `cacheTtlSeconds`, `answerFromThinking`.
+  `reasoningParts`, `speed`, `grounding`, `cacheTtlSeconds`, `answerFromThinking`,
+  `usageEstimated`.
 - `calls[].error` is the value the model runtime threw. Without `errorType` it
   needs `name`. Only an `Error` that was thrown while the reply was read has a
   `name`. With an `answer` beside it, the reply broke off.

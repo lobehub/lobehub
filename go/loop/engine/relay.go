@@ -83,7 +83,7 @@ func relays(route *loopv1.ModelRoute) bool { return route.GetRelay() != nil }
 // caller is what sends a request. The relay reads the turn here and not while
 // the request is out.
 func (t *turn) caller(request *Request) func(context.Context, *Request, func(provider.Event) error) (*provider.Completion, error) {
-	if !relays(request.Route) {
+	if t.Recorded || !relays(request.Route) {
 		return t.Models.Call
 	}
 	route := request.Route
