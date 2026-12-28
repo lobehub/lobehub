@@ -2,8 +2,8 @@ package replay
 
 import (
 	"context"
-	"errors"
 	"crypto/rand"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
