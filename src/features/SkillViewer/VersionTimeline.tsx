@@ -6,7 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { HistoryIcon } from 'lucide-react';
-import { memo } from 'react';
+import { Fragment, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { SkillVersion } from '@/services/skill';
@@ -51,9 +51,18 @@ const styles = stylex.create({
     width: 1,
   },
   time: {
-    flexShrink: 0,
     paddingBlockStart: 3,
-    width: 100,
+    whiteSpace: 'nowrap',
+  },
+  // The time column is as wide as its longest time, whatever the language.
+  timeline: {
+    columnGap: 12,
+    display: 'grid',
+    flex: '1',
+    gridAutoRows: 'max-content',
+    gridTemplateColumns: 'max-content auto minmax(0, 1fr)',
+    overflowY: 'auto',
+    padding: 16,
   },
 });
 
@@ -72,7 +81,7 @@ const VersionTimeline = memo<{
     );
 
   return (
-    <Flexbox flex={1} paddingBlock={16} paddingInline={16} style={{ overflowY: 'auto' }}>
+    <div {...stylex.props(styles.timeline)}>
       {versions.map((version, index) => {
         const current = version.version === latestVersion;
         const createdAt = dayjs(version.createdAt);
@@ -80,7 +89,7 @@ const VersionTimeline = memo<{
         const last = index === versions.length - 1;
 
         return (
-          <Flexbox horizontal gap={16} key={version.id}>
+          <Fragment key={version.id}>
             <Text
               className={stylex.props(styles.time).className}
               fontSize={12}
@@ -94,7 +103,7 @@ const VersionTimeline = memo<{
               <span {...stylex.props(styles.dot, current && styles.dotCurrent)} />
               <span {...stylex.props(styles.lineTail, last && styles.hidden)} />
             </div>
-            <Flexbox flex={1} gap={6} paddingBlock={'2px 20px'} style={{ minWidth: 0 }}>
+            <Flexbox gap={6} paddingBlock={'2px 20px'} style={{ minWidth: 0 }}>
               <Flexbox horizontal align={'center'} gap={6}>
                 <Tag size={'small'}>{`v${version.version}`}</Tag>
                 {current && (
@@ -107,10 +116,10 @@ const VersionTimeline = memo<{
                 {version.note || t('agentOwnedSkill.versions.noNote')}
               </Text>
             </Flexbox>
-          </Flexbox>
+          </Fragment>
         );
       })}
-    </Flexbox>
+    </div>
   );
 });
 
