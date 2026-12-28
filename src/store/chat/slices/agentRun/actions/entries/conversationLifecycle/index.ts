@@ -96,8 +96,8 @@ import {
 } from '@/store/chat/utils/activeTopicDocumentContext';
 import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
-import { renderedTail } from '@/store/chat/utils/loopBranch';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { renderedTail } from '@/store/chat/utils/renderedTail';
 import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getElectronStoreState } from '@/store/electron';
@@ -130,6 +130,7 @@ import { preparePageConversation } from '../pageConversation';
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
+import { resolveComposerRuntime } from './composerRuntime';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
 import { mergeTopicMetadata } from './mergeTopicMetadata';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
@@ -140,7 +141,6 @@ import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
 import {
   acceptsGatewayHandoff,
-  resolveComposerRuntime,
   resolveSendHarness,
   shouldUseGateway,
 } from './sendHarness';
@@ -477,6 +477,7 @@ export class ConversationLifecycleActionImpl {
     let forceNewTopicFromExisting = false;
     if (commandOverrides.forceNewTopic) {
       const hasFile = files && files.length > 0;
+      // If no message content besides the action tag and no files, just navigate to a new topic without sending
       if (!hasNonActionContent(editorData) && !hasFile) {
         await this.#get().switchTopic(null);
         return;
@@ -485,8 +486,10 @@ export class ConversationLifecycleActionImpl {
       if (context.topicId) {
         const originalTopic = topicSelectors.getTopicById(context.topicId)(this.#get());
         const topicTitle = originalTopic?.title || '';
+        // Inject referTopic into content for LLM context
         const referTag = `<refer_topic name="${topicTitle}" id="${context.topicId}" />`;
         message = `${referTag}\n${message}`;
+        // Inject refer-topic node into editorData for rich text display
         editorData = injectReferTopicNode(editorData, context.topicId, topicTitle);
         forceNewTopicFromExisting = true;
       }
@@ -531,7 +534,10 @@ export class ConversationLifecycleActionImpl {
 
     const activePageDocumentId = await preparePageConversation(context);
 
-    // Decide before the optimistic topic gets its client-minted ID.
+    // Whether this send has to create the topic. From here on this flag — NOT
+    // `!operationContext.topicId` — is the "new topic" test: the conversation
+    // adopts its client-minted topic id below, so the context CARRIES a topicId
+    // for a topic that does not exist on the server yet.
     const willCreateNewTopic = !context.topicId;
 
     // The optimistic topic, its messages and the server share one final id.
@@ -883,7 +889,10 @@ export class ConversationLifecycleActionImpl {
     }
     throwIfSendAborted(signal);
 
-    // Build the lifecycle for the transport that actually accepted the message.
+    // Shared run lifecycle for the post-persist topic-title hook. Built once here
+    // so all three runtime branches fire the SAME `afterUserMessagePersisted`
+    // — gateway/hetero previously had no LLM title before the unified lifecycle.
+    // `parentMessage*` are unused by this hook.
     const sendRunScope: RunScope =
       operationContext.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
     const sendRunLifecycle = (acceptedRuntime = runtimeType) =>
@@ -1100,7 +1109,10 @@ export class ConversationLifecycleActionImpl {
       resolveBuilderTarget(operationContext, this.#get()),
     );
 
-    // Keep the resolved cwd/repos metadata on the optimistic row for rollback.
+    // The sidebar row was already inserted (title + model) before the awaits
+    // above; the cwd/repos metadata only resolves here, so patch it on now.
+    // `optimisticTopic` keeps carrying the full snapshot for the resolve /
+    // rollback helpers below.
     const optimisticTopic: OptimisticTopicPlaceholder | undefined = mintedTopicId
       ? {
           id: mintedTopicId,
@@ -1564,9 +1576,13 @@ export class ConversationLifecycleActionImpl {
       };
     }
 
+    // ── Gateway mode: skip sendMessageInServer, let execAgentTask handle everything ──
     const sendViaGateway = async () => {
       try {
-        // Keep the send operation alive until admission; a later Stop interrupts the persisted turn.
+        // Pass `sendMessage` as `parentOperationId`: executeGatewayAgent completes it once
+        // phase-1 init finishes, so the send button doesn't flicker back during the
+        // round-trip. Once the request is out the server persists the turn, so a Stop
+        // keeps it in the chat instead of handing the text back to the composer.
         const result = await this.#get().executeGatewayAgent({
           browserSubmittedAt,
           // Ids and branch tail the optimistic rows render under; the server honours
@@ -1577,7 +1593,11 @@ export class ConversationLifecycleActionImpl {
             userMessageId: tempId,
             userMessageParentId: willCreateNewTopic ? undefined : parentId,
           },
-          // New topic IDs belong in clientIds until admission; keep the optimistic UI bucket.
+          // Execution context: what the SERVER should act on. While creating,
+          // the topic exists only client-side, so the server must see no
+          // topicId (that is what makes execAgent create it — under
+          // `clientIds.topicId`). The message context below keeps the minted id
+          // so streamed messages land in the bucket already on screen.
           context: willCreateNewTopic
             ? { ...operationContext, topicId: undefined }
             : operationContext,
@@ -1601,12 +1621,24 @@ export class ConversationLifecycleActionImpl {
           newTopicMetadata: sourceTopic && !optimisticTopic ? workingDirectoryMetadata : undefined,
           ...newTopicProject,
           newTopicModel: newTopicModel.carried, // the server creates the topic here
+          // Forward @-mentioned tool ids so the server runtime enables them for
+          // this run — the gateway/server path otherwise never sees the mention
+          // selection (only the client runtime did). Omit when empty.
           selectedToolIds:
             selectedTools.length > 0 ? selectedTools.map((tool) => tool.identifier) : undefined,
           // Forward both library and filesystem skill selections to the server.
           selectedSkillIds: selectedSkillIds.length ? selectedSkillIds : undefined,
-          // Non-group multi-mentions allow the supervisor to delegate.
+          // Forward @-mentioned agents so the server supervisor can delegate to
+          // them (multi-mention). Mirrors the client runtime's `initialContext`
+          // injection: the server enables the callAgent tool and injects the
+          // mentioned-agents delegation context so the supervisor calls them.
+          // Omit when empty (single-mention executes the target directly and does
+          // not need supervisor delegation context). Non-group only — group @member mentions are handled by
+          // the group orchestration path, not agent-management delegation.
           mentionedAgents: hasMentionedAgents ? mentionedAgents : undefined,
+          // Pass temp message IDs so the UI doesn't show a blank loading
+          // state while waiting for the first step_start event to replace
+          // messages with the server's real IDs.
           tempMessageIds: [tempAssistantId],
           // The server persists the user row here: build it from the metadata the
           // optimistic row shows, the same object `sendMessageInServer` persists.
@@ -1619,8 +1651,15 @@ export class ConversationLifecycleActionImpl {
           this.#syncCreatedThread(operationId, result.createdThreadId, context.sourceMessageId);
         }
 
-        // Title the persisted conversation after its messages and topic have been reconciled.
+        // Topic title: gateway-created topics had no LLM-summarized
+        // title. executeGatewayAgent has already replaced messages + switched to
+        // the new topic, so the shared hook reads the persisted conversation from
+        // the store and titles it. Fire-and-forget.
         if (result.topicId) {
+          // executeGatewayAgent resolved the optimistic topic row via
+          // internal_replaceTopicId; nothing to release here — the sidebar
+          // spinner is operations-driven plus the persisted
+          // `status === 'running'`.
           if (optimisticTopic && optimisticTopicActive) {
             optimisticTopicActive = false;
           }
@@ -2120,7 +2159,7 @@ export class ConversationLifecycleActionImpl {
   /**
    * Execute context compression for /compact command.
    *
-   * @returns Whether the selected engine confirmed compaction.
+   * @returns Whether the history was replaced by a summary.
    */
   executeCompression = async (
     context: ConversationContext,

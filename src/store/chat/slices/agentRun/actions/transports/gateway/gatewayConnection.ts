@@ -9,7 +9,13 @@ import type { AgentHarness } from '@lobechat/types';
 import type { LoopSubscription } from './loopSubscription';
 
 export interface GatewayConnection {
-  /** Cancellation goes to the host of the accepted run. The gateway only carries events. */
+  /**
+   * Cancellation is deliberately absent: the Gateway never carries a stop. The
+   * op DO ignores an `interrupt` frame on both protocol versions, and a stop
+   * also has to cancel device/hetero processes and settle the operation +
+   * topic rows — work only the server can do. Stopping a run goes through
+   * `cancelOperation`, whose handler calls `aiAgent.interruptTask`.
+   */
   client: Pick<
     AgentStreamClient,
     'connect' | 'disconnect' | 'on' | 'reconnect' | 'sendToolResult' | 'updateToken'
