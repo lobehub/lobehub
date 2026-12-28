@@ -235,8 +235,8 @@ type TurnContext struct {
 	// Input of the message pipeline, with functions replaced by their data. Go
 	// runs the pipeline again on it before every model call.
 	MaterialsJson string `protobuf:"bytes,2,opt,name=materials_json,json=materialsJson,proto3" json:"materials_json,omitempty"`
-	// Context snapshots that only the previous engine's store holds, by
-	// assistant message ID.
+	// Context snapshots that only the previous engine's store holds, and those of
+	// Go whose sources the host shortened, by assistant message ID.
 	SnapshotsJson map[string]string `protobuf:"bytes,3,rep,name=snapshots_json,json=snapshotsJson,proto3" json:"snapshots_json,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

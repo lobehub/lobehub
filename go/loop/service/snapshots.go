@@ -100,6 +100,16 @@ func (s *Snapshots) Commit(ctx context.Context, user, id string, snapshot *js.Ob
 	return object(first)
 }
 
+func (s *Snapshots) Replace(ctx context.Context, user, id string, snapshot *js.Object) error {
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	err := s.db.SetArgs(ctx, s.key(user, id), js.Stringify(snapshot), redis.SetArgs{Mode: "XX", TTL: snapshotTTL}).Err()
+	if errors.Is(err, redis.Nil) {
+		return nil
+	}
+	return err
+}
+
 func object(text string) (*js.Object, error) {
 	value, err := js.Parse(text)
 	if err == nil && js.AsObject(value) == nil {

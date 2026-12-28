@@ -24,6 +24,7 @@ import {
   messages,
   topics,
   users,
+  userSettings,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -192,6 +193,37 @@ vi.mock('./look', async (original) => {
     },
   };
 });
+
+/** The sandbox of a conversation, with a browser that opens every page. */
+const inSandbox = vi.hoisted(() => ({ commands: [] as string[][] }));
+vi.mock('@/server/services/toolExecution/serverRuntimes/conversationSandbox', () => ({
+  openConversationSandbox: async () => ({
+    sandbox: {
+      callTool: async (_name: string, { command }: { command: string }) => {
+        const [, batch] = /printf '%s' '(\[.*\])' \| agent-browser/.exec(command)!;
+        const commands: string[][] = JSON.parse(batch);
+        inSandbox.commands.push(...commands);
+        const results = commands.map((command) => ({
+          command,
+          error: null,
+          result:
+            command[0] === 'open'
+              ? { title: 'Numbers', url: command[1] }
+              : { snapshot: '- heading "Six"' },
+          success: true,
+        }));
+        return {
+          result: {
+            exitCode: 0,
+            stderr: '',
+            stdout: `${JSON.stringify(results)}\nlobe-exit:0`,
+          },
+          success: true,
+        };
+      },
+    },
+  }),
+}));
 
 const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 
@@ -531,6 +563,44 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       } finally {
         Object.assign(serving, { apiType, options });
       }
+    });
+  });
+
+  describe('the browser of a run without a device', { timeout: 120_000 }, () => {
+    const browse = (id: string, api: string, args: object) => ({
+      calls: [{ args, id, name: `lobe-browser____${api}` }],
+    });
+    const browsing =
+      (market: object, replies: Scenario['replies']) =>
+      ({ db, userId }: Place): Scenario => ({
+        agent: {
+          agencyConfig: { executionTarget: 'sandbox' },
+          chatConfig: { enableAgentMode: true },
+          plugins: ['lobe-browser'],
+        },
+        prepare: async () => {
+          inSandbox.commands.length = 0;
+          await db.insert(userSettings).values({ id: userId, market });
+        },
+        replies,
+      });
+    const url = 'https://numbers.test/';
+
+    it('is the one of its sandbox', async () => {
+      const requests = await compare(
+        vendors[0],
+        browsing({ accessToken: 'market' }, [
+          browse('call_1', 'navigate', { url }),
+          browse('call_2', 'snapshot', {}),
+          answer,
+        ]),
+      );
+      expect(requests[0].body).toContain('lobe-browser____navigate');
+      expect(requests[2].body).toContain('Opened https://numbers.test/');
+      expect(requests[2].body).toContain('heading \\"Six');
+      // Not a command of a device either.
+      expect(inSandbox.commands.map(([name]) => name)).toEqual(['open', 'snapshot']);
+      expect(vendor.engineCalls).toEqual([]);
     });
   });
 
