@@ -65,7 +65,9 @@ describe('executeToolCall', () => {
         auth,
       );
 
-      expect(uploadLocalFileMock).toHaveBeenCalledWith(expect.anything(), filePath);
+      expect(uploadLocalFileMock).toHaveBeenCalledWith(expect.anything(), filePath, {
+        source: 'tool-result',
+      });
       expect(result.success).toBe(true);
       expect(result.content).toBe('[Image: test1.jpg]');
       expect(result.state).toMatchObject({

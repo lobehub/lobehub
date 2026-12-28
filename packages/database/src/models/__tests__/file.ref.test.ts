@@ -335,3 +335,63 @@ describe('binding attachments when their message is created', () => {
     expect(await stored('from-drive')).toMatchObject({ refId: null, refType: 'library' });
   });
 });
+
+// A desktop app from before it named a source uploads every image the agent opens (each
+// Computer Use screenshot) with no ref, and the Drive filled up with them.
+describe('binding the images a tool call returned', () => {
+  const toolCall = {
+    content: '[Image: shot.webp]',
+    plugin: {
+      apiName: 'readFile',
+      arguments: '{}',
+      identifier: 'lobe-local-system',
+      type: 'builtin' as const,
+    },
+    role: 'tool' as const,
+    tool_call_id: 'call_shot',
+  };
+  const images = [{ fileId: 'shot', mediaType: 'image/webp', url: 'files/shot.webp' }];
+  const driveIds = async () =>
+    (await new KnowledgeRepo(serverDB, userId).query({})).map((row) => row.id).sort();
+
+  beforeEach(async () => {
+    await insertFiles([
+      { id: 'shot', metadata: { refDefaulted: true }, refType: 'library' },
+      { id: 'mine', refType: 'library' },
+    ]);
+    expect(await driveIds()).toEqual(['mine', 'shot']);
+  });
+
+  it('takes them out of the Drive when the tool message is created with its result', async () => {
+    const message = await new MessageModel(serverDB, userId).create({
+      ...toolCall,
+      pluginState: { images },
+    });
+
+    expect(await stored('shot')).toMatchObject({ refId: message.id, refType: 'message' });
+    expect(await driveIds()).toEqual(['mine']);
+  });
+
+  it('takes them out of the Drive when the result arrives later', async () => {
+    const model = new MessageModel(serverDB, userId);
+    const message = await model.create({ ...toolCall, content: '' });
+
+    const result = await model.updateToolMessage(message.id, {
+      content: toolCall.content,
+      pluginState: { images },
+    });
+
+    expect(result).toMatchObject({ applied: true, success: true });
+    expect(await stored('shot')).toMatchObject({ refId: message.id, refType: 'message' });
+    expect(await driveIds()).toEqual(['mine']);
+  });
+
+  it('leaves a file the user put in the Drive there when a tool shows it', async () => {
+    await new MessageModel(serverDB, userId).create({
+      ...toolCall,
+      pluginState: { images: [{ ...images[0], fileId: 'mine' }, null, { url: 'x' }] },
+    });
+
+    expect(await stored('mine')).toMatchObject({ refId: null, refType: 'library' });
+  });
+});

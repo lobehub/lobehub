@@ -17,7 +17,7 @@ import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
 import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
-import { bindFileRef } from '../../repositories/fileRef';
+import { bindFileRef, bindToolResultImages } from '../../repositories/fileRef';
 import {
   messagePlugins,
   messageQueries,
@@ -243,6 +243,11 @@ export class MessageWriteMutations extends MessageScope {
           }
           throw error;
         }
+        await bindToolResultImages(trx, {
+          messageId: id,
+          state: pluginState,
+          userId: this.userId,
+        });
       });
     }
 
