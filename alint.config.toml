@@ -839,6 +839,43 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-volatile-prompt-prefix" = "warn"
 
+# Two agent engines (AGENTS.md): code outside the directories that
+# .github/scripts/go-engine-changes.mjs watches, but able to change a model
+# request or how a run goes on. Runs of CLI agents are left out by path.
+[[config.group]]
+files = [
+  "apps/server/src/modules/Mecha/**/*.ts",
+  "apps/server/src/modules/ModelRuntime/**/*.ts",
+  "apps/server/src/services/aiAgent/**/*.ts",
+  "apps/server/src/services/contextReplay/**/*.ts",
+  "apps/server/src/services/toolExecution/{builtin,index}.ts",
+  "apps/server/src/services/toolExecution/serverRuntimes/{agentFileDiscovery,unboundedSearch}.ts",
+  "packages/conversation-flow/src/**/*.ts",
+  "packages/tool-runtime/src/{commandFileTargets,pathScope}.ts",
+]
+ignores = [
+  "**/*.test.ts",
+  "**/__fixtures__/**",
+  "**/__tests__/**",
+  "**/types.ts",
+  "apps/server/src/services/aiAgent/evalGate/**",
+  "apps/server/src/services/aiAgent/pipeline/heteroDispatch/**",
+  "apps/server/src/services/aiAgent/**/{codex,finalizeHetero,hetero,shareHetero}*.ts",
+]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/follow-agent-engine-in-go" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/follow-agent-engine-in-go/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/follow-agent-engine-in-go" = "warn"
+
 # Taste rules distilled from PR review feedback (lobehub#24730):
 # prefer Node.js stdlib / vetted libraries over hand-rolled plumbing, and reuse
 # shared SIGINT/SIGTERM AbortController lifecycle wrappers. Both start at `warn`.
