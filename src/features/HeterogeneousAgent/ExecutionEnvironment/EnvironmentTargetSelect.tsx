@@ -38,6 +38,7 @@ import {
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTarget';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -120,6 +121,7 @@ const EnvironmentTargetSelect = ({
   value,
 }: EnvironmentTargetSelectProps) => {
   const { t } = useTranslation(['setting', 'chat', 'device']);
+  const isMobile = useIsMobile();
   const navigate = useWorkspaceAwareNavigate();
   const currentMachine = useCurrentMachine();
   const [open, setOpen] = useState(false);
@@ -153,17 +155,21 @@ const EnvironmentTargetSelect = ({
     icon: ReactNode,
     name: string,
     extra?: ReactNode,
-    status?: { color: string; label: string },
+    options: {
+      /** A built-in choice's short name; only the note after it gives way. */
+      fixedName?: boolean;
+      status?: { color: string; label: string };
+    } = {},
   ) => (
     <Flexbox
       horizontal
       align={'center'}
       gap={8}
       style={{ minWidth: 0, width: '100%' }}
-      title={status?.label}
+      title={options.status?.label}
     >
-      <SelectRowIcon status={status}>{icon}</SelectRowIcon>
-      <Text ellipsis weight={500}>
+      <SelectRowIcon status={options.status}>{icon}</SelectRowIcon>
+      <Text ellipsis style={options.fixedName ? { flex: 'none' } : undefined} weight={500}>
         {name}
       </Text>
       {extra}
@@ -197,7 +203,7 @@ const EnvironmentTargetSelect = ({
           </Text>
         )}
       </>,
-      { color: status.color, label: t(status.labelKey) },
+      { status: { color: status.color, label: t(status.labelKey) } },
     );
   };
 
@@ -231,6 +237,7 @@ const EnvironmentTargetSelect = ({
       <ExecutionTargetIcon target={target} />,
       fixedTargets[target].name,
       fixedTargets[target].extra,
+      { fixedName: true },
     );
 
   const fixedOption = (
@@ -413,7 +420,7 @@ const EnvironmentTargetSelect = ({
       optionRender={(option) => option.label}
       options={options}
       placeholder={t('settingAgent.devicePolicy.selectTarget')}
-      popupMatchSelectWidth={420}
+      popupMatchSelectWidth={isMobile || 420}
       showSearch={pool.length > SEARCH_THRESHOLD}
       value={selectValue}
       filterOption={(input, option) =>
