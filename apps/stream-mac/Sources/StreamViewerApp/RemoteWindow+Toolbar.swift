@@ -45,16 +45,29 @@ extension RemoteWindow {
     }
     toolbar.onPin = { [weak self] pinned in self?.window.level = pinned ? .floating : .normal }
     toolbar.onAction = { [weak self] action in self?.perform(action) }
-    statsLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-    statsLabel.textColor = .white
-    statsLabel.drawsBackground = true
-    statsLabel.backgroundColor = NSColor.black.withAlphaComponent(0.6)
-    statsLabel.isHidden = true
+    // The Electron viewer's panel: bottom left, monospaced figures on the window's own material.
+    statsLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    statsLabel.textColor = .labelColor
+    statsLabel.maximumNumberOfLines = 0
     statsLabel.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(statsLabel)
+    let panel = NSVisualEffectView()
+    panel.material = .popover
+    panel.state = .active
+    panel.wantsLayer = true
+    panel.layer?.cornerRadius = 8
+    panel.isHidden = true
+    panel.translatesAutoresizingMaskIntoConstraints = false
+    panel.addSubview(statsLabel)
+    view.addSubview(panel)
+    statsPanel = panel
     NSLayoutConstraint.activate([
-      statsLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
-      statsLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
+      statsLabel.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 8),
+      statsLabel.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -8),
+      statsLabel.topAnchor.constraint(equalTo: panel.topAnchor, constant: 6),
+      statsLabel.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -6),
+      panel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
+      panel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8),
+      panel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -16),
     ])
     refreshToolbar()
   }
@@ -105,24 +118,33 @@ extension RemoteWindow {
   }
 
   private func showStats(_ shown: Bool) {
-    statsLabel.isHidden = !shown
+    statsPanel?.isHidden = !shown
     statsTimer?.invalidate()
     statsTimer = nil
     guard shown else { return }
     framesThisSecond = 0
+    bytesThisSecond = 0
     updateStats()
     statsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.updateStats() }
   }
 
   private func updateStats() {
-    let fps = framesThisSecond
-    framesThisSecond = 0
-    var lines: [String] = []
-    if let sourcePixels { lines.append("\(Int(sourcePixels.width))×\(Int(sourcePixels.height)) · \(fps) fps") }
-    if let encoder {
-      let link = encoder.link.map { " · \($0.rawValue)" } ?? ""
-      lines.append(String(format: "%.1f Mbps", Double(encoder.bitrate) / 1_000_000) + link)
+    var stats = StreamStats()
+    stats.codec = codecShown
+    stats.width = Int(sourcePixels?.width ?? 0)
+    stats.height = Int(sourcePixels?.height ?? 0)
+    stats.fps = framesThisSecond
+    stats.receivedBps = framesShown > 0 ? bytesThisSecond * 8 : nil
+    stats.encoderBps = encoder?.bitrate
+    stats.link = encoder?.link?.rawValue
+    stats.rttMs = rttMs
+    stats.received = unitsReceived
+    if let audio = session.takeAudioCounts() {
+      stats.audioPlayed = audio.played
+      stats.audioDropped = audio.dropped
     }
-    statsLabel.stringValue = lines.isEmpty ? "—" : lines.joined(separator: "\n")
+    framesThisSecond = 0
+    bytesThisSecond = 0
+    statsLabel.stringValue = stats.lines.joined(separator: "\n")
   }
 }

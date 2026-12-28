@@ -18,6 +18,8 @@ public final class RemoteSession {
   private let hold: PasteHold
   private let files: FileSender
   private var player: OpusPlayer?
+  /// Sound packets played since the last call and dropped in all; nil while no sound plays.
+  public func takeAudioCounts() -> (played: Int, dropped: Int)? { player?.takeCounts() }
   private var soundOn = true
   private var nextFile = 1
   private var nextBatch = 1

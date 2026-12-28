@@ -338,6 +338,7 @@ public final class HelperViewers: @unchecked Sendable {
       self?.queue.async { self?.forwardWindow(id, ssrc: ssrc, video) }
     }
     viewer.onControlOpen = { [weak self] in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "control-open").frame()) } }
+    viewer.onRtt = { [weak self] rtt in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "stats", rttMs: rtt).frame()) } }
     viewer.onClipboard = { [weak self] data, binary in self?.queue.async { self?.forward(id, .clipboard(binary: binary, data: data)) } }
     viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.forward(id, .files(binary: binary, data: data)) } }
     for held in session.pending { apply(held, to: viewer, relayOnly: relayOnly) }

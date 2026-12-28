@@ -134,6 +134,8 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   /// its own window to start there.
   public var x: Double?
   public var y: Double?
+  /// stats (helper → app): the stream's round trip, milliseconds.
+  public var rttMs: Double?
   /// system-keys: app → helper, whether the window in front wants the system shortcuts, and the
   /// viewer's process they go to; helper → app, whether it has them, else `missing`.
   public var taken: Bool?
@@ -143,11 +145,11 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, main: Bool? = nil, state: String? = nil,
               reason: String? = nil, link: String? = nil, message: JSONObject? = nil, windowId: Int? = nil,
               bundleId: String? = nil, appName: String? = nil, name: String? = nil, taken: Bool? = nil, pid: Int32? = nil,
-              missing: String? = nil, x: Double? = nil, y: Double? = nil) {
+              missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil) {
     self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
     self.reason = reason; self.link = link; self.message = message
     self.windowId = windowId; self.bundleId = bundleId; self.appName = appName; self.name = name
-    self.taken = taken; self.pid = pid; self.missing = missing; self.x = x; self.y = y
+    self.taken = taken; self.pid = pid; self.missing = missing; self.x = x; self.y = y; self.rttMs = rttMs
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

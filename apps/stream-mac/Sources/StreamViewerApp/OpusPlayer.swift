@@ -50,6 +50,8 @@ public final class OpusPlayer {
   private let node = AVAudioPlayerNode()
   private let decoder: OpusDecoder
   private var queued = 0
+  private var played = 0
+  private var dropped = 0
   private let lock = NSLock()
   private let maxQueued = 6
 
@@ -67,12 +69,24 @@ public final class OpusPlayer {
       node.play()
     }
     let full = lock.withLock { () -> Bool in
-      if queued >= maxQueued { return true }
+      if queued >= maxQueued {
+        dropped += 1
+        return true
+      }
       queued += 1
+      played += 1
       return false
     }
     if full { return } // behind: drop 20 ms rather than drift further from the picture
     node.scheduleBuffer(buffer) { [weak self] in self?.lock.withLock { self?.queued -= 1 } }
+  }
+
+  /// Packets played since the last call, and dropped in all (the stats panel's sound line).
+  public func takeCounts() -> (played: Int, dropped: Int) {
+    lock.withLock {
+      defer { played = 0 }
+      return (played, dropped)
+    }
   }
 
   public func stop() {

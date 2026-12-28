@@ -21,7 +21,12 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   /// The picture's size in pixels, what Fit to screen sizes the window for.
   var sourcePixels: CGSize?
   let statsLabel = NSTextField(labelWithString: "")
+  var statsPanel: NSView?
   var framesThisSecond = 0
+  var bytesThisSecond = 0
+  var unitsReceived = 0
+  var codecShown: String?
+  var rttMs: Double?
   var statsTimer: Timer?
   var encoder: ControlMessage.EncoderReport?
   /// The system shortcuts: whether this window has asked the helper for them, what it still lacks,
@@ -35,7 +40,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   let link: ViewerLinkClient
   let deviceId: String
   let relayOnly: Bool
-  private var framesShown = 0
+  var framesShown = 0
   private var keyUpMonitor: Any?
   private var unlockShown = false
   private var selectedOnce = false
@@ -140,6 +145,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         self.view.show(unit)
         self.framesShown += 1
         self.framesThisSecond += 1
+        self.unitsReceived += 1
+        self.bytesThisSecond += unit.nalUnits.reduce(0) { $0 + $1.count }
+        self.codecShown = unit.codec == .h264 ? "H.264" : "HEVC"
         if self.framesShown == 1 {
           self.setStatus(nil)
           self.reopen.connected()
@@ -149,6 +157,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
     }
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
+    link.onRtt = { [weak self] rtt in DispatchQueue.main.async { self?.rttMs = rtt } }
     link.onSystemKeys = { [weak self] taken, missing in DispatchQueue.main.async { self?.systemKeysAnswered(taken, missing) } }
     wireToolbar()
     session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }

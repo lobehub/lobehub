@@ -33,6 +33,8 @@ public final class ViewerSession: @unchecked Sendable {
   public var onControl: (@Sendable (ControlMessage) -> Void)?
   /// The control channel opened: the first moment a hello can reach the publisher.
   public var onControlOpen: (@Sendable () -> Void)?
+  /// The round trip measured by the last pong, about once a second (the stats panel's `net`).
+  public var onRtt: (@Sendable (Double) -> Void)?
   public var onClipboard: (@Sendable (Data, _ binary: Bool) -> Void)?
   public var onFiles: (@Sendable (Data, _ binary: Bool) -> Void)?
 
@@ -187,7 +189,9 @@ public final class ViewerSession: @unchecked Sendable {
     case LSP_CHANNEL_CONTROL:
       guard !binary, let message = StreamProtocol.parseControl(data) else { return }
       switch message {
-      case let .pong(ping): rttMs = Self.nowMs() - ping.t
+      case let .pong(ping):
+        rttMs = Self.nowMs() - ping.t
+        onRtt?(rttMs)
       case let .ping(ping): sendControl(.pong(ping))
       default: onControl?(message)
       }
