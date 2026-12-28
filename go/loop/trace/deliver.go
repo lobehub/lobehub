@@ -118,15 +118,16 @@ func (s *Service) ship(ctx context.Context, turn string) error {
 	// The lease ends a little later than the work.
 	work, cancel := context.WithTimeout(ctx, s.uploadLease*9/10)
 	defer cancel()
+	started, kind := time.Now(), "upload"
 	if raw[0] == "publish" {
-		started := time.Now()
 		err = s.publish(work, turn, token, raw[1:])
-		s.tellWork(ctx, "upload", started, err)
 	} else {
+		kind = "clean"
 		err = s.clean(work, turn, token, raw[0], raw[1])
 	}
+	s.tellWork(ctx, kind, started, err)
 	if err != nil && !errors.Is(err, errLost) {
-		s.retry(ctx, turn, token, "upload", err)
+		s.retry(ctx, turn, token, kind, err)
 	}
 	return err
 }
@@ -142,9 +143,14 @@ func (s *Service) tellWork(ctx context.Context, work string, started time.Time, 
 func (s *Service) retry(ctx context.Context, turn, token, work string, cause error) {
 	call, cancel := short(ctx)
 	defer cancel()
-	failures, _ := s.run(call, retryScript, turn, token, work).Int()
+	// Uploads and cleanups share their token and their queue.
+	queue, told := work, "a trace is stored later"
+	if work == "clean" {
+		queue, told = "upload", "the recording of a trace is deleted later"
+	}
+	failures, _ := s.run(call, retryScript, turn, token, queue).Int()
 	if ctx.Err() == nil && (failures == 1 || failures%10 == 0) {
-		s.log.Warn("a trace is stored later", observe.OperationID, turn, "work", work, "failures", failures, "error", cause)
+		s.log.Warn(told, observe.OperationID, turn, "work", work, "failures", failures, "error", cause)
 	}
 }
 

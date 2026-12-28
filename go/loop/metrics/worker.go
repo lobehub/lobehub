@@ -82,7 +82,7 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 	for _, outcome := range []string{"accepted", "duplicate", "full", "refused", "failed"} {
 		m.starts.WithLabelValues(outcome)
 	}
-	for _, work := range []string{"upload", "final"} {
+	for _, work := range []string{"upload", "final", "clean"} {
 		for _, outcome := range []string{"ok", "error"} {
 			m.traces.WithLabelValues(work, outcome)
 		}
