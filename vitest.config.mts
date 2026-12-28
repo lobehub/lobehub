@@ -279,6 +279,8 @@ export default defineConfig({
             '@lobehub/fluent-emoji',
             'motion',
             'motion/react',
+            // Imported by the global setup in every test file; one prebundled chunk loads much faster.
+            '@testing-library/jest-dom',
           ],
         },
       },
@@ -287,6 +289,8 @@ export default defineConfig({
     server: {
       deps: {
         inline: [
+          // deps.optimizer only prebundles inlined packages.
+          '@testing-library/jest-dom',
           'vitest-canvas-mock',
           /@emoji-mart/,
           'emoji-mart',
