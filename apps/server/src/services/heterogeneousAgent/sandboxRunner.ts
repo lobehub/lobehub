@@ -4,11 +4,15 @@
 // repo source tree into every serverless function (250 MB limit blowout).
 import { isPersistentSandboxMode } from '@lobechat/builtin-tool-cloud-sandbox';
 import {
+  CODEX_HOSTED_LOGIN_ENV,
+  serializeCodexHostedLogin,
+} from '@lobechat/heterogeneous-agents/codexHostedLogin';
+import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   type HeteroExecImageRef,
 } from '@lobechat/heterogeneous-agents/protocol';
-import type { HeteroPermissionMode } from '@lobechat/types';
+import type { AgentRunChatGPTTokensSecret, HeteroPermissionMode } from '@lobechat/types';
 import debug from 'debug';
 
 import { appEnv } from '@/envs/app';
@@ -31,6 +35,8 @@ export interface SandboxRunParams {
    * to re-read topic.metadata.runningOperation on every cold Lambda start. */
   assistantMessageId: string;
   claudeCodeEntrypoint?: string;
+  /** The ChatGPT login Codex signs in with: the image has none of its own. */
+  codexLogin?: AgentRunChatGPTTokensSecret;
   cwd?: string;
   /** GitHub OAuth token for cloning private repos. */
   githubToken?: string;
@@ -164,6 +170,7 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     agentType,
     args: extraArgs,
     assistantMessageId,
+    codexLogin,
     githubToken,
     jwt,
     marketService,
@@ -214,6 +221,8 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     args.push('--resume', resumeSessionId);
   }
   if (cwd) args.push('--cwd', cwd);
+  // Only the app-server runtime takes a login that is handed to it.
+  if (codexLogin) args.push('--codex-app-server');
   args.push(...(extraArgs ?? []));
 
   // Encode the prompt as base64 to avoid all shell quoting issues.
@@ -250,9 +259,23 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
           ([key, value]) => `${key}=${shellQuote(value)}`,
         )
       : []),
+    ...(codexLogin
+      ? [
+          `${CODEX_HOSTED_LOGIN_ENV}=${shellQuote(
+            serializeCodexHostedLogin({
+              accessToken: codexLogin.token,
+              chatgptAccountId: codexLogin.accountId,
+              ...(codexLogin.planType && { chatgptPlanType: codexLogin.planType }),
+            }),
+          )}`,
+        ]
+      : []),
   ].join(' ');
   const shellArgs = args.map(shellQuote).join(' ');
-  const mainCommand = `echo ${shellQuote(base64Payload)} | base64 -d | ${envVars} ${shellArgs}`;
+  // The sandbox server passes the whole command in SANDBOX_CMD. `lh` takes the login out of its
+  // own env, so without this Codex would still find it there, and print it with a plain `env`.
+  const launcher = codexLogin ? 'env -u SANDBOX_CMD ' : '';
+  const mainCommand = `echo ${shellQuote(base64Payload)} | base64 -d | ${launcher}${envVars} ${shellArgs}`;
   // Creds first (writes ~/.creds/env + authenticates gh CLI), then repo clone.
   const credsScript = buildCredsSetupScript(githubToken);
   const repoScript = buildRepoSetupScript(repos ?? [], githubToken);

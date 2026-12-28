@@ -584,6 +584,7 @@ const dispatchHeteroAgentImpl = async (
               deviceAccessDenied,
               disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
               heteroType,
+              heterogeneousProvider,
               prepared,
             }),
           );

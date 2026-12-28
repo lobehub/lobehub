@@ -1,7 +1,7 @@
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { prepareCodexHostedLogin } from './codexHostedLogin';
+import { issueCodexSandboxLogin, prepareCodexHostedLogin } from './codexHostedLogin';
 
 const mocks = vi.hoisted(() => ({ getAccount: vi.fn(), issueRunSecret: vi.fn() }));
 
@@ -90,5 +90,31 @@ describe('prepareCodexHostedLogin', () => {
   it('says so when the login has expired', async () => {
     mocks.issueRunSecret.mockRejectedValue(new CodexHostedLoginExpiredError());
     expect(await (await prepare())!.issue()).toEqual({ error: 'expired' });
+  });
+});
+
+describe('issueCodexSandboxLogin', () => {
+  const issue = (heterogeneousProvider: object = { type: 'codex' }) =>
+    issueCodexSandboxLogin({ db: {}, userId: 'user-1' } as never, {
+      heterogeneousProvider: heterogeneousProvider as never,
+      resume: false,
+    });
+
+  it('hands out the login of whoever runs the agent', async () => {
+    expect(await issue()).toEqual({ accountId: 'acc-1', secret });
+  });
+
+  it('refuses a run without a login, which the sandbox could not start', async () => {
+    mocks.getAccount.mockResolvedValue(undefined);
+    expect(await issue()).toEqual({ error: expect.stringContaining('Sign in to Codex') });
+    expect(mocks.issueRunSecret).not.toHaveBeenCalled();
+  });
+
+  it('refuses an expired login and arguments the app server cannot honor', async () => {
+    expect(await issue({ args: ['--profile', 'work'], type: 'codex' })).toHaveProperty('error');
+    expect(mocks.issueRunSecret).not.toHaveBeenCalled();
+
+    mocks.issueRunSecret.mockRejectedValue(new CodexHostedLoginExpiredError());
+    expect(await issue()).toEqual({ error: 'expired' });
   });
 });

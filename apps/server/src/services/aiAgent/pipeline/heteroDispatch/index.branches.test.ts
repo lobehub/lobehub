@@ -14,7 +14,9 @@ import { dispatchHeteroAgent } from '.';
 const NOT_BOUND = { errorType: 'DeviceNotBound', message: 'No bound device for hetero agent' };
 const DENIED = { errorType: 'DeviceAccessDenied', message: 'Device access denied' };
 
+const codexSecret = { accountId: 'chatgpt-1', token: 'access-1', type: 'chatgpt-auth-tokens' };
 const mocks = vi.hoisted(() => ({
+  getCodexLogin: vi.fn(),
   completeOperation: vi.fn(),
   createOperationMetadata: vi.fn(),
   dispatchAgentRun: vi.fn(),
@@ -135,6 +137,13 @@ vi.mock('./timeoutConfirmation', () => ({
   scheduleTimedOutDispatchConfirmation: mocks.scheduleTimedOutDispatchConfirmation,
 }));
 
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginExpiredError: class extends Error {},
+  CodexHostedLoginService: class {
+    getAccount = mocks.getCodexLogin;
+    issueRunSecret = async () => codexSecret;
+  },
+}));
 vi.mock('../codexDeviceRuntime', () => ({
   selectCodexDeviceDispatch: mocks.selectCodexDeviceDispatch,
 }));
@@ -934,13 +943,13 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(mocks.readDeviceSystemInfo).not.toHaveBeenCalled();
   });
 
-  it.each(['amp', 'codex'] as const)('never routes %s to the cloud sandbox', async (type) => {
+  it('never routes a device-only provider to the cloud sandbox', async () => {
     const { deps } = createDeps();
 
     const result = await dispatchHeteroAgent(
       deps,
-      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type } }),
-      createInput(type),
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'amp' } }),
+      createInput('amp'),
     );
 
     expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
@@ -955,6 +964,43 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(result).toStrictEqual(
       errorResult({ error: 'No bound device', message: 'Hetero agent requires a bound device' }),
     );
+  });
+});
+
+describe('dispatchHeteroAgent — Codex in the cloud sandbox', () => {
+  const codexCtx = (over: object = {}) =>
+    createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'codex' } }, over);
+
+  it('sends the run with the login kept for its user', async () => {
+    mocks.getCodexLogin.mockResolvedValue({ id: 'acc-1' });
+    const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue({}) });
+
+    const result = await dispatchHeteroAgent(deps, codexCtx(), createInput('codex'));
+
+    expect(result.success).toBe(true);
+    expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ agentType: 'codex', codexLogin: codexSecret }),
+    );
+  });
+
+  it('says to sign in instead of starting a sandbox without a login', async () => {
+    mocks.getCodexLogin.mockResolvedValue(undefined);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(deps, codexCtx(), createInput('codex'));
+
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ error: expect.stringContaining('Sign in to Codex') });
+  });
+
+  it('keeps the login out of reach of a sender who may not use the devices', async () => {
+    mocks.getCodexLogin.mockResolvedValue({ id: 'acc-1' });
+    const { deps } = createDeps();
+
+    await dispatchHeteroAgent(deps, codexCtx({ canUseDevice: false }), createInput('codex'));
+
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(mocks.getCodexLogin).not.toHaveBeenCalled();
   });
 });
 
