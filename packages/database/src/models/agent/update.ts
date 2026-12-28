@@ -3,6 +3,7 @@ import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
 import {
   type AgentPluginEntry,
   applyHeteroEnvRemovals,
+  applySavedHeterogeneousProvidersPatch,
   applyWorkingDirByDevicePatch,
   getLibrarySkillMode,
   isPlatformAgentSlug,
@@ -484,6 +485,7 @@ export const updateConfig = async (
   mergedValue.params = Object.keys(updatedParams).length > 0 ? updatedParams : undefined;
 
   applyHeteroEnvRemovals(mergedValue.agencyConfig, data.agencyConfig);
+  applySavedHeterogeneousProvidersPatch(mergedValue.agencyConfig, data.agencyConfig);
 
   // Opt-in replacement prevents old clients' complete cached maps from
   // deleting Git metadata on devices they did not actually edit.

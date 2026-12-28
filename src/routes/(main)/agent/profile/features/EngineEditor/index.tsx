@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import HeteroEngineCodingPlan from '@/business/client/heteroQuota/HeteroEngineCodingPlan';
+import HeteroEngineCodingPlanFooter from '@/business/client/heteroQuota/HeteroEngineCodingPlanFooter';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
@@ -183,6 +184,7 @@ const EngineEditor = memo(() => {
       : []),
   ];
 
+  const showInlineCodingPlan = isHeterogeneous && !!heterogeneousProvider && authRows.length > 0;
   // Same Form shape as the built-in model rows below, so both drivers read alike.
   const heteroDefaultsForm = (
     <Form
@@ -195,7 +197,16 @@ const EngineEditor = memo(() => {
           children: (
             <>
               {heteroRows.map((row, index) => (
-                <Form.Field divider={index > 0} key={index} {...row} />
+                <React.Fragment key={index}>
+                  <Form.Field divider={index > 0} {...row} />
+                  {index === 0 && showInlineCodingPlan && (
+                    <HeteroEngineCodingPlan
+                      agentId={agentId}
+                      canEdit={canEdit}
+                      providerType={heterogeneousProvider.type}
+                    />
+                  )}
+                </React.Fragment>
               ))}
               {runtimeConfig && (
                 <HeteroRuntimeRows
@@ -337,11 +348,11 @@ const EngineEditor = memo(() => {
           ? heteroDefaultsForm
           : null
         : modelForm}
-      {isHeterogeneous && heterogeneousProvider && (
-        <HeteroEngineCodingPlan
+      {!showInlineCodingPlan && (
+        <HeteroEngineCodingPlanFooter
           agentId={agentId}
           canEdit={canEdit}
-          providerType={heterogeneousProvider.type}
+          providerType={heterogeneousProvider?.type}
         />
       )}
     </Flexbox>
