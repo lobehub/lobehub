@@ -140,11 +140,16 @@ export const attachSocketTunnel = (
 
     calls.delete(id);
     if (socket.readyState !== socket.OPEN) return;
-    if (socket.bufferedAmount > MAX_UNREAD_BYTES) {
-      socket.terminate();
-      return;
+    if (!controller.signal.aborted) {
+      let data = JSON.stringify(reply);
+      // Larger than the whole queue: the browser repeats this one over HTTP.
+      if (Buffer.byteLength(data) > MAX_UNREAD_BYTES) data = JSON.stringify({ id });
+      if (socket.bufferedAmount + Buffer.byteLength(data) > MAX_UNREAD_BYTES) {
+        socket.terminate();
+        return;
+      }
+      socket.send(data);
     }
-    if (!controller.signal.aborted) socket.send(JSON.stringify(reply));
     if (draining && calls.size === 0) socket.close(1001);
   };
 

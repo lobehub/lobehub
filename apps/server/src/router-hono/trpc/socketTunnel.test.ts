@@ -163,6 +163,19 @@ describe('socketTunnel', () => {
     await vi.waitFor(() => expect(closed).toHaveBeenCalled(), 4000);
   });
 
+  it('leaves an answer larger than the queue to HTTP and keeps the connection', async () => {
+    const app = new Hono()
+      .get('/trpc/lambda/huge', (c) => c.json('x'.repeat(17 * 1024 * 1024)))
+      .get('/trpc/lambda/small', (c) => c.json('small'));
+    const { host } = await start(app);
+    const { frames, send } = await open(host);
+
+    send({ id: 1, url: '/trpc/lambda/huge' });
+    await vi.waitFor(() => expect(frames).toEqual([{ id: 1 }]));
+    send({ id: 2, url: '/trpc/lambda/small' });
+    await vi.waitFor(() => expect(frames[1]).toMatchObject({ body: '"small"', id: 2 }));
+  });
+
   it('refuses connections over the limit and accepts again once one closes', async () => {
     const server = createServer();
     attachSocketTunnel(server, new Hono(), {
