@@ -2,7 +2,11 @@ import type { DeviceListItem } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { resolveDeviceTabs, useDeviceListFilter } from './useDeviceListFilter';
+import {
+  resolveDeviceTabs,
+  resolveManagedQuotaPill,
+  useDeviceListFilter,
+} from './useDeviceListFilter';
 
 const device = (
   deviceId: string,
@@ -290,5 +294,81 @@ describe('resolveDeviceTabs', () => {
       availableTabs: ['cloud', 'usage'],
       hasTabs: true,
     });
+  });
+});
+
+describe('resolveManagedQuotaPill', () => {
+  it('formats count/limit and marks full when count reaches a positive limit', () => {
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 3,
+        isFiltering: false,
+        quota: { count: 1, limit: 3 },
+      }),
+    ).toEqual({ full: false, hasLimit: true, label: '1/3' });
+
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 4,
+        isFiltering: false,
+        quota: { count: 3, limit: 3 },
+      }),
+    ).toEqual({ full: true, hasLimit: true, label: '3/3' });
+  });
+
+  it('shows 0/limit without marking full when only separately provisioned devices exist', () => {
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 2,
+        isFiltering: false,
+        quota: { count: 0, limit: 3 },
+      }),
+    ).toEqual({ full: false, hasLimit: true, label: '0/3' });
+  });
+
+  it('falls back to the plain device count for a 0/0 quota instead of marking it full', () => {
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 2,
+        isFiltering: false,
+        quota: { count: 0, limit: 0 },
+      }),
+    ).toEqual({ full: false, hasLimit: false, label: 2 });
+  });
+
+  it('keeps full state when a downgraded scope still holds plan-counted devices over a 0 limit', () => {
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 2,
+        isFiltering: false,
+        quota: { count: 1, limit: 0 },
+      }),
+    ).toEqual({ full: true, hasLimit: true, label: '1/0' });
+  });
+
+  it('falls back to filteredCount when quota is absent, unlimited, or actively filtered', () => {
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 2,
+        isFiltering: false,
+        quota: undefined,
+      }),
+    ).toEqual({ full: false, hasLimit: false, label: 2 });
+
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 2,
+        isFiltering: false,
+        quota: { count: 1, limit: null },
+      }),
+    ).toEqual({ full: false, hasLimit: false, label: 2 });
+
+    expect(
+      resolveManagedQuotaPill({
+        filteredCount: 1,
+        isFiltering: true,
+        quota: { count: 3, limit: 3 },
+      }),
+    ).toEqual({ full: false, hasLimit: true, label: 1 });
   });
 });

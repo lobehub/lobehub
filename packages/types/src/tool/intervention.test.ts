@@ -45,6 +45,13 @@ describe('classifyToolInterventionPresentation', () => {
     });
   });
 
+  it('requires the card for a browser sign-in, where the user signs in', () => {
+    expect(classifyToolInterventionPresentation('lobe-browser', 'signIn')).toEqual({
+      interactionKind: 'tool_approval',
+      surface: 'form',
+    });
+  });
+
   it('requires opening the device credential consent card instead of approving a batch or notification', () => {
     expect(classifyToolInterventionPresentation('lobe-creds', 'authorizeDeviceCredential')).toEqual(
       {

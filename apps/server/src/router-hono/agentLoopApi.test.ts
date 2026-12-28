@@ -65,8 +65,6 @@ describe('device completion credentials on the shared callback', () => {
       INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'local',
       LOOP_DEVICE_RECEIPT_TOKEN: go,
-      LOOP_ENABLED_AGENTS: 'test',
-      LOOP_ENABLED_USERS: 'owner',
       LOOP_GATEWAY_JWT_SECRET: 'j'.repeat(32),
       LOOP_GATEWAY_URL: 'http://localhost:8001/',
       LOOP_SERVICE_TOKEN: 's'.repeat(32),
@@ -130,7 +128,7 @@ describe('device completion credentials on the shared callback', () => {
   });
 
   it('checks the legacy secret even when Go is disabled', async () => {
-    vi.stubEnv('LOOP_DEPLOYMENT_ID', undefined);
+    vi.stubEnv('LOOP_WORKER_URL', undefined);
     expect((await post(go)).status).toBe(401);
     vi.stubEnv('DEVICE_GATEWAY_SERVICE_TOKEN', undefined);
     expect((await post(legacy)).status).toBe(503);

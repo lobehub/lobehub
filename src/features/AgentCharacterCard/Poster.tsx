@@ -75,7 +75,13 @@ const styles = stylex.create({
   },
   notesPrinted: { paddingBlockEnd: { default: '40px', [NARROW]: '24px' } },
   noteTitle: { fontWeight: 600, color: paper.heading },
-  role: { fontSize: '15px', lineHeight: 1.6, color: paper.secondary },
+  role: {
+    // A little wider than its text: in the shared picture Safari breaks a line that fits exactly.
+    flexGrow: 0.05,
+    fontSize: '15px',
+    lineHeight: 1.6,
+    color: paper.secondary,
+  },
   // As wide as the picture, which is never taller than the page.
   textPrinted: {
     width: '100%',

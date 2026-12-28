@@ -88,6 +88,9 @@ export type WorktreeTurnJob = Pick<
   worktree: FirstSendWorktree & { branch?: string; ownerNonce?: string; ownerToken?: string };
 };
 
+/** One per topic, so that every retry of a submit names the same operation. */
+export const worktreeOperationId = (topicId: string) => `op_worktree_${topicId}`;
+
 /** Persist the conversation, first message and dispatch reservation together. */
 export const submitWorktreeTurn = async (
   deps: SubmitWorktreeTurnDeps,
@@ -168,7 +171,7 @@ export const submitWorktreeTurn = async (
 
   const now = new Date();
   const at = now.toISOString();
-  const legacyOperationId = `op_worktree_${topicId}`;
+  const legacyOperationId = worktreeOperationId(topicId);
   const legacyRun: WorktreeStartRun = {
     createdAt: at,
     kind: 'worktree_start',

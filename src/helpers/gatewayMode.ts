@@ -13,18 +13,7 @@ export const resolveGatewayModeEnabled = (): boolean => {
   return Boolean(config?.agentGatewayUrl && config.enableGatewayMode);
 };
 
-type GatewayConfig = Pick<
-  GlobalServerConfig,
-  'agentGatewayUrl' | 'goAgentGatewayAgentIds' | 'goAgentGatewayUrl'
->;
-
-export const canConfigureHarness = (
-  config: GatewayConfig | undefined,
-  agentId: string | undefined,
-): boolean =>
-  !!agentId && !!config?.goAgentGatewayUrl && !!config.goAgentGatewayAgentIds?.includes(agentId);
-
-export { routesThroughGo } from './topicHarness';
+type GatewayConfig = Pick<GlobalServerConfig, 'agentGatewayUrl' | 'goAgentGatewayUrl'>;
 
 /** A live operation keeps its accepted owner across topic upgrades. */
 export const operationGatewayUrl = (

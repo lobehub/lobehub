@@ -1,6 +1,4 @@
 import type { ConversationContext } from '@lobechat/types';
-import { toast } from '@lobehub/ui';
-import { t } from 'i18next';
 
 import { useChatStore } from '@/store/chat';
 import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
@@ -10,16 +8,6 @@ import {
 } from '@/store/chat/slices/agentRun/actions/entries/conversationLifecycle/sendHarness';
 
 import { ensureEffectiveAgencyAccess, getEffectiveAgencyConfig } from './heteroRun';
-
-/**
- * Whether the engine of this conversation can start a run. Call it before the
- * history is changed for one: a Go topic without its gateway is refused.
- */
-export const canGenerate = (context: ConversationContext) => {
-  if (!resolveSendHarness(useChatStore.getState, context).unavailable) return true;
-  toast.error(t('runHarness.unavailable', { ns: 'chat' }));
-  return false;
-};
 
 /** Where a retry or continuation runs. A local runner must never take over a Go topic. */
 export const generationTarget = async (context: ConversationContext) => {

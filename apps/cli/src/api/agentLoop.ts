@@ -35,6 +35,14 @@ export async function startCliTurn(client: TrpcClient, input: Record<string, unk
   }
 }
 
+/** The gateway of the new engine, or nothing when this server does not have that engine. */
+export async function readGoGatewayUrl(client: TrpcClient): Promise<string | undefined> {
+  const { serverConfig } = await client.config.getGlobalConfig.query(undefined, {
+    signal: AbortSignal.timeout(5000),
+  });
+  return serverConfig.goAgentGatewayUrl;
+}
+
 export async function readLoopView(
   operationId: string,
   signal?: AbortSignal,

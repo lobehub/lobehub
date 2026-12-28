@@ -8,6 +8,11 @@ import {
   ConnectorLinkNameTakenError,
   ConnectorLinkNotFoundError,
 } from '@/database/models/connectorLink';
+import {
+  listComposioAccounts,
+  listSelectableComposioAccounts,
+} from '@/database/utils/composioAccounts';
+import { startComposioAccountFlow } from '@/server/services/composio/accounts';
 import { loadConnectorLinksMap } from '@/server/services/connector/links';
 import {
   buildAuthorizationUrl,
@@ -25,6 +30,7 @@ import {
 import { sanitizeReturnTo } from '@/server/services/scm/scope';
 
 import { assertConnectorMaintainable } from '../_helpers/connectorManagePolicy';
+import { removeComposioLink } from '../_helpers/deleteConnector';
 import { connectorProcedure, connectorWriteProcedure } from './procedures';
 
 /** The connector holding account `linkId`; NOT_FOUND when either is out of reach. */
@@ -34,7 +40,10 @@ const findAccountConnector = async (
   linkId: string,
 ) => {
   const connector = await ctx.connectorModel.findById(id);
-  if (!connector || !(await ctx.connectorLinkModel.findById(id, linkId)))
+  const exists = connector?.metadata?.composio
+    ? listComposioAccounts(connector).some((account) => account.linkId === linkId)
+    : connector && (await ctx.connectorLinkModel.findById(id, linkId));
+  if (!connector || !exists)
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector account not found' });
   return connector;
 };
@@ -64,6 +73,23 @@ export const connectorAccountProcedures = {
       if (!connector) throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector not found' });
       // Re-authorizing replaces the stored OAuth credentials with the caller's.
       await assertConnectorMaintainable(ctx, connector);
+      if (connector.metadata?.composio) {
+        const accounts = listSelectableComposioAccounts(connector);
+        const linkId =
+          input.link?.mode === 'reauthorize'
+            ? input.link.linkId
+            : input.link
+              ? undefined
+              : accounts[0]?.linkId;
+        if (linkId && !accounts.some((account) => account.linkId === linkId))
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector account not found' });
+        return startComposioAccountFlow({
+          connector,
+          linkTarget: linkId ? { kind: 'existing', linkId } : { kind: 'new' },
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
+      }
       if (!connector.mcpServerUrl) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Connector has no MCP server URL' });
       }
@@ -220,7 +246,10 @@ export const connectorAccountProcedures = {
       const connector = await findAccountConnector(ctx, input.id, input.linkId);
       await assertConnectorMaintainable(ctx, connector);
       try {
-        await ctx.connectorLinkModel.rename(input.id, input.linkId, input.name);
+        const model = connector.metadata?.composio
+          ? ctx.connectorModel.getComposioAccountModel()
+          : ctx.connectorLinkModel;
+        await model.rename(input.id, input.linkId, input.name);
       } catch (error) {
         if (error instanceof ConnectorLinkNameTakenError)
           throw new TRPCError({ code: 'CONFLICT', message: error.message });
@@ -235,6 +264,11 @@ export const connectorAccountProcedures = {
     .mutation(async ({ input, ctx }) => {
       const connector = await findAccountConnector(ctx, input.id, input.linkId);
       await assertConnectorMaintainable(ctx, connector);
-      await ctx.connectorLinkModel.remove(input.id, input.linkId);
+      if (!connector.metadata?.composio) {
+        await ctx.connectorLinkModel.remove(input.id, input.linkId);
+        return;
+      }
+
+      await removeComposioLink(ctx, input.id, input.linkId);
     }),
 };

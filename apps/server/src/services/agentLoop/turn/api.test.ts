@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, agents, topics, users } from '@/database/schemas';
 import type { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { issueVisitorTicket } from '../visitor';
@@ -45,6 +46,7 @@ const seed = async (values: Partial<typeof agentOperations.$inferInsert> = {}) =
   });
 };
 
+useGoDeployment();
 beforeEach(async () => {
   await seed();
   fake = fakeTurn(db);

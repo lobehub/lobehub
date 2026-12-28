@@ -13,6 +13,8 @@ import { SignalResponseSchema, SignalStatus } from '@lobechat/proto/loop/signal'
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { GroupMemberAnchorNotFoundError } from '../AgentRuntimeService/groupMember';
 import {
   EXPIRED_TOOL_CONTENT,
@@ -153,6 +155,7 @@ const snapshot = async (id = operationId) => {
 };
 
 describe('ParkedInterventionExpiry (real database)', () => {
+  useGoDeployment();
   beforeEach(async () => {
     // Operations do not cascade from their user.
     await db.delete(agentOperations);

@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentStore } from '@/store/agent';
 
@@ -22,24 +22,7 @@ describe('useOpenChatSettings', () => {
     useAgentStore.setState({ activeAgentId: undefined });
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('navigates to the mobile settings screen in the mobile bundle', () => {
-    vi.stubGlobal('__MOBILE__', true);
-    useAgentStore.setState({ activeAgentId: '123' });
-    const { result } = renderHook(() => useOpenChatSettings());
-
-    act(() => {
-      result.current();
-    });
-
-    expect(mockNavigate).toHaveBeenCalledWith('/agent/123/settings?showMobileWorkspace=true');
-  });
-
-  it('navigates to the character card page on desktop and web', () => {
-    vi.stubGlobal('__MOBILE__', false);
+  it('navigates to the character card page', () => {
     useAgentStore.setState({ activeAgentId: '456' });
     const { result } = renderHook(() => useOpenChatSettings());
 

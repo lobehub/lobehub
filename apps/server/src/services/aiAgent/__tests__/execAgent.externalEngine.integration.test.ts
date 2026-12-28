@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, agentShares, threads, topics, users } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { AiAgentService } from '../index';
 import type * as TopicStartReservation from '../topicStartReservation';
@@ -90,6 +91,7 @@ const liveTurn = (id: string, extra: Record<string, unknown> = {}) =>
     ...extra,
   } as never);
 
+useGoDeployment();
 beforeEach(() => {
   vi.clearAllMocks();
   wasAccepted.mockResolvedValue(false);

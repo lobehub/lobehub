@@ -57,7 +57,7 @@ type Access interface {
 
 // Gateway reaches connected devices. A device.Client is one.
 type Gateway interface {
-	Lookup(ctx context.Context, target device.Target) (device.Info, error)
+	Lookup(ctx context.Context, target device.Target, kinds ...string) (device.Info, error)
 	Dispatch(ctx context.Context, request device.Request) (device.Result, error)
 	Probe(ctx context.Context, request device.Request) (device.Result, error)
 	Cancel(ctx context.Context, request device.Request) (device.Result, error)
@@ -404,7 +404,7 @@ func (c *call) once(ctx context.Context, name device.Request, sent *bool) (*js.O
 			return nil, errUnsent
 		}
 	}
-	info, err := c.Gateway.Lookup(ctx, name.Target)
+	info, err := c.Gateway.Lookup(ctx, name.Target, c.programs()...)
 	if err != nil {
 		return nil, err
 	}

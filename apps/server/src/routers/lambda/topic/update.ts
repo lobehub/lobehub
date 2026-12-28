@@ -10,7 +10,6 @@ import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess'
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
-import { requireLoopConfiguration } from '@/server/modules/AgentLoop/configuration';
 import { GoalTopicHandoffService } from '@/server/services/goal/topicHandoff';
 import { TopicArchiveService } from '@/server/services/topicArchive';
 
@@ -135,8 +134,6 @@ export const updateRouter = router({
         const topic = await ctx.topicModel.findOwnTopicById(input.id);
         if (!topic?.agentId)
           throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This topic has no agent.' });
-        if (topic.metadata?.harness !== 'go-v1')
-          requireLoopConfiguration(ctx.userId, topic.agentId);
       }
       if (
         (sandboxDrive || sandboxInstanceId || sandboxWorkingDirectory != null) &&

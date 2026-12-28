@@ -180,6 +180,8 @@ export interface ReadReferenceParams {
 }
 
 export interface ReadReferenceState {
+  /** The skill is private: the user cannot open the reference card. */
+  contentPrivate?: boolean;
   encoding: 'base64' | 'utf8';
   fileType: string;
   fullPath?: string;

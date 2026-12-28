@@ -209,7 +209,7 @@ export const BrowserManifest: BuiltinToolManifest = {
     avatar: '🌐',
     description:
       'Drive a browser on the device: navigate, inspect pages via accessibility snapshots, click, fill forms, and capture screenshots. In the desktop app it is the sidebar browser the user watches live; under the CLI it is a headless browser.',
-    title: 'Browser',
+    title: 'Built-in Browser',
   },
   systemRole: systemPrompt,
   type: 'builtin',

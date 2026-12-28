@@ -11,6 +11,7 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { agents, messages, topics, users } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
 import { submitWorktreeTurn } from '../submitWorktreeTurn';
@@ -91,11 +92,15 @@ describe('submitWorktreeTurn', () => {
   });
 
   it('reserves a turn of the Go engine for an agent that uses it', async () => {
+    deployGo();
     const input = request();
     const useEngine = (chatConfig: object) =>
       db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
     await useEngine({ newTopicHarness: 'go-v1' });
-    const { topic } = await submitWorktreeTurn(deps, input).finally(() => useEngine({}));
+    const { topic } = await submitWorktreeTurn(deps, input).finally(async () => {
+      vi.unstubAllEnvs();
+      await useEngine({});
+    });
     expect(topic.metadata!.harness).toBe('go-v1');
     const run = topic.metadata!.scheduledRun as { operationId: string };
     // The engine accepts no other form.

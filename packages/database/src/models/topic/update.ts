@@ -3,7 +3,7 @@ import { and, eq, or, sql } from 'drizzle-orm';
 import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
 import { agents, messages, type TopicItem, topics } from '../../schemas';
-import { runsExternally } from '../../utils/agentEngine';
+import { lacksGo, runsExternally } from '../../utils/agentEngine';
 import { type BranchHead, withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { recomputeTopicUsage } from '../topicUsage';
@@ -73,8 +73,13 @@ const replaceMetadataKeepingOwnedWorktrees = (
 ) => {
   // Compare against the current row, not the preceding read. A stale client
   // snapshot must not detach a topic from its engine or erase the live turn.
+  // Without that engine only the marker of a turn it left is worth keeping.
+  const holds = lacksGo()
+    ? sql`${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'`
+    : sql`true`;
   const loopOwnership = sql`case when ${topics.metadata}->>'harness' = 'go-v1'
-    then jsonb_build_object('harness', 'go-v1', 'runningOperation', ${topics.metadata}->'runningOperation')
+    then '{"harness":"go-v1"}'::jsonb
+      || case when ${holds} then jsonb_build_object('runningOperation', ${topics.metadata}->'runningOperation') else '{}'::jsonb end
       || case when jsonb_exists(${topics.metadata},'loopBranch') then jsonb_build_object('loopBranch',${topics.metadata}->'loopBranch') else '{}'::jsonb end
     else null end`;
   if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId)
@@ -168,7 +173,7 @@ export const update = async (
         // writes the live pointer and status atomically via updateMetadata.
         // An external agent runs on the previous engine, and on a desktop
         // without a pointer at all.
-        data.status === 'running'
+        data.status === 'running' && !lacksGo()
           ? sql`(coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'
               or (coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') <> ''
                 and ${
@@ -304,14 +309,18 @@ export const updateMetadata = async (
     const { conversationMode: _ignoredMode, ...writable } = withoutBranch(metadata);
     const live = existing.metadata?.runningOperation;
     const claim = writable.runningOperation;
+    // A run of the previous engine that takes over a topic adds to its history,
+    // so the Go engine starts from the stored messages again once it is back.
+    const takesOver = !!claim && !options?.loopBranch && lacksGo();
     const mergedMetadata = withOwnedWorktreeClaim({
-      ...existing.metadata,
+      ...(takesOver ? withoutBranch(existing.metadata) : existing.metadata),
       ...writable,
       ...(existing.metadata?.harness === 'go-v1' && { harness: 'go-v1' }),
       // Only the turn that takes the branch may take over the mark of another. A
       // run of the previous engine in a thread is named next to it, or its output is dropped.
       ...(live?.engine === 'go-v1' &&
-        !options?.loopBranch && {
+        !options?.loopBranch &&
+        !takesOver && {
           runningOperation:
             claim?.threadId && claim.operationId !== live.operationId
               ? withChildOperation(live, claim)

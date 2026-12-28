@@ -19,10 +19,10 @@ import type {
   ScheduleAgentRunResult,
   UserInterventionConfig,
 } from '@lobechat/types';
-import { nanoid } from 'nanoid';
 
 import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
+import { goCommand } from '@/helpers/topicHarness';
 import { createWorkspaceLambdaClient, lambdaClient } from '@/libs/trpc/client';
 import { buildLlmExecutorDeclaration } from '@/services/llmRelay';
 
@@ -390,12 +390,10 @@ class AiAgentService {
     const llmExecutor = buildLlmExecutorDeclaration();
     // Build once before the mutation so transport retries reuse the command.
     // Native sends also keep their identity across a repeated call from the UI.
-    const loop = getGatewayServerConfig()?.goAgentGatewayUrl
-      ? {
-          clientCapabilities: ['go-v1'],
-          commandId: params.commandId ?? params.clientIds?.userMessageId ?? nanoid(),
-        }
-      : undefined;
+    const loop = goCommand(
+      getGatewayServerConfig(),
+      params.commandId ?? params.clientIds?.userMessageId,
+    );
 
     return await lambdaClient.aiAgent.execAgent.mutate(
       {

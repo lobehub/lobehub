@@ -229,7 +229,7 @@ export async function launch(
     const failure = failureOf(error);
     if (!(error instanceof Refused))
       loopLog.error('A turn could not be prepared', { error, operationId: operation.id });
-    await endUnstarted(db, operation.id, turnServices(db, deployment).report, failure);
+    await endUnstarted(db, operation.id, turnServices(db, deployment).report, { failure });
   }
 }
 
@@ -252,7 +252,7 @@ export async function restart(
   const knows = async () => (await client.getView({ turnId, visibility: 'owner' })).found;
   if (await knows()) return;
   const fail = (failure: StartFailure) =>
-    endUnstarted(db, turnId, turnServices(db, deployment).report, failure);
+    endUnstarted(db, turnId, turnServices(db, deployment).report, { failure });
   try {
     await handOver(db, client, turnId, async () =>
       collect(

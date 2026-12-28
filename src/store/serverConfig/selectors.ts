@@ -1,3 +1,5 @@
+import { hasGoEngine } from '@/helpers/topicHarness';
+
 import { type ServerConfigStore } from './store';
 
 export const featureFlagsSelectors = (s: ServerConfigStore) => s.featureFlags;
@@ -36,6 +38,7 @@ export const serverConfigSelectors = {
   enableMultimodalUnderstanding: (s: ServerConfigStore) =>
     s.serverConfig.enableMultimodalUnderstanding || false,
   enabledTelemetryChat: (s: ServerConfigStore) => s.serverConfig.telemetry.langfuse || false,
+  hasGoEngine: (s: ServerConfigStore) => hasGoEngine(s.serverConfig),
   isMobile: (s: ServerConfigStore) => s.isMobile || false,
   oAuthSSOProviders: (s: ServerConfigStore) => s.serverConfig.oAuthSSOProviders,
   oidcIssuer: (s: ServerConfigStore) => s.serverConfig.oidcIssuer,

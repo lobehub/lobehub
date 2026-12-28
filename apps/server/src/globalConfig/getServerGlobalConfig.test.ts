@@ -1,3 +1,4 @@
+import type * as BusinessConst from '@lobechat/business-const';
 import { ModelProvider } from 'model-bank';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,7 +35,7 @@ const mockGlobalConfigDependencies = (
   options: MockGlobalConfigOptions = {},
 ) => {
   vi.doMock('@lobechat/business-const', async (importOriginal) => ({
-    ...(await importOriginal<object>()),
+    ...(await importOriginal<typeof BusinessConst>()),
     ENABLE_BUSINESS_FEATURES: enableBusinessFeatures,
   }));
 
@@ -319,8 +320,6 @@ describe('getServerGlobalConfig', () => {
       LOOP_DEPLOYMENT_ID: 'local',
       LOOP_DEVICE_GATEWAY_URL: 'https://go.example.com',
       LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
-      LOOP_ENABLED_AGENTS: '',
-      LOOP_ENABLED_USERS: '',
       LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
       LOOP_GATEWAY_URL: 'http://localhost:8001',
       LOOP_SERVICE_TOKEN: 's'.repeat(32),

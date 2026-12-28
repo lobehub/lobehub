@@ -12,6 +12,7 @@ import {
 import { MessageModel } from '@/database/models/message';
 import { agentOperations } from '@/database/schemas';
 import { branchHead } from '@/database/utils/loopBranch';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   validateApprovalDecisions,
   validateToolResultResume,
@@ -144,6 +145,8 @@ export async function decideByRun(
   },
   params: RenewalParams,
 ): Promise<ExecAgentResult | undefined> {
+  // Without the Go engine the previous one takes every answer.
+  if (!readLoopDeployment()) return;
   const { resumeApproval, resumeApprovals, resumeToolResult, shareGate } = params;
   // Any other number of answers is refused by the run.
   if ([resumeApproval, resumeApprovals, resumeToolResult].filter(Boolean).length !== 1) return;
@@ -154,8 +157,13 @@ export async function decideByRun(
       : [];
   const target = approvalDecisions[0] ?? resumeToolResult;
   if (!target) return;
-  const asked = (await messageModel.findMessagePlugin(target.parentMessageId))?.intervention;
-  if (!isTurn(params.approvalSourceOperationId ?? asked?.operationId)) return;
+  // Every answer comes by here, so read only what may name a turn.
+  if (params.approvalSourceOperationId) {
+    if (!isTurn(params.approvalSourceOperationId)) return;
+  } else {
+    const plugin = await messageModel.findMessagePlugin(target.parentMessageId);
+    if (!isTurn(plugin?.intervention?.operationId)) return;
+  }
 
   const input = {
     appContext: params.appContext,

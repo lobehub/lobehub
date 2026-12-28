@@ -1,6 +1,8 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { followLoopRun } from './followLoopRun';
+import { followAgentRun } from './followRun';
 import { registerAgentRunCommand } from './run';
 
 const { mockExecAgent, mockGetTrpcClient, mockGetUserState } = vi.hoisted(() => ({
@@ -11,6 +13,7 @@ const { mockExecAgent, mockGetTrpcClient, mockGetUserState } = vi.hoisted(() => 
 
 vi.mock('../../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
 vi.mock('../../utils/agentStream', () => ({ replayAgentEvents: vi.fn() }));
+vi.mock('./followLoopRun', () => ({ followLoopRun: vi.fn() }));
 vi.mock('./followRun', () => ({ followAgentRun: vi.fn() }));
 vi.mock('../../utils/device', () => ({ resolveLocalDeviceId: vi.fn() }));
 
@@ -84,6 +87,27 @@ describe('lh agent run', () => {
       'response lost',
     );
     expect(mockExecAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a run whose answer names no engine as one of the previous engine', async () => {
+    vi.mocked(followAgentRun).mockResolvedValue({ kind: 'completed' });
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const program = new Command();
+    registerAgentRunCommand(program.command('agent'));
+    await program.parseAsync([
+      'node',
+      'lh',
+      'agent',
+      'run',
+      '--agent-id',
+      'agt-1',
+      '--prompt',
+      'Hello',
+    ]);
+
+    expect(followAgentRun).toHaveBeenCalledExactlyOnceWith('op-1', expect.anything());
+    expect(followLoopRun).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalledWith(1);
   });
 
   it('enables each --tool for the run, as an @-mention in chat does', async () => {

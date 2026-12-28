@@ -5,10 +5,14 @@ import { useChatStore } from '@/store/chat';
 
 import { useThreadRun } from './useThreadRun';
 
-const { reconnect, threadRun } = vi.hoisted(() => ({ reconnect: vi.fn(), threadRun: vi.fn() }));
+const { binding, reconnect, threadRun } = vi.hoisted(() => ({
+  binding: { go: true },
+  reconnect: vi.fn(),
+  threadRun: vi.fn(),
+}));
 vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => ({ threadRun }) }));
 vi.mock('@/hooks/useGatewayReconnect', () => ({ useGatewayReconnect: reconnect }));
-vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => true }));
+vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => binding.go }));
 
 const running = (operationId: string) => ({
   runningOperation: { agentId: 'agt', assistantMessageId: `msg-${operationId}`, operationId },
@@ -22,6 +26,7 @@ const change = (at: number) =>
 
 describe('useThreadRun', () => {
   beforeEach(() => {
+    binding.go = true;
     reconnect.mockClear();
     threadRun.mockReset();
     useChatStore.setState({ gatewayConnections: {}, gatewayFeed: {} });
@@ -48,6 +53,19 @@ describe('useThreadRun', () => {
     await waitFor(() => expect(threadRun).toHaveBeenCalledOnce());
     await act(async () => {});
     expect(followed()).toBeUndefined();
+  });
+
+  it('does not render a topic of the previous engine again when its runs start and end', () => {
+    binding.go = false;
+    let renders = 0;
+    renderHook(() => {
+      renders += 1;
+      useThreadRun({ agentId: 'agt', threadId: 'thd-4', topicId: 'tpc' });
+    });
+    change(1);
+    change(2);
+    expect(renders).toBe(1);
+    expect(threadRun).not.toHaveBeenCalled();
   });
 
   it('asks nothing for the main branch or a shared agent', () => {

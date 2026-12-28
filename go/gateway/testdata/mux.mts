@@ -11,7 +11,6 @@ const mux = new GatewayMuxClient({
   gatewayUrl: process.env.GATEWAY_URL,
   getToken: () =>
     issueLoopGatewayTicket('owner', {
-      LOOP_ENABLED_USERS: ['owner'],
       LOOP_GATEWAY_JWT_SECRET: process.env.TEST_SECRET,
     }),
 });

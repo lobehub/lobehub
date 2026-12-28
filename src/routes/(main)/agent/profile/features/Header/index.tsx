@@ -7,7 +7,6 @@ import type { TFunction } from 'i18next';
 import {
   BotMessageSquareIcon,
   MoreHorizontal,
-  Settings2Icon,
   Share2Icon,
   Trash,
   UserRound,
@@ -34,7 +33,6 @@ import { useResourceAccess } from '@/features/ResourcePermission/useResourceAcce
 import ToggleRightPanelButton from '@/features/RightPanel/ToggleRightPanelButton';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useCopyAgentIdMenuItem } from '@/hooks/useCopyAgentIdMenuItem';
-import { useOpenChatSettings } from '@/hooks/useInterceptingRoutes';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
@@ -272,8 +270,6 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
   // Ownership handover to a workspace member — separate from the scope moves.
   const transferToMemberItem = useAgentTransferToMemberMenuItem(activeAgentId ?? undefined, meta);
 
-  const openAdvancedSettings = useOpenChatSettings();
-
   const { visible: shareVisible } = useAgentShareSupported(activeAgentId);
   // External sharing is stronger than General Access `edit`: only the Agent
   // creator or a Workspace admin (`canManageResource`) may manage the link.
@@ -309,25 +305,11 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
   const menuItems = useMemo(() => {
     const businessTransferMenuItems = transferMenuItems ?? [];
 
-    // Desktop reaches these from the profile sidebar; mobile has no sidebar there.
-    const showConfigEntries = isMobileSurface();
+    // Desktop reaches it from the profile sidebar; the mobile page menu leaves it out.
+    const showPermissionMenuItem = isMobileSurface() && showPermissionPageEntry;
 
     return [
-      showConfigEntries
-        ? {
-            // View/use-level members can't edit the agent config — keep the entry
-            // visible but disabled (project convention: disabled, not hidden).
-            disabled: !canConfigure,
-            icon: <Icon icon={Settings2Icon} />,
-            key: 'advanced-settings',
-            label: t('advancedSettings', { ns: 'setting' }),
-            onClick: () => {
-              if (!canConfigure) return;
-              openAdvancedSettings();
-            },
-          }
-        : null,
-      showConfigEntries && showPermissionPageEntry
+      showPermissionMenuItem
         ? {
             // Same gate the page itself applies (ResourceConfigAccessGate):
             // without edit-level access it redirects straight back with a
@@ -343,7 +325,7 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
             },
           }
         : null,
-      showConfigEntries ? { type: 'divider' as const } : null,
+      showPermissionMenuItem ? { type: 'divider' as const } : null,
       copyAgentIdItem,
       importMenuItem ? { type: 'divider' as const } : null,
       importMenuItem,
@@ -400,7 +382,6 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     handleDelete,
     isInbox,
     navigate,
-    openAdvancedSettings,
     showPermissionPageEntry,
     t,
     importMenuItem,

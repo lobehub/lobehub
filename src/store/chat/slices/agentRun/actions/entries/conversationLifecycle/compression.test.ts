@@ -2,6 +2,7 @@ import { toast } from '@lobehub/ui';
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -88,6 +89,9 @@ describe('executeCompression', () => {
     );
   });
   it('restores the original rows and asks for refresh when the server refuses during a Go turn', async () => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'https://go.example',
+    } as never);
     useChatStore.setState({
       topicDetailMap: { [topicId]: { id: topicId, metadata: { harness: 'go-v1' } } as any },
     });

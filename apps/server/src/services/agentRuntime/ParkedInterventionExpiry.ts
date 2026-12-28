@@ -20,6 +20,7 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import { legacyOperation } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { isTurn } from '../agentLoop/turn/identity';
 import { turnServices } from '../agentLoop/turn/services';
@@ -164,7 +165,10 @@ export class ParkedInterventionExpiry {
       .where(
         and(
           eq(agentOperations.status, 'waiting_for_human'),
-          or(legacyOperation(), like(agentOperations.id, 'op\\_go\\_%')),
+          // Only the Go engine can stop its own turns.
+          readLoopDeployment()
+            ? or(legacyOperation(), like(agentOperations.id, 'op\\_go\\_%'))
+            : legacyOperation(),
           lt(agentOperations.createdAt, staleBefore),
           lt(agentOperations.updatedAt, staleBefore),
         ),

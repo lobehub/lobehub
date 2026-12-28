@@ -89,16 +89,6 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
 
 const labState = vi.hoisted(() => ({ enableTopicBugReport: false, showHarnessSettings: false }));
 const harnessFixture = vi.hoisted(() => ({ bound: false }));
-vi.mock('@/store/serverConfig', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useServerConfigStore: (select: (state: object) => unknown) =>
-    select({
-      serverConfig: {
-        goAgentGatewayAgentIds: ['agent-1'],
-        goAgentGatewayUrl: 'https://gateway.test',
-      },
-    }),
-}));
 const bugReportTargetMock = vi.hoisted(() => vi.fn());
 vi.mock('@/business/client/hooks/useTopicBugReportMenuItem', () => ({
   useTopicBugReportMenuItem: (target: unknown) => {
@@ -464,7 +454,7 @@ describe('useTopicItemDropdownMenu', () => {
     expect(getMenuItem(items, 'share')).toMatchObject({ label: 'shareModal.title' });
   });
 
-  it('exposes the irreversible topic upgrade only in Labs for authorized agents', () => {
+  it('offers the irreversible topic upgrade where the engine settings show', () => {
     const { result, rerender } = renderHook(() =>
       useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
     );
@@ -477,6 +467,10 @@ describe('useTopicItemDropdownMenu', () => {
       'agent-1': { agencyConfig: { heterogeneousProvider: { type: 'codex' } } },
     };
     rerender();
+    expect(item()).toBeUndefined();
+    labState.showHarnessSettings = false;
+    agentMapFixture.value = { 'agent-1': { chatConfig: { newTopicHarness: 'go-v1' } } };
+    rerender();
     expect(item()).toMatchObject({ disabled: false, label: 'actions.useNewHarness' });
     permissionMock.edit_own_content = false;
     rerender();
@@ -485,9 +479,9 @@ describe('useTopicItemDropdownMenu', () => {
     harnessFixture.bound = true;
     rerender();
     expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });
-    scopeFixture.enabled = true;
+    agentMapFixture.value = {};
     rerender();
-    expect(item()).toBeUndefined();
+    expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });
   });
 
   it('puts Report Bug next to the message chain check when the lab is on', () => {

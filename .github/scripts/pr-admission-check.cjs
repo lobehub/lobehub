@@ -266,4 +266,13 @@ const closeIncomplete = async ({ core, dryRun, github, context, now = new Date()
   return closed;
 };
 
-module.exports = { LABEL, MARKER, closeIncomplete, findProblems, isExempt, run };
+module.exports = {
+  EMPTY_VALUES,
+  LABEL,
+  MARKER,
+  closeIncomplete,
+  findProblems,
+  isExempt,
+  run,
+  stripComments,
+};

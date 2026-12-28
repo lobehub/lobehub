@@ -8,6 +8,7 @@ import type { RemoteServerBroadcastEvents } from './remoteServer';
 import type { ScreenCaptureBroadcastEvents } from './screenCapture';
 import type { ShellCommandBroadcastEvents } from './shellCommand';
 import type { SkillSyncBroadcastEvents } from './skillSync';
+import type { StreamingBroadcastEvents } from './streaming';
 import type { SystemBroadcastEvents } from './system';
 import type { TerminalBroadcastEvents } from './terminal';
 import type { TopicPopupBroadcastEvents } from './topicPopup';
@@ -30,6 +31,7 @@ export interface MainBroadcastEvents
     ScreenCaptureBroadcastEvents,
     ShellCommandBroadcastEvents,
     SkillSyncBroadcastEvents,
+    StreamingBroadcastEvents,
     SystemBroadcastEvents,
     TerminalBroadcastEvents,
     TopicPopupBroadcastEvents,

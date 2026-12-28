@@ -106,8 +106,7 @@ export const useTopicItemDropdownMenu = ({
   const activeAgentId = scopedTopic?.agentId ?? fallbackAgentId;
   const showHarness = useHarnessSettings(activeAgentId ?? undefined);
   const bound = useChatStore(
-    (s) =>
-      !!showHarness && !!id && topicSelectors.getTopicById(id)(s)?.metadata?.harness === 'go-v1',
+    (s) => !!id && topicSelectors.getTopicById(id)(s)?.metadata?.harness === 'go-v1',
   );
   const alreadyUpgraded = bound || scopedTopic?.metadata?.harness === 'go-v1';
   // Project rows carry their agent's provider type, since a cold project visit
@@ -382,7 +381,7 @@ export const useTopicItemDropdownMenu = ({
         sfSymbol: 'stethoscope',
       },
       ...(enableTopicBugReport && bugReportItem ? [bugReportItem] : []),
-      ...(showHarness
+      ...((showHarness || alreadyUpgraded) && !isHeterogeneous
         ? [
             {
               disabled: !canEditTopic || alreadyUpgraded,
@@ -460,6 +459,7 @@ export const useTopicItemDropdownMenu = ({
     enableTopicBugReport,
     showHarness,
     alreadyUpgraded,
+    isHeterogeneous,
     autoRename,
     duplicateTopic,
     favoriteMenuItem,

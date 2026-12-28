@@ -2,8 +2,10 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { SignalStatus } from '@lobechat/proto/loop/signal';
 
 import type { LobeChatDatabase } from '@/database/type';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { findTurn, turnNotFound, visitorOf } from './access';
+import { endLeftTurn } from './leftTurn';
 import { type TurnServices, turnServices } from './services';
 import { endUnstarted } from './unstarted';
 
@@ -44,12 +46,16 @@ export async function stopTurn(
   throw new ConnectError('The turn cannot be reached', Code.Unavailable);
 }
 
+/** Without the Go engine nobody runs the turn, so it ends here. */
+const stop = (db: LobeChatDatabase, turnId: string, actorId: string) =>
+  readLoopDeployment() ? stopTurn(turnServices(db), turnId, { actorId }) : endLeftTurn(db, turnId);
+
 const stopped = (operationId: string) => ({ operationId, success: true });
 
 /** For a user the caller has let act on the operation. */
 export async function stopForUser(db: LobeChatDatabase, turnId: string, actorId: string) {
   if (visitorOf(await findTurn(db, turnId))) throw turnNotFound();
-  await stopTurn(turnServices(db), turnId, { actorId });
+  await stop(db, turnId, actorId);
   return stopped(turnId);
 }
 
@@ -66,7 +72,7 @@ export async function stopForVisitor(
     operation.topicId !== topicId
   )
     throw turnNotFound();
-  await stopTurn(turnServices(db), turnId, { actorId });
+  await stop(db, turnId, actorId);
   return stopped(turnId);
 }
 
@@ -86,6 +92,6 @@ export async function stopOwn(
     (scope.threadId && scope.threadId !== operation.threadId)
   )
     throw turnNotFound();
-  await stopTurn(turnServices(db), turnId, { actorId: owner.userId });
+  await stop(db, turnId, owner.userId);
   return stopped(turnId);
 }

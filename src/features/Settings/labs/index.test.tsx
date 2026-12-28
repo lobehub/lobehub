@@ -122,6 +122,13 @@ describe('Labs settings page', () => {
     expect(within(splitView).getByText('stage.alpha.label')).toBeDefined();
   });
 
+  it('offers the new agent engine as an alpha, also where it is not deployed yet', () => {
+    renderPage();
+
+    const title = screen.getByText('features.harnessSettings.title');
+    expect(within(title).getByText('stage.alpha.label')).toBeDefined();
+  });
+
   it('puts the self-evolving usage note on its own line below the description', () => {
     renderPage();
 

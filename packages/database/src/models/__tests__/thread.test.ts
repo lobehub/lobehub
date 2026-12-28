@@ -1,5 +1,5 @@
 import { RequestTrigger, ThreadStatus, ThreadType } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -530,6 +530,24 @@ describe('ThreadModel', () => {
       ).resolves.toBe(false);
     });
   });
+
+  it.each([null, {}, { sourceToolCallId: 'call' }])(
+    'writes the metadata %j as given on a thread without a Go branch',
+    async (metadata) => {
+      await serverDB
+        .insert(threads)
+        .values({ ...activeStandaloneThread(), metadata: { sourceToolCallId: 'before' } });
+      await threadModel.update('thread-1', { metadata });
+      const row = await serverDB.query.threads.findFirst({ where: eq(threads.id, 'thread-1') });
+      expect(row?.metadata).toEqual(metadata);
+      // SQL NULL, not the JSON value: queries tell a thread without metadata by it.
+      const [missing] = await serverDB
+        .select({ id: threads.id })
+        .from(threads)
+        .where(and(eq(threads.id, 'thread-1'), isNull(threads.metadata)));
+      expect(!!missing).toBe(metadata === null);
+    },
+  );
 
   describe('delete', () => {
     it('should delete a thread', async () => {

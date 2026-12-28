@@ -457,7 +457,7 @@ describe('Agent profile Header', () => {
   it.each([
     ['the role cannot edit content', { canEditResource: true, permission: false }],
     ['General Access is view-only', { canEditResource: false, permission: true }],
-  ])('disables the mobile config entries when %s', (_label, { canEditResource, permission }) => {
+  ])('disables the mobile permission entry when %s', (_label, { canEditResource, permission }) => {
     vi.stubGlobal('__MOBILE__', true);
     mocks.permission.allowed = permission;
     mocks.resourceAccess.canEditResource = canEditResource;
@@ -467,10 +467,8 @@ describe('Agent profile Header', () => {
 
     render(<Header />);
 
-    const settings = screen.getByRole('button', { name: 'advancedSettings' });
     const permissionEntry = screen.getByRole('button', { name: 'permission.page.agentEntry' });
 
-    expect(settings).toBeDisabled();
     expect(permissionEntry).toBeDisabled();
 
     // The handler guards independently of the `disabled` prop, since the real
@@ -498,10 +496,9 @@ describe('Agent profile Header', () => {
     await waitFor(() => expect(mocks.copyToClipboard).toHaveBeenCalledWith('agent-1'));
   });
 
-  it('leaves the config entries to the sidebar on desktop', () => {
+  it('leaves the permission entry to the sidebar on desktop', () => {
     render(<Header />);
 
-    expect(screen.queryByRole('button', { name: 'advancedSettings' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'permission.page.agentEntry' })).toBeNull();
   });
 

@@ -12,6 +12,11 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (original) => 
   cloudWorkspaceAuth: (opts: any) => opts.next({ ctx: opts.ctx }),
 }));
 vi.mock('./_helpers/conversationResourceGuard', () => ({ assertCanUseTopicTargets: vi.fn() }));
+const goTopics = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
+vi.mock('./_helpers/legacyTurnGuard', () => ({
+  assertLegacyMessageTargets: vi.fn(),
+  readGoTopics: goTopics,
+}));
 vi.mock('./_helpers/shareVisitorTargetGuard', () => ({
   assertCreatorMessageTargets: vi.fn(),
   assertCreatorTopicTargets: vi.fn(),
@@ -45,6 +50,19 @@ it('passes the selected prior groups through the public compression endpoint', a
     sourceGroupIds: ['prior-summary'],
   });
   expect(result.messages).toEqual([{ id: 'new-summary' }]);
+});
+
+it('asks for an idle branch only in a conversation of the Go engine', async () => {
+  createCompressionGroup.mockResolvedValue({ messageGroupId: 'group' });
+  const caller = messageRouter.createCaller({ userId: 'owner' } as never);
+  const compress = () =>
+    caller.createCompressionGroup({ agentId: 'agent', messageIds: ['msg'], topicId: 'topic' });
+  await compress();
+  goTopics.mockResolvedValueOnce([{ id: 'topic' }]);
+  await compress();
+  expect(
+    createCompressionGroup.mock.calls.map(([, , options]) => options.requireIdleBranch),
+  ).toEqual([false, true]);
 });
 
 it.each([

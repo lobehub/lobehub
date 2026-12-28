@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from 'react';
 
+import { routesThroughGo } from '@/helpers/topicHarness';
 import { useChatStore } from '@/store/chat';
 import type { ChatStoreState } from '@/store/chat/initialState';
 import { gatewayFeedSelectors, topicSelectors } from '@/store/chat/selectors';
@@ -96,13 +97,13 @@ export const syncRemoteTopicRun = async (params: {
  */
 export const useTopicRunEvents = (topicId: string | null | undefined, agentId?: string) => {
   // Go announces its runs on its own gateway.
-  const onGo = useChatStore(
-    (s) => !!topicId && topicSelectors.getTopicById(topicId)(s)?.metadata?.harness === 'go-v1',
+  const harness = useChatStore((s) =>
+    topicId ? topicSelectors.getTopicById(topicId)(s)?.metadata?.harness : undefined,
   );
-  const goGatewayUrl = useServerConfigStore((s) => s.serverConfig.goAgentGatewayUrl);
+  const onGo = useServerConfigStore((s) => routesThroughGo(s.serverConfig, topicId, harness));
   useEffect(() => {
-    if (onGo && goGatewayUrl) useChatStore.getState().warmupGatewayMux('go-v1');
-  }, [goGatewayUrl, onGo]);
+    if (onGo) useChatStore.getState().warmupGatewayMux('go-v1');
+  }, [onGo]);
 
   const latest = useChatStore((s) => (topicId ? latestTopicOperation(topicId)(s) : undefined));
 

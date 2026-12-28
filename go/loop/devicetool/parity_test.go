@@ -28,7 +28,7 @@ type canned struct {
 	asked *device.Request
 }
 
-func (g *canned) Lookup(_ context.Context, target device.Target) (device.Info, error) {
+func (g *canned) Lookup(_ context.Context, target device.Target, _ ...string) (device.Info, error) {
 	return device.Info{Target: target, Online: g.online, SessionEpoch: 1}, nil
 }
 

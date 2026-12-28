@@ -31,7 +31,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type Store as ConversationStore } from '../../action';
 import { dataSelectors } from '../data/selectors';
 import { continueHeteroAfterError } from './continueHeteroAfterError';
-import { canGenerate, generationTarget } from './generationTarget';
+import { generationTarget } from './generationTarget';
 import { MAX_HETERO_AUTO_RETRIES } from './heteroRetryConfig';
 import { runHeterogeneousFromExistingMessage, settleGenerationEntry } from './heteroRun';
 
@@ -162,11 +162,6 @@ const regenerateUserMessageFromSource = async (
         chatStore.completeOperation(operationId);
         return;
       }
-    }
-
-    if (!canGenerate(context)) {
-      chatStore.completeOperation(operationId);
-      return;
     }
 
     // If the user hit Stop during the preflight awaits above, stopGenerating has
@@ -679,7 +674,6 @@ export const generationSlice: StateCreator<
       if (shouldProceed === false) return false;
     }
 
-    if (!canGenerate(context)) return false;
     const { runtimeType } = await generationTarget(context);
 
     // Hetero CLIs (CC / Codex) have no "continue a cut-off response" primitive
@@ -816,11 +810,6 @@ export const generationSlice: StateCreator<
     });
 
     try {
-      // Refuse an unavailable engine before the old answer is deleted.
-      if (!canGenerate(context)) {
-        chatStore.completeOperation(operationId);
-        return;
-      }
       // IMPORTANT: Delete first, then regenerate
       // If we regenerate first, it switches to a new branch, causing the original
       // message to no longer appear in displayMessages. Then deleteMessage cannot
@@ -857,10 +846,6 @@ export const generationSlice: StateCreator<
     });
 
     try {
-      if (!canGenerate(context)) {
-        chatStore.completeOperation(operationId);
-        return;
-      }
       // Resend then delete
       await get().resendThreadMessage(messageId);
 

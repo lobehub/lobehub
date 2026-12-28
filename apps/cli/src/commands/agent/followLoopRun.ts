@@ -8,7 +8,7 @@ import {
 } from '@lobechat/agent-gateway-client';
 import type { LoopViewSnapshot } from '@lobechat/types';
 
-import { readLoopView } from '../../api/agentLoop';
+import { readGoGatewayUrl, readLoopView } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { cliVersion } from '../../pkg';
 import { type AgentRunOutcome, classifyRunStatus } from '../../utils/agentRunOutcome';
@@ -176,10 +176,7 @@ export async function followLoopRun(
   signal?.addEventListener('abort', refresh, { once: true });
   const subscribe = async () => {
     attempted = true;
-    const cfg = await client.config.getGlobalConfig.query(undefined, {
-      signal: AbortSignal.timeout(5000),
-    });
-    const gatewayUrl = cfg.serverConfig.goAgentGatewayUrl;
+    const gatewayUrl = await readGoGatewayUrl(client);
     if (!gatewayUrl || signal?.aborted) return;
     mux = new GatewayMuxClient({
       clientVersion: cliVersion,

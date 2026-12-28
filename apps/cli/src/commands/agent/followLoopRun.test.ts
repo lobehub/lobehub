@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   unsubscribe: vi.fn(),
 }));
 vi.mock('node:timers/promises', { spy: true });
-vi.mock('../../api/agentLoop', () => ({ readLoopView: mocks.read }));
+vi.mock('../../api/agentLoop', async (original) => ({
+  ...(await original<object>()),
+  readLoopView: mocks.read,
+}));
 vi.mock('@lobechat/agent-gateway-client', async (original) => ({
   ...(await original<object>()),
   GatewayMuxClient: class {

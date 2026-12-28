@@ -42,10 +42,12 @@ import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
 import { branchHead } from '@/database/utils/loopBranch';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { decideByRun } from '@/server/services/agentLoop/turn/decide';
+import { endLeftTurn, handOverLeftTurn } from '@/server/services/agentLoop/turn/leftTurn';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type {
   AgentExecutionParams,
@@ -301,7 +303,10 @@ export class AiAgentService {
       interruptTask: (p) => this.interruptTask(p),
       isRunAlive: (operationId) =>
         isRunAlive({ db: this.db, workspaceId: this.workspaceId }, this.userId, operationId),
-      readThreadTurn: async ({ threadId, topicId }) => {
+      endLeftTurn: async (turnId, how) => {
+        await (how === 'answered' ? handOverLeftTurn : endLeftTurn)(this.db, turnId);
+      },
+      readBranchTurn: async ({ threadId, topicId }) => {
         const owner = { userId: this.userId, workspaceId: this.workspaceId };
         return (await branchHead(this.db, owner, topicId, threadId))?.activeTurnId ?? undefined;
       },
@@ -612,6 +617,8 @@ export class AiAgentService {
     const requestedTopic = inputParams.appContext?.topicId;
     if (
       requestedTopic &&
+      // Without the Go engine this read tells a send nothing it does not read below.
+      readLoopDeployment() &&
       !inputParams.isolatedVisitorUserId &&
       (inputParams.commandId ||
         inputParams.appContext?.newThread ||

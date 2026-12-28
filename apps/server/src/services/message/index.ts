@@ -27,7 +27,6 @@ import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import type { MessageRowCache } from '@/database/models/message';
 import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
-import { isLoopTopic } from '@/database/utils/loopBranch';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 
 import { loadContextReplays, logContextLoss, revokedContextSources } from '../contextReplay';
@@ -958,7 +957,7 @@ export class MessageService {
     );
 
     // 1. Update the new group and atomically replace prior compression groups.
-    await this.compressionRepository.finalizeCompressionGroup({
+    const onGo = await this.compressionRepository.finalizeCompressionGroup({
       content,
       groupId: messageGroupId,
       sourceGroupIds,
@@ -972,8 +971,7 @@ export class MessageService {
       this.withWorkTypes(queryOptions),
       this.getQueryOptions(),
     );
-    if (!(await isLoopTopic(this.compressionAccess.db, topicId)))
-      return { messages: finalMessages, success: true };
+    if (!onGo) return { messages: finalMessages, success: true };
 
     const covered = await this.compressionRepository.getCompressedMessages(messageGroupId);
     return {

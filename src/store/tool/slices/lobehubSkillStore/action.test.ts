@@ -42,6 +42,7 @@ vi.mock('@lobechat/const', async (importOriginal) => {
 vi.mock('@/libs/trpc/client', () => ({
   toolsClient: {
     market: {
+      connectAuthorizeAccount: { mutate: vi.fn() },
       connectCallTool: { mutate: vi.fn() },
       connectGetAuthorizeUrl: { query: vi.fn() },
       connectGetStatus: { query: vi.fn() },
@@ -49,6 +50,7 @@ vi.mock('@/libs/trpc/client', () => ({
       connectListTools: { query: vi.fn() },
       connectRefresh: { mutate: vi.fn() },
       connectRevoke: { mutate: vi.fn() },
+      connectRevokeAccount: { mutate: vi.fn() },
     },
   },
 }));
@@ -77,6 +79,105 @@ const createSWRWrapper = () => {
 };
 
 describe('lobehubSkillStore actions', () => {
+  describe('accounts of a provider', () => {
+    const account = (id: string, lastAuthorizationId?: string) => ({
+      id,
+      lastAuthorizationId,
+      name: id,
+    });
+    const listed = (...accounts: ReturnType<typeof account>[]) =>
+      vi.mocked(toolsClient.market.connectListConnections.query).mockResolvedValue({
+        connections: accounts.length ? [{ accounts, providerId: 'linear' }] : [],
+      } as any);
+    const connected = (...accounts: ReturnType<typeof account>[]) => {
+      const tools = [{ inputSchema: { type: 'object' }, name: 'run' }];
+      act(() => {
+        useToolStore.setState({
+          ...initialLobehubSkillStoreState,
+          ...createSkillServerState([{ ...createConnectedLinearServer(), accounts, tools }]),
+        });
+      });
+    };
+    const server = () => useToolStore.getState().lobehubSkillServers?.[0];
+    const popup = () =>
+      ({ close: vi.fn(), closed: false, location: { href: '' } }) as unknown as Window;
+    const signIn = async (accountId?: string) => {
+      vi.useFakeTimers();
+      try {
+        const flow = useToolStore
+          .getState()
+          .connectLobehubSkillAccount('linear', { accountId, popup: popup() });
+        await vi.advanceTimersByTimeAsync(2000);
+        return await flow;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    beforeEach(() => {
+      vi.mocked(toolsClient.market.connectAuthorizeAccount.mutate).mockResolvedValue({
+        authorizationId: 'auth',
+        authorizeUrl: 'https://market',
+      });
+    });
+
+    it('adds an account and keeps the tools', async () => {
+      connected(account('a'));
+      listed(account('a'), account('b', 'auth'));
+      expect(await signIn()).toEqual({ linkId: 'b', outcome: 'created' });
+      expect(server()?.accounts).toHaveLength(2);
+      expect(server()?.tools).toHaveLength(1);
+    });
+
+    it('tells an account that was connected already', async () => {
+      connected(account('a', 'old'), account('b'));
+      listed(account('a', 'auth'), account('b'));
+      expect(await signIn()).toEqual({ linkId: 'a', outcome: 'matchedExisting' });
+      expect(await signIn('b')).toEqual({ linkId: 'a', outcome: 'matchedExisting' });
+      expect(await signIn('a')).toEqual({ linkId: 'a', outcome: 'reauthorized' });
+    });
+
+    it('stops when the space changes meanwhile', async () => {
+      connected(account('a'));
+      listed(account('b', 'auth'));
+      vi.useFakeTimers();
+      try {
+        const flow = useToolStore
+          .getState()
+          .connectLobehubSkillAccount('linear', { popup: popup() })
+          .catch((error) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        scope = 'another-space';
+        await vi.advanceTimersByTimeAsync(2000);
+        expect((await flow).reason).toBe('dismissed');
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(toolsClient.market.connectListConnections.query).not.toHaveBeenCalled();
+    });
+
+    it('removes one account, and the provider with the last one', async () => {
+      connected(account('a'), account('b'));
+      listed(account('b'));
+      await act(() => useToolStore.getState().removeLobehubSkillAccount('linear', 'a'));
+      expect(toolsClient.market.connectRevokeAccount.mutate).toHaveBeenCalledWith({
+        accountId: 'a',
+        provider: 'linear',
+      });
+      expect(server()?.accounts?.map((item) => item.id)).toEqual(['b']);
+
+      // Another tab connected one more meanwhile
+      listed(account('c'));
+      await act(() => useToolStore.getState().removeLobehubSkillAccount('linear', 'b'));
+      expect(server()?.accounts?.map((item) => item.id)).toEqual(['c']);
+
+      listed();
+      await act(() => useToolStore.getState().removeLobehubSkillAccount('linear', 'c'));
+      expect(server()).toBeUndefined();
+      expect(toolsClient.market.connectRevoke.mutate).not.toHaveBeenCalled();
+    });
+  });
+
   describe('callLobehubSkillTool', () => {
     it('should call tool successfully and return result', async () => {
       const { result } = renderHook(() => useToolStore());

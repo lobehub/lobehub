@@ -23,6 +23,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
+import { registerGoEngine } from '@/database/utils/agentEngine';
 import { branchHead } from '@/database/utils/loopBranch';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -42,8 +43,6 @@ const { deployment } = vi.hoisted(() => {
   return {
     deployment: {
       LOOP_DEPLOYMENT_ID: 'test',
-      LOOP_ENABLED_AGENTS: [],
-      LOOP_ENABLED_USERS: [],
       LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
       LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
       LOOP_SERVICE_TOKEN: 's'.repeat(32),
@@ -54,6 +53,7 @@ const { deployment } = vi.hoisted(() => {
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
   ...(await original<object>()),
   readLoopDeployment: () => deployment,
+  requireLoopDeployment: () => deployment,
 }));
 vi.mock('@/business/server/agent-share/runtime', async () =>
   (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
@@ -136,6 +136,7 @@ const nothingWritten = async () => {
     );
 };
 
+registerGoEngine(() => true);
 beforeEach(async () => {
   vi.clearAllMocks();
   await db.insert(users).values([{ id: userId }, { id: otherId }]);

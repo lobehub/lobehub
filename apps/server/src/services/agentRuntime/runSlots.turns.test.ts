@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, users } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
 import { acquireAgentRunSlot } from './runSlots';
@@ -34,6 +35,7 @@ const holding = async (id: string, status?: (typeof agentOperations.$inferInsert
   if (status) await db.insert(agentOperations).values({ id, status, userId });
 };
 
+useGoDeployment();
 beforeEach(async () => {
   held.clear();
   vi.clearAllMocks();
@@ -73,5 +75,12 @@ describe('a send while every slot is taken', () => {
 
 it('asks nobody while a slot is free', async () => {
   expect(await send()).toEqual({ acquired: true });
+  expect(holders).not.toHaveBeenCalled();
+});
+
+it('asks nobody where the Go engine is not deployed', async () => {
+  vi.unstubAllEnvs();
+  await holding('op_go_1', 'done');
+  expect(await send()).toEqual({ acquired: false });
   expect(holders).not.toHaveBeenCalled();
 });

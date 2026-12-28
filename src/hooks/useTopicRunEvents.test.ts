@@ -184,13 +184,14 @@ describe('syncRemoteTopicRun', () => {
 
 describe('useTopicRunEvents', () => {
   it.each([
-    ['go-v1', [['go-v1']]],
-    ['legacy', []],
-    [undefined, []],
-  ])('listens to the Go gateway while it shows a topic of engine %s', (harness, calls) => {
+    ['go-v1', 'https://go-gateway.example.com', [['go-v1']]],
+    ['go-v1', undefined, []],
+    ['legacy', 'https://go-gateway.example.com', []],
+    [undefined, 'https://go-gateway.example.com', []],
+  ])('listens to Go while it shows a topic of engine %s, with %s', (harness, url, calls) => {
     setup();
     const warmupGatewayMux = vi.fn();
-    server.serverConfig = { goAgentGatewayUrl: 'https://go-gateway.example.com' };
+    server.serverConfig = { goAgentGatewayUrl: url };
     useChatStore.setState({
       topicDetailMap: { 'tpc-1': { id: 'tpc-1', metadata: { harness } } as any },
       warmupGatewayMux,

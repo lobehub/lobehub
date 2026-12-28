@@ -79,6 +79,16 @@ for (const { id, pricing, providerId } of await loadModels()) {
     emit('cost', { model: id, provider: providerId, ttl, usage: given }, () => charge(card, given, ttl));
   }
 }
+// Writes that last an hour cost 8/5 of the others. A weight rounded before it is multiplied adds a credit.
+const written = (total: number, hour: number) => ({ inputWriteCacheTokens: total, inputWriteCacheTokens1h: hour, totalInputTokens: total });
+const writes = (price: any) => ({ units: [{ name: 'textInput_cacheWrite', unit: 'millionTokens', ...price }] });
+for (const [price, total, hour] of [
+  [{ rate: 6.25, strategy: 'fixed' }, 104_098, 100_002],
+  [{ lookup: { prices: { '5m': 5 }, pricingParams: ['ttl'] }, strategy: 'lookup' }, 4613, 4613],
+  [{ strategy: 'tiered', tiers: [{ rate: 0.125, upTo: 100_000 }, { rate: 0.625, upTo: 'infinity' }] }, 100_003, 100_003],
+  [{ strategy: 'tiered', tiers: [{ rate: 0.125, upTo: 100_000 }, { rate: 0.625, upTo: 'infinity' }] }, 100_000, 99_992],
+] as const)
+  emit('cost', { pricing: writes(price), usage: written(total, hour) }, () => charge(writes(price), written(total, hour)));
 const lifetimes = ['openai/GPT-5', 'openai/x', 'o3', 'o', 'chatgpt-4o', 'my-gpt-4', 'a/b/glm-5', 'Kimi-k2', 'moonshot-v1', 'gemini-3-pro', 'google/gemini', 'claude-opus-5', 'deepseek-v4', ''];
 for (const id of lifetimes) emit('cacheTTL', id, () => resolveImplicitCacheTTLSeconds(id));
 for (let i = 0; i < Number(count) * 100; i++) {

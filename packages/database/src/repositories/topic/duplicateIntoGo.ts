@@ -110,6 +110,7 @@ export const duplicateIntoGoTopic = async (
     agentIdExpr: sql`${messages.agentId}`,
     childScope: (table) => buildWorkspaceWhere(scope, table),
     executor: tx,
+    goTopicIds: [topicId],
     groupId: originalTopic.groupId,
     messageIdPairs,
     targetIdExpr: sql`${messages.targetId}`,
@@ -117,7 +118,6 @@ export const duplicateIntoGoTopic = async (
     targetWorkspaceId: scope.workspaceId ?? null,
     threadIdPairs: [...threadMap.entries()],
     topicIdPairs: [[topicId, topic.id]],
-    toGo: true,
     topicCopy: { copiedAt, sessionId: topic.sessionId },
   });
   if (keep) await pruneCopiedGroups(tx, topic.id);

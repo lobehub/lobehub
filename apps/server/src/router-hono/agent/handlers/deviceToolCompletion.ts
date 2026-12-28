@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { completeShell } from '@/server/services/agentLoop/turn/deviceResult';
 import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
@@ -103,6 +104,11 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
       success: result.success,
       toolCallId,
     };
+    // Nobody waits for it without the Go engine, and the device must not send it for ever.
+    if (isTurn(operationId) && !readLoopDeployment()) {
+      logUndelivered(404, operationId, toolCallId, 'no_go_engine');
+      return c.json({ error: 'Operation is not waiting for this result' }, 404);
+    }
     const outcome = isTurn(operationId)
       ? await completeShell(turnServices(serverDB), operationId, completed)
       : await new AiAgentService(serverDB, owner.userId, {

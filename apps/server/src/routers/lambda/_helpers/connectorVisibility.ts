@@ -1,4 +1,4 @@
-import type { ConnectorVisibility } from '@lobechat/types';
+import type { ComposioConnectorMetadata, ConnectorVisibility } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { AgentModel } from '@/database/models/agent';
@@ -69,7 +69,7 @@ export const resolveVisibilityChange = async (
     id: string;
     identifier: string;
     metadata?: {
-      composio?: { connectedAccountId?: string; linkedByUserId?: string };
+      composio?: ComposioConnectorMetadata;
       mountedByAgentId?: string;
     } | null;
     userId: string;
@@ -93,8 +93,10 @@ export const resolveVisibilityChange = async (
   const composio = target.metadata?.composio;
   if (
     requested === 'private' &&
-    composio?.connectedAccountId &&
-    (composio.linkedByUserId ?? target.userId) !== ctx.userId
+    composio &&
+    [composio, ...(composio.accounts ?? [])].some(
+      (account) => (account.linkedByUserId ?? target.userId) !== ctx.userId,
+    )
   ) {
     throw new TRPCError({
       code: 'FORBIDDEN',

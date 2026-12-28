@@ -688,8 +688,6 @@ describe('AI Agent Router Integration Tests', () => {
         INTERNAL_RPC_PORT: '3313',
         INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
         LOOP_DEPLOYMENT_ID: 'local',
-        LOOP_ENABLED_AGENTS: testAgentId,
-        LOOP_ENABLED_USERS: userId,
         LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
         LOOP_GATEWAY_URL: 'https://loop.example.test/',
         LOOP_SERVICE_TOKEN: 'w'.repeat(32),
@@ -793,6 +791,30 @@ describe('AI Agent Router Integration Tests', () => {
 
       await expect(caller.refreshGatewayToken({ topicId })).rejects.toMatchObject({
         code: 'FORBIDDEN',
+      });
+      expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
+
+    it('has nothing to watch of a Go turn once the engine is gone', async () => {
+      const topicId = await seedRunningTopic(userId);
+      await serverDB
+        .update(topics)
+        .set({
+          metadata: {
+            harness: 'go-v1',
+            runningOperation: {
+              assistantMessageId: 'msg-1',
+              engine: 'go-v1',
+              operationId: 'op_go_1',
+              startedAt: new Date().toISOString(),
+            },
+          },
+        })
+        .where(eq(topics.id, topicId));
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+
+      await expect(caller.refreshGatewayToken({ topicId })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
       });
       expect(mockSignUserJWT).not.toHaveBeenCalled();
     });

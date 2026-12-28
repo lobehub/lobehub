@@ -163,8 +163,6 @@ describe('Go terminal relay', () => {
       INTERNAL_RPC_PORT: '3313',
       INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'test',
-      LOOP_ENABLED_AGENTS: '',
-      LOOP_ENABLED_USERS: '',
       LOOP_GATEWAY_JWT_SECRET: secret,
       LOOP_SERVICE_TOKEN: randomBytes(32).toString('hex'),
       LOOP_DEVICE_RECEIPT_TOKEN: randomBytes(32).toString('hex'),

@@ -393,7 +393,7 @@ export class ConversationLifecycleActionImpl {
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
     /** Where this send runs, and in which directory. Nothing when its device refused it. */
     const resolveRun = async (context: ConversationContext) => {
-      const { boundTopic, go, unavailable } = resolveSendHarness(this.#get, context, agentId);
+      const { boundTopic, go } = resolveSendHarness(this.#get, context, agentId);
       // Runtime selection uses the switcher's per-user device override (a private
       // workspace-local pick is safe to run in-process on this member's desktop);
       // an existing conversation then stays on the machine it already ran on.
@@ -441,7 +441,6 @@ export class ConversationLifecycleActionImpl {
         newTopicProject,
         stagedDirectory,
         stagedProjectId,
-        unavailable,
         workspaceScoped,
       };
     };
@@ -511,13 +510,11 @@ export class ConversationLifecycleActionImpl {
       runtimeType,
       stagedDirectory,
       stagedProjectId,
-      unavailable,
       workspaceScoped,
     } = run;
 
-    if (unavailable || (go && (runtimeType !== 'gateway' || onlyAddUserMessage))) {
-      const key = unavailable ? 'runHarness.unavailable' : 'runHarness.unsupported';
-      showSendErrorInContext(this.#get(), context, t(key, { ns: 'chat' }));
+    if (go && (runtimeType !== 'gateway' || onlyAddUserMessage)) {
+      showSendErrorInContext(this.#get(), context, t('runHarness.unsupported', { ns: 'chat' }));
       if (inputEditorData) targetInputEditor?.setJSONState(inputEditorData);
       else targetInputEditor?.setDocument('markdown', message);
       return void onPreflightFailure?.();

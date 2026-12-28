@@ -3,9 +3,14 @@ const name = 'lobe:topic-retirement';
 /** A signal only. Other windows re-read their own active topic under their own session. */
 export function notifyTopicRetirement() {
   if (typeof window === 'undefined' || !window.BroadcastChannel) return;
-  const channel = new window.BroadcastChannel(name);
-  channel.postMessage('revalidate');
-  channel.close();
+  try {
+    const channel = new window.BroadcastChannel(name);
+    channel.postMessage('revalidate');
+    channel.close();
+  } catch (error) {
+    // The topics are gone already. A browser that blocks storage also blocks this.
+    console.warn('[topic] could not tell the other windows', error);
+  }
 }
 
 /** Multiple headers can observe one active topic. Share their foreground refresh. */

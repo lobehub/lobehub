@@ -6,8 +6,9 @@ import {
   type SendMessageGatewayHandoff,
 } from '@lobechat/types';
 
-import { usesGoHarness } from '@/helpers/agentHarness';
+import { topicUsesGo, usesGoHarness } from '@/helpers/agentHarness';
 import { getGatewayServerConfig } from '@/helpers/gatewayMode';
+import { hasGoEngine } from '@/helpers/topicHarness';
 import { topicService } from '@/services/topic';
 import { getAgentStoreState } from '@/store/agent';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -75,7 +76,7 @@ export function acceptsGatewayHandoff(
     refused.agentId === pending.agentId &&
     refused.topicId === pending.topicId &&
     refused.userMessageId === pending.userMessageId &&
-    getGatewayServerConfig()?.goAgentGatewayUrl
+    hasGoEngine(getGatewayServerConfig())
   );
 }
 
@@ -92,7 +93,8 @@ export const shouldUseGateway = (
   pageConversationNeedsGateway(context);
 
 /**
- * The engine of a run, as far as this client knows. A topic it has not loaded
+ * The engine of a run, as far as this client knows. A deployment without Go runs
+ * everything on the previous engine. A topic this client has not loaded
  * counts as one of the previous engine: a send to it is corrected by the server
  * (see {@link acceptsGatewayHandoff}).
  *
@@ -108,12 +110,12 @@ export const resolveSendHarness = (
     ? topicSelectors.getTopicById(topicId)(get())
     : undefined;
   const bound = topicId
-    ? boundTopic?.metadata?.harness === 'go-v1'
+    ? topicUsesGo(boundTopic)
     : // Its own agent creates the topic, whoever answers in it.
       usesGoHarness(agentId, undefined, undefined);
   const go =
     !agentShareId && bound && !runsExternalAgent(getAgentStoreState().agentMap[executorId]);
-  return { boundTopic, go, unavailable: go && !getGatewayServerConfig()?.goAgentGatewayUrl };
+  return { boundTopic, go };
 };
 
 /**
@@ -124,9 +126,9 @@ export const findUnlistedGoTopic = async (
   get: () => ChatStore,
   { agentId, agentShareId, topicId }: ConversationContext,
 ): Promise<ChatTopic | undefined> => {
-  if (!topicId || agentShareId || !getGatewayServerConfig()?.goAgentGatewayUrl) return;
+  if (!topicId || agentShareId || !hasGoEngine(getGatewayServerConfig())) return;
   if (topicSelectors.getTopicById(topicId)(get())) return;
   if (runsExternalAgent(getAgentStoreState().agentMap[agentId])) return;
   const topic = await topicService.getTopicDetail(topicId).catch(() => undefined);
-  return topic?.metadata?.harness === 'go-v1' ? topic : undefined;
+  return topic && topicUsesGo(topic) ? topic : undefined;
 };
