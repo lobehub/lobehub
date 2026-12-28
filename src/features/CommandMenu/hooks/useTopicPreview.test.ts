@@ -5,6 +5,7 @@ import {
   buildTopicPreviewKey,
   createTopicPreviewStore,
   resolveTopicPreviewCache,
+  retryTopicPreview,
   selectPreviewPreloadTargets,
   selectTopicPreviewView,
   TOPIC_PREVIEW_CACHE_LIMIT,
@@ -306,5 +307,100 @@ describe('createTopicPreviewStore', () => {
     }
     expect(store.cache.size).toBe(TOPIC_PREVIEW_CACHE_LIMIT);
     expect(store.get(badKey)).toBeUndefined();
+  });
+
+  it('enforces preload concurrency across overlapping calls even after the first wave aborts', async () => {
+    let active = 0;
+    let peak = 0;
+    const resolvers = new Map<string, (value: TopicPreviewPayload) => void>();
+    const fetcher = vi.fn(({ topicId }: { topicId: string }) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      return new Promise<TopicPreviewPayload>((resolve) => {
+        resolvers.set(topicId, (value) => {
+          active -= 1;
+          resolve(value);
+        });
+      });
+    });
+    const store = createTopicPreviewStore(fetcher);
+    const firstWaveController = new AbortController();
+
+    const firstWave = store.preload([targetOf('a'), targetOf('b')], {
+      concurrency: 2,
+      signal: firstWaveController.signal,
+    });
+    expect(peak).toBe(2);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    firstWaveController.abort();
+    const secondWave = store.preload([targetOf('c'), targetOf('d')], { concurrency: 2 });
+    expect(peak).toBe(2);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    };
+
+    resolvers.get('a')!(payloadOf('a'));
+    await flushMicrotasks();
+    expect(peak).toBe(2);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+
+    resolvers.get('b')!(payloadOf('b'));
+    await firstWave;
+    await flushMicrotasks();
+    expect(peak).toBe(2);
+    expect(fetcher).toHaveBeenCalledTimes(4);
+
+    resolvers.get('c')!(payloadOf('c'));
+    resolvers.get('d')!(payloadOf('d'));
+    await secondWave;
+    expect(peak).toBe(2);
+  });
+});
+
+describe('retryTopicPreview', () => {
+  it('passes throwOnError: false and swallows rejections from failed retries or mutate races', async () => {
+    const store = createTopicPreviewStore(async () => {
+      throw new Error('still offline');
+    });
+    const mutate = vi.fn(
+      async (
+        updater?: () => Promise<TopicPreviewCacheEntry>,
+        opts?: { revalidate?: boolean; throwOnError?: boolean },
+      ) => {
+        expect(opts).toEqual({ revalidate: false, throwOnError: false });
+        try {
+          return await updater?.();
+        } catch (error) {
+          if (opts?.throwOnError !== false) throw error;
+          return undefined;
+        }
+      },
+    );
+
+    const key = buildTopicPreviewKey(targetOf('tpc_err'))!;
+    await expect(
+      retryTopicPreview({
+        debouncedKey: key,
+        mutate,
+        parsed: { topicId: 'tpc_err' },
+        store,
+      }),
+    ).resolves.toBeUndefined();
+    expect(mutate).toHaveBeenCalledTimes(1);
+
+    const throwingMutate = vi.fn(async () => {
+      throw new Error('race error');
+    });
+    await expect(
+      retryTopicPreview({
+        debouncedKey: key,
+        mutate: throwingMutate,
+        parsed: { topicId: 'tpc_err' },
+        store,
+      }),
+    ).resolves.toBeUndefined();
   });
 });

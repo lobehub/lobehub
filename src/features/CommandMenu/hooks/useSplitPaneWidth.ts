@@ -53,6 +53,28 @@ export const computeSplitRatioFromDrag = ({
   return clampSplitRatio(((clientX - containerLeft) / containerWidth) * 100);
 };
 
+export type SplitDividerFocusAction = 'focus-divider' | 'focus-input' | 'none';
+
+/**
+ * Keeps `Tab` / `Shift+Tab` cycling filter chips while focus is in the search
+ * input, lets `F6` toggle focus onto the split divider, and returns focus to
+ * the input when leaving the divider via `Tab`, `Shift+Tab`, or `Escape`.
+ */
+export const resolveSplitDividerFocusAction = ({
+  isDividerFocused,
+  key,
+  showSplitPane,
+}: {
+  isDividerFocused: boolean;
+  key: string;
+  showSplitPane: boolean;
+}): SplitDividerFocusAction => {
+  if (!showSplitPane) return 'none';
+  if (key === 'F6') return isDividerFocused ? 'focus-input' : 'focus-divider';
+  if (isDividerFocused && (key === 'Tab' || key === 'Escape')) return 'focus-input';
+  return 'none';
+};
+
 export const useSplitPaneWidth = (containerRef: RefObject<HTMLElement | null>) => {
   const [listRatio, setListRatio] = useState<number>(() => readStoredSplitRatio());
   const [isDragging, setIsDragging] = useState(false);

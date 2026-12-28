@@ -161,6 +161,44 @@ export const createTopicPreviewStore = (
     return promise;
   };
 
+  interface PreloadTask {
+    concurrency: number;
+    key: string;
+    params: TopicPreviewQueryParams;
+    resolve: () => void;
+    signal?: AbortSignal;
+  }
+
+  let activePreloads = 0;
+  const preloadQueue: PreloadTask[] = [];
+
+  const drainPreloadQueue = () => {
+    let i = 0;
+    while (i < preloadQueue.length) {
+      const task = preloadQueue[i];
+      if (!task || task.signal?.aborted || cache.has(task.key) || inFlight.has(task.key)) {
+        preloadQueue.splice(i, 1);
+        task?.resolve();
+        continue;
+      }
+      if (activePreloads >= task.concurrency) {
+        i += 1;
+        continue;
+      }
+      preloadQueue.splice(i, 1);
+      activePreloads += 1;
+      void fetch(task.key, task.params)
+        .catch(() => {
+          // Background preloading must not surface transient errors or poison cache.
+        })
+        .finally(() => {
+          activePreloads -= 1;
+          task.resolve();
+          drainPreloadQueue();
+        });
+    }
+  };
+
   const preload = async (
     targets: readonly TopicPreviewTarget[],
     options?: { concurrency?: number; signal?: AbortSignal },
@@ -168,33 +206,36 @@ export const createTopicPreviewStore = (
     const signal = options?.signal;
     if (signal?.aborted) return;
 
-    const queue: Array<{ key: string; params: TopicPreviewQueryParams }> = [];
+    const concurrency = Math.max(1, options?.concurrency ?? TOPIC_PREVIEW_PRELOAD_CONCURRENCY);
+    const seen = new Set<string>();
+    const pending: Promise<void>[] = [];
+
     for (const target of targets) {
       const key = buildTopicPreviewKey(target);
-      if (!key || cache.has(key) || inFlight.has(key)) continue;
-      queue.push({ key, params: parseTopicPreviewKey(key) });
+      if (!key || seen.has(key) || cache.has(key) || inFlight.has(key)) continue;
+      seen.add(key);
+      pending.push(
+        new Promise<void>((resolve) => {
+          preloadQueue.push({
+            concurrency,
+            key,
+            params: parseTopicPreviewKey(key),
+            resolve,
+            signal,
+          });
+        }),
+      );
     }
-    if (queue.length === 0) return;
+    if (pending.length === 0) return;
 
-    const workerCount = Math.min(
-      options?.concurrency ?? TOPIC_PREVIEW_PRELOAD_CONCURRENCY,
-      queue.length,
-    );
-    let cursor = 0;
-
-    const runWorker = async () => {
-      while (cursor < queue.length && !signal?.aborted) {
-        const next = queue[cursor++];
-        if (!next || cache.has(next.key) || inFlight.has(next.key)) continue;
-        try {
-          await fetch(next.key, next.params);
-        } catch {
-          // Background preloading must not surface transient errors or poison cache.
-        }
-      }
-    };
-
-    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    const onAbort = () => drainPreloadQueue();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      drainPreloadQueue();
+      await Promise.all(pending);
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
   };
 
   const subscribe = (listener: (key: string) => void): (() => void) => {
@@ -270,6 +311,36 @@ export const selectTopicPreviewView = ({
   }
 
   return { data: undefined, error: undefined, isLoading: true, status: 'loading' };
+};
+
+export const retryTopicPreview = async ({
+  debouncedKey,
+  mutate,
+  parsed,
+  store,
+}: {
+  debouncedKey: string | null;
+  mutate: (
+    data?: () => Promise<TopicPreviewCacheEntry>,
+    opts?: { revalidate?: boolean; throwOnError?: boolean },
+  ) => Promise<TopicPreviewCacheEntry | undefined>;
+  parsed: TopicPreviewQueryParams | undefined;
+  store: Pick<ReturnType<typeof createTopicPreviewStore>, 'fetch'>;
+}): Promise<TopicPreviewCacheEntry | undefined> => {
+  try {
+    if (!debouncedKey || !parsed) {
+      return await mutate();
+    }
+    return await mutate(
+      async () => ({
+        data: await store.fetch(debouncedKey, parsed, { force: true }),
+        key: debouncedKey,
+      }),
+      { revalidate: false, throwOnError: false },
+    );
+  } catch {
+    return undefined;
+  }
 };
 
 export interface UseTopicPreviewOptions {
@@ -353,16 +424,7 @@ export const useTopicPreview = (
     [cachedPayload, data, debouncedKey, error, immediateKey],
   );
 
-  const retry = () => {
-    if (!debouncedKey || !parsed) return mutate();
-    return mutate(
-      async () => ({
-        data: await store.fetch(debouncedKey, parsed, { force: true }),
-        key: debouncedKey,
-      }),
-      { revalidate: false },
-    );
-  };
+  const retry = () => retryTopicPreview({ debouncedKey, mutate, parsed, store });
 
   return { ...view, retry };
 };

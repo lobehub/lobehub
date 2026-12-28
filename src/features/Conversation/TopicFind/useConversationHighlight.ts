@@ -260,9 +260,20 @@ export const useConversationHighlight = ({
       event.preventDefault();
     };
 
+    const detachLocateListeners = () => {
+      if (flashNonce === undefined) return;
+      if (scrollToActiveMatch) {
+        window.removeEventListener(MESSAGE_LOCATE_POSITION_EVENT, handleLocatePosition);
+      }
+      window.removeEventListener(MESSAGE_LOCATE_SETTLED_EVENT, handleLocateSettled);
+    };
+
     const handleLocateSettled = (event: Event) => {
       const detail = (event as CustomEvent<{ messageId?: string }>).detail;
       if (activeMessageId && detail?.messageId !== activeMessageId) return;
+      // Consume locate listeners once the initial search locate finishes so later
+      // comment-anchor or reply-quote navigations on the same message are untouched.
+      detachLocateListeners();
       if (fallbackTimer !== undefined) {
         window.clearTimeout(fallbackTimer);
         fallbackTimer = undefined;
@@ -296,6 +307,7 @@ export const useConversationHighlight = ({
       fallbackTimer = window.setTimeout(
         () => {
           fallbackTimer = undefined;
+          if (!activeMessageId) detachLocateListeners();
           paint();
           triggerOrDeferFlash();
         },
@@ -306,12 +318,7 @@ export const useConversationHighlight = ({
     return () => {
       disposed = true;
       observer.disconnect();
-      if (flashNonce !== undefined) {
-        if (scrollToActiveMatch) {
-          window.removeEventListener(MESSAGE_LOCATE_POSITION_EVENT, handleLocatePosition);
-        }
-        window.removeEventListener(MESSAGE_LOCATE_SETTLED_EVENT, handleLocateSettled);
-      }
+      detachLocateListeners();
       if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
       clearFlashAnimation();
       if (frame !== undefined) cancelAnimationFrame(frame);

@@ -321,6 +321,8 @@ export const buildElasticsearchMatchClauses = (
             operator: 'and',
             query: token,
             type: 'best_fields',
+            // Keep stopwords (e.g. "and") from zeroing out mixed CJK + Latin queries under `bool.must`.
+            zero_terms_query: 'all',
           },
         },
   );

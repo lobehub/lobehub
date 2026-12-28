@@ -72,6 +72,7 @@ describe('searchElasticsearchCandidates CJK match clauses', () => {
                     operator: 'and',
                     query: 'MCP',
                     type: 'best_fields',
+                    zero_terms_query: 'all',
                   },
                 },
                 {
@@ -80,6 +81,7 @@ describe('searchElasticsearchCandidates CJK match clauses', () => {
                     operator: 'and',
                     query: '书',
                     type: 'best_fields',
+                    zero_terms_query: 'all',
                   },
                 },
               ],
@@ -109,6 +111,48 @@ describe('searchElasticsearchCandidates CJK match clauses', () => {
                     fields: ['content'],
                     query: '自动化',
                     type: 'phrase',
+                  },
+                },
+              ],
+            }),
+          },
+        }),
+      }),
+    );
+  });
+
+  it('keeps zero_terms_query all for non-CJK tokens so English stop words do not drop mixed matches', async () => {
+    const search = await runMessageCandidateSearch('中文 and English');
+
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          query: {
+            bool: expect.objectContaining({
+              must: [
+                {
+                  multi_match: {
+                    fields: ['content'],
+                    query: '中文',
+                    type: 'phrase',
+                  },
+                },
+                {
+                  multi_match: {
+                    fields: ['content'],
+                    operator: 'and',
+                    query: 'and',
+                    type: 'best_fields',
+                    zero_terms_query: 'all',
+                  },
+                },
+                {
+                  multi_match: {
+                    fields: ['content'],
+                    operator: 'and',
+                    query: 'English',
+                    type: 'best_fields',
+                    zero_terms_query: 'all',
                   },
                 },
               ],

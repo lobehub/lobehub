@@ -9,6 +9,7 @@ import {
   MAX_SPLIT_LIST_RATIO,
   MIN_SPLIT_LIST_RATIO,
   readStoredSplitRatio,
+  resolveSplitDividerFocusAction,
   SPLIT_LIST_WIDTH_STORAGE_KEY,
   useSplitPaneWidth,
   writeStoredSplitRatio,
@@ -70,6 +71,58 @@ describe('useSplitPaneWidth helpers', () => {
     expect(computeSplitRatioFromDrag({ clientX: 500, containerLeft: 100, containerWidth: 0 })).toBe(
       DEFAULT_SPLIT_LIST_RATIO,
     );
+  });
+
+  it('toggles divider focus with F6 and returns to the input on Tab or Escape', () => {
+    expect(
+      resolveSplitDividerFocusAction({
+        isDividerFocused: false,
+        key: 'F6',
+        showSplitPane: false,
+      }),
+    ).toBe('none');
+    expect(
+      resolveSplitDividerFocusAction({
+        isDividerFocused: false,
+        key: 'F6',
+        showSplitPane: true,
+      }),
+    ).toBe('focus-divider');
+    expect(
+      resolveSplitDividerFocusAction({
+        isDividerFocused: true,
+        key: 'F6',
+        showSplitPane: true,
+      }),
+    ).toBe('focus-input');
+    expect(
+      resolveSplitDividerFocusAction({
+        isDividerFocused: true,
+        key: 'Tab',
+        showSplitPane: true,
+      }),
+    ).toBe('focus-input');
+    expect(
+      resolveSplitDividerFocusAction({
+        isDividerFocused: true,
+        key: 'Escape',
+        showSplitPane: true,
+      }),
+    ).toBe('focus-input');
+    expect(
+      resolveSplitDividerFocusAction({
+        isDividerFocused: false,
+        key: 'Tab',
+        showSplitPane: true,
+      }),
+    ).toBe('none');
+    expect(
+      resolveSplitDividerFocusAction({
+        isDividerFocused: true,
+        key: 'ArrowLeft',
+        showSplitPane: true,
+      }),
+    ).toBe('none');
   });
 });
 

@@ -22,6 +22,7 @@ import { useCommandTopicPrefetch } from './hooks/useCommandTopicPrefetch';
 import {
   MAX_SPLIT_LIST_RATIO,
   MIN_SPLIT_LIST_RATIO,
+  resolveSplitDividerFocusAction,
   useSplitPaneWidth,
 } from './hooks/useSplitPaneWidth';
 import { useIsPreviewViewportWide } from './hooks/useWidePreviewViewport';
@@ -138,6 +139,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const splitBodyRef = useRef<HTMLDivElement>(null);
+  const splitDividerRef = useRef<HTMLDivElement>(null);
   const { isDragging, listRatio, onDividerDoubleClick, onDividerKeyDown, onDividerPointerDown } =
     useSplitPaneWidth(splitBodyRef);
   const isClosingRef = useRef(isClosing);
@@ -309,6 +311,20 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
               handleSendToSelectedAgent();
               return;
             }
+            const dividerFocusAction = resolveSplitDividerFocusAction({
+              isDividerFocused: e.target === splitDividerRef.current,
+              key: e.key,
+              showSplitPane: showTopicPreviewPane,
+            });
+            if (dividerFocusAction !== 'none') {
+              e.preventDefault();
+              if (dividerFocusAction === 'focus-divider') {
+                splitDividerRef.current?.focus();
+              } else {
+                inputRef.current?.focus();
+              }
+              return;
+            }
             // Tab / Shift+Tab cycles primary entity filter chips
             if (e.key === 'Tab' && showFilterBar) {
               e.preventDefault();
@@ -444,6 +460,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
 
             {showTopicPreviewPane && (
               <div
+                aria-keyshortcuts="F6"
                 aria-orientation="vertical"
                 aria-valuemax={MAX_SPLIT_LIST_RATIO}
                 aria-valuemin={MIN_SPLIT_LIST_RATIO}
@@ -452,6 +469,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                 data-dragging={isDragging || undefined}
                 data-lobe-focus-ring="off"
                 data-testid="cmdk-split-divider"
+                ref={splitDividerRef}
                 role="separator"
                 tabIndex={0}
                 onDoubleClick={onDividerDoubleClick}

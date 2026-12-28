@@ -550,4 +550,50 @@ describe('useConversationHighlight', () => {
     expect(highlightsMap.size).toBe(0);
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
   });
+
+  it('detaches locate listeners after the initial search jump settles so later comment navigation is untouched', () => {
+    const { target } = setupConversationDom();
+    const scroller = document.createElement('div');
+
+    renderHook(() =>
+      useConversationHighlight({
+        activeMessageId: 'msg-target',
+        enabled: true,
+        flashNonce: 1,
+        keyword: '小红书',
+        scrollToActiveMatch: true,
+      }),
+    );
+
+    let firstSettled!: CustomEvent;
+    act(() => {
+      firstSettled = new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+        cancelable: true,
+        detail: { messageId: 'msg-target' },
+      });
+      window.dispatchEvent(firstSettled);
+    });
+    expect(firstSettled.defaultPrevented).toBe(true);
+    expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
+
+    let secondPosition!: CustomEvent;
+    let secondSettled!: CustomEvent;
+    act(() => {
+      vi.advanceTimersByTime(FLASH_TOTAL_MS + 100);
+      secondPosition = new CustomEvent(MESSAGE_LOCATE_POSITION_EVENT, {
+        cancelable: true,
+        detail: { element: target, messageId: 'msg-target', scroller },
+      });
+      secondSettled = new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+        cancelable: true,
+        detail: { messageId: 'msg-target' },
+      });
+      window.dispatchEvent(secondPosition);
+      window.dispatchEvent(secondSettled);
+    });
+
+    expect(secondPosition.defaultPrevented).toBe(false);
+    expect(secondSettled.defaultPrevented).toBe(false);
+    expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
+  });
 });
