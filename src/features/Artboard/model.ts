@@ -10,6 +10,7 @@ import {
   type ArtboardRoundView,
 } from '@lobechat/types';
 
+import { boardTitleRect } from './boardTitle';
 import {
   EDGE_LABEL_HEIGHT,
   EDGE_LABEL_MAX_WIDTH,
@@ -26,6 +27,8 @@ export interface Rect {
 }
 
 export interface EdgePath {
+  /** Horizontal span the label stays in, when its line runs off the middle of the board. */
+  column?: [number, number];
   d: string;
   lx: number;
   ly: number;
@@ -143,8 +146,9 @@ export const computeEdgePath = (
   from: ArtboardRect,
   to: ArtboardRect,
   obstacles: ArtboardRect[] = [],
+  titleOf: (rect: ArtboardRect) => ArtboardRect | undefined = () => undefined,
 ): EdgePath => {
-  const direct = directEdgePath(from, to);
+  const direct = directEdgePath(from, to, titleOf);
   const others = obstacles.filter((r) => !sameRect(r, from) && !sameRect(r, to));
   const blocking = crossing(direct.points, others);
   if (!blocking.length) return direct;
@@ -155,7 +159,31 @@ export const computeEdgePath = (
   return detours.find((path) => !crossing(path.points, others).length) ?? direct;
 };
 
-const directEdgePath = (from: ArtboardRect, to: ArtboardRect): EdgePath => {
+const TITLE_GAP = 16;
+/** Air between a title that fills its row and the line that stops above it. */
+const TITLE_CLEARANCE = 10;
+/** Kept free at the end of the title row, where a finalized board shows its lock. */
+const TITLE_ROW_END = 48;
+const STACKED_INSET = 24;
+
+/**
+ * Where a line meets a board from above: the middle of its top side, just past a title that
+ * reaches the middle, or just above a title that leaves no room beside it.
+ */
+const topAnchor = (board: ArtboardRect, title?: ArtboardRect): Point => {
+  const middle = board.x + board.w / 2;
+  const clear = title ? title.x + title.w + TITLE_GAP : middle;
+  if (!title || clear <= middle) return [middle, board.y];
+  return clear <= board.x + board.w - TITLE_ROW_END
+    ? [clear, board.y]
+    : [middle, title.y - TITLE_CLEARANCE];
+};
+
+const directEdgePath = (
+  from: ArtboardRect,
+  to: ArtboardRect,
+  titleOf: (rect: ArtboardRect) => ArtboardRect | undefined,
+): EdgePath => {
   const right = to.x >= from.x + from.w;
   const left = to.x + to.w <= from.x;
 
@@ -180,11 +208,19 @@ const directEdgePath = (from: ArtboardRect, to: ArtboardRect): EdgePath => {
   }
 
   const down = to.y >= from.y;
-  const x1 = from.x + from.w / 2;
-  const x2 = to.x + to.w / 2;
-  const y1 = down ? from.y + from.h : from.y;
-  const y2 = down ? to.y : to.y + to.h;
-  const my = (y1 + y2) / 2;
+  const [upper, lower] = down ? [from, to] : [to, from];
+  const title = titleOf(lower);
+  const [lowerX, lowerY] = topAnchor(lower, title);
+  const moved = lowerX !== lower.x + lower.w / 2;
+  const straight =
+    moved && lowerX >= upper.x + STACKED_INSET && lowerX <= upper.x + upper.w - STACKED_INSET;
+  const upperX = straight ? lowerX : upper.x + upper.w / 2;
+  const [x1, x2] = down ? [upperX, lowerX] : [lowerX, upperX];
+  const y1 = down ? from.y + from.h : lowerY;
+  const y2 = down ? lowerY : to.y + to.h;
+  // The label sits between the upper board and the lower one's title when both fit in the gap.
+  const roomy = !!title && title.y - (upper.y + upper.h) >= EDGE_LABEL_HEIGHT;
+  const my = (upper.y + upper.h + (roomy ? Math.min(title.y, lowerY) : lower.y)) / 2;
   return {
     d: `M${x1} ${y1} V${my} H${x2} V${y2}`,
     lx: (x1 + x2) / 2,
@@ -196,6 +232,7 @@ const directEdgePath = (from: ArtboardRect, to: ArtboardRect): EdgePath => {
       [x2, y2],
     ],
     room: Math.min(from.w, to.w),
+    ...(moved && { column: [lower.x, lower.x + lower.w] }),
   };
 };
 
@@ -243,28 +280,41 @@ export const buildBoardModel = (
   const boards = content.boards.filter((b) => b.pageId === pageId);
   const groups = content.groups.filter((g) => g.pageId === pageId);
   const onPage = new Set(boards.map((b) => b.id));
+  const titles = new Map(boards.map((b) => [b.rect, boardTitleRect(b)]));
+  const labelWidth = (edge: ArtboardEdgeView & EdgePath) =>
+    Math.min(edgeLabelWidth(edgeLabelText(edge)), Math.min(edge.room, EDGE_LABEL_MAX_WIDTH));
+  const keepLabelInColumn = <T extends ArtboardEdgeView & EdgePath>(edge: T): T => {
+    if (!edge.column) return edge;
+    const [min, max] = edge.column;
+    const half = labelWidth(edge) / 2;
+    return { ...edge, lx: Math.max(min + half, Math.min(max - half, edge.lx)) };
+  };
   const spread = spreadEdges(
     content.edges.flatMap((edge) =>
       onPage.has(edge.from) && onPage.has(edge.to)
         ? [
-            {
+            keepLabelInColumn({
               ...edge,
               ...computeEdgePath(
                 boardById[edge.from].rect,
                 boardById[edge.to].rect,
                 boards.map((b) => b.rect),
+                (rect) => titles.get(rect),
               ),
-            },
+            }),
           ]
         : [],
     ),
     {
       labelBox: (edge) => ({
         h: EDGE_LABEL_HEIGHT,
-        w: Math.min(edgeLabelWidth(edgeLabelText(edge)), Math.min(edge.room, EDGE_LABEL_MAX_WIDTH)),
+        w: labelWidth(edge),
       }),
       labelled: (edge) => !!(edge.label || edge.condition),
-      obstacles: boards.map((b) => b.rect),
+      obstacles: [
+        ...boards.map((b) => b.rect),
+        ...[...titles.values()].filter((title) => title !== undefined),
+      ],
     },
   );
   const edges: BoardEdge[] = spread.edges.map((edge) =>

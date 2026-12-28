@@ -33,6 +33,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(async () => ({})) }));
 
+vi.mock('@/server/services/inboundWebhook/lifecycle', () => ({ removeByConnector: vi.fn() }));
+
 vi.mock('@/config/composio', () => ({
   getServerComposioAuthConfigId: mocks.getServerComposioAuthConfigId,
 }));
@@ -52,6 +54,14 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/connector', () => ({
   ConnectorModel: vi.fn().mockImplementation(function () {
     return {
+      // Every row here holds one account, so removing it removes the connection.
+      getComposioAccountModel: () => ({
+        deleteWithAccounts: async (id: string, accountIds: string[]) => {
+          mocks.connectorDelete(id);
+          return { accountIds, deleted: true };
+        },
+        remove: async () => 'last',
+      }),
       create: mocks.connectorCreate,
       createUnlessIdentifierHeld: mocks.connectorCreateUnlessIdentifierHeld,
       delete: mocks.connectorDelete,
@@ -304,7 +314,10 @@ describe('composioRouter delete paths clean up the connector projection', () => 
 
   it('deleteConnection deletes both plugin and connector', async () => {
     mocks.connectedAccountsDelete.mockResolvedValue(undefined);
-    mocks.connectorFindManageableByIdentifier.mockResolvedValue({ id: 'conn-existing' });
+    mocks.connectorFindManageableByIdentifier.mockResolvedValue({
+      id: 'conn-existing',
+      metadata: { composio: { connectedAccountId: 'ca-1' } },
+    });
 
     await caller().deleteConnection({ connectedAccountId: 'ca-1', identifier: 'gmail' });
 
@@ -318,7 +331,10 @@ describe('composioRouter delete paths clean up the connector projection', () => 
     // removed the caller's private row and left the shared one pointing at a
     // deleted account.
     mocks.connectedAccountsDelete.mockResolvedValue(undefined);
-    mocks.connectorFindManageableByIdentifier.mockResolvedValue({ id: 'conn-shared' });
+    mocks.connectorFindManageableByIdentifier.mockResolvedValue({
+      id: 'conn-shared',
+      metadata: { composio: { connectedAccountId: 'ca-shared' } },
+    });
 
     await caller().deleteConnection({ connectedAccountId: 'ca-shared', identifier: 'gmail' });
 

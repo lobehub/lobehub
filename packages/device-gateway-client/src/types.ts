@@ -724,6 +724,12 @@ export interface StreamSignalMessage {
   type: 'stream_signal';
 }
 
+export interface StreamRelayQuota {
+  bitrateMbps: number | null;
+  fileBytes: number | null;
+  remainingBytes: number | null;
+}
+
 /**
  * Gateway → device. `fromDeviceId` is stamped by the gateway from the sender's connection. `open`
  * and `ice_servers` carry TURN credentials; `reject` may come from the gateway itself with
@@ -734,6 +740,12 @@ export interface StreamSignalDeliveryMessage {
   iceServers?: StreamIceServer[];
   kind: StreamSignalKind | 'ice_servers';
   payload?: unknown;
+  /**
+   * On `open` and `ice_servers` with TURN: what the plan lets this month's relay carry. A relayed
+   * session keeps its picture under `bitrateMbps` and its files under `fileBytes`; `null` is no
+   * limit. Absent from gateways that do not meter the relay.
+   */
+  relayQuota?: StreamRelayQuota;
   /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
   relayUnavailable?: boolean;
   sessionId: string;

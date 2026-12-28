@@ -7,6 +7,7 @@
         "native/Cursor.mm",
         "native/DisplayInput.mm",
         "native/DisplaySource.mm",
+        "native/KeyCapture.mm",
         "native/OpusEncoder.mm",
         "native/Pasteboard.mm",
         "native/ProcessTapSource.mm",

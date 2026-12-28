@@ -30,6 +30,19 @@ const isUnder = (pathname: string, base: string) =>
 const isAgentInboxPath = (pathname: string) =>
   isUnder(pathname, AGENT_INBOX_PATH) || isUnder(pathname, MCP_PATH);
 
+const ANTHROPIC_COMPAT_PATH = '/api/v1/anthropic';
+
+/**
+ * Anthropic SDKs and Claude Code send their key as `x-api-key`, so the
+ * Anthropic-compatible routes accept a LobeHub API key there too. Only that
+ * format: an operation token in the same header belongs to the relay.
+ */
+const anthropicApiKeyHeader = (c: Context) => {
+  if (!isUnder(new URL(c.req.url).pathname, ANTHROPIC_COMPAT_PATH)) return;
+  const key = c.req.header('x-api-key')?.trim();
+  return key && validateApiKeyFormat(key) ? key : undefined;
+};
+
 /**
  * Standard Hono authentication middleware
  * Supports both OIDC tokens and API keys via Bearer token
@@ -49,7 +62,7 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
 
   // Get Authorization header (standard Bearer token)
   const authorizationHeader = c.req.header('Authorization');
-  const bearerToken = extractBearerToken(authorizationHeader);
+  const bearerToken = extractBearerToken(authorizationHeader) ?? anthropicApiKeyHeader(c);
 
   let userId: string | null = null;
   let authType: string | null = null;

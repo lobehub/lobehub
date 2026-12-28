@@ -95,11 +95,11 @@ A self-hosted deployment needs `JWKS_KEY` for this. Without it, only API Keys wo
 
 | Tool                   | What it does                                                                                 | Scopes needed               |
 | ---------------------- | -------------------------------------------------------------------------------------------- | --------------------------- |
-| `list_agents`          | List the Agents you can run, filtered by a title keyword                                     | `agent:read`                |
+| `list_agents`          | List the Agents you can run, filtered by a name or title keyword                             | `agent:read`                |
 | `get_agent`            | Read one Agent's configuration                                                               | `agent:read`                |
 | `run_agent`            | Send a message to an Agent and run it; returns the reply, or the run id if it is still going | `run:write`, `model:invoke` |
 | `get_run`              | Status and reply of a run started with `run_agent`                                           | `run:read`                  |
-| `search_topics`        | Find conversations by a title keyword                                                        | `chat:read`                 |
+| `search_topics`        | Find conversations by title keyword, Agent or status; archived ones only when asked for      | `chat:read`                 |
 | `get_topic`            | Read a conversation and its latest messages                                                  | `chat:read`                 |
 | `search_messages`      | Search message text across the conversations you can read (in a Workspace, every member's)   | `chat:read`                 |
 | `list_files`           | List your files                                                                              | `file:read`                 |

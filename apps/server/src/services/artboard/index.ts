@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
-import type { ArtboardItem, ArtboardOp } from '@lobechat/types';
+import type { ArtboardItem, ArtboardOp, FileAccessScope } from '@lobechat/types';
 import { checkFinalizeReadiness } from '@lobechat/types';
 import pMap from 'p-map';
 
@@ -68,6 +68,8 @@ export interface ArtboardCreateInput {
 export interface ArtboardWriteResult {
   artboard: ArtboardItem;
   changedIds: string[];
+  /** Paths whose content was written or deleted. */
+  changedPaths: string[];
 }
 
 export interface ArtboardCreateResult extends ArtboardWriteResult {
@@ -110,6 +112,11 @@ export interface ArtboardFinalizeResult {
 }
 
 export interface ArtboardServiceOptions {
+  /**
+   * Whose boards of this account to work on: its owner's (the default), or the ones a visitor of a
+   * shared Agent made. A visitor's board has no task or project.
+   */
+  accessScope?: FileAccessScope;
   context?: ArtboardContext;
   fileStore?: ArtboardBlobStore;
   sources?: ArtboardSourceResolver;
@@ -126,6 +133,7 @@ export class ArtboardService {
   private sources: ArtboardSourceResolver;
   private files: ArtboardFileService;
   private agentId: string | null;
+  private forVisitor: boolean;
 
   constructor(
     private db: LobeChatDatabase,
@@ -133,9 +141,11 @@ export class ArtboardService {
     private workspaceId?: string,
     options: ArtboardServiceOptions = {},
   ) {
-    this.artboards = new ArtboardModel(db, userId, workspaceId);
-    this.structure = new ArtboardStructureModel(db, userId, workspaceId);
-    this.comments = new ArtboardCommentModel(db, userId, workspaceId);
+    const { accessScope } = options;
+    this.forVisitor = accessScope?.type === 'agentShare';
+    this.artboards = new ArtboardModel(db, userId, workspaceId, accessScope);
+    this.structure = new ArtboardStructureModel(db, userId, workspaceId, accessScope);
+    this.comments = new ArtboardCommentModel(db, userId, workspaceId, accessScope);
     this.agentId = options.context?.agentId ?? null;
     this.commentService = new ArtboardCommentService({
       agentId: this.agentId,
@@ -147,14 +157,14 @@ export class ArtboardService {
     });
     this.sources =
       options.sources ??
-      createArtboardSourceResolver(db, { ...options.context, userId, workspaceId });
+      createArtboardSourceResolver(db, { ...options.context, accessScope, userId, workspaceId });
     this.files = new ArtboardFileService({
       resolveImage: (fileRef) => this.sources.imageBytes(fileRef),
       resolveImport: (source) => this.sources.importPage(source),
       store:
         options.fileStore ??
         createFileServiceArtboardBlobStore(() => new FileService(db, userId, workspaceId)),
-      usage: artboardFileUsage(new ArtboardFileModel(db, userId, workspaceId)),
+      usage: artboardFileUsage(new ArtboardFileModel(db, userId, workspaceId, accessScope)),
     });
   }
 
@@ -212,10 +222,13 @@ export class ArtboardService {
     // A board belongs to its owner and the conversation it was made in. A project
     // or task is an optional link: taken from the task asked for, else the
     // conversation's project; the task itself comes at finalize when none is given.
-    const taskRef = input.taskId ?? context.taskId;
+    if (this.forVisitor && input.taskId)
+      throw new ArtboardServiceError('invalid', 'An artboard cannot be linked to a task here.');
+    const taskRef = this.forVisitor ? null : (input.taskId ?? context.taskId);
     const existingTask = taskRef ? await this.resolveTask(taskRef) : undefined;
-    const projectId =
-      existingTask?.projectId ?? (await this.topicProjectId(context.topicId)) ?? null;
+    const projectId = this.forVisitor
+      ? null
+      : (existingTask?.projectId ?? (await this.topicProjectId(context.topicId)) ?? null);
 
     if (existingTask) {
       const [existing] = await this.artboards.listByTaskId(existingTask.id);
@@ -252,6 +265,7 @@ export class ArtboardService {
     return {
       artboard: await this.item(row),
       changedIds,
+      changedPaths: ArtboardFileService.touched(files),
       task: existingTask ? { id: existingTask.id, identifier: existingTask.identifier } : null,
     };
   }
@@ -296,13 +310,18 @@ export class ArtboardService {
       }),
     );
     const next = await this.storeFiles(id, files);
-    return { artboard: await this.item(next ?? (await this.require(id))), changedIds };
+    return {
+      artboard: await this.item(next ?? (await this.require(id))),
+      changedIds,
+      changedPaths: ArtboardFileService.touched(files),
+    };
   }
 
   async writeFiles(id: string, changes: ArtboardFileChanges) {
-    const plan = await this.prepareFiles(await this.require(id), changes);
+    const artboard = await this.require(id);
+    const plan = await this.prepareFiles(artboard, changes);
     await this.storeFiles(id, plan);
-    return { files: ArtboardFileService.touched(plan) };
+    return { artboard, files: ArtboardFileService.touched(plan) };
   }
 
   /** Validate file changes; a finalized journey keeps the files its boards show. */
@@ -366,9 +385,11 @@ export class ArtboardService {
 
   /**
    * The artboards a run can see: its project's when it has one, else the ones
-   * made in its conversation, else every board the caller owns.
+   * made in its conversation, else every board the caller owns. A visitor gets all of
+   * theirs: they come back to the Agent in a new conversation.
    */
   async list(context: ArtboardContext): Promise<ArtboardItem[]> {
+    if (this.forVisitor) return this.items(await this.artboards.listRecent());
     const projectId = await this.contextProjectId(context);
     if (projectId) return this.listByProject(projectId);
     if (context.topicId) return this.items(await this.artboards.listByTopic(context.topicId));

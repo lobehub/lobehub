@@ -484,6 +484,11 @@ const PluginTag = memo<PluginTagProps>(
         return <Avatar avatar={meta.avatar} shape={'square'} size={16} style={{ flexShrink: 0 }} />;
       }
 
+      // A skill the server provides may come without an avatar
+      if (isSkill && !('avatar' in meta && meta.avatar)) {
+        return <Icon icon={SkillsIcon} size={ICON_SIZE.md} />;
+      }
+
       // Plugin type
       if ('avatar' in meta) {
         return <PluginAvatar avatar={meta.avatar} size={16} />;

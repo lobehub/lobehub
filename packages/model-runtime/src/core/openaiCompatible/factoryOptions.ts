@@ -37,8 +37,10 @@ export type ChatCompletionCreateParamsWithPromptCacheKey = Omit<
   OpenAI.ChatCompletionCreateParamsNonStreaming,
   'reasoning_effort'
 > &
-  Pick<OpenAIExtraParams, 'prompt_cache_key'> &
-  Pick<GenerateObjectPayload, 'reasoning_effort'>;
+  Pick<OpenAIExtraParams, 'prompt_cache_key'> & {
+    /** `no_think` is how Hy models spell `none` (`toWireReasoningEffort`). */
+    reasoning_effort?: GenerateObjectPayload['reasoning_effort'] | 'no_think';
+  };
 export type ResponseCreateParamsWithPromptCacheKey = (
   OpenAI.Responses.ResponseCreateParamsStreaming | OpenAI.Responses.ResponseCreateParams
 ) &
@@ -73,6 +75,12 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
   apiKey?: string;
   baseURL?: string;
   chatCompletion?: {
+    /**
+     * Id prefixes of the models that use the Responses API while the user has not touched the
+     * provider's switch. Unlike `useResponseModels`, it does not restrict which models an
+     * explicit "on" covers. Normally the provider card's `settings.responsesApiModels`.
+     */
+    defaultResponseModels?: string[];
     /**
      * When set, the factory runs a pre-flight token estimate against the
      * provided model list before dispatching to upstream. If the estimated

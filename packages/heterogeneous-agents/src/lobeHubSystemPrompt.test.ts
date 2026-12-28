@@ -99,6 +99,14 @@ describe('buildHeterogeneousSystemPrompt', () => {
       buildHeterogeneousSystemPrompt('claude-code', { builtinTools: 'none', systemRole: 'Role' }),
     ).toBe(`${lobeHubIdentityPrompt}\n\nRole`);
   });
+
+  it('puts the speaking style after the role', () => {
+    const options = { builtinTools: 'none', speakingStyle: 'Style', systemRole: 'Role' } as const;
+    expect(buildHeterogeneousSystemPrompt('claude-code', options)).toBe(
+      `${lobeHubIdentityPrompt}\n\nRole\n\nStyle`,
+    );
+    expect(buildHeterogeneousSystemPrompt('codex', options)).toBeUndefined();
+  });
 });
 
 describe('shareVisitorContextPrompt', () => {

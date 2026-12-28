@@ -1,4 +1,5 @@
 import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
+import { BrowserIdentifier } from '@lobechat/builtin-tool-browser';
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier, isDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, isGoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
@@ -35,6 +36,7 @@ import {
   resolveDiscoveryPool,
   resolveInvocationToolIds,
 } from '@lobechat/mecha';
+import { supportsFunctionCall } from '@lobechat/model-runtime/utils/supportsFunctionCall';
 import type { BuiltinToolResolveContext, FrozenCredentialFacts } from '@lobechat/types';
 import {
   getActivePluginIds,
@@ -43,6 +45,7 @@ import {
   normalizeBuiltinToolIdentifier,
   normalizeBuiltinToolIdentifiers,
   resolveToolMode,
+  usesSandboxBrowser,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -52,6 +55,7 @@ import {
   getShareGrantActivatedPluginIds,
   getShareGrantedExtensionIds,
 } from '@/business/server/agent-share/gate';
+import { getDeploymentDisabledToolIds } from '@/business/server/deploymentToolGate';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
@@ -66,6 +70,7 @@ import { resolveUnsupportedMessageApis } from '@/server/services/bot/platforms/m
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
+import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
 import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
@@ -485,7 +490,7 @@ export const discoverTools = async (
     // 5b. Get model abilities from model-bank for function calling support check
     const isModelSupportToolUse = (m: string, p: string) => {
       const info = builtinModels.find((item) => item.id === m && item.providerId === p);
-      return info?.abilities?.functionCall ?? true;
+      return supportsFunctionCall(m, info?.abilities);
     };
 
     // 5c / 5d. LobeHub Skills and Composio manifests, read in the wave above.
@@ -634,6 +639,14 @@ export const discoverTools = async (
     activeDeviceId = devicePlan.activeDeviceId;
     activeDeviceScope = devicePlan.activeDeviceScope;
     const { deviceCapable, deviceLocked, supportedDeviceTools } = devicePlan;
+    const executionEnv = executionPlanToManifestExecutionEnv(executionPlan, localDeviceId);
+    disabledPluginIds.push(
+      ...(await getDeploymentDisabledToolIds({
+        executionEnv,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      })),
+    );
 
     const group = await resolveOperationGroup(deps, ctx, botContext);
     const { isGroupSupervisor } = group;
@@ -693,6 +706,12 @@ export const discoverTools = async (
         (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
           ?.enableAgentKnowledgeSpace === true,
     });
+    const sandboxBrowserReady =
+      !shareGate &&
+      canUseDevice &&
+      usesSandboxBrowser(executionPlan) &&
+      !disabledPluginIds.includes(BrowserIdentifier) &&
+      (await isSandboxAvailableForUser(deps.db, deps.userId));
     const manifestContext: BuiltinToolResolveContext = {
       ...(botContext?.platform && {
         botPlatform: {
@@ -703,11 +722,12 @@ export const discoverTools = async (
           ),
         },
       }),
-      executionEnv: executionPlanToManifestExecutionEnv(executionPlan, localDeviceId),
+      executionEnv,
       executionEnvUnroutedReason:
         executionPlan.kind === 'device-unrouted' ? executionPlan.reason : undefined,
       isSubAgent: appContext?.isSubAgent,
       libraryToolsMerged,
+      sandboxBrowser: sandboxBrowserReady,
       scope: appContext?.scope ?? undefined,
     };
 
@@ -751,6 +771,7 @@ export const discoverTools = async (
       manifestContext,
       model,
       provider,
+      sandboxBrowserReady,
       useApplicationBuiltinSearchTool: searchDecision.useApplicationBuiltinSearchTool,
     });
 

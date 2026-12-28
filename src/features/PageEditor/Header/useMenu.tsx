@@ -32,6 +32,7 @@ import { pageActions, pageSelectors, usePageStore } from '@/store/page';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { exportHtmlDocument } from '@/utils/exportTextFile';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { formatPageEditorInfoTime } from '../formatPageEditorInfoTime';
 import { useIsHtmlPage } from '../HtmlPageBody';
@@ -198,6 +199,9 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
     });
   }, [canMakePrivate, documentId, isInLibrary, t]);
 
+  // The default action opens the editor's side panel, which a phone never mounts.
+  const showHistory = !isHtmlPage && (Boolean(onOpenHistory) || !isMobileSurface());
+
   const handleExportMarkdown = useCallback(async () => {
     const state = storeApi.getState();
     const { editor, title } = state;
@@ -299,7 +303,7 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
           state.handleCopyLink(t as any);
         },
       },
-      ...(isHtmlPage
+      ...(!showHistory
         ? []
         : [
             {
@@ -406,6 +410,7 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
     dateLocale,
     toggleWideScreen,
     togglePageAgentPanel,
+    showHistory,
     showViewModeSwitch,
     canPublish,
     handleDuplicate,

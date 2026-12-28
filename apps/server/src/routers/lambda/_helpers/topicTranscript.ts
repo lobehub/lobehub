@@ -5,6 +5,8 @@ import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 import { TopicReferenceService } from '@/server/services/topicReference';
 
+import { redactTopicMetadata } from './topicMetadataAccess';
+
 export const topicTranscriptInput = z.object({
   includeMessages: z.boolean().default(true),
   limit: z.number().int().min(1).max(500).default(50),
@@ -26,18 +28,20 @@ export const readTopicTranscript = async (
   input: TopicTranscriptInput,
 ) => {
   // `lh topic view` from a workspace run may be given one of the user's personal topic ids.
-  const topic = await new TopicReferenceService(
+  const found = await new TopicReferenceService(
     scope.db,
     scope.userId,
     scope.workspaceId,
   ).findTopic(input.topicId);
 
-  if (!topic) {
+  if (!found) {
     throw new TRPCError({
       code: 'NOT_FOUND',
       message: `Topic not found: ${input.topicId}`,
     });
   }
+
+  const [topic] = await redactTopicMetadata({ ...scope, workspaceId: found.workspaceId }, [found]);
 
   if (!input.includeMessages) {
     return { items: [], topic, total: null };

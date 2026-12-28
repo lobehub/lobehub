@@ -104,6 +104,7 @@ export const createResourceRuntimePrimitives = ({
         name: input.name ?? input.title ?? 'agent-signal-skill',
         note: 'Created by Agent Signal self-iteration.',
         origin,
+        summary: input.summary,
         title: input.title ?? input.name ?? 'Agent Signal skill',
       });
 
@@ -125,6 +126,7 @@ export const createResourceRuntimePrimitives = ({
         agentId,
         bodyMarkdown: input.bodyMarkdown ?? '',
         origin,
+        summary: input.summary,
         updateReason: 'Refined by Agent Signal self-iteration.',
       });
 

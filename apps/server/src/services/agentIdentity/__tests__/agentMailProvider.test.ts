@@ -213,13 +213,13 @@ describe('agent-mail provider — provisioning', () => {
 
     // The address is the person's, not the agent's: reopening it later goes through `ownerId`.
     expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/inboxes')?.body).toMatchObject({
-      endUserId: 'agent_7',
+      endUserId: 'user:user_1',
       ownerId: 'user_1',
       username: 'sales',
     });
   });
 
-  it('answers a refused prefix as a conflict with the provider\'s reason', async () => {
+  it("answers a refused prefix as a conflict with the provider's reason", async () => {
     // A released address, or one another agent holds, is a state refusal — never a failed
     // provision, which is what a generic 500 would say.
     const fetchImpl: typeof fetch = async () =>
@@ -232,6 +232,54 @@ describe('agent-mail provider — provisioning', () => {
 
     expect(error).toBeInstanceOf(AgentAccountError);
     expect(error.message).toBe('sales@lobe.id was released');
+  });
+
+  it('counts the per-person limits by the person, whichever agent asks', async () => {
+    const { calls, fetchImpl } = createMailFetch();
+    const provider = createAgentMailProvider({ ...isolated(), apiKey: 'am_test', fetchImpl });
+
+    await provider.provision({ agentId: 'agent_7', userId: 'user_1' });
+    await provider.provision({ agentId: 'agent_8', userId: 'user_1' });
+
+    const opened = calls.filter((c) => c.method === 'POST' && c.path === '/v1/inboxes');
+    expect(opened.map((c) => (c.body as { endUserId: string }).endUserId)).toEqual([
+      'user:user_1',
+      'user:user_1',
+    ]);
+  });
+
+  it('answers the per-person mailbox limit as a limit, without the internal end-user id', async () => {
+    const fetchImpl: typeof fetch = async () =>
+      json(
+        {
+          error: {
+            code: 'end_user_inbox_limit_reached',
+            message: 'End user user:user_1 may own at most 5 inboxes',
+          },
+        },
+        403,
+      );
+    const provider = createAgentMailProvider({ ...isolated(), apiKey: 'am_test', fetchImpl });
+
+    const error = await provider
+      .provision({ agentId: 'agent_7', userId: 'user_1' })
+      .catch((e) => e);
+
+    expect(error).toMatchObject({ code: 'account_limit_reached', reason: 'limit' });
+    expect(error.message).not.toContain('user_1');
+  });
+
+  it('leaves the deployment-wide mailbox limit a server failure for the operator', async () => {
+    const fetchImpl: typeof fetch = async () =>
+      json({ error: { code: 'inbox_limit_reached', message: 'Inbox limit of 100 reached' } }, 403);
+    const provider = createAgentMailProvider({ ...isolated(), apiKey: 'am_test', fetchImpl });
+
+    const error = await provider
+      .provision({ agentId: 'agent_7', userId: 'user_1' })
+      .catch((e) => e);
+
+    expect(error).not.toBeInstanceOf(AgentAccountError);
+    expect(error.message).toContain('Inbox limit of 100 reached');
   });
 
   it('registers the webhook and returns its one-time secret as the credential', async () => {
@@ -257,7 +305,7 @@ describe('agent-mail provider — provisioning', () => {
 
     expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/inboxes')?.body).toMatchObject({
       clientId: 'agent_7',
-      endUserId: 'agent_7',
+      endUserId: 'user:user_1',
     });
   });
 
@@ -609,6 +657,26 @@ describe('agent-mail provider — inbound', () => {
 });
 
 describe('agent-mail provider — outbound', () => {
+  it.each(['end_user_send_limit_reached', 'daily_send_limit_reached', 'inbox_send_rate_limited'])(
+    'restates %s for a new mail and for a reply',
+    async (code) => {
+      const fetchImpl: typeof fetch = async (_, init) =>
+        init?.method === 'POST'
+          ? json({ error: { code, message: 'End user user:user_1 reached a limit' } }, 429)
+          : json({ id: 'msg_in_1', inboxId: 'inb_1' });
+      const provider = createAgentMailProvider({ apiKey: 'am_test', fetchImpl });
+
+      for (const message of [
+        { subject: 'Hi', text: 'hi', to: 'human@example.com' },
+        replyInput(),
+      ]) {
+        const error = await provider.send(ref(), message).catch((e) => e);
+        expect(error).toMatchObject({ code: 'send_limit_reached', reason: 'limit' });
+        expect(error.message).not.toContain('user_1');
+      }
+    },
+  );
+
   it('sends through the inbox and returns the provider message id', async () => {
     const { calls, fetchImpl } = createMailFetch();
     const provider = createAgentMailProvider({ apiKey: 'am_test', fetchImpl });

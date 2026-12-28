@@ -53,22 +53,23 @@ const DisabledModels = memo<DisabledModelsProps>(({ activeTab, providerId }) => 
   const disabledModels = useAiInfraStore(aiModelSelectors.disabledAiProviderModelList, isEqual);
 
   useEffect(() => {
-    // reset visible window on provider change
     setVisibleSize(PAGE_SIZE);
-  }, [providerId]);
+  }, [activeTab, providerId]);
 
-  const sourceDisabledModels = useMemo(
-    () => disabledModels.slice(0, visibleSize),
-    [disabledModels, visibleSize],
-  );
+  // The first match can be beyond the first page of the provider's full list.
+  const filteredDisabledModels = useMemo(() => {
+    if (activeTab === 'all') return disabledModels;
+    return disabledModels.filter((model) => model.type === activeTab);
+  }, [activeTab, disabledModels]);
 
-  const hasMore = visibleSize < disabledModels.length;
+  const modelCount = filteredDisabledModels.length;
+  const hasMore = visibleSize < modelCount;
 
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
   const triggerLoadMore = useCallback(() => {
-    setVisibleSize((v) => Math.min(v + PAGE_SIZE, disabledModels.length));
-  }, [disabledModels.length]);
+    setVisibleSize((v) => Math.min(v + PAGE_SIZE, modelCount));
+  }, [modelCount]);
 
   useEffect(() => {
     if (!hasMore) return;
@@ -93,14 +94,6 @@ const DisabledModels = memo<DisabledModelsProps>(({ activeTab, providerId }) => 
       observer.disconnect();
     };
   }, [hasMore, triggerLoadMore]);
-
-  const shouldRenderSection = disabledModels.length > 0;
-
-  // Filter models based on active tab
-  const filteredDisabledModels = useMemo(() => {
-    if (activeTab === 'all') return sourceDisabledModels;
-    return sourceDisabledModels.filter((model) => model.type === activeTab);
-  }, [activeTab, sourceDisabledModels]);
 
   // Sort models based on sort type
   const sortedDisabledModels = useMemo(() => {
@@ -153,16 +146,16 @@ const DisabledModels = memo<DisabledModelsProps>(({ activeTab, providerId }) => 
     }
   }, [filteredDisabledModels, sortType]);
 
-  const displayModels = sortedDisabledModels;
+  const displayModels = sortedDisabledModels.slice(0, visibleSize);
 
   return (
-    shouldRenderSection && (
+    modelCount > 0 && (
       <Flexbox>
         <Flexbox horizontal align="center" justify="space-between">
           <Text style={{ fontSize: 12, marginTop: 8 }} type={'secondary'}>
             {t('providerModels.list.disabled')}
           </Text>
-          {sourceDisabledModels.length > 1 && (
+          {modelCount > 1 && (
             <DropdownMenu
               items={
                 [

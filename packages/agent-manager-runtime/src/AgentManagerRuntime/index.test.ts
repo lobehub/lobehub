@@ -767,6 +767,18 @@ describe('AgentManagerRuntime', () => {
       });
     });
 
+    it('should tell the name from the title', async () => {
+      vi.mocked(mockAgentService.getAgentConfigById).mockResolvedValue({
+        name: '阿灿',
+        title: '运营增长分析',
+      } as any);
+
+      const result = await runtime.getAgentDetail('agent-id');
+
+      expect(result.content).toBe('**阿灿**\nTitle (role): 运营增长分析');
+      expect(result.state).toMatchObject({ meta: { name: '阿灿', title: '运营增长分析' } });
+    });
+
     it('should return not found for missing agent', async () => {
       vi.mocked(mockAgentService.getAgentConfigById).mockResolvedValue(null);
 

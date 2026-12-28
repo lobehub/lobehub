@@ -282,6 +282,19 @@ export class FileModel {
     };
   };
 
+  /**
+   * Which of these contents are stored under `keyPrefix`, in one query. It reads
+   * the records only, so an object missing from storage goes unnoticed.
+   */
+  findHashesStoredUnder = async (hashes: string[], keyPrefix: string): Promise<Set<string>> => {
+    if (hashes.length === 0) return new Set();
+    const rows = await this.db
+      .select({ hash: globalFiles.hashId })
+      .from(globalFiles)
+      .where(and(inArray(globalFiles.hashId, hashes), like(globalFiles.url, `${keyPrefix}%`)));
+    return new Set(rows.map((row) => row.hash));
+  };
+
   private deleteInTransaction = async (
     id: string,
     removeGlobalFile: boolean,

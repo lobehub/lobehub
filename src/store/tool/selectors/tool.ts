@@ -5,6 +5,7 @@ import {
   isDesktop,
 } from '@lobechat/const';
 import {
+  EVERY_API_RESOLVE_CONTEXT,
   manifestBaseIdentifier,
   normalizeBuiltinToolIdentifier,
   type RenderDisplayControl,
@@ -123,7 +124,7 @@ const getApiIntervention =
     const currentId = normalizeBuiltinToolIdentifier(id);
     return s.builtinTools
       .find((tool) => tool.identifier === currentId)
-      ?.resolveManifest?.({ libraryToolsMerged: true })
+      ?.resolveManifest?.(EVERY_API_RESOLVE_CONTEXT)
       ?.api.find((api) => api.name === apiName)?.humanIntervention;
   };
 

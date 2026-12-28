@@ -80,7 +80,7 @@ export interface ResolveExecutionTargetOptions {
   isHetero?: boolean;
   /**
    * Whether this heterogeneous provider can execute in the server cloud
-   * sandbox. Defaults to `false` for Amp, CodeBuddy, Droid, OpenCode, Pi, and Qoder
+   * sandbox. Defaults to `false` for Amp, CodeBuddy, Codex, Droid, OpenCode, Pi, and Qoder
    * (which currently
    * require a local or connected device) and `true` otherwise. Callers that only
    * know the provider through a legacy model discriminator can override the
@@ -111,10 +111,14 @@ export interface ResolveExecutionTargetOptions {
   workspaceScoped?: boolean;
 }
 
-/** Whether a heterogeneous provider can run in LobeHub's cloud sandbox. */
+/**
+ * Whether a heterogeneous provider can run in LobeHub's cloud sandbox. Codex
+ * cannot: the sandbox image has no `codex` binary, and nothing hands it a login.
+ */
 export const isHeterogeneousSandboxExecutionAvailable = (type: string | undefined): boolean =>
   type !== 'amp' &&
   type !== 'codebuddy' &&
+  type !== 'codex' &&
   type !== 'cursor' &&
   type !== 'droid' &&
   type !== 'devin' &&

@@ -1,4 +1,5 @@
 import type {
+  BuiltinSkillManifest,
   CreateSkillInput,
   GitHubSkillBatchInput,
   GitHubSkillDiscovery,
@@ -66,6 +67,11 @@ class AgentSkillService {
 
   async importFromMarket(identifier: string): Promise<SkillImportResult | undefined> {
     return lambdaClient.agentSkills.importFromMarket.mutate({ identifier });
+  }
+
+  /** Skills the server provides on top of the bundled ones, without their content. */
+  async listProvided(): Promise<BuiltinSkillManifest[]> {
+    return lambdaClient.agentSkills.listProvided.query();
   }
 
   /**
@@ -139,7 +145,17 @@ class AgentSkillService {
     return lambdaClient.agentSkills.deleteAgentOwned.mutate(params);
   }
 
-  /** Moves an agent's own skill into the library; the agent stays bound to it. */
+  /** What keeps a library skill from becoming one agent's own; null when nothing does. */
+  checkMoveToAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.checkMoveToAgentOwned.query(params);
+  }
+
+  /** Makes a library skill one agent's own; it leaves the library. */
+  moveToAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.moveToAgentOwned.mutate(params);
+  }
+
+  /** Moves an agent's own skill into the library; the agent keeps it turned on. */
   promoteAgentOwned(params: { agentId: string; id: string; visibility: SkillVisibility }) {
     return lambdaClient.agentSkills.promoteAgentOwned.mutate(params);
   }

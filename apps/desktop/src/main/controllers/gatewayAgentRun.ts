@@ -64,7 +64,7 @@ export interface GatewayAgentRunDeps {
   resolveAgentCredential?: (agentType: string) => Promise<AgentCredentialSpawnEnv>;
   /**
    * The credential the server sent with this run, as spawn env (`none` when
-   * it sent none or the agent is not Claude Code). Tests inject it.
+   * it sent none or the agent does not take one). Tests inject it.
    */
   resolveRunCredential?: (
     agentType: string,

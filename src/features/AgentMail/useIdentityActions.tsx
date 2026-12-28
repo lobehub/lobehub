@@ -9,6 +9,10 @@ import { agentAccountService, type AgentAccountView } from '@/services/agentAcco
 
 import type { IdentityChannel } from './const';
 
+/** The user owns as many mailboxes as one person can have. */
+const isLimitError = (error: unknown): boolean =>
+  (error as { data?: { code?: string } } | null)?.data?.code === 'TOO_MANY_REQUESTS';
+
 export interface UseAccountActionsParams {
   agentId: string;
   /** Revalidate the addresses after opening or releasing one. */
@@ -49,9 +53,11 @@ export const useAccountActions = ({
         return account;
       } catch (error) {
         console.error('[AgentIdentity] provision failed', error);
-        const message = t('identity.provision.failed', {
-          reason: error instanceof Error ? error.message : String(error),
-        });
+        const message = isLimitError(error)
+          ? t('identity.provision.limitReached')
+          : t('identity.provision.failed', {
+              reason: error instanceof Error ? error.message : String(error),
+            });
         if (onProvisionFailed) onProvisionFailed(message);
         else toast.error(message);
         return undefined;

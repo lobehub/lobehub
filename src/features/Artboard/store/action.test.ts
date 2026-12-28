@@ -34,6 +34,15 @@ describe('artboardActions', () => {
     expect(useArtboardStore.getState().pageId).toBeNull();
   });
 
+  it('opens an artboard on its restored page, whether it is bound before or after', () => {
+    artboardActions.restorePage('art_1', 'p2');
+    artboardActions.bindBoard('art_1');
+    expect(useArtboardStore.getState().pageId).toBe('p2');
+
+    artboardActions.restorePage('art_1', 'p3');
+    expect(useArtboardStore.getState().pageId).toBe('p3');
+  });
+
   it('drops the selection and mode of the previous board when another board opens', () => {
     artboardActions.bindBoard('art_1');
     artboardActions.setMode('verify');

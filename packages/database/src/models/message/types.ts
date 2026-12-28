@@ -150,6 +150,22 @@ export interface TopicTranscriptResult {
   total: number;
 }
 
+export interface TopicPreviewMessage {
+  agentId: string | null;
+  content: string;
+  createdAt: Date;
+  id: string;
+  role: string;
+}
+
+export interface TopicPreviewResult {
+  hasEarlier: boolean;
+  hasLater: boolean;
+  items: TopicPreviewMessage[];
+  matchedMessageId: string | null;
+  total: number;
+}
+
 /**
  * Cursor for {@link MessageModel.queryTopicMessagesByCursor}. Backward, it points
  * at a mainline `user` message (a round start) and the next page holds the rounds

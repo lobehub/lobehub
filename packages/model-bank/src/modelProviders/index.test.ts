@@ -4,10 +4,29 @@ import { type ModelProviderCard } from '../types';
 import {
   getDefaultModelProviderList,
   getProviderDisplayName,
+  isProviderAcceptDeploymentName,
   isProviderDisableBrowserRequest,
   isProviderFetchOnClient,
   isProviderOAuthDeviceFlow,
+  isProviderResponsesApiPerModel,
 } from './index';
+
+describe('declared request capabilities', () => {
+  const idsWhere = (predicate: (id: string) => boolean) =>
+    getDefaultModelProviderList()
+      .map(({ id }) => id)
+      .filter(predicate)
+      .sort();
+
+  it('lists exactly the providers whose adapter reads deploymentName', () => {
+    expect(idsWhere(isProviderAcceptDeploymentName)).toEqual(['azure', 'spark', 'volcengine']);
+  });
+
+  it('lists exactly the providers that pick the API per model', () => {
+    expect(idsWhere(isProviderResponsesApiPerModel)).toEqual(['volcengine']);
+    expect(isProviderResponsesApiPerModel('unknown')).toBe(false);
+  });
+});
 
 describe('model provider predicates', () => {
   const providers = getDefaultModelProviderList();

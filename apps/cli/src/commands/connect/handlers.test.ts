@@ -26,6 +26,13 @@ vi.mock('../../daemon/manager', () => ({ appendLog: vi.fn() }));
 
 vi.mock('../../device/execRelay', () => ({ handleExecSessionOpen: vi.fn() }));
 
+const visitorFences = vi.hoisted(() => ({
+  busyCount: 0,
+  executeTool: vi.fn(),
+  isSupported: vi.fn().mockResolvedValue(true),
+}));
+vi.mock('../../device/visitorFence', () => ({ visitorFences }));
+
 vi.mock('../../device/mcp', () => ({
   executeDeviceMcpCall: vi.fn().mockResolvedValue({ content: 'mcp tool ran', success: true }),
 }));
@@ -85,6 +92,34 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     await handlers.tool_call_request(toolCallRequest({}));
 
     expect(executeToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  // A share visitor's call has an api name of its own; nothing in it may reach the plain tools.
+  it('runs a visitor’s call only behind the fence, whatever the envelope says', async () => {
+    visitorFences.executeTool.mockResolvedValue({ content: 'fenced', success: true });
+    const fence = { agentId: 'agt_1', sharedPaths: [], visitorUserId: 'visitor' };
+    const envelope = JSON.stringify({ apiName: 'readFile', arguments: '{"path":"a"}', fence });
+    await handlers.tool_call_request({
+      ...toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: envelope }),
+      timeout: 1000,
+    });
+    expect(visitorFences.executeTool).toHaveBeenCalledWith(envelope, 1000);
+    expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+      requestId: 'req-1',
+      result: expect.objectContaining({ content: 'fenced', success: true }),
+    });
+
+    visitorFences.executeTool.mockRejectedValue(new Error('Invalid visitor fence'));
+    for (const broken of ['not json', '{"apiName":"runCommand","arguments":"{}"}']) {
+      await handlers.tool_call_request(
+        toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: broken }),
+      );
+      expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+        requestId: 'req-1',
+        result: expect.objectContaining({ success: false }),
+      });
+    }
+    expect(executeToolCall).not.toHaveBeenCalled();
   });
 
   it('keeps the work queue busy between the tool calls of a conversation', async () => {
@@ -584,6 +619,30 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
       expect.objectContaining({ operationId: 'op-relay-ok', status: 'accepted' }),
     );
 
+    // Local loopback proxy credential is allowed for Claude Code brainExec
+    // (lh connect holds the real OAuth token in memory and only hands the CLI
+    // an ephemeral loopback URL and per-run random token).
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand',
+        handWorkingDirectory: '/Users/dev/app',
+        mode: 'local-system',
+      },
+      operationId: 'op-local-proxy-ok',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-local-proxy',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-local-proxy-ok', status: 'accepted' }),
+    );
+
     // Other local providers (e.g. Codex) are also allowed under brainExec.
     await handlers.agent_run_request({
       agentType: 'codex',
@@ -593,6 +652,6 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
     expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
       expect.objectContaining({ operationId: 'op-codex-exec', status: 'accepted' }),
     );
-    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(2);
+    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(3);
   });
 });

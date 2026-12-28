@@ -2,7 +2,7 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isCodingPlanDevice, isManagedCloudDevice } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
@@ -58,7 +58,7 @@ import DeviceOverview from './DeviceOverview';
 import DeviceTerminal from './DeviceTerminal';
 import FieldLabel from './FieldLabel';
 import { getDeviceIcon } from './getDeviceIcon';
-import ManagedDeviceBadge from './ManagedDeviceBadge';
+import ManagedDeviceBadge, { CodingPlanDeviceBadge } from './ManagedDeviceBadge';
 import {
   getManagedDeviceStatus,
   managedStatusLabelKey,
@@ -370,6 +370,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
               <CopyButton content={device.deviceId} size={'small'} />
             </Flexbox>
             {isManagedCloudDevice(device) && <ManagedDeviceBadge />}
+            {isCodingPlanDevice(device) && <CodingPlanDeviceBadge />}
             {isCurrent && <Tag size={'small'}>{t('devices.currentBadge')}</Tag>}
             {device.scope === 'workspace' && device.visibility === 'private' && (
               <Tag icon={<Icon icon={LockIcon} />} size={'small'}>

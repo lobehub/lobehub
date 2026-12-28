@@ -1,11 +1,12 @@
 import { ActionIcon, Flexbox, Tooltip } from '@lobehub/ui';
 import { PlusIcon } from 'lucide-react';
-import { memo, type ReactNode, useMemo } from 'react';
+import { memo, type ReactNode, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import SafeBoundary from '@/components/ErrorBoundary';
 import {
   type ActionKeys,
+  type ChatInputEditor,
   ChatInputProvider,
   DesktopChatInput,
   type SendButtonHandler,
@@ -24,6 +25,7 @@ import { useChatStore } from '@/store/chat';
 import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
+import { useFocusHomeComposer } from '../composerFocus';
 import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
 import { resolveHomeWorkingDirectoryState } from './resolveHomeWorkingDirectoryState';
@@ -148,6 +150,8 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
     placeholder,
     send,
   }) => {
+    const editorRef = useRef<ChatInputEditor | null>(null);
+    useFocusHomeComposer(editorRef);
     const { density } = useDensity();
     const { bodyHeight, radius, sendButtonSize } = HOME_INPUT_METRICS[density];
     const inputContainerProps = useMemo(
@@ -188,6 +192,7 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
         topicId={null}
         uploadContextKey={HOME_UPLOAD_CONTEXT_KEY}
         chatInputEditorRef={(instance) => {
+          editorRef.current = instance;
           if (!instance) return;
           useChatStore.setState({ mainInputEditor: instance });
         }}

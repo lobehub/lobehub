@@ -5,6 +5,7 @@ import { createStepRunner } from '@/server/workflows/testing/stepContext';
 import { dispatchTopicAutoSummary } from './dispatch';
 
 const mocks = vi.hoisted(() => ({
+  hasBudget: vi.fn(),
   listCandidates: vi.fn(),
   triggerDispatch: vi.fn(),
   triggerExecute: vi.fn(),
@@ -14,6 +15,16 @@ vi.mock('@/database/server', () => ({ getServerDB: vi.fn().mockResolvedValue({})
 vi.mock('@/database/models/topicSummary', () => ({
   TopicSummaryModel: class {
     listCandidates = mocks.listCandidates;
+  },
+}));
+vi.mock('@/server/services/topicAutoSummary', () => ({
+  TopicAutoSummaryService: class {
+    constructor(
+      _db: unknown,
+      private userId: string,
+      private workspaceId?: string,
+    ) {}
+    hasBudget = () => mocks.hasBudget(this.userId, this.workspaceId);
   },
 }));
 vi.mock('@/server/workflows/topicAutoSummary', () => ({
@@ -29,6 +40,7 @@ const createContext = (requestPayload: Record<string, unknown>) =>
 describe('dispatchTopicAutoSummary', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.hasBudget.mockResolvedValue(true);
     mocks.triggerDispatch.mockResolvedValue({ workflowRunId: 'next' });
     mocks.triggerExecute.mockResolvedValue({ workflowRunId: 'execute' });
   });
@@ -54,9 +66,7 @@ describe('dispatchTopicAutoSummary', () => {
     const createCandidates = (start: number, count: number) =>
       Array.from({ length: count }, (_, index) => ({
         id: `topic-${start + index}`,
-        lastMessageUpdatedAt: new Date(
-          `2026-07-31T10:${String(start + index).padStart(2, '0')}:00Z`,
-        ),
+        lastMessageUpdatedAt: `2026-07-31T10:${String(start + index).padStart(2, '0')}:00.402483Z`,
         userId: 'user-1',
         workspaceId: null,
       }));
@@ -73,7 +83,7 @@ describe('dispatchTopicAutoSummary', () => {
     expect(mocks.listCandidates).toHaveBeenCalledTimes(3);
     expect(mocks.listCandidates.mock.calls[1][0].cursor).toEqual({
       id: 'topic-1',
-      lastMessageUpdatedAt: new Date('2026-07-31T10:01:00.000Z'),
+      lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
     });
     expect(mocks.triggerDispatch).not.toHaveBeenCalled();
     expect(mocks.triggerExecute).not.toHaveBeenCalled();
@@ -82,7 +92,7 @@ describe('dispatchTopicAutoSummary', () => {
   it('reports when a dry run is truncated by maxTopics', async () => {
     const candidate = (id: string, minute: number) => ({
       id,
-      lastMessageUpdatedAt: new Date(`2026-07-31T10:0${minute}:00Z`),
+      lastMessageUpdatedAt: `2026-07-31T10:0${minute}:00.402483Z`,
       userId: 'user-1',
       workspaceId: null,
     });
@@ -102,13 +112,13 @@ describe('dispatchTopicAutoSummary', () => {
     const candidates = [
       {
         id: 'topic-1',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.402483Z',
         userId: 'user-1',
         workspaceId: null,
       },
       {
         id: 'topic-2',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:01:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
         userId: 'user-2',
         workspaceId: 'workspace-2',
       },
@@ -138,10 +148,75 @@ describe('dispatchTopicAutoSummary', () => {
     });
     expect(mocks.triggerDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        cursor: { id: 'topic-2', lastMessageUpdatedAt: '2026-07-31T10:01:00.000Z' },
+        cursor: { id: 'topic-2', lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z' },
         processed: 2,
       }),
     );
+  });
+
+  describe('budget', () => {
+    const candidate = (id: string, userId: string, workspaceId: string | null = null) => ({
+      id,
+      lastMessageUpdatedAt: '2026-07-31T10:00:00.402483Z',
+      userId,
+      workspaceId,
+    });
+    const scheduledIds = () => mocks.triggerExecute.mock.calls.map(([payload]) => payload.topicId);
+
+    it('skips the topics of a user or workspace without budget, asking once per payer', async () => {
+      mocks.listCandidates.mockResolvedValue([
+        candidate('poor-1', 'poor'),
+        candidate('poor-2', 'poor'),
+        candidate('rich-1', 'rich'),
+        // The same user pays from another pool inside a workspace.
+        candidate('poor-in-ws', 'poor', 'ws-rich'),
+        candidate('rich-in-poor-ws', 'rich', 'ws-poor'),
+      ]);
+      mocks.hasBudget.mockImplementation(async (userId: string, workspaceId?: string) =>
+        workspaceId ? workspaceId !== 'ws-poor' : userId !== 'poor',
+      );
+
+      const result = await dispatchTopicAutoSummary(createContext({}));
+
+      expect(scheduledIds()).toEqual(['rich-1', 'poor-in-ws']);
+      expect(mocks.hasBudget).toHaveBeenCalledTimes(4);
+      expect(result).toMatchObject({ processed: 2, scheduled: 2, skippedWithoutBudget: 3 });
+    });
+
+    it('moves past a full page without budget without using up maxTopics', async () => {
+      mocks.listCandidates.mockResolvedValue([candidate('t-1', 'poor'), candidate('t-2', 'poor')]);
+      mocks.hasBudget.mockResolvedValue(false);
+
+      const result = await dispatchTopicAutoSummary(createContext({ maxTopics: 2, pageSize: 2 }));
+
+      expect(result).toMatchObject({ hasNextPage: true, processed: 0, scheduled: 0 });
+      expect(mocks.triggerExecute).not.toHaveBeenCalled();
+      expect(mocks.triggerDispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ cursor: expect.objectContaining({ id: 't-2' }), processed: 0 }),
+      );
+    });
+
+    it('schedules a payer again once the budget is back', async () => {
+      mocks.listCandidates.mockResolvedValue([candidate('t-1', 'user-1')]);
+
+      mocks.hasBudget.mockResolvedValue(false);
+      await dispatchTopicAutoSummary(createContext({}));
+      expect(scheduledIds()).toEqual([]);
+
+      mocks.hasBudget.mockResolvedValue(true);
+      await dispatchTopicAutoSummary(createContext({}));
+      expect(scheduledIds()).toEqual(['t-1']);
+    });
+
+    it('still schedules a payer whose budget check failed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.listCandidates.mockResolvedValue([candidate('t-1', 'a'), candidate('t-2', 'b')]);
+      mocks.hasBudget.mockRejectedValueOnce(new Error('db down')).mockResolvedValueOnce(true);
+
+      await dispatchTopicAutoSummary(createContext({}));
+
+      expect(scheduledIds()).toEqual(['t-1', 't-2']);
+    });
   });
 
   it('rejects a malformed cursor instead of querying with an invalid date', async () => {

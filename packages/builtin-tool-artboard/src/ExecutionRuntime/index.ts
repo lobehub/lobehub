@@ -112,6 +112,30 @@ const formatThread = (thread: ArtboardCommentThreadView) =>
 export class ArtboardExecutionRuntime {
   constructor(private service: ArtboardToolService) {}
 
+  /**
+   * New file content changes what the boards show, so the reply gets the card. Files are written
+   * one call at a time: together they are one version per run, not one per file.
+   */
+  private registerFileChange(
+    artboard: Pick<ArtboardToolSnapshot, 'description' | 'id' | 'projectId' | 'title'>,
+    toolName: string,
+    context?: ArtboardRuntimeContext,
+  ) {
+    context?.onWorkRegistration?.({
+      action: 'register',
+      artboard: {
+        artboardId: artboard.id,
+        changeType: 'updated',
+        description: artboard.description,
+        oncePerRun: true,
+        projectId: artboard.projectId,
+        title: artboard.title,
+        toolName,
+      },
+      type: 'artboard',
+    });
+  }
+
   async createArtboard(
     params: CreateArtboardParams,
     context?: ArtboardRuntimeContext,
@@ -148,7 +172,7 @@ export class ArtboardExecutionRuntime {
     const outcome = await this.service.update(params);
     if (!outcome.ok) return failure(outcome);
 
-    const { artboard, changedIds } = outcome;
+    const { artboard, changedIds, changedPaths } = outcome;
 
     // A real edit is a new Work version: it moves the card under this reply and
     // the version history to vN. A no-op edit (every op compared equal) stays
@@ -166,10 +190,12 @@ export class ArtboardExecutionRuntime {
         },
         type: 'artboard',
       });
+    } else if (changedPaths.length > 0) {
+      this.registerFileChange(artboard, ArtboardApiName.updateArtboard, context);
     }
 
     return {
-      content: `Updated artboard ${artboard.id} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. Changed: ${changedIds.join(', ') || 'nothing'}.`,
+      content: `Updated artboard ${artboard.id} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. Changed: ${[...changedIds, ...changedPaths].join(', ') || 'nothing'}.`,
       state: toState(artboard, changedIds),
       success: true,
     };
@@ -191,10 +217,15 @@ export class ArtboardExecutionRuntime {
     };
   }
 
-  async writeArtboardFiles(params: WriteArtboardFilesParams): Promise<BuiltinServerRuntimeOutput> {
+  async writeArtboardFiles(
+    params: WriteArtboardFilesParams,
+    context?: ArtboardRuntimeContext,
+  ): Promise<BuiltinServerRuntimeOutput> {
     const outcome = await this.service.writeFiles(params);
     if (!outcome.ok) return failure(outcome);
-    const { paths } = outcome;
+    const { artboard, paths } = outcome;
+    if (paths.length > 0)
+      this.registerFileChange(artboard, ArtboardApiName.writeArtboardFiles, context);
     const count = `${paths.length} file${paths.length === 1 ? '' : 's'}`;
     return {
       content: paths.length
@@ -208,9 +239,19 @@ export class ArtboardExecutionRuntime {
   async readArtboardFile(params: ReadArtboardFileParams): Promise<BuiltinServerRuntimeOutput> {
     const outcome = await this.service.readFile(params);
     if (!outcome.ok) return failure(outcome);
+    const { content, contentType, image, path, size } = outcome;
+    if (content !== null) return { content, state: { path }, success: true };
+
+    const file = `${path} (${contentType}, ${size} B)`;
+    if (!image)
+      return {
+        content: `${file} is binary and has no text to show. Where you can run commands, \`lh artboard file read ${params.id} ${path} --output <file>\` saves it.`,
+        state: { path },
+        success: true,
+      };
     return {
-      content: outcome.content ?? `${outcome.path} is binary; it has no text to show.`,
-      state: { path: outcome.path },
+      content: `${file} is an image, stored as file ${image.fileId}. Use that id wherever a tool takes a file id or fileRef, or download it from ${image.url}`,
+      state: { images: [image], path },
       success: true,
     };
   }

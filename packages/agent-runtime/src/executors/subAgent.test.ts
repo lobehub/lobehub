@@ -161,6 +161,37 @@ describe('sub-agent executors', () => {
     });
   });
 
+  it('keeps a prompt that is not stored when it refreshes the result', async () => {
+    const prompt = { content: 'do the task', role: 'user' };
+    const answer = { content: '', id: 'a1', role: 'assistant', tool_calls: [{ id: 'c1' }] };
+    const tool = (content: string) => ({
+      content,
+      id: 'tool-msg-1',
+      role: 'tool',
+      tool_call_id: 'c1',
+    });
+    execSubAgentTransport.mockResolvedValueOnce({
+      result: 'Child result',
+      status: 'completed',
+      success: true,
+      threadId: 'child-thread',
+    });
+    query.mockResolvedValueOnce([{ ...answer, tools: [{ id: 'c1' }] }, tool('Child result')]);
+
+    const result = await execSubAgent(host)(
+      {
+        payload: {
+          parentMessageId: 'tool-msg-1',
+          task: { description: 'Call child', instruction: 'Do useful work' },
+        },
+        type: 'exec_sub_agent',
+      },
+      createState({ messages: [prompt, answer, tool('Started')] }),
+    );
+
+    expect(result.newState.messages).toEqual([prompt, answer, tool('Child result')]);
+  });
+
   it('blocks nested sub-agent dispatch before transport dispatch', async () => {
     const instruction: Extract<AgentInstruction, { type: 'exec_sub_agent' }> = {
       payload: {

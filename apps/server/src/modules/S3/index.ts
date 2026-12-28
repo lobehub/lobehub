@@ -9,7 +9,7 @@ import {
   ListObjectsV2Command,
   ListPartsCommand,
   PutObjectCommand,
-  S3Client,
+  type S3Client,
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { fileEnv } from '@/envs/file';
 import { YEAR } from '@/utils/units';
 
-import { addContentMd5ToDeleteObjects } from './contentMd5';
+import { createS3Client } from './client';
 
 export const fileSchema = z.object({
   Key: z.string(),
@@ -138,22 +138,14 @@ export class S3 {
     this.bucket = options?.bucket;
     this.setAcl = options?.setAcl || false;
 
-    const createClient = (clientEndpoint: string) => {
-      const client = new S3Client({
-        credentials: {
-          accessKeyId,
-          secretAccessKey,
-        },
+    const createClient = (clientEndpoint: string) =>
+      createS3Client({
+        accessKeyId,
         endpoint: clientEndpoint,
         forcePathStyle: options?.forcePathStyle,
         region: options?.region || DEFAULT_S3_REGION,
-        // refs: https://github.com/lobehub/lobe-chat/pull/5479
-        requestChecksumCalculation: 'WHEN_REQUIRED',
-        responseChecksumValidation: 'WHEN_REQUIRED',
+        secretAccessKey,
       });
-      addContentMd5ToDeleteObjects(client);
-      return client;
-    };
 
     const internalEndpoint = options?.internalEndpoint;
     this.presignClient = createClient(endpoint);

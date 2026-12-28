@@ -5,12 +5,13 @@ import '@xterm/xterm/css/xterm.css';
 import { formatSize } from '@lobechat/utils/format';
 import { ASCIICAST_LIMITS } from '@lobechat/utils/verify/asciicast';
 import { createTerminalSanitizer } from '@lobechat/utils/verify/terminalEvidence';
-import { ActionIcon, cx, DropdownMenu, Flexbox, Icon, Slider, Spin, useTheme } from '@lobehub/ui';
+import { ActionIcon, cx, DropdownMenu, Flexbox, Icon, Slider, useTheme } from '@lobehub/ui';
 import { Terminal } from '@xterm/xterm';
 import { Check, Pause, Play, RotateCcw } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import CodeSketch from '@/components/Skeleton/Sketch/Code';
 import { buildXtermTheme } from '@/features/ChatTerminal/theme';
 
 import { terminalReplayError } from './model';
@@ -252,8 +253,8 @@ const TerminalPlayer = memo<{ url: string }>(({ url }) => {
 
   if (loading)
     return (
-      <div className={sharedStyles.outputState}>
-        <Spin size={'large'} />
+      <div className={sharedStyles.outputBox}>
+        <CodeSketch style={{ paddingInline: 12 }} variant={'terminal'} />
       </div>
     );
 

@@ -60,6 +60,11 @@ export type QuotaCostSource = (typeof QuotaCostSource)[keyof typeof QuotaCostSou
  */
 export interface QuotaAccountCredentials {
   accessToken: string;
+  /**
+   * `chatgpt_account_id` the token was issued for. On a ChatGPT workspace plan it differs from
+   * the row's `externalAccountId`, which names the seat.
+   */
+  accountId?: string;
   expiresAt?: number;
   refreshToken?: string;
   scope?: string;

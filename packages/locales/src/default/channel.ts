@@ -323,11 +323,12 @@ export default {
   'settings.reply.pace.balanced': 'Balanced',
   'settings.reply.pace.active': 'Active',
   'settings.reply.pace.custom': 'Custom',
-  'settings.reply.paceHint.calm': 'Rarely joins, and stays quiet while you are active.',
+  'settings.reply.paceHint.calm':
+    'Follows up for 2 minutes after replying, and rarely joins in otherwise.',
   'settings.reply.paceHint.balanced':
-    'Follows up for 5 minutes after replying, and stays quiet for 2 minutes after you speak.',
+    'Follows up for 5 minutes after replying, and tries not to cut in while people talk to each other.',
   'settings.reply.paceHint.active':
-    'Follows up for 10 minutes after replying, even while you are active.',
+    'Follows up for 10 minutes after replying, and may join in while people talk to each other.',
   'settings.reply.paceHint.custom':
     'Uses values that were tuned by hand. Choose a pace to replace them.',
   'settings.reply.instructions': 'Custom instructions',
@@ -337,6 +338,16 @@ export default {
     'Replies in progress stop and the channel stops taking messages. History stays readable.',
   'settings.danger.unarchiveHint': 'Members can send messages in this channel again.',
   'settings.danger.trashHint': 'You can restore the channel and its history from the trash.',
+  'settings.records.agent': 'Agent',
+  'settings.records.agentHint': 'Each agent decides for itself whether to join in.',
+  'settings.records.empty':
+    'Records show up here once someone sends a message that @mentions no one. A message that @mentions or replies to an agent always reaches it, so it is not listed.',
+  'settings.records.humanExchangeOnly': 'Between people only',
+  'settings.records.intro':
+    'Messages from the last 30 days that @mentioned no one: whether this agent joined in, and why. Mark the ones it got wrong.',
+  'settings.records.noAgents': 'No agents in this channel yet',
+  'settings.records.openConversation': 'Open the conversation',
+  'settings.tab.records': 'Wake records',
   'settings.tab.general': 'General',
   'settings.tab.members': 'Members',
   'settings.tab.reply': 'Replies',

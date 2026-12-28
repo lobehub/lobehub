@@ -14,6 +14,7 @@ import { localFileService } from '@/services/electron/localFileService';
 import { agentSkillService } from '@/services/skill';
 
 import { clientSkillCatalog } from './clientSkillCatalog';
+import { syncWrittenSkill } from './syncWrittenSkill';
 
 const runtime = (ctx: BuiltinToolContext) => {
   const { builtinSkills, lookup } = clientSkillCatalog(ctx);
@@ -83,4 +84,4 @@ const runtime = (ctx: BuiltinToolContext) => {
   });
 };
 
-export const skillsExecutor = new SkillsExecutor(runtime);
+export const skillsExecutor = new SkillsExecutor(runtime, { onSkillWritten: syncWrittenSkill });

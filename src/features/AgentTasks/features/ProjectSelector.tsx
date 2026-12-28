@@ -14,8 +14,6 @@ import { resolveProjectListState } from '@/features/Projects/projectListState';
 import { usePermission } from '@/hooks/usePermission';
 import { type ProjectListItem, useCurrentProjectList, useProjectStore } from '@/store/project';
 import { useTaskStore } from '@/store/task';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
@@ -75,14 +73,12 @@ interface ProjectSelectorProps {
 
 /**
  * Single-select project picker over the current workspace's projects: search by
- * name, arrow keys + Enter to pick, Esc to close. Renders nothing while the
- * Projects lab is off, so no host can offer a feature the user has not enabled.
+ * name, arrow keys + Enter to pick, Esc to close.
  */
 const ProjectSelector = memo<ProjectSelectorProps>(
   ({ children, disabledReason, fullWidth, onChange, subtaskCount = 0, taskIdentifier, value }) => {
     const { t } = useTranslation('chat');
     const tokens = useDensityTokens();
-    const enabled = useUserStore(labPreferSelectors.enableProjects);
     const { allowed: canEdit, reason } = usePermission('create_content');
     const updateTask = useTaskStore((s) => s.updateTask);
     const moveTaskTreeToProject = useTaskStore((s) => s.moveTaskTreeToProject);
@@ -94,7 +90,7 @@ const ProjectSelector = memo<ProjectSelectorProps>(
 
     const { error, isHydrated, isValidating, revalidate } = useProjectStore(
       (s) => s.useFetchProjectList,
-    )(enabled);
+    )();
     const projects = useCurrentProjectList();
     // An empty list is only "no projects" once the fetch has settled.
     const listState = resolveProjectListState({
@@ -131,8 +127,6 @@ const ProjectSelector = memo<ProjectSelectorProps>(
         ?.querySelector<HTMLElement>(`[data-project-index="${activeIndex}"]`)
         ?.scrollIntoView({ block: 'nearest' });
     }, [activeIndex]);
-
-    if (!enabled) return null;
 
     const handleOpenChange = (next: boolean) => {
       setOpen(next);

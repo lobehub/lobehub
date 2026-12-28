@@ -118,7 +118,7 @@ const styles = stylex.create({
   off: { opacity: { 'default': 0.55, ':hover': 1 } },
   status: {
     display: { default: 'flex', [NARROW]: 'none' },
-    flex: '1',
+    flex: '1.6',
     minWidth: 0,
   },
 });
