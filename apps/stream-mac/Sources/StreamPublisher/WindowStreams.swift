@@ -37,6 +37,7 @@ final class WindowStreams: @unchecked Sendable {
     /// Its buttons from its top left and the title bar colour around them (TitleBarButtons).
     var buttons: CGRect?
     var buttonsBackground: String?
+    var cornerRadius: Double?
     init(windowId: UInt32, ssrc: UInt32, options: Options, capture: ScreenCapture, frame: CGRect) {
       self.windowId = windowId; self.ssrc = ssrc; self.options = options; self.capture = capture; self.frame = frame
     }
@@ -142,6 +143,7 @@ final class WindowStreams: @unchecked Sendable {
     // The viewer places its window where this one was; moving it onto the virtual display is not news.
     session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
     findButtons(windowId, reported: frame)
+    measureCorners(windowId)
     if let landed = placement.adopt(windowId) { streams[windowId]?.frame = landed }
     if sentPlacement != placement.mode {
       sentPlacement = placement.mode
@@ -305,7 +307,8 @@ final class WindowStreams: @unchecked Sendable {
     let buttons = stream.buttons.map { WindowFrame(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
     session.sendControl(.windowFrame(.init(windowId: Int(stream.windowId),
                                            frame: .init(x: seen.minX, y: seen.minY, width: seen.width, height: seen.height),
-                                           buttons: buttons, buttonsBackground: buttons == nil ? nil : stream.buttonsBackground)))
+                                           buttons: buttons, buttonsBackground: buttons == nil ? nil : stream.buttonsBackground,
+                                           cornerRadius: stream.cornerRadius)))
   }
 
   /// Looks up where the window's buttons are and the colour around them, and tells the viewer once
@@ -317,12 +320,26 @@ final class WindowStreams: @unchecked Sendable {
     let buttons = TitleBarButtons.find(windowId: windowId, frame: frame)
     guard buttons != stream.buttons else { return }
     stream.buttons = buttons
-    guard let buttons else { sendFrame(stream, reported); return }
+    // Where they are goes out now; the colour around them follows once it is sampled.
+    sendFrame(stream, reported)
+    TitleBarButtons.log.info("window \(windowId) buttons \(String(describing: buttons), privacy: .public)")
+    guard let buttons else { return }
     let rect = TitleBarButtons.sampleRect(buttons: buttons, windowWidth: frame.width)
     TitleBarButtons.sampleColor(windowId: windowId, rect: rect) { [weak self] color in
       self?.queue.async {
         guard let self, let stream = self.streams[windowId], stream.buttons == buttons else { return }
         stream.buttonsBackground = color
+        self.sendFrame(stream, self.placement.reported(windowId, stream.frame))
+      }
+    }
+  }
+
+  /// Reads how round the window's corners are once, and tells the viewer.
+  private func measureCorners(_ windowId: UInt32) {
+    TitleBarButtons.measureCornerRadius(windowId: windowId) { [weak self] radius in
+      self?.queue.async {
+        guard let self, let radius, let stream = self.streams[windowId] else { return }
+        stream.cornerRadius = (radius * 2).rounded() / 2
         self.sendFrame(stream, self.placement.reported(windowId, stream.frame))
       }
     }

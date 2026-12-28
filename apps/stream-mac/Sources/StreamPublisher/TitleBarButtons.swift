@@ -2,12 +2,15 @@ import AppKit
 import CoreGraphics
 import Foundation
 import MacMediaFacade
+import os
 import ScreenCaptureKit
 import StreamProtocol
 
 /// A streamed window's close, minimize and zoom buttons, for the viewer to draw its own over: macOS
 /// shows a screen-sharing badge in their place while the window is captured.
 enum TitleBarButtons {
+  static let log = Logger(subsystem: "com.lobehub.stream", category: "window-buttons")
+
   /// Where they are from the window's top left, in points; nil when it has none, or they are not
   /// inside it.
   static func find(windowId: UInt32, frame: CGRect) -> CGRect? {
@@ -51,9 +54,48 @@ enum TitleBarButtons {
                                                                configuration: configuration)
         done(average(image))
       } catch {
+        log.error("sampling window \(windowId) failed: \(error.localizedDescription, privacy: .public)")
         done(nil)
       }
     }
+  }
+
+  /// How round the window's corners are, in points: the first opaque pixel along the top left
+  /// corner's diagonal is d points in, and a circle of radius r leaves d = r (1 − 1/√2) there. Calls
+  /// back on any queue; nil when it cannot be captured.
+  static func measureCornerRadius(windowId: UInt32, done: @escaping @Sendable (Double?) -> Void) {
+    Task {
+      do {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: { $0.windowID == windowId }) else { done(nil); return }
+        let configuration = SCStreamConfiguration()
+        let side = 40.0
+        configuration.sourceRect = CGRect(x: 0, y: 0, width: side, height: side)
+        configuration.width = Int(side * 2)
+        configuration.height = Int(side * 2)
+        configuration.showsCursor = false
+        configuration.ignoreShadowsSingleWindow = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window),
+                                                               configuration: configuration)
+        done(cornerRadius(image, pixelsPerPoint: 2))
+      } catch {
+        done(nil)
+      }
+    }
+  }
+
+  static func cornerRadius(_ image: CGImage, pixelsPerPoint: Double) -> Double? {
+    let width = image.width, height = image.height
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    // Row 0 of the buffer is the image's top.
+    for i in 0..<min(width, height) where pixels[(i * width + i) * 4 + 3] > 127 {
+      return Double(i) / pixelsPerPoint / (1 - 1 / 2.0.squareRoot())
+    }
+    return nil
   }
 
   static func average(_ image: CGImage) -> String? {

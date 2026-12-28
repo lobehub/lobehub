@@ -133,25 +133,29 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   public func show(_ unit: ViewerLinkVideo) { view.show(unit) }
 
-  private lazy var noticeLabel: NSTextField = {
-    let label = NSTextField(labelWithString: "")
-    label.font = .systemFont(ofSize: 11, weight: .medium)
-    label.textColor = .white
-    label.drawsBackground = true
-    label.backgroundColor = NSColor.black.withAlphaComponent(0.55)
-    label.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(label)
-    label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8).isActive = true
-    label.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8).isActive = true
-    return label
+  private lazy var notice: NoticePill = {
+    let pill = NoticePill()
+    view.addSubview(pill)
+    pill.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true
+    pill.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12).isActive = true
+    pill.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -24).isActive = true
+    return pill
   }()
 
   /// A line about the other Mac over the picture (someone is using it; no virtual display there);
-  /// nil hides it.
+  /// nil hides it. It never takes the pointer: clicks under it reach the window.
   public func setNotice(_ text: String?) {
-    guard text != nil || view.subviews.contains(noticeLabel) else { return }
-    noticeLabel.stringValue = text ?? ""
-    noticeLabel.isHidden = text == nil
+    // A child (a menu, a panel) is too small to carry it; its window does.
+    guard parent == nil, text != nil || view.subviews.contains(notice) else { return }
+    notice.show(text)
+  }
+
+  /// Rounds this window as much as the remote one, so none of the picture's corners shows black.
+  public func setCornerRadius(_ radius: Double) {
+    let scale = view.bounds.width / max(1, remoteFrame?.width ?? view.bounds.width)
+    view.layer?.cornerRadius = CGFloat(radius) * scale
+    view.layer?.cornerCurve = .continuous
+    window.invalidateShadow()
   }
 
   /// The remote window's frame: the first places and sizes this window, later ones move it by as

@@ -6,6 +6,7 @@
     "y": 26
   },
   "buttonsBackground": "#dfe3ea",
+  "cornerRadius": 12,
   "frame": {
     "height": 800,
     "width": 1280,

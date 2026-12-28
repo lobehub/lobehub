@@ -107,6 +107,8 @@ const windowingSchemas = [
       .string()
       .regex(/^#[\da-f]{6}$/)
       .optional(),
+    /** How round its corners are, in points; the viewer rounds its window as much. */
+    cornerRadius: z.number().min(0).max(100).optional(),
     frame: windowFrame,
     type: z.literal('window-frame'),
     windowId,
