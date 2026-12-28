@@ -1,20 +1,32 @@
 import { app } from 'electron';
 
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
+import {
+  createNativeStreaming,
+  nativeStreamEnabled,
+  type NativeStreaming,
+} from '@/modules/streaming/native/nativeStreaming';
+import { isAppRestarting } from '@/modules/streaming/native/quitIntent';
+import { openNativeViewer, spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { readFoldableModel } from '@/modules/streaming/sources/foldableModel';
+import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
+import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
 import { ControllerModule, IpcMethod } from './index';
+
+const logger = createLogger('controllers:streaming');
 
 export default class StreamingCtr extends ControllerModule {
   static override readonly groupName = 'streaming';
 
   private runtime?: StreamingRuntime;
+  private native?: NativeStreaming;
 
   private get streaming() {
     this.runtime ??= new StreamingRuntime(this.app);
@@ -26,12 +38,51 @@ export default class StreamingCtr extends ControllerModule {
    * viewer at startup, `LOBE_STREAM_PROBE=1` makes it tap repeatedly and log touch→picture latency.
    */
   afterAppReady() {
+    if (nativeStreamEnabled()) this.startNativeHelper();
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
-    setStreamingServer((client) => this.streaming.serve(client));
+    setStreamingServer((client) =>
+      this.streaming.serve(client, () =>
+        this.app.getService(GatewayConnectionService)?.getStatus(),
+      ),
+    );
 
     const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
     if (app.isPackaged || !udid) return;
     void this.openLoopbackViewer({ probe: process.env.LOBE_STREAM_PROBE === '1', udid });
+  }
+
+  /**
+   * The native streaming helper (apps/stream-mac) beside the app: it publishes this Mac's desktop
+   * over its own gateway connection, keeps its sessions across an update or relaunch, and stops
+   * with the app when the user quits.
+   */
+  private startNativeHelper() {
+    const native = createNativeStreaming({
+      appVersion: app.getVersion(),
+      authorize: this.streaming.authorizeDesktop,
+      log: (message) => logger.info(message),
+      onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
+      // The helper picks up a new grant in a new helper process: LobeHub need not restart.
+      // Local Network has no guide: macOS lists LobeHub there already, so its pane is enough.
+      onPermissionNeeded: (permission) =>
+        void (permission === 'localNetwork'
+          ? openLocalNetworkSettings()
+          : this.streaming.guidePermission(permission, { relaunch: false })),
+      onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
+      openApp: (args) => openNativeViewer(args, (message) => logger.warn(message)),
+      resourcesPath: process.resourcesPath,
+      spawn: (binary, options) =>
+        spawnNativeHelper(binary, options, (message) => logger.warn(message)),
+      saveViewerCredential: (deviceId, credential) =>
+        this.streaming.saveViewerCredential(deviceId, credential),
+      userDataDir: app.getPath('userData'),
+      viewerCredentials: () => this.streaming.allViewerCredentials(),
+      viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
+    });
+    this.native = native;
+    this.streaming.attachNative(native);
+    native.supervisor.start();
+    app.on('before-quit', () => native.supervisor.prepareQuit(isAppRestarting()));
   }
 
   /**
@@ -46,6 +97,9 @@ export default class StreamingCtr extends ControllerModule {
     relayOnly?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
+    // Another Mac opens in its native viewer app, a Simulator of it too (shown first); while no
+    // helper is there (it does not start on this Mac, or not yet), the Electron viewer does.
+    if (this.native?.supervisor.isAttached) return this.native.openViewer(params);
     return this.streaming.openViewer(params);
   }
 
@@ -90,7 +144,16 @@ export default class StreamingCtr extends ControllerModule {
    */
   @IpcMethod()
   async restartApp() {
-    relaunchApp(this.app);
+    relaunchApp(this.app, { restartStreamHost: true });
+  }
+
+  /**
+   * Opens the native helper's window of what streaming needs on this Mac, in the calling page's
+   * language; false where no native helper runs (the Electron path guides permission by permission).
+   */
+  @IpcMethod()
+  async openStreamHostPermissions(params: { locale?: string }): Promise<boolean> {
+    return this.native?.supervisor.showPermissions(params.locale) ?? false;
   }
 
   @IpcMethod()
