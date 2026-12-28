@@ -146,9 +146,20 @@ const EnvironmentTargetSelect = ({
       : name;
   };
 
-  const renderRow = (icon: ReactNode, name: string, extra?: ReactNode, dotColor?: string) => (
-    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, width: '100%' }}>
-      <SelectRowIcon dotColor={dotColor}>{icon}</SelectRowIcon>
+  const renderRow = (
+    icon: ReactNode,
+    name: string,
+    extra?: ReactNode,
+    status?: { color: string; label: string },
+  ) => (
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={8}
+      style={{ minWidth: 0, width: '100%' }}
+      title={status?.label}
+    >
+      <SelectRowIcon status={status}>{icon}</SelectRowIcon>
       <Text ellipsis weight={500}>
         {name}
       </Text>
@@ -156,8 +167,8 @@ const EnvironmentTargetSelect = ({
     </Flexbox>
   );
 
-  // The tag belongs to the machine's name. The status dot sits on the icon, where
-  // a long list can be scanned in one column; its word closes the row.
+  // The status is only a dot on the icon. Some statuses share a colour (offline
+  // and being deleted, say), so hovering the row names it.
   const renderDevice = (device: DeviceListItem) => {
     const status = getEnvironmentDeviceStatus(device);
 
@@ -168,17 +179,12 @@ const EnvironmentTargetSelect = ({
         target={'device'}
       />,
       deviceName(device),
-      <>
-        {isCodingPlanDevice(device) && (
-          <Tag color={'purple'} size={'small'} style={{ flex: 'none' }}>
-            {t('chat:heteroAgent.executionTarget.codingPlanTag')}
-          </Tag>
-        )}
-        <Text fontSize={12} style={{ flex: 'none', marginInlineStart: 'auto' }} type={'secondary'}>
-          {t(status.labelKey)}
-        </Text>
-      </>,
-      status.color,
+      isCodingPlanDevice(device) && (
+        <Tag color={'purple'} size={'small'} style={{ flex: 'none' }}>
+          {t('chat:heteroAgent.executionTarget.codingPlanTag')}
+        </Tag>
+      ),
+      { color: status.color, label: t(status.labelKey) },
     );
   };
 

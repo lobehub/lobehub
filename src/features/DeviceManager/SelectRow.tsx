@@ -49,14 +49,20 @@ export const SelectActionRow = ({ children }: { children: ReactNode }) => (
 
 interface SelectRowIconProps {
   children: ReactNode;
-  /** Puts a status dot in this colour on the icon's corner. The row still says the status in words. */
-  dotColor?: string;
+  /** Puts a status dot on the icon's corner; the label names it for screen readers. */
+  status?: { color: string; label: string };
 }
 
 /** The icon column every row of a device picker shares, whatever size its icon draws at. */
-export const SelectRowIcon = ({ children, dotColor }: SelectRowIconProps) => (
+export const SelectRowIcon = ({ children, status }: SelectRowIconProps) => (
   <span {...stylex.props(styles.icon)}>
-    <span {...stylex.props(styles.glyph, !!dotColor && styles.glyphCut)}>{children}</span>
-    {dotColor && <span aria-hidden {...sx(styles.dot, { backgroundColor: dotColor })} />}
+    <span {...stylex.props(styles.glyph, !!status && styles.glyphCut)}>{children}</span>
+    {status && (
+      <span
+        aria-label={status.label}
+        role={'img'}
+        {...sx(styles.dot, { backgroundColor: status.color })}
+      />
+    )}
   </span>
 );
