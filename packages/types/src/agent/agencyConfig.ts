@@ -683,6 +683,14 @@ export interface LobeAgentAgencyConfig {
    */
   modelSelectionPolicy?: AgentModelSelectionPolicy;
   /**
+   * Per-driver snapshots of previously configured heterogeneous provider blocks,
+   * keyed by driver `type` (e.g. `claude-code`, `codex`). Populated when an
+   * agent switches away from a heterogeneous driver so switching back restores
+   * its auth mode, model defaults, env vars, and launch source without cross-driver
+   * leakage.
+   */
+  savedHeterogeneousProviders?: Partial<Record<string, HeterogeneousProviderConfig>>;
+  /**
    * Model override for sub-agents this agent spawns via
    * `lobe-agent.callSubAgent`. When unset (or nulled to clear a previous
    * override), sub-agents follow the parent run's effective model — same

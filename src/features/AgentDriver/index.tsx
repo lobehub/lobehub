@@ -9,6 +9,7 @@ import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
+import DriverSwitchExtraNotice from '@/business/client/heteroQuota/DriverSwitchExtraNotice';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ProductLogo } from '@/components/Branding';
 import { ICON_SIZE } from '@/const/iconSize';
@@ -123,11 +124,21 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
           {promptNote === 'backHarnessTools' && (
             <Text>{t('settingAgent.driver.switchBackHarnessTools')}</Text>
           )}
+          <DriverSwitchExtraNotice
+            agentId={agentId}
+            currentType={heterogeneousProvider?.type}
+            target={target}
+          />
         </Flexbox>
       ),
       onOk: async () => {
+        // What the agent is now, kept so a half-finished switch can be undone and per-driver
+        // settings can be restored when switching back.
+        const before = agentSelectors.getAgentConfigById(agentId)(useAgentStore.getState());
+        const currentProvider =
+          before?.agencyConfig?.heterogeneousProvider ?? heterogeneousProvider;
         const plan = planDriverSwitch({
-          currentlyHeterogeneous: !!heterogeneousProvider,
+          currentlyHeterogeneous: !!currentProvider,
           defaults: resolveHarnessModel({
             allowedProviders: isShared ? AGENT_SHARE_ALLOWED_PROVIDERS : undefined,
             defaults: {
@@ -137,11 +148,11 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
             enabledChatModels,
             fallback: { model: DEFAULT_MODEL, provider: DEFAULT_PROVIDER },
           }),
+          previousProvider: currentProvider ?? undefined,
+          savedProviders: before?.agencyConfig?.savedHeterogeneousProviders,
           target,
         });
 
-        // What the agent is now, kept so a half-finished switch can be undone.
-        const before = agentSelectors.getAgentConfigById(agentId)(useAgentStore.getState());
         const previous = {
           heterogeneousProvider: before?.agencyConfig?.heterogeneousProvider,
           provider: before?.provider,

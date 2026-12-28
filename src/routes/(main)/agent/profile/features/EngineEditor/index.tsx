@@ -143,6 +143,7 @@ const EngineEditor = memo(() => {
       : []),
   ];
 
+  const showInlineCodingPlan = isHeterogeneous && !!heterogeneousProvider && authRows.length > 0;
   // Same Form shape as the built-in model rows below, so both drivers read alike.
   const heteroDefaultsForm = (
     <Form
@@ -155,7 +156,17 @@ const EngineEditor = memo(() => {
           children: (
             <>
               {heteroRows.map((row, index) => (
-                <Form.Field divider={index > 0} key={index} {...row} />
+                <React.Fragment key={index}>
+                  <Form.Field divider={index > 0} {...row} />
+                  {index === 0 && showInlineCodingPlan && (
+                    <HeteroEngineCodingPlan
+                      agentId={agentId}
+                      canEdit={canEdit}
+                      placement={'auth-subscription'}
+                      providerType={heterogeneousProvider.type}
+                    />
+                  )}
+                </React.Fragment>
               ))}
               {runtimeConfig && (
                 <HeteroRuntimeRows
@@ -294,11 +305,12 @@ const EngineEditor = memo(() => {
           ? heteroDefaultsForm
           : null
         : modelForm}
-      {isHeterogeneous && heterogeneousProvider && (
+      {!showInlineCodingPlan && (
         <HeteroEngineCodingPlan
           agentId={agentId}
           canEdit={canEdit}
-          providerType={heterogeneousProvider.type}
+          placement={'engine-footer'}
+          providerType={heterogeneousProvider?.type}
         />
       )}
     </Flexbox>
