@@ -114,6 +114,28 @@ describe('leaveBlockedRoom', () => {
     expect(documentService.updateDocument).not.toHaveBeenCalled();
   });
 
+  // Every member's page asks once the room fills up, and asks again when the room
+  // tells it it closed: one call per page.
+  it('asks the server once while a leave is under way', async () => {
+    let answer!: (value: { dropped: boolean }) => void;
+    vi.mocked(documentService.leaveBlockedRoom).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    openInBlockedRoom();
+
+    const first = leaveBlockedRoom('doc-1');
+    const second = leaveBlockedRoom('doc-1');
+    await act(async () => {
+      answer({ dropped: true });
+      await Promise.all([first, second]);
+    });
+
+    expect(documentService.leaveBlockedRoom).toHaveBeenCalledTimes(1);
+    expect(markRoomTooLarge).toHaveBeenCalledTimes(1);
+  });
+
   // A plan upgrade or a trim lifted the block: the room stays, writable again.
   it('stays in a room that is no longer blocked and shows its size', async () => {
     const size = { bodyBytes: 500_000, limit: 5_242_880, plan: 'plus', state: 'ok' as const };

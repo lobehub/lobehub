@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PageCollabState } from '../store/initialState';
-import { applyRoomRefusal, applyRoomStatus, resolveRoomRefusal } from './roomStatus';
+import {
+  applyRoomRefusal,
+  applyRoomSizeBlocked,
+  applyRoomStatus,
+  resolveRoomRefusal,
+} from './roomStatus';
 
 const target = (collab: Partial<PageCollabState>) => {
   let state = { access: 'edit', pending: 0, status: 'connecting', ...collab } as PageCollabState;
@@ -92,8 +97,15 @@ describe('resolveRoomRefusal', () => {
     ).toBe('single_writer');
   });
 
-  it('keeps a page that filled up after joining read-only', () => {
+  // Its edits live in the room: the room stores them, then every member goes on alone.
+  it('drops a room that filled up after joining, so the page is edited alone', () => {
     expect(resolveRoomRefusal({ joined: true, largeDocument: true, reason: 'too_large' })).toBe(
+      'drop_room',
+    );
+  });
+
+  it('keeps a page that filled up after joining read-only while large documents are off', () => {
+    expect(resolveRoomRefusal({ joined: true, largeDocument: false, reason: 'too_large' })).toBe(
       'read_only',
     );
   });
@@ -116,6 +128,7 @@ describe('applyRoomRefusal', () => {
         ...state,
         keepOfflineEdits: vi.fn(() => calls.push('keep')),
         largeDocument,
+        dropRoom: vi.fn(() => calls.push('drop')),
         leaveRoom: vi.fn(() => calls.push('leave')),
         reopenOnStoredBody: vi.fn(() => calls.push('reopen')),
       },
@@ -142,8 +155,19 @@ describe('applyRoomRefusal', () => {
     expect(calls).toEqual(['reopen']);
   });
 
-  it('shows a refusal it cannot leave as read-only', () => {
+  // What this member typed and the room refused is the page too: kept, and offered
+  // on the stored body once the room stored the rest and closed.
+  it('keeps the refused edits of a room that filled up, then drops the room', () => {
     const { calls, state, target: t } = page({ status: 'synced' });
+
+    applyRoomRefusal('too_large', t);
+
+    expect(calls).toEqual(['keep', 'drop']);
+    expect(state.state.blocked).toBeUndefined();
+  });
+
+  it('keeps a full room read-only while large documents are off', () => {
+    const { calls, state, target: t } = page({ status: 'synced' }, false);
 
     applyRoomRefusal('too_large', t);
 
@@ -158,5 +182,41 @@ describe('applyRoomRefusal', () => {
 
     expect(calls).toEqual([]);
     expect(state.state.blocked).toBe('too_large');
+  });
+});
+
+describe('applyRoomSizeBlocked', () => {
+  const page = (largeDocument = true) => {
+    const state = target({ status: 'synced' });
+    return { state, target: { ...state, dropRoom: vi.fn(), largeDocument } };
+  };
+
+  // Past the plan's limit the room takes no edit: the page leaves it at once to be
+  // trimmed alone, without waiting for someone to ask.
+  it('drops a room the size limit blocked', () => {
+    const { state, target: t } = page();
+
+    applyRoomSizeBlocked(true, t);
+
+    expect(state.state.sizeBlocked).toBe(true);
+    expect(t.dropRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays in a room that is no longer blocked', () => {
+    const { state, target: t } = page();
+
+    applyRoomSizeBlocked(false, t);
+
+    expect(state.state.sizeBlocked).toBe(false);
+    expect(t.dropRoom).not.toHaveBeenCalled();
+  });
+
+  it('keeps a blocked room read-only while large documents are off', () => {
+    const { state, target: t } = page(false);
+
+    applyRoomSizeBlocked(true, t);
+
+    expect(state.state.sizeBlocked).toBe(true);
+    expect(t.dropRoom).not.toHaveBeenCalled();
   });
 });
