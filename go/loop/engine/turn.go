@@ -372,10 +372,11 @@ func (t *turn) abandon() {
 
 func (t *turn) step(ctx context.Context) error {
 	if t.Stop != nil && t.Next != ending {
+		waited := t.Waiting != nil // An answer that came with the stop ends the wait.
 		if err := t.lastDecisions(ctx); err != nil {
 			return err
 		}
-		t.interrupt()
+		t.interrupt(waited)
 		return nil
 	}
 	if t.Next == asking && t.Waiting != nil && t.Waiting.Client != nil {

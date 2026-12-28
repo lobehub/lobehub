@@ -14,6 +14,7 @@ import {
   ReactSlashOption,
   ReactSlashPlugin,
   ReactTablePlugin,
+  ReactTocPlugin,
   ReactToolbarPlugin,
   ReactVideoPlugin,
 } from '@lobehub/editor';
@@ -81,6 +82,9 @@ const STATIC_PLUGINS = [
   Editor.withProps(ReactMentionPlugin, { markdownWriter: writeTopicCommentMentionMarkdown }),
   ReactTablePlugin,
   ReactAlertPlugin,
+  // Indexes headings from the document, so the page outline also covers blocks a
+  // virtualized body has not mounted.
+  ReactTocPlugin,
   ReactFootnotePlugin,
   ReactChartPlugin,
   // After ReactListPlugin (in the rich plugins above), whose markdown it extends.

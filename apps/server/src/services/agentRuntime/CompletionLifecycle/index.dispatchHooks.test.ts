@@ -5,8 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WorkRegistrationModule from '@/server/services/workRegistration';
 
 import { CriticalHookDeliveryError, hookDispatcher } from '../hooks';
-import { CompletionLifecycle } from '.';
-import { mockSettleRunningOperation } from './testUtils';
+import { CompletionLifecycle, CriticalAgentInterventionPersistenceError } from '.';
+import { mockBuildRuntimeInterventionNotification, mockSettleRunningOperation } from './testUtils';
+
+const runMeter = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(async () => {}),
+  signalAgentRunMeter: vi.fn(async () => {}),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => runMeter);
 
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));
@@ -427,5 +433,72 @@ describe('CompletionLifecycle.dispatchHooks — the topic running mark', () => {
     mockSettleRunningOperation.mockRejectedValue(new Error('topic row is locked'));
 
     await expect(lifecycle.dispatchHooks('op-1', state(), 'interrupted')).resolves.toBeUndefined();
+  });
+});
+
+describe('CompletionLifecycle.dispatchHooks — run meter on parked approval', () => {
+  beforeEach(() => {
+    runMeter.signalAgentRunMeter.mockClear();
+    runMeter.finishAgentRunMeter.mockClear();
+    mockBuildRuntimeInterventionNotification.mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('transitions the run meter to waiting even when Review persistence fails', async () => {
+    const lifecycle = buildLifecycle();
+    (lifecycle as any).agentOperationModel = {
+      findById: vi.fn(async () => null),
+      recordCompletion: vi.fn(async () => true),
+      sumChildUsage: vi.fn(async () => undefined),
+    };
+    mockBuildRuntimeInterventionNotification.mockRejectedValueOnce(new Error('review db mismatch'));
+
+    await expect(
+      lifecycle.dispatchHooks(
+        'op-parked',
+        {
+          host: { hooks: [] },
+          origin: { agentId: 'agt_1', topicId: 'tpc_1', userId: 'user-1' },
+          status: 'waiting_for_human',
+        },
+        'waiting_for_human',
+      ),
+    ).rejects.toThrow(CriticalAgentInterventionPersistenceError);
+
+    expect(runMeter.signalAgentRunMeter).toHaveBeenCalledWith({
+      operationId: 'op-parked',
+      state: 'waiting',
+      userId: 'user-1',
+    });
+  });
+
+  it('closes the run meter as lost when meterLost is set on an interrupted park', async () => {
+    const lifecycle = buildLifecycle();
+    (lifecycle as any).agentOperationModel = {
+      findById: vi.fn(async () => null),
+      recordCompletion: vi.fn(async () => true),
+      sumChildUsage: vi.fn(async () => undefined),
+    };
+
+    await lifecycle.dispatchHooks(
+      'op-parked-async',
+      {
+        host: { hooks: [] },
+        origin: { agentId: 'agt_1', topicId: 'tpc_1', userId: 'user-1' },
+        status: 'interrupted',
+      },
+      'interrupted',
+      { meterLost: true },
+    );
+
+    expect(runMeter.finishAgentRunMeter).toHaveBeenCalledWith({
+      lost: true,
+      operationId: 'op-parked-async',
+      reason: 'interrupted',
+      userId: 'user-1',
+    });
   });
 });

@@ -1,0 +1,31 @@
+name = "follow-agent-engine-in-go"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one TypeScript file of LobeHub's server that belongs to a server-side agent run: starting it, collecting what the model gets, tool calls, approvals, queued messages.
+
+LobeHub has two engines for such a run: one in TypeScript and one in Go (`go/loop`). Users must get the same from both, so a change of what the engine itself does is made in both. Before a run starts, both engines use the same TypeScript code: it creates the topic and the messages, checks access, picks the tools and loads the data. Once the run has started, each engine has its own code: it builds every request to the model from that data, and decides how the run goes on.
+
+Do not report:
+- Code that only runs before the engine starts and hands over a value the engine already takes: creating a topic, thread, message or operation row, checking permissions or quota, choosing the agent, model, device, sandbox or tool list, reading settings, uploading attachments.
+- Text and lists composed before the run starts and handed over as the value of a field that exists: a context prompt about the project, the task or the topic, the notes of the turn, the tools and skills of the run, and how many entries such a text lists. Most of `services/aiAgent/pipeline` is such code. Both engines receive the finished text. How a run continues after the user approved, rejected or answered a tool call is not such code, wherever it is.
+- A property that is copied, renamed or only normalized (`?? undefined`, `?? null`, `?? []`, a type guard) into an object of facts, a snapshot or parameters: the type of that object lives in a package another check watches.
+- Loading data for a field that exists, from another table, with another filter, in another query, or checking who may read it. Both engines receive the result.
+- Metadata stored on a message or a topic for the interface, attribution or later queries.
+- Runs of an external CLI agent (Claude Code, Codex, `hetero*`): no engine of ours runs them.
+- Logs, traces, metrics, timing, comments, types, imports, re-exports, dependency wiring, and errors that end the request before a run exists.
+- Functions that only pass their arguments on to another function, and callers of a function that makes the decision elsewhere.
+- Answers and texts shown to the user only, never sent to the model.
+- Writing, claiming, locking or returning entries of a queue, as long as the code does not decide whether or how an entry becomes part of a running run.
+
+If an exclusion applies, return no finding. A file with nothing to report is the usual case.
+
+Report each of these, once per decision, anchored on the line that computes the value or makes the decision:
+1. How data becomes part of a request while the run is going on: text the engine itself adds for the model (a reminder, a note, a wrapper tag, the text stored as the result of a tool call that was rejected, stopped or answered by the user), the order or position of messages, which part of the history or of a stored snapshot is kept, cut, replaced, invalidated or withheld from the model, for example after access to a source was lost.
+2. A value of the model call or of the context engine's input that this file works out itself: a fallback with a real value (`?? 1_000_000`), a formula, a condition that turns a feature on or off. Go receives the raw data and has to work out the same value.
+3. A decision taken while the run is going on: go on, stop, finish, wait, retry, ask for approval, continue after an approval or a rejection, let a queued message join the run, or a number that limits it (steps, attempts, time, size), also a constant that only declares such a limit.
+4. What a tool on the user's device may do or read, decided in this file: allowed paths, how a command is interpreted, limits of a search.
+
+The message names the behavior and ends with: "Make the same change in `go/loop`, or write `- Go engine: <reason>` in the description of the pull request." You see one file and cannot know whether `go/loop` was changed as well: never claim that it was not, and never lower or raise a finding for it.
+
+If uncertain, use low confidence rather than forcing a finding.
+"""

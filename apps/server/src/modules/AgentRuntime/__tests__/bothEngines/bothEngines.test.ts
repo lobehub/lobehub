@@ -1,0 +1,210 @@
+// @vitest-environment node
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import type {
+  AgentInstruction,
+  AgentInstructionCallLlm,
+  AgentRuntimeContext,
+  AgentState,
+  LLMRetryPolicy,
+} from '@lobechat/agent-runtime';
+import {
+  findCompressionCutIndex,
+  GeneralChatAgent,
+  getCompressionThreshold,
+  getLLMRetryDelayMs,
+  shouldRetryLLM,
+} from '@lobechat/agent-runtime';
+import { ModelRuntime } from '@lobechat/model-runtime';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
+
+import { ServerLLMTransport } from '../../adapters/ServerLLMTransport';
+import type { RuntimeExecutorContext } from '../../context';
+import approval from './approval.json';
+import compression from './compression.json';
+import context from './context.json';
+import requests from './requests.json';
+import retry from './retry.json';
+import stop from './stop.json';
+
+/**
+ * A few cases that the engine in TypeScript and the one in Go (`go/loop`) both have to pass:
+ * `go/loop/bothengines` reads the same files. They stand for each kind of rule and do not
+ * replace the tests of either engine.
+ *
+ * `UPDATE_ENGINE_CASES=1` writes the answers of this engine into the files. Do that only
+ * together with the same change in Go, whose test fails otherwise.
+ */
+interface CaseFile {
+  cases: { input: any; name: string; output: any }[];
+  go: string;
+  typescript: string;
+}
+
+const CLOCK = new Date('2026-03-04T05:06:07.089Z');
+/** As the JSON files hold it, without `undefined`. */
+// oxlint-disable-next-line unicorn/prefer-structured-clone
+const roundTrip = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+const agent = new GeneralChatAgent({ agentConfig: {}, operationId: 'op' } as any);
+
+/** What the agent does after a reply of the model. */
+const afterReply = async (calls: any[], sent: any[], state: Record<string, unknown>) => {
+  const next = await agent.runner(
+    {
+      payload: {
+        hasToolsCalling: calls.length > 0,
+        parentMessageId: 'reply',
+        result: { content: '', tool_calls: sent },
+        toolsCalling: calls,
+      },
+      phase: 'llm_result',
+    } as unknown as AgentRuntimeContext,
+    { messages: [], ...state } as unknown as AgentState,
+  );
+  return [next].flat() as AgentInstruction[];
+};
+
+const VERDICTS: Record<string, string> = {
+  call_tool: 'run',
+  request_human_approve: 'ask',
+  resolve_blocked_tools: 'reject',
+};
+
+const answers: Record<string, (input: any) => unknown> = {
+  approval: async ({ arguments: args, call, rule, user }) => {
+    const [identifier, apiName] = call.split('/');
+    const [instruction, ...more] = await afterReply(
+      [{ apiName, arguments: JSON.stringify(args), id: 'call', identifier, type: 'builtin' }],
+      [],
+      {
+        operationToolSet: {
+          manifestMap: { [identifier]: { api: [{ humanIntervention: rule, name: apiName }] } },
+        },
+        principal: { policy: { userIntervention: user } },
+        userInterventionConfig: user,
+      },
+    );
+    expect(more).toEqual([]);
+    return VERDICTS[instruction.type];
+  },
+
+  compression: async ({ rows, window }) => {
+    const compressing = new GeneralChatAgent({
+      agentConfig: {},
+      compressionConfig: { enabled: true, maxWindowToken: window },
+      operationId: 'op',
+    } as any);
+    const call = (await compressing.runner(
+      {
+        payload: { parentMessageId: 'user' },
+        phase: 'user_input',
+      } as unknown as AgentRuntimeContext,
+      { messages: rows } as unknown as AgentState,
+    )) as AgentInstructionCallLlm;
+    const { keepRecentTokens = 0, ...budget } = call.payload.compressionBudget!;
+    return {
+      keepRecentTokens,
+      summarized: rows
+        .slice(0, findCompressionCutIndex(rows, keepRecentTokens))
+        .filter(({ role }: { role: string }) => role !== 'compressedGroup')
+        .map(({ id }: { id: string }) => id),
+      threshold: getCompressionThreshold(budget),
+    };
+  },
+
+  context: async ({ capabilities, ...input }) => {
+    const { messages, metadata } = await serverMessagesEngine({
+      ...input,
+      capabilities: Object.fromEntries(
+        Object.entries(capabilities).map(([name, can]) => [name, () => can]),
+      ),
+      ...(input.contextReplay && {
+        contextReplay: { ...input.contextReplay, validateSources: async () => [] },
+      }),
+    });
+    return {
+      messages,
+      // What a later turn has to be allowed to read before it repeats this context.
+      ...(input.contextReplay && {
+        sources: (metadata.contextReplaySnapshot as { sourceIds: string[] }).sourceIds,
+      }),
+    };
+  },
+
+  requests: async ({ payload, provider }) => {
+    let sent: unknown;
+    vi.stubGlobal('fetch', async (target: Request | URL | string, init?: RequestInit) => {
+      const request = new Request(target, init);
+      sent ??= {
+        body: JSON.parse(await request.text()),
+        method: request.method,
+        url: request.url,
+      };
+      return Response.json({ error: { message: 'recorded' } }, { status: 400 });
+    });
+    const runtime = ModelRuntime.initializeWithProvider(provider, { apiKey: 'offline' });
+    await expect(runtime.chat(payload)).rejects.toBeDefined();
+    return sent;
+  },
+
+  retry: ({ error, provider }) => {
+    const policy: LLMRetryPolicy = new ServerLLMTransport({
+      operationId: 'op',
+      stepIndex: 0,
+    } as RuntimeExecutorContext).retryPolicy;
+    const { kind } = policy.classifyError(error);
+    const waits: number[] = [];
+    for (
+      let attempt = 1;
+      shouldRetryLLM(kind, attempt, policy.resolveRetryBudget(provider, error));
+      attempt++
+    )
+      waits.push(getLLMRetryDelayMs(attempt));
+    return { waits };
+  },
+
+  stop: async ({ sent, ...state }) => {
+    const steps = await afterReply([], sent, state);
+    return steps.map((step) =>
+      step.type === 'finish'
+        ? { finish: step.reason }
+        : { reject: (step as any).payload.blockedReason },
+    );
+  },
+};
+
+const files: Record<string, CaseFile> = { approval, compression, context, requests, retry, stop };
+
+describe('cases of both agent engines', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: CLOCK, toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  describe.each(Object.entries(files))('%s', (area, { cases, go, typescript }) => {
+    it.each(cases)('$name', async ({ input, name, output }) => {
+      const answer = roundTrip(await answers[area](structuredClone(input)));
+
+      if (process.env.UPDATE_ENGINE_CASES) {
+        const file = path.join(__dirname, `${area}.json`);
+        const stored: CaseFile = JSON.parse(readFileSync(file, 'utf8'));
+        stored.cases.find((one) => one.name === name)!.output = answer;
+        writeFileSync(file, `${JSON.stringify(stored, null, 2)}\n`);
+        return;
+      }
+
+      expect(
+        answer,
+        `${typescript} no longer gives what both agent engines have to give. ` +
+          `If the change is meant, make it in ${go} as well, then change this case in ${area}.json.`,
+      ).toEqual(output);
+    });
+  });
+});

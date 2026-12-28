@@ -25,7 +25,11 @@ vi.mock('@/features/EditorCanvas', () => ({
 
 vi.mock('@/store/document', () => ({
   useDocumentStore: (selector: (state: unknown) => unknown) =>
-    selector({ documents: documents.current }),
+    selector({ documentDetailMap: {}, documents: documents.current }),
+}));
+
+vi.mock('../store', () => ({
+  usePageEditorStore: (selector: (state: unknown) => unknown) => selector({}),
 }));
 
 describe('RoomBodyPreview', () => {

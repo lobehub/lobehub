@@ -163,15 +163,19 @@ export const update = async (ctx: AgentModelContext, agentId: string, data: Part
 
 type AgentProfileFields = {
   avatar: string | null;
+  /** The gender its character card names. */
+  gender: string | null;
   name: string | null;
   slug: string | null;
   title: string | null;
+  /** The voice picked for it on a call. */
+  voice: string | null;
 };
 type AgentWrite = PgUpdateSetSource<typeof agents>;
 
 /**
  * Write an Agent's columns, `where` selecting its row in the caller's scope. A write that sets
- * `name`, `title` or `avatar` also returns the profile fields the row had before it, read under the
+ * `name`, `title`, `avatar`, `profile` or `tts` also returns the profile fields the row had before it, read under the
  * row lock, so the caller can report the change once its transaction commits.
  */
 const writeAgent = async (
@@ -183,16 +187,24 @@ const writeAgent = async (
     values.chatConfig === undefined
       ? values
       : { ...values, chatConfig: keepStoredHarness(values.chatConfig) };
-  if (data.name === undefined && data.title === undefined && data.avatar === undefined)
+  if (
+    data.name === undefined &&
+    data.title === undefined &&
+    data.avatar === undefined &&
+    data.profile === undefined &&
+    data.tts === undefined
+  )
     return { result: await db.update(agents).set(data).where(where) };
 
   return db.transaction(async (tx) => {
     const [previous] = await tx
       .select({
         avatar: agents.avatar,
+        gender: sql<string | null>`${agents.profile}->>'gender'`,
         name: agents.name,
         slug: agents.slug,
         title: agents.title,
+        voice: sql<string | null>`${agents.tts}->'voice'->>'live'`,
       })
       .from(agents)
       .where(where)
@@ -231,8 +243,8 @@ export const setNewTopicHarness = async (
     .returning();
 
 /**
- * Tells `onAgentRenamed` about a committed write that changed `name`, `title` or `avatar`. Called
- * after the write's transaction, so the follow-up never holds the Agent row or rolls the change back.
+ * Tells `onAgentRenamed` about a committed write that changed `name`, `title`, `avatar`, the gender
+ * on the character card or the call voice. Called after the write's transaction, so the follow-up never holds the Agent row or rolls the change back.
  */
 const notifyRename = async (
   db: LobeChatDatabase,
@@ -244,7 +256,11 @@ const notifyRename = async (
   const changed =
     (data.name !== undefined && data.name !== previous.name) ||
     (data.title !== undefined && data.title !== previous.title) ||
-    (data.avatar !== undefined && data.avatar !== previous.avatar);
+    (data.avatar !== undefined && data.avatar !== previous.avatar) ||
+    (data.profile !== undefined &&
+      ((data.profile as AgentItem['profile'])?.gender ?? null) !== previous.gender) ||
+    (data.tts !== undefined &&
+      ((data.tts as AgentItem['tts'])?.voice?.live ?? null) !== previous.voice);
   if (!changed) return;
 
   try {

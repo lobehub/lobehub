@@ -12,11 +12,19 @@ import { cleanupTestUser, createTestTopic, createTestUser } from './integration/
 
 let testDB: LobeChatDatabase;
 
-const { getSupportedModels, initRuntime, resolveModel, signOperationToken } = vi.hoisted(() => ({
-  getSupportedModels: vi.fn(),
-  initRuntime: vi.fn(),
-  resolveModel: vi.fn(),
-  signOperationToken: vi.fn(),
+const { finishAgentRunMeter, getSupportedModels, initRuntime, resolveModel, signOperationToken } =
+  vi.hoisted(() => ({
+    finishAgentRunMeter: vi.fn(async () => {}),
+    getSupportedModels: vi.fn(),
+    initRuntime: vi.fn(),
+    resolveModel: vi.fn(),
+    signOperationToken: vi.fn(),
+  }));
+
+vi.mock('@/business/server/agent-run/runMeter', () => ({
+  finishAgentRunMeter,
+  signalAgentRunMeter: vi.fn(async () => {}),
+  startAgentRunMeter: vi.fn(async () => {}),
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -209,9 +217,19 @@ describe('server-default heterogeneous operation control', () => {
     await expect(
       caller().finishServerDefaultHeterogeneousOperation({ operationId, result: 'done' }),
     ).resolves.toEqual({ relayInvocation: null, success: true });
+    expect(finishAgentRunMeter).toHaveBeenCalledWith({
+      operationId,
+      reason: 'done',
+      userId,
+    });
     await expect(
       caller().finishServerDefaultHeterogeneousOperation({ operationId, result: 'done' }),
     ).resolves.toEqual({ relayInvocation: null, success: true });
+    expect(finishAgentRunMeter).toHaveBeenCalledWith({
+      operationId,
+      reason: 'done',
+      userId,
+    });
     await expect(
       caller().beginServerDefaultHeterogeneousOperation(operationInput(operationId)),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -311,6 +329,11 @@ describe('server-default heterogeneous operation control', () => {
     await expect(
       caller().finishServerDefaultHeterogeneousOperation({ operationId, result: 'done' }),
     ).resolves.toEqual({ relayInvocation: null, success: true });
+    expect(finishAgentRunMeter).toHaveBeenCalledWith({
+      operationId,
+      reason: 'done',
+      userId,
+    });
   });
 
   it('does not settle an unrelated operation owned by the same user', async () => {
@@ -333,5 +356,21 @@ describe('server-default heterogeneous operation control', () => {
       .from(agentOperations)
       .where(eq(agentOperations.id, operationId));
     expect(operation.status).toBe('running');
+  });
+
+  it('closes the run meter as lost when a server-default operation is cancelled', async () => {
+    const operationId = 'desktop-operation-cancelled';
+    await caller().beginServerDefaultHeterogeneousOperation(operationInput(operationId));
+
+    await expect(
+      caller().cancelServerDefaultHeterogeneousOperation({ operationId }),
+    ).resolves.toEqual({ success: true });
+
+    expect(finishAgentRunMeter).toHaveBeenCalledWith({
+      lost: true,
+      operationId,
+      reason: 'interrupted',
+      userId,
+    });
   });
 });

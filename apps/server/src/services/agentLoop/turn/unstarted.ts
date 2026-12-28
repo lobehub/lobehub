@@ -16,6 +16,7 @@ interface Loop {
   commitId?: string;
   epoch?: number;
   parentDispatchId?: string;
+  waited?: boolean;
 }
 const loopOf = ({ metadata }: Pick<HostOperation, 'metadata'>) => metadata?.loop as Loop;
 
@@ -53,6 +54,7 @@ function finishedEvent(operation: HostOperation, answerId: string): TurnEvent {
         finalMessageId: answerId,
         reason: operation.completionReason ?? status,
         status,
+        waited: loop?.waited,
       },
     },
     occurredAtMs: BigInt(at),
@@ -202,6 +204,7 @@ export async function endUnstarted(
     if (loopOf(held)?.epoch && !left) return 'started';
 
     const at = new Date();
+    const waited = held.status.startsWith('waiting');
     const status = failure ? 'error' : left === 'answered' ? 'done' : 'interrupted';
     const error = failure && errorOf(failure);
     await tx
@@ -211,7 +214,7 @@ export async function endUnstarted(
         completionReason: status,
         ...(error && { error }),
         metadata: sql`jsonb_set(coalesce(${agentOperations.metadata}, '{}'::jsonb), '{loop}',
-          coalesce(${agentOperations.metadata} -> 'loop', '{}'::jsonb) || ${JSON.stringify(left === 'answered' ? { commitId: left } : { commitId: UNSTARTED, unreported: true })}::jsonb)`,
+          coalesce(${agentOperations.metadata} -> 'loop', '{}'::jsonb) || ${JSON.stringify(left === 'answered' ? { commitId: left } : { commitId: UNSTARTED, unreported: true, ...(waited && { waited }) })}::jsonb)`,
         processingTimeMs: at.getTime() - (held.startedAt ?? held.createdAt).getTime(),
         status,
         updatedAt: at,
@@ -219,7 +222,7 @@ export async function endUnstarted(
       .where(eq(agentOperations.id, turnId));
     const inner = tx as unknown as LobeChatDatabase;
     // The answer of a turn that waits is complete.
-    const answerId = held.status.startsWith('waiting') ? undefined : await readAnswer(inner, held);
+    const answerId = waited ? undefined : await readAnswer(inner, held);
     if (answerId)
       await tx
         .update(messages)

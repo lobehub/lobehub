@@ -45,6 +45,7 @@ A server-side agent run is carried out by the engine in TypeScript or by the one
 - Admission, tools on the server, and everything in `apps/server/src/services/{agentLoop,aiAgent}` run in TypeScript for both engines. Check that a change there holds for a run of either: `isGoOperation` of `@lobechat/const/operationId` tells the engine by the id of a run, and their steps are not in the LobeHub Redis.
 - After changing model cards, context texts, error codes or the security blacklist, run `go/loop/scripts/export-data.sh` and commit the files it writes.
 - CI does not run both engines. After changing how a request is built, how an answer is read or how a run goes on, compare them locally with `go/loop/scripts/compare.sh`. When they differ, fix the one that is wrong instead of the recording. `go/loop/offline/README.md` tells how.
+- The cases in `apps/server/src/modules/AgentRuntime/__tests__/bothEngines` are read by a test of each engine. When one fails, make the same change in the other engine, then change the case.
 
 ## Development
 

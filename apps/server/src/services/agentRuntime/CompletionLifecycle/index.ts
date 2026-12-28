@@ -498,17 +498,21 @@ export class CompletionLifecycle {
         return;
       }
 
+      // Report the meter transition as soon as `persistCompletion` has durably
+      // recorded the terminal/parked status. Placing this ahead of Review
+      // persistence ensures a retryable `waiting_for_human` Review failure
+      // cannot leave the meter stuck in `working` for the entire 24h TTL.
+      await reportRunMeterEnd(operationId, state, reason, {
+        lost: options?.settledAsAbandoned || options?.meterLost,
+        userId: runOrigin.userId || this.userId,
+      });
+
       // At this point the parked operation state has been durably projected to
       // agent_operations. Verify the tool rows independently before creating a
       // durable Review so a partial batch can never reach notification UI.
       if (reason === 'waiting_for_human') {
         await this.notifyPendingAgentIntervention(operationId, state);
       }
-
-      await reportRunMeterEnd(operationId, state, reason, {
-        lost: options?.settledAsAbandoned,
-        userId: runOrigin.userId || this.userId,
-      });
 
       if (isAsyncToolPark) return;
 
