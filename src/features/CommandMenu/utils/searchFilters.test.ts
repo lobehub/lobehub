@@ -19,8 +19,7 @@ describe('cycleTypeFilter', () => {
 
   it('uses agent-scoped primary types when inside an agent', () => {
     expect(cycleTypeFilter(undefined, true, 1)).toBe('topic');
-    expect(cycleTypeFilter('topic', true, 1)).toBe('message');
-    expect(cycleTypeFilter('message', true, 1)).toBe('task');
+    expect(cycleTypeFilter('topic', true, 1)).toBe('task');
     expect(cycleTypeFilter('task', true, 1)).toBe('goal');
     expect(cycleTypeFilter('goal', true, 1)).toBeUndefined();
   });
@@ -38,13 +37,17 @@ describe('resolveTypeFilterForScope', () => {
     expect(resolveTypeFilterForScope('memory', true)).toBeUndefined();
   });
 
+  it('maps message to topic when switching into an agent scope', () => {
+    expect(resolveTypeFilterForScope('message', true)).toBe('topic');
+  });
+
   it('keeps agent-compatible types and global scope filters intact', () => {
     expect(resolveTypeFilterForScope('topic', true)).toBe('topic');
-    expect(resolveTypeFilterForScope('message', true)).toBe('message');
     expect(resolveTypeFilterForScope('task', true)).toBe('task');
     expect(resolveTypeFilterForScope('goal', true)).toBe('goal');
     expect(resolveTypeFilterForScope(undefined, true)).toBeUndefined();
     expect(resolveTypeFilterForScope('file', false)).toBe('file');
+    expect(resolveTypeFilterForScope('message', false)).toBe('message');
   });
 });
 

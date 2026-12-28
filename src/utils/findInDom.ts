@@ -130,12 +130,20 @@ export const clearHighlights = (names: string[]) => {
 
 const SCROLL_MARGIN = 64;
 
+export interface ScrollRangeIntoViewOptions {
+  behavior?: ScrollBehavior;
+}
+
 /**
  * Centers `range` in `container` unless it is already comfortably on screen.
  * Text ranges have no `scrollIntoView`, and scrolling the range's parent
  * element would jump a whole long paragraph to the top instead of the match.
  */
-export const scrollRangeIntoView = (range: Range, container: HTMLElement) => {
+export const scrollRangeIntoView = (
+  range: Range,
+  container: HTMLElement,
+  { behavior = 'smooth' }: ScrollRangeIntoViewOptions = {},
+) => {
   // jsdom ranges have no layout.
   if (typeof range.getBoundingClientRect !== 'function') return;
   const rect = range.getBoundingClientRect();
@@ -145,7 +153,7 @@ export const scrollRangeIntoView = (range: Range, container: HTMLElement) => {
   if (rect.top >= box.top + SCROLL_MARGIN && rect.bottom <= box.bottom - SCROLL_MARGIN) return;
 
   container.scrollTo({
-    behavior: 'smooth',
+    behavior,
     top: container.scrollTop + rect.top - box.top - box.height / 2 + rect.height / 2,
   });
 };
