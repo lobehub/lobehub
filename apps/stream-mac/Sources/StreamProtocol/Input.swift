@@ -32,12 +32,41 @@ public enum InputMessage: Equatable, Sendable {
     public init(x: Double, y: Double, s: Int = 0, windowId: Int? = nil) { self.x = x; self.y = y; self.s = s; self.windowId = windowId }
   }
   public struct Wheel: Codable, Equatable, Sendable {
+    /// A trackpad's: the fingers touch, move, lift. Apps bounce at an edge and swipe between pages by it.
+    public enum Phase: String, Codable, Sendable { case began, changed, ended, cancelled, mayBegin }
+    /// The scroll that coasts on after the fingers lift.
+    public enum Momentum: String, Codable, Sendable { case began, changed, ended }
     public var dx, dy: Double
+    /// Both absent: a mouse wheel.
+    public var momentum: Momentum?
+    public var phase: Phase?
     public var s: Int
     public var x, y: Double
     public var windowId: Int?
-    public init(dx: Double, dy: Double, x: Double, y: Double, s: Int = 0, windowId: Int? = nil) {
+    public init(dx: Double, dy: Double, x: Double, y: Double, s: Int = 0, windowId: Int? = nil,
+                phase: Phase? = nil, momentum: Momentum? = nil) {
       self.dx = dx; self.dy = dy; self.x = x; self.y = y; self.s = s; self.windowId = windowId
+      self.phase = phase; self.momentum = momentum
+    }
+  }
+  /// A trackpad gesture over the picture, as the viewer's Mac recognised it.
+  public struct Gesture: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case magnify, rotate, smartMagnify, swipe }
+    public enum Phase: String, Codable, Sendable { case began, changed, ended, cancelled }
+    public var kind: Kind
+    /// magnify and rotate; smartMagnify and swipe are single events.
+    public var phase: Phase?
+    /// magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise.
+    public var value: Double?
+    /// swipe: -1, 0 or 1 on each axis, as NSEvent's deltaX and deltaY.
+    public var dx, dy: Double?
+    public var s: Int
+    public var x, y: Double
+    public var windowId: Int?
+    public init(kind: Kind, phase: Phase? = nil, value: Double? = nil, dx: Double? = nil, dy: Double? = nil,
+                x: Double, y: Double, s: Int = 0, windowId: Int? = nil) {
+      self.kind = kind; self.phase = phase; self.value = value; self.dx = dx; self.dy = dy
+      self.x = x; self.y = y; self.s = s; self.windowId = windowId
     }
   }
   public struct Key: Codable, Equatable, Sendable {
@@ -62,6 +91,7 @@ public enum InputMessage: Equatable, Sendable {
   case mouse(Mouse)
   case mouseMove(MouseMove)
   case wheel(Wheel)
+  case gesture(Gesture)
   case key(Key)
   case button(DeviceButton)
 }
@@ -74,6 +104,7 @@ extension InputMessage: Codable {
     case "mouse": self = .mouse(try .init(from: decoder))
     case "mouse-move": self = .mouseMove(try .init(from: decoder))
     case "wheel": self = .wheel(try .init(from: decoder))
+    case "gesture": self = .gesture(try .init(from: decoder))
     case "key": self = .key(try .init(from: decoder))
     case "button": self = .button(try .init(from: decoder))
     default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown input \(t)"))
@@ -88,6 +119,7 @@ extension InputMessage: Codable {
       case let .mouse(p): ("mouse", p)
       case let .mouseMove(p): ("mouse-move", p)
       case let .wheel(p): ("wheel", p)
+      case let .gesture(p): ("gesture", p)
       case let .key(p): ("key", p)
       case let .button(p): ("button", p)
       }
@@ -105,6 +137,9 @@ extension InputMessage: Validated {
     case let .mouse(p): isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
     case let .mouseMove(p): isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
     case let .wheel(p): p.dx.isFinite && p.dy.isFinite && isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
+    case let .gesture(p):
+      (p.value?.isFinite ?? true) && [p.dx, p.dy].allSatisfy { $0.map { (-1...1).contains($0) } ?? true }
+        && isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
     case let .key(p): p.code.within(32) && validWindow(p.windowId)
     case .button: true
     }
@@ -145,6 +180,7 @@ extension InputMessage {
     case let .mouse(p): p.s
     case let .mouseMove(p): p.s
     case let .wheel(p): p.s
+    case let .gesture(p): p.s
     case let .key(p): p.s
     case let .button(p): p.s
     }
@@ -157,6 +193,7 @@ extension InputMessage {
     case var .mouse(p): p.s = s; return .mouse(p)
     case var .mouseMove(p): p.s = s; return .mouseMove(p)
     case var .wheel(p): p.s = s; return .wheel(p)
+    case var .gesture(p): p.s = s; return .gesture(p)
     case var .key(p): p.s = s; return .key(p)
     case var .button(p): p.s = s; return .button(p)
     }
@@ -168,6 +205,7 @@ extension InputMessage {
     case var .mouse(p): p.windowId = windowId; return .mouse(p)
     case var .mouseMove(p): p.windowId = windowId; return .mouseMove(p)
     case var .wheel(p): p.windowId = windowId; return .wheel(p)
+    case var .gesture(p): p.windowId = windowId; return .gesture(p)
     case var .key(p): p.windowId = windowId; return .key(p)
     case .touch, .button: return self
     }
@@ -179,6 +217,7 @@ extension InputMessage {
     case let .mouse(p): p.windowId
     case let .mouseMove(p): p.windowId
     case let .wheel(p): p.windowId
+    case let .gesture(p): p.windowId
     case let .key(p): p.windowId
     case .touch, .button: nil
     }
@@ -191,6 +230,7 @@ extension InputMessage {
     case .mouse: "mouse"
     case .mouseMove: "mouse-move"
     case .wheel: "wheel"
+    case .gesture: "gesture"
     case .key: "key"
     case .button: "button"
     }

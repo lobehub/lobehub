@@ -186,6 +186,29 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
  * the main display, or global points once made with global = YES. Whatever is still held is
  * released on close. Needs Accessibility; without it the system drops the events.
  */
+/** A trackpad scroll's or gesture's phase; none for a mouse wheel and single-event gestures. */
+typedef NS_ENUM(NSInteger, LHInputPhase) {
+  LHInputPhaseNone,
+  LHInputPhaseBegan,
+  LHInputPhaseChanged,
+  LHInputPhaseEnded,
+  LHInputPhaseCancelled,
+  LHInputPhaseMayBegin,
+};
+/** The scroll that coasts on after the fingers lift. */
+typedef NS_ENUM(NSInteger, LHMomentumPhase) {
+  LHMomentumPhaseNone,
+  LHMomentumPhaseBegan,
+  LHMomentumPhaseChanged,
+  LHMomentumPhaseEnded,
+};
+typedef NS_ENUM(NSInteger, LHGestureKind) {
+  LHGestureKindMagnify,
+  LHGestureKindRotate,
+  LHGestureKindSmartMagnify,
+  LHGestureKindSwipe,
+};
+
 @interface LHDisplayInput : NSObject
 @property(class, nonatomic, readonly) BOOL hasAccessibilityAccess;
 + (BOOL)requestAccessibilityAccess;
@@ -194,7 +217,30 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 - (void)moveToX:(double)x y:(double)y;
 /** button: 0 left, 1 right, 2 middle. */
 - (void)button:(NSInteger)button down:(BOOL)down x:(double)x y:(double)y;
-- (void)wheelDx:(double)dx dy:(double)dy x:(double)x y:(double)y;
+- (void)wheelDx:(double)dx
+            dy:(double)dy
+             x:(double)x
+             y:(double)y
+         phase:(LHInputPhase)phase
+      momentum:(LHMomentumPhase)momentum NS_SWIFT_NAME(wheel(dx:dy:x:y:phase:momentum:));
+/** magnify: the change in scale; rotate: degrees; swipe: -1, 0 or 1 an axis, as NSEvent's deltas. */
+- (void)gesture:(LHGestureKind)kind
+          phase:(LHInputPhase)phase
+          value:(double)value
+         swipeX:(double)swipeX
+         swipeY:(double)swipeY
+              x:(double)x
+              y:(double)y NS_SWIFT_NAME(gesture(_:phase:value:swipeX:swipeY:x:y:));
+/** The events those post, for a test to read back through NSEvent. */
++ (CGEventRef)scrollEventDx:(double)dx
+                         dy:(double)dy
+                      phase:(LHInputPhase)phase
+                   momentum:(LHMomentumPhase)momentum CF_RETURNS_RETAINED NS_SWIFT_NAME(scrollEvent(dx:dy:phase:momentum:));
++ (CGEventRef)gestureEvent:(LHGestureKind)kind
+                     phase:(LHInputPhase)phase
+                     value:(double)value
+                    swipeX:(double)swipeX
+                    swipeY:(double)swipeY CF_RETURNS_RETAINED NS_SWIFT_NAME(gestureEvent(_:phase:value:swipeX:swipeY:));
 /** A macOS virtual key code (kVK_*). */
 - (void)key:(uint16_t)keyCode down:(BOOL)down;
 /** The flags a keyboard gives this key besides the modifiers (CGEventFlags: Fn, numeric pad). */

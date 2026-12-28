@@ -279,7 +279,33 @@ static constexpr int kAudioBitrate = 64'000;
   MouseButton which = button == 1 ? MouseButton::Right : button == 2 ? MouseButton::Middle : MouseButton::Left;
   _input->MouseButtonEvent(which, down, x, y);
 }
-- (void)wheelDx:(double)dx dy:(double)dy x:(double)x y:(double)y { if (_input) _input->Wheel(dx, dy, x, y); }
+- (void)wheelDx:(double)dx
+            dy:(double)dy
+             x:(double)x
+             y:(double)y
+         phase:(LHInputPhase)phase
+      momentum:(LHMomentumPhase)momentum {
+  if (_input) _input->Wheel(dx, dy, x, y, (InputPhase)phase, (MomentumPhase)momentum);
+}
+- (void)gesture:(LHGestureKind)kind
+          phase:(LHInputPhase)phase
+          value:(double)value
+         swipeX:(double)swipeX
+         swipeY:(double)swipeY
+              x:(double)x
+              y:(double)y {
+  if (_input) _input->Gesture((GestureKind)kind, (InputPhase)phase, value, swipeX, swipeY, x, y);
+}
++ (CGEventRef)scrollEventDx:(double)dx dy:(double)dy phase:(LHInputPhase)phase momentum:(LHMomentumPhase)momentum {
+  return DisplayInput::MakeScroll(nullptr, dx, dy, (InputPhase)phase, (MomentumPhase)momentum);
+}
++ (CGEventRef)gestureEvent:(LHGestureKind)kind
+                     phase:(LHInputPhase)phase
+                     value:(double)value
+                    swipeX:(double)swipeX
+                    swipeY:(double)swipeY {
+  return DisplayInput::MakeGesture(nullptr, (GestureKind)kind, (InputPhase)phase, value, swipeX, swipeY);
+}
 - (void)key:(uint16_t)keyCode down:(BOOL)down { if (_input) _input->Key(keyCode, down); }
 + (uint64_t)hardwareFlagsForKeyCode:(uint16_t)keyCode { return DisplayInput::HardwareFlags(keyCode); }
 - (void)close {

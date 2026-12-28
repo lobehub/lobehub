@@ -8,7 +8,10 @@ final class RecordingInput: PointerKeyboard, @unchecked Sendable {
   init(global: Bool) { self.global = global }
   func move(x: Double, y: Double) { report("move", x, y) }
   func button(_ button: InputMessage.Mouse.Button, down: Bool, x: Double, y: Double) { report(down ? "down" : "up", x, y) }
-  func wheel(dx: Double, dy: Double, x: Double, y: Double) { report("wheel", x, y) }
+  func wheel(dx: Double, dy: Double, x: Double, y: Double, phase: InputMessage.Wheel.Phase?, momentum: InputMessage.Wheel.Momentum?) {
+    report("wheel", x, y)
+  }
+  func gesture(_ gesture: InputMessage.Gesture, x: Double, y: Double) { report(gesture.kind.rawValue, x, y) }
   func key(_ keyCode: UInt16, down: Bool) { emit(["event": ["down": down, "keyCode": Int(keyCode), "type": "key-applied"]]) }
   func close() {}
   private func report(_ kind: String, _ x: Double, _ y: Double) {

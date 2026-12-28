@@ -362,8 +362,28 @@ const inputSchema = z.discriminatedUnion('t', [
   z.object({
     dx: z.number().finite(),
     dy: z.number().finite(),
+    /** The scroll that coasts on after a trackpad's fingers lift. */
+    momentum: z.enum(['began', 'changed', 'ended']).optional(),
+    /** A trackpad's; with `momentum`, absent from a mouse wheel. */
+    phase: z.enum(['began', 'changed', 'ended', 'cancelled', 'mayBegin']).optional(),
     s: z.number().int(),
     t: z.literal('wheel'),
+    windowId: windowId.optional(),
+    x: unit,
+    y: unit,
+  }),
+  // A trackpad gesture over the picture, as the viewer's Mac recognised it.
+  z.object({
+    /** swipe: -1, 0 or 1 on each axis, as NSEvent's deltaX and deltaY. */
+    dx: z.number().min(-1).max(1).optional(),
+    dy: z.number().min(-1).max(1).optional(),
+    kind: z.enum(['magnify', 'rotate', 'smartMagnify', 'swipe']),
+    /** magnify and rotate; smartMagnify and swipe are single events. */
+    phase: z.enum(['began', 'changed', 'ended', 'cancelled']).optional(),
+    s: z.number().int(),
+    t: z.literal('gesture'),
+    /** magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise. */
+    value: z.number().finite().optional(),
     windowId: windowId.optional(),
     x: unit,
     y: unit,

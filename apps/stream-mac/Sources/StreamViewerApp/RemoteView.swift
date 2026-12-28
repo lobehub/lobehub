@@ -335,7 +335,55 @@ public final class RemoteView: NSView {
     // Pixels when the device has them (trackpad), lines otherwise, the way a browser reports deltas.
     let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
     chord.pointerPressed()
-    emit(.wheel(.init(dx: -event.scrollingDeltaX * scale, dy: -event.scrollingDeltaY * scale, x: p.x, y: p.y)))
+    // A trackpad's phases let the other Mac bounce at an edge, coast, and swipe between pages.
+    emit(.wheel(.init(dx: -event.scrollingDeltaX * scale, dy: -event.scrollingDeltaY * scale, x: p.x, y: p.y,
+                      phase: Self.scrollPhase(event.phase), momentum: Self.momentum(event.momentumPhase))))
+  }
+
+  // Pinch, twist, two-finger double tap and swipe: the other Mac's apps zoom, rotate and go back.
+  public override func magnify(with event: NSEvent) {
+    gesture(event, .magnify, phase: Self.gesturePhase(event.phase), value: event.magnification)
+  }
+  public override func rotate(with event: NSEvent) {
+    gesture(event, .rotate, phase: Self.gesturePhase(event.phase), value: Double(event.rotation))
+  }
+  public override func smartMagnify(with event: NSEvent) { gesture(event, .smartMagnify) }
+  public override func swipe(with event: NSEvent) {
+    gesture(event, .swipe, dx: event.deltaX, dy: event.deltaY)
+  }
+
+  private func gesture(_ event: NSEvent, _ kind: InputMessage.Gesture.Kind, phase: InputMessage.Gesture.Phase? = nil,
+                       value: Double? = nil, dx: Double? = nil, dy: Double? = nil) {
+    // A Simulator or a phone has no trackpad gestures to give them to.
+    guard !touchMode, let p = point(event) else { return }
+    chord.pointerPressed()
+    emit(.gesture(.init(kind: kind, phase: phase, value: value, dx: dx, dy: dy, x: p.x, y: p.y)))
+  }
+
+  static func scrollPhase(_ phase: NSEvent.Phase) -> InputMessage.Wheel.Phase? {
+    if phase.contains(.began) { return .began }
+    if phase.contains(.changed) || phase.contains(.stationary) { return .changed }
+    if phase.contains(.ended) { return .ended }
+    if phase.contains(.cancelled) { return .cancelled }
+    if phase.contains(.mayBegin) { return .mayBegin }
+    return nil
+  }
+
+  static func momentum(_ phase: NSEvent.Phase) -> InputMessage.Wheel.Momentum? {
+    if phase.contains(.began) { return .began }
+    if phase.contains(.changed) || phase.contains(.stationary) { return .changed }
+    if phase.contains(.ended) || phase.contains(.cancelled) { return .ended }
+    return nil
+  }
+
+  static func gesturePhase(_ phase: NSEvent.Phase) -> InputMessage.Gesture.Phase? {
+    switch scrollPhase(phase) {
+    case .began: .began
+    case .changed: .changed
+    case .ended: .ended
+    case .cancelled: .cancelled
+    case .mayBegin, nil: nil
+    }
   }
 
   public override func resetCursorRects() {
