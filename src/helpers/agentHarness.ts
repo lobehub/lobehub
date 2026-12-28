@@ -4,6 +4,7 @@ import type { AgentHarness } from '@lobechat/types';
 import { getAgentStoreState } from '@/store/agent';
 import type { AgentStoreState } from '@/store/agent/initialState';
 
+import { getGatewayServerConfig } from './gatewayMode';
 import { routesThroughGo } from './topicHarness';
 
 /** An external agent runs on the previous engine even in a topic bound to Go. */
@@ -16,7 +17,7 @@ export const agentUsesGo = (
   const agent = agentId ? state?.agentMap?.[agentId] : undefined;
   return (
     !runsExternalAgent(agent) &&
-    routesThroughGo(topicId, harness, agent?.chatConfig?.newTopicHarness)
+    routesThroughGo(getGatewayServerConfig(), topicId, harness, agent?.chatConfig?.newTopicHarness)
   );
 };
 

@@ -37,15 +37,16 @@ describe('Go execution routing', () => {
   };
 
   it('uses the agent default only for new topics', () => {
-    expect(routesThroughGo(null, undefined, undefined)).toBe(false);
-    expect(routesThroughGo(null, undefined, 'go-v1')).toBe(true);
-    expect(routesThroughGo('old', undefined, 'go-v1')).toBe(false);
-    expect(routesThroughGo('old', 'legacy', 'go-v1')).toBe(false);
+    expect(routesThroughGo(config, null, undefined, undefined)).toBe(false);
+    expect(routesThroughGo(config, null, undefined, 'go-v1')).toBe(true);
+    expect(routesThroughGo(undefined, null, undefined, 'go-v1')).toBe(false);
+    expect(routesThroughGo(config, 'old', undefined, 'go-v1')).toBe(false);
+    expect(routesThroughGo(config, 'old', 'legacy', 'go-v1')).toBe(false);
   });
 
   it('a topic binding survives rollout changes and endpoint removal', () => {
-    expect(routesThroughGo('bound', 'go-v1', 'legacy')).toBe(true);
-    expect(routesThroughGo('bound', 'go-v1', undefined)).toBe(true);
+    expect(routesThroughGo(undefined, 'bound', 'go-v1', 'legacy')).toBe(true);
+    expect(routesThroughGo(undefined, 'bound', 'go-v1', undefined)).toBe(true);
   });
 
   it('never falls back to a different gateway', () => {
