@@ -182,5 +182,10 @@ export const storedIn = async (db: LobeChatDatabase) => {
   });
   let out = text;
   for (const [id, name] of names) out = out.replaceAll(id, name);
-  return JSON.parse(out.replaceAll(/legacy_\w+/g, 'resolution')) as unknown;
+  return JSON.parse(
+    out
+      .replaceAll(/legacy_\w+/g, 'resolution')
+      // When the call of a connector has to be over depends on when it started.
+      .replaceAll(/(?<="mcpInvocationDeadline":)\d+/g, '0'),
+  ) as unknown;
 };
