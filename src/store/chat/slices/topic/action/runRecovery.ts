@@ -1,46 +1,33 @@
+import pMap from 'p-map';
+
+import { getCacheScope } from '@/libs/swr/useCacheScope';
 import { topicService } from '@/services/topic';
 import type { ChatStore } from '@/store/chat';
-import { topicMapKey, type TopicMapScope } from '@/store/chat/utils/topicMapKey';
 import { getHomeStoreState } from '@/store/home';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 import type { ChatTopic } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
 import type { PendingTopicStatusWrites } from '../pendingStatusWrites';
+import { RunRecoveryProbes } from '../runRecoveryProbes';
 import { topicSelectors } from '../selectors';
 
 const n = setNamespace('t');
 
-const STALE_RUNNING_TOPIC_TIMEOUT = 2 * 60 * 60 * 1000;
 const STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE = 500;
-
-type RunningTopicForWatchdog = Omit<ChatTopic, 'updatedAt'> & {
-  agentId?: string | null;
-  groupId?: string | null;
-  updatedAt: Date | number | string;
-};
-
-type TopicPatchScope = {
-  agentId?: string;
-  groupId?: string;
-  scope?: TopicMapScope;
-};
 
 export const createTopicRunRecovery = ({
   get,
   pendingTopicStatusWrites,
-  updateTopicStatus,
+  updateLocalTopic,
 }: {
   get: () => ChatStore;
   pendingTopicStatusWrites: PendingTopicStatusWrites;
-  updateTopicStatus: ChatStore['updateTopicStatus'];
+  updateLocalTopic: (id: string, update: (topic: ChatTopic) => ChatTopic) => void;
 }) => {
   let staleRunningTopicCleanupInFlight = false;
-  const getTopicUpdatedAt = (topic: RunningTopicForWatchdog): number | undefined => {
-    const timestamp =
-      typeof topic.updatedAt === 'number' ? topic.updatedAt : new Date(topic.updatedAt).getTime();
-
-    return Number.isFinite(timestamp) ? timestamp : undefined;
-  };
+  const recoveryProbes = new RunRecoveryProbes();
 
   const hasAliveOperationForTopic = (topicId: string): boolean => {
     const operations = Object.values(get().operations);
@@ -54,98 +41,62 @@ export const createTopicRunRecovery = ({
     });
   };
 
-  const getStaleRunningTopicPatchScope = (topic: RunningTopicForWatchdog): TopicPatchScope => {
-    const groupId = topic.groupId ?? undefined;
-
-    // Group main topic rows are persisted with the supervisor agentId, but the
-    // sidebar topic bucket is `group_${groupId}`. Patch that bucket explicitly
-    // instead of falling into `group_agent_${groupId}_${agentId}`.
-    if (groupId) return { groupId, scope: 'group' };
-
-    return { agentId: topic.agentId ?? undefined };
-  };
-
-  const clearStaleRunningOperationMetadata = async (
-    topic: RunningTopicForWatchdog,
-    patchScope: TopicPatchScope,
-  ): Promise<void> => {
-    if (!topic.metadata?.runningOperation) return;
-
-    const key = topicMapKey(patchScope);
-    const currentTopic = get().topicDataMap[key]?.items.find((item) => item.id === topic.id);
-    const metadata = currentTopic?.metadata ?? topic.metadata;
-
-    await topicService.updateTopicMetadata(topic.id, { runningOperation: null });
-
-    get().internal_dispatchTopic({
-      ...patchScope,
-      id: topic.id,
-      type: 'updateTopic',
-      value: { metadata: { ...metadata, runningOperation: null } },
-    });
-  };
-
-  const cleanupStaleRunningTopics = async (): Promise<number> => {
+  const cleanupStaleRunningTopics = async (options?: { loadedOnly?: boolean }): Promise<number> => {
     if (staleRunningTopicCleanupInFlight) return 0;
-
     staleRunningTopicCleanupInFlight = true;
 
     try {
-      const runningTopics = (await topicService.queryTopics({
-        pageSize: STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE,
-        statuses: ['running'],
-      })) as RunningTopicForWatchdog[];
-
-      const now = Date.now();
-      const staleTopics = runningTopics.filter((topic) => {
-        const updatedAt = getTopicUpdatedAt(topic);
-        if (!updatedAt) return false;
-        if (now - updatedAt <= STALE_RUNNING_TOPIC_TIMEOUT) return false;
-
-        return !hasAliveOperationForTopic(topic.id);
-      });
-
-      const cleanedResults = await Promise.all(
-        staleTopics.map(async (topic) => {
+      const scope = getCacheScope();
+      // Only expanding the sidebar needs a global scan.
+      const rows = options?.loadedOnly
+        ? []
+        : await topicService.queryTopics({
+            pageSize: STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE,
+            statuses: ['running'],
+          });
+      if (scope !== getCacheScope()) return 0;
+      const loaded = topicSelectors.currentTopics(get());
+      const userId = userProfileSelectors.userId(useUserStore.getState());
+      const candidates = recoveryProbes.select(scope, rows, loaded, userId);
+      const results = await pMap(
+        candidates,
+        async (topic) => {
+          const { id } = topic;
+          if (scope !== getCacheScope() || hasAliveOperationForTopic(id)) return false;
+          const snapshot = topicSelectors.getTopicById(id)(get());
           try {
-            const patchScope = getStaleRunningTopicPatchScope(topic);
-
-            await clearStaleRunningOperationMetadata(topic, patchScope);
-
-            await updateTopicStatus({
-              ...patchScope,
-              status: 'active',
-              topicId: topic.id,
+            const result = await topicService.recoverStaleRun(id);
+            if (scope !== getCacheScope() || hasAliveOperationForTopic(id)) return false;
+            if (!result) {
+              recoveryProbes.defer(topic);
+              return false;
+            }
+            // A new turn, a local pin or a refetch can win while the server is
+            // checking the old run. Never issue a second, unconditional write.
+            if (snapshot !== topicSelectors.getTopicById(id)(get())) return false;
+            if (!pendingTopicStatusWrites.settle(id, 'running')) return false;
+            updateLocalTopic(id, (topic) => {
+              if (topic.status !== 'running') return topic;
+              const { clientRun: _lease, ...metadata } = topic.metadata ?? {};
+              return {
+                ...topic,
+                metadata: { ...metadata, runningOperation: null },
+                runStartedAt: null,
+                status: result.status,
+              };
             });
-
-            return true;
-          } catch (err) {
-            console.error('[cleanupStaleRunningTopics] retire stale topic failed:', err);
+            return result.recovered;
+          } catch (error) {
+            console.error('[cleanupStaleRunningTopics] recovery failed:', error);
             return false;
           }
-        }),
+        },
+        { concurrency: 4 },
       );
 
-      // Mirror sweep: a run the SERVER has already retired can still leave this
-      // tab holding a `running` local op — its terminal frame never landed (a
-      // lost socket, a hibernated DO buffer, or an intervention continuation
-      // dispatched on a new operation). Such a topic is idle on the server, so it
-      // never appears in the `statuses: ['running']` query above; derive the
-      // candidates from the local op map instead. Fire-and-forget: the sidebar
-      // should not wait on a per-topic server read.
-      void get()
-        .settleAllUnbackedTopicRuns()
-        .catch((err) =>
-          console.error('[cleanupStaleRunningTopics] unbacked local run sweep failed:', err),
-        );
-
-      const cleanedCount = cleanedResults.filter(Boolean).length;
-
-      if (cleanedCount > 0) {
-        void getHomeStoreState().refreshAgentList?.();
-      }
-
-      return cleanedCount;
+      const cleaned = results.filter(Boolean).length;
+      if (cleaned > 0) void getHomeStoreState().refreshAgentList?.();
+      return cleaned + (await get().settleAllUnbackedTopicRuns());
     } catch (err) {
       console.error('[cleanupStaleRunningTopics] failed:', err);
       return 0;

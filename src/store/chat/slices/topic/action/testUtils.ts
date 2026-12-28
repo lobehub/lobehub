@@ -23,6 +23,7 @@ export const mockSwr = async () => {
 
 export const mockTopics = () => ({
   topicService: {
+    recoverStaleRun: vi.fn(),
     removeTopics: vi.fn(),
     removeTopicsByAgentId: vi.fn(),
     removeTopicsByGroupId: vi.fn(),

@@ -48,10 +48,9 @@ describe('topic action', () => {
       } as ChatTopic & { agentId: string };
 
       vi.spyOn(topicService, 'queryTopics').mockResolvedValue([topic]);
-      const updateTopicMock = vi.spyOn(topicService, 'updateTopic').mockResolvedValue([]);
-      const updateTopicMetadataMock = vi
-        .spyOn(topicService, 'updateTopicMetadata')
-        .mockResolvedValue([]);
+      const recover = vi
+        .spyOn(topicService, 'recoverStaleRun')
+        .mockResolvedValue({ recovered: true, status: 'active' });
 
       act(() => {
         useChatStore.setState({
@@ -76,13 +75,9 @@ describe('topic action', () => {
         pageSize: 500,
         statuses: ['running'],
       });
-      expect(updateTopicMock).toHaveBeenCalledWith(topicId, { status: 'active' });
-      expect(updateTopicMetadataMock).toHaveBeenCalledWith(topicId, {
-        runningOperation: null,
-      });
-      expect(updateTopicMetadataMock.mock.invocationCallOrder[0]).toBeLessThan(
-        updateTopicMock.mock.invocationCallOrder[0],
-      );
+      expect(recover).toHaveBeenCalledWith(topicId);
+      expect(topicService.updateTopic).not.toHaveBeenCalled();
+      expect(topicService.updateTopicMetadata).not.toHaveBeenCalled();
       expect(useChatStore.getState().topicDataMap[key].items[0]).toMatchObject({
         metadata: { runningOperation: null },
         status: 'active',
@@ -114,8 +109,10 @@ describe('topic action', () => {
       } as ChatTopic & { agentId: string; groupId: string };
 
       vi.spyOn(topicService, 'queryTopics').mockResolvedValue([topic]);
-      vi.spyOn(topicService, 'updateTopic').mockResolvedValue([]);
-      vi.spyOn(topicService, 'updateTopicMetadata').mockResolvedValue([]);
+      vi.spyOn(topicService, 'recoverStaleRun').mockResolvedValue({
+        recovered: true,
+        status: 'active',
+      });
 
       act(() => {
         useChatStore.setState({
@@ -144,7 +141,7 @@ describe('topic action', () => {
       expect(useChatStore.getState().topicDataMap[groupAgentKey]).toBeUndefined();
     });
 
-    it('should not mark stale topics active when runningOperation metadata cleanup fails', async () => {
+    it('leaves the marker and status intact when atomic recovery fails', async () => {
       const { result } = renderHook(() => useChatStore());
       const agentId = 'agent-1';
       const topicId = 'topic-1';
@@ -166,8 +163,8 @@ describe('topic action', () => {
 
       vi.spyOn(topicService, 'queryTopics').mockResolvedValue([topic]);
       const updateTopicMock = vi.spyOn(topicService, 'updateTopic').mockResolvedValue([]);
-      const updateTopicMetadataMock = vi
-        .spyOn(topicService, 'updateTopicMetadata')
+      const recover = vi
+        .spyOn(topicService, 'recoverStaleRun')
         .mockRejectedValue(new Error('metadata persist failed'));
       vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -190,7 +187,7 @@ describe('topic action', () => {
       });
 
       expect(cleaned).toBe(0);
-      expect(updateTopicMetadataMock).toHaveBeenCalledWith(topicId, { runningOperation: null });
+      expect(recover).toHaveBeenCalledWith(topicId);
       expect(updateTopicMock).not.toHaveBeenCalled();
       expect(useChatStore.getState().topicDataMap[key].items[0]).toMatchObject({
         metadata: { runningOperation },
@@ -213,7 +210,7 @@ describe('topic action', () => {
       } as ChatTopic & { agentId: string };
 
       vi.spyOn(topicService, 'queryTopics').mockResolvedValue([topic]);
-      vi.spyOn(topicService, 'updateTopic').mockResolvedValue([]);
+      const recover = vi.spyOn(topicService, 'recoverStaleRun');
 
       act(() => {
         useChatStore.setState({
@@ -236,7 +233,7 @@ describe('topic action', () => {
       });
 
       expect(cleaned).toBe(0);
-      expect(topicService.updateTopic).not.toHaveBeenCalledWith(topicId, { status: 'active' });
+      expect(recover).not.toHaveBeenCalled();
     });
   });
 

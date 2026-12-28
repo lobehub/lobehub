@@ -32,6 +32,7 @@ import type { StoreSetter } from '@/store/types';
 import { type ChatTopic, type ChatTopicStatus, type CreateTopicParams } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
+import { ClientStatusWrites } from '../clientStatusWrites';
 import { type PendingNewTopicDirectory, type TopicData } from '../initialState';
 import { type PendingTopicStatusSource, PendingTopicStatusWrites } from '../pendingStatusWrites';
 import {
@@ -121,7 +122,7 @@ export class ChatTopicActionImpl {
     this.#recovery = createTopicRunRecovery({
       get,
       pendingTopicStatusWrites: this.#pendingTopicStatusWrites,
-      updateTopicStatus: (params) => this.updateTopicStatus(params),
+      updateLocalTopic: (id, update) => this.#topicEntity.update(id, update),
     });
     this.#switchTopic = createTopicSwitch({ get, set });
     this.#removal = createTopicRemovalActions({
@@ -291,6 +292,8 @@ export class ChatTopicActionImpl {
     },
   ): Promise<void> => this.#modelPins.updateTopicHeteroPin(id, pin);
 
+  readonly #clientWrites = new ClientStatusWrites();
+
   /** Optimistic status writes a refetch must not clobber — see {@link PendingTopicStatusWrites}. */
   #pendingTopicStatusWrites = new PendingTopicStatusWrites();
 
@@ -373,6 +376,7 @@ export class ChatTopicActionImpl {
    */
   updateTopicStatus = async (params: {
     agentId?: string;
+    clientRunId?: string;
     /** Write even when the local row already reads `status`; the server's may differ. */
     force?: boolean;
     groupId?: string;
@@ -382,7 +386,7 @@ export class ChatTopicActionImpl {
     status: ChatTopicStatus;
     topicId: string;
   }): Promise<void> => {
-    const { agentId, force, groupId, runOperationId, scope, status, topicId } = params;
+    const { agentId, clientRunId, force, groupId, runOperationId, scope, status, topicId } = params;
     const state = this.#get();
     const scopedAgentId = scope ? agentId : (agentId ?? state.activeAgentId);
     const scopedGroupId = scope ? groupId : (groupId ?? state.activeGroupId);
@@ -390,25 +394,46 @@ export class ChatTopicActionImpl {
     const topic = state.topicDataMap[key]?.items?.find((t) => t.id === topicId);
 
     // Already at the target status — both the in-memory and DB writes are no-ops.
-    if (!force && topic?.status === status) return;
+    if (!force && !clientRunId && topic?.status === status) return;
 
     this.internal_pinTopicStatus(params);
 
-    // "Archive" in the UI writes status:'completed'. Stamp `completedAt` on that
-    // transition so bulk/stale archive records when the topic was completed,
-    // matching the single-item `markTopicCompleted`. Other status transitions
-    // (agent runs → running/active/unread/…) leave `completedAt` untouched.
+    // Match markTopicCompleted when archiving. Other transitions preserve completedAt.
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    const persisted = runOperationId
-      ? topicService.updateTopic(topicId, patch, { runOperationId })
-      : topicService.updateTopic(topicId, patch);
-    await persisted.catch((err) => {
+    let previous = (topic ?? state.topicDetailMap?.[topicId])?.metadata?.clientRun?.id;
+    try {
+      const updated = await (clientRunId
+        ? this.#clientWrites.write(topicId, clientRunId, status === 'running', (owner) => {
+            previous = owner ?? previous;
+            return topicService.updateTopic(topicId, patch, {
+              clientRunId,
+              previousClientRunId: status === 'running' ? previous : undefined,
+              runOperationId,
+            });
+          })
+        : runOperationId
+          ? topicService.updateTopic(topicId, patch, { runOperationId })
+          : topicService.updateTopic(topicId, patch));
+      const lease = updated?.[0]?.metadata?.clientRun;
+      if (clientRunId && updated?.length && (status !== 'running' || lease?.id === clientRunId)) {
+        this.#topicEntity.update(topicId, (current) => {
+          const owner = current.metadata?.clientRun?.id;
+          if (owner && owner !== clientRunId && (status !== 'running' || owner !== previous))
+            return current;
+          return { ...current, metadata: { ...current.metadata, clientRun: lease } };
+        });
+      }
+      if (clientRunId && updated?.length === 0) {
+        this.#pendingTopicStatusWrites.settle(topicId, status);
+        await this.#get().refreshTopic(key);
+      }
+    } catch (err) {
       console.error('[updateTopicStatus] persist failed:', err);
       // The DB never got the write — stop pinning it over fetched rows.
       this.#pendingTopicStatusWrites.drop(topicId);
-    });
+    }
   };
 
   /**
@@ -486,7 +511,8 @@ export class ChatTopicActionImpl {
     );
   };
 
-  cleanupStaleRunningTopics = (): Promise<number> => this.#recovery.cleanupStaleRunningTopics();
+  cleanupStaleRunningTopics = (options?: { loadedOnly?: boolean }): Promise<number> =>
+    this.#recovery.cleanupStaleRunningTopics(options);
   syncScheduledTopicRun = (topicId: string): Promise<boolean> =>
     this.#recovery.syncScheduledTopicRun(topicId);
 
