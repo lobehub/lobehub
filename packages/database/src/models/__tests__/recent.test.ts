@@ -599,6 +599,8 @@ describe('RecentModel', () => {
         const topic = { agentId, userId, updatedAt: now() };
         await serverDB.insert(topics).values([
           { ...topic, id: 'signal', trigger: 'agent_signal' },
+          { ...topic, id: 'api-call', trigger: 'api' },
+          { ...topic, id: 'from-cli', trigger: 'cli', updatedAt: minutesAgo(5) },
           { ...topic, id: 'scheduled', trigger: 'cron' },
           // Verification topics store a taskId outside the chat metadata contract.
           { ...topic, id: 'verification', metadata: sql`jsonb_build_object('taskId', 'task')` },
@@ -630,7 +632,35 @@ describe('RecentModel', () => {
         expect(sidebar.map((row) => row.id)).toEqual(['group-chat', 'chat']);
         expect(sidebar[0].routeGroupId).toBe('sidebar-group');
         const drawer = await recentModel.queryRecent(50, 'sidebar');
-        expect(drawer.map((row) => row.id)).toEqual(['group-chat', 'chat', 'legacy']);
+        expect(drawer.map((row) => row.id)).toEqual(['group-chat', 'chat', 'legacy', 'from-cli']);
+      });
+
+      it('tells which sidebar conversations are running or unread', async () => {
+        const agentId = 'state-agent';
+        const runStartedAt = minutesAgo(7);
+        await serverDB.insert(agents).values({ id: agentId, slug: 'inbox', userId });
+        const topic = { agentId, trigger: 'chat', userId };
+        await serverDB.insert(topics).values([
+          {
+            ...topic,
+            id: 'running',
+            metadata: { runStartedAt: runStartedAt.toISOString() } as any,
+            status: 'running',
+            updatedAt: minutesAgo(1),
+          },
+          { ...topic, id: 'unread', status: 'unread', updatedAt: minutesAgo(2) },
+          { ...topic, id: 'idle', updatedAt: minutesAgo(3) },
+        ]);
+
+        const sidebar = await recentModel.queryRecent(10, 'sidebar');
+        expect(sidebar.map((row) => [row.id, row.topicStatus, row.runStartedAt])).toEqual([
+          ['running', 'running', runStartedAt],
+          ['unread', 'unread', null],
+          ['idle', 'active', null],
+        ]);
+
+        const [home] = await recentModel.queryRecent(10, ['topic']);
+        expect(home).not.toHaveProperty('topicStatus');
       });
 
       it('orders all three types by updatedAt desc and applies the limit', async () => {
