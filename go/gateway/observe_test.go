@@ -138,13 +138,18 @@ func TestMetricsTellTheBridgesApart(t *testing.T) {
 		t.Fatal("connected")
 	}
 	labelled, plain := scrape(t, cfg.Metrics), string(adminRead(t, s, "/metrics", "", 200))
+	// An alert looks for this one: without it the gateway counts as gone.
+	if !strings.Contains(plain, "loop_build_info{") {
+		t.Error("the token path does not say what runs here")
+	}
 	for role, want := range map[string][2]string{"agent": {"0", "2"}, "device": {"1", "0"}} {
 		for name, value := range map[string]string{"peer_up": want[0], "peer_dials_failed_total": want[1], "peer_broken_total": "0", "peer_pending": "0"} {
-			if line := "loop_gateway_" + name + `{engine="go-v1",role="` + role + `"} ` + value + "\n"; !strings.Contains(labelled, line) {
+			line := "loop_gateway_" + name + `{engine="go-v1",role="` + role + `"} ` + value + "\n"
+			if !strings.Contains(labelled, line) {
 				t.Error(line)
 			}
-			if line := "loop_gateway_" + name + `{role="` + role + `"} ` + value + "\n"; !strings.Contains(plain, line) {
-				t.Error(line)
+			if !strings.Contains(plain, line) {
+				t.Error("the token path lacks", line)
 			}
 		}
 	}

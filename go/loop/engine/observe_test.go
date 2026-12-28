@@ -175,3 +175,28 @@ func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
 	w.equal(w.number("lobehub_agent_runs_stopped_total"), 1.0)
 	w.equal(w.number("loop_worker_turn_wait_seconds_count", `reason="takeover"`), 1.0)
 }
+
+// Why a summary failed is said without the words of the provider or of a
+// failure of our own, which can repeat the conversation.
+func TestAFailedSummaryQuotesNothing(t *testing.T) {
+	for name, refusal := range map[string]error{
+		"provider": &provider.Failure{Type: "ProviderBizError", Status: 400, Message: "cannot read: words and words"},
+		"ours":     &failure{js.Obj("type", "ProviderBizError", "message", "cannot read: words and words")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				if r.Summary {
+					return nil, refusal
+				}
+				return says("done")(ctx, r)
+			}))
+			w.engine()
+			w.finished("done", "done")
+			text := w.lines.text.String()
+			if !strings.Contains(text, "a summary failed") || !strings.Contains(text, "ProviderBizError") || strings.Contains(text, "words and words") {
+				t.Fatal(text)
+			}
+		})
+	}
+}

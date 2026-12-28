@@ -79,7 +79,7 @@ var helps = map[string]string{
 	"oldest_wait_seconds":               "How long the first of those waits.",
 	"unfinished_turns":                  "Turns that have an execution state: running, queued, waiting for something, or ended and not confirmed yet.",
 	"unconfirmed_turns":                 "Turns with an event that LobeHub Server has not confirmed. An end is settled and shown when it is.",
-	"undelivered_turns":                 "Those of them whose event was refused at least 8 times.",
+	"undelivered_turns":                 "Those of them whose event failed at least 8 times, at the host or at the gateway.",
 	"unstarted_turns_running":           "Turns that are recorded and never started.",
 	"unstarted_turns_waiting_for_human": "Waiting turns without an execution state.",
 	"traces_waiting":                    "Finished turns whose trace is not written yet.",

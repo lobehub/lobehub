@@ -156,7 +156,7 @@ func TestReplicaAdminSources(t *testing.T) {
 			t.Fatal(data)
 		}
 		raw := string(adminRead(t, b, "/metrics", "", 200))
-		if !strings.Contains(raw, fmt.Sprintf("loop_gateway_running %d\n", running)) || !strings.Contains(raw, fmt.Sprintf("loop_gateway_retained %d\n", retained)) {
+		if !strings.Contains(raw, fmt.Sprintf("loop_gateway_running{engine=\"go-v1\"} %d\n", running)) || !strings.Contains(raw, fmt.Sprintf("loop_gateway_retained{engine=\"go-v1\"} %d\n", retained)) {
 			t.Fatal(raw)
 		}
 	}

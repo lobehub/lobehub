@@ -13,6 +13,7 @@
  * The lines carry ids, counts, durations, sizes, provider and model names and tool identifiers;
  * never message content, prompts, tool arguments or results.
  */
+import { CURRENT_VERSION } from '@lobechat/const';
 
 /** Steps whose phases outside `runStep` take this long are logged even when not sampled. */
 export const FORCED_STEP_LOG_OWN_MS = 1000;
@@ -47,7 +48,16 @@ export const isOperationSampled = (operationId: string, rate = getAgentLoopLogSa
 
 const write = (line: Record<string, unknown>) => {
   try {
-    console.info(JSON.stringify({ level: 30, engine: 'legacy', ...line }));
+    console.info(
+      JSON.stringify({
+        level: 30,
+        deployment: process.env.LOOP_DEPLOYMENT_ID,
+        engine: 'legacy',
+        service: 'lobehub-server',
+        version: CURRENT_VERSION,
+        ...line,
+      }),
+    );
   } catch (error) {
     console.error('[agentLoopObservation] failed to write a log line:', (error as Error)?.message);
   }

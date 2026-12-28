@@ -30,7 +30,7 @@ each process with only its own secrets. Never expose them in client config.
 | `LOOP_WORKER_ADDR`                          | Worker                                   | Listen address, defaults to `:8080`                                                                                                                                                                                                                                            |
 | `LOOP_CONCURRENCY`                          | Worker                                   | Concurrent turns, defaults to 8                                                                                                                                                                                                                                                |
 | `LOOP_METRICS_ADDR`                         | Worker, watchdog, gateway                | Optional address, e.g. `:9090`, that serves `GET /metrics` without a credential. Keep it private. See [Metrics and logs](#metrics-and-logs)                                                                                                                                    |
-| `AGENT_LOOP_LOG_SAMPLE_RATE`                | Host, worker                             | Share of the runs, 0 to 1, whose single steps are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                                       |
+| `AGENT_LOOP_LOG_SAMPLE_RATE`                | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                 |
 | `LOOP_WORKER_METRICS_TOKEN`                 | Worker, monitoring                       | Optional dedicated read-only credential for private metrics                                                                                                                                                                                                                    |
 | `LOOP_DATABASE_URL`, else `DATABASE_URL`    | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql)                                                                                                                                                                                |
 | `LOOP_RELEASE`                              | Worker, watchdog, gateway                | Equal for all replicas of one rollout. Turns that a replica leaves behind avoid its release for a while                                                                                                                                                                        |
@@ -183,7 +183,7 @@ while turns continue running.
 
 The worker, the watchdog and the gateway serve Prometheus metrics at
 `GET /metrics` on `LOOP_METRICS_ADDR`. The address needs no credential and must
-not be public. The older paths with a token serve the same: the worker's and the
+not be public. The paths with a token serve the same: the worker's and the
 watchdog's `/internal/v1/metrics`, and the gateway's `/internal/v1/admin/metrics`.
 
 | Series                            | Content                                                                                                                        |
@@ -208,13 +208,13 @@ All three write JSON lines to the standard error output, with the levels of pino
 `release` and `version`. A line about a run has its ID as `operationId`, which
 is the `operationId` in LobeHub Server's log and the ID in `lh trace op`:
 
-| Message                                                         | From    | Says                                                                        |
-| --------------------------------------------------------------- | ------- | --------------------------------------------------------------------------- |
-| `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                         |
-| `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_LOOP_LOG_SAMPLE_RATE` |
-| `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost    |
-| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, and how many events            |
-| `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                     |
+| Message                                                         | From    | Says                                                                                                |
+| --------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                                                 |
+| `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_LOOP_LOG_SAMPLE_RATE`                         |
+| `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost. Subject to the same share |
+| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, and how many events                                    |
+| `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                             |
 
 Neither has the text of a conversation, arguments or results of tools, or
 credentials. The query of an address is removed.

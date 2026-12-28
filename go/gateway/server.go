@@ -63,7 +63,7 @@ type Config struct {
 	AdminToken                                                          string
 	CheckpointRedisURL, DeploymentID, HostURL, ReceiptToken, GrantToken string
 	AgentBridge, DeviceBridge                                           *bridge.Config
-	// Metrics gets the numbers of this gateway, unless it is nil.
+	// Metrics gets the numbers of this gateway. By default it has its own.
 	Metrics *observe.Registry
 }
 
@@ -139,6 +139,9 @@ func New(cfg Config) (*Server, error) {
 	if cfg.AdminToken != "" && (len(cfg.AdminToken) < 32 || cfg.AdminToken == cfg.ServiceToken || cfg.AdminToken == cfg.JWTSecret || cfg.AdminToken == cfg.ReceiptToken || cfg.AdminToken == cfg.GrantToken) {
 		return nil, errors.New("configure a separate admin token of at least 32 bytes")
 	}
+	if cfg.Metrics == nil {
+		cfg.Metrics = observe.NewRegistry(observe.Info{Service: "gateway"})
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
 		cfg: cfg, mux: http.NewServeMux(), ctx: ctx, cancel: cancel,
@@ -192,11 +195,9 @@ func New(cfg Config) (*Server, error) {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	if cfg.Metrics != nil {
-		if err := cfg.Metrics.Registerer().Register(numbers{s}); err != nil {
-			_ = s.Close()
-			return nil, err
-		}
+	if err := s.cfg.Metrics.Registerer().Register(numbers{s}); err != nil {
+		_ = s.Close()
+		return nil, err
 	}
 	s.connections.Add(1)
 	go s.reapLoop()

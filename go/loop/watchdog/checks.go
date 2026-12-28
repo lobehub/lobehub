@@ -264,7 +264,7 @@ func checkEvents(ctx context.Context, w *Watchdog) error {
 	}
 	w.Gauge("undelivered_turns", float64(len(turns)))
 	if len(turns) > 0 {
-		w.Raise(ctx, "undelivered", "the host does not take events", "turns", len(turns), "example", turns[0])
+		w.Raise(ctx, "undelivered", "events of runs are not delivered, to the host or to the gateway", "turns", len(turns), "example", turns[0])
 	}
 	return nil
 }

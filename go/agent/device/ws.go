@@ -127,7 +127,11 @@ func (h *Hub) serveWorker(w http.ResponseWriter, r *http.Request) {
 // remote Device Gateway cannot also accept local device sessions.
 func RegisterRemote(ctx context.Context, mux *http.ServeMux, token string, pool *bridge.Pool) {
 	mux.HandleFunc("GET "+rpcPath, func(w http.ResponseWriter, r *http.Request) {
-		workerRPC(ctx, w, r, token, func(ctx context.Context, p packet) response {
+		workerRPC(ctx, w, r, token, func(ctx context.Context, p packet) (done response) {
+			if p.Type == "dispatch" {
+				started := time.Now()
+				defer func() { logCall(started, p.Request, done) }()
+			}
 			req := p.Request
 			if !req.Target.valid() || p.Type != "lookup" && !(req.valid() || p.Type != "dispatch" && req.SessionEpoch == 0 && req.named()) {
 				return response{Error: "invalid_target"}
@@ -284,11 +288,14 @@ func (h *Hub) local(ctx context.Context, p packet) response {
 	}
 }
 
+// logCall tells what became of a call. It holds nothing that was sent.
+func logCall(started time.Time, r Request, out response) {
+	slog.Info("a device was called", observe.OperationID, r.OperationID, "dispatchId", r.DispatchID, "status", out.Result.Status, "refused", out.Error, "ms", time.Since(started).Milliseconds())
+}
+
 func (h *Hub) dispatch(ctx context.Context, s *session, r Request) (out response) {
 	started := time.Now()
-	defer func() {
-		slog.Info("a device was called", observe.OperationID, r.OperationID, "dispatchId", r.DispatchID, "status", out.Result.Status, "refused", out.Error, "ms", time.Since(started).Milliseconds())
-	}()
+	defer func() { logCall(started, r, out) }()
 	remaining := time.Until(time.UnixMilli(r.DeadlineMS))
 	if remaining <= 0 || remaining > 24*time.Hour || !validID(r.ToolName) || !json.Valid(r.Arguments) {
 		return response{Error: Invalid}

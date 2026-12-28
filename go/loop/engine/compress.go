@@ -85,7 +85,7 @@ func (t *turn) compress(ctx context.Context) error {
 			return err
 		}
 		s.Failed = append(s.Failed, way.Strategy)
-		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", err)
+		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", provider.Brief(err))
 		s.Tried++
 		cause = err
 		if err = t.save(ctx, false); err != nil {

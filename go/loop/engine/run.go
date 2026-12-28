@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/fleet"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/observe"
 )
 
@@ -261,7 +262,7 @@ func (t *turn) live(process context.Context) error {
 			cause = "panic"
 		}
 		t.Metrics.BrokeOff(cause)
-		t.log.Error("the turn broke off", "error", err)
+		t.log.Error("the turn broke off", "error", provider.Brief(err))
 	}
 	return err
 }

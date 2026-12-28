@@ -1,11 +1,6 @@
 package gateway
 
-import (
-	"fmt"
-	"io"
-
-	"github.com/lobehub/lobehub/go/agent/bridge"
-)
+import "github.com/lobehub/lobehub/go/agent/bridge"
 
 // Only the two deployment roles are labels. Operation, target and identity
 // are never metric dimensions. Keep the original aggregate series for DC.
@@ -60,26 +55,3 @@ func (s *Server) bridgeStats(values map[string]uint64) {
 }
 
 const bridgeUpHelp = "Whether the last connection opened, or none was tried yet."
-
-func writeBridgeMetrics(w io.Writer, values map[string]uint64) {
-	fmt.Fprintln(w, "# TYPE loop_gateway_peer_up gauge")
-	for _, role := range []string{"agent", "device"} {
-		if up, enabled := values["bridge_"+role+"_up"]; enabled {
-			fmt.Fprintf(w, "loop_gateway_peer_up{role=%q} %d\n", role, up)
-		}
-	}
-	for _, metric := range bridgeMetrics {
-		suffix, kind := "", "gauge"
-		if metric.counter {
-			suffix, kind = "_total", "counter"
-		}
-		key := metric.key + suffix
-		fmt.Fprintf(w, "# TYPE loop_gateway_bridge_%s %s\nloop_gateway_bridge_%s %d\n", key, kind, key, values["bridge_"+metric.key])
-		fmt.Fprintf(w, "# TYPE loop_gateway_peer_%s %s\n", key, kind)
-		for _, role := range []string{"agent", "device"} {
-			if n, enabled := values["bridge_"+role+"_"+metric.key]; enabled {
-				fmt.Fprintf(w, "loop_gateway_peer_%s{role=%q} %d\n", key, role, n)
-			}
-		}
-	}
-}

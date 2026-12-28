@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -89,6 +90,21 @@ func (f *failure) Error() string {
 		return str(value.Get("message"))
 	}
 	return "the turn failed"
+}
+
+// Kind names it for a log. Its message can quote the conversation.
+func (f *failure) Kind() string {
+	fields, _ := f.value.(object)
+	if thrown, ok := f.value.(rules.Exception); ok {
+		fields = thrown.Fields
+	}
+	if fields == nil {
+		return "Error"
+	}
+	if message := str(fields.Get("message")); message == rules.EmptySummaryText {
+		return message
+	}
+	return cmp.Or(str(fields.Get("type")), str(fields.Get("name")), "Error")
 }
 
 // load reads the turn from its saved parts. A plan that cannot be read fails

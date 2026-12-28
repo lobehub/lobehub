@@ -1,9 +1,11 @@
 package device
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,6 +96,37 @@ func TestRemoteRefusals(t *testing.T) {
 			if err := call(); !errors.As(err, &refused) || refused.Reason != code || refused.Kind != kind {
 				t.Errorf("%s: %q became %v", kind, code, err)
 			}
+		}
+	}
+}
+
+// With a bridge too, the gateway's log tells what became of each call of a run.
+func TestRemoteCallsAreLogged(t *testing.T) {
+	var out bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
+	defer slog.SetDefault(before)
+	code := ""
+	client := remote(t, func(asked) (any, string) {
+		return map[string]any{"result": map[string]string{"status": "completed", "output": "a secret"}}, code
+	})
+	_, _ = client.Lookup(t.Context(), remoteCall().Target)
+	_, _ = client.Dispatch(t.Context(), remoteCall())
+	code = StaleSession
+	_, _ = client.Dispatch(t.Context(), remoteCall())
+	code = ""
+	wrong := remoteCall()
+	wrong.RouteVersion = 9
+	_, _ = client.Dispatch(t.Context(), wrong)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	want := [][2]string{{"completed", ""}, {"", StaleSession}, {"", StaleRoute}}
+	if len(lines) != len(want) || strings.Contains(out.String(), "secret") || strings.Contains(out.String(), "<a>") {
+		t.Fatal(out.String())
+	}
+	for i, line := range lines {
+		var got struct{ Msg, OperationID, DispatchID, Status, Refused string }
+		if json.Unmarshal([]byte(line), &got) != nil || got.Msg != "a device was called" || got.OperationID != "op_go_1" || got.DispatchID != "d" || [2]string{got.Status, got.Refused} != want[i] {
+			t.Fatal(i, line)
 		}
 	}
 }

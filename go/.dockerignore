@@ -5,6 +5,7 @@
 !gateway/
 !gen/
 !loop/
+!observe/
 !go.mod
 !go.sum
 **/*_test.go

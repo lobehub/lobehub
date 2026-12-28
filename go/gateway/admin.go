@@ -5,12 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -63,21 +61,8 @@ func (s *Server) wireAdmin() {
 		}
 		reply(w, response)
 	})
-	admin.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
-		values, err := s.adminStats(r.Context())
-		if err != nil {
-			http.Error(w, "gateway unavailable", 503)
-			return
-		}
-		for _, name := range series {
-			kind, key := "gauge", strings.TrimSuffix(name, "_total")
-			if key != name {
-				kind = "counter"
-			}
-			fmt.Fprintf(w, "# TYPE loop_gateway_%s %s\nloop_gateway_%s %d\n", name, kind, name, values[key])
-		}
-		writeBridgeMetrics(w, values)
-	})
+	// The same as on the port for metrics, for a scrape that brings the token.
+	admin.Handle("GET /metrics", s.cfg.Metrics.Handler())
 	admin.HandleFunc("GET /operations", s.operations)
 	admin.HandleFunc("GET /operations/{id}", s.operations)
 	admin.HandleFunc("GET /operations/{id}/events", s.events)
