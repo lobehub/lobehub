@@ -126,4 +126,29 @@ describe('highlightMessageWhenScrollSettles', () => {
     expect(frames).toHaveLength(0);
     expect(target).not.toHaveAttribute('data-message-locate-highlight');
   });
+
+  it('skips the container highlight when a locate-settled listener prevents default', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    const target = document.createElement('div');
+    target.setAttribute('data-message-id', 'message-2');
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 120, 100, 40));
+    document.body.appendChild(target);
+
+    const suppress = (event: Event) => {
+      event.preventDefault();
+    };
+    window.addEventListener(MESSAGE_LOCATE_SETTLED_EVENT, suppress);
+
+    highlightMessageWhenScrollSettles('message-2');
+    for (let timestamp = 0; timestamp <= 240 && frames.length > 0; timestamp += 16) {
+      frames.shift()!(timestamp);
+    }
+
+    expect(target).not.toHaveAttribute('data-message-locate-highlight');
+    window.removeEventListener(MESSAGE_LOCATE_SETTLED_EVENT, suppress);
+  });
 });

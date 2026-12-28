@@ -36,8 +36,8 @@ const backgroundReset = {
 } as const;
 
 const locateHighlight = stylex.keyframes({
-  '0%, 33%, 66%, 100%': { ...backgroundReset, backgroundColor: 'transparent' },
-  '16%, 50%, 83%': { ...backgroundReset, backgroundColor: cssVar.colorWarningFill },
+  '0%, 100%': { ...backgroundReset, backgroundColor: 'transparent' },
+  '15%, 55%': { ...backgroundReset, backgroundColor: cssVar.colorPrimaryBg },
 });
 
 const styles = stylex.create({
@@ -47,7 +47,7 @@ const styles = stylex.create({
     borderRadius: { default: null, [LOCATE_HIGHLIGHT]: cssVar.borderRadiusLG },
     backgroundColor: {
       default: null,
-      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: cssVar.colorWarningFill },
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: cssVar.colorPrimaryBg },
     },
     backgroundImage: {
       default: null,
@@ -60,7 +60,7 @@ const styles = stylex.create({
     },
     animationDuration: {
       default: null,
-      [LOCATE_HIGHLIGHT]: '1800ms',
+      [LOCATE_HIGHLIGHT]: '1400ms',
       [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: '0s' },
     },
     animationTimingFunction: {

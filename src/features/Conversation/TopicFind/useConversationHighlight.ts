@@ -15,11 +15,22 @@ import {
   supportsHighlightApi,
 } from './conversationHighlights';
 
-const FLASH_STEP_MS = 220;
+const FLASH_OFF_MS = 180;
+const FLASH_ON_MS = 220;
 const FLASH_PULSE_COUNT = 3;
+const FLASH_SCROLL_SETTLE_MS = 320;
+const SCROLL_MARGIN = 64;
 // Virtualized `?locate=` scrolling regularly takes >1s on long topics; keep a wider fallback when waiting on a target message.
 const FLASH_SETTLE_FALLBACK_MS = 2500;
 const FLASH_NO_LOCATE_FALLBACK_MS = 350;
+
+const isRangeOutsideViewport = (range: Range, container: HTMLElement): boolean => {
+  if (typeof range.getBoundingClientRect !== 'function') return false;
+  const rect = range.getBoundingClientRect();
+  const box = container.getBoundingClientRect();
+  if (rect.height === 0 && rect.width === 0) return false;
+  return rect.top < box.top + SCROLL_MARGIN || rect.bottom > box.bottom - SCROLL_MARGIN;
+};
 
 const findScrollableContainer = (range: Range): HTMLElement | null => {
   let node = range.startContainer.parentElement;
@@ -67,6 +78,7 @@ export const useConversationHighlight = ({
     let frame: number | undefined;
     let fallbackTimer: number | undefined;
     let flashTimers: number[] = [];
+    let cancelScrollWait: (() => void) | undefined;
     let flashPhase: FlashPhase = 'idle';
     let flashStarted = false;
     let flashPending = false;
@@ -105,6 +117,42 @@ export const useConversationHighlight = ({
       }
     };
 
+    const runPulses = () => {
+      if (disposed) return;
+      // `::highlight()` does not support `@keyframes`, so step through 3 off/bright
+      // cycles in JS while MutationObserver repaints respect `flashPhase`.
+      const cycleMs = FLASH_OFF_MS + FLASH_ON_MS;
+      flashPhase = 'off';
+      paint();
+
+      for (let pulse = 0; pulse < FLASH_PULSE_COUNT; pulse += 1) {
+        const pulseStart = pulse * cycleMs;
+        flashTimers.push(
+          window.setTimeout(() => {
+            if (disposed) return;
+            flashPhase = 'on';
+            paint();
+          }, pulseStart + FLASH_OFF_MS),
+        );
+        if (pulse < FLASH_PULSE_COUNT - 1) {
+          flashTimers.push(
+            window.setTimeout(() => {
+              if (disposed) return;
+              flashPhase = 'off';
+              paint();
+            }, pulseStart + cycleMs),
+          );
+        }
+      }
+      flashTimers.push(
+        window.setTimeout(() => {
+          if (disposed) return;
+          flashPhase = 'idle';
+          paint();
+        }, FLASH_PULSE_COUNT * cycleMs),
+      );
+    };
+
     const startFlash = (activeRanges: Range[]) => {
       if (disposed || flashStarted || activeRanges.length === 0) return;
       flashStarted = true;
@@ -114,11 +162,28 @@ export const useConversationHighlight = ({
         fallbackTimer = undefined;
       }
 
+      let waitingForScroll = false;
       if (scrollToActiveMatch) {
         const scroller = findScrollableContainer(activeRanges[0]);
         if (scroller) {
           scroller.dispatchEvent(new CustomEvent(CONVERSATION_SCROLL_CLAIM_EVENT));
+          waitingForScroll = isRangeOutsideViewport(activeRanges[0], scroller);
           scrollRangeIntoView(activeRanges[0], scroller);
+          if (waitingForScroll && !prefersReducedMotion()) {
+            const startAfterScroll = () => {
+              cancelScrollWait?.();
+              if (disposed) return;
+              runPulses();
+            };
+            const onScrollEnd = () => startAfterScroll();
+            const waitTimer = window.setTimeout(startAfterScroll, FLASH_SCROLL_SETTLE_MS);
+            scroller.addEventListener('scrollend', onScrollEnd, { once: true });
+            cancelScrollWait = () => {
+              scroller.removeEventListener('scrollend', onScrollEnd);
+              window.clearTimeout(waitTimer);
+              cancelScrollWait = undefined;
+            };
+          }
         }
       }
 
@@ -128,29 +193,9 @@ export const useConversationHighlight = ({
         return;
       }
 
-      // `::highlight()` does not support `@keyframes`, so step through 3 bright/off
-      // cycles in JS while MutationObserver repaints respect `flashPhase`.
-      const totalSteps = FLASH_PULSE_COUNT * 2;
-      flashPhase = 'on';
-      paint();
-
-      for (let step = 1; step < totalSteps; step += 1) {
-        const phase: FlashPhase = step % 2 === 1 ? 'off' : 'on';
-        flashTimers.push(
-          window.setTimeout(() => {
-            if (disposed) return;
-            flashPhase = phase;
-            paint();
-          }, step * FLASH_STEP_MS),
-        );
+      if (!waitingForScroll) {
+        runPulses();
       }
-      flashTimers.push(
-        window.setTimeout(() => {
-          if (disposed) return;
-          flashPhase = 'idle';
-          paint();
-        }, totalSteps * FLASH_STEP_MS),
-      );
     };
 
     const triggerOrDeferFlash = () => {
@@ -163,6 +208,7 @@ export const useConversationHighlight = ({
     };
 
     const clearFlashTimers = () => {
+      cancelScrollWait?.();
       for (const timer of flashTimers) window.clearTimeout(timer);
       flashTimers = [];
     };
@@ -182,6 +228,9 @@ export const useConversationHighlight = ({
         flashPhase = 'idle';
       }
       paint();
+      // Suppress the whole-message container locate flash when keyword text
+      // inside the target message owns the visual flash.
+      if (lastActive.length > 0) event.preventDefault();
       triggerOrDeferFlash();
     };
 

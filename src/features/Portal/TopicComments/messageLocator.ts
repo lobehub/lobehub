@@ -7,7 +7,7 @@ interface LocatableMessage {
 export const CONVERSATION_SCROLL_CLAIM_EVENT = 'lobe:conversation-scroll-claim';
 export const MESSAGE_LOCATE_SETTLED_EVENT = 'lobe:message-locate-settled';
 const MESSAGE_HIGHLIGHT_ATTRIBUTE = 'data-message-locate-highlight';
-const MESSAGE_HIGHLIGHT_DURATION_MS = 1800;
+const MESSAGE_HIGHLIGHT_DURATION_MS = 1400;
 const MESSAGE_HIGHLIGHT_MAX_FRAMES = 240;
 const MESSAGE_HIGHLIGHT_POSITION_EPSILON = 0.5;
 const MESSAGE_HIGHLIGHT_SETTLE_MS = 150;
@@ -83,11 +83,17 @@ export const highlightMessageWhenScrollSettles = (messageId: string) => {
       return;
     }
 
+    const settledEvent = new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+      cancelable: true,
+      detail: { messageId },
+    });
+    window.dispatchEvent(settledEvent);
+    if (settledEvent.defaultPrevented) return;
+
     const sequenceValue = String(sequence);
     messageElement.removeAttribute(MESSAGE_HIGHLIGHT_ATTRIBUTE);
     void messageElement.offsetWidth;
     messageElement.setAttribute(MESSAGE_HIGHLIGHT_ATTRIBUTE, sequenceValue);
-    window.dispatchEvent(new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId } }));
 
     window.setTimeout(() => {
       if (messageElement.getAttribute(MESSAGE_HIGHLIGHT_ATTRIBUTE) === sequenceValue) {

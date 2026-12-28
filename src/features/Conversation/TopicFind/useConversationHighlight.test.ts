@@ -11,7 +11,9 @@ import { VLIST_CLASS_NAME } from '../ChatList/constants';
 import { TOPIC_SEARCH_HIGHLIGHT } from './conversationHighlights';
 import { useConversationHighlight } from './useConversationHighlight';
 
-const FLASH_STEP_MS = 220;
+const FLASH_OFF_MS = 180;
+const FLASH_ON_MS = 220;
+const FLASH_SCROLL_SETTLE_MS = 320;
 const FLASH_SETTLE_FALLBACK_MS = 2500;
 const FLASH_NO_LOCATE_FALLBACK_MS = 350;
 
@@ -126,45 +128,138 @@ describe('useConversationHighlight', () => {
     });
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
 
-    // Target settle event starts pulse 1 (on) and claims the scroller before scrolling.
+    // Target settle event suppresses container flash, claims scroller, scrolls, and starts pulse 1 (off).
+    let settledEvent: CustomEvent<{ messageId: string }> | undefined;
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
-      );
+      settledEvent = new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+        cancelable: true,
+        detail: { messageId: 'msg-target' },
+      });
+      window.dispatchEvent(settledEvent);
     });
+    expect(settledEvent?.defaultPrevented).toBe(true);
     expect(eventsOrder).toEqual(['claim', 'scroll']);
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书']);
-
-    // Step 1: pulse 1 off (active range hidden even from `all`).
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书']);
 
-    // Step 2: pulse 2 on.
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS));
+    // Pulse 1 on.
+    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书']);
 
-    // Step 3: pulse 2 off.
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS));
+    // Pulse 2 off.
+    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
 
-    // Step 4: pulse 3 on.
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS));
+    // Pulse 2 on.
+    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
 
-    // Step 5: pulse 3 off.
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS));
+    // Pulse 3 off.
+    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
 
-    // Step 6: settle back to idle (steady active + all).
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS));
+    // Pulse 3 on.
+    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
+
+    // Settle straight back to idle (steady active + all) after pulse 3.
+    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书', '小红书']);
+  });
+
+  it('does not prevent default on locate settled when keyword has no match in target message', () => {
+    setupConversationDom({ activeMessageText: 'no match here' });
+    renderHook(() =>
+      useConversationHighlight({
+        activeMessageId: 'msg-target',
+        enabled: true,
+        flashNonce: 1,
+        keyword: '小红书',
+        scrollToActiveMatch: true,
+      }),
+    );
+
+    const settledEvent = new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+      cancelable: true,
+      detail: { messageId: 'msg-target' },
+    });
+    act(() => {
+      window.dispatchEvent(settledEvent);
+    });
+
+    expect(settledEvent.defaultPrevented).toBe(false);
+  });
+
+  it('waits for scrollend or fallback before pulsing when active range is outside viewport', () => {
+    const { vlist } = setupConversationDom();
+    vi.spyOn(vlist, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 50, 800, 600));
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 900, 60, 20));
+
+    const { unmount } = renderHook(() =>
+      useConversationHighlight({
+        activeMessageId: 'msg-target',
+        enabled: true,
+        flashNonce: 1,
+        keyword: '小红书',
+        scrollToActiveMatch: true,
+      }),
+    );
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+          cancelable: true,
+          detail: { messageId: 'msg-target' },
+        }),
+      );
+    });
+
+    // While scrolling into view, keep steady active highlight instead of starting off phase.
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+
+    // Once scrollend fires, pulses begin with off -> on.
+    act(() => {
+      vlist.dispatchEvent(new Event('scrollend'));
+    });
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+
+    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
+
+    // Also verify unmount cancels a pending scroll wait cleanly.
+    unmount();
+    const { vlist: vlist2 } = setupConversationDom();
+    vi.spyOn(vlist2, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 50, 800, 600));
+    const hook2 = renderHook(() =>
+      useConversationHighlight({
+        activeMessageId: 'msg-target',
+        enabled: true,
+        flashNonce: 2,
+        keyword: '小红书',
+        scrollToActiveMatch: true,
+      }),
+    );
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+          cancelable: true,
+          detail: { messageId: 'msg-target' },
+        }),
+      );
+    });
+    hook2.unmount();
+    act(() => {
+      vi.advanceTimersByTime(FLASH_SCROLL_SETTLE_MS + FLASH_OFF_MS + FLASH_ON_MS);
+    });
+    expect(highlightsMap.size).toBe(0);
   });
 
   it('waits past 1s for locate settled when activeMessageId is set, then scrolls and flashes once', () => {
@@ -188,6 +283,7 @@ describe('useConversationHighlight', () => {
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
+      vi.advanceTimersByTime(FLASH_OFF_MS);
     });
 
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
@@ -206,11 +302,14 @@ describe('useConversationHighlight', () => {
       }),
     );
 
-    act(() => vi.advanceTimersByTime(FLASH_SETTLE_FALLBACK_MS));
+    act(() => {
+      vi.advanceTimersByTime(FLASH_SETTLE_FALLBACK_MS);
+      vi.advanceTimersByTime(FLASH_OFF_MS);
+    });
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
 
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS));
+    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
 
     // Locate settled arrives late and wins over the fallback run.
@@ -220,9 +319,13 @@ describe('useConversationHighlight', () => {
       );
     });
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(2);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
+
+    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
 
-    act(() => vi.advanceTimersByTime(FLASH_STEP_MS * 6));
+    act(() => vi.advanceTimersByTime(FLASH_ON_MS + (FLASH_OFF_MS + FLASH_ON_MS) * 2));
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
   });
@@ -254,7 +357,10 @@ describe('useConversationHighlight', () => {
 
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
 
-    act(() => vi.advanceTimersByTime(FLASH_SETTLE_FALLBACK_MS));
+    act(() => {
+      vi.advanceTimersByTime(FLASH_SETTLE_FALLBACK_MS);
+      vi.advanceTimersByTime(FLASH_OFF_MS);
+    });
 
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
     expect(findInDom.scrollRangeIntoView).not.toHaveBeenCalled();
@@ -285,7 +391,7 @@ describe('useConversationHighlight', () => {
 
     await act(async () => {
       await Promise.resolve();
-      vi.advanceTimersByTime(20);
+      vi.advanceTimersByTime(20 + FLASH_OFF_MS);
     });
 
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
@@ -334,7 +440,6 @@ describe('useConversationHighlight', () => {
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
-      vi.advanceTimersByTime(FLASH_STEP_MS);
     });
 
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
@@ -371,6 +476,7 @@ describe('useConversationHighlight', () => {
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
+      vi.advanceTimersByTime(FLASH_OFF_MS);
     });
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
 
@@ -378,7 +484,7 @@ describe('useConversationHighlight', () => {
     expect(highlightsMap.size).toBe(0);
 
     act(() => {
-      vi.advanceTimersByTime(FLASH_STEP_MS * 10);
+      vi.advanceTimersByTime((FLASH_OFF_MS + FLASH_ON_MS) * 5);
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
