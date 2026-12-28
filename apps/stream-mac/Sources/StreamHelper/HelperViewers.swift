@@ -14,31 +14,7 @@ import StreamViewer
 public final class HelperViewers: @unchecked Sendable {
   public typealias Timing = HelperSessions.Timing
 
-  private final class Session {
-    let id: String
-    let peer: String
-    var relayOnly: Bool
-    var viewer: ViewerSession?
-    var pending: [StreamSignalDelivery] = []
-    var links: [ObjectIdentifier: FrameSocket] = [:]
-    var state = "opening"
-    var connectTimer: DispatchWorkItem?
-    var disconnectTimer: DispatchWorkItem?
-    var relays: TurnRelays?
-    var localNetworkTimer: DispatchWorkItem?
-    /// Links that show the selected source; a proxy app showing windows only is not one.
-    var mainLinks: Set<ObjectIdentifier> = []
-    /// Which links opened each window, by window id; the publisher streams it while any does.
-    var windowLinks: [UInt32: Set<ObjectIdentifier>] = [:]
-    /// Which window each window stream's SSRC carries (window-stream).
-    var ssrcWindow: [UInt32: UInt32] = [:]
-    /// Links waiting for a window list (list-windows, launch-app), in order: each list goes to the next.
-    var windowsAskers: [ObjectIdentifier] = []
-    /// The app each proxy link stands for (open's bundleId), and which audio SSRC is which app's.
-    var linkBundles: [ObjectIdentifier: String] = [:]
-    var audioBundles: [UInt32: String] = [:]
-    init(id: String, peer: String, relayOnly: Bool) { self.id = id; self.peer = peer; self.relayOnly = relayOnly }
-  }
+  private typealias Session = HelperViewerSession
 
   public var log: (@Sendable (String) -> Void)?
 
@@ -180,7 +156,8 @@ public final class HelperViewers: @unchecked Sendable {
     case let .clipboard(binary, data):
       linkSession[key].flatMap { sessions[$0] }?.viewer?.sendClipboard(data, binary: binary)
     case let .files(binary, data):
-      linkSession[key].flatMap { sessions[$0] }?.viewer?.sendFiles(data, binary: binary)
+      guard let session = linkSession[key].flatMap({ sessions[$0] }) else { return }
+      deliver(session.files.fromLink(key, (binary, data)), in: session)
     case .video, .audio, .windowVideo: break
     }
   }
@@ -340,7 +317,7 @@ public final class HelperViewers: @unchecked Sendable {
     viewer.onControlOpen = { [weak self] in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "control-open").frame()) } }
     viewer.onRtt = { [weak self] rtt in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "stats", rttMs: rtt).frame()) } }
     viewer.onClipboard = { [weak self] data, binary in self?.queue.async { self?.forward(id, .clipboard(binary: binary, data: data)) } }
-    viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.forward(id, .files(binary: binary, data: data)) } }
+    viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.filesFromPublisher(id, binary, data) } }
     for held in session.pending { apply(held, to: viewer, relayOnly: relayOnly) }
     session.pending = []
     broadcast(session, state: "connecting")
@@ -445,6 +422,20 @@ public final class HelperViewers: @unchecked Sendable {
     for link in session.links.values { link.send(frame) }
   }
 
+  private func filesFromPublisher(_ id: String, _ binary: Bool, _ data: Data) {
+    guard let session = sessions[id] else { return }
+    deliver(session.files.fromPublisher((binary, data)), in: session)
+  }
+
+  private func deliver(_ files: [SharedFiles<ObjectIdentifier>.Out], in session: Session) {
+    for out in files {
+      switch out {
+      case let .toPublisher(binary, data): session.viewer?.sendFiles(data, binary: binary)
+      case let .toLink(key, binary, data): session.links[key]?.send(.files(binary: binary, data: data))
+      }
+    }
+  }
+
   private func broadcast(_ session: Session, state: String, reason: String? = nil) {
     session.state = state
     let frame = ViewerLinkMessage(type: "state", state: state, reason: reason).frame()
@@ -470,6 +461,7 @@ public final class HelperViewers: @unchecked Sendable {
     session.links[key] = nil
     session.mainLinks.remove(key)
     session.linkBundles[key] = nil
+    deliver(session.files.linkClosed(key), in: session)
     if session.links.isEmpty {
       finish(session, reason: "viewer_closed", notifyPeer: true)
       return
