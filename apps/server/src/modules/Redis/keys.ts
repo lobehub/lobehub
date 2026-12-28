@@ -378,6 +378,16 @@ export const RedisKeys = {
      * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
      */
     topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
+    /**
+     * Circuit breaker of the background topic summary for one payer and model.
+     * Full key: aiGeneration:topic_summary_breaker:v1:{userId}:{workspaceId}:{provider}:{model}:{part}
+     */
+    topicSummaryBreaker: (
+      target: { model: string; provider: string; userId: string; workspaceId?: string },
+      part: 'failures' | 'open' | 'opens' | 'probe',
+    ): string =>
+      // Users name their own providers and models, so either may contain the separator.
+      `topic_summary_breaker:v1:${target.userId}:${target.workspaceId ?? ''}:${encodeURIComponent(target.provider)}:${encodeURIComponent(target.model)}:${part}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.

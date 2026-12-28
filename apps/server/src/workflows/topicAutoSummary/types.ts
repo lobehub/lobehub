@@ -13,9 +13,13 @@ export interface DispatchTopicAutoSummaryPayload {
   lookbackHours?: number;
   maxTopics?: number;
   pageSize?: number;
+  /** Set by the dispatch for its next page: payers whose summary model keeps failing. */
+  pausedPayers?: string[];
   /** Set by the dispatch for its next page: payers this run already found without budget. */
   payersWithoutBudget?: string[];
   processed?: number;
+  /** Set by the dispatch for its next page: topics this run skipped so far for a paused payer. */
+  skippedPaused?: number;
   /** Set by the dispatch for its next page: topics this run skipped so far for lack of budget. */
   skippedWithoutBudget?: number;
 }

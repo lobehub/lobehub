@@ -65,6 +65,10 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `topicSummaryLease`: one background summary at a time per topic, for ten minutes at most, so a step
   QStash delivers again does not call the model while the first delivery still waits for it. Without
   Redis every run goes on; the write fence in the database then keeps the first summary.
+- `topicSummaryBreaker`: stops the background topic summary from calling a model that keeps failing,
+  per user, workspace, provider and model. Three failed calls in a row open it for 30 minutes; then
+  one call goes through, and a failure doubles the pause, up to 24 hours. Closed without Redis; the
+  retry limit each topic keeps in its metadata still bounds the calls.
 - `agentIdentity`: replay claims on agent-account provider webhooks, one per provider event
   id, in the `agent-identity` namespace. `releaseWebhookEvent` gives a claim back when the
   delivery failed after it was claimed. Without Redis the claim falls back to a process-local one.

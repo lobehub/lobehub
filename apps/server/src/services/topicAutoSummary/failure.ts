@@ -9,8 +9,8 @@ import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
  * turned ordinary provider hiccups into a steady stream of 5xx responses.
  *
  * - `retryable`: the same request may succeed later (timeout, network, 429,
- *   5xx). The topic's watermark is left untouched, so the next dispatch run
- *   picks it up again.
+ *   5xx). The topic's watermark is left untouched, so a later dispatch run
+ *   picks it up again, until the topic runs out of retries.
  * - `settled`: the same request will fail the same way on every attempt (4xx,
  *   bad credentials, no quota, provider content filter, unparsable structured
  *   output). Retrying only calls, and possibly bills, the model again, so the
