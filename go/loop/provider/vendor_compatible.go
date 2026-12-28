@@ -25,6 +25,11 @@ var (
 	}
 	volcengine = openAIRuntime{
 		baseURL: "https://ark.cn-beijing.volces.com/api/v3", payload: volcenginePayload, responses: volcengineResponsesPayload,
+		// Their reasoning comes encrypted, and only the Responses API takes it back.
+		defaultResponses: []string{"doubao-seed-", "coze-"},
+		prepare: func(body *js.Object) (*js.Object, *js.Object) {
+			return body.Without("safety_identifier"), nil
+		},
 	}
 	xiaomi = openAIRuntime{baseURL: "https://api.xiaomimimo.com/v1", payload: xiaomiPayload, supportsAudio: true}
 )
@@ -375,8 +380,8 @@ func volcengineResponsesPayload(_ *conversion, payload *js.Object) *js.Object {
 			"function", js.Obj("sources", []any{"douyin", "moji", "toutiao"}), "type", "web_search",
 		))
 	}
-	body := payload.Without("deploymentName", "enabledSearch", "model", "tools", "thinking", "reasoning_effort").
-		Set("model", deployment(payload)).Set("tools", tools)
+	body := payload.Without("deploymentName", "enabledSearch", "model", "response_format", "text", "tools", "thinking", "reasoning_effort").
+		Set("model", deployment(payload)).Set("text", responsesTextFormat(payload)).Set("tools", tools)
 	setVolcengineReasoning(body, payload, true)
 	return body
 }
