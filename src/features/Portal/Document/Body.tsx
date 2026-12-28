@@ -279,11 +279,7 @@ const DocumentBody = memo(() => {
           )}
         </div>
         {renderMode.mode === 'editor' && (
-          <TableOfContents
-            contentRef={scrollRef}
-            scrollRef={scrollRef}
-            onVisibleChange={setTocVisible}
-          />
+          <TableOfContents editor={editor} scrollRef={scrollRef} onVisibleChange={setTocVisible} />
         )}
         {renderMode.mode !== 'file' && <TodoList />}
         {commentable && <CommentDock />}
