@@ -80,6 +80,20 @@ final class Access: @unchecked Sendable {
     lock.withLock { source.map { $0.kind == .display || $0.kind == .window } ?? false }
   }
 
+  /// The clipboard the viewer's clipboard messages reach: this Mac's while its desktop or a window
+  /// of it is streamed (a remote app opened from the Dock streams windows with no source selected),
+  /// a Simulator's or phone's own while that is the source.
+  func clipboard(mac: ClipboardBackend) -> ClipboardBackend? {
+    if streamingDesktop { return mac }
+    if let deviceClipboard { return deviceClipboard }
+    return streamedWindows.isEmpty ? nil : mac
+  }
+
+  /// Whether this Mac's clipboard is kept in sync with the viewer's.
+  var syncsMacClipboard: Bool {
+    desktopAllowed && (streamingDesktop || (deviceClipboard == nil && !streamedWindows.isEmpty))
+  }
+
   /// Where what is streamed is now, in global points.
   func frame() -> CGRect? {
     switch lock.withLock({ source }) {

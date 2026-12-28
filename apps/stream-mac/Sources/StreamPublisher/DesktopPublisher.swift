@@ -134,9 +134,9 @@ public final class DesktopPublisher: @unchecked Sendable {
     let access = access
     let send: (ClipboardWire) -> Void = { [session] wire in session.sendClipboard(wire.data, binary: wire.binary) }
     clipboard = ClipboardServer(
-      backend: { [pasteboard = options.pasteboard] in access.streamingDesktop ? pasteboard : access.deviceClipboard },
+      backend: { [pasteboard = options.pasteboard] in access.clipboard(mac: pasteboard) },
       send: send,
-      sync: PublisherClipboardSync(queue: clipboardQueue, allowed: { access.desktopAllowed && access.streamingDesktop },
+      sync: PublisherClipboardSync(queue: clipboardQueue, allowed: { access.syncsMacClipboard },
                                    pasteboard: options.pasteboard, send: send))
     var placer: (@Sendable ([URL], (x: Double, y: Double), Int?) async -> DropOutcome)?
     if let place = options.place {
