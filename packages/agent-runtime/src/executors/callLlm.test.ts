@@ -835,8 +835,13 @@ describe('callLlm executor', () => {
       );
     });
 
-    it('uses the model the user picked after a switch away from another one', async () => {
-      const transport = createCallTransport();
+    it('uses the model the user picked after a switch away from another one, and may switch again', async () => {
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const runAttempt = vi
+        .fn()
+        .mockResolvedValueOnce({ error: blocked(), ok: false, output: createAttemptOutput('') })
+        .mockResolvedValueOnce({ ok: true, output: createAttemptOutput('answer') });
+      const transport = createCallTransport({ policy, runAttempt });
 
       await callLlm(createHost(transport.llm))(
         {
@@ -856,9 +861,23 @@ describe('callLlm executor', () => {
         createState(),
       );
 
-      expect(transport.runAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({ model: 'gpt-4' }),
-      );
+      expect(runAttempt).toHaveBeenNthCalledWith(1, expect.objectContaining({ model: 'gpt-4' }));
+      expect(runAttempt).toHaveBeenNthCalledWith(2, expect.objectContaining({ model: 'glm' }));
+    });
+
+    it('switches once per run', async () => {
+      const error = blocked();
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const runAttempt = vi
+        .fn()
+        .mockResolvedValue({ error, ok: false, output: createAttemptOutput('') });
+      const { llm } = createCallTransport({ policy, runAttempt });
+
+      await expect(
+        callLlm(createHost(llm))(instruction, { ...createState(), modelFallback: fallback }),
+      ).rejects.toBe(error);
+
+      expect(policy.resolveFallback).not.toHaveBeenCalled();
     });
 
     it('ends with the first error when the other model fails too', async () => {

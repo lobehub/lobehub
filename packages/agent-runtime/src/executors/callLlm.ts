@@ -694,8 +694,10 @@ export const callLlm =
           failed = value;
         });
       } catch (error) {
+        // One switch per run. A switch away from a model the user no longer uses does not count.
+        if (state.modelFallback || activeFallback) throw error;
         // Only a call that showed the user nothing may start over on another model.
-        if (!failed || failed.interrupted || hasOutput(failed.output) || knownFallback) throw error;
+        if (!failed || failed.interrupted || hasOutput(failed.output)) throw error;
 
         const fallback = await resolveModelFallback(llm, prepared, error);
         if (!fallback) throw error;
