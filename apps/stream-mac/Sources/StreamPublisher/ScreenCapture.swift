@@ -4,7 +4,15 @@ import MacMediaFacade
 
 /// The desktop or one of its windows, captured and encoded by mac-media (the pipeline the Electron
 /// addon's VideoStream runs). Frames arrive on a capture queue, not the caller's.
-public final class ScreenCapture: @unchecked Sendable {
+/// What the publisher's selected source streams from: a capture here, or a phone's own encoder.
+protocol VideoSource: AnyObject, Sendable {
+  func requestKeyframe()
+  func setBitrate(_ bitsPerSecond: Int)
+  /// No frame arrives after it returns.
+  func close()
+}
+
+public final class ScreenCapture: VideoSource, @unchecked Sendable {
   public enum Target: Equatable, Sendable {
     case display
     case window(UInt32)

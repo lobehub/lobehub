@@ -6,18 +6,89 @@ import StreamProtocol
 /// at their own size with their own input, clipboard and sound (host/sources, publisherController.ts).
 /// A Simulator is this Mac's own toy: it needs no desktop consent and no Screen Recording.
 extension DesktopPublisher {
-  /// The sources, once the Simulators are listed (simctl takes a moment, off the control queue).
+  /// The sources, once the Simulators (and, for a viewer that asks, the phones) are listed: simctl
+  /// and adb take a moment, off the control queue.
   func sendSources() {
+    let phones = hello?.android == true
     Task.detached { [weak self] in
       var simulators: [SimulatorEntry] = []
       var reason: String?
       do { simulators = try Simulators.list() } catch { reason = "Xcode's Simulator is not available on the streamed Mac." }
+      let android = phones ? Self.listPhones() : nil
       self?.queue.async {
         guard let self, !self.closed else { return }
         var sources = ControlMessage.Sources(display: .init(available: true), simulators: simulators,
                                              simulatorsUnavailableReason: reason)
         sources.windows = true
+        if let android {
+          sources.android = android.phones
+          sources.androidUnavailableReason = android.reason
+          self.sentPhones = android.phones
+          self.watchPhones()
+        }
         self.session.sendControl(.sources(sources))
+      }
+    }
+  }
+
+  static func listPhones() -> (phones: [AndroidEntry], reason: String?) {
+    guard let adb = Adb.find() else {
+      return ([], "adb was not found on the streamed computer. Install Android Platform Tools there.")
+    }
+    return ((try? Adb.devices(adb)) ?? [], nil)
+  }
+
+  /// Every 2 s: a phone plugged in or out sends the sources again.
+  func watchPhones() {
+    guard phoneWatch == nil else { return }
+    let timer = DispatchSource.makeTimerSource(queue: .global())
+    timer.schedule(deadline: .now() + 2, repeating: 2)
+    timer.setEventHandler { [weak self] in
+      let phones = Self.listPhones().phones
+      self?.queue.async {
+        guard let self, !self.closed, phones != self.sentPhones else { return }
+        self.sendSources()
+      }
+    }
+    phoneWatch = timer
+    timer.resume()
+  }
+
+  /// Pushes scrcpy's server and starts the phone's stream off the control queue (seconds), then makes
+  /// it current unless a newer selection came meanwhile.
+  func selectAndroid(_ serial: String, generation current: Int) {
+    let bitrate = AimdController(Bitrate.profile(.simulator, link: session.link)).current
+    let source = StreamSource.android(serial: serial)
+    let selected = SelectedOnce(session: session, codec: .h264, source: source)
+    session.useCodec(.h264)
+    Task.detached { [weak self, session] in
+      guard let self else { return }
+      guard let adb = Adb.find() else {
+        self.queue.async { self.sendError("adb_missing", "adb was not found on the streamed computer. Install Android Platform Tools there.") }
+        return
+      }
+      let stream: AndroidStream
+      let model: String
+      do {
+        let jar = try ScrcpyServer.ensure()
+        model = ((try? Adb.devices(adb)) ?? []).first { $0.serial == serial }?.model ?? serial
+        stream = try AndroidStream(adb: adb, serial: serial, serverJar: jar, bitRate: bitrate, onFrame: { frame in
+          selected.announce(width: frame.width, height: frame.height)
+          _ = session.sendVideo(frame.data, codec: .h264, paramSets: frame.paramSets, captureUs: frame.captureUs)
+        }, onStopped: { [weak self] message in self?.queue.async { self?.captureStopped(source, message) } })
+      } catch {
+        self.queue.async { self.sendError("source_unavailable", "\(error)") }
+        return
+      }
+      self.queue.async {
+        guard !self.closed, current == self.generation else { stream.close(); return }
+        self.link = session.link
+        self.aimd = AimdController(Bitrate.profile(.simulator, link: self.link))
+        self.phoneNames[serial] = model
+        var active = Active(source: source, capture: stream, input: nil, watcher: nil)
+        active.device = stream
+        active.clipboard = AndroidClipboard(stream: stream)
+        self.activate(active)
       }
     }
   }

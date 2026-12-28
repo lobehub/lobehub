@@ -60,7 +60,7 @@ public struct DesktopPublisherOptions: Sendable {
 public final class DesktopPublisher: @unchecked Sendable {
   struct Active {
     var source: StreamSource
-    var capture: ScreenCapture
+    var capture: VideoSource
     var input: PointerKeyboard?
     var watcher: DispatchSourceTimer?
     /// A Simulator's or phone's own input, clipboard and sound.
@@ -84,6 +84,10 @@ public final class DesktopPublisher: @unchecked Sendable {
   var active: Active?
   /// The names of Simulators selected, for the streaming indicator.
   var simulatorNames: [String: String] = [:]
+  var phoneNames: [String: String] = [:]
+  /// adb's phone list, polled while a viewer that streams phones is here.
+  var phoneWatch: DispatchSourceTimer?
+  var sentPhones: [AndroidEntry]?
   var aimd = AimdController(Bitrate.profile(.display, link: nil))
   var link: StreamLink?
   private var lastEncoderReportMs = -Double.infinity
@@ -163,6 +167,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       generation += 1
       closeActive()
       activityTimer?.cancel()
+    phoneWatch?.cancel()
       windowStreams.closeAll()
       windowInput?.close()
       windowInput = nil
@@ -256,6 +261,11 @@ public final class DesktopPublisher: @unchecked Sendable {
       selectSimulator(udid, generation: current)
       return
     }
+    if case let .android(serial) = source {
+      // A phone plugged into this Mac is the person's own: they allow it like the desktop.
+      withConsent(generation: current) { [self] in selectAndroid(serial, generation: current) }
+      return
+    }
     guard source.kind == .display || source.kind == .window else {
       sendError("source_unavailable", "This Mac streams its desktop, its windows and its Simulators here; choose one of those.")
       return
@@ -309,16 +319,22 @@ public final class DesktopPublisher: @unchecked Sendable {
   func openNow(_ source: StreamSource) {
     closeActive()
     do {
-      active = try open(source)
-      access.update(desktopAllowed: desktopAllowed, active: active.map { ($0.source, $0.input != nil) }, link: link)
-      access.deviceClipboard = active?.clipboard
-      announce(source)
-      activateExtras(source)
+      activate(try open(source))
     } catch let failure as SourceFailure {
       sendError(failure.code, failure.message)
     } catch {
       sendError("source_unavailable", "\(error)")
     }
+  }
+
+  /// Makes an opened source the current one: input, clipboard, cursor and sound follow it.
+  func activate(_ next: Active) {
+    closeActive()
+    active = next
+    access.update(desktopAllowed: desktopAllowed, active: (next.source, next.input != nil), link: link)
+    access.deviceClipboard = next.clipboard
+    announce(next.source)
+    activateExtras(next.source)
   }
 
   private struct SourceFailure: Error { var code: String; var message: String }
@@ -432,6 +448,8 @@ public final class DesktopPublisher: @unchecked Sendable {
       options.onPublishing?(viewerName, PublishingSource(kind: "window", name: name))
     case let .simulator(udid):
       options.onPublishing?(viewerName, PublishingSource(kind: "simulator", name: simulatorNames[udid] ?? udid))
+    case let .android(serial):
+      options.onPublishing?(viewerName, PublishingSource(kind: "android", name: phoneNames[serial] ?? serial))
     default:
       options.onPublishing?(viewerName, PublishingSource(kind: "display", name: nil))
     }
@@ -578,7 +596,7 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   /// Cursor, lock screen and sound follow the source that just opened.
   private func activateExtras(_ source: StreamSource) {
-    if case .simulator = source {
+    if source.kind == .simulator || source.kind == .android {
       cursor.stop()
       applyAudio()
       return
@@ -596,6 +614,11 @@ public final class DesktopPublisher: @unchecked Sendable {
   /// The desktop's sound is captured with its picture; the switch only gates it.
   private func applyAudio() {
     guard let current = active else { return }
+    if case .android = current.source {
+      // A phone streams no sound yet.
+      session.sendControl(.audio(.init(enabled: false)))
+      return
+    }
     if case let .simulator(udid) = current.source {
       // A Simulator starts silent: its sound is not the viewer's desktop.
       let enabled = audioChoice ?? false

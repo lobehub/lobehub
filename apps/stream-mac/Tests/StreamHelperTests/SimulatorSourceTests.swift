@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import StreamLink
 import StreamPublisher
@@ -53,4 +54,44 @@ func aViewerSeesABootedSimulatorWithItsBody() async throws {
   }
   // No consent was asked, so none was refused.
   #expect(!controls().contains { if case let .error(e) = $0 { e.code == "consent_denied" } else { false } })
+}
+
+@Test func aViewerThatStreamsPhonesGetsAdbsPhonesInItsSources() async throws {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lh-adb-\(UUID().uuidString.prefix(6))")
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let adb = dir.appendingPathComponent("adb")
+  try "#!/bin/sh\necho 'List of devices attached'\necho '1A2B3C4D device usb:1-2 model:Pixel_8_Pro transport_id:1'\n"
+    .write(to: adb, atomically: true, encoding: .utf8)
+  chmod(adb.path, 0o755)
+  setenv("ADB", adb.path, 1)
+  defer { unsetenv("ADB") }
+
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "phone.viewer")))
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+  defer { app.close() }
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"android":true}"#.utf8))).frame())
+  try await eventually(10) {
+    received.messages.contains { message in
+      guard message.type == "control", let data = message.message?.data, case let .sources(s)? = StreamProtocol.parseControl(data) else { return false }
+      return s.android == [AndroidEntry(model: "Pixel 8 Pro", serial: "1A2B3C4D", state: .device)]
+    }
+  }
 }
