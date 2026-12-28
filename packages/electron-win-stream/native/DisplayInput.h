@@ -24,9 +24,13 @@ class DisplayInput {
   void Close();
 
  private:
+  void ReleaseRefused();
+
   bool closed_ = false;
   std::array<bool, 3> buttons_{};
   std::set<uint32_t> heldKeys_;
+  // Key releases SendInput turned away, tried again before the next key and at Close().
+  std::set<uint32_t> refusedUps_;
   // Wheel travel below one unit of mouseData, kept for the next event.
   double wheelX_ = 0;
   double wheelY_ = 0;

@@ -142,6 +142,8 @@ class EncoderBase : public Encoder {
 
   uint64_t outputs() const override { return outputs_.load(); }
   uint64_t inputs() const override { return inputs_.load(); }
+  double lastOutputUs() const override { return lastOutputUs_.load(); }
+  bool failed() const override { return failed_.load(); }
   const std::string &name() const override { return name_; }
   bool hardware() const override { return hardware_; }
 
@@ -189,8 +191,10 @@ class EncoderBase : public Encoder {
 
   ComPtr<ICodecAPI> codec_;
   std::mutex codecMutex_;
+  std::atomic<bool> failed_{false};
 
  private:
+  std::atomic<double> lastOutputUs_{0};
   void Deliver(IMFSample *sample) {
     ComPtr<IMFMediaBuffer> buffer;
     if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return;
@@ -214,6 +218,7 @@ class EncoderBase : public Encoder {
       }
     }
     out.encodedUs = NowUs();
+    lastOutputUs_ = out.encodedUs;
     outputs_++;
     if (sink_) sink_(std::move(out));
   }
@@ -318,11 +323,21 @@ class HardwareEncoder final : public EncoderBase {
       // Events first: output to hand on, and how many frames the encoder will take.
       while (true) {
         ComPtr<IMFMediaEvent> event;
-        if (FAILED(generator_->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event))) break;
+        HRESULT hr = generator_->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event);
+        if (hr == MF_E_NO_EVENTS_AVAILABLE) break;
+        if (FAILED(hr)) {
+          Fail("GetEvent", hr);
+          break;
+        }
         MediaEventType type = MEUnknown;
         event->GetType(&type);
         if (type == METransformNeedInput) credits++;
         else if (type == METransformHaveOutput) DrainOne(mft_.Get(), outputFlags_, outputSize_);
+        else if (type == MEError) {
+          HRESULT status = S_OK;
+          event->GetStatus(&status);
+          Fail("MEError", status);
+        }
       }
       if (uint32_t bitrate = bitrate_.exchange(0)) {
         SetCodecValue(codec_.Get(), CODECAPI_AVEncCommonMeanBitRate, bitrate);
@@ -333,6 +348,11 @@ class HardwareEncoder final : public EncoderBase {
       {
         std::unique_lock<std::mutex> lock(slotMutex_);
         if (stop_) return;
+        // A failed encoder takes nothing more; the stream replaces it (DisplayStream::Watch).
+        if (failed_) {
+          wake_.wait(lock, [this] { return stop_; });
+          return;
+        }
         if (credits > 0 && waiting_) {
           frame = std::move(waiting_);
           captureUs = waitingUs_;
@@ -344,9 +364,22 @@ class HardwareEncoder final : public EncoderBase {
       }
       if (keyframe_.exchange(false)) SetCodecValue(codec_.Get(), CODECAPI_AVEncVideoForceKeyFrame, 1);
       credits--;
-      Submit(frame.Get(), captureUs);
+      if (Submit(frame.Get(), captureUs)) {
+        submitFailures_ = 0;
+      } else {
+        // The encoder still wants a frame: the credit stays.
+        credits++;
+        if (++submitFailures_ >= kMaxSubmitFailures) Fail("ProcessInput", E_FAIL);
+      }
     }
   }
+
+  void Fail(const char *what, HRESULT hr) {
+    if (!failed_.exchange(true)) Trace("encoder: %s failed (0x%08lx)", what, static_cast<unsigned long>(hr));
+  }
+
+  static constexpr int kMaxSubmitFailures = 30;
+  int submitFailures_ = 0;
 
   bool stopping() {
     std::lock_guard<std::mutex> lock(slotMutex_);

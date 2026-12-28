@@ -39,6 +39,10 @@ class Encoder {
   // Frames handed to Encode() that produced output so far.
   virtual uint64_t outputs() const = 0;
   virtual uint64_t inputs() const = 0;
+  // When the last output came, 0 before the first (NowUs()).
+  virtual double lastOutputUs() const = 0;
+  // The encoder reported an error or keeps refusing frames: it will produce nothing more.
+  virtual bool failed() const = 0;
   virtual const std::string &name() const = 0;
   virtual bool hardware() const = 0;
 };

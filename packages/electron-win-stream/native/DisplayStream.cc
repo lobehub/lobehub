@@ -41,6 +41,27 @@ constexpr double kFirstOutputTimeoutUs = 1'500'000;
 constexpr auto kWatchInterval = std::chrono::milliseconds(50);
 // A keyframe asked for while the screen is still is made from the last frame after this long.
 constexpr double kKeyframeRepeatUs = 50'000;
+// An encoder whose output stops for this long while frames keep arriving is replaced.
+constexpr double kStallUs = 2'000'000;
+constexpr double kStallWindowUs = 200'000;
+
+// A string as the inside of a JSON string literal; encoder names and system messages are text.
+std::string JsonEscape(const std::string &text) {
+  std::string escaped;
+  for (unsigned char c : text) {
+    if (c == '"' || c == '\\') {
+      escaped.push_back('\\');
+      escaped.push_back(static_cast<char>(c));
+    } else if (c < 0x20) {
+      char code[8];
+      snprintf(code, sizeof(code), "\\u%04x", c);
+      escaped += code;
+    } else {
+      escaped.push_back(static_cast<char>(c));
+    }
+  }
+  return escaped;
+}
 
 std::string HrText(const char *what, HRESULT hr) {
   char buffer[96];
@@ -166,14 +187,7 @@ class DisplayStreamImpl {
             L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsCursorCaptureEnabled")) {
       session_.IsCursorCaptureEnabled(true);
     }
-    // Windows 11 can leave out the yellow border; Windows 10 always draws it.
-    if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
-            L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired")) {
-      try {
-        session_.IsBorderRequired(false);
-      } catch (...) {
-      }
-    }
+    // The yellow capture border stays: it tells the person at this PC that the screen is streamed.
     session_.StartCapture();
     return {};
   }
@@ -372,7 +386,12 @@ class DisplayStreamImpl {
     frame.width = options_.width;
     frame.height = options_.height;
     if (frame.unit.data.empty()) return;
-    frames_(std::move(frame));
+    // A frame the caller could not take leaves the viewer decoding against a reference it never
+    // got, with no gap in the RTP sequence to notice: a keyframe repairs it.
+    if (!frames_(std::move(frame))) {
+      queueDropped_++;
+      keyframeSoon_ = true;
+    }
   }
 
   // Falls back from a hardware encoder that stays silent, and re-encodes the last frame for a
@@ -384,16 +403,26 @@ class DisplayStreamImpl {
       if (closing_) break;
       double now = NowUs();
       bool silent = false;
+      bool broken = false;
       {
         std::lock_guard<std::mutex> encodeLock(encodeMutex_);
-        silent = encoder_ && encoder_->hardware() && encoder_->outputs() == 0 && firstInputUs_ > 0 &&
-                 now - firstInputUs_ > kFirstOutputTimeoutUs;
+        if (encoder_) {
+          silent = encoder_->hardware() && encoder_->outputs() == 0 && firstInputUs_ > 0 &&
+                   now - firstInputUs_ > kFirstOutputTimeoutUs;
+          // Frames keep coming but nothing has come out for a while: a driver reset or an encoder
+          // error the encoder did not report.
+          bool stalled = encoder_->outputs() > 0 && now - lastFrameUs_.load() < kStallWindowUs &&
+                         now - encoder_->lastOutputUs() > kStallUs;
+          broken = encoder_->failed() || stalled;
+        }
       }
-      if (silent) Fallback();
+      if (silent || broken) Fallback();
+      if (keyframeSoon_.exchange(false)) RequestKeyframe();
       double asked = keyframeAskedUs_.load();
-      if (asked > 0 && lastNv12_ && now - asked > kKeyframeRepeatUs && lastFrameUs_ < asked) {
+      ID3D11Texture2D *last = lastNv12_.load();
+      if (asked > 0 && last && now - asked > kKeyframeRepeatUs && lastFrameUs_ < asked) {
         keyframeAskedUs_ = 0;
-        Encode(lastNv12_, now);
+        Encode(last, now);
       }
     }
   }
@@ -406,25 +435,26 @@ class DisplayStreamImpl {
       firstInputUs_ = 0;
     }
     std::string failed = old ? old->name() : "";
+    bool wasHardware = old && old->hardware();
     Trace("fallback: %s produced no output", failed.c_str());
     old.reset();
+    // Nothing comes after the software encoder: the stream ends rather than freezing.
+    if (!wasHardware) {
+      Stopped("The video encoder stopped: " + failed);
+      return;
+    }
     std::string error = OpenEncoder();
     if (!error.empty()) {
       Stopped("The video encoder stopped: " + error);
       return;
     }
     RequestKeyframe();
-    if (events_) events_("{\"type\":\"encoder-fallback\",\"from\":\"" + failed + "\"}");
+    if (events_) events_("{\"type\":\"encoder-fallback\",\"from\":\"" + JsonEscape(failed) + "\"}");
   }
 
   void Stopped(const std::string &message) {
     if (stoppedSent_.exchange(true) || !events_) return;
-    std::string escaped;
-    for (char c : message) {
-      if (c == '"' || c == '\\') escaped.push_back('\\');
-      escaped.push_back(c);
-    }
-    events_("{\"type\":\"stopped\",\"message\":\"" + escaped + "\"}");
+    events_("{\"type\":\"stopped\",\"message\":\"" + JsonEscape(message) + "\"}");
   }
 
   void Teardown() {
@@ -474,7 +504,8 @@ class DisplayStreamImpl {
   UINT inputWidth_ = 0;
   UINT inputHeight_ = 0;
   size_t ring_ = 0;
-  ID3D11Texture2D *lastNv12_ = nullptr;
+  std::atomic<ID3D11Texture2D *> lastNv12_{nullptr};
+  std::atomic<bool> keyframeSoon_{false};
   std::atomic<double> lastFrameUs_{0};
 
   std::mutex encodeMutex_;
@@ -501,6 +532,5 @@ void DisplayStream::RequestKeyframe() { impl_->RequestKeyframe(); }
 void DisplayStream::SetBitrate(uint32_t bitrate) { impl_->SetBitrate(bitrate); }
 DisplayStreamStats DisplayStream::Stats() const { return impl_->Stats(); }
 void DisplayStream::Close() { impl_->Close(); }
-void DisplayStream::CountQueueDrop() { impl_->queueDropped_++; }
 
 }  // namespace lobe

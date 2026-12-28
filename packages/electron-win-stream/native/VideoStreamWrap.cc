@@ -1,5 +1,7 @@
 #include "VideoStreamWrap.h"
 
+#include <algorithm>
+
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -55,7 +57,8 @@ class VideoStreamWrap : public Napi::ObjectWrap<VideoStreamWrap> {
     // Even sizes, as NV12 and the encoders need.
     streamOptions.width = IntOption(options, "width", 0) & ~1;
     streamOptions.height = IntOption(options, "height", 0) & ~1;
-    streamOptions.frameRate = IntOption(options, "frameRate", 60);
+    // A sample duration divides by it: at least one frame a second.
+    streamOptions.frameRate = std::max(1, IntOption(options, "frameRate", 60));
     streamOptions.bitrate = static_cast<uint32_t>(IntOption(options, "bitrate", 8'000'000));
     if (streamOptions.width < 16 || streamOptions.height < 16) {
       Napi::RangeError::New(env, "width and height are required").ThrowAsJavaScriptException();
@@ -69,7 +72,7 @@ class VideoStreamWrap : public Napi::ObjectWrap<VideoStreamWrap> {
     }
     try {
       stream_ = std::make_unique<DisplayStream>(
-          streamOptions, [this](VideoFrameOut &&frame) { DeliverFrame(std::move(frame)); },
+          streamOptions, [this](VideoFrameOut &&frame) { return DeliverFrame(std::move(frame)); },
           [this](std::string &&event) { DeliverEvent(std::move(event)); });
     } catch (const std::exception &error) {
       ReleaseCallbacks();
@@ -83,7 +86,7 @@ class VideoStreamWrap : public Napi::ObjectWrap<VideoStreamWrap> {
   }
 
  private:
-  void DeliverFrame(VideoFrameOut &&frame) {
+  bool DeliverFrame(VideoFrameOut &&frame) {
     auto *data = new VideoFrameOut(std::move(frame));
     napi_status status = frames_.NonBlockingCall(data, [](Napi::Env env, Napi::Function callback, VideoFrameOut *out) {
       std::unique_ptr<VideoFrameOut> owned(out);
@@ -102,10 +105,8 @@ class VideoStreamWrap : public Napi::ObjectWrap<VideoStreamWrap> {
       }
       callback.Call({frame});
     });
-    if (status != napi_ok) {
-      delete data;
-      if (stream_) stream_->CountQueueDrop();
-    }
+    if (status != napi_ok) delete data;
+    return status == napi_ok;
   }
 
   void DeliverEvent(std::string &&event) {

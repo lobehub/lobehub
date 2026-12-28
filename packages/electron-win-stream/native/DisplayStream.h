@@ -32,7 +32,8 @@ struct DisplayStreamStats {
   bool hardware = false;
 };
 
-using FrameSink = std::function<void(VideoFrameOut &&)>;
+// Returns false when the frame could not be delivered: it is counted and a keyframe follows.
+using FrameSink = std::function<bool(VideoFrameOut &&)>;
 // Events as JSON, as electron-mac-stream sends them: {"type":"stopped","message":...}.
 using EventSink = std::function<void(std::string &&)>;
 
@@ -53,8 +54,6 @@ class DisplayStream {
   void SetBitrate(uint32_t bitrate);
   DisplayStreamStats Stats() const;
   void Close();
-  // A frame the caller could not deliver, counted in Stats().queueDropped.
-  void CountQueueDrop();
 
  private:
   std::unique_ptr<DisplayStreamImpl> impl_;

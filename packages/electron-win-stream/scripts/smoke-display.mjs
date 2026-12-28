@@ -2,7 +2,9 @@
 // few seconds into an Annex-B .h264 file, asks for a keyframe and a lower bitrate halfway, and
 // prints frames, keyframes, bitrate and encoder each second.
 // node scripts/smoke-display.mjs [--seconds 10] [--width 1920 --height 1080] [--out display.h264]
-//   [--keep-bitrate] [--no-keyframe] [--default-timer]
+//   [--keep-bitrate] [--no-keyframe] [--default-timer] [--stall-ms N]
+// --stall-ms blocks the JS thread for N ms at second 3, as a busy stream host would: frames that
+// cannot be queued are dropped and a keyframe must follow (keyAfterStallMs).
 import { createWriteStream } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -33,6 +35,9 @@ const toAnnexB = (frame) => {
   return Buffer.concat(parts);
 };
 
+const stallMs = Number(arg('stall-ms', 0));
+let stallEndedAt;
+let keyAfterStall;
 let frames = 0;
 let keys = 0;
 let bytes = 0;
@@ -52,6 +57,7 @@ const video = stream.openDisplayStream(
       encodeMs += (frame.encodedUs - frame.captureUs) / 1000;
       if (frame.key) {
         keys++;
+        if (stallEndedAt && keyAfterStall === undefined) keyAfterStall = Date.now() - stallEndedAt;
         if (requestedAt && firstKeyAfterRequest === undefined)
           firstKeyAfterRequest = Date.now() - requestedAt;
       }
@@ -79,6 +85,11 @@ const tick = setInterval(() => {
   keys = 0;
   bytes = 0;
   encodeMs = 0;
+  if (stallMs && second === 3) {
+    const until = Date.now() + stallMs;
+    while (Date.now() < until);
+    stallEndedAt = Date.now();
+  }
   if (second === Math.floor(seconds / 2) && !process.argv.includes('--no-keyframe')) {
     requestedAt = Date.now();
     video.requestKeyframe();
@@ -89,9 +100,20 @@ const tick = setInterval(() => {
 }, 1000);
 setTimeout(() => {
   clearInterval(tick);
+  const finalStats = video.stats();
   video.close();
   out.end(() => {
     console.log('total', total, 'keyframeAfterRequestMs', firstKeyAfterRequest ?? 'none');
+    if (stallMs) {
+      console.log(
+        'stall',
+        stallMs,
+        'queueDropped',
+        finalStats.queueDropped,
+        'keyAfterStallMs',
+        keyAfterStall ?? 'none',
+      );
+    }
     console.log('DONE');
   });
 }, seconds * 1000);
