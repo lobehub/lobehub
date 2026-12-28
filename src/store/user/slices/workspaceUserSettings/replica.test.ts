@@ -380,7 +380,10 @@ describe('workspace user preference replica', () => {
         SWRConfig,
         { value: { dedupingInterval: 0, provider: () => cache } },
         createElement(MutateBridge),
-        createElement(Activity, { mode: visible ? 'visible' : 'hidden' }, createElement(Probe)),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
       );
 
     const { rerender } = render(renderTree(true));
