@@ -18,11 +18,12 @@ export class ProviderSkillsBuiltin implements SkillMountProvider {
   // content, so device-only skills (agent-browser) stay browsable here —
   // executability gating lives in the runtime entry points (SkillEngine /
   // skills / activator). Business connector skills are builtins at runtime,
-  // so their content is browsable here too.
+  // so their content is browsable here too, except one the user may not open:
+  // a file view would hand out its text without even asking the model.
   private async loadSkills(): Promise<BuiltinSkill[]> {
     // A failed business load still leaves the builtin skills browsable.
     const business = await loadBusinessConnectorSkills().catch(() => []);
-    return [...builtinSkills, ...business];
+    return [...builtinSkills, ...business.filter((skill) => !skill.contentPrivate)];
   }
 
   async get(input: SkillMountProviderRequest): Promise<SkillMountNode> {
