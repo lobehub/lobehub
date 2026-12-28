@@ -365,11 +365,14 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               tags: agent.tags,
               title: agent.title,
             },
+            profile: agent.profile ?? undefined,
           };
 
           const parts: string[] = [];
           parts.push(...agentIdentityLines(detail.meta));
           if (detail.meta.description) parts.push(detail.meta.description);
+          if (detail.profile)
+            parts.push(`Character card (profile): ${JSON.stringify(detail.profile)}`);
           if (detail.config.model)
             parts.push(`Model: ${detail.config.provider || ''}/${detail.config.model}`);
           if (detail.config.plugins?.length) {
@@ -544,7 +547,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
 
       updateAgent: async (params: UpdateAgentParams): Promise<ToolExecutionResult> => {
         try {
-          const { agentId } = params;
+          const { agentId, profile } = params;
           let { config, meta } = params;
 
           // Existence guard: a Drizzle UPDATE on a missing/foreign agent row is a
@@ -587,6 +590,14 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           if (meta && Object.keys(meta).length > 0) {
             await agentModel.update(agentId, meta as Record<string, unknown>);
             updatedParts.push(`meta: ${Object.keys(meta).join(', ')}`);
+          }
+
+          // The character card is authored as a whole: send every field to keep,
+          // and write it through the same config path as the profile studio so
+          // artwork files are bound and the write lock is respected.
+          if (profile && Object.keys(profile).length > 0) {
+            await agentService.updateAgentConfig(agentId, { profile });
+            updatedParts.push('profile');
           }
 
           if (updatedParts.length === 0) {
