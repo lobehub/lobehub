@@ -19,6 +19,13 @@ const n = setNamespace('label');
 const LIST_PARAMS = {} as Record<string, never>;
 
 /**
+ * Collapse repeated mounts within this window (e.g. revealing Home inside
+ * `<Activity>`). Label mutations call `refreshAgentLabels` (`revalidate`),
+ * which bypasses SWR's deduping window.
+ */
+const AGENT_LABELS_DEDUPING_INTERVAL = 60_000;
+
+/**
  * The registry keeps its long-standing flat field (`agentLabels`) as the
  * replica view, gated by `isAgentLabelsInit` so a loaded-but-empty registry
  * stays distinguishable from one that was never fetched.
@@ -186,7 +193,10 @@ export class LabelActionImpl {
    * previous scope's registry before paint on a workspace switch.
    */
   useFetchAgentLabels = (isLogin: boolean | undefined): ReplicaSyncResult =>
-    this.#labels.useSync(LIST_PARAMS, { enabled: isLogin === true });
+    this.#labels.useSync(LIST_PARAMS, {
+      dedupingInterval: AGENT_LABELS_DEDUPING_INTERVAL,
+      enabled: isLogin === true,
+    });
 }
 
 export type LabelAction = Pick<LabelActionImpl, keyof LabelActionImpl>;
