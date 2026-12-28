@@ -9,6 +9,7 @@ on:
       - canary
     paths: &paths
       - '.github/workflows/go-loop.yml'
+      - 'apps/server/src/modules/AgentRuntime/__tests__/bothEngines/**'
       - 'go/agent/**'
       - 'go/caller/**'
       - 'go/cmd/**'

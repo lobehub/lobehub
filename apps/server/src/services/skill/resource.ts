@@ -18,6 +18,7 @@ import { createPackageReader, PACKAGE_READ_CONCURRENCY } from './packageReader';
 const log = debug('lobe-chat:service:skill-resource');
 
 const STORE_RESOURCES_CONCURRENCY = 16;
+const SKILL_BLOB_DIR = `${SKILL_FILE_PREFIX}blobs`;
 
 function isTextMimeType(mimeType: string): boolean {
   if (mimeType.startsWith('text/')) return true;
@@ -41,12 +42,12 @@ export class SkillResourceService {
   }
 
   /**
-   * Store resource files to S3/globalFiles
-   * Content already stored by any skill version is reused, not uploaded again;
-   * new content goes under the zipHash prefix of the package that brought it
-   * Only creates globalFiles records (no user files)
+   * Store resource files to S3/globalFiles under content-addressed blob keys
+   * (`skills/source_files/blobs/<fileHash>`). Content already stored by any
+   * skill version is reused, not uploaded again; only creates globalFiles
+   * records (no user files).
    *
-   * @param zipHash - ZIP package hash, the key prefix of newly stored files
+   * @param _zipHash - Unused legacy parameter kept for caller compatibility
    * @param resources - Resource file mapping Map<VirtualPath, Buffer>
    * @param current - Files of the version being replaced. Those the new package
    *   keeps are looked up together, so an update costs what it changes and not
@@ -54,11 +55,11 @@ export class SkillResourceService {
    * @returns Record<VirtualPath, SkillResourceMeta> mapping
    */
   async storeResources(
-    zipHash: string,
+    _zipHash: string | null,
     resources: Map<string, Buffer>,
     current?: Record<string, SkillResourceMeta> | null,
   ): Promise<Record<string, SkillResourceMeta>> {
-    log('storeResources: starting with zipHash=%s, resourceCount=%d', zipHash, resources.size);
+    log('storeResources: starting with resourceCount=%d', resources.size);
     const result: Record<string, SkillResourceMeta> = {};
 
     // Paths with identical contents (e.g. several empty `__init__.py`) share one
@@ -83,12 +84,13 @@ export class SkillResourceService {
     // Each file is an object-storage upload plus a row insert; a Market skill can
     // carry hundreds of them, so storing them one at a time dominated install time.
     await pMap(
-      pathsByHash.values(),
-      async ({ buffer, paths }) => {
+      pathsByHash.entries(),
+      async ([fileHash, { buffer, paths }]) => {
         log('storeResources: storing resource path=%s, size=%d bytes', paths[0], buffer.length);
-        const fileHash = await this.storeResource(zipHash, paths[0], buffer);
-        for (const virtualPath of paths) result[virtualPath] = { fileHash, size: buffer.length };
-        log('storeResources: stored %d path(s), fileHash=%s', paths.length, fileHash);
+        const storedHash = await this.storeResource(fileHash, paths[0], buffer);
+        for (const virtualPath of paths)
+          result[virtualPath] = { fileHash: storedHash, size: buffer.length };
+        log('storeResources: stored %d path(s), fileHash=%s', paths.length, storedHash);
       },
       { concurrency: STORE_RESOURCES_CONCURRENCY },
     );
@@ -197,7 +199,13 @@ export class SkillResourceService {
 
     const read = await createPackageReader({
       files: textFiles.map(({ meta }) => meta),
+      findUrlsByHashes: this.fileService.findUrlsByHashes
+        ? (hashes) => this.fileService.findUrlsByHashes(hashes)
+        : undefined,
       readByHash: (hash) => this.fileService.getFileByteArrayByHash(hash),
+      readByUrl: this.fileService.getFileByteArray
+        ? (url) => this.fileService.getFileByteArray(url)
+        : undefined,
       zipFileHash,
     });
     await pMap(
@@ -234,19 +242,18 @@ export class SkillResourceService {
   }
 
   private async storeResource(
-    zipHash: string,
+    fileHash: string,
     virtualPath: string,
     buffer: Buffer,
   ): Promise<string> {
     // Files are read by content hash, so a version that keeps a file as it was
     // needs no copy of its own.
-    const fileHash = sha256(buffer);
     if (await this.fileService.isContentStored(fileHash, SKILL_FILE_PREFIX)) {
       log('storeResource: reusing stored content hash=%s', fileHash);
       return fileHash;
     }
 
-    const key = `${SKILL_FILE_PREFIX}${zipHash}/${virtualPath}`;
+    const key = `${SKILL_BLOB_DIR}/${fileHash}`;
     log('storeResource: uploading to key=%s', key);
 
     // Determine content type from file extension
@@ -259,15 +266,10 @@ export class SkillResourceService {
     // Create globalFiles record only (no user files)
     log('storeResource: creating global file record hash=%s, type=%s', fileHash, fileType);
 
-    // Extract filename and dirname from key (actual storage path)
-    const lastSlash = key.lastIndexOf('/');
-    const filename = lastSlash >= 0 ? key.slice(lastSlash + 1) : key;
-    const dirname = lastSlash >= 0 ? key.slice(0, lastSlash) : '';
-
     await this.fileService.createGlobalFile({
       fileHash,
       fileType,
-      metadata: { dirname, filename, path: key },
+      metadata: { dirname: SKILL_BLOB_DIR, filename: fileHash, path: key },
       size: buffer.length,
       url: key,
     });

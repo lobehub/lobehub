@@ -1,0 +1,180 @@
+{
+  "cases": [
+    {
+      "name": "a tool without a rule runs",
+      "input": {
+        "call": "web/search",
+        "arguments": {
+          "query": "tea"
+        },
+        "rule": null,
+        "user": {
+          "approvalMode": "manual"
+        }
+      },
+      "output": "run"
+    },
+    {
+      "name": "a tool that needs approval waits in manual mode",
+      "input": {
+        "call": "mail/send",
+        "arguments": {
+          "to": "a@example.com"
+        },
+        "rule": "required",
+        "user": {
+          "approvalMode": "manual"
+        }
+      },
+      "output": "ask"
+    },
+    {
+      "name": "it runs in auto-run mode",
+      "input": {
+        "call": "mail/send",
+        "arguments": {
+          "to": "a@example.com"
+        },
+        "rule": "required",
+        "user": {
+          "approvalMode": "auto-run"
+        }
+      },
+      "output": "run"
+    },
+    {
+      "name": "one that always needs approval waits in auto-run mode",
+      "input": {
+        "call": "mail/send",
+        "arguments": {
+          "to": "a@example.com"
+        },
+        "rule": "always",
+        "user": {
+          "approvalMode": "auto-run"
+        }
+      },
+      "output": "ask"
+    },
+    {
+      "name": "nobody can approve in a headless run",
+      "input": {
+        "call": "mail/send",
+        "arguments": {
+          "to": "a@example.com"
+        },
+        "rule": "always",
+        "user": {
+          "approvalMode": "headless"
+        }
+      },
+      "output": "reject"
+    },
+    {
+      "name": "an approval that was remembered counts",
+      "input": {
+        "call": "mail/send",
+        "arguments": {
+          "to": "a@example.com"
+        },
+        "rule": "required",
+        "user": {
+          "approvalMode": "allow-list",
+          "allowList": ["mail/send"]
+        }
+      },
+      "output": "run"
+    },
+    {
+      "name": "an approval of another tool does not",
+      "input": {
+        "call": "mail/send",
+        "arguments": {
+          "to": "a@example.com"
+        },
+        "rule": "required",
+        "user": {
+          "approvalMode": "allow-list",
+          "allowList": ["mail/read"]
+        }
+      },
+      "output": "ask"
+    },
+    {
+      "name": "the arguments choose the rule",
+      "input": {
+        "call": "shell/run",
+        "arguments": {
+          "command": "git status"
+        },
+        "rule": [
+          {
+            "match": {
+              "command": "git status*"
+            },
+            "policy": "never"
+          },
+          {
+            "match": {
+              "command": "git push*"
+            },
+            "policy": "always"
+          },
+          {
+            "policy": "required"
+          }
+        ],
+        "user": {
+          "approvalMode": "manual"
+        }
+      },
+      "output": "run"
+    },
+    {
+      "name": "the first rule that matches decides",
+      "input": {
+        "call": "shell/run",
+        "arguments": {
+          "command": "git push origin"
+        },
+        "rule": [
+          {
+            "match": {
+              "command": "git status*"
+            },
+            "policy": "never"
+          },
+          {
+            "match": {
+              "command": "git push*"
+            },
+            "policy": "always"
+          },
+          {
+            "policy": "required"
+          }
+        ],
+        "user": {
+          "approvalMode": "auto-run"
+        }
+      },
+      "output": "ask"
+    },
+    {
+      "name": "the security blacklist stops auto-run",
+      "input": {
+        "call": "shell/run",
+        "arguments": {
+          "command": "rm -rf /"
+        },
+        "rule": "never",
+        "user": {
+          "approvalMode": "auto-run"
+        }
+      },
+      "output": "ask"
+    }
+  ],
+  "go": "go/loop/rules/approval.go",
+  "typescript": "packages/agent-runtime/src/core/InterventionChecker.ts"
+}

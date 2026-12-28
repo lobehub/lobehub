@@ -1,0 +1,206 @@
+{
+  "cases": [
+    {
+      "name": "half of the window, and the latest rows stay",
+      "input": {
+        "window": 2000,
+        "rows": [
+          {
+            "id": "u1",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+            "tools": [
+              {
+                "id": "c1",
+                "identifier": "web",
+                "apiName": "search",
+                "arguments": "{}",
+                "type": "builtin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "tool_call_id": "c1",
+            "parentId": "a1",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "u2",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word "
+          }
+        ]
+      },
+      "output": {
+        "keepRecentTokens": 150,
+        "summarized": ["u1", "a1", "t1"],
+        "threshold": 1000
+      }
+    },
+    {
+      "name": "a tool result stays with its call",
+      "input": {
+        "window": 2600,
+        "rows": [
+          {
+            "id": "u1",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+            "tools": [
+              {
+                "id": "c1",
+                "identifier": "web",
+                "apiName": "search",
+                "arguments": "{}",
+                "type": "builtin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "tool_call_id": "c1",
+            "parentId": "a1",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "u2",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word "
+          }
+        ]
+      },
+      "output": {
+        "keepRecentTokens": 195,
+        "summarized": ["u1", "a1", "t1"],
+        "threshold": 1300
+      }
+    },
+    {
+      "name": "more room once there is a summary",
+      "input": {
+        "window": 2000,
+        "rows": [
+          {
+            "id": "g1",
+            "role": "compressedGroup",
+            "content": "Summary"
+          },
+          {
+            "id": "u1",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+            "tools": [
+              {
+                "id": "c1",
+                "identifier": "web",
+                "apiName": "search",
+                "arguments": "{}",
+                "type": "builtin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "tool_call_id": "c1",
+            "parentId": "a1",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "u2",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word "
+          }
+        ]
+      },
+      "output": {
+        "keepRecentTokens": 195,
+        "summarized": ["u1", "a1", "t1"],
+        "threshold": 1300
+      }
+    },
+    {
+      "name": "a model that names no window",
+      "input": {
+        "rows": [
+          {
+            "id": "u1",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+            "tools": [
+              {
+                "id": "c1",
+                "identifier": "web",
+                "apiName": "search",
+                "arguments": "{}",
+                "type": "builtin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "role": "tool",
+            "tool_call_id": "c1",
+            "parentId": "a1",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          {
+            "id": "u2",
+            "role": "user",
+            "content": "word word word word word word word word word word word word word word word word word word word word "
+          }
+        ]
+      },
+      "output": {
+        "keepRecentTokens": 8000,
+        "summarized": [],
+        "threshold": 500000
+      }
+    }
+  ],
+  "go": "go/loop/rules/compression.go",
+  "typescript": "packages/agent-runtime/src/agents/compressionBudget.ts and utils/compressionCutPoint.ts"
+}

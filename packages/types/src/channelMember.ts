@@ -38,6 +38,8 @@ export interface ChannelPublicMember {
   description: string | null;
   /** Agent members only; null when the Channel sets no device or directory for it. */
   environment?: ChannelMemberEnvironmentPreview | null;
+  /** Agent members only: `female`, `male` or `neutral` on its character card; absent when unset. */
+  gender?: string;
   id: string;
   /** The member who added this one; null when they joined on their own or the adder is unknown. */
   invitedBy: string | null;
@@ -59,6 +61,8 @@ export interface ChannelPublicMember {
   userId: string | null;
   userName: string | null;
   username: string | null;
+  /** Agent members only: the call voice picked for it; absent while it has the assigned one. */
+  voice?: string;
   /**
    * Agent members only: the Agent's own word for working (`chatConfig.workingStatusText`), shown
    * in place of the default working state; null when it sets none. The first one when there are

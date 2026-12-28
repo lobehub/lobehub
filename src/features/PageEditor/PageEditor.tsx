@@ -447,9 +447,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
           </WideScreenContainer>
         )}
       </Flexbox>
-      {!isHtmlPage && (
-        <TableOfContents contentRef={editorContentRef} scrollRef={contentWrapperRef} />
-      )}
+      {!isHtmlPage && <TableOfContents editor={editor} scrollRef={contentWrapperRef} />}
       {documentId && <DiffAllToolbar documentId={documentId} editor={editor} />}
     </Flexbox>
   );

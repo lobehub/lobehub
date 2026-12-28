@@ -581,6 +581,8 @@
   "pageEditor.saveFailed": "页面保存失败，请稍后重试",
   "pageEditor.saving": "正在保存…",
   "pageEditor.titlePlaceholder": "无标题",
+  "pageEditor.toc.noMatch": "没有匹配的标题",
+  "pageEditor.toc.search": "搜索标题",
   "pageEditor.toc.title": "目录",
   "pageEditor.wordCount": "{{wordCount}} 字",
   "pageList.actions.openInNewTab": "在新标签页中打开",

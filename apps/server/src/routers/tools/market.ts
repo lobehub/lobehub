@@ -51,6 +51,7 @@ import {
   listEphemeralSandboxFiles,
 } from '@/server/services/sandbox/ephemeralFiles';
 import { isSandboxAuthError } from '@/server/services/sandbox/errors';
+import { resolveSkillZipUrl } from '@/server/services/skill/zipMaterializer';
 import { preprocessLhCommand } from '@/server/services/toolExecution/preprocessLhCommand';
 import { SkillAccountErrorCode, SkillConnectionErrorCode } from '@/types/skillConnectionError';
 
@@ -417,14 +418,20 @@ const execInSandboxHandler = async ({
         if (!activatedSkill.name) continue;
 
         const skill = await agentSkillModel.findByName(activatedSkill.name);
-        if (!skill?.zipFileHash) continue;
+        if (!skill) continue;
 
-        const fileInfo = await fileModel.checkHash(skill.zipFileHash);
-        if (!fileInfo.isExist || !fileInfo.url) continue;
-
-        const fullUrl = await ctx.fileService.getFullFileUrl(fileInfo.url);
-        if (fullUrl) {
-          skillZipUrls[activatedSkill.name] = fullUrl;
+        const resolved = await resolveSkillZipUrl(
+          {
+            db: ctx.serverDB,
+            fileModel,
+            fileService: ctx.fileService,
+            userId,
+            workspaceId: wsId,
+          },
+          skill,
+        );
+        if (resolved) {
+          skillZipUrls[activatedSkill.name] = resolved.fullUrl;
           log('Resolved zipUrl for skill %s', activatedSkill.name);
         }
       }

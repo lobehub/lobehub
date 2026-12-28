@@ -230,7 +230,7 @@ func TestStopWhileAToolRuns(t *testing.T) {
 	w.engine()
 	cancelled := event(w, (*loopv1.TurnEvent).GetToolCancelled)
 	w.equal(cancelled.GetDispatchIds(), []string{"a1/0"})
-	w.finished("interrupted", "interrupted")
+	w.equal(w.finished("interrupted", "interrupted").GetWaited(), false)
 	w.is(`"Tool execution was aborted by user."`, `SELECT content FROM messages WHERE role = 'tool'`)
 }
 
@@ -1052,7 +1052,7 @@ func TestAStopKeepsWhatTheServerWroteOnTheCards(t *testing.T) {
 	w.exec(`UPDATE messages SET content = 'expired' WHERE id = (SELECT id FROM message_plugins WHERE arguments::jsonb ->> 'path' = 'a')`)
 	w.exec(`UPDATE message_plugins SET intervention = intervention || '{"status":"aborted"}' WHERE arguments::jsonb ->> 'path' = 'a'`)
 	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
-	w.finished("interrupted", "interrupted")
+	w.equal(w.finished("interrupted", "interrupted").GetWaited(), true)
 	w.is(`["expired","Tool execution was aborted by user."]`, `SELECT jsonb_agg(m.content ORDER BY p.arguments) FROM messages m JOIN message_plugins p USING (id)`)
 	w.is(`["aborted","aborted"]`, `SELECT jsonb_agg(intervention -> 'status') FROM message_plugins`)
 }

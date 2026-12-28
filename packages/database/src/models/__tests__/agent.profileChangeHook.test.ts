@@ -65,4 +65,28 @@ describe('AgentModel profile change hook', () => {
 
     expect(onAgentRenamed).not.toHaveBeenCalled();
   });
+
+  it('reports a new gender on the character card, and nothing else about the card', async () => {
+    const model = new AgentModel(serverDB, userId);
+    await model.update(agentId, { profile: { gender: 'male' } });
+
+    expect(onAgentRenamed).toHaveBeenCalledTimes(1);
+    expect(onAgentRenamed.mock.calls[0][0].previous.gender).toBeNull();
+
+    await model.update(agentId, { profile: { gender: 'male', mbti: 'INTJ' } });
+    expect(onAgentRenamed).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a new call voice, and stays quiet when it is saved unchanged', async () => {
+    const model = new AgentModel(serverDB, userId);
+    await model.updateConfig(agentId, { tts: { voice: { live: 'xuesong' } } });
+    await model.updateConfig(agentId, { tts: { voice: { live: 'xuesong' } } });
+
+    expect(onAgentRenamed).toHaveBeenCalledTimes(1);
+
+    await model.updateConfig(agentId, { tts: { voice: { live: 'maiya' } } });
+    expect(onAgentRenamed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ previous: expect.objectContaining({ voice: 'xuesong' }) }),
+    );
+  });
 });

@@ -262,7 +262,7 @@ describe('skillsRuntime skill authoring', () => {
     expect(registry.getAgentSkill).toHaveBeenCalledWith(
       'agent-1',
       { id: undefined, name: 'weekly-report' },
-      { includeFiles: true, includeVersions: true },
+      { includeFiles: true, includeVersions: true, versionLimit: 20 },
     );
     expect(result.state).toEqual({
       files: ['scripts/collect.py'],

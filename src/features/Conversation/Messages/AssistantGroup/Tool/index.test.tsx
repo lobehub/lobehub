@@ -60,3 +60,24 @@ describe('tool card of a skill activation', () => {
     expect(screen.queryByText('actions')).toBeNull();
   });
 });
+
+describe('tool card that waits for the user', () => {
+  const waiting = (extra: Record<string, unknown> = {}) => ({
+    ...activation({}),
+    intervention: { status: 'pending' },
+    ...extra,
+  });
+
+  it('stays closed while the request is answered in the bar', () => {
+    store.tool = waiting();
+    open();
+    expect(screen.queryByText('Activate skill')).not.toBeNull();
+    expect(screen.queryByText('result body')).toBeNull();
+  });
+
+  it('opens once the request is answered', () => {
+    store.tool = waiting({ intervention: { status: 'approved' } });
+    open();
+    expect(screen.queryByText('result body')).not.toBeNull();
+  });
+});

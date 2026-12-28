@@ -255,6 +255,11 @@ export const RedisKeys = {
      */
     runContext: (operationId: string): string => `run_context:v1:${operationId}`,
     /**
+     * Last non-heartbeat activity timestamp and wait state for a heterogeneous run.
+     * Full key: agentRun:hetero_activity:v1:{operationId}
+     */
+    heteroActivity: (operationId: string): string => `hetero_activity:v1:${operationId}`,
+    /**
      * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
      * Full key: agentRun:hetero_caller_tools:v1:{operationId}
      */
@@ -373,6 +378,11 @@ export const RedisKeys = {
      * Full key: aiGeneration:home_brief:{userId}
      */
     homeBrief: (userId: string): string => `home_brief:${userId}`,
+    /**
+     * Held while a background summary of the topic is being generated and saved.
+     * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
+     */
+    topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.

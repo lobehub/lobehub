@@ -475,6 +475,19 @@ describe('parked and resumed', () => {
     expect(seen).toEqual(['waiting_for_human', 'done']);
   });
 
+  // The report of the wait may never have reached the meter.
+  it.each([true, false])(
+    'does not measure the wait of a turn stopped in it (%s)',
+    async (waited) => {
+      await db.update(agentOperations).set({ status: 'interrupted' });
+      await new TurnEvents(services()).handle(
+        finished({ reason: 'interrupted', status: 'interrupted', waited }),
+      );
+      const [[{ lost }]] = vi.mocked(finishAgentRunMeter).mock.calls;
+      expect(!!lost).toBe(waited);
+    },
+  );
+
   it('reports a call of the API caller as waiting', async () => {
     await db.update(agentOperations).set({ status: 'waiting_for_async_tool' });
     await db.update(messagePlugins).set({ identifier: 'lobe-client-fn' });
