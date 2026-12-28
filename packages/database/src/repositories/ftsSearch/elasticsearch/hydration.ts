@@ -43,9 +43,8 @@ import {
   notHiddenSystemTopic,
   searchableMessage,
 } from '../../../utils/searchableMessage';
-import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
 import { notTrashed } from '../../../utils/softDelete';
-import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
+import { searchableTopicVisibility } from '../../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
 import { loadDocumentSnippets } from '../snippet';
 import type {
@@ -295,11 +294,10 @@ export const hydrateTopics = async (
           hits.map(({ id }) => id),
         ),
         buildWorkspaceWhere(scope, topics),
-        // The ES index carries no `senderId`, but hydration is the only path
-        // from a candidate id to real content, so filtering agent-share visitor
-        // topics here is enough to keep them out of the creator's results.
-        notShareVisitorTopic(),
-        notChannelTopic(),
+        // The ES index carries no `senderId`, and hydration is the only path
+        // from a candidate id to real content, so enforce share-visitor and
+        // channel-topic visibility here against PostgreSQL.
+        searchableTopicVisibility(scope),
         notHiddenSystemTopic(topics.trigger),
         agentId ? eq(topics.agentId, agentId) : undefined,
         visibleParent(topics.agentId, agents.id),
@@ -410,9 +408,10 @@ export const hydrateMessages = async (
         ),
         buildWorkspaceWhere(scope, messages),
         searchableMessage(),
-        // Twin of the topics guard in `hydrateTopics`.
-        notShareVisitorMessage(),
-        notChannelTopicRef(messages.topicId),
+        // Twin of the topics guard in `hydrateTopics`. `visibleParent` guarantees
+        // every topic-backed message has a live in-scope joined `topics` row,
+        // while topic-less rows keep `topics.senderId` / `topics.trigger` NULL.
+        searchableTopicVisibility(scope),
         notHiddenSystemTopic(topics.trigger),
         notAutomatedPromptMessage(messages.role),
         agentId ? eq(messages.agentId, agentId) : undefined,

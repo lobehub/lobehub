@@ -296,4 +296,34 @@ describe('MessageModel.queryTopicPreviewMessages', () => {
     expect(matched?.content.length).toBeLessThanOrEqual(1502);
     expect(matched?.content).toContain('target-keyword');
   });
+
+  it('excludes share-visitor topic messages by default and returns them when includeShareVisitor is enabled', async () => {
+    const topicId = 'topic-preview-guest-channel';
+    await serverDB.insert(topics).values({
+      id: topicId,
+      senderId: otherUserId,
+      title: 'Guest run',
+      trigger: 'channel',
+      userId,
+    });
+    await serverDB.insert(messages).values({
+      content: 'guest reply',
+      id: 'tp-guest-msg',
+      role: 'assistant',
+      topicId,
+      userId,
+    });
+
+    const defaultModel = new MessageModel(serverDB, userId);
+    const defaultResult = await defaultModel.queryTopicPreviewMessages({ topicId });
+    expect(defaultResult.items).toEqual([]);
+    expect(defaultResult.total).toBe(0);
+
+    const optInModel = new MessageModel(serverDB, userId, undefined, undefined, {
+      includeShareVisitor: true,
+    });
+    const optInResult = await optInModel.queryTopicPreviewMessages({ topicId });
+    expect(optInResult.total).toBe(1);
+    expect(optInResult.items.map((item) => item.id)).toEqual(['tp-guest-msg']);
+  });
 });

@@ -141,4 +141,26 @@ describe('mergeTopicSearchResults', () => {
     expect(byRecent.map((item) => item.id)).toEqual(['tpc_new_body', 'tpc_old_title']);
     expect(byRelevance.map((item) => item.id)).toEqual(['tpc_old_title', 'tpc_new_body']);
   });
+
+  it('falls back to untitledTopic for empty and whitespace-only titles', () => {
+    const merged = mergeTopicSearchResults({
+      messages: [
+        makeMessage({ id: 'msg_empty_title', topicId: 'tpc_empty_msg', topicTitle: '' }),
+        makeMessage({ id: 'msg_ws_title', topicId: 'tpc_ws_msg', topicTitle: '   \t  ' }),
+      ],
+      sortMode: 'relevance',
+      topics: [
+        makeTopic({ id: 'tpc_empty_topic', title: '' }),
+        makeTopic({ id: 'tpc_ws_topic', title: '   ' }),
+      ],
+      untitledTopic: 'Untitled topic',
+    });
+
+    expect(merged.map((item) => ({ id: item.id, title: item.title }))).toEqual([
+      { id: 'tpc_empty_topic', title: 'Untitled topic' },
+      { id: 'tpc_ws_topic', title: 'Untitled topic' },
+      { id: 'tpc_empty_msg', title: 'Untitled topic' },
+      { id: 'tpc_ws_msg', title: 'Untitled topic' },
+    ]);
+  });
 });

@@ -624,7 +624,7 @@ const SearchResults = memo<SearchResultsProps>(
               agentName: result.agent ? agentDisplayName(result.agent, defaultName) : undefined,
               groupId: result.groupId,
               highlightQuery: searchQuery,
-              title: result.title,
+              title: result.title?.trim() || untitledTopic,
               topicId: result.id,
             });
           } else if (result.type === 'message' && result.topicId) {
@@ -634,7 +634,7 @@ const SearchResults = memo<SearchResultsProps>(
               aroundMessageId: result.id,
               groupId: result.groupId,
               highlightQuery: searchQuery,
-              title: result.topicTitle || untitledTopic,
+              title: result.topicTitle?.trim() || untitledTopic,
               topicId: result.topicId,
             });
           } else {
@@ -734,9 +734,12 @@ const SearchResults = memo<SearchResultsProps>(
       const typeLabel = getTypeLabel(result.type);
       const subtitle = getSubtitle(result);
       const isMessage = result.type === 'message';
+      const untitledTopic = t('cmdk.search.untitledTopic');
       const displayTitle = isMessage
-        ? result.topicTitle || t('cmdk.search.untitledTopic')
-        : result.title;
+        ? result.topicTitle?.trim() || untitledTopic
+        : result.type === 'topic'
+          ? result.title?.trim() || untitledTopic
+          : result.title;
       const highlightedTitle = <HighlightedText query={searchQuery} text={displayTitle} />;
 
       // Hide type prefix when filtering by specific type

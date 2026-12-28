@@ -54,7 +54,7 @@ export const mergeTopicSearchResults = ({
       id: topic.id,
       matchedByTitle: true,
       messageIndex: Number.POSITIVE_INFINITY,
-      title: topic.title || untitledTopic,
+      title: topic.title?.trim() || untitledTopic,
       topicIndex,
       updatedAt,
     });
@@ -88,7 +88,7 @@ export const mergeTopicSearchResults = ({
       matchedByTitle: false,
       matchedMessage: message,
       messageIndex,
-      title: message.topicTitle || untitledTopic,
+      title: message.topicTitle?.trim() || untitledTopic,
       topicIndex: Number.POSITIVE_INFINITY,
       updatedAt,
     });

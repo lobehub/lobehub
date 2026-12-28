@@ -533,7 +533,6 @@ export class MessageConversationQueries extends MessageScope {
     const where = and(
       this.ownership(),
       eq(messages.topicId, topicId),
-      notShareVisitorMessage(),
       notAutomatedPromptMessageRef(),
       inArray(messages.role, ['user', 'assistant']),
       sql`coalesce(btrim(${messages.content}), '') <> ''`,
