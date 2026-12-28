@@ -16,6 +16,7 @@ import { buildAuthReturnUrl, currentReturnPath } from '@/utils/authReturnUrl';
 
 import { useAcceptanceScope } from '../AcceptanceScope';
 import QuietState from '../QuietState';
+import CommentsSketch from '../Skeleton/Comments';
 import { useAcceptanceBundle } from '../useAcceptanceBundle';
 import AccessRequestEntry from './AccessRequestEntry';
 import { commentAnchorId, useCommentAnchor } from './anchor';
@@ -188,8 +189,6 @@ const AcceptanceDiscussion = memo<{ onOpenChecks?: () => void }>(({ onOpenChecks
       parentCommentId: rootId,
     });
 
-  if (isLoading && timeline.length === 0 && !canComment) return null;
-
   const renderEntry = (entry: DiscussionEntry) => {
     if (entry.kind === 'round')
       return (
@@ -340,7 +339,9 @@ const AcceptanceDiscussion = memo<{ onOpenChecks?: () => void }>(({ onOpenChecks
         </Button>
       }
     />
-  ) : isLoading ? null : isSignedIn ? ( // Neither line below is true yet while the answer is in flight.
+  ) : isLoading ? ( // Neither line below is true yet while the answer is in flight.
+    <CommentsSketch />
+  ) : isSignedIn ? (
     <Text fontSize={13} type={'secondary'}>
       {t('acceptance.comments.readOnly')}
     </Text>
@@ -354,7 +355,7 @@ const AcceptanceDiscussion = memo<{ onOpenChecks?: () => void }>(({ onOpenChecks
     <div {...stylex.props(local.container)}>
       <div {...stylex.props(local.layout)}>
         <Flexbox {...stylex.props(local.feed)}>
-          {timeline.length === 0 && !error && (
+          {timeline.length === 0 && !error && !isLoading && (
             <QuietState icon={MessagesSquare} title={t('acceptance.comments.emptyTitle')} />
           )}
           {ungrouped ? (
@@ -369,6 +370,7 @@ const AcceptanceDiscussion = memo<{ onOpenChecks?: () => void }>(({ onOpenChecks
               return (
                 <div {...stylex.props(index > 0 && local.roundSpaced)} key={key}>
                   <RoundSection
+                    loading={isLoading}
                     open={open}
                     section={section}
                     onToggle={() => setToggled((state) => ({ ...state, [key]: !open }))}

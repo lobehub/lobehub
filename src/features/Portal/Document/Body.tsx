@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import { HtmlDocumentFrame } from '@/components/HtmlPreview';
-import Loading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import FileNotFound from '@/features/FileNotFound';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
@@ -209,7 +209,10 @@ const DocumentBody = memo(() => {
         <SkillFrontmatterBlock documentId={documentId} frontmatter={skillFrontmatter} />
       )}
       {renderMode.mode === 'file' ? (
-        <FileDocumentPreview fileId={documentMeta?.fileId} />
+        <FileDocumentPreview
+          fileId={documentMeta?.fileId}
+          fileName={documentMeta?.filename ?? documentMeta?.title}
+        />
       ) : renderMode.mode === 'html' ? (
         <HtmlDocumentFrame
           content={documentMeta?.content ?? ''}
@@ -223,9 +226,10 @@ const DocumentBody = memo(() => {
     </>
   );
 
-  // The persisted row is still being read: paint nothing rather than a spinner
+  // The persisted row is still being read: paint nothing rather than a skeleton
   // that the cached document replaces a few frames later.
-  if (documentLoading) return documentHydrated ? <Loading /> : null;
+  if (documentLoading)
+    return documentHydrated ? <ArticleSketch style={{ paddingInline: 16 }} /> : null;
   // The document is a persisted replica (stale-while-revalidate): a transient
   // refresh failure keeps the cached document on screen. A denial (FORBIDDEN /
   // UNAUTHORIZED) purges the cached row, so it lands here with no data.

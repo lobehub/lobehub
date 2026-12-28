@@ -43,6 +43,7 @@ import {
 } from '@/features/Acceptance/Viewer/AcceptanceScope';
 import AcceptanceCheckInventory from '@/features/Acceptance/Viewer/Checks/AcceptanceCheckInventory';
 import AcceptanceDecision from '@/features/Acceptance/Viewer/Review/AcceptanceDecision';
+import { ChecksSketch } from '@/features/Acceptance/Viewer/Skeleton/Report';
 import { openAcceptanceDeleteConfirm } from '@/features/Acceptance/Workspace/AcceptanceDeleteConfirm';
 import { usePermission } from '@/hooks/usePermission';
 import { verifyService } from '@/services/verify';
@@ -285,7 +286,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
     );
     return (
       <AcceptanceScope embedded acceptanceId={acceptanceSubject.id}>
-        <AcceptanceBundleGate height={160}>
+        <AcceptanceBundleGate height={160} loading={<ChecksSketch height={160} />}>
           <Flexbox gap={16}>
             <AcceptanceCheckInventory titleExtra={acceptedBadge} toolbar={reportButton} />
             {!accepted && <AcceptanceDecision />}
