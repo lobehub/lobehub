@@ -1,0 +1,61 @@
+---
+title: 在 LobeHub 中使用 SpicyAPI
+description: >-
+  了解如何通过界面或自托管环境变量在 LobeHub 中将 SpicyAPI 配置为 OpenAI 兼容的 AI 服务商。
+tags:
+  - LobeHub
+  - SpicyAPI
+  - API Key
+  - Provider Configuration
+---
+
+# 在 LobeHub 中使用 SpicyAPI
+
+[SpicyAPI](https://spicyapi.ai/) 是一个按量付费的多模型统一 API，在 `https://api.spicyapi.ai/v1` 提供超过 200 个对话、图像、视频与音频模型，并完整支持 OpenAI 兼容接口（`/v1/chat/completions`、`/v1/responses`、`/v1/embeddings`、`/v1/images/generations`、`/v1/audio/speech`）以及通过 `/v1/models` 实时获取模型列表。
+
+本指南介绍如何将 SpicyAPI 作为自定义 OpenAI 兼容服务商接入 LobeHub。
+
+<Steps>
+  ### 步骤 1：创建 SpicyAPI 密钥
+
+  - 登录 [spicyapi.ai/console/keys](https://spicyapi.ai/console/keys) 并创建新的 API 密钥（前缀 `sk-spicy-`）。
+  - 可按需为密钥设置每日/每月美元消费上限与 IP 白名单，然后复制并妥善保存密钥。
+
+  ### 步骤 2：在 LobeHub 中添加 SpicyAPI
+
+  - 打开 **应用设置 → AI 服务商**，点击 **添加自定义服务商**（OpenAI 兼容）。
+  - 将 **API 代理地址** 设置为 `https://api.spicyapi.ai/v1`。
+  - 在 **API Key** 输入框中填入你的 SpicyAPI 密钥。
+  - 从 `/v1/models` 获取可用模型列表（文本对话模型 ID 以 `/chat` 结尾，也可使用 `GET /v1/models?modality=text` 仅列出文本模型），或手动添加 `deepseek/v4.1-flash/chat`、`openai/gpt-5.4/chat`、`anthropic/claude-sonnet-5.6/chat`、`google/gemini-3.8-flash/chat` 等模型 ID。
+  - 在连通性检查下拉框中选择一个对话模型，点击 **检查** 验证连接。
+
+  ### 步骤 3：启用并选择模型
+
+  - 在服务商的模型列表中，开启至少一个以 `/chat` 结尾的对话模型。
+  - 打开助手或对话界面，从模型选择器中选中已启用的 SpicyAPI 模型即可使用。
+</Steps>
+
+## 自托管环境变量
+
+对于自托管的 LobeHub 部署，也可以通过标准的 OpenAI 兼容环境变量配置 SpicyAPI：
+
+```bash
+OPENAI_PROXY_URL=https://api.spicyapi.ai/v1
+OPENAI_API_KEY=sk-spicy-your-api-key
+OPENAI_MODEL_LIST="deepseek/v4.1-flash/chat,openai/gpt-5.4/chat,anthropic/claude-sonnet-5.6/chat,google/gemini-3.8-flash/chat"
+```
+
+## MCP 服务器
+
+SpicyAPI 同时提供官方本地 MCP 服务器（`@spicyapi/mcp`），支持在兼容 MCP 的客户端中浏览模型、免费获取美元报价并执行图像、视频与音频生成任务：
+
+```bash
+npx --yes --package=@spicyapi/mcp spicyapi-mcp
+```
+
+## 参考资料
+
+- [SpicyAPI OpenAI 迁移指南](https://docs.spicyapi.ai/docs/migrate-from-openai)
+- [SpicyAPI 模型目录](https://spicyapi.ai/models)
+- [SpicyAPI MCP 服务器文档](https://docs.spicyapi.ai/docs/mcp)
+- [SpicyAPI GitHub 组织](https://github.com/spicyapi-ai)
