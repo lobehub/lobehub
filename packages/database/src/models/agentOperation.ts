@@ -21,6 +21,7 @@ import { notShareVisitorTopicRef } from '../utils/shareVisitor';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import { findLiveTopicOperations, findScopedOperation } from './agentOperationQueries';
 import { claimStaleRedrive, releaseStaleRedrive } from './agentOperationRedrive';
+import { operationStart } from './agentOperationStart';
 import { listClientWaits, moveOperationStatus } from './agentOperationWaits';
 
 /**
@@ -181,27 +182,7 @@ export class AgentOperationModel {
    * the primary key; only an idle reservation with the same identity may be initialized.
    */
   async recordStart(params: RecordOperationStartParams): Promise<void> {
-    const values: NewAgentOperation = {
-      agentId: params.agentId ?? null,
-      appContext: params.appContext,
-      chatGroupId: params.chatGroupId ?? null,
-      id: params.operationId,
-      maxSteps: params.maxSteps,
-      ...(params.metadata ? { metadata: params.metadata } : {}),
-      model: params.model,
-      modelRuntimeConfig: params.modelRuntimeConfig,
-      parentOperationId: params.parentOperationId ?? null,
-      provider: params.provider,
-      startedAt: params.startedAt ?? new Date(),
-      status: 'running',
-      taskId: params.taskId ?? null,
-      threadId: params.threadId ?? null,
-      topicId: params.topicId ?? null,
-      trigger: params.trigger,
-      userId: this.userId,
-      workspaceId: this.workspaceId ?? null,
-    };
-
+    const values = operationStart(params, this.userId, this.workspaceId);
     const reservationIdentity = and(
       eq(agentOperations.id, params.operationId),
       eq(agentOperations.status, 'idle'),
@@ -852,18 +833,11 @@ export class AgentOperationModel {
    * Mirrors `TopicModel.findById` / `TopicModel.findOwnTopicById`.
    */
   async findOwnOperationById(operationId: string) {
-    const [row] = await this.db
-      .select()
-      .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          notShareVisitorTopicRef(agentOperations.topicId),
-        ),
-      )
-      .limit(1);
-    return row ?? null;
+    return findScopedOperation(
+      this.db,
+      and(this.ownership(), notShareVisitorTopicRef(agentOperations.topicId)),
+      operationId,
+    );
   }
 
   /** Match a server-minted turn identity when a diagnostic dispatch receipt was lost. */
