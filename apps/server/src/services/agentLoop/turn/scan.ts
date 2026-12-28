@@ -5,6 +5,7 @@ import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import {
   scheduleOpportunisticInterventionExpirySweep,
@@ -115,7 +116,9 @@ async function inParallel<T>(items: T[], width: number, work: (item: T) => Promi
 /** A turn that fails is tried again by the next scan, and holds up no other. */
 const repair = (turns: { id: string }[], what: string, work: (id: string) => Promise<unknown>) =>
   inParallel(turns, 4, ({ id }) =>
-    work(id).catch((error) => console.error(`[AgentLoop] Could not ${what} ${id}`, error)),
+    work(id).catch((error) =>
+      loopLog.error(`Could not ${what} a turn`, { error, operationId: id }),
+    ),
   );
 
 /**
@@ -169,7 +172,8 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
   const { report, store } = services;
   const deploymentId = deployment.LOOP_DEPLOYMENT_ID;
   const purgeDeleted = () => drainDeleted(services);
-  const purgeFailed = () => console.error('[AgentLoop] Deleted turns could not be purged');
+  const purgeFailed = (error: unknown) =>
+    loopLog.error('Deleted turns could not be purged', { error });
   registerLoopDeletion(async (tx, scope) => {
     // Starts now, and waits for this transaction to end.
     if (await noteDeleted(tx, scope, { deploymentId, store }))
@@ -192,7 +196,7 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
         store,
       });
     },
-    () => console.error('[AgentLoop] The scan of running turns failed'),
+    (error) => loopLog.error('The scan of running turns failed', { error }),
     scanEveryMs,
   );
 }

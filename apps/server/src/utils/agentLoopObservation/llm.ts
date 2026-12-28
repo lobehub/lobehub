@@ -41,6 +41,12 @@ export const startLlmCallObservation = (input: { model?: string; provider?: stri
   };
 };
 
+/** The current call of the step failed and is about to be tried again. */
+export const noteLlmRetry = () => {
+  const call = currentStep()?.llm.at(-1);
+  if (call) call.attempts = (call.attempts ?? 1) + 1;
+};
+
 interface ToolUsage {
   byTool?: Array<{ calls?: number; name?: string; totalTimeMs?: number }>;
 }

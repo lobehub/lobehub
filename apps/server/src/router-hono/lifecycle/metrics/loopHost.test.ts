@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getAgentLoopObservation } from '../../../utils/agentLoopObservation/registry';
 import {
   hostBridge,
+  hostCall,
   hostPhase,
   hostStream,
   hostVolume,
@@ -176,5 +177,21 @@ describe('Go turn host observation', () => {
       if (previous) hostBridge[LOOP_HOST_OBSERVER] = previous;
       else delete hostBridge[LOOP_HOST_OBSERVER];
     }
+  });
+
+  it('counts the calls to the Go worker by method and code', async () => {
+    const registry = new Registry();
+    const uninstall = installLoopHostMetrics([registry]);
+    hostCall('Start', 120, 'ok');
+    hostCall('Start', 15_000, 'Unavailable');
+    const metrics = await registry.metrics();
+    uninstall();
+    hostCall('Start', 1, 'ok');
+    expect(metrics).toContain(
+      'lobehub_loop_host_worker_rpc_seconds_count{method="Start",code="ok"} 1',
+    );
+    expect(metrics).toContain(
+      'lobehub_loop_host_worker_rpc_seconds_sum{method="Start",code="Unavailable"} 15',
+    );
   });
 });

@@ -53,7 +53,7 @@ import {
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
-import { startLlmCallObservation } from '@/server/utils/agentLoopObservation';
+import { noteLlmRetry, startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -164,6 +164,7 @@ class ServerLLMRetryPolicy implements LLMRetryPolicy {
   }
 
   onRetry({ attempt, delayMs, error, maxAttempts }: LLMRetryInput) {
+    noteLlmRetry();
     log(
       '[%s:%d] LLM call failed with kind=%s (attempt %d/%d), retrying in %dms ...',
       this.ctx.operationId,

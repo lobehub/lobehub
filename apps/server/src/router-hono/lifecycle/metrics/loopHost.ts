@@ -44,7 +44,15 @@ export function installLoopHostMetrics(registers: Registry[]) {
     registers,
     labelNames: ['stage'] as const,
   });
+  const calls = new Histogram({
+    name: 'lobehub_loop_host_worker_rpc_seconds',
+    help: 'Calls of this server to the Go worker, by method and Connect code. The worker measures the other direction as loop_worker_host_rpc_seconds.',
+    buckets: buckets.slice(4, 19),
+    registers,
+    labelNames: ['method', 'code'] as const,
+  });
   const observe: HostObserver = {
+    call: (method, ms, code) => calls.observe({ method, code }, ms / 1000),
     duration: (phase, ms, outcome) => phaseDuration.observe({ phase, outcome }, ms / 1000),
     io: (phase, resource, ms, bytes) => {
       ioDuration.observe({ phase, resource }, ms / 1000);

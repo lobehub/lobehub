@@ -1,10 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { compressionGzip } from '@connectrpc/connect-node';
-import type { HostService } from '@lobechat/proto/loop/host';
+import type { ExecuteToolEvent, HostService } from '@lobechat/proto/loop/host';
 import type { RpcServiceOptions, ServiceImpl } from '@lobechat/proto/server';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { loopLog, streamInLoopRun, withLoopRun } from '@/server/utils/agentLoopLog';
 import { isStopping } from '@/server/utils/shutdown';
 
 import { hostService } from './service';
@@ -27,9 +28,11 @@ const current = async () => {
 /** Go repeats a call that ends as unavailable, and takes any other code for an answer. */
 const failed = (error: unknown) => {
   if (error instanceof ConnectError) return error;
-  console.error('[AgentLoop] Cannot answer the engine', error);
+  loopLog.error('Cannot answer the engine', { error });
   return new ConnectError('Agent service unavailable', Code.Unavailable);
 };
+
+const codeOf = (error: unknown) => Code[ConnectError.from(error).code];
 
 /** What the execution engine asks this server for: the tools and the events of its turns. */
 export const loopHost: ServiceImpl<typeof HostService> = {
@@ -37,19 +40,56 @@ export const loopHost: ServiceImpl<typeof HostService> = {
     // This port stays open until the last request of the application is done, which can take an
     // hour. The engine finds another server for a tool that has not begun.
     if (isStopping()) throw new ConnectError('This server is stopping', Code.Unavailable);
+    const { apiName, dispatchId, identifier, stepIndex, turnId } = request;
+    const startedAt = Date.now();
+    let outcome = 'cancelled';
     try {
       const service = await current();
-      yield* service.executeTool(request, context);
+      const events = service.executeTool(request, context) as AsyncGenerator<ExecuteToolEvent>;
+      for await (const event of streamInLoopRun(turnId, events)) {
+        if (event.kind.case === 'result' || event.kind.case === 'deferred')
+          outcome = event.kind.case;
+        yield event;
+      }
     } catch (error) {
-      throw failed(error);
+      const answer = withLoopRun(turnId, () => failed(error));
+      outcome = codeOf(answer);
+      throw answer;
+    } finally {
+      loopLog.sampled('A tool was called', {
+        apiName,
+        dispatchId,
+        identifier,
+        ms: Date.now() - startedAt,
+        operationId: turnId,
+        outcome,
+        stepIndex,
+      });
     }
   },
   async onTurnEvent(event, context) {
+    const { eventId, kind, turnId } = event;
+    const startedAt = Date.now();
+    const line = () => ({
+      event: kind.case,
+      eventId,
+      ms: Date.now() - startedAt,
+      operationId: turnId,
+    });
     try {
-      const service = await current();
-      return await service.onTurnEvent(event, context);
+      const result = await withLoopRun(turnId, async () =>
+        (await current()).onTurnEvent(event, context),
+      );
+      if (kind.case === 'stepCompleted') loopLog.sampled('An event was handled', line());
+      else loopLog.info('An event was handled', line());
+      return result;
     } catch (error) {
-      throw failed(error);
+      const answer = withLoopRun(turnId, () => failed(error));
+      loopLog.warn('An event was not handled, and comes again', {
+        ...line(),
+        code: codeOf(answer),
+      });
+      throw answer;
     }
   },
 };

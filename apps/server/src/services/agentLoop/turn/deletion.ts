@@ -5,6 +5,7 @@ import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import type { DeletionScope } from '@/database/utils/loopDeletion';
 import { attachedOperationSource } from '@/database/utils/operationSource';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import type { TurnServices } from './services';
 import { endUnstarted } from './unstarted';
@@ -144,7 +145,7 @@ export async function drainDeleted({
         }
         await store.done(queue, turnId);
       } catch (error) {
-        console.error(`[AgentLoop] Could not purge ${turnId} yet`, error);
+        loopLog.error('Could not purge a deleted turn yet', { error, operationId: turnId });
       }
     },
     { concurrency: 8 },

@@ -8,6 +8,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import { wait } from './execution';
 import { type HostOperation, isEnded } from './operation';
@@ -50,7 +51,7 @@ export async function returnResult(
         }
       }
     } catch (error) {
-      console.error('[AgentLoop] Cannot hand a tool result back yet', error);
+      loopLog.error('Cannot hand a tool result back yet', { error, operationId: operation.id });
       // Go may have dropped the turn already. The database then knows.
       const status = await statusOf(db, operation.id).catch(() => 'running' as const);
       if (status === 'interrupted') return;

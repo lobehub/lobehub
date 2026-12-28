@@ -20,6 +20,7 @@ import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
+import { loopLog } from '@/server/utils/agentLoopLog';
 import {
   flushScheduledWork,
   holdUntilSettled,
@@ -318,7 +319,7 @@ export class TurnEvents {
         // Only a diagnostic. Go is asked again unless it can never take it.
         const { code } = ConnectError.from(error);
         if ([Code.DeadlineExceeded, Code.Unavailable].includes(code)) throw error;
-        console.warn('[AgentLoop] Cannot attach the signal trace', { error, turnId: id });
+        loopLog.warn('Cannot attach the signal trace', { error, operationId: id });
       });
     });
   }

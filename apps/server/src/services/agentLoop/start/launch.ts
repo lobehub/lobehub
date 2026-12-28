@@ -14,6 +14,7 @@ import {
 import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import type { HostOperation } from '../host/operation';
 import { toolCatalog } from '../toolCatalog';
@@ -162,21 +163,22 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
   for (const pause of [...pausesMs, undefined])
     try {
       await call(client, request);
+      loopLog.info('A turn was handed over', { bytes: byteLength, operationId: turnId });
       return true;
     } catch (cause) {
       const error = ConnectError.from(cause);
       // Its text may quote what was sent, and belongs in no log.
-      const report = { code: Code[error.code], turnId };
+      const report = { code: Code[error.code], operationId: turnId };
       if (refusals.has(error.code)) {
-        console.error('[AgentLoop] A turn was refused', report);
+        loopLog.error('A turn was refused', report);
         throw new Refused({ message: 'The execution service cannot run this turn.' });
       }
       if (error.code === Code.AlreadyExists) {
-        console.error('[AgentLoop] A turn belongs to another conversation', report);
+        loopLog.error('A turn belongs to another conversation', report);
         return false;
       }
       if (pause === undefined) {
-        console.error('[AgentLoop] A turn could not be handed over', report);
+        loopLog.error('A turn could not be handed over', report);
         return false;
       }
       await new Promise((resolve) => {
@@ -220,7 +222,7 @@ export async function launch(
     // Nothing was sent, or the engine said no.
     const failure = failureOf(error);
     if (!(error instanceof Refused))
-      console.error('[AgentLoop] A turn could not be prepared', error);
+      loopLog.error('A turn could not be prepared', { error, operationId: operation.id });
     await endUnstarted(db, operation.id, turnServices(db, deployment).report, failure);
   }
 }
@@ -260,7 +262,7 @@ export async function restart(
       await fail(error.failure);
       return;
     }
-    console.error('[AgentLoop] A turn could not be prepared again', error);
+    loopLog.error('A turn could not be prepared again', { error, operationId: turnId });
     // Another server may have been faster. An error of this question decides nothing.
     if (age >= giveUpAfterMs && !(await knows())) await fail(failureOf(error));
   }

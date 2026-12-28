@@ -1,6 +1,7 @@
 import type Redis from 'ioredis';
 
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 /** What the replicas of this server share about running calls and events. */
 export interface HostStore {
@@ -61,7 +62,9 @@ export function redisStore(redis: Redis, deploymentId: string): HostStore {
       const connection = redis.duplicate();
       connection.on('message', (_channel, message) => listener(message));
       // ioredis subscribes again by itself after a lost connection.
-      connection.on('error', (error) => console.error('[AgentLoop] Host events', error));
+      connection.on('error', (error) =>
+        loopLog.error('The channel of the tool host was interrupted', { error }),
+      );
       await connection.subscribe(channel);
     },
   };

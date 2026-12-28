@@ -13,6 +13,7 @@ import {
   type SteerQueueScope,
   SteerQueueWriteUnknownError,
 } from '@/server/services/redis/steerQueue';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import { buildUserTurnMetadata } from '../../aiAgent/pipeline/userTurnMetadata';
 import { timezoneFromSettings } from '../../aiAgent/sentAt';
@@ -168,7 +169,7 @@ export class TurnFollowUps {
       }
       return await this.append(operation, entry, scope, queued);
     } catch (error) {
-      console.error('[AgentLoop] A message may or may not have been queued', { error, turnId });
+      loopLog.error('A message may or may not have been queued', { error, operationId: turnId });
       return 'unknown';
     }
   }
@@ -193,7 +194,10 @@ export class TurnFollowUps {
     if (length !== 'taken')
       await this.advance(operation, scope, entry.id).catch((error) =>
         // The message waits for the end of the turn.
-        console.error('[AgentLoop] The queue of a turn could not be advanced', error),
+        loopLog.error('The queue of a turn could not be advanced', {
+          error,
+          operationId: operation.id,
+        }),
       );
     return 'queued';
   }

@@ -21,6 +21,8 @@ type HostPhase =
 
 type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
 export interface HostObserver {
+  /** A call of this server to the Go worker. `code` is `ok` or the name of a Connect code. */
+  call?: (method: string, ms: number, code: string) => void;
   duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
   io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
   volume: (kind: 'trace.download', size: number) => void;
@@ -40,6 +42,9 @@ function report(observe: (observer: HostObserver) => void) {
 export function hostVolume(kind: Parameters<HostObserver['volume']>[0], count: number) {
   if (Number.isSafeInteger(count) && count >= 0) report((o) => o.volume(kind, count));
 }
+
+export const hostCall = (method: string, ms: number, code: string) =>
+  report((o) => o.call?.(method, ms, code));
 
 function observeObjectIo(ms: number, bytes?: number) {
   const phase = (currentObservationScope()?.step as HostStep | undefined)?.[HOST_PHASE];

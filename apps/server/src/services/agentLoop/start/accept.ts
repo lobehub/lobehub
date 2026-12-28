@@ -45,6 +45,7 @@ import { assertAgentRelayHop } from '@/server/services/aiAgent/sourceAttribution
 import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { redisService } from '@/server/services/redis';
+import { loopLog } from '@/server/utils/agentLoopLog';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { LoopRefusedError } from '../admissionError';
@@ -240,7 +241,7 @@ const startMeter = (
       { userId, workspaceId: workspaceId ?? undefined },
     ),
   ).catch((error) => {
-    console.error('[AgentLoop] The start of a turn could not be metered', { error, turnId: id });
+    loopLog.error('The start of a turn could not be metered', { error, operationId: id });
   });
 
 /** Takes a turn over: its rows are written, and the engine gets it afterwards. */
@@ -372,7 +373,10 @@ export async function acceptTurn(
     await signalRunMeter({ operationId: turnId, state: 'working', userId });
     // The plan has to be there before the turn can end.
     await planVerification(db, operation).catch((error) =>
-      console.error('[AgentLoop] The verification of a turn could not be planned', error),
+      loopLog.error('The verification of a turn could not be planned', {
+        error,
+        operationId: turnId,
+      }),
     );
     await launch(
       db,

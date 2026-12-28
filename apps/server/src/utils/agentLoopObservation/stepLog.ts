@@ -27,7 +27,7 @@ const parseRate = (value: string | undefined): number => {
 export const getAgentLoopLogSampleRate = () => parseRate(process.env.AGENT_LOOP_LOG_SAMPLE_RATE);
 
 /** FNV-1a over the id with murmur3's finaliser for an even spread, mapped to [0, 1). */
-const unitHash = (id: string) => {
+export const unitHash = (id: string) => {
   let hash = 0x811c9dc5;
   for (let i = 0; i < id.length; i++) {
     hash ^= id.charCodeAt(i);
@@ -47,7 +47,7 @@ export const isOperationSampled = (operationId: string, rate = getAgentLoopLogSa
 
 const write = (line: Record<string, unknown>) => {
   try {
-    console.info(JSON.stringify(line));
+    console.info(JSON.stringify({ level: 30, engine: 'legacy', ...line }));
   } catch (error) {
     console.error('[agentLoopObservation] failed to write a log line:', (error as Error)?.message);
   }
