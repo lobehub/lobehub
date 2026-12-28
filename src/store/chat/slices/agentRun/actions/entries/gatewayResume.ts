@@ -14,6 +14,8 @@ import {
   getTopicBoundDeviceId,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { getGatewayServerConfig } from '@/helpers/gatewayMode';
+import { hasGoEngine, isGoOperation } from '@/helpers/topicHarness';
 import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
@@ -24,6 +26,13 @@ import { userProfileSelectors } from '@/store/user/selectors';
 
 import { selectRuntimeType } from '../dispatch/agentDispatcher';
 import { findUnlistedGoTopic, resolveSendHarness } from './conversationLifecycle/sendHarness';
+
+/**
+ * Whether the run that asked can still be answered itself. A card can outlive
+ * Go; then its answer resumes the conversation on the previous engine.
+ */
+export const canAnswerRun = (operationId: string | undefined): operationId is string =>
+  !!operationId && (!isGoOperation(operationId) || hasGoEngine(getGatewayServerConfig()));
 
 /** A persisted server source survives reloads and changes to the agent's execution target. */
 export const shouldUseGatewayResume = async (
@@ -36,7 +45,8 @@ export const shouldUseGatewayResume = async (
   );
   if (
     interventions.some(
-      (source) => source?.runtimeType === 'server' && !!source.operationId && !!source.batchId,
+      (source) =>
+        source?.runtimeType === 'server' && canAnswerRun(source.operationId) && !!source.batchId,
     )
   )
     return true;

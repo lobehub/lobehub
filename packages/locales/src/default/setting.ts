@@ -2033,8 +2033,10 @@ export default {
   'settingAgent.knowledgePage.remove': 'Remove from this agent',
   'settingAgent.model.desc': 'The model it answers with.',
   'settingAgent.newTopicHarness.desc':
-    'This applies to everyone who starts a new topic with this agent. Existing topics keep their current harness.',
-  'settingAgent.newTopicHarness.title': 'Use the new harness for new topics',
+    'Applies to everyone who uses this agent, and only to new topics, including those of its tasks. Existing topics stay as they are.',
+  'settingAgent.newTopicHarness.notDeployed':
+    'This deployment doesn’t have the new engine yet, so the setting has no effect for now.',
+  'settingAgent.newTopicHarness.title': 'Use the new engine for new topics',
   'settingAgent.model.title': 'Model',
   'settingAgent.reasoning.desc': 'Thinking longer is more accurate, but slower and costlier.',
   'settingAgent.reasoning.descWorkspace':

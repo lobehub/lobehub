@@ -1,5 +1,6 @@
 import isEqual from 'fast-deep-equal';
 
+import { topicUsesGo } from '@/helpers/agentHarness';
 import {
   liveRefreshInterval,
   RUN_LIVE_REFRESH_MS,
@@ -74,7 +75,7 @@ export const createTopicDetailSlice = ({
       else if (
         scope === topicDetailResource.scope.get() &&
         !get().creatingTopicIds.includes(topicId) &&
-        topicSelectors.getTopicById(topicId)(get())?.metadata?.harness === 'go-v1' &&
+        topicUsesGo(topicSelectors.getTopicById(topicId)(get())) &&
         snapshot.operationIds === operationIds(topicId)
       ) {
         // The authoritative by-id read returns null for deletion and loss of

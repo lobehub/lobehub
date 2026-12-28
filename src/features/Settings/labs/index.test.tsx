@@ -1,4 +1,3 @@
-import type { GlobalServerConfig } from '@lobechat/types';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -41,9 +40,15 @@ vi.mock('@/features/Settings/features/SettingHeader', () => ({
   ),
 }));
 
-const createWrapper = (serverConfig: Partial<GlobalServerConfig> = {}) => {
+const createWrapper = (enableBusinessFeatures = false) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider createStore={() => initServerConfigStore({ serverConfig: serverConfig as any })}>
+    <Provider
+      createStore={() =>
+        initServerConfigStore(
+          enableBusinessFeatures ? { serverConfig: { enableBusinessFeatures: true } as any } : {},
+        )
+      }
+    >
       {children}
     </Provider>
   );
@@ -53,13 +58,13 @@ const createWrapper = (serverConfig: Partial<GlobalServerConfig> = {}) => {
 
 const initialUserStoreState = useUserStore.getState();
 
-const renderPage = (serverConfig?: Partial<GlobalServerConfig>) => {
+const renderPage = (options: { enableBusinessFeatures?: boolean } = {}) => {
   useUserStore.setState({
     isUserStateInit: true,
     updateLab: vi.fn(),
   });
 
-  return render(<Page />, { wrapper: createWrapper(serverConfig) });
+  return render(<Page />, { wrapper: createWrapper(options.enableBusinessFeatures) });
 };
 
 afterEach(() => {
@@ -117,6 +122,13 @@ describe('Labs settings page', () => {
     expect(within(splitView).getByText('stage.alpha.label')).toBeDefined();
   });
 
+  it('offers the new agent engine as an alpha, also where it is not deployed yet', () => {
+    renderPage();
+
+    const title = screen.getByText('features.harnessSettings.title');
+    expect(within(title).getByText('stage.alpha.label')).toBeDefined();
+  });
+
   it('puts the self-evolving usage note on its own line below the description', () => {
     renderPage();
 
@@ -167,30 +179,8 @@ describe('Labs settings page', () => {
     // rather than a literal, so adding an experiment does not fail this test for
     // the wrong reason.
     expect(alphaTags.length + betaTags.length).toBe(
-      LAB_FEATURES.filter((feature) => !feature.workspaceOnly && !feature.engineOnly).length,
+      LAB_FEATURES.filter((feature) => !feature.workspaceOnly).length,
     );
-  });
-
-  it('offers the new agent engine only where the deployment has it', () => {
-    const title = 'features.harnessSettings.title';
-    renderPage();
-    expect(screen.queryByText(title)).toBeNull();
-
-    cleanup();
-    renderPage({ goAgentGatewayUrl: 'wss://go.test' });
-    expect(screen.getByText(title)).toBeDefined();
-  });
-
-  it('keeps no place for the new agent engine while loading where there is none', () => {
-    const loading = (serverConfig?: Partial<GlobalServerConfig>) => {
-      const { container } = renderPage(serverConfig);
-      act(() => useUserStore.setState({ isUserStateInit: false }));
-      const { length } = container.querySelectorAll('*');
-      cleanup();
-      return length;
-    };
-
-    expect(loading()).toBeLessThan(loading({ goAgentGatewayUrl: 'wss://go.test' }));
   });
 
   it('does not render an empty workspace group', () => {

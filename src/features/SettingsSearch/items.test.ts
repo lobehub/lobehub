@@ -17,7 +17,6 @@ const webContext: SettingsSearchContext = {
   enableComposio: true,
   enableNextMessageSuggestion: true,
   hasEmail: true,
-  hasGoEngine: false,
   hideDocs: false,
   isDesktop: false,
   isLogin: true,
@@ -74,19 +73,8 @@ describe('settings search index', () => {
 
     for (const feature of LAB_FEATURES) {
       const item = labsItems.find(({ anchor }) => anchor === `labs-${feature.flag}`)!;
-      expect(item.visible?.(webContext) ?? true).toBe(
-        !feature.desktopOnly && !feature.engineOnly,
-      );
+      expect(item.visible?.(webContext) ?? true).toBe(!feature.desktopOnly);
     }
-  });
-
-  it('finds the new agent engine only where the deployment has it', () => {
-    const item = SETTINGS_SEARCH_ITEMS.find(
-      ({ anchor }) => anchor === 'labs-showHarnessSettings',
-    )!;
-
-    expect(item.visible?.(webContext) ?? true).toBe(false);
-    expect(item.visible?.({ ...webContext, hasGoEngine: true }) ?? true).toBe(true);
   });
 
   it('offers Codex App Server in web settings search for connected-device runs', () => {

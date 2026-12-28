@@ -1,3 +1,4 @@
+import { isGoOperation } from '@/helpers/topicHarness';
 import { useChatStore } from '@/store/chat';
 import { dbMessageSelectors } from '@/store/chat/selectors';
 import { useToolStore } from '@/store/tool';
@@ -62,8 +63,7 @@ export const useMcpAppInvocationSource = (
     // explicit mcpInvocationOperationId above; without one, omit elicitation
     // rather than attaching an identity the server must reject. The server names
     // the turns of the Go engine, whose tools leave no such anchor.
-    const browserLocalOperationId =
-      operationId.startsWith('op_') && !operationId.startsWith('op_go_');
+    const browserLocalOperationId = operationId.startsWith('op_') && !isGoOperation(operationId);
     if (
       browserLocalOperationId &&
       typeof durableOperationId !== 'string' &&

@@ -44,6 +44,21 @@ describe('aiAgentService.execAgentTask', () => {
     }
   });
 
+  it('sends the request of the previous engine where Go is not deployed', async () => {
+    mocks.config.mockReturnValue({ agentGatewayUrl: 'https://gateway.example' });
+    mocks.execAgent.mockResolvedValueOnce({ success: true });
+
+    await aiAgentService.execAgentTask({
+      agentId: 'agent-1',
+      clientIds: { userMessageId: 'user-msg-1' } as never,
+      prompt: 'hi',
+    });
+
+    const [request] = mocks.execAgent.mock.calls[0];
+    expect(request).not.toHaveProperty('clientCapabilities');
+    expect(request).not.toHaveProperty('commandId');
+  });
+
   // The server renames a mirrored group member terminal to `member_runtime_end`
   // only for a client that declares it handles the new event.
   it('declares the stream features this client handles', async () => {

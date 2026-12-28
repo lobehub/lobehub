@@ -5,6 +5,7 @@ import type {
   UIChatMessage,
 } from '@lobechat/types';
 
+import { isGoOperation } from '@/helpers/topicHarness';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 
@@ -275,7 +276,7 @@ const getRowLatestMessageWithoutTools = (id: string) => (s: State) => {
 const stampedOperationId = (metadata?: MessageMetadata | null) => {
   const id = metadata?.operationId;
   // A Go operation belongs to the topic it ran in, not to a copy of its messages.
-  return metadata?.copied && id?.startsWith('op_go_') ? undefined : id;
+  return metadata?.copied && isGoOperation(id) ? undefined : id;
 };
 
 export interface RowTail {

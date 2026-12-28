@@ -153,3 +153,102 @@ describe('a send on the previous engine', () => {
     });
   });
 });
+
+// The marks of the new engine wait for a deployment that has it.
+describe('a send where Go is not deployed', () => {
+  const newTopic = {
+    editorData: editorData(
+      {
+        actionCategory: 'command',
+        actionLabel: 'New Topic',
+        actionType: 'newTopic',
+        type: 'action-tag',
+      },
+      { text: 'hello', type: 'text' },
+    ),
+  };
+  const compact = {
+    editorData: editorData({
+      actionCategory: 'command',
+      actionLabel: 'Compact',
+      actionType: 'compact',
+      type: 'action-tag',
+    }),
+  };
+  /** Everything a send asks of the services, with the ids it generates left out. */
+  const requests = async (
+    marked: boolean,
+    config: object,
+    params?: object,
+    before?: () => unknown,
+  ) => {
+    vi.mocked(gatewayMode.getGatewayServerConfig).mockReturnValue(config as never);
+    vi.spyOn(gatewayMode, 'resolveGatewayModeEnabled').mockReturnValue(
+      'enableGatewayMode' in config,
+    );
+    vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
+      ...agentStore.getAgentStoreState(),
+      agentMap: { [agentId]: { chatConfig: marked ? { newTopicHarness: 'go-v1' } : {} } },
+    } as never);
+    const read = vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(null);
+    const resolveRun = vi.spyOn(runCwd, 'resolveSendProjectRun');
+    const executeCompression = vi.fn();
+    useChatStore.setState({ executeCompression });
+    bind(marked ? 'go-v1' : undefined);
+    before?.();
+
+    await send(params);
+
+    const { executeClientAgent, executeGatewayAgent, queuedMessages } = useChatStore.getState();
+    return {
+      compressions: executeCompression.mock.calls.length,
+      gatewayRuns: vi.mocked(executeGatewayAgent).mock.calls.length,
+      localRuns: vi.mocked(executeClientAgent).mock.calls.length,
+      queued: Object.values(queuedMessages).flat().length,
+      resolved: resolveRun.mock.calls.map(([run]) => [run.context.topicId, run.isGatewayMode]),
+      topicReads: read.mock.calls.length,
+      writes: vi
+        .mocked(aiChatService.sendMessageInServer)
+        .mock.calls.map(([request]) => [request.topicId, request.newUserMessage.content]),
+    };
+  };
+  const reset = () => {
+    vi.clearAllMocks();
+    useChatStore.setState({
+      operations: {},
+      operationsByContext: {},
+      queuedMessages: {},
+      topicDataMap: {},
+    });
+  };
+
+  it.each([
+    ['a message', {}, undefined],
+    ['/newTopic', newTopic, undefined],
+    ['/compact', compact, undefined],
+    [
+      'a message during a run',
+      {},
+      () =>
+        act(() => {
+          useChatStore.getState().startOperation({ context, type: 'execServerAgentRuntime' });
+        }),
+    ],
+  ])('treats a marked topic and agent like any other: %s', async (_label, params, before) => {
+    for (const config of [{}, { agentGatewayUrl: 'https://gateway.example' }]) {
+      const plain = await requests(false, config, params, before);
+      reset();
+      expect(await requests(true, config, params, before)).toEqual(plain);
+      expect(plain.gatewayRuns).toBe(0);
+      reset();
+    }
+  });
+
+  it('continues a marked topic on the gateway of the previous engine', async () => {
+    const config = { agentGatewayUrl: 'https://gateway.example', enableGatewayMode: true };
+    const plain = await requests(false, config);
+    reset();
+    expect(await requests(true, config)).toEqual(plain);
+    expect(plain).toMatchObject({ gatewayRuns: 1, localRuns: 0, writes: [] });
+  });
+});

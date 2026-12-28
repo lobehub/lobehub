@@ -46,15 +46,13 @@ const LabsForm = memo(() => {
   );
   // Workspaces exist wherever business features are enabled.
   const enableWorkspace = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const hasGoEngine = useServerConfigStore(serverConfigSelectors.hasGoEngine);
   const form = useForm();
 
   // Cross-surface experiments. Platform-specific ones (Electron main-process
   // features) live in the Desktop group; workspace experiments only show to
   // users with workspace access. Everything else is General.
   const generalItems = LAB_FEATURES.filter(
-    (feature) =>
-      !feature.desktopOnly && !feature.workspaceOnly && (hasGoEngine || !feature.engineOnly),
+    (feature) => !feature.desktopOnly && !feature.workspaceOnly,
   );
   const workspaceItems = enableWorkspace
     ? LAB_FEATURES.filter((feature) => feature.workspaceOnly)

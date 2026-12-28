@@ -36,8 +36,6 @@ export interface LabFeatureItem {
   businessOnly?: boolean;
   /** Only rendered (and searchable) in the Electron shell */
   desktopOnly?: boolean;
-  /** Only offered when the deployment has the new agent engine */
-  engineOnly?: boolean;
   /** Lab flag, also the search anchor suffix (`labs-${flag}`) */
   flag: keyof typeof labPreferSelectors;
   /** Locale key stem in the `labs` namespace: `features.${i18nKey}.title|desc` */
@@ -56,7 +54,6 @@ export interface LabFeatureItem {
 
 const ALL_LAB_FEATURES: LabFeatureItem[] = [
   {
-    engineOnly: true,
     flag: 'showHarnessSettings',
     i18nKey: 'harnessSettings',
     searchKeywords: ['agent harness', 'execution engine', 'topic'],

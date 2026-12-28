@@ -2,6 +2,7 @@ import { type UIChatMessage } from '@lobechat/types';
 import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { useChatStore } from '@/store/chat';
 import { mcpAppContext } from '@/store/mcpApp/context';
 
@@ -132,6 +133,9 @@ describe('sendMessage composer ownership', () => {
   });
 
   it('forwards the submission snapshot of a Go topic, ignoring it after a media transaction migrates', async () => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'https://go.example',
+    } as never);
     const store = createTestStore();
     const send = vi.fn().mockResolvedValue(undefined);
     vi.spyOn(useChatStore, 'getState').mockReturnValue({
