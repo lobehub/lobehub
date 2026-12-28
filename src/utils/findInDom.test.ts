@@ -65,6 +65,12 @@ describe('scrollRangeIntoView', () => {
     // 200 + 1000 - 0 - 300 + 10
     expect(container.scrollTo).toHaveBeenCalledWith({ behavior: 'smooth', top: 910 });
   });
+
+  it('forwards an explicit scroll behavior', () => {
+    const { container, range } = setup(1000);
+    scrollRangeIntoView(range, container, { behavior: 'instant' });
+    expect(container.scrollTo).toHaveBeenCalledWith({ behavior: 'instant', top: 910 });
+  });
 });
 
 describe('requestReveal', () => {

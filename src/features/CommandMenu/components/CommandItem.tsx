@@ -23,7 +23,7 @@ type SimpleCommandItemProps = BaseCommandItemProps & {
 
 type DetailedCommandItemProps = BaseCommandItemProps & {
   description?: ReactNode;
-  icon: ReactNode;
+  icon?: ReactNode;
   multilineDescription?: boolean;
   title: ReactNode;
   trailingLabel?: ReactNode;
@@ -58,9 +58,11 @@ const CommandItem = memo<CommandItemProps>((props) => {
     return (
       <Command.Item {...itemProps}>
         <div className={cx(styles.itemContent, multilineDescription && styles.itemContentTop)}>
-          <div className={cx(styles.itemIcon, multilineDescription && styles.itemIconTop)}>
-            {icon}
-          </div>
+          {icon && (
+            <div className={cx(styles.itemIcon, multilineDescription && styles.itemIconTop)}>
+              {icon}
+            </div>
+          )}
           <div className={styles.itemDetails}>
             <div className={styles.itemTitle}>{title}</div>
             {description && (

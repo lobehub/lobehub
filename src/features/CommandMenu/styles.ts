@@ -133,17 +133,15 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     }
 
     &[data-wide='true'] [cmdk-list] {
-      flex: 0 0 44%;
+      flex: 0 0 var(--cmdk-list-width, 44%);
 
       min-width: 0;
       height: 100%;
       max-height: none;
-      border-inline-end: 1px solid ${cssVar.colorBorderSecondary};
 
       @media (width <= 819px) {
         flex: 1;
         max-height: 400px;
-        border-inline-end: none;
       }
     }
 
@@ -379,6 +377,54 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     flex: 1;
     flex-direction: column;
     min-height: 0;
+  `,
+  splitDivider: css`
+    cursor: col-resize;
+    user-select: none;
+
+    position: relative;
+    z-index: 2;
+
+    flex: none;
+
+    inline-size: 7px;
+    margin-inline: -3px;
+
+    touch-action: none;
+
+    &::after {
+      content: '';
+
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 3px;
+
+      inline-size: 1px;
+
+      background: ${cssVar.colorBorderSecondary};
+
+      transition: background 120ms ease;
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+
+    &:hover::after,
+    &[data-dragging='true']::after {
+      background: ${cssVar.colorPrimary};
+    }
+
+    &:focus-visible::after {
+      inset-inline-start: 2.5px;
+      inline-size: 2px;
+      background: ${cssVar.colorPrimary};
+      box-shadow: 0 0 0 2px ${cssVar.colorPrimaryBg};
+    }
+
+    @media (width <= 819px) {
+      display: none;
+    }
   `,
   splitBodyWide: css`
     flex-direction: row;

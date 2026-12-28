@@ -3,7 +3,7 @@
 import { cx, stopPropagation } from '@lobehub/ui';
 import { Command, defaultFilter } from 'cmdk';
 import { CornerDownLeft } from 'lucide-react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +18,13 @@ import CommandFooter from './components/CommandFooter';
 import CommandInput from './components/CommandInput';
 import FilterBar from './components/FilterBar';
 import TopicPreviewPane from './components/TopicPreviewPane';
+import { useCommandTopicPrefetch } from './hooks/useCommandTopicPrefetch';
+import {
+  MAX_SPLIT_LIST_RATIO,
+  MIN_SPLIT_LIST_RATIO,
+  resolveSplitDividerFocusAction,
+  useSplitPaneWidth,
+} from './hooks/useSplitPaneWidth';
 import { useIsPreviewViewportWide } from './hooks/useWidePreviewViewport';
 import MainMenu from './MainMenu';
 import SearchResults from './SearchResults';
@@ -33,6 +40,7 @@ import {
 } from './utils/topicPreviewTarget';
 
 const CLOSE_ANIMATION_DURATION = 150;
+const CMDK_DROPDOWN_SELECTOR = '[role="menu"], [data-cmdk-dropdown]';
 
 interface CommandMenuContentProps {
   isClosing: boolean;
@@ -130,6 +138,10 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const dialogContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const splitBodyRef = useRef<HTMLDivElement>(null);
+  const splitDividerRef = useRef<HTMLDivElement>(null);
+  const { isDragging, listRatio, onDividerDoubleClick, onDividerKeyDown, onDividerPointerDown } =
+    useSplitPaneWidth(splitBodyRef);
   const isClosingRef = useRef(isClosing);
   isClosingRef.current = isClosing;
   const previewMapRef = useRef<Map<string, TopicPreviewTarget | undefined> | null>(null);
@@ -138,6 +150,12 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     previewTarget: undefined,
     value: '',
   });
+  const [previewTargets, setPreviewTargets] = useState<TopicPreviewTarget[]>([]);
+
+  useCommandTopicPrefetch({
+    enabled: hasSearch && !isCommandPrefix && !isClosing,
+    target: selection.previewTarget,
+  });
 
   const handlePreviewItemMapChange = useCallback(
     (
@@ -145,21 +163,44 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
       firstTarget: TopicPreviewTarget | undefined,
       firstKey: string | undefined,
     ) => {
-      if (!isTopicPreviewMode) return;
       previewMapRef.current = map;
+      if (!isTopicPreviewMode) return;
+      const orderedTargets: TopicPreviewTarget[] = [];
+      for (const item of map.values()) {
+        if (item) orderedTargets.push(item);
+      }
+      setPreviewTargets((current) => {
+        if (
+          current.length === orderedTargets.length &&
+          current.every(
+            (item, index) =>
+              item.topicId === orderedTargets[index].topicId &&
+              item.aroundMessageId === orderedTargets[index].aroundMessageId &&
+              item.highlightQuery === orderedTargets[index].highlightQuery,
+          )
+        ) {
+          return current;
+        }
+        return orderedTargets;
+      });
       setSelection((current) => reconcilePreviewSelection(current, map, firstKey, firstTarget));
     },
     [isTopicPreviewMode],
   );
 
   useEffect(() => {
-    if (!isTopicPreviewMode || !hasSearch) {
+    if (!hasSearch || isCommandPrefix) {
       previewMapRef.current = null;
+      setPreviewTargets((current) => (current.length === 0 ? current : []));
       setSelection((current) =>
         current.previewTarget === undefined ? current : { ...current, previewTarget: undefined },
       );
+      return;
     }
-  }, [hasSearch, isTopicPreviewMode]);
+    if (!isTopicPreviewMode) {
+      setPreviewTargets((current) => (current.length === 0 ? current : []));
+    }
+  }, [hasSearch, isCommandPrefix, isTopicPreviewMode]);
 
   // Explicitly focus the command input on mount because HTML autoFocus inside
   // a dynamically portaled overlay can miss focus after button clicks or hotkeys.
@@ -176,7 +217,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const restoreInputFocus = useCallback(() => {
     requestAnimationFrame(() => {
       if (isClosingRef.current) return;
-      if (dialogContainerRef.current?.querySelector('[role="menu"]')) return;
+      if (dialogContainerRef.current?.querySelector(CMDK_DROPDOWN_SELECTOR)) return;
       inputRef.current?.focus();
     });
   }, []);
@@ -258,13 +299,30 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
           onKeyDown={(e) => {
             // Portaled FilterBar dropdowns bubble React key events here; let menus
             // consume Escape/Tab/arrows without closing the palette or cycling chips.
-            if (e.defaultPrevented || (e.target as Element | null)?.closest('[role="menu"]')) {
+            if (
+              e.defaultPrevented ||
+              (e.target as Element | null)?.closest(CMDK_DROPDOWN_SELECTOR)
+            ) {
               return;
             }
             // Enter key to send message to selected agent
             if (e.key === 'Enter' && !e.shiftKey && selectedAgent && search.trim()) {
               e.preventDefault();
               handleSendToSelectedAgent();
+              return;
+            }
+            const dividerFocusAction = resolveSplitDividerFocusAction({
+              isDividerFocused: e.target === splitDividerRef.current,
+              key: e.key,
+              showSplitPane: showTopicPreviewPane,
+            });
+            if (dividerFocusAction !== 'none') {
+              e.preventDefault();
+              if (dividerFocusAction === 'focus-divider') {
+                splitDividerRef.current?.focus();
+              } else {
+                inputRef.current?.focus();
+              }
               return;
             }
             // Tab / Shift+Tab cycles primary entity filter chips
@@ -323,7 +381,15 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             />
           )}
 
-          <div className={cx(styles.splitBody, showTopicPreviewPane && styles.splitBodyWide)}>
+          <div
+            className={cx(styles.splitBody, showTopicPreviewPane && styles.splitBodyWide)}
+            ref={splitBodyRef}
+            style={
+              showTopicPreviewPane
+                ? ({ '--cmdk-list-width': `${listRatio}%` } as CSSProperties)
+                : undefined
+            }
+          >
             <Command.List ref={listRef}>
               {/* SearchResults owns all 4 states whenever search is active */}
               {!(hasSearch && !isCommandPrefix) && !showEmptySearchHint && (
@@ -393,9 +459,30 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             </Command.List>
 
             {showTopicPreviewPane && (
+              <div
+                aria-keyshortcuts="F6"
+                aria-orientation="vertical"
+                aria-valuemax={MAX_SPLIT_LIST_RATIO}
+                aria-valuemin={MIN_SPLIT_LIST_RATIO}
+                aria-valuenow={Math.round(listRatio)}
+                className={styles.splitDivider}
+                data-dragging={isDragging || undefined}
+                data-lobe-focus-ring="off"
+                data-testid="cmdk-split-divider"
+                ref={splitDividerRef}
+                role="separator"
+                tabIndex={0}
+                onDoubleClick={onDividerDoubleClick}
+                onKeyDown={onDividerKeyDown}
+                onPointerDown={onDividerPointerDown}
+              />
+            )}
+
+            {showTopicPreviewPane && (
               <TopicPreviewPane
                 emptyMode={previewEmptyMode}
                 isRefreshing={isSearchRefreshing}
+                preloadTargets={previewTargets}
                 target={hasSearch ? selection.previewTarget : undefined}
               />
             )}

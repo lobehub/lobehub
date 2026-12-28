@@ -1,5 +1,5 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import { agentDisplayName } from '@lobechat/types';
+import { agentDisplayName, agentSecondaryDisplayName } from '@lobechat/types';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,6 +14,12 @@ export interface ScopedAgentOption {
   id: string;
   isCurrent?: boolean;
   name: string;
+  secondaryName?: string;
+}
+
+export interface FilteredAgentScopeResult {
+  agents: ScopedAgentOption[];
+  showAllOption: boolean;
 }
 
 export interface BuildScopedAgentOptionsInput {
@@ -56,21 +62,25 @@ export const buildScopedAgentOptions = ({
   for (const item of allAgents) {
     if (item.type !== 'agent' || item.slug === INBOX_SESSION_ID) continue;
     if (byId.has(item.id)) continue;
+    const secondaryName = agentSecondaryDisplayName(item);
     byId.set(item.id, {
       avatar: typeof item.avatar === 'string' ? item.avatar : undefined,
       backgroundColor: item.backgroundColor ?? undefined,
       id: item.id,
       name: agentDisplayName(item, defaultName),
+      ...(secondaryName ? { secondaryName } : {}),
     });
   }
 
   const ensureMeta = (id: string | undefined, meta: typeof activeAgentMeta) => {
     if (!id || byId.has(id) || !meta) return;
+    const secondaryName = agentSecondaryDisplayName(meta);
     byId.set(id, {
       avatar: typeof meta.avatar === 'string' ? meta.avatar : undefined,
       backgroundColor: meta.backgroundColor ?? undefined,
       id,
       name: agentDisplayName(meta, defaultName),
+      ...(secondaryName ? { secondaryName } : {}),
     });
   };
 
@@ -91,6 +101,30 @@ export const buildScopedAgentOptions = ({
   ordered.push(...byId.values());
 
   return ordered;
+};
+
+/**
+ * Filters CommandMenu's agent scope options against a search query, matching
+ * primary name, secondary display name (e.g. role title), and the "All agents" entry.
+ */
+export const filterScopedAgentOptions = (
+  options: readonly ScopedAgentOption[],
+  query: string,
+  allAgentsLabel: string,
+): FilteredAgentScopeResult => {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) {
+    return { agents: [...options], showAllOption: true };
+  }
+
+  const showAllOption = allAgentsLabel.toLowerCase().includes(normalized);
+  const agents = options.filter(
+    (agent) =>
+      agent.name.toLowerCase().includes(normalized) ||
+      (agent.secondaryName?.toLowerCase().includes(normalized) ?? false),
+  );
+
+  return { agents, showAllOption };
 };
 
 /**

@@ -16,6 +16,7 @@ export interface TopicPreviewTarget {
   agentId?: string | null;
   agentName?: string | null;
   aroundMessageId?: string;
+  groupId?: string | null;
   highlightQuery?: string;
   title: string;
   topicId: string;
