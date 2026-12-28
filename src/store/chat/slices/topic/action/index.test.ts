@@ -28,8 +28,8 @@ import { useSessionStore } from '@/store/session';
 import { useUserStore } from '@/store/user';
 import { type ChatTopic } from '@/types/topic';
 
-import { useChatStore } from '../../store';
-import { topicListResource } from './projection';
+import { useChatStore } from '../../../store';
+import { topicListResource } from '../projection';
 
 const topicState = (key: string, topics: ChatTopic[], total: number) => ({
   activeAgentId: 'test',
