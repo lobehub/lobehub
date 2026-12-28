@@ -1,6 +1,11 @@
 import { passkeyClient } from '@better-auth/passkey/client';
 import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
-import { adminClient, inferAdditionalFields, magicLinkClient } from 'better-auth/client/plugins';
+import {
+  adminClient,
+  emailOTPClient,
+  inferAdditionalFields,
+  magicLinkClient,
+} from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
 
 import { type auth } from '@/auth';
@@ -10,6 +15,8 @@ export const {
   changeEmail,
   linkSocial,
   accountInfo,
+  emailOtp,
+  getSession,
   listAccounts,
   passkey,
   requestPasswordReset,
@@ -30,6 +37,7 @@ export const {
   },
   plugins: [
     adminClient(),
+    emailOTPClient(),
     inferAdditionalFields<typeof auth>(),
     // Always include magicLinkClient - server will reject if not enabled
     magicLinkClient(),

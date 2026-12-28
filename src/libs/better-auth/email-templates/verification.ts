@@ -14,11 +14,14 @@ export const getVerificationEmailTemplate = (params: {
    * icon replace the product's.
    */
   app?: { logoUrl: string; name: string };
+  /** Verifies the address in the window that asked for it, where the link opens another one. */
+  code?: string;
+  codeExpiresInSeconds?: number;
   expiresInSeconds: number;
   url: string;
   userName?: string | null;
 }) => {
-  const { app, url, userName, expiresInSeconds } = params;
+  const { app, code, codeExpiresInSeconds = 0, url, userName, expiresInSeconds } = params;
   const brandName = app?.name ?? BRANDING_NAME;
   const brandMark = getEmailBrandMarkHtml(app?.logoUrl);
 
@@ -28,6 +31,7 @@ export const getVerificationEmailTemplate = (params: {
     expiresInHours >= 1
       ? `${expiresInHours} hour${expiresInHours > 1 ? 's' : ''}`
       : `${expiresInSeconds / 60} minutes`;
+  const codeExpiresInMinutes = Math.round(codeExpiresInSeconds / 60);
 
   return {
     html: `
@@ -79,6 +83,21 @@ export const getVerificationEmailTemplate = (params: {
           </a>
         </div>
 
+        ${
+          code
+            ? `<!-- Code -->
+        <div style="text-align: center; margin: 0 0 32px 0;">
+          <p style="color: #6b7280; font-size: 15px; margin: 0 0 12px 0;">
+            Or enter this code on the page where you signed up:
+          </p>
+          <div style="font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #111827; font-family: 'Courier New', Courier, monospace;">${code}</div>
+          <p style="color: #9ca3af; font-size: 13px; margin: 12px 0 0 0;">
+            The code expires in ${codeExpiresInMinutes} minutes. Never share it with anyone.
+          </p>
+        </div>`
+            : ''
+        }
+
         <!-- Expiration Note -->
         <div style="background-color: #f9fafb; border-radius: 12px; padding: 16px; margin-bottom: 24px; border: 1px solid #f3f4f6;">
           <p style="color: #6b7280; font-size: 14px; margin: 0; text-align: center;">
@@ -119,6 +138,6 @@ export const getVerificationEmailTemplate = (params: {
 </html>
     `,
     subject: `Verify Your Email - ${brandName}`,
-    text: `Please verify your email by clicking this link: ${url}\n\nThis link will expire in ${expirationText}.\n\n${getEmailSupportText()}`,
+    text: `Please verify your email by clicking this link: ${url}\n\nThis link will expire in ${expirationText}.\n\n${code ? `Or enter this code on the page where you signed up: ${code}\n\nThe code expires in ${codeExpiresInMinutes} minutes. Never share it with anyone.\n\n` : ''}${getEmailSupportText()}`,
   };
 };

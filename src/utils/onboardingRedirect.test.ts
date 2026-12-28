@@ -102,6 +102,16 @@ describe('buildOnboardingRedirectUrl', () => {
     );
   });
 
+  it('should keep the path of a target on the app origin when sign-in runs on another origin', () => {
+    const appOrigin = 'https://app.example.com';
+
+    expect(buildOnboardingRedirectUrl('https://app.example.com/settings?tab=a', appOrigin)).toBe(
+      `/onboarding?callbackUrl=${encodeURIComponent('/settings?tab=a')}`,
+    );
+    expect(buildOnboardingRedirectUrl('https://app.example.com/', appOrigin)).toBe('/onboarding');
+    expect(buildOnboardingRedirectUrl('https://evil.com/settings', appOrigin)).toBe('/onboarding');
+  });
+
   it('should drop unsafe external targets', () => {
     expect(buildOnboardingRedirectUrl('https://evil.com')).toBe('/onboarding');
     expect(buildOnboardingRedirectUrl('//evil.com')).toBe('/onboarding');

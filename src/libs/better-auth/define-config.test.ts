@@ -394,6 +394,30 @@ describe('defineConfig', () => {
 
       expect(params.app).toBeUndefined();
     });
+
+    it('carries a code that verifies the address in the window that signed up', async () => {
+      const createVerificationOTP = vi.fn(async () => '123456');
+      mocks.betterAuth.mockReturnValueOnce({ api: { createVerificationOTP } } as any);
+
+      const params = await sendVerificationEmail('https://example.com/onboarding');
+
+      expect(createVerificationOTP).toHaveBeenCalledWith({
+        body: { email: 'a@example.com', type: 'email-verification' },
+      });
+      expect(params).toMatchObject({ code: '123456', codeExpiresInSeconds: 600 });
+    });
+
+    it('still sends the link when the code cannot be created', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.betterAuth.mockReturnValueOnce({
+        api: { createVerificationOTP: vi.fn().mockRejectedValue(new Error('redis down')) },
+      } as any);
+
+      const params = await sendVerificationEmail('https://example.com/onboarding');
+
+      expect(params.code).toBeUndefined();
+      expect(params.url).toContain('/api/auth/verify-email');
+    });
   });
 
   it('should respect NO_PROXY when configuring the development proxy dispatcher', async () => {

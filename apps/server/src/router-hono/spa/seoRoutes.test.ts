@@ -32,7 +32,7 @@ describe('seoRoutes', () => {
 
     expect(response.headers.get('content-type')).toBe('application/manifest+json');
     const manifest = await response.json();
-    expect(manifest).toMatchObject({ display: 'standalone', start_url: '/' });
+    expect(manifest).toMatchObject({ display: 'standalone', start_url: '/?source=pwa' });
     expect(manifest.icons).toHaveLength(4);
   });
 });

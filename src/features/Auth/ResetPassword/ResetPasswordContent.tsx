@@ -47,6 +47,7 @@ export const ResetPasswordContent = ({
         }}
       >
         <InputPassword
+          aria-label={t('betterAuth.resetPassword.newPasswordPlaceholder')}
           autoComplete="new-password"
           placeholder={t('betterAuth.resetPassword.newPasswordPlaceholder')}
           size="large"
@@ -70,6 +71,7 @@ export const ResetPasswordContent = ({
         }}
       >
         <InputPassword
+          aria-label={t('betterAuth.resetPassword.confirmPasswordPlaceholder')}
           autoComplete="new-password"
           placeholder={t('betterAuth.resetPassword.confirmPasswordPlaceholder')}
           size="large"

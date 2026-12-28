@@ -243,6 +243,8 @@ export default {
     'Email registration is disabled and no SSO providers are configured. Please contact your administrator.',
   'betterAuth.signin.submit': 'Sign in',
   'betterAuth.signup.confirmPasswordPlaceholder': 'Confirm your password',
+  'betterAuth.signup.confirmPasswordLabel': 'Confirm password',
+  'betterAuth.signup.emailLabel': 'Email address',
   'betterAuth.signup.emailPlaceholder': 'Enter your email address',
   'betterAuth.signup.firstNamePlaceholder': 'First name',
   'betterAuth.signup.hasAccount': 'Already have an account?',
@@ -250,7 +252,8 @@ export default {
     'The referral code "{{code}}" you entered is invalid or expired. Do you want to continue signing up?',
   'betterAuth.signup.invalidReferralCodeTitle': 'Invalid referral code',
   'betterAuth.signup.lastNamePlaceholder': 'Last name',
-  'betterAuth.signup.passwordPlaceholder': 'Enter your password',
+  'betterAuth.signup.passwordLabel': 'Password',
+  'betterAuth.signup.passwordPlaceholder': '8+ characters, letters and numbers',
   'betterAuth.signup.referralCodePlaceholder': 'Referral code (optional)',
   'betterAuth.signup.signinLink': 'Sign in now',
   'betterAuth.signup.submit': 'Sign up',
@@ -263,10 +266,17 @@ export default {
   'betterAuth.verifyEmail.backToSignIn': 'Back to sign in',
   'betterAuth.verifyEmail.checkSpam':
     "If you don't receive the email, please check your spam folder",
+  'betterAuth.verifyEmail.changeEmail': 'Wrong address? Use a different email',
+  'betterAuth.verifyEmail.code.failed':
+    'That code is wrong or has expired. Check the latest email, or resend it.',
+  'betterAuth.verifyEmail.code.hint':
+    'Enter the 6-digit code from the email to continue here, or open the link in the email.',
+  'betterAuth.verifyEmail.code.label': 'Verification code',
   'betterAuth.verifyEmail.description': 'A verification email has been sent to {{email}}',
   'betterAuth.verifyEmail.descriptionForUsername':
     'A verification email has been sent to the email address of {{username}}',
   'betterAuth.verifyEmail.resend.button': 'Resend verification email',
+  'betterAuth.verifyEmail.resend.countdown': 'Resend verification email ({{seconds}}s)',
   'betterAuth.verifyEmail.resend.failed':
     'Could not resend the verification email. Try again in a minute, and check your spam folder for the earlier one.',
   'betterAuth.verifyEmail.resend.missingEmail':

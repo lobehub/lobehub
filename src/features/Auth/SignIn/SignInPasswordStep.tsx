@@ -66,6 +66,7 @@ export const SignInPasswordStep = ({
           }
         >
           <InputPassword
+            aria-label={t('betterAuth.signup.passwordLabel')}
             autoComplete="current-password"
             placeholder={t('betterAuth.signin.passwordPlaceholder')}
             prefix={<Icon icon={Lock} style={{ marginInline: 6 }} />}
