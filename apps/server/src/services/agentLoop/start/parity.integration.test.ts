@@ -10,6 +10,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { isGoOperation } from '@lobechat/const/operationId';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import type { ContextFactProviders } from '@lobechat/mecha';
 import { and, eq } from 'drizzle-orm';
@@ -347,7 +348,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
         userInterventionConfig: { approvalMode: 'headless' },
         ...send,
       });
-      expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
+      expect(isGoOperation(operationId)).toBe(engine === 'go-v1');
       await vi.waitFor(
         async () => {
           const [operation] = await db

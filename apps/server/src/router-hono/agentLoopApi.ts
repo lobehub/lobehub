@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { Code, ConnectError } from '@connectrpc/connect';
+import { isGoOperation } from '@lobechat/const/operationId';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
@@ -78,7 +79,7 @@ const deviceResult = z.object({
   engine: z.literal('go-v1'),
   actionId: z.string().min(1),
   dispatchId: z.string().min(1),
-  operationId: z.string().startsWith('op_go_').min(7),
+  operationId: z.string().refine(isGoOperation),
   toolCallId: z.string().min(1),
   userId: z.string().min(1),
   workspaceId: z.string().optional(),

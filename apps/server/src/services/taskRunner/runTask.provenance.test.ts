@@ -11,8 +11,8 @@ import { readTaskRun } from './runProvenance';
 const mocks = vi.hoisted(() => ({
   buildTaskPrompt: vi.fn(),
   execAgent: vi.fn(),
-  findById: vi.fn(),
   mergeMetadata: vi.fn(),
+  wasAccepted: vi.fn(),
 }));
 
 vi.mock('@/server/modules/AgentLoop/configuration', () => ({ readLoopDeployment: () => ({}) }));
@@ -29,9 +29,10 @@ vi.mock('@/database/models/agent', () => ({
 }));
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: vi.fn().mockImplementation(function () {
-    return { mergeMetadata: mocks.mergeMetadata, findById: mocks.findById };
+    return { mergeMetadata: mocks.mergeMetadata };
   }),
 }));
+vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted: mocks.wasAccepted }));
 vi.mock('@/database/models/brief', () => ({ BriefModel: vi.fn() }));
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: vi.fn().mockImplementation(function () {
@@ -137,11 +138,11 @@ describe('TaskRunnerService.runTask run provenance', () => {
           taskId: 'task-1',
           trigger,
         });
-      mocks.findById.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ status: 'done' });
+      mocks.wasAccepted.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
       await run();
       await expect(run()).rejects.toMatchObject({ code: 'CONFLICT' });
-      expect(mocks.findById.mock.calls[0][0]).toMatch(/^op_go_/);
-      expect(mocks.findById.mock.calls[1]).toEqual(mocks.findById.mock.calls[0]);
+      expect(mocks.wasAccepted.mock.calls[0][1]).toMatch(/^task:[\da-f]{64}$/);
+      expect(mocks.wasAccepted.mock.calls[1]).toEqual(mocks.wasAccepted.mock.calls[0]);
       expect(mocks.execAgent).toHaveBeenCalledTimes(1);
       expect(mocks.execAgent.mock.calls[0][0].loopSource).toEqual({
         kind: 'task',

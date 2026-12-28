@@ -77,7 +77,7 @@ func (s *Store) seed(t *testing.T) {
 	s.exec(t, `INSERT INTO topics (id, user_id, status, metadata) VALUES ('tpc', 'u', 'running',
 		'{"keep":1,"runningOperation":{"operationId":"op"},"loopBranch":{"id":"b","activeTurnId":"op","generation":1,"historyRev":4,"tailMessageId":"old"}}')`)
 	s.exec(t, `INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('q', 'user', 'hi', 'u', 'tpc'), ('a1', 'assistant', '...', 'u', 'tpc')`)
-	s.exec(t, `INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, metadata) VALUES ('op', 'u', 'tpc', 'running', $1, '{"loop":{"generation":1}}')`, started)
+	s.exec(t, `INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, metadata) VALUES ('op', 'u', 'tpc', 'running', $1, '{"loop":{"generation":1,"causeId":"cause"}}')`, started)
 }
 
 func (s *Store) claim(t *testing.T, epoch int64) Turn {
@@ -161,7 +161,7 @@ func TestToolTurnEndsOnceWithItsRows(t *testing.T) {
 		check(t, s.ends(ctx, turn, end, 5))
 	}
 	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'c', llm_calls, 'cost', total_cost, 't', total_tokens, 'ms', processing_time_ms, 'loop', metadata -> 'loop') FROM agent_operations WHERE id = 'op'`),
-		`{"s":"done","c":5,"cost":2.0,"t":130,"ms":1500,"loop":{"generation":1,"epoch":1,"commitId":"commit","finishReason":"","committedRev":5}}`)
+		`{"s":"done","c":5,"cost":2.0,"t":130,"ms":1500,"loop":{"generation":1,"causeId":"cause","epoch":1,"commitId":"commit","finishReason":"","committedRev":5}}`)
 	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'm', metadata, 'tools', usage #> '{tools,totalCalls}') FROM topics`),
 		`{"s":"unread","tools":1,"m":{"keep":1,"runningOperation":null,"lastSettledOperationId":"op","loopBranch":{"id":"b","activeTurnId":null,"generation":1,"historyRev":5,"tailMessageId":"a2"}}}`)
 	same(t, s.read(t, `SELECT content FROM messages WHERE id = 'a2'`), `"found"`)

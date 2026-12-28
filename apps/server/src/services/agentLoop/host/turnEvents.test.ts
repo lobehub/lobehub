@@ -214,9 +214,13 @@ describe('every event', () => {
   it('names what makes it impossible to handle', async () => {
     const events = new TurnEvents(services());
     expect(await codeOf(events.handle(finished({}, { eventId: '' })))).toBe(Code.InvalidArgument);
-    expect(await codeOf(events.handle(finished({}, { turnId: 'op_go_other' })))).toBe(
-      Code.NotFound,
-    );
+    expect(
+      await codeOf(
+        events.handle(
+          finished({}, { turnId: 'op_1798459200000_agt_a_tpc_other_go_0123456789abcdef' }),
+        ),
+      ),
+    ).toBe(Code.NotFound);
     expect(
       await codeOf(events.handle(finished({}, { scope: { ...scope, userId: 'somebody' } }))),
     ).toBe(Code.PermissionDenied);
@@ -740,7 +744,7 @@ describe('approvals', () => {
 });
 
 describe('children', () => {
-  const child = 'op_go_child';
+  const child = 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef';
   const childScope = {
     ...scope,
     parentDispatchId: 'dispatch',
@@ -815,7 +819,9 @@ describe('children', () => {
     await new TurnEvents(values).handle(childFinished());
     expect(signalled(values)).toEqual([
       {
-        content: expect.stringMatching(/^Result of op_go_child[^]*host-thread/),
+        content: expect.stringMatching(
+          /^Result of op_1798459200000_agt_a_tpc_child_go_0123456789abcdef[^]*host-thread/,
+        ),
         dispatchId: 'dispatch',
         error: undefined,
         merge: true,
@@ -857,7 +863,9 @@ describe('children', () => {
         operation: expect.objectContaining({ id: ids.turn }),
         request: expect.objectContaining({ toolCallId: ids.toolCall }),
         result: expect.objectContaining({
-          content: expect.stringMatching(/^Result of op_go_child/),
+          content: expect.stringMatching(
+            /^Result of op_1798459200000_agt_a_tpc_child_go_0123456789abcdef/,
+          ),
           success: true,
         }),
         run: expect.objectContaining({ tools: expect.objectContaining({ enabledIds: ['a'] }) }),
@@ -924,7 +932,9 @@ describe('children', () => {
       create(SignalResponseSchema, { status: SignalStatus.TURN_ENDED }),
     );
     await new TurnEvents(services({ signal })).handle(childFinished());
-    expect((await toolRow(db)).content).toContain('Result of op_go_child');
+    expect((await toolRow(db)).content).toContain(
+      'Result of op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
+    );
 
     // The same when Go knows the ended parent no more.
     await db.update(messages).set({ content: '' }).where(eq(messages.id, ids.tool));
@@ -936,7 +946,9 @@ describe('children', () => {
       throw new ConnectError('unknown turn', Code.NotFound);
     });
     await new TurnEvents(services({ signal: gone })).handle(childFinished());
-    expect((await toolRow(db)).content).toContain('Result of op_go_child');
+    expect((await toolRow(db)).content).toContain(
+      'Result of op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
+    );
 
     // What the parent wrote there wins.
     await db.update(messages).set({ content: 'stopped' }).where(eq(messages.id, ids.tool));
@@ -985,7 +997,7 @@ describe('children', () => {
     expect(row.content).toBe('started');
     expect(row.state).toMatchObject({
       background: true,
-      result: 'Result of op_go_child',
+      result: 'Result of op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
       status: 'completed',
     });
     expect(values.followUps.deliverBackgroundResults).toHaveBeenCalledWith(
@@ -1011,12 +1023,18 @@ describe('children', () => {
     const values = services();
     const { groupStarted } = await import('./childResult');
     for (const index of [0, 1])
-      await seedChild(member(index), { id: `op_go_m${index}`, thread: `thread-${index}` });
+      await seedChild(member(index), {
+        id: `op_1798459200000_agt_a_tpc_m${index}_go_0123456789abcdef`,
+        thread: `thread-${index}`,
+      });
     const end = (index: number) =>
       new TurnEvents(values).handle(
         childFinished(
-          { finalMessageId: `op_go_m${index}-answer` },
-          { scope: { ...childScope, threadId: `thread-${index}` }, turnId: `op_go_m${index}` },
+          { finalMessageId: `op_1798459200000_agt_a_tpc_m${index}_go_0123456789abcdef-answer` },
+          {
+            scope: { ...childScope, threadId: `thread-${index}` },
+            turnId: `op_1798459200000_agt_a_tpc_m${index}_go_0123456789abcdef`,
+          },
         ),
       );
     await end(0);
@@ -1033,13 +1051,13 @@ describe('children', () => {
       toolMessageId: ids.tool,
     });
     expect(signalled(values)).toMatchObject([
-      { content: 'Result of op_go_m0', success: true },
-      { content: 'Result of op_go_m1', success: true },
+      { content: 'Result of op_1798459200000_agt_a_tpc_m0_go_0123456789abcdef', success: true },
+      { content: 'Result of op_1798459200000_agt_a_tpc_m1_go_0123456789abcdef', success: true },
       {
         content: [
           "All 2 agent members completed. Each member's result follows.",
-          '<member_result index="1" agentId="member-0" status="completed">\nResult of op_go_m0\n</member_result>',
-          '<member_result index="2" agentId="member-1" status="completed">\nResult of op_go_m1\n</member_result>',
+          '<member_result index="1" agentId="member-0" status="completed">\nResult of op_1798459200000_agt_a_tpc_m0_go_0123456789abcdef\n</member_result>',
+          '<member_result index="2" agentId="member-1" status="completed">\nResult of op_1798459200000_agt_a_tpc_m1_go_0123456789abcdef\n</member_result>',
         ].join('\n\n'),
         dispatchId: 'dispatch',
         merge: true,

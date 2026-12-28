@@ -55,7 +55,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 	client := device.Client{BaseURL: ts.URL, ServiceToken: cfg.ServiceToken}
 	target := device.Target{UserID: "alice", DeviceID: "laptop"}
 
-	init := Init{OperationID: "op_go_peer", StreamID: "s1", Epoch: 1, UserID: "alice", AgentID: "agent", TopicID: "topic", RouteVersion: 1}
+	init := Init{OperationID: "op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef", StreamID: "s1", Epoch: 1, UserID: "alice", AgentID: "agent", TopicID: "topic", RouteVersion: 1}
 	p, err := Open(ctx, ts.URL, cfg.ServiceToken, "", init)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 	}
 	publish(t, p, "delta", payload("stream_chunk"))
 	publish(t, p, "delta", payload("stream_chunk"))
-	publish(t, p, "history", json.RawMessage(`{"operationId":"op_go_peer","type":"loop_view","data":{"scope":"workspace","turn":"op_go_peer","generation":1,"epoch":1,"viewSeq":1,"eventId":"history","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
+	publish(t, p, "history", json.RawMessage(`{"operationId":"op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef","type":"loop_view","data":{"scope":"workspace","turn":"op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef","generation":1,"epoch":1,"viewSeq":1,"eventId":"history","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
 	member := dial(agent.URL + "/v2/ws?clientId=member&token=" + viewTicket(t, "reader", "workspace", init.OperationID))
 	read(t, member, "ready")
 	write(t, member, request{Type: "subscribe", OperationID: init.OperationID})

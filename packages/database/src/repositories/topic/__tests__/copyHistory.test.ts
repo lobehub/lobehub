@@ -436,7 +436,7 @@ describe('copying history for the Go engine', () => {
   it('copies a thread that runs without the run that owns it', async () => {
     await seed(true, false);
     const loopBranch = {
-      activeTurnId: 'op_go_live',
+      activeTurnId: 'op_1798459200000_agt_a_tpc_live_go_0123456789abcdef',
       generation: 3,
       historyRev: 5,
       id: 'branch',
@@ -447,13 +447,20 @@ describe('copying history for the Go engine', () => {
       {
         ...thread,
         id: 'running',
-        metadata: { loopBranch, model: 'gpt-4o', operationId: 'op_go_live' },
+        metadata: {
+          loopBranch,
+          model: 'gpt-4o',
+          operationId: 'op_1798459200000_agt_a_tpc_live_go_0123456789abcdef',
+        },
         status: 'processing',
       },
       {
         ...thread,
         id: 'finished',
-        metadata: { loopBranch, operationId: 'op_go_past' },
+        metadata: {
+          loopBranch,
+          operationId: 'op_1798459200000_agt_a_tpc_past_go_0123456789abcdef',
+        },
         status: 'completed',
       },
     ]);
@@ -464,7 +471,10 @@ describe('copying history for the Go engine', () => {
     expect(copies.map(({ metadata, status }) => ({ metadata, status }))).toEqual(
       expect.arrayContaining([
         { metadata: { model: 'gpt-4o' }, status: 'cancel' },
-        { metadata: { operationId: 'op_go_past' }, status: 'completed' },
+        {
+          metadata: { operationId: 'op_1798459200000_agt_a_tpc_past_go_0123456789abcdef' },
+          status: 'completed',
+        },
       ]),
     );
     const source = await db.query.threads.findFirst({ where: eq(threads.id, 'running') });

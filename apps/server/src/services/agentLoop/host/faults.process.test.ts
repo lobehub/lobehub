@@ -405,7 +405,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
 
   describe('N107: the end of a turn', () => {
     const next = 'What comes next?';
-    const turnId = 'op_go_faults';
+    const turnId = 'op_1798459200000_agt_a_tpc_faults_go_0123456789abcdef';
     let notices: string[];
     let notified: Server;
     let answerNotice: Promise<unknown> | undefined;

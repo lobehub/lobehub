@@ -38,7 +38,7 @@ const receipt = {
   deviceId: 'device',
   dispatchId: 'dispatch',
   engine: 'go-v1',
-  operationId: 'op_go_local',
+  operationId: 'op_1798459200000_agt_a_tpc_local_go_0123456789abcdef',
   result: { success: true },
   toolCallId: 'call',
   userId: 'owner',
@@ -75,9 +75,9 @@ describe('device completion credentials on the shared callback', () => {
   });
 
   it.each([
-    ['GET', '/views/op_go_local'],
-    ['POST', '/turns/op_go_local/commands'],
-    ['POST', '/turns/op_go_local/steer'],
+    ['GET', '/views/op_1798459200000_agt_a_tpc_local_go_0123456789abcdef'],
+    ['POST', '/turns/op_1798459200000_agt_a_tpc_local_go_0123456789abcdef/commands'],
+    ['POST', '/turns/op_1798459200000_agt_a_tpc_local_go_0123456789abcdef/steer'],
     ['POST', '/tickets/agent'],
     ['POST', '/device/mcp'],
     ['POST', '/internal/device-mcp'],

@@ -19,6 +19,7 @@ import { activatorRuntime } from '@/server/services/toolExecution/serverRuntimes
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { childKey } from '../identity';
 import {
   call,
   clean,
@@ -34,7 +35,7 @@ import {
   storedByGo,
   toolRow,
 } from './host.testHelper';
-import { childAnchorId, childTurnId } from './operation';
+import { childAnchorId } from './operation';
 import { toolRunFacts, type ToolStepFacts } from './runtime';
 import { ToolHost } from './toolHost';
 
@@ -471,10 +472,10 @@ describe('ExecuteTool against the previous engine', () => {
       return { content: '', deferred: true, state: { type: 'broadcast' }, success: true };
     };
     const starter = () =>
-      vi.fn(async ({ agentId }: { agentId: string }) =>
+      vi.fn(async ({ agentId, key }: { agentId: string; key?: string }) =>
         agentId === 'b'
           ? { error: 'no such agent', started: false }
-          : { started: true, threadId: `thread-${agentId}` },
+          : { operationId: `op_${key}`, started: true, threadId: `thread-${agentId}` },
       );
     // The IDs are the only thing that may differ.
     const known = (rows: { id: string }[], value: unknown) =>
@@ -536,9 +537,9 @@ describe('ExecuteTool against the previous engine', () => {
       })),
     );
     expect(anchors.map((anchor: any) => [anchor.childTurnId, anchor.settled])).toEqual([
-      [childTurnId('dispatch', 0), undefined],
+      [`op_${childKey('dispatch', 0)}`, undefined],
       [undefined, true],
-      [childTurnId('dispatch', 2), undefined],
+      [`op_${childKey('dispatch', 2)}`, undefined],
     ]);
     expect(rowState).toEqual(legacyRow.state);
     expect(metadata).toEqual({ agentCouncil: true });
@@ -546,7 +547,7 @@ describe('ExecuteTool against the previous engine', () => {
 
     const asked = (spy: ReturnType<typeof starter>, rows: { id: string }[]) =>
       spy.mock.calls.map(([params]) => {
-        const { turnId: _own, ...rest } = params as { agentId: string; turnId?: string };
+        const { key: _own, ...rest } = params as { agentId: string; key?: string };
         return parse(known(rows, rest));
       });
     expect(asked(startMember, [{ id: ids.tool }, ...anchors])).toEqual(

@@ -12,7 +12,7 @@ import { clean, deployment, ids, seed } from '../host/host.testHelper';
 import { toolCatalog } from '../toolCatalog';
 import { giveUpAfterMs, launch, restart, restartAfterMs } from './launch';
 
-const turnId = 'op_go_0123456789abcdef0123456789abcdef';
+const turnId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
 const mocks = vi.hoisted(() => ({
   buildRunState: vi.fn(),
   buildStartRequest: vi.fn(),

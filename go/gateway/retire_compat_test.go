@@ -28,7 +28,7 @@ func TestLocalAgentPeerRetiresSupersededWorker(t *testing.T) {
 	}
 	original, first := start()
 	_, second := start()
-	init := Init{OperationID: "op_go_bridge_takeover", Scope: "owner", StreamID: "shared", Epoch: 1, UserID: "owner"}
+	init := Init{OperationID: "op_1798459200000_agt_a_tpc_bridge_takeover_go_0123456789abcdef", Scope: "owner", StreamID: "shared", Epoch: 1, UserID: "owner"}
 	connect := func(base string) *Publisher {
 		t.Helper()
 		p, e := Open(t.Context(), base, cfg.ServiceToken, "", init)

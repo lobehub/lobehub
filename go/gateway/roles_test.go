@@ -53,8 +53,8 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 		t.Fatal(info, err)
 	}
 	init := s.init
-	init.OperationID = "op_go_remote_only"
-	publish(t, s.publisher(t, init), "e", json.RawMessage(`{"operationId":"op_go_remote_only","type":"stream_start","timestamp":1,"stepIndex":0,"data":{}}`))
+	init.OperationID = "op_1798459200000_agt_a_tpc_remote_only_go_0123456789abcdef"
+	publish(t, s.publisher(t, init), "e", json.RawMessage(`{"operationId":"op_1798459200000_agt_a_tpc_remote_only_go_0123456789abcdef","type":"stream_start","timestamp":1,"stepIndex":0,"data":{}}`))
 	if s.stats()["retained"] != 0 || s.stats()["bridge_connections"] != 1 {
 		t.Fatal(s.stats())
 	}
@@ -74,7 +74,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 	}
 	defer observer.CloseNow()
 	read(t, observer, "ready")
-	write(t, observer, request{Type: "subscribe", OperationID: "op_go_other"})
+	write(t, observer, request{Type: "subscribe", OperationID: "op_1798459200000_agt_a_tpc_other_go_0123456789abcdef"})
 	read(t, observer, "subscribe_failed")
 	write(t, observer, request{Type: "subscribe", OperationID: init.OperationID})
 	// The Worker names an event after the time it came.
@@ -98,7 +98,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 	}
 	before := d.stats()["forwarded"]
 	req := device.Request{Target: target, RouteVersion: 2, SessionEpoch: info.SessionEpoch,
-		OperationID: "op_go_remote_only", ActionID: "action", ToolCallID: "tool", DispatchID: "dispatch",
+		OperationID: "op_1798459200000_agt_a_tpc_remote_only_go_0123456789abcdef", ActionID: "action", ToolCallID: "tool", DispatchID: "dispatch",
 		DeadlineMS: time.Now().Add(time.Minute).UnixMilli(), ToolName: "read", Arguments: json.RawMessage(`{}`)}
 	if _, err := remote.Dispatch(t.Context(), req); err == nil || before != d.stats()["forwarded"] {
 		t.Fatal("wrong revision reached edge")

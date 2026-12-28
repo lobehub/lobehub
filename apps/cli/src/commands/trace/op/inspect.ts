@@ -5,6 +5,7 @@ import {
   inspectStepQuery,
   inspectSteps,
 } from '@lobechat/agent-tracing';
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { Command } from 'commander';
 
 import { log } from '../../../utils/logger';
@@ -40,7 +41,7 @@ export function registerOpInspectCommand(parent: Command) {
       try {
         const source = await resolveTraceTarget(target, opts.operation);
         // Only a Go operation is read by step. Others need their whole snapshot.
-        const query = source?.startsWith('op_go_') ? inspectStepQuery(opts) : undefined;
+        const query = isGoOperation(source) ? inspectStepQuery(opts) : undefined;
         const steps = await loadTraceSelection(source, query);
         if (steps && query) {
           console.log(inspectSteps(steps, opts, query));

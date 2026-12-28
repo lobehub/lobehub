@@ -166,9 +166,9 @@ func newLobehub(t *testing.T) *lobehub {
 	l.exec(`INSERT INTO users (id) VALUES ('u')`)
 	l.exec(`INSERT INTO agents (id, slug, user_id) VALUES ('agt', 'agt', 'u')`)
 	l.exec(`INSERT INTO topics (id, user_id, agent_id, status, metadata) VALUES ('tpc', 'u', 'agt', 'running',
-		'{"runningOperation":{"operationId":"op_go_1"},"loopBranch":{"id":"b","activeTurnId":"op_go_1","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
+		'{"runningOperation":{"operationId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"},"loopBranch":{"id":"b","activeTurnId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
 	l.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('q', 'user', 'hi', 'u', 'tpc'), ('a1', 'assistant', '...', 'u', 'tpc')`)
-	l.exec(fmt.Sprintf(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_go_1', 'u', 'agt', 'tpc', 'running', now(), '{"loop":{"generation":1,"deploymentId":%q}}')`, l.config.Deployment))
+	l.exec(fmt.Sprintf(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'u', 'agt', 'tpc', 'running', now(), '{"loop":{"generation":1,"deploymentId":%q}}')`, l.config.Deployment))
 	// Count the statements that write each table. One statement that writes
 	// two tables counts twice.
 	l.exec(`CREATE TABLE writes (place text, kind text);
@@ -237,7 +237,7 @@ func (l *lobehub) worker() *worker {
 func (l *lobehub) request() *loopv1.StartRequest {
 	manifest := `{"identifier":"math","meta":{"title":"Math"},"type":"builtin","api":[{"name":"add","description":"Adds","parameters":{"type":"object","properties":{}}}]}`
 	return &loopv1.StartRequest{
-		TurnId: "op_go_1", UserMessageId: "q", AssistantMessageId: "a1",
+		TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", UserMessageId: "q", AssistantMessageId: "a1",
 		Scope: &loopv1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", BranchId: "b", HistoryRev: 4, Generation: 1, Trigger: "chat"},
 		Context: &loopv1.TurnContext{MaterialsJson: `{"input":{"systemRole":"Be brief.","messages":[{"id":"q","role":"user","content":"hi","createdAt":1767323045000,"updatedAt":1767323045000}]},
 			"model":{"agent":{"chatConfig":{}},"facts":{"cards":[{"id":"m","providerId":"openai","abilities":{"functionCall":true}}]}}}`},
@@ -276,7 +276,7 @@ func (l *lobehub) watch() <-chan []string {
 	conn, _, err := websocket.Dial(l.t.Context(), l.gate+"/v2/ws?clientId=c&token="+testticket.Browser(l.t, "u"), &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://lobehub.test"}}})
 	ok(l.t, err)
 	conn.SetReadLimit(4 << 20)
-	ok(l.t, wsjson.Write(l.t.Context(), conn, map[string]any{"type": "subscribe", "operationId": "op_go_1"}))
+	ok(l.t, wsjson.Write(l.t.Context(), conn, map[string]any{"type": "subscribe", "operationId": "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"}))
 	out := make(chan []string, 1)
 	go func() {
 		defer conn.CloseNow()
@@ -425,7 +425,7 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	second := l.worker()
 	// The words are only in the first process.
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		view, err := second.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op_go_1", Visibility: "owner"})
+		view, err := second.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Visibility: "owner"})
 		ok(t, err)
 		if strings.Contains(view.String(), "Let me add.") {
 			break

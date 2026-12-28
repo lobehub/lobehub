@@ -592,7 +592,7 @@ describe('managed credential command exchange', () => {
   });
 
   describe('private Channel credentials of a Go turn', () => {
-    const turn = { ...input, operationId: `op_go_${'c'.repeat(32)}` };
+    const turn = { ...input, operationId: `op_1798459200000_agt_a_tpc_b_go_${'c'.repeat(32)}` };
     const run = {
       deviceId,
       operationId: turn.operationId,

@@ -37,7 +37,8 @@ import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { getBriefMode } from '@/server/services/taskLifecycle/synthesize';
 import { readTaskSkillIds } from '@/server/services/userSkill';
 
-import { hostCommandId, hostTurnId } from '../agentLoop/identity';
+import { hostCommandId } from '../agentLoop/identity';
+import { wasAccepted } from '../agentLoop/start/command';
 import { buildTaskPrompt } from './buildTaskPrompt';
 import { taskRunCredentialMetadata } from './credentialAllowance';
 import {
@@ -217,16 +218,11 @@ export class TaskRunnerService {
     if (occurrence && readLoopDeployment()) {
       // Check before transitioning the task: a retry after a successful
       // completion must not set it back to running or count a second topic.
-      const operationId = hostTurnId(
-        { userId: this.userId, workspaceId: this.workspaceId },
+      const accepted = await wasAccepted(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
         hostCommandId(loopSource, task.assigneeAgentId ?? ''),
       );
-      const existing = await new AgentOperationModel(
-        this.db,
-        this.userId,
-        this.workspaceId,
-      ).findById(operationId);
-      if (existing)
+      if (accepted)
         throw new TRPCError({
           code: 'CONFLICT',
           message: 'This automation occurrence was already accepted.',

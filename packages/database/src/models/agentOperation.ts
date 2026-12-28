@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import {
   type AgentOperationCompletionReason,
   type AgentOperationStatus,
@@ -190,7 +191,7 @@ export class AgentOperationModel {
    * the primary key; only an idle reservation with the same identity may be initialized.
    */
   async recordStart(params: RecordOperationStartParams): Promise<void> {
-    if (params.operationId.startsWith('op_go_')) throw new Error('Reserved operation identity');
+    if (isGoOperation(params.operationId)) throw new Error('Reserved operation identity');
     const values = operationStart(params, this.userId, this.workspaceId);
     const reservationIdentity = and(
       eq(agentOperations.id, params.operationId),

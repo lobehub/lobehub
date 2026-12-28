@@ -169,10 +169,10 @@ func TestStopOnADevice(t *testing.T) {
 	_, err := w.client.Start(t.Context(), r)
 	ok(t, err)
 	call := d.next("tool_call_request")
-	if call.ToolCall.APIName != "runCommand" || !strings.Contains(call.ToolCall.Arguments, `"cwd":"/work"`) || !strings.Contains(call.ToolCall.Arguments, `"LOBEHUB_OPERATION_ID":"op_go_1"`) {
+	if call.ToolCall.APIName != "runCommand" || !strings.Contains(call.ToolCall.Arguments, `"cwd":"/work"`) || !strings.Contains(call.ToolCall.Arguments, `"LOBEHUB_OPERATION_ID":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"`) {
 		t.Error(call)
 	}
-	_, err = w.client.Signal(t.Context(), &loopv1.SignalRequest{TurnId: "op_go_1", SignalId: "stop", ActorId: "u", Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	_, err = w.client.Signal(t.Context(), &loopv1.SignalRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", SignalId: "stop", ActorId: "u", Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
 	ok(t, err)
 	if cancel := d.next("tool_call_cancel"); cancel.RequestID != call.RequestID {
 		t.Error(cancel)
@@ -236,7 +236,7 @@ func TestDeviceCallOutlivesItsWorker(t *testing.T) {
 	call := d.next("tool_call_request")
 	first.kill()
 	<-first.done
-	l.expire("op_go_1")
+	l.expire("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	l.worker()
 	time.Sleep(time.Second)
 	d.answer(call.RequestID, `{"content":"built","success":true,"state":{"exitCode":0}}`)

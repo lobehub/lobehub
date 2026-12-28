@@ -41,7 +41,7 @@ func testCursorHandoff(t *testing.T, a, b *testServer) {
 		}
 	}
 	for _, scope := range []string{"owner", "visitor"} {
-		init := Init{OperationID: "op_go_cursor_" + scope, StreamID: "stream", Scope: scope, Epoch: 5, UserID: "user"}
+		init := Init{OperationID: "op_1798459200000_agt_a_tpc_cursor_" + scope + "_go_0123456789abcdef", StreamID: "stream", Scope: scope, Epoch: 5, UserID: "user"}
 		p := a.publisher(t, init)
 		check(p, 0, 0)
 		emit := func(s string, seq uint64) {

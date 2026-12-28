@@ -41,7 +41,7 @@ describe('goCommand', () => {
 });
 
 it('tells the runs of Go by their id', () => {
-  expect(isGoOperation('op_go_1')).toBe(true);
+  expect(isGoOperation('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef')).toBe(true);
   expect(isGoOperation('op_1')).toBe(false);
   expect(isGoOperation(undefined)).toBe(false);
 });

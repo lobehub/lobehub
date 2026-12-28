@@ -24,7 +24,7 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 	agentState, deviceState := t.TempDir(), t.TempDir()
 	users := testpeer.NewUsers(t)
 	target := device.Target{DeviceID: "laptop", UserID: "owner"}
-	origin := Init{AgentAuthority: "edge", OperationID: "op_go_rollover", StreamID: "stream", UserID: target.UserID, TopicID: "topic", AgentID: "agent", RouteVersion: 1, Epoch: 1}
+	origin := Init{AgentAuthority: "edge", OperationID: "op_1798459200000_agt_a_tpc_rollover_go_0123456789abcdef", StreamID: "stream", UserID: target.UserID, TopicID: "topic", AgentID: "agent", RouteVersion: 1, Epoch: 1}
 	data := func(operation, typ string) json.RawMessage {
 		return encode(map[string]any{"type": typ, "operationId": operation, "timestamp": 1, "stepIndex": 0, "data": map[string]string{"content": "delta", "reason": "done"}})
 	}
@@ -105,7 +105,7 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 				_ = pub.Close()
 				t.Fatal("second authority claimed a live operation")
 			}
-			wrong.OperationID = "op_go_other_revision"
+			wrong.OperationID = "op_1798459200000_agt_a_tpc_other_revision_go_0123456789abcdef"
 			publish(t, s.publisher(t, wrong), "another", data(wrong.OperationID, "stream_chunk"))
 			if _, err := client.Dispatch(t.Context(), req); err == nil {
 				t.Fatal("old dispatch crossed a route")
@@ -140,7 +140,7 @@ func refuseAnotherVersion(t *testing.T, agent, dev bridge.Config, origin Init, t
 	agent.Version++
 	dev.Version++
 	s := replica(t, Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), AgentBridge: &agent, DeviceBridge: &dev})
-	origin.OperationID, origin.RouteVersion = "op_go_mismatch", agent.Version
+	origin.OperationID, origin.RouteVersion = "op_1798459200000_agt_a_tpc_mismatch_go_0123456789abcdef", agent.Version
 	if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", origin); err == nil {
 		_ = pub.Close()
 		t.Fatal("published to a peer with another version")

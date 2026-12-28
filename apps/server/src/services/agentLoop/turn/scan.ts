@@ -4,6 +4,7 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { registerLoopDeletion } from '@/database/utils/loopDeletion';
+import { goOperation } from '@/database/utils/operationSource';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import {
@@ -37,10 +38,7 @@ interface ScanOptions {
 }
 
 const isOfDeployment = (deploymentId: string) =>
-  and(
-    sql`left(${op.id}, 6) = 'op_go_'`,
-    sql`${op.metadata} #>> '{loop,deploymentId}' = ${deploymentId}`,
-  );
+  and(goOperation(), sql`${op.metadata} #>> '{loop,deploymentId}' = ${deploymentId}`);
 const before = (ms: number) => new Date(Date.now() - ms);
 
 /** The running turns the engine has, a page at a time. */

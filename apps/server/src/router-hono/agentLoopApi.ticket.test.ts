@@ -77,13 +77,13 @@ it('tells a member without a grant that a shared device needs approval', async (
 
 it('asks on behalf of the run whose token made the call, and uses nothing up to follow output', async () => {
   vi.mocked(createLambdaContext).mockResolvedValue({
-    oidcAuth: { operation_id: 'op_go_asked' },
+    oidcAuth: { operation_id: 'op_1798459200000_agt_a_tpc_asked_go_0123456789abcdef' },
     userId: 'member',
     workspaceId: 'team',
     workspaceRole: 'member',
   } as never);
   expect((await ask('shared'))[0]).toBe(403);
-  const run = { operationId: 'op_go_asked' };
+  const run = { operationId: 'op_1798459200000_agt_a_tpc_asked_go_0123456789abcdef' };
   expect(acquireActive).toHaveBeenCalledWith('shared', 'member', run);
   acquireActive.mockClear();
   expect((await ask('shared', 'read'))[0]).toBe(403);

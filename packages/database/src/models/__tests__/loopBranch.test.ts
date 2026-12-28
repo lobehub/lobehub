@@ -57,7 +57,11 @@ describe('branch ownership', () => {
   // Its output is only stored while the mark of the topic names its run.
   it('adds an external agent in a thread to the mark of a running turn, and keeps the turn', async () => {
     const model = new TopicModel(db, userId);
-    const turn = { assistantMessageId: 'a', engine: 'go-v1' as const, operationId: 'op_go_turn' };
+    const turn = {
+      assistantMessageId: 'a',
+      engine: 'go-v1' as const,
+      operationId: 'op_1798459200000_agt_a_tpc_turn_go_0123456789abcdef',
+    };
     const mark = async (patch: object) => {
       await model.updateMetadata(topicId, patch as never);
       return (await model.findById(topicId))?.metadata?.runningOperation;

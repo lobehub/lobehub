@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { isGoOperation } from '@lobechat/const/operationId';
 import { loopBrowserTimingSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -50,7 +51,7 @@ export const loopHttpApi = router({
   browserTiming: write
     .input(
       z.object({
-        operationId: z.string().regex(/^op_go_[\da-f]{32}$/),
+        operationId: z.string().max(256).refine(isGoOperation),
         timing: loopBrowserTimingSchema,
       }),
     )

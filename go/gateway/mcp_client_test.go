@@ -66,7 +66,7 @@ func exerciseMCP(t *testing.T, root, endpoint, login string, target device.Targe
 	started := time.Now()
 	// Tool-call IDs are scoped to an operation. A stale reconnect or another
 	// operation using the same ID must never stop the surviving request.
-	const op, tool = "op_go_localmcp", "tool"
+	const op, tool = "op_1798459200000_agt_a_tpc_localmcp_go_0123456789abcdef", "tool"
 	const proof = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	opened, closed := make(chan string, 8), make(chan string, 8)
 	allowThird := make(chan struct{})

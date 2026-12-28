@@ -18,7 +18,7 @@ vi.mock('@/server/services/agentLoop/turn/followUps', () => ({
 vi.mock('./liveRuns', () => ({ isRunAlive: mocks.isRunAlive }));
 
 describe.each([
-  ['a turn of the Go engine', `op_go_${'1'.repeat(32)}`],
+  ['a turn of the Go engine', `op_1798459200000_agt_a_tpc_b_go_${'1'.repeat(32)}`],
   ['a run of the other engine', 'op_1'],
 ])('a message handed to %s', (_, operationId) => {
   const give = () =>

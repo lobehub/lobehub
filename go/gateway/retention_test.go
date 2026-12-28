@@ -39,7 +39,7 @@ func testSilentWriter(t *testing.T, first, next *testServer, newEpoch bool) {
 	t.Helper()
 	ctx := t.Context()
 	init := first.init
-	init.OperationID = "op_go_reconnect"
+	init.OperationID = "op_1798459200000_agt_a_tpc_reconnect_go_0123456789abcdef"
 	init.Scope = "owner"
 	original := first.publisher(t, init)
 	invalid := init

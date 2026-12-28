@@ -54,6 +54,7 @@ import { registerLocalHooks } from '../hostHooks';
 import { requestFields } from '../operationFields';
 import { allowedParent, createTurnThread, readThread } from '../threadScope';
 import { archiveRoot } from '../traceDestination';
+import { isTurn } from '../turn/identity';
 import { turnServices } from '../turn/services';
 import { endUnstarted } from '../turn/unstarted';
 import { planVerification } from '../verificationPlan';
@@ -61,7 +62,7 @@ import { requireWakeSource } from '../webhook';
 import { askOf, sealAsk } from './ask';
 import { requireHistory, reserveBranch } from './branch';
 import type { RunSource } from './collect';
-import { type Command, commandOf } from './command';
+import { type Command, commandOf, forgetName, nameTurn, startedTurn } from './command';
 import { followUpSettingsOf } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, launch } from './launch';
 import { lockTopic, requireFreeThread } from './occupancy';
@@ -121,7 +122,7 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
   if (
     (commandId?.length ?? 0) > 512 ||
     (historyRev !== undefined && (!Number.isSafeInteger(historyRev) || historyRev < 0)) ||
-    (reservedOperationId && !/^op_go_[\da-f]{32}$/.test(reservedOperationId)) ||
+    (reservedOperationId && !isTurn(reservedOperationId)) ||
     (loopSource && !loopSource.sourceId) ||
     (appContext?.threadId && !appContext.topicId)
   )
@@ -138,9 +139,8 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
     unsupported('Graph agents cannot run in this conversation.');
 }
 
-const readOperation = async (db: LobeChatDatabase, turnId: string, lock = false) => {
-  const query = db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
-  const [operation] = await (lock ? query.for('update') : query);
+const readOperation = async (db: LobeChatDatabase, turnId: string) => {
+  const [operation] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
   return operation as HostOperation | undefined;
 };
 
@@ -256,9 +256,8 @@ export async function acceptTurn(
   requireSupported(params, agent);
   const deployment = requireLoopDeployment(input.deployment);
   const command = commandOf(owner, params, resolvedAgentId, input.operationTaskId);
-  const { turnId } = command;
 
-  const earlier = await readOperation(db, turnId);
+  const earlier = await startedTurn(db, command);
   if (earlier && acceptedTurn(earlier))
     return resultOf(replay(earlier, owner, params, agent, command));
   if (input.replayOnly) conflict();
@@ -288,7 +287,7 @@ export async function acceptTurn(
   let repeated: HostOperation | undefined;
   await deps.retireLiveRun(params, runFacts, async (running) => {
     // The same request got here first, and what runs is its own turn.
-    const own = await readOperation(db, turnId);
+    const own = await startedTurn(db, command);
     if (own && acceptedTurn(own)) repeated = own;
     if (repeated) return false;
     const head =
@@ -328,8 +327,15 @@ export async function acceptTurn(
   await runFacts.userSettings(agent.shareGate?.visitorUserId).catch(() => {});
 
   let afterCommit: (() => unknown)[] = [];
-  let accepted: Accepted;
+  let accepted: Accepted | undefined;
+  let named: Awaited<ReturnType<typeof nameTurn>> | undefined;
+  const { store } = turnServices(db, deployment);
   try {
+    const turn = await nameTurn(store, command, {
+      agentId: resolvedAgentId,
+      topicId: topicId ?? params.clientIds?.topicId,
+    });
+    named = turn;
     accepted = await whileTopicBusy(() => {
       afterCommit = [];
       return write(deps, params, {
@@ -338,17 +344,25 @@ export async function acceptTurn(
         agentSender,
         command,
         deployment,
+        named: turn,
         starting: { model, provider },
         tookOver,
         topic,
       });
     });
   } finally {
+    // It expires by itself, and what became of the turn does not depend on it. A
+    // request that failed leaves the name to the one it has it from.
+    if (accepted || named?.isOwn)
+      await forgetName(store, command).catch((error) =>
+        console.error('[AgentLoop] The name of a turn could not be given up', error),
+      );
     if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
   }
   const { operation, source } = accepted;
   // Another request of the same command came first, and has its own fee and slot.
   if (!source) return resultOf(accepted);
+  const turnId = operation.id;
   runSlot.handedOff = true;
   runFee.handedOff = true;
 
@@ -392,6 +406,8 @@ interface WriteInput extends AcceptInput {
   agentSender: InternalExecAgentParams['agentSender'];
   command: Command;
   deployment: LoopDeployment;
+  /** The turn, and the topic it opens when it has none yet. */
+  named: Awaited<ReturnType<typeof nameTurn>>;
   starting: { model: string; provider: string };
   tookOver: boolean;
   topic: Awaited<ReturnType<typeof resolveRunStartingModel>>['topic'];
@@ -407,7 +423,7 @@ const write = async (
   const owner = { userId, workspaceId };
   const { agent, command, deployment, operationTaskId, runFee, runSlot, starting } = input;
   const { agentConfig, resolvedAgentId, shareGate } = agent;
-  const { turnId } = command;
+  const { turnId } = input.named;
   const { evalContext, loopSource } = request;
   const child = loopSource?.kind === 'child' ? loopSource : undefined;
   // It speaks in the conversation of its supervisor, which waits for it.
@@ -415,11 +431,11 @@ const write = async (
 
   return deps.db.transaction(async (tx) => {
     const db = tx as unknown as LobeChatDatabase;
-    // Also holds back the same command before there is a row to lock.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${turnId}, 0))`);
-    const existing = await readOperation(db, turnId, true);
+    // Holds back the same command before there is a row to lock. Each request may
+    // have an ID of its own in mind, so only the key of the command will do.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${command.key}, 0))`);
+    const existing = await startedTurn(db, command, true);
     if (existing && acceptedTurn(existing)) return replay(existing, owner, request, agent, command);
-    if (existing && !request.reservedOperationId) conflict();
     const reserved = request.reservedOperationId
       ? requireReservation(existing, owner, request, resolvedAgentId)
       : undefined;
@@ -481,7 +497,10 @@ const write = async (
         botContext: params.botContext,
         botSender: params.botSender,
         // A repeated answer must not take over the IDs of the first one.
-        clientIds: params.resume || params.parentMessageId ? undefined : params.clientIds,
+        clientIds: {
+          ...(!params.resume && !params.parentMessageId && params.clientIds),
+          topicId: input.named.topicId,
+        },
         continuationAssistantId: params.reservedAssistantMessageId,
         conversationAgentId: agent.conversationAgentId,
         createdThreadId,
@@ -606,7 +625,7 @@ const write = async (
       assistantMessageId: turn.assistantMessageId,
       billingAgentId: child?.rootAgentId ?? resolvedAgentId,
       branchId: branch.id,
-      causeId: command.id,
+      causeId: command.id ?? turnId,
       commandDigest: command.digest,
       deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
       followUpSettings: followUpSettingsOf(params, !!shareGate),

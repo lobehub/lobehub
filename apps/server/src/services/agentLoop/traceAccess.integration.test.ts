@@ -82,7 +82,10 @@ describe('steps of a running turn for DC', () => {
   it('refuses the previous engine, unknown runs and unbounded pages', async () => {
     expect((await read({ index: { id: legacy } })).status).toBe(400);
     expect((await read({ index: { id, limit: 101 } })).status).toBe(400);
-    expect((await read({ index: { id: 'op_go_unknown' } })).status).toBe(404);
+    expect(
+      (await read({ index: { id: 'op_1798459200000_agt_a_tpc_unknown_go_0123456789abcdef' } }))
+        .status,
+    ).toBe(404);
     vi.mocked(loopTraceStores).mockReturnValue({ snapshots: new MemoryObjects() });
     expect((await read({ index: { id } })).status).not.toBe(200);
   });

@@ -64,15 +64,15 @@ afterAll(() => clean(db));
 it('purges the turns of a deleted topic, and those of no other', async () => {
   await db.insert(topics).values({ id: 'host-kept', userId: ids.user });
   await add();
-  await add('op_go_done', { status: 'done' });
-  await add('op_go_kept', { topicId: 'host-kept' });
+  await add('op_1798459200000_agt_a_tpc_done_go_0123456789abcdef', { status: 'done' });
+  await add('op_1798459200000_agt_a_tpc_kept_go_0123456789abcdef', { topicId: 'host-kept' });
   await new TopicModel(db, other).delete(ids.topic);
   await drainDeleted(turn);
   expect(purged()).toEqual([]);
 
   await model().delete(ids.topic);
   expect(await drainDeleted(turn)).toBe(false);
-  expect(purged().sort()).toEqual([turnId, 'op_go_done']);
+  expect(purged().sort()).toEqual([turnId, 'op_1798459200000_agt_a_tpc_done_go_0123456789abcdef']);
   expect((await operation()).topicId).toBeNull();
   // Go ends the running one, and tells so itself.
   expect(turn.report).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ it('deletes nothing that it cannot note', async () => {
 it('tries again what the engine could not purge, and what stands behind it', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await add();
-  await add('op_go_next');
+  await add('op_1798459200000_agt_a_tpc_next_go_0123456789abcdef');
   await model().delete(ids.topic);
   turn.purge.mockImplementationOnce(async () => {
     throw new Error('the turn has not ended yet');
@@ -233,12 +233,19 @@ it('reaches the turns of a deleted agent, also in threads of topics that stay', 
     type: 'isolation',
     userId: ids.user,
   });
-  await add('op_go_thread', { agentId: null, threadId: 'host-thread', topicId: 'host-kept' });
+  await add('op_1798459200000_agt_a_tpc_thread_go_0123456789abcdef', {
+    agentId: null,
+    threadId: 'host-thread',
+    topicId: 'host-kept',
+  });
   await add();
   await db.transaction(async (tx) => {
     await noteDeleted(tx, { agentIds: [ids.agent] }, { deploymentId, store: turn.store });
     await tx.delete(agents).where(eq(agents.id, ids.agent));
   });
   await drainDeleted(turn);
-  expect(purged().sort()).toEqual([turnId, 'op_go_thread']);
+  expect(purged().sort()).toEqual([
+    turnId,
+    'op_1798459200000_agt_a_tpc_thread_go_0123456789abcdef',
+  ]);
 });

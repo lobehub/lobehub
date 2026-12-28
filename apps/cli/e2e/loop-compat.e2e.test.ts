@@ -102,7 +102,7 @@ describe.skipIf(!enabled)('A personal device on the Go gateway', () => {
           marker,
         );
       const { operationId, topicId } = await send();
-      expect(operationId).toMatch(/^op_go_[\da-f]{32}$/);
+      expect(operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       await vi.waitFor(
         async () => {
           const row = (await topics()).find((t) => t.id === topicId);

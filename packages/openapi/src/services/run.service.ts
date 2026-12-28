@@ -1,4 +1,5 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentOperationStatus, ChatToolPayload } from '@lobechat/types';
 import { isAgentOperationSettled, RequestTrigger } from '@lobechat/types';
 import { and, desc, eq, isNull, lte } from 'drizzle-orm';
@@ -288,7 +289,7 @@ export class RunRestService extends BaseService {
   }
 
   loadState(id: string) {
-    if (id.startsWith('op_go_')) return Promise.resolve(null);
+    if (isGoOperation(id)) return Promise.resolve(null);
     return this.stateManager.loadAgentState(id).catch(() => null);
   }
 

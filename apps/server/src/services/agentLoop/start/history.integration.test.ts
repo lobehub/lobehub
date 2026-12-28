@@ -10,6 +10,7 @@
  *
  * Runs like parity.integration.test.ts.
  */
+import { isGoOperation } from '@lobechat/const/operationId';
 import type * as ModelRuntimeModule from '@lobechat/model-runtime';
 import { and, eq } from 'drizzle-orm';
 import Redis from 'ioredis';
@@ -1054,7 +1055,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
         () => ({
           act: async (stage) => {
             const again = await turns(stage, stage.moveTopic);
-            expect(again.startsWith('op_go_')).toBe(stage.engine === 'go-v1');
+            expect(isGoOperation(again)).toBe(stage.engine === 'go-v1');
           },
           before: true,
           during,
@@ -1074,7 +1075,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
             const again = await turns(stage, () =>
               db.update(topics).set({ metadata: {} }).where(eq(topics.id, topicId)),
             );
-            expect(again.startsWith('op_go_')).toBe(false);
+            expect(isGoOperation(again)).toBe(false);
           },
           during,
           read: treeOf,

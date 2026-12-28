@@ -30,13 +30,16 @@ describe('tickets for the Go gateway', () => {
   });
 
   it('limits a visitor to one run, and names nobody else', async () => {
-    const run = { operationId: 'op_go_1', scope: 'visitor' } as const;
+    const run = {
+      operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      scope: 'visitor',
+    } as const;
     await expect(
       said(await issueLoopGatewayTicket('visitor', run), 'agent-runtime-browser'),
     ).resolves.toEqual({
       aud: 'urn:lobehub:agent-runtime:gateway',
       iss: 'urn:lobehub:internal',
-      operation_id: 'op_go_1',
+      operation_id: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
       purpose: 'agent-runtime-browser',
       seconds: 300,
       sub: 'visitor',
