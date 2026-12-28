@@ -145,15 +145,19 @@ export type TopicPreviewEmptyMode = 'no-results' | 'search-empty' | 'select-topi
 interface TopicPreviewPaneProps {
   emptyMode?: TopicPreviewEmptyMode;
   isRefreshing?: boolean;
+  preloadTargets?: readonly TopicPreviewTarget[];
   target: TopicPreviewTarget | undefined;
 }
 
 const TopicPreviewPane = memo<TopicPreviewPaneProps>(
-  ({ emptyMode = 'select-topic', isRefreshing = false, target }) => {
+  ({ emptyMode = 'select-topic', isRefreshing = false, preloadTargets, target }) => {
     const { t } = useTranslation('common');
     const { t: tChat } = useTranslation('chat');
     const bodyRef = useRef<HTMLDivElement>(null);
-    const { data, isLoading, retry, status } = useTopicPreview(target);
+    const { data, isLoading, retry, status } = useTopicPreview(target, {
+      preloadEnabled: !isRefreshing,
+      preloadTargets,
+    });
     const resolvedAgentId = target?.agentId ?? data?.topic.agentId ?? undefined;
     const { options: scopedAgentOptions } = useScopedAgents(resolvedAgentId);
     const fallbackAgentName =

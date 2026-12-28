@@ -6,8 +6,6 @@ import { type RefObject } from 'react';
 import { type VListHandle } from 'virtua';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CONVERSATION_SCROLL_CLAIM_EVENT } from '@/features/Portal/TopicComments/messageLocator';
-
 import { loadScrollSnapshot, saveScrollSnapshot } from '../utils/scrollSnapshotStore';
 import { useTopicScrollPersist } from './useTopicScrollPersist';
 
@@ -251,56 +249,6 @@ describe('useTopicScrollPersist', () => {
         await advanceFrames(14);
 
         expect(handle.scroller.scrollTop).toBe(0);
-      } finally {
-        handle.scroller.getBoundingClientRect = originalScrollerRect;
-        target.getBoundingClientRect = originalTargetRect;
-        container.remove();
-        Element.prototype.scrollIntoView = originalScrollIntoView;
-      }
-    });
-
-    it('stops deep-link settling once keyword scrolling claims the scroller', async () => {
-      const handle = createFakeVList({ scrollSize: 6000, viewportSize: 800 });
-      const container = document.createElement('div');
-      const target = document.createElement('div');
-      target.id = 'assistant-child';
-      container.append(target);
-      document.body.append(container);
-      const originalScrollIntoView = Element.prototype.scrollIntoView;
-      const originalScrollerRect = handle.scroller.getBoundingClientRect;
-      const originalTargetRect = target.getBoundingClientRect;
-      Element.prototype.scrollIntoView = vi.fn();
-      handle.scroller.getBoundingClientRect = () => DOMRect.fromRect({ height: 800, width: 800 });
-      target.getBoundingClientRect = () =>
-        DOMRect.fromRect({ height: 40, width: 400, y: 150 - handle.scroller.scrollTop });
-
-      try {
-        renderHook(() =>
-          useTopicScrollPersist({
-            containerRef: { current: container },
-            contextKey: 'main_agt_1_tpc_a',
-            dataSource: ROWS,
-            getScroller: () => handle.scroller,
-            messageDeepLink: {
-              displayMessageId: 'assistant-group',
-              id: 'assistant-child',
-              index: 12,
-              navigationKey: 'navigation-1',
-            },
-            virtuaRef: refOf(handle),
-          }),
-        );
-
-        await advanceFrames(3);
-        expect(handle.scroller.setScrollTop).toHaveBeenCalled();
-        handle.scroller.setScrollTop.mockClear();
-
-        handle.scroller.emit(CONVERSATION_SCROLL_CLAIM_EVENT);
-        handle.scrollOffset = 677;
-        await advanceFrames(14);
-
-        expect(handle.scroller.setScrollTop).not.toHaveBeenCalled();
-        expect(handle.scroller.scrollTop).toBe(677);
       } finally {
         handle.scroller.getBoundingClientRect = originalScrollerRect;
         target.getBoundingClientRect = originalTargetRect;

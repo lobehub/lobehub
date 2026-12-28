@@ -18,6 +18,7 @@ import CommandFooter from './components/CommandFooter';
 import CommandInput from './components/CommandInput';
 import FilterBar from './components/FilterBar';
 import TopicPreviewPane from './components/TopicPreviewPane';
+import { useCommandTopicPrefetch } from './hooks/useCommandTopicPrefetch';
 import {
   MAX_SPLIT_LIST_RATIO,
   MIN_SPLIT_LIST_RATIO,
@@ -147,6 +148,12 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     previewTarget: undefined,
     value: '',
   });
+  const [previewTargets, setPreviewTargets] = useState<TopicPreviewTarget[]>([]);
+
+  useCommandTopicPrefetch({
+    enabled: hasSearch && !isCommandPrefix && !isClosing,
+    target: selection.previewTarget,
+  });
 
   const handlePreviewItemMapChange = useCallback(
     (
@@ -154,21 +161,44 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
       firstTarget: TopicPreviewTarget | undefined,
       firstKey: string | undefined,
     ) => {
-      if (!isTopicPreviewMode) return;
       previewMapRef.current = map;
+      if (!isTopicPreviewMode) return;
+      const orderedTargets: TopicPreviewTarget[] = [];
+      for (const item of map.values()) {
+        if (item) orderedTargets.push(item);
+      }
+      setPreviewTargets((current) => {
+        if (
+          current.length === orderedTargets.length &&
+          current.every(
+            (item, index) =>
+              item.topicId === orderedTargets[index].topicId &&
+              item.aroundMessageId === orderedTargets[index].aroundMessageId &&
+              item.highlightQuery === orderedTargets[index].highlightQuery,
+          )
+        ) {
+          return current;
+        }
+        return orderedTargets;
+      });
       setSelection((current) => reconcilePreviewSelection(current, map, firstKey, firstTarget));
     },
     [isTopicPreviewMode],
   );
 
   useEffect(() => {
-    if (!isTopicPreviewMode || !hasSearch) {
+    if (!hasSearch || isCommandPrefix) {
       previewMapRef.current = null;
+      setPreviewTargets((current) => (current.length === 0 ? current : []));
       setSelection((current) =>
         current.previewTarget === undefined ? current : { ...current, previewTarget: undefined },
       );
+      return;
     }
-  }, [hasSearch, isTopicPreviewMode]);
+    if (!isTopicPreviewMode) {
+      setPreviewTargets((current) => (current.length === 0 ? current : []));
+    }
+  }, [hasSearch, isCommandPrefix, isTopicPreviewMode]);
 
   // Explicitly focus the command input on mount because HTML autoFocus inside
   // a dynamically portaled overlay can miss focus after button clicks or hotkeys.
@@ -434,6 +464,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
               <TopicPreviewPane
                 emptyMode={previewEmptyMode}
                 isRefreshing={isSearchRefreshing}
+                preloadTargets={previewTargets}
                 target={hasSearch ? selection.previewTarget : undefined}
               />
             )}

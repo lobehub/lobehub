@@ -3,24 +3,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONVERSATION_SCROLL_CLAIM_EVENT,
+  MESSAGE_LOCATE_POSITION_EVENT,
   MESSAGE_LOCATE_SETTLED_EVENT,
 } from '@/features/Portal/TopicComments/messageLocator';
 import * as findInDom from '@/utils/findInDom';
 
 import { VLIST_CLASS_NAME } from '../ChatList/constants';
 import { TOPIC_SEARCH_HIGHLIGHT } from './conversationHighlights';
-import { useConversationHighlight } from './useConversationHighlight';
+import {
+  computeFlashFrame,
+  FLASH_CYCLE_MS,
+  FLASH_MIN_ALPHA,
+  FLASH_TOTAL_MS,
+  useConversationHighlight,
+} from './useConversationHighlight';
 
-const FLASH_OFF_MS = 180;
-const FLASH_ON_MS = 220;
-const FLASH_SCROLL_SETTLE_MS = 320;
 const FLASH_SETTLE_FALLBACK_MS = 2500;
 const FLASH_NO_LOCATE_FALLBACK_MS = 350;
+const FLASH_STYLE_SELECTOR = 'style[data-lobe-topic-search-flash="true"]';
 
 const highlightsMap = new Map<string, { priority?: number; ranges: Range[] }>();
 
 const getRangeTexts = (name: string) =>
   (highlightsMap.get(name)?.ranges ?? []).map((range) => range.toString());
+
+const getFlashStyle = () => document.head.querySelector<HTMLStyleElement>(FLASH_STYLE_SELECTOR);
 
 const setupConversationDom = ({
   activeMessageText = '小红书 active',
@@ -62,11 +69,45 @@ const stubMatchMedia = (reducedMotion: boolean) => {
   );
 };
 
+describe('computeFlashFrame', () => {
+  it('follows a smooth cosine breathing curve that starts and ends on colorWarning at 100%', () => {
+    expect(computeFlashFrame(0)).toEqual({
+      bgPct: 100,
+      fgPct: 100,
+      peakToken: 'colorWarning',
+    });
+    expect(computeFlashFrame(FLASH_CYCLE_MS / 2)).toEqual({
+      bgPct: Math.round(FLASH_MIN_ALPHA * 100),
+      fgPct: 0,
+      peakToken: 'yellow9',
+    });
+
+    const quarter = computeFlashFrame(FLASH_CYCLE_MS / 4);
+    expect(quarter.bgPct).toBeGreaterThan(20);
+    expect(quarter.bgPct).toBeLessThan(80);
+    expect(quarter.fgPct).toBeGreaterThan(0);
+    expect(quarter.fgPct).toBeLessThan(100);
+    expect(quarter.peakToken).toBe('colorWarning');
+
+    expect(computeFlashFrame(FLASH_CYCLE_MS)).toEqual({
+      bgPct: 100,
+      fgPct: 100,
+      peakToken: 'yellow9',
+    });
+    expect(computeFlashFrame(FLASH_TOTAL_MS)).toEqual({
+      bgPct: 100,
+      fgPct: 100,
+      peakToken: 'colorWarning',
+    });
+  });
+});
+
 describe('useConversationHighlight', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     highlightsMap.clear();
     document.body.innerHTML = '';
+    document.head.querySelectorAll(FLASH_STYLE_SELECTOR).forEach((el) => el.remove());
 
     class FakeHighlight {
       priority = 0;
@@ -94,9 +135,56 @@ describe('useConversationHighlight', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
+    document.head.querySelectorAll(FLASH_STYLE_SELECTOR).forEach((el) => el.remove());
   });
 
-  it('pulses the active keyword 3 times on locate settled and then restores steady active highlight', () => {
+  it('positions the matched keyword instantaneously on locate-position and skips when missing', () => {
+    const { activeMsg, vlist } = setupConversationDom();
+    renderHook(() =>
+      useConversationHighlight({
+        activeMessageId: 'msg-target',
+        enabled: true,
+        flashNonce: 1,
+        keyword: '小红书',
+        scrollToActiveMatch: true,
+      }),
+    );
+
+    const unrelated = new CustomEvent(MESSAGE_LOCATE_POSITION_EVENT, {
+      cancelable: true,
+      detail: { element: activeMsg, messageId: 'msg-other', scroller: vlist },
+    });
+    act(() => {
+      window.dispatchEvent(unrelated);
+    });
+    expect(unrelated.defaultPrevented).toBe(false);
+    expect(findInDom.scrollRangeIntoView).not.toHaveBeenCalled();
+
+    const positionEvent = new CustomEvent(MESSAGE_LOCATE_POSITION_EVENT, {
+      cancelable: true,
+      detail: { element: activeMsg, messageId: 'msg-target', scroller: vlist },
+    });
+    act(() => {
+      window.dispatchEvent(positionEvent);
+    });
+    expect(positionEvent.defaultPrevented).toBe(true);
+    expect(findInDom.scrollRangeIntoView).toHaveBeenCalledWith(expect.any(Range), vlist, {
+      behavior: 'instant',
+    });
+
+    const missingRoot = document.createElement('div');
+    missingRoot.textContent = 'nothing matches';
+    const missingEvent = new CustomEvent(MESSAGE_LOCATE_POSITION_EVENT, {
+      cancelable: true,
+      detail: { element: missingRoot, messageId: 'msg-target', scroller: vlist },
+    });
+    act(() => {
+      window.dispatchEvent(missingEvent);
+    });
+    expect(missingEvent.defaultPrevented).toBe(false);
+  });
+
+  it('drives a cosine-eased rAF breathing highlight on locate settled and restores steady active', () => {
     const eventsOrder: string[] = [];
     const { vlist } = setupConversationDom();
     vlist.addEventListener(CONVERSATION_SCROLL_CLAIM_EVENT, () => {
@@ -105,6 +193,7 @@ describe('useConversationHighlight', () => {
     vi.spyOn(findInDom, 'scrollRangeIntoView').mockImplementation(() => {
       eventsOrder.push('scroll');
     });
+
     renderHook(() =>
       useConversationHighlight({
         activeMessageId: 'msg-target',
@@ -119,6 +208,7 @@ describe('useConversationHighlight', () => {
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书', '小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+    expect(getFlashStyle()).toBeNull();
 
     // Unrelated message settle event is ignored.
     act(() => {
@@ -126,9 +216,9 @@ describe('useConversationHighlight', () => {
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-other' } }),
       );
     });
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+    expect(getFlashStyle()).toBeNull();
 
-    // Target settle event suppresses container flash, claims scroller, scrolls, and starts pulse 1 (off).
+    // Target settle event suppresses container flash, claims scroller, snaps instantly, and starts breathing at t=0.
     let settledEvent: CustomEvent<{ messageId: string }> | undefined;
     act(() => {
       settledEvent = new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
@@ -139,35 +229,40 @@ describe('useConversationHighlight', () => {
     });
     expect(settledEvent?.defaultPrevented).toBe(true);
     expect(eventsOrder).toEqual(['claim', 'scroll']);
-    expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书']);
-
-    // Pulse 1 on.
-    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
+    expect(findInDom.scrollRangeIntoView).toHaveBeenCalledWith(expect.any(Range), vlist, {
+      behavior: 'instant',
+    });
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书']);
+    expect(getFlashStyle()?.textContent).toContain('var(--lobe-color-warning) 100%');
 
-    // Pulse 2 off.
-    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+    // Mid fade-down (~100ms): intermediate color-mix percentages.
+    act(() => vi.advanceTimersByTime(100));
+    const midCss = getFlashStyle()?.textContent ?? '';
+    expect(midCss).toMatch(
+      /color-mix\(in srgb, var\(--lobe-color-warning\) [2-8]\d%, transparent\)/,
+    );
+    expect(midCss).toMatch(
+      /color-mix\(in srgb, var\(--lobe-color-shadow\) [1-9]\d%, var\(--lobe-color-text\)\)/,
+    );
 
-    // Pulse 2 on.
-    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
+    // Trough (~200ms): near-transparent background and text fallback.
+    act(() => vi.advanceTimersByTime(100));
+    expect(getFlashStyle()?.textContent).toContain('6%, transparent');
+    expect(getFlashStyle()?.textContent).toContain('0%, var(--lobe-color-text)');
 
-    // Pulse 3 off.
-    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+    // Interior peak (~400ms): yellow9 at full intensity.
+    act(() => vi.advanceTimersByTime(200));
+    expect(getFlashStyle()?.textContent).toContain('var(--lobe-yellow-9) 100%');
 
-    // Pulse 3 on.
-    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
+    // Final bloom (~1150ms): back to colorWarning for seamless handoff.
+    act(() => vi.advanceTimersByTime(750));
+    expect(getFlashStyle()?.textContent).toContain('var(--lobe-color-warning)');
 
-    // Settle straight back to idle (steady active + all) after pulse 3.
-    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
+    // Settle after total 1200ms: remove dynamic style and restore steady active.
+    act(() => vi.advanceTimersByTime(100));
+    expect(getFlashStyle()).toBeNull();
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书', '小红书']);
@@ -196,12 +291,12 @@ describe('useConversationHighlight', () => {
     expect(settledEvent.defaultPrevented).toBe(false);
   });
 
-  it('waits for scrollend or fallback before pulsing when active range is outside viewport', () => {
+  it('starts breathing immediately without waiting for scrollend when active range is outside viewport', () => {
     const { vlist } = setupConversationDom();
     vi.spyOn(vlist, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 50, 800, 600));
     vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 900, 60, 20));
 
-    const { unmount } = renderHook(() =>
+    renderHook(() =>
       useConversationHighlight({
         activeMessageId: 'msg-target',
         enabled: true,
@@ -220,46 +315,11 @@ describe('useConversationHighlight', () => {
       );
     });
 
-    // While scrolling into view, keep steady active highlight instead of starting off phase.
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
-
-    // Once scrollend fires, pulses begin with off -> on.
-    act(() => {
-      vlist.dispatchEvent(new Event('scrollend'));
+    expect(findInDom.scrollRangeIntoView).toHaveBeenCalledWith(expect.any(Range), vlist, {
+      behavior: 'instant',
     });
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
-
-    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
+    expect(getFlashStyle()).not.toBeNull();
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
-
-    // Also verify unmount cancels a pending scroll wait cleanly.
-    unmount();
-    const { vlist: vlist2 } = setupConversationDom();
-    vi.spyOn(vlist2, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 50, 800, 600));
-    const hook2 = renderHook(() =>
-      useConversationHighlight({
-        activeMessageId: 'msg-target',
-        enabled: true,
-        flashNonce: 2,
-        keyword: '小红书',
-        scrollToActiveMatch: true,
-      }),
-    );
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
-          cancelable: true,
-          detail: { messageId: 'msg-target' },
-        }),
-      );
-    });
-    hook2.unmount();
-    act(() => {
-      vi.advanceTimersByTime(FLASH_SCROLL_SETTLE_MS + FLASH_OFF_MS + FLASH_ON_MS);
-    });
-    expect(highlightsMap.size).toBe(0);
   });
 
   it('waits past 1s for locate settled when activeMessageId is set, then scrolls and flashes once', () => {
@@ -283,14 +343,13 @@ describe('useConversationHighlight', () => {
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
-      vi.advanceTimersByTime(FLASH_OFF_MS);
     });
 
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
   });
 
-  it('re-scrolls and restarts the 3-pulse flash when locate settled arrives after fallback', () => {
+  it('re-scrolls and restarts breathing when locate settled arrives after fallback', () => {
     setupConversationDom();
     renderHook(() =>
       useConversationHighlight({
@@ -303,29 +362,25 @@ describe('useConversationHighlight', () => {
     );
 
     act(() => {
-      vi.advanceTimersByTime(FLASH_SETTLE_FALLBACK_MS);
-      vi.advanceTimersByTime(FLASH_OFF_MS);
+      vi.advanceTimersByTime(FLASH_SETTLE_FALLBACK_MS + 200);
     });
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
+    expect(getFlashStyle()?.textContent).toMatch(
+      /color-mix\(in srgb, var\(--lobe-(?:color-warning|yellow-9)\) [67]%, transparent\)/,
+    );
+    expect(getFlashStyle()?.textContent).toContain('0%, var(--lobe-color-text)');
 
-    act(() => vi.advanceTimersByTime(FLASH_ON_MS));
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
-
-    // Locate settled arrives late and wins over the fallback run.
+    // Locate settled arrives late and restarts the breathing cycle at colorWarning 100%.
     act(() => {
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
     });
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(2);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
+    expect(getFlashStyle()?.textContent).toContain('var(--lobe-color-warning) 100%');
 
-    act(() => vi.advanceTimersByTime(FLASH_OFF_MS));
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
-
-    act(() => vi.advanceTimersByTime(FLASH_ON_MS + (FLASH_OFF_MS + FLASH_ON_MS) * 2));
+    act(() => vi.advanceTimersByTime(FLASH_TOTAL_MS + 50));
+    expect(getFlashStyle()).toBeNull();
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
   });
@@ -344,7 +399,7 @@ describe('useConversationHighlight', () => {
     expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), FLASH_NO_LOCATE_FALLBACK_MS);
   });
 
-  it('starts the flash via fallback timer when the locate settled event never fires', () => {
+  it('starts breathing via fallback timer when the locate settled event never fires', () => {
     setupConversationDom();
     renderHook(() =>
       useConversationHighlight({
@@ -359,10 +414,10 @@ describe('useConversationHighlight', () => {
 
     act(() => {
       vi.advanceTimersByTime(FLASH_SETTLE_FALLBACK_MS);
-      vi.advanceTimersByTime(FLASH_OFF_MS);
     });
 
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
+    expect(getFlashStyle()).not.toBeNull();
     expect(findInDom.scrollRangeIntoView).not.toHaveBeenCalled();
   });
 
@@ -391,14 +446,14 @@ describe('useConversationHighlight', () => {
 
     await act(async () => {
       await Promise.resolve();
-      vi.advanceTimersByTime(20 + FLASH_OFF_MS);
+      vi.advanceTimersByTime(20);
     });
 
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
   });
 
-  it('skips blinking when prefers-reduced-motion is enabled while still scrolling into view', () => {
+  it('skips breathing when prefers-reduced-motion is enabled while still scrolling into view', () => {
     stubMatchMedia(true);
     setupConversationDom();
 
@@ -419,12 +474,13 @@ describe('useConversationHighlight', () => {
     });
 
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
+    expect(getFlashStyle()).toBeNull();
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual(['小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书', '小红书']);
   });
 
-  it('keeps the active range hidden across MutationObserver repaints during the off phase', async () => {
+  it('keeps active ranges in the flash highlight across MutationObserver repaints', async () => {
     const { vlist } = setupConversationDom();
 
     renderHook(() =>
@@ -442,7 +498,7 @@ describe('useConversationHighlight', () => {
       );
     });
 
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书']);
 
@@ -455,12 +511,12 @@ describe('useConversationHighlight', () => {
       vi.advanceTimersByTime(20);
     });
 
-    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual([]);
+    expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.active)).toEqual([]);
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.all)).toEqual(['小红书']);
   });
 
-  it('clears timers, listeners, and highlights on unmount', () => {
+  it('clears animation frames, style element, listeners, and highlights on unmount', () => {
     setupConversationDom();
     const { unmount } = renderHook(() =>
       useConversationHighlight({
@@ -476,19 +532,21 @@ describe('useConversationHighlight', () => {
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
-      vi.advanceTimersByTime(FLASH_OFF_MS);
     });
+    expect(getFlashStyle()).not.toBeNull();
     expect(getRangeTexts(TOPIC_SEARCH_HIGHLIGHT.flash)).toEqual(['小红书']);
 
     unmount();
+    expect(getFlashStyle()).toBeNull();
     expect(highlightsMap.size).toBe(0);
 
     act(() => {
-      vi.advanceTimersByTime((FLASH_OFF_MS + FLASH_ON_MS) * 5);
+      vi.advanceTimersByTime(FLASH_TOTAL_MS * 2);
       window.dispatchEvent(
         new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, { detail: { messageId: 'msg-target' } }),
       );
     });
+    expect(getFlashStyle()).toBeNull();
     expect(highlightsMap.size).toBe(0);
     expect(findInDom.scrollRangeIntoView).toHaveBeenCalledTimes(1);
   });

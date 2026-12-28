@@ -2,7 +2,10 @@ import type { RefObject } from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import type { VListHandle } from 'virtua';
 
-import { CONVERSATION_SCROLL_CLAIM_EVENT } from '@/features/Portal/TopicComments/messageLocator';
+import {
+  CONVERSATION_SCROLL_CLAIM_EVENT,
+  MESSAGE_LOCATE_POSITION_EVENT,
+} from '@/features/Portal/TopicComments/messageLocator';
 
 import { AT_BOTTOM_THRESHOLD } from '../components/AutoScroll/const';
 import type { ResolvedMessageDeepLink } from '../utils/messageDeepLink';
@@ -338,6 +341,26 @@ export const useTopicScrollPersist = ({
           targetDeepLink.displayMessageId,
         );
         if (targetMatch?.exact) {
+          const scroller = getScroller();
+          // Let keyword search jumps position the matched text directly on the
+          // first frame instead of flashing the top of a long message first.
+          if (scroller) {
+            const positionEvent = new CustomEvent(MESSAGE_LOCATE_POSITION_EVENT, {
+              cancelable: true,
+              detail: {
+                element: targetMatch.element,
+                messageId: targetDeepLink.id,
+                scroller,
+              },
+            });
+            window.dispatchEvent(positionEvent);
+            if (positionEvent.defaultPrevented) {
+              targetDeepLink.onHandled?.(targetDeepLink);
+              finalize(false);
+              return;
+            }
+          }
+
           targetMatch.element.scrollIntoView({ block: 'center' });
           targetDeepLink.onHandled?.(targetDeepLink);
 
@@ -345,7 +368,6 @@ export const useTopicScrollPersist = ({
           // 150ms, which can yank a freshly expanded multi-step workflow away from an
           // early nested step. Settle directly against the target element's centered
           // scrollTop until layout stabilizes or the user scrolls.
-          const scroller = getScroller();
           const initialTarget = scroller
             ? readCenteredScrollTop(targetMatch.element, scroller)
             : undefined;

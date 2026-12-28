@@ -5,6 +5,7 @@ interface LocatableMessage {
 }
 
 export const CONVERSATION_SCROLL_CLAIM_EVENT = 'lobe:conversation-scroll-claim';
+export const MESSAGE_LOCATE_POSITION_EVENT = 'lobe:message-locate-position';
 export const MESSAGE_LOCATE_SETTLED_EVENT = 'lobe:message-locate-settled';
 const MESSAGE_HIGHLIGHT_ATTRIBUTE = 'data-message-locate-highlight';
 const MESSAGE_HIGHLIGHT_DURATION_MS = 1400;

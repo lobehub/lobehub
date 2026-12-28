@@ -1,8 +1,10 @@
+import { cssVar as lobeCssVar } from '@lobehub/ui';
 import { useEffect } from 'react';
 
 import {
   CONVERSATION_SCROLL_CLAIM_EVENT,
   findLocateTargetElement,
+  MESSAGE_LOCATE_POSITION_EVENT,
   MESSAGE_LOCATE_SETTLED_EVENT,
 } from '@/features/Portal/TopicComments/messageLocator';
 import { scrollRangeIntoView } from '@/utils/findInDom';
@@ -13,23 +15,54 @@ import {
   findKeywordRanges,
   paintTopicSearchHighlights,
   supportsHighlightApi,
+  TOPIC_SEARCH_HIGHLIGHT,
 } from './conversationHighlights';
 
-const FLASH_OFF_MS = 180;
-const FLASH_ON_MS = 220;
-const FLASH_PULSE_COUNT = 3;
-const FLASH_SCROLL_SETTLE_MS = 320;
-const SCROLL_MARGIN = 64;
+export const FLASH_CYCLE_MS = 400;
+export const FLASH_PULSE_COUNT = 3;
+export const FLASH_TOTAL_MS = FLASH_CYCLE_MS * FLASH_PULSE_COUNT;
+export const FLASH_MIN_ALPHA = 0.06;
+
+const FLASH_STYLE_ATTRIBUTE = 'data-lobe-topic-search-flash';
 // Virtualized `?locate=` scrolling regularly takes >1s on long topics; keep a wider fallback when waiting on a target message.
 const FLASH_SETTLE_FALLBACK_MS = 2500;
 const FLASH_NO_LOCATE_FALLBACK_MS = 350;
 
-const isRangeOutsideViewport = (range: Range, container: HTMLElement): boolean => {
-  if (typeof range.getBoundingClientRect !== 'function') return false;
-  const rect = range.getBoundingClientRect();
-  const box = container.getBoundingClientRect();
-  if (rect.height === 0 && rect.width === 0) return false;
-  return rect.top < box.top + SCROLL_MARGIN || rect.bottom > box.bottom - SCROLL_MARGIN;
+export interface FlashFrame {
+  bgPct: number;
+  fgPct: number;
+  peakToken: 'colorWarning' | 'yellow9';
+}
+
+const smoothstep = (edge0: number, edge1: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Computes one frame of the cosine-eased breathing highlight curve.
+ * Starts and finishes on `colorWarning` at full intensity so the handoff to
+ * steady `lobe-topic-search-active` has no color or velocity jump.
+ */
+export const computeFlashFrame = (elapsedMs: number): FlashFrame => {
+  const clamped = Math.min(FLASH_TOTAL_MS, Math.max(0, elapsedMs));
+  const wave = 0.5 + 0.5 * Math.cos((clamped / FLASH_CYCLE_MS) * Math.PI * 2);
+  const intensity = FLASH_MIN_ALPHA + (1 - FLASH_MIN_ALPHA) * wave;
+  const peakToken =
+    clamped < FLASH_CYCLE_MS / 2 || clamped > (FLASH_PULSE_COUNT - 0.5) * FLASH_CYCLE_MS
+      ? 'colorWarning'
+      : 'yellow9';
+
+  return {
+    bgPct: Math.round(intensity * 100),
+    fgPct: Math.round(smoothstep(0.35, 0.72, intensity) * 100),
+    peakToken,
+  };
+};
+
+const buildFlashRule = ({ bgPct, fgPct, peakToken }: FlashFrame): string => {
+  const peakVar = peakToken === 'colorWarning' ? lobeCssVar.colorWarning : lobeCssVar.yellow9;
+  return `::highlight(${TOPIC_SEARCH_HIGHLIGHT.flash}) { background-color: color-mix(in srgb, ${peakVar} ${bgPct}%, transparent); color: color-mix(in srgb, ${lobeCssVar.colorShadow} ${fgPct}%, ${lobeCssVar.colorText}); }`;
 };
 
 const findScrollableContainer = (range: Range): HTMLElement | null => {
@@ -49,15 +82,19 @@ const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-type FlashPhase = 'idle' | 'off' | 'on';
+interface MessageLocatePositionDetail {
+  element: HTMLElement;
+  messageId: string;
+  scroller: HTMLElement;
+}
 
 /**
  * Marks the keyword in the rendered conversation rows while the search pane is
  * visible, and repaints whenever rows mount, stream, or unmount.
  *
- * When `flashNonce` is supplied (search jumps), waits for locate scrolling to
- * settle (or a short fallback), optionally scrolls the active match into view,
- * and pulses the active keyword highlight 3 times before settling on steady active.
+ * When `flashNonce` is supplied (search jumps), positions the first matched
+ * keyword instantaneously on locate, then runs a 60fps cosine-eased breathing
+ * pulse on the active keyword text before settling on steady active.
  */
 export const useConversationHighlight = ({
   activeMessageId,
@@ -77,13 +114,41 @@ export const useConversationHighlight = ({
 
     let frame: number | undefined;
     let fallbackTimer: number | undefined;
-    let flashTimers: number[] = [];
-    let cancelScrollWait: (() => void) | undefined;
-    let flashPhase: FlashPhase = 'idle';
+    let flashFrameId: number | undefined;
+    let flashStyleEl: HTMLStyleElement | undefined;
+    let lastFlashKey = '';
+    let isFlashing = false;
     let flashStarted = false;
     let flashPending = false;
+    let lastNonActive: Range[] = [];
     let lastActive: Range[] = [];
     let disposed = false;
+
+    const removeFlashStyle = () => {
+      if (flashStyleEl) {
+        flashStyleEl.remove();
+        flashStyleEl = undefined;
+      }
+      lastFlashKey = '';
+    };
+
+    const ensureFlashStyle = (): HTMLStyleElement => {
+      if (!flashStyleEl) {
+        flashStyleEl = document.createElement('style');
+        flashStyleEl.setAttribute(FLASH_STYLE_ATTRIBUTE, 'true');
+        document.head.append(flashStyleEl);
+      }
+      return flashStyleEl;
+    };
+
+    const clearFlashAnimation = () => {
+      if (flashFrameId !== undefined) {
+        cancelAnimationFrame(flashFrameId);
+        flashFrameId = undefined;
+      }
+      isFlashing = false;
+      removeFlashStyle();
+    };
 
     const paint = () => {
       frame = undefined;
@@ -102,12 +167,11 @@ export const useConversationHighlight = ({
           }
         }
       }
+      lastNonActive = nonActive;
       lastActive = active;
 
-      if (flashPhase === 'on') {
+      if (isFlashing) {
         paintTopicSearchHighlights(nonActive, [], active);
-      } else if (flashPhase === 'off') {
-        paintTopicSearchHighlights(nonActive, [], []);
       } else {
         paintTopicSearchHighlights(all, active, []);
       }
@@ -117,40 +181,38 @@ export const useConversationHighlight = ({
       }
     };
 
+    const applyFlashFrame = (spec: FlashFrame) => {
+      const key = `${spec.peakToken}:${spec.bgPct}:${spec.fgPct}`;
+      if (key === lastFlashKey) return;
+      lastFlashKey = key;
+      ensureFlashStyle().textContent = buildFlashRule(spec);
+      // Re-register cached ranges so Chromium's highlight painter invalidates
+      // and paints every intermediate color-mix step without re-walking the DOM.
+      paintTopicSearchHighlights(lastNonActive, [], lastActive);
+    };
+
     const runPulses = () => {
       if (disposed) return;
-      // `::highlight()` does not support `@keyframes`, so step through 3 off/bright
-      // cycles in JS while MutationObserver repaints respect `flashPhase`.
-      const cycleMs = FLASH_OFF_MS + FLASH_ON_MS;
-      flashPhase = 'off';
-      paint();
+      // `::highlight()` does not support `@keyframes` across browsers, so drive
+      // a 60fps cosine-eased breathing curve with one dedicated style rule.
+      isFlashing = true;
+      const startedAt = performance.now();
+      applyFlashFrame(computeFlashFrame(0));
 
-      for (let pulse = 0; pulse < FLASH_PULSE_COUNT; pulse += 1) {
-        const pulseStart = pulse * cycleMs;
-        flashTimers.push(
-          window.setTimeout(() => {
-            if (disposed) return;
-            flashPhase = 'on';
-            paint();
-          }, pulseStart + FLASH_OFF_MS),
-        );
-        if (pulse < FLASH_PULSE_COUNT - 1) {
-          flashTimers.push(
-            window.setTimeout(() => {
-              if (disposed) return;
-              flashPhase = 'off';
-              paint();
-            }, pulseStart + cycleMs),
-          );
-        }
-      }
-      flashTimers.push(
-        window.setTimeout(() => {
-          if (disposed) return;
-          flashPhase = 'idle';
+      const tick = () => {
+        if (disposed) return;
+        const elapsed = performance.now() - startedAt;
+        if (elapsed >= FLASH_TOTAL_MS) {
+          flashFrameId = undefined;
+          isFlashing = false;
+          removeFlashStyle();
           paint();
-        }, FLASH_PULSE_COUNT * cycleMs),
-      );
+          return;
+        }
+        applyFlashFrame(computeFlashFrame(elapsed));
+        flashFrameId = requestAnimationFrame(tick);
+      };
+      flashFrameId = requestAnimationFrame(tick);
     };
 
     const startFlash = (activeRanges: Range[]) => {
@@ -162,40 +224,22 @@ export const useConversationHighlight = ({
         fallbackTimer = undefined;
       }
 
-      let waitingForScroll = false;
       if (scrollToActiveMatch) {
         const scroller = findScrollableContainer(activeRanges[0]);
         if (scroller) {
           scroller.dispatchEvent(new CustomEvent(CONVERSATION_SCROLL_CLAIM_EVENT));
-          waitingForScroll = isRangeOutsideViewport(activeRanges[0], scroller);
-          scrollRangeIntoView(activeRanges[0], scroller);
-          if (waitingForScroll && !prefersReducedMotion()) {
-            const startAfterScroll = () => {
-              cancelScrollWait?.();
-              if (disposed) return;
-              runPulses();
-            };
-            const onScrollEnd = () => startAfterScroll();
-            const waitTimer = window.setTimeout(startAfterScroll, FLASH_SCROLL_SETTLE_MS);
-            scroller.addEventListener('scrollend', onScrollEnd, { once: true });
-            cancelScrollWait = () => {
-              scroller.removeEventListener('scrollend', onScrollEnd);
-              window.clearTimeout(waitTimer);
-              cancelScrollWait = undefined;
-            };
-          }
+          scrollRangeIntoView(activeRanges[0], scroller, { behavior: 'instant' });
         }
       }
 
       if (prefersReducedMotion()) {
-        flashPhase = 'idle';
+        isFlashing = false;
+        removeFlashStyle();
         paint();
         return;
       }
 
-      if (!waitingForScroll) {
-        runPulses();
-      }
+      runPulses();
     };
 
     const triggerOrDeferFlash = () => {
@@ -207,10 +251,13 @@ export const useConversationHighlight = ({
       }
     };
 
-    const clearFlashTimers = () => {
-      cancelScrollWait?.();
-      for (const timer of flashTimers) window.clearTimeout(timer);
-      flashTimers = [];
+    const handleLocatePosition = (event: Event) => {
+      const detail = (event as CustomEvent<MessageLocatePositionDetail>).detail;
+      if (!detail || (activeMessageId && detail.messageId !== activeMessageId)) return;
+      const ranges = findKeywordRanges(detail.element, keyword);
+      if (ranges.length === 0) return;
+      scrollRangeIntoView(ranges[0], detail.scroller, { behavior: 'instant' });
+      event.preventDefault();
     };
 
     const handleLocateSettled = (event: Event) => {
@@ -220,12 +267,11 @@ export const useConversationHighlight = ({
         window.clearTimeout(fallbackTimer);
         fallbackTimer = undefined;
       }
-      // If fallback ran before locate scrolling finished, restart so scrolling the keyword
-      // into view and flashing happen after the virtualized list settles on the target message.
+      // If fallback ran before locate scrolling finished, restart so positioning
+      // and breathing happen after the virtualized list settles on the target message.
       if (flashStarted) {
-        clearFlashTimers();
+        clearFlashAnimation();
         flashStarted = false;
-        flashPhase = 'idle';
       }
       paint();
       // Suppress the whole-message container locate flash when keyword text
@@ -243,6 +289,9 @@ export const useConversationHighlight = ({
     observer.observe(document.body, { characterData: true, childList: true, subtree: true });
 
     if (flashNonce !== undefined) {
+      if (scrollToActiveMatch) {
+        window.addEventListener(MESSAGE_LOCATE_POSITION_EVENT, handleLocatePosition);
+      }
       window.addEventListener(MESSAGE_LOCATE_SETTLED_EVENT, handleLocateSettled);
       fallbackTimer = window.setTimeout(
         () => {
@@ -258,10 +307,13 @@ export const useConversationHighlight = ({
       disposed = true;
       observer.disconnect();
       if (flashNonce !== undefined) {
+        if (scrollToActiveMatch) {
+          window.removeEventListener(MESSAGE_LOCATE_POSITION_EVENT, handleLocatePosition);
+        }
         window.removeEventListener(MESSAGE_LOCATE_SETTLED_EVENT, handleLocateSettled);
       }
       if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
-      clearFlashTimers();
+      clearFlashAnimation();
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTopicSearchHighlights();
     };
