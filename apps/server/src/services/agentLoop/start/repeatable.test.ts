@@ -66,8 +66,8 @@ describe('repeatableTools', () => {
     ]);
   });
 
-  it('leaves out a wait that takes the message it finds', async () => {
-    const mail = manifest('builtin-agent-mail', ['readMessage', 'waitForMessage']);
+  it('leaves out the calls that give a mail only once', async () => {
+    const mail = manifest('builtin-agent-mail', ['readInbox', 'readMessage', 'waitForMessage']);
     expect(
       await repeatableTools(db, stateOf({ manifestMap: { 'builtin-agent-mail': mail } })),
     ).toEqual([{ apis: ['readMessage'], identifier: 'builtin-agent-mail' }]);

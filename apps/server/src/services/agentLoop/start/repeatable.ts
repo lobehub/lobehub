@@ -12,8 +12,7 @@ import { readOnlyConnectorTools } from '@/server/services/connector/readOnlyTool
  *
  * The rest only read. A call that is not here ends as "outcome unknown", so
  * leave one out when it writes anything, spends the user's money, or gives its
- * answer only once, such as the new output of a command or the mail a run waits
- * for.
+ * answer only once, such as the new output of a command or unread mail.
  */
 export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>> = {
   // These start agents. The call names what it starts, so a second try finds it.
@@ -33,13 +32,8 @@ export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>
   'agent-signal-skill-management': ['listManagedSkills', 'getManagedSkill'],
   'builtin-acceptance-evidence': ['listCriteria'],
   'builtin-agent-builder': ['getAvailableModels', 'searchMarketTools'],
-  'builtin-agent-mail': [
-    'listMailboxes',
-    'readInbox',
-    'searchMessages',
-    'readMessage',
-    'readThread',
-  ],
+  // Reading the inbox or waiting for a mail marks what it gives as read.
+  'builtin-agent-mail': ['listMailboxes', 'searchMessages', 'readMessage', 'readThread'],
   'builtin-artboard': ['readArtboard', 'readArtboardFile', 'listArtboards', 'listArtboardComments'],
   'builtin-attachments': ['readAttachment'],
   'builtin-calculator': [
