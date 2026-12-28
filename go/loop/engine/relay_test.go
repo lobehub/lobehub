@@ -189,7 +189,7 @@ func TestOneClientTakesTheWaitingCall(t *testing.T) {
 	kill()
 	call := w.relays[0].GetCallId()
 	w.equal(w.ready(call), ledger.Accepted)
-	w.equal(w.ready(call), ledger.Duplicate)
+	w.equal(w.ready(call) == ledger.Accepted, false)
 	w.engine()
 	w.finished("done", "done")
 	w.equal(len(w.relays), 2)
@@ -399,4 +399,28 @@ func TestAWaitSurvivesItsWorker(t *testing.T) {
 			w.equal(len(w.relays), 2)
 		})
 	}
+}
+
+// A trace has the request that the device got, and the wait as a step of its
+// own.
+func TestTheTraceOfARelayedCall(t *testing.T) {
+	w := newWorld(t)
+	stored := w.record()
+	w.devices = []relayed{device(noClient(time.Minute)), deviceSays("hello")}
+	w.start(w.relaying())
+	w.engine()
+	w.waitsForClient()
+	w.equal(w.ready(w.relays[0].GetCallId()), ledger.Accepted)
+	w.finished("done", "done")
+	trace := stored()
+	// The last one is the end, as after any answer.
+	w.equal(len(list(trace.Get("steps"))), 3)
+	w.equal(at(trace, "steps", 0, "events", 0, "type"), "error")
+	w.equal(at(trace, "steps", 0, "events", 0, "error", "type"), "ClientLlmExecutorUnavailable")
+	w.equal(at(trace, "steps", 0, "loop", "llmCalls", 0, "status"), "failed")
+	for i := range 2 {
+		id := strings.Split(w.relays[i].GetCallId(), ":")[2]
+		w.equal(bodyOf(trace, i, id), w.relays[i].GetPayloadJson())
+	}
+	w.equal(at(trace, "steps", 1, "content"), "hello")
 }

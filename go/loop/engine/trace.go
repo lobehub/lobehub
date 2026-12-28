@@ -471,6 +471,9 @@ func (t *turn) pausing() []Part {
 		// The previous engine kept only the events of such a step.
 		return []Part{t.closing(modelStep, js.Obj("toolsResult", nil))}
 	}
+	if t.Waiting.Client != nil {
+		return []Part{t.closing(modelStep, js.Obj())}
+	}
 	pending, reason := []any{}, "client_tool_execution"
 	for _, one := range t.Round.Steps {
 		for i, r := range one.Runs {

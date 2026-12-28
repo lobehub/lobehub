@@ -183,6 +183,7 @@ func (t *turn) waitForClient(ctx context.Context, missing *noClientError) error 
 		Call: t.Call.Relay, Until: missing.wait.GetExpiresAtMs(), Expired: expired,
 	}}
 	t.WaitUntil, t.Call, t.Failed = t.Waiting.Client.Until, nil, 0
+	t.happened(modelStep, js.Obj("error", errorOf(missing), "type", "error"))
 	t.reportEnd(forClient)
 	row := &store.Answer{ID: t.Answer, Error: rawOf(notice)}
 	if t.partial != nil {
