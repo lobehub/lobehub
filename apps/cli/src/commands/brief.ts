@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { buffer } from 'node:stream/consumers';
+
 import type { BriefAction, BriefType } from '@lobechat/types';
 import { type Command, Option } from 'commander';
 import pc from 'picocolors';
@@ -6,6 +9,7 @@ import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
+import { parseCardFile } from './card';
 
 const TYPES = ['decision', 'result', 'insight'] as const satisfies readonly BriefType[];
 const PRIORITIES = ['urgent', 'normal', 'info'] as const;
@@ -13,12 +17,14 @@ const WORKSPACE_HELP = "Workspace (overrides LOBEHUB_WORKSPACE_ID and 'workspace
 
 interface CreateOptions {
   agentId?: string;
+  card?: string;
   json?: boolean;
   priority: (typeof PRIORITIES)[number];
   summary: string;
   title: string;
   topicId?: string;
   type: (typeof TYPES)[number];
+  unchanged?: boolean;
   workspace?: string;
 }
 
@@ -29,6 +35,16 @@ interface BriefRow {
   topicId: string | null;
   type: string;
 }
+
+const readCard = async (path: string) => {
+  const text =
+    path === '-'
+      ? (await buffer(process.stdin)).toString('utf8')
+      : await readFile(path, 'utf8').catch((error: Error) => {
+          throw new Error(`Cannot read ${path}: ${error.message}`, { cause: error });
+        });
+  return { operations: parseCardFile(text) as Record<string, unknown>[] };
+};
 
 const failing =
   <Args extends unknown[]>(action: (...args: Args) => Promise<void>) =>
@@ -63,6 +79,11 @@ export function registerBriefCommand(program: Command) {
         .choices(PRIORITIES)
         .default('normal'),
     )
+    .option(
+      '--card <file>',
+      'JSON file with the A2UI 1.0 messages of one card shown under the title, as `lh card render` takes them; - reads stdin. One point, readable at phone width, without the title; no buttons or forms',
+    )
+    .option('--unchanged', 'A result or insight with nothing new: shown folded, without a card')
     .option('--topic-id <id>', 'Conversation it belongs to (defaults to LOBEHUB_TOPIC_ID)')
     .option('--agent-id <id>', 'Agent of that conversation (defaults to LOBEHUB_AGENT_ID)')
     .option('--workspace <id|slug>', WORKSPACE_HELP)
@@ -78,6 +99,12 @@ export function registerBriefCommand(program: Command) {
           );
         }
 
+        if (options.unchanged && isDecision)
+          throw new Error(
+            '--unchanged is for a result or an insight; a decision asks for something.',
+          );
+        const surface = options.card ? await readCard(options.card) : undefined;
+
         const open: BriefAction = {
           key: 'openConversation',
           label: 'Open conversation',
@@ -89,7 +116,9 @@ export function registerBriefCommand(program: Command) {
           ...(isDecision && { actions: [{ ...open }] }),
           ...(agentId && { agentId }),
           priority: options.priority,
+          ...(options.unchanged && { noChange: true }),
           summary: options.summary,
+          ...(surface && { surface }),
           title: options.title,
           ...(topicId && { topicId }),
           type: options.type,
