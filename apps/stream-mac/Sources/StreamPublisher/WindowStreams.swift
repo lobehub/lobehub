@@ -311,8 +311,10 @@ final class WindowStreams: @unchecked Sendable {
       guard frame != stream.frame else { continue }
       let resized = frame.size != stream.frame.size
       stream.frame = frame
+      // Where the viewer knows it: a window on the virtual display is reported where it was.
+      let seen = placement.reported(stream.windowId, frame)
       session.sendControl(.windowFrame(.init(windowId: Int(stream.windowId),
-                                             frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
+                                             frame: .init(x: seen.minX, y: seen.minY, width: seen.width, height: seen.height))))
       // A new size reopens the capture at it; the viewer stretches the last frame meanwhile.
       if resized { reopen(stream) }
     }

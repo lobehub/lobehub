@@ -4,8 +4,9 @@ import StreamProtocol
 
 // --pop-out <viewer.sock> <deviceId> <macName> <bundleId>…: joins the session a viewer app has open
 // on the helper's viewer socket, the way the whole-screen viewer's Pop Out menu does, and pops out
-// the first window of each app; then resizes the first one and closes the last one through the
-// window controls, reporting what the other Mac says as {"event": …} lines. Signed by the helper's
+// the first window of each app; then resizes the first one, closes the last one through the window
+// controls, reporting what the other Mac says as {"event": …} lines. (Put Back is pressed on the
+// fusion window by the script.) Signed by the helper's
 // team it is admitted like the app. Ends when stdin closes.
 
 func runPopOut(_ arguments: [String]) -> Never {
@@ -54,6 +55,15 @@ func runPopOut(_ arguments: [String]) -> Never {
       emit(["event": ["type": "window-frame", "windowId": change.windowId, "width": change.frame.width, "height": change.frame.height]])
     case let .windowClosed(ref) where state.watched(ref.windowId):
       emit(["event": ["type": "window-closed", "windowId": ref.windowId]])
+    case let .windowPlacement(placement):
+      emit(["event": ["type": "window-placement", "mode": placement.mode.rawValue]])
+    case let .windowOpened(opened):
+      emit(["event": ["type": "window-opened", "windowId": opened.window.id, "bundleId": opened.window.bundleId ?? "",
+                      "parentId": opened.parentId ?? 0]])
+    case let .peerActivity(activity):
+      emit(["event": ["type": "peer-activity", "active": activity.active]])
+    case let .appAudio(audio):
+      emit(["event": ["type": "app-audio", "bundleId": audio.bundleId, "ssrc": audio.ssrc]])
     default: break
     }
   }

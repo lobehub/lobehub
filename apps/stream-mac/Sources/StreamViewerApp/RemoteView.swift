@@ -174,7 +174,8 @@ public final class RemoteView: NSView {
   }
 
   private func key(_ event: NSEvent, _ phase: PressPhase) {
-    if event.isARepeat, phase == .down { return }
+    // isARepeat raises on a modifier's flagsChanged; only key downs repeat.
+    if event.type == .keyDown, event.isARepeat { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
     chord.key(code, phase)
   }

@@ -137,9 +137,13 @@ public final class ProxyAppController: NSObject {
     window.onQuit = { NSApp.terminate(nil) }
     window.onPutBack = { [weak self] in
       guard let self else { return }
-      self.closedHere.insert(windowId)
-      self.send(.closeWindow(.init(windowId: windowId)))
-      self.fusion.removeValue(forKey: windowId)?.close()
+      // Its panels and menus go back with it.
+      let parents = self.fusion.compactMapValues(\.parentId)
+      for id in FusionWindow.family(of: windowId, parents: parents) {
+        self.closedHere.insert(id)
+        self.send(.closeWindow(.init(windowId: id)))
+        self.fusion.removeValue(forKey: id)?.close()
+      }
     }
     fusion[windowId] = window
     send(.openWindow(.init(windowId: windowId)))

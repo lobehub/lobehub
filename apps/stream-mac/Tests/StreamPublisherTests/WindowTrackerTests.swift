@@ -16,6 +16,15 @@ private let other = CGRect(x: 1000, y: 100, width: 400, height: 300)
   #expect(events == [.opened(seen(2, CGRect(x: 50, y: 50, width: 500, height: 400)), parent: nil)])
 }
 
+@Test func aNormalWindowSittingInsideAStreamedOneIsItsChild() {
+  // A small window attached on top of the streamed one (a title badge, a toolbar overlay).
+  let badge = seen(5, CGRect(x: 112, y: 104, width: 66, height: 20))
+  #expect(WindowTracker.diff(previous: [:], current: [badge, seen(1, main)], streamed: [1: main]) == [.opened(badge, parent: 1)])
+  // Another app's window inside it is not.
+  let foreign = seen(6, pid: 8, CGRect(x: 112, y: 104, width: 66, height: 20))
+  #expect(WindowTracker.diff(previous: [:], current: [foreign, seen(1, main)], streamed: [1: main]) == [.opened(foreign, parent: nil)])
+}
+
 @Test func aMenuBelongsToTheStreamedWindowItOverlapsMost() {
   let menu = seen(9, layer: 101, CGRect(x: 950, y: 150, width: 200, height: 300)) // mostly over "other"
   let events = WindowTracker.diff(previous: [:], current: [menu, seen(1, main), seen(3, other)], streamed: [1: main, 3: other])

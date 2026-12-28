@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import StreamProtocol
 import Testing
@@ -82,6 +83,29 @@ private func gate() -> (ChordGate, Clock, () -> [String], () -> Int) {
   gate.key("MetaLeft", .up)
   #expect(chords() == 0)
   #expect(sent() == ["MetaLeft down", "MetaLeft up"])
+}
+
+/// A modifier press as AppKit hands it to the view.
+private func flags(_ keyCode: CGKeyCode, _ mask: CGEventFlags) -> NSEvent {
+  let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true)!
+  event.type = .flagsChanged
+  event.flags = mask
+  return NSEvent(cgEvent: event)!
+}
+
+@MainActor @Test func holdingOptionCommandOnTheRemoteViewFiresTheChord() async throws {
+  let view = RemoteView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+  var chords = 0
+  var sent: [String] = []
+  view.onChord = { chords += 1 }
+  view.onInput = { input in sent.append("\(input)") }
+  view.flagsChanged(with: flags(58, .maskAlternate))
+  view.flagsChanged(with: flags(55, [.maskAlternate, .maskCommand]))
+  try await Task.sleep(for: .milliseconds(450))
+  #expect(chords == 1)
+  view.flagsChanged(with: flags(55, .maskAlternate))
+  view.flagsChanged(with: flags(58, []))
+  #expect(sent.isEmpty)
 }
 
 @Test func lettingGoBeforeTheHoldCancelsTheChord() {

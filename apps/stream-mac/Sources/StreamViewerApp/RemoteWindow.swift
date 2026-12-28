@@ -1,4 +1,5 @@
 import AppKit
+import os
 import MacMediaFacade
 import StreamLink
 import StreamProtocol
@@ -23,6 +24,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var unlockShown = false
   private var selectedOnce = false
   private let outline = OutlineOverlay()
+  static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
   private var outlineAsked = false
   private var showing: StreamSource = .display
   public private(set) var state = "opening"
@@ -68,6 +70,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       // The outlines are of the whole screen's windows.
       guard let self, case .display = self.showing else { return }
       self.outlineAsked = true
+      Self.log.info("outline: chord, asking for the windows")
       self.send(["type": "list-windows"])
     }
     wire()
@@ -146,6 +149,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       showing = selected.source
     case let .windows(list):
       controls.show(windows: list.windows)
+      if outlineAsked { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
       if outlineAsked, let display = list.display {
         outlineAsked = false
         let mapper = InputMapper(picture: view.picture, view: view.bounds.size)

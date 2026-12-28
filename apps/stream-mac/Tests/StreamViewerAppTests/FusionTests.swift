@@ -25,3 +25,11 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   let big = FusionWindow.localFrame(WindowFrame(x: 0, y: 0, width: 3000, height: 2000), screen: screen)
   #expect(big == screen)
 }
+
+@Test func puttingAWindowBackTakesWhatIsAttachedUnderItFirst() {
+  // 2 is a badge on 1, 3 a panel on the badge, 4 a panel of another window.
+  let parents = [2: 1, 3: 2, 4: 9]
+  #expect(FusionWindow.family(of: 1, parents: parents) == [3, 2, 1])
+  #expect(FusionWindow.family(of: 9, parents: parents) == [4, 9])
+  #expect(FusionWindow.family(of: 5, parents: parents) == [5])
+}

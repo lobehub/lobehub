@@ -29,7 +29,8 @@ final class WindowTracker: @unchecked Sendable {
     let now = Set(current.map(\.id))
     for id in previous.keys.sorted() where !now.contains(id) { events.append(.closed(id)) }
     for window in current where previous[window.id] == nil && streamed[window.id] == nil {
-      events.append(.opened(window, parent: window.layer == 0 ? nil : parent(of: window, in: current, streamed: streamed)))
+      events.append(.opened(window, parent: window.layer == 0 ? host(of: window, in: current, streamed: streamed)
+                                                              : parent(of: window, in: current, streamed: streamed)))
     }
     return events
   }
@@ -39,6 +40,12 @@ final class WindowTracker: @unchecked Sendable {
     let overlapping = siblings.map { ($0.id, area(window.frame.intersection(streamed[$0.id]!))) }.filter { $0.1 > 0 }
     if let best = overlapping.max(by: { $0.1 < $1.1 }) { return best.0 }
     return siblings.first?.id
+  }
+
+  /// A normal-layer window entirely inside a streamed window of its app is attached to it (a badge,
+  /// a toolbar overlay); a new document window is offset from the others, not inside one.
+  static func host(of window: Seen, in current: [Seen], streamed: [UInt32: CGRect]) -> UInt32? {
+    current.first { $0.pid == window.pid && $0.id != window.id && streamed[$0.id]?.contains(window.frame) == true }?.id
   }
 
   private static func area(_ rect: CGRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }

@@ -13,6 +13,8 @@ final class WindowPlacement {
   struct Mover {
     var frame: (UInt32) -> CGRect?
     var setFrame: (UInt32, CGRect) -> Bool
+    /// Between looks at where a moved window landed: the window list reports a move late.
+    var wait: () -> Void = { usleep(25_000) }
 
     static var accessibility: Mover { Mover(
       frame: { id in
@@ -35,6 +37,8 @@ final class WindowPlacement {
   /// Where each moved window was, and where it went.
   private var original: [UInt32: CGRect] = [:]
   private var placed: [UInt32: CGRect] = [:]
+  /// How far each adopted window is from where the viewer thinks it is (where it was).
+  private var offsets: [UInt32: CGVector] = [:]
 
   /// `makeDisplay` brings up the display and gives its bounds (nil: none could be made).
   init(mover: Mover, makeDisplay: @escaping () -> CGRect?, closeDisplay: @escaping () -> Void) {
@@ -76,21 +80,51 @@ final class WindowPlacement {
       if area == nil { mode = .inPlace }
     }
     guard let area, let frame = mover.frame(windowId), original[windowId] == nil else { return nil }
+    // Already there (a child window its parent took along): it goes back with its parent too.
+    if area.intersects(frame) {
+      placed[windowId] = frame
+      // It moved with the window it sits on: it is off by as much.
+      let host = placed.filter { $0.key != windowId && original[$0.key] != nil }.max { a, b in
+        a.value.intersection(frame).area < b.value.intersection(frame).area
+      }
+      offsets[windowId] = host.flatMap { offsets[$0.key] } ?? .zero
+      return frame
+    }
     let spot = Self.freeSpot(for: frame.size, in: area, taken: Array(placed.values))
     let target = CGRect(origin: spot, size: frame.size)
-    guard mover.setFrame(windowId, target), let landed = mover.frame(windowId), area.intersects(landed) else {
-      // Accessibility could not move it (a locked screen, an app that refuses): it streams in place.
+    guard mover.setFrame(windowId, target), let landed = landing(windowId, in: area) else {
+      // Accessibility could not move it (a locked screen, an app that refuses): it streams in place,
+      // where it was.
+      _ = mover.setFrame(windowId, frame)
+      FileHandle.standardError.write(Data("[stream-helper] window \(windowId) stays in place: \(frame) → \(target) landed \(mover.frame(windowId).map { "\($0)" } ?? "nowhere") on \(area)\n".utf8))
       mode = .inPlace
       return nil
     }
     original[windowId] = frame
     placed[windowId] = landed
+    offsets[windowId] = CGVector(dx: frame.minX - landed.minX, dy: frame.minY - landed.minY)
     return landed
+  }
+
+  /// A window's frame as the viewer knows it: an adopted one where it was, moved as it moves here.
+  func reported(_ windowId: UInt32, _ frame: CGRect) -> CGRect {
+    guard let offset = offsets[windowId] else { return frame }
+    return frame.offsetBy(dx: offset.dx, dy: offset.dy)
+  }
+
+  /// Where a moved window landed on the display, once the window list says so (up to half a second).
+  private func landing(_ windowId: UInt32, in area: CGRect) -> CGRect? {
+    for look in 0..<20 {
+      if look > 0 { mover.wait() }
+      if let landed = mover.frame(windowId), area.intersects(landed) { return landed }
+    }
+    return nil
   }
 
   /// The window stopped being streamed: back where it was. The display goes once it is empty.
   func release(_ windowId: UInt32) {
     placed[windowId] = nil
+    offsets[windowId] = nil
     if let frame = original.removeValue(forKey: windowId) { _ = mover.setFrame(windowId, frame) }
     if placed.isEmpty, area != nil {
       closeDisplay()
@@ -124,4 +158,8 @@ final class WindowPlacement {
     }
     return CGPoint(x: area.minX, y: area.minY)
   }
+}
+
+private extension CGRect {
+  var area: CGFloat { isNull ? 0 : width * height }
 }

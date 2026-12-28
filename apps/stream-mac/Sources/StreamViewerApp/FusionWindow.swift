@@ -1,4 +1,5 @@
 import AppKit
+import os
 import StreamLink
 import StreamProtocol
 
@@ -44,7 +45,15 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     return button
   }()
 
+  static let log = Logger(subsystem: "com.lobehub.remote", category: "fusion")
+
+  func offerPutBack() {
+    putBack.isHidden.toggle()
+    Self.log.info("fusion: chord, Put Back \(self.putBack.isHidden ? "hidden" : "offered", privacy: .public)")
+  }
+
   @objc private func putBackPressed() {
+    Self.log.info("fusion: Put Back")
     putBack.isHidden = true
     onPutBack?()
   }
@@ -55,6 +64,24 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private weak var parent: FusionWindow?
 
   /// Shows this one as part of `parent`: placed and moved with it, no title bar to drag.
+  /// The window it is attached to, if it is a child (a panel, a menu, a badge).
+  public var parentId: Int? { parent?.windowId }
+
+  /// `root` and every window attached under it, children first: what goes when it is put back.
+  public static func family(of root: Int, parents: [Int: Int]) -> [Int] {
+    func depth(_ id: Int) -> Int? {
+      var current = id, steps = 0
+      while current != root {
+        guard let next = parents[current], steps < 64 else { return nil }
+        current = next
+        steps += 1
+      }
+      return steps
+    }
+    let members = Set(parents.keys).union([root]).compactMap { id in depth(id).map { (id, $0) } }
+    return members.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.map(\.0)
+  }
+
   public func attach(to parent: FusionWindow) {
     self.parent = parent
     view.localDragBand = 0
@@ -82,8 +109,9 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     view.onInput = { [weak self] in self?.onInput?($0) }
     view.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
     view.onChord = { [weak self] in
-      guard let self, self.parent == nil else { return }
-      self.putBack.isHidden.toggle()
+      // On a child the gesture is about the window it belongs to.
+      guard let target = self.map({ $0.parent ?? $0 }) else { return }
+      target.offerPutBack()
     }
     panel.onCommandKey = { [weak self] key in
       switch key {
@@ -124,8 +152,13 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     defer { remoteFrame = frame }
     guard let previous = remoteFrame else {
       place(frame)
-      window.makeKeyAndOrderFront(nil)
-      window.makeFirstResponder(view)
+      // A child (a panel, a badge) shows without taking the keyboard from its window.
+      if parent == nil {
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+      } else {
+        window.orderFront(nil)
+      }
       return
     }
     var local = window.frame
