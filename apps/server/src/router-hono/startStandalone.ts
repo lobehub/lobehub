@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 
 import type { Hono } from 'hono';
 
+import { markStopping } from '../utils/shutdown';
 import type { KubernetesLifecycle, LifecycleOptions } from './lifecycle/lifecycle';
 import { startKubernetesLifecycle } from './lifecycle/lifecycle';
 import { collectGarbage, loadRouteModules, waitForEventLoopIdle } from './lifecycle/startup';
@@ -76,6 +77,7 @@ export const startStandalone = async (
   const onSignal = (signal: NodeJS.Signals) => {
     if (shuttingDown) process.exit(1);
     shuttingDown = true;
+    markStopping();
     console.info(`Hono runtime received ${signal}, draining in-flight requests and after() tasks`);
     void close().then((result) => {
       console.info(

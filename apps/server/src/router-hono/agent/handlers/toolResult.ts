@@ -1,8 +1,13 @@
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import type { Context } from 'hono';
 import { z } from 'zod';
 
+import { getServerDB } from '@/database/core/db-adaptor';
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
+import { takeResult } from '@/server/services/agentLoop/turn/deviceResult';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
 
 const log = debug('lobe-server:agent:tool-result');
 
@@ -23,6 +28,8 @@ const ToolResultBodySchema = z.object({
    * new enough to send it.
    */
   executionTimeMs: z.number().nonnegative().optional(),
+  /** Decides which engine waits for the result. Absent from older gateways. */
+  operationId: z.string().optional(),
   state: z.record(z.string(), z.any()).optional(),
   success: z.boolean(),
   toolCallId: z.string().min(1),
@@ -51,22 +58,34 @@ export async function toolResult(c: Context): Promise<Response> {
     return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400);
   }
 
+  const { operationId, ...result } = parsed.data;
+  if (isTurn(operationId)) {
+    try {
+      const taken = await takeResult(turnServices(await getServerDB()), operationId, result);
+      return taken ? c.body(null, 204) : c.json({ error: 'Unknown tool call' }, 404);
+    } catch (error) {
+      if (error instanceof TRPCError) return c.json({ error: 'Unknown operation' }, 404);
+      console.error('[agent/tool-result] delivery failed:', error);
+      return c.json({ error: 'Delivery failed' }, 503);
+    }
+  }
+
   const redis = getAgentRuntimeRedisClient();
   if (!redis) {
     log('Redis is not available');
     return c.json({ error: 'Redis unavailable' }, 503);
   }
 
-  const { toolCallId } = parsed.data;
+  const { toolCallId } = result;
   const key = `tool_result:${toolCallId}`;
 
   try {
     await redis
       .pipeline()
-      .lpush(key, JSON.stringify(parsed.data))
+      .lpush(key, JSON.stringify(result))
       .expire(key, TOOL_RESULT_TTL_SECONDS)
       .exec();
-    log('Persisted tool result for %s (success=%s)', toolCallId, parsed.data.success);
+    log('Persisted tool result for %s (success=%s)', toolCallId, result.success);
   } catch (error) {
     log('Failed to LPUSH tool result for %s: %O', toolCallId, error);
     return c.json({ error: 'Redis write failed' }, 503);

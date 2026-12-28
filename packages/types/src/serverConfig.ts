@@ -200,6 +200,8 @@ export interface GlobalServerConfig {
   defaultAgent?: PartialDeep<UserDefaultAgent>;
   /** Whether the server has DEVICE_GATEWAY_URL configured, independent of its public URL. */
   deviceGatewayConfigured?: boolean;
+  /** Set when the only device gateway is the Go one. It takes tickets of this server. */
+  deviceGatewayEngine?: 'go-v1';
   /**
    * Public Device Gateway base URL (`DEVICE_GATEWAY_PUBLIC_URL`). Absent when not
    * configured; clients then keep the address they manage themselves.
@@ -234,6 +236,12 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
+  /**
+   * Public v2 endpoint of the independent Go gateway. Sent only by a deployment
+   * that has the new engine; without it the client runs everything on the
+   * previous one (`hasGoEngine`).
+   */
+  goAgentGatewayUrl?: string;
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway

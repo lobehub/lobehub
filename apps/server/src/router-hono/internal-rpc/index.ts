@@ -1,9 +1,11 @@
-import { HostService } from '@lobechat/proto/oidc';
+import { HostService as LoopHostService } from '@lobechat/proto/loop/host';
+import { HostService as OIDCHostService } from '@lobechat/proto/oidc';
 import { createRpcHandler, rpcService } from '@lobechat/proto/server';
 import { Hono } from 'hono';
 
 import { businessRpcServices } from '@/business/server/internalRpc/services';
 import { internalRpcEnv } from '@/envs/internalRpc';
+import { loopHost, loopHostOptions } from '@/server/services/agentLoop/host/rpc';
 import { oidcHost } from '@/server/services/oidc/host';
 import { requestScope } from '@/server/utils/requestScope';
 
@@ -12,7 +14,12 @@ import { requestScope } from '@/server/utils/requestScope';
  * package tells them apart, so a new one is one more line here.
  */
 const services = [
-  rpcService(HostService, { callers: ['oidc'], implementation: oidcHost }),
+  rpcService(OIDCHostService, { callers: ['oidc'], implementation: oidcHost }),
+  rpcService(LoopHostService, {
+    callers: ['agent-runtime'],
+    implementation: loopHost,
+    options: loopHostOptions,
+  }),
   ...businessRpcServices,
 ];
 

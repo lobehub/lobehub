@@ -34,6 +34,7 @@ import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { ChatStore } from '@/store/chat/store';
 import { notifyDesktopHumanApprovalRequired } from '@/store/chat/utils/desktopNotification';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { loopApplied } from '@/utils/loopBrowserTiming';
 
 import { applyMessagePatch } from '../messagePatch';
 import {
@@ -1042,6 +1043,7 @@ export const createGatewayEventHandler = (
               ...lifecycleEventBase,
               status,
             });
+            loopApplied(gatewayOperationId);
             if (status === 'failed') {
               // The failed row's content is the loading placeholder: announce the error.
               await runLifecycle.afterRunComplete({
@@ -1136,6 +1138,7 @@ export const createGatewayEventHandler = (
           const failedEvent = { ...lifecycleEventBase, status: 'failed' as const };
           if (runtimeType === 'gateway' && runLifecycle) {
             await runLifecycle.completeRun(failedEvent);
+            loopApplied(gatewayOperationId);
           } else {
             get().completeOperation(operationId);
           }

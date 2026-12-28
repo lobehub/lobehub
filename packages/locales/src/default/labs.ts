@@ -22,6 +22,9 @@ export default {
   'features.deviceStreaming.desc':
     'View and control another of your Macs from here: its desktop, or an iOS Simulator beside the conversation. That Mac needs LobeHub Desktop signed in to the same account.',
   'features.deviceStreaming.title': 'Remote view',
+  'features.harnessSettings.desc':
+    'Show the engine settings of agents and topics. Hiding them changes nothing for agents and topics that already use the new engine.',
+  'features.harnessSettings.title': 'New agent engine',
   'features.imessage.desc':
     'Connect agents to iMessage through the local LobeHub Desktop BlueBubbles bridge.',
   'features.imessage.title': 'iMessage channel',

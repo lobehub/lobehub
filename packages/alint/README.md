@@ -44,6 +44,7 @@ This is Phase 0: the rule set is a private workspace package (`@lobechat/alint`)
 | `no-unbounded-refetch`                | warn     | `src/`, Electron main                                         | client polls stop, dedupe and coalesce (invocations + DB, #23745)                                                 |
 | `no-duplicate-persisted-payload`      | warn     | tool runtimes, builtin tools, hetero adapters, agent runtime  | persist each large tool payload once (#23860, #23170)                                                             |
 | `no-volatile-prompt-prefix`           | warn     | context engine, prompts, server Mecha                         | the cached prompt prefix stays byte-identical across steps (#22965)                                               |
+| `follow-agent-engine-in-go`           | warn     | server `aiAgent`, `Mecha`, `contextReplay`, tool checks       | what changes a model request or a run outside the paths CI checks is changed in `go/loop` too (`AGENTS.md`)       |
 | `prefer-stdlib-and-vetted-libs`       | warn     | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer workspace deps, Node/Web stdlib, and vetted community libs over hand-rolled solved infrastructure (#24730) |
 | `reuse-signal-and-lifecycle-wrappers` | warn     | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer shared `SIGINT`/`SIGTERM` lifecycle wrappers over ad-hoc inline abort or wait-for-signal cleanup (#24730)  |
 | `docker-layer-cache`                  | warn     | `Dockerfile`s                                                 | stable layers (runtime, ffmpeg, deps) before the app, so a code change re-uploads only the app (#24874)           |
@@ -178,6 +179,12 @@ The `alint ·` steps at the end of the "ALint & Test Desktop App" job in `.githu
 - Weekly release PRs (head branch `release/weekly-*`) and pushes to `main` skip the steps and post a notice instead: their diff is a whole cycle of canary changes that were already linted on their own PRs. Other `release/*` and `hotfix/*` PRs still run, since they start from `main` and their new or cherry-picked changes land on that branch itself.
 - When `alint.config.toml` or anything under `packages/alint` changed, the fixture suite runs too, so a rule edit is calibrated before it lands.
 - `.alintcache` is restored from the latest run whatever the rule set. Since alint 0.7.2 each cached result is keyed by its rule's own text, include/exclude lists and severity, so editing, adding or re-levelling one rule re-runs only that rule; everything else stays cached.
+
+## Two agent engines
+
+`follow-agent-engine-in-go` covers what the path check in `.github/scripts/go-engine-changes.mjs` cannot: code outside the watched directories that changes a model request or how a run goes on. A new property of the engines' input needs a type in a watched package, so the path check catches it and this rule leaves it alone.
+
+It was calibrated on 2026-12-28 with CI's model through another provider, with thinking on, which CI turns off. The fixtures passed in three rounds. On the changed lines of 14 merged pull requests (48 files in scope) it reported 8 findings: 5 on #25859, which changed what a run reads of its history, 1 on #26025, and 1 each on the two refactors #26047 and #26052. The last two are the known limit: one file does not show that code only moved. Such a pull request answers with `- Go engine: only moves code`.
 
 ## Business errors as 500
 

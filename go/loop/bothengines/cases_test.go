@@ -1,0 +1,178 @@
+// Package bothengines holds a few cases that the agent engine in TypeScript and
+// this one both have to pass. The test in TypeScript reads the same files, in
+// apps/server/src/modules/AgentRuntime/__tests__/bothEngines. They stand for
+// each kind of rule and do not replace the tests next to the code.
+package bothengines
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/loop/contextengine"
+	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/loop/rules"
+)
+
+const directory = "../../../apps/server/src/modules/AgentRuntime/__tests__/bothEngines"
+
+var clock = time.Date(2026, 3, 4, 5, 6, 7, 89e6, time.UTC)
+
+func list(value any) []any {
+	items, _ := js.AsArray(value)
+	return items
+}
+
+func approval(t *testing.T, in *js.Object) any {
+	identifier, api, _ := strings.Cut(js.AsString(in.Get("call")), "/")
+	call := js.Obj("identifier", identifier, "apiName", api, "arguments", string(js.Stringify(in.Get("arguments"))))
+	manifests := js.Obj(identifier, js.Obj("api", []any{js.Obj("name", api, "humanIntervention", in.Get("rule"))}))
+	decision, err := rules.CheckApproval(call, manifests, &rules.Policy{Intervention: js.AsObject(in.Get("user"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[rules.Verdict]string{rules.Run: "run", rules.Ask: "ask", rules.Reject: "reject"}[decision.Verdict]
+}
+
+func compression(_ *testing.T, in *js.Object) any {
+	rows := list(in.Get("rows"))
+	threshold := rules.CompressionThreshold(in.Get("window"), rows)
+	keep := rules.KeepRecentTokens(threshold)
+	summarized := []any{}
+	if plan := rules.PlanSummary(rows, rows, nil, keep); plan != nil {
+		summarized = append(summarized, plan.MessageIDs...)
+	}
+	return js.Obj("keepRecentTokens", keep, "summarized", summarized, "threshold", threshold)
+}
+
+func buildContext(t *testing.T, in *js.Object) any {
+	out, err := contextengine.Build(t.Context(), in, contextengine.Env{
+		Now:               clock,
+		LiteralMark:       func() string { return strings.Repeat("0", 24) },
+		ValidateSources:   func(context.Context, []string) ([]string, error) { return nil, nil },
+		ToolNameMaxLength: 64,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := js.Obj("messages", out.Messages)
+	if out.Snapshot != nil {
+		result.Set("sources", out.Snapshot.Get("sourceIds"))
+	}
+	return result
+}
+
+func request(t *testing.T, in *js.Object) any {
+	name := js.AsString(in.Get("provider"))
+	sent, err := provider.Convert(&provider.Call{
+		Payload: js.AsObject(in.Get("payload")),
+		Route:   provider.Route{Provider: name, APIType: provider.APITypeOf(name), Options: js.Obj(), APIKey: "offline"},
+		Env:     func(string) (*string, bool) { return nil, true },
+		Catalog: provider.DefaultCatalog(),
+		Version: "0.0.0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := js.Parse(string(sent.Body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return js.Obj("body", body, "method", sent.Method, "url", sent.URL)
+}
+
+func retry(_ *testing.T, in *js.Object) any {
+	waits := []any{}
+	for attempt := 1; ; attempt++ {
+		wait, again := rules.ModelRetryDelay(js.AsString(in.Get("provider")), in.Get("error"), attempt)
+		if !again {
+			return js.Obj("waits", waits)
+		}
+		waits = append(waits, float64(wait))
+	}
+}
+
+func stop(t *testing.T, in *js.Object) any {
+	rounds, _ := in.Get("unresolvedToolFeedbackRounds").(float64)
+	steps, _, err := rules.AfterReply(&rules.Turn{
+		Sent:             list(in.Get("sent")),
+		Policy:           &rules.Policy{},
+		Names:            rules.ToolNames{MaxLength: 64},
+		Finishing:        in.Get("forceFinish") == true,
+		TimedOut:         in.Get("forceFinishReason") == "time_limit",
+		UnresolvedRounds: int(rounds),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []any{}
+	for _, step := range steps {
+		kind := "reject"
+		if step.Kind == rules.StepFinish {
+			kind = "finish"
+		}
+		out = append(out, js.Obj(kind, step.Reason))
+	}
+	return out
+}
+
+// plain forgets the order of keys, which no upstream reads.
+func plain(t *testing.T, value any) any {
+	t.Helper()
+	var out any
+	text, err := json.Marshal(value)
+	if err == nil {
+		err = json.Unmarshal(text, &out)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestCasesOfBothEngines(t *testing.T) {
+	areas := map[string]func(*testing.T, *js.Object) any{
+		"approval": approval, "compression": compression, "context": buildContext,
+		"requests": request, "retry": retry, "stop": stop,
+	}
+	files, err := filepath.Glob(filepath.Join(directory, "*.json"))
+	if err != nil || len(files) != len(areas) {
+		t.Fatalf("%d files for %d kinds of rules, %v", len(files), len(areas), err)
+	}
+	for _, name := range files {
+		area := strings.TrimSuffix(filepath.Base(name), ".json")
+		answer := areas[area]
+		if answer == nil {
+			t.Fatalf("%s.json has no test here", area)
+		}
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := js.Parse(string(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := js.AsObject(value)
+		for _, item := range list(file.Get("cases")) {
+			one := js.AsObject(item)
+			t.Run(area+"/"+js.AsString(one.Get("name")), func(t *testing.T) {
+				got, want := plain(t, answer(t, js.AsObject(one.Get("input")))), plain(t, one.Get("output"))
+				if reflect.DeepEqual(got, want) {
+					return
+				}
+				gotText, _ := json.MarshalIndent(got, "", "  ")
+				wantText, _ := json.MarshalIndent(want, "", "  ")
+				t.Errorf("%s no longer gives what both agent engines have to give. If the change is meant, "+
+					"make it in %s as well, then change this case in %s.json.\n got %s\nwant %s",
+					js.AsString(file.Get("go")), js.AsString(file.Get("typescript")), area, gotText, wantText)
+			})
+		}
+	}
+}

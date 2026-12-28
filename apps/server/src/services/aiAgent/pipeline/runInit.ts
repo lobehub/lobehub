@@ -2,12 +2,16 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import {
   agentShareFileAccessScope,
+  type AgentShareVisitorIds,
   ordinaryFileAccessScope,
   type UIChatMessage,
 } from '@lobechat/types';
 import debug from 'debug';
 
-import { resolveShareAutoAgentGrants } from '@/business/server/agent-share/runtime';
+import {
+  resolveShareAutoAgentGrants,
+  restoreShareGate,
+} from '@/business/server/agent-share/runtime';
 import type { MessageModel } from '@/database/models/message';
 import { DocumentService } from '@/server/services/document';
 import {
@@ -49,12 +53,16 @@ export const resolveRunAgent = async (
   {
     runFacts,
     throwIfExecutionAborted,
+    visitor,
   }: {
     runFacts: RunFacts;
     throwIfExecutionAborted: (stage: string) => Promise<void>;
+    /** Whose share is read again, for a run that goes on: `params` has no gate then. */
+    visitor?: AgentShareVisitorIds;
   },
 ): Promise<RunAgent> => {
   const requestedShareGate = params.shareGate;
+  const shareVisitor = visitor ?? requestedShareGate;
   const agent = await traceSendStage('agent_config', () =>
     resolveRunAgentConfig(
       {
@@ -79,7 +87,7 @@ export const resolveRunAgent = async (
         isolatedVisitorUserId: params.isolatedVisitorUserId,
         modelOverride: params.model,
         providerOverride: params.provider,
-        shareVisitorUserId: requestedShareGate?.visitorUserId,
+        shareVisitorUserId: shareVisitor?.visitorUserId,
         throwIfExecutionAborted,
         toolModeOverride: params.toolModeOverride,
       },
@@ -89,7 +97,7 @@ export const resolveRunAgent = async (
   // Routed webhook delivery requires tool execution; fail fast if tools are disabled.
   if (params[webhookRouteGrantKey] && params.disableTools)
     throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
-  if (!requestedShareGate && !params.isolatedVisitorUserId) return agent;
+  if (!shareVisitor && !params.isolatedVisitorUserId) return agent;
 
   const { agentConfig } = agent;
   // Share-visitor runs must never see the creator's files/knowledge bases.
@@ -99,7 +107,7 @@ export const resolveRunAgent = async (
   // would silently diverge.
   agentConfig.files = [];
   agentConfig.knowledgeBases = [];
-  if (!requestedShareGate) return agent;
+  if (!shareVisitor) return agent;
 
   // Resolve `autoGrantAgentTools` against this run's Agent config before any
   // stage reads the share's grants. Use `shareGrantChatConfig` so the forced
@@ -118,7 +126,9 @@ export const resolveRunAgent = async (
     userId: deps.userId,
     workspaceId: deps.workspaceId,
   };
-  const shareGate = await resolveShareAutoAgentGrants(requestedShareGate, scope);
+  const shareGate = requestedShareGate
+    ? await resolveShareAutoAgentGrants(requestedShareGate, scope)
+    : await restoreShareGate(shareVisitor, scope);
   return { ...agent, shareGate };
 };
 

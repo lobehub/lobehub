@@ -8,6 +8,8 @@ import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
+import { useLoopBinding } from '@/hooks/useLoopBinding';
+import { useChatStore } from '@/store/chat';
 import { canHostTerminal, deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 
@@ -41,7 +43,11 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
   const setTerminalDevice = useChatTerminalStore((s) => s.setTerminalDevice);
 
   const { agencyConfig, isPreferenceLoading, workspaceScoped } = useEffectiveAgencyConfig(agentId);
-  const deviceRoutingAvailable = useIsGatewayModeEnabled(agentId);
+  const go = useLoopBinding(
+    agentId,
+    useChatStore((s) => s.activeTopicId),
+  );
+  const deviceRoutingAvailable = useIsGatewayModeEnabled(agentId) || go;
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: isDesktop,
     deviceRoutingAvailable,

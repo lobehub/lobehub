@@ -49,6 +49,7 @@ export class MessageModel {
   searchByKeyword: MessageKeywordSearchQueries['searchByKeyword'];
 
   queryByIds: MessageByIdsQueries['queryByIds'];
+  queryMessageGroupNodes: MessageByIdsQueries['queryMessageGroupNodes'];
   queryCompressedGroupMembers: MessageByIdsQueries['queryCompressedGroupMembers'];
 
   queryWithWhere: MessagePageQueries['queryWithWhere'];
@@ -177,6 +178,7 @@ export class MessageModel {
     this.searchInTopic = lookups.searchInTopic;
     this.searchByKeyword = keywordSearch.searchByKeyword;
     this.queryByIds = byIds.queryByIds;
+    this.queryMessageGroupNodes = byIds.queryMessageGroupNodes;
     this.queryCompressedGroupMembers = byIds.queryCompressedGroupMembers;
     this.queryWithWhere = page.queryWithWhere;
     this.queryLastUserMessageByTopics = conversation.queryLastUserMessageByTopics;

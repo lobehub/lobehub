@@ -6,7 +6,7 @@ import {
 } from '@lobechat/types';
 import { and, eq, or, sql } from 'drizzle-orm';
 
-import { topics } from '../../schemas';
+import { agentOperations, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
 import type { TopicModelContext } from './context';
@@ -95,6 +95,45 @@ export const retryWorktreeStart = async (ctx: TopicModelContext, id: string) =>
       .set({ metadata: { ...row.metadata, scheduledRun }, status: 'scheduled' })
       .where(and(eq(topics.id, id), ctx.ownership()));
     return scheduledRun;
+  });
+
+/**
+ * Gives the reserved operation of a worktree start another id, for the engine that will run it.
+ * @returns whether the start still held `from`
+ */
+export const renameWorktreeStart = async (
+  ctx: TopicModelContext,
+  id: string,
+  from: string,
+  to: string,
+): Promise<boolean> =>
+  ctx.db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(and(eq(topics.id, id), ctx.ownership()))
+      .for('update');
+    const run = row?.metadata?.scheduledRun;
+    if (run?.kind !== 'worktree_start' || run.operationId !== from) return false;
+    const [renamed] = await tx
+      .update(agentOperations)
+      .set({ id: to })
+      .where(
+        and(
+          eq(agentOperations.id, from),
+          eq(agentOperations.topicId, id),
+          eq(agentOperations.status, 'idle'),
+        ),
+      )
+      .returning({ id: agentOperations.id });
+    if (!renamed) return false;
+    await tx
+      .update(topics)
+      .set({
+        metadata: { ...row.metadata, scheduledRun: { ...run, operationId: to } },
+      })
+      .where(and(eq(topics.id, id), ctx.ownership()));
+    return true;
   });
 
 /**

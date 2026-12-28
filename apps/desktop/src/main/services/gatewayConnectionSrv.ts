@@ -54,7 +54,7 @@ import type {
 } from './gatewayConnectionHandlers';
 import { registerBeforeConnect } from './gatewayDeviceRegistration';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
-import { discoverDeviceGateway } from './gatewayDiscovery';
+import { describeResolutionFailure, discoverDeviceGateway } from './gatewayDiscovery';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
@@ -93,21 +93,6 @@ interface GatewaySession {
 const CANCELLED: GatewayConnectResult = {
   error: 'Connection attempt was superseded',
   success: false,
-};
-
-const describeResolutionFailure = (
-  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
-): GatewayConnectionError => {
-  switch (resolution.reason) {
-    case 'discovery_failed': {
-      return { code: 'config_unavailable', detail: resolution.detail };
-    }
-    case 'invalid_advertised_url':
-    case 'invalid_manual':
-    case 'invalid_override': {
-      return { code: 'invalid_gateway_url', detail: resolution.detail };
-    }
-  }
 };
 
 /**
@@ -611,6 +596,7 @@ export default class GatewayConnectionService extends ServiceModule {
       ...gatewayClientOptions(session, {
         connectionId: this.getConnectionId(),
         deviceId: this.getDeviceId(),
+        getPersonalToken: () => this.resolvePersonalToken(session),
         logger,
         token,
       }),
@@ -663,6 +649,7 @@ export default class GatewayConnectionService extends ServiceModule {
    * re-minting a workspace connect token instead of refreshing the user token.
    */
   private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
+    if (this.session?.endpoint.engine === 'go-v1') client.setCapabilities({ terminalRpc: true });
     if (scope) {
       client.on('status_changed', (status) => {
         logger.info(`Workspace ${scope.workspaceId} connection status: ${status}`);
@@ -842,6 +829,7 @@ export default class GatewayConnectionService extends ServiceModule {
       ...gatewayClientOptions(session, {
         connectionId: this.getConnectionId(),
         deviceId: identity.deviceId,
+        getPersonalToken: () => this.resolvePersonalToken(session),
         logger,
         token,
         workspaceId,

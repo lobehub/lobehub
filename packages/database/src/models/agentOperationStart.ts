@@ -1,11 +1,16 @@
 import type { NewAgentOperation } from '../schemas/agentOperations';
 import type { RecordOperationStartParams } from './agentOperation';
 
+export const isReservedKey = (key: string) =>
+  ['loop', 'loopTrace', 'loopBrowserTiming'].includes(key);
+
 export function operationStart(
   params: RecordOperationStartParams,
   userId: string,
   workspaceId?: string,
 ): NewAgentOperation {
+  if (params.metadata && Object.keys(params.metadata).some(isReservedKey))
+    throw new Error('Operation metadata is server-owned');
   return {
     agentId: params.agentId ?? null,
     appContext: params.appContext,

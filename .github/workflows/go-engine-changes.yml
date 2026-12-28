@@ -1,0 +1,39 @@
+name: Go Engine Changes
+
+# The Go agent engine (go/loop) does again what the engine in TypeScript does. A
+# change of one belongs into the other in the same pull request, or its
+# description says why not. See .github/scripts/go-engine-changes.mjs.
+# No `paths`: a required check has to report on every pull request.
+on:
+  pull_request:
+    branches: [canary]
+    # `edited`: the reason is in the description.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Go Follows TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # The merge commit and the target branch it was made from.
+          fetch-depth: 2
+
+      - name: Check
+        run: node .github/scripts/go-engine-changes.mjs
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}

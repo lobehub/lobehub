@@ -1,6 +1,8 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { WorktreeStartRun } from '@lobechat/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { dispatchWorktreeTurn } from './dispatchWorktreeTurn';
 
@@ -15,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   mergeMetadata: vi.fn(),
   operation: vi.fn(),
   recordDispatchFailure: vi.fn(),
+  renameStart: vi.fn(),
   saveCheckout: vi.fn(),
   scheduleCleanup: vi.fn(),
   updateMessage: vi.fn(),
@@ -36,6 +39,7 @@ vi.mock('@/database/models/message', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
     recordFirstSendWorktreeCheckout = mocks.saveCheckout;
+    renameWorktreeStart = mocks.renameStart;
   },
 }));
 vi.mock('@/server/services/agentRuntime/runMeterReport', () => ({
@@ -129,6 +133,49 @@ beforeEach(() => {
   mocks.listBranches.mockResolvedValue([{ name: 'lobehub' }]);
   mocks.createCheckout.mockResolvedValue(checkout);
   mocks.execAgent.mockResolvedValue({ success: true });
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('a turn submitted for the Go engine', () => {
+  const submitted = { ...run, operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef' };
+  const start = () => dispatchWorktreeTurn(submitted, { db: {} as LobeChatDatabase, topic });
+  beforeEach(() => {
+    mocks.renameStart.mockResolvedValue(true);
+    mocks.operation.mockImplementation(async (id) => ({ ...operation, id }));
+  });
+
+  it('keeps its operation while the engine is there', async () => {
+    deployGo();
+    await expect(start()).resolves.toMatchObject({ success: true });
+
+    expect(mocks.renameStart).not.toHaveBeenCalled();
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reservedOperationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      }),
+    );
+  });
+
+  it('starts as a run of the previous engine once Go is gone', async () => {
+    await expect(start()).resolves.toMatchObject({ success: true });
+
+    const operationId = mocks.renameStart.mock.calls[0][2];
+    expect(mocks.renameStart).toHaveBeenCalledExactlyOnceWith(
+      topic.id,
+      'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      operationId,
+    );
+    expect(operationId).not.toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ reservedOperationId: operationId }),
+    );
+  });
+
+  it('leaves a turn of the previous engine as it is', async () => {
+    await expect(dispatch()).resolves.toMatchObject({ success: true });
+    expect(mocks.renameStart).not.toHaveBeenCalled();
+  });
 });
 
 describe('dispatchWorktreeTurn', () => {

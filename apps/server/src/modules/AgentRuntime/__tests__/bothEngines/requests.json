@@ -1,0 +1,856 @@
+{
+  "cases": [
+    {
+      "name": "Anthropic Messages, with cache marks and thinking",
+      "input": {
+        "provider": "anthropic",
+        "payload": {
+          "model": "claude-sonnet-4-5-20250929",
+          "stream": true,
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "web____search",
+                    "arguments": "{\"q\":\"tea\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "name": "web____search",
+              "content": "Assam"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "web____search",
+                "description": "Search the web",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["q"]
+                }
+              }
+            }
+          ],
+          "enabledContextCaching": true,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "max_tokens": 8192
+        }
+      },
+      "output": {
+        "body": {
+          "max_tokens": 8192,
+          "messages": [
+            {
+              "content": [
+                {
+                  "text": "Find tea.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "id": "call_1",
+                  "input": {
+                    "q": "tea"
+                  },
+                  "name": "web____search",
+                  "type": "tool_use"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Assam",
+                      "type": "text"
+                    }
+                  ],
+                  "tool_use_id": "call_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "Which one?",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "claude-sonnet-4-5-20250929",
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "You are a tea expert.",
+              "type": "text"
+            }
+          ],
+          "thinking": {
+            "budget_tokens": 2048,
+            "type": "enabled"
+          },
+          "tools": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "description": "Search the web",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string"
+                  }
+                },
+                "required": ["q"]
+              },
+              "name": "web____search"
+            }
+          ],
+          "stream": true
+        },
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages"
+      }
+    },
+    {
+      "name": "OpenAI Responses",
+      "input": {
+        "provider": "openai",
+        "payload": {
+          "model": "gpt-5.5",
+          "stream": true,
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "web____search",
+                    "arguments": "{\"q\":\"tea\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "name": "web____search",
+              "content": "Assam"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "web____search",
+                "description": "Search the web",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["q"]
+                }
+              }
+            }
+          ],
+          "reasoning_effort": "low"
+        }
+      },
+      "output": {
+        "body": {
+          "stream": true,
+          "model": "gpt-5.5",
+          "reasoning": {
+            "summary": "auto",
+            "effort": "low"
+          },
+          "input": [
+            {
+              "role": "developer",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "call_id": "call_1",
+              "name": "web____search",
+              "arguments": "{\"q\":\"tea\"}",
+              "type": "function_call"
+            },
+            {
+              "call_id": "call_1",
+              "output": "Assam",
+              "type": "function_call_output"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "store": false,
+          "tools": [
+            {
+              "type": "function",
+              "name": "web____search",
+              "description": "Search the web",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string"
+                  }
+                },
+                "required": ["q"]
+              }
+            }
+          ]
+        },
+        "method": "POST",
+        "url": "https://api.openai.com/v1/responses"
+      }
+    },
+    {
+      "name": "OpenAI Chat Completions",
+      "input": {
+        "provider": "openai",
+        "payload": {
+          "model": "gpt-4o",
+          "stream": true,
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "web____search",
+                    "arguments": "{\"q\":\"tea\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "name": "web____search",
+              "content": "Assam"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "web____search",
+                "description": "Search the web",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["q"]
+                }
+              }
+            }
+          ],
+          "temperature": 0.5
+        }
+      },
+      "output": {
+        "body": {
+          "stream": true,
+          "messages": [
+            {
+              "content": "You are a tea expert.",
+              "role": "system"
+            },
+            {
+              "content": "Find tea.",
+              "role": "user"
+            },
+            {
+              "content": "",
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "web____search",
+                    "arguments": "{\"q\":\"tea\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "content": "Assam",
+              "role": "tool",
+              "name": "web____search",
+              "tool_call_id": "call_1"
+            },
+            {
+              "content": "Which one?",
+              "role": "user"
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "web____search",
+                "description": "Search the web",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["q"]
+                }
+              }
+            }
+          ],
+          "temperature": 0.5,
+          "model": "gpt-4o",
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions"
+      }
+    },
+    {
+      "name": "Google generateContent",
+      "input": {
+        "provider": "google",
+        "payload": {
+          "model": "gemini-2.5-flash",
+          "stream": true,
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "web____search",
+                    "arguments": "{\"q\":\"tea\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "name": "web____search",
+              "content": "Assam"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "web____search",
+                "description": "Search the web",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["q"]
+                }
+              }
+            }
+          ],
+          "temperature": 1
+        }
+      },
+      "output": {
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "Find tea.",
+                  "thoughtSignature": "skip_thought_signature_validator"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "functionCall": {
+                    "args": {
+                      "q": "tea"
+                    },
+                    "name": "web____search"
+                  },
+                  "thoughtSignature": "skip_thought_signature_validator"
+                }
+              ],
+              "role": "model"
+            },
+            {
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "web____search",
+                    "response": {
+                      "result": "Assam"
+                    }
+                  }
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "text": "Which one?",
+                  "thoughtSignature": "skip_thought_signature_validator"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a tea expert."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "description": "Search the web",
+                  "name": "web____search",
+                  "parametersJsonSchema": {
+                    "type": "object",
+                    "properties": {
+                      "q": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["q"]
+                  }
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "temperature": 1,
+            "thinkingConfig": {
+              "includeThoughts": true,
+              "thinkingBudget": -1
+            }
+          }
+        },
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+      }
+    },
+    {
+      "name": "DeepSeek, whose reasoning goes back",
+      "input": {
+        "provider": "deepseek",
+        "payload": {
+          "model": "deepseek-reasoner",
+          "stream": true,
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "web____search",
+                    "arguments": "{\"q\":\"tea\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "name": "web____search",
+              "content": "Assam"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "web____search",
+                "description": "Search the web",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["q"]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "output": {
+        "body": {
+          "max_tokens": 32000,
+          "messages": [
+            {
+              "content": [
+                {
+                  "text": "Find tea.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "thinking": " ",
+                  "type": "thinking"
+                },
+                {
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "id": "call_1",
+                  "input": {
+                    "q": "tea"
+                  },
+                  "name": "web____search",
+                  "type": "tool_use"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Assam",
+                      "type": "text"
+                    }
+                  ],
+                  "tool_use_id": "call_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "Which one?",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "deepseek-reasoner",
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "You are a tea expert.",
+              "type": "text"
+            }
+          ],
+          "thinking": {
+            "budget_tokens": 1024,
+            "type": "enabled"
+          },
+          "tools": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "description": "Search the web",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string"
+                  }
+                },
+                "required": ["q"]
+              },
+              "name": "web____search"
+            }
+          ],
+          "stream": true
+        },
+        "method": "POST",
+        "url": "https://api.deepseek.com/anthropic/v1/messages"
+      }
+    },
+    {
+      "name": "Doubao Seed on Volcengine",
+      "input": {
+        "provider": "volcengine",
+        "payload": {
+          "model": "doubao-seed-2-0-pro-260215",
+          "stream": true,
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "web____search",
+                    "arguments": "{\"q\":\"tea\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "name": "web____search",
+              "content": "Assam"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "web____search",
+                "description": "Search the web",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["q"]
+                }
+              }
+            }
+          ],
+          "thinking": {
+            "type": "enabled"
+          }
+        }
+      },
+      "output": {
+        "body": {
+          "stream": true,
+          "model": "doubao-seed-2-0-pro-260215",
+          "thinking": {
+            "type": "enabled"
+          },
+          "input": [
+            {
+              "role": "developer",
+              "content": "You are a tea expert."
+            },
+            {
+              "role": "user",
+              "content": "Find tea."
+            },
+            {
+              "call_id": "call_1",
+              "name": "web____search",
+              "arguments": "{\"q\":\"tea\"}",
+              "type": "function_call"
+            },
+            {
+              "call_id": "call_1",
+              "output": "Assam",
+              "type": "function_call_output"
+            },
+            {
+              "role": "user",
+              "content": "Which one?"
+            }
+          ],
+          "store": false,
+          "tools": [
+            {
+              "type": "function",
+              "name": "web____search",
+              "description": "Search the web",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string"
+                  }
+                },
+                "required": ["q"]
+              }
+            }
+          ]
+        },
+        "method": "POST",
+        "url": "https://ark.cn-beijing.volces.com/api/v3/responses"
+      }
+    }
+  ],
+  "go": "go/loop/provider",
+  "typescript": "packages/model-runtime"
+}

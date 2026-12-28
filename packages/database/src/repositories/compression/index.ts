@@ -1,9 +1,11 @@
 import type { CompressionGroupMetadata } from '@lobechat/types';
 import { MessageGroupType } from '@lobechat/types';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
-import { messageGroups, messages } from '../../schemas';
+import { messageGroups, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { lacksGo } from '../../utils/agentEngine';
+import { branchHead } from '../../utils/loopBranch';
 import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
@@ -24,11 +26,23 @@ export class CompressionGroupScopeError extends Error {
   }
 }
 
+/** A turn of the Go engine is running on the messages to fold. */
+export class CompressionBranchBusyError extends CompressionGroupScopeError {
+  constructor() {
+    super('unavailable', 'The conversation is unavailable or a turn is running in it');
+    this.name = 'CompressionBranchBusyError';
+  }
+}
+
 export interface CreateCompressionGroupParams {
   content: string;
   editorData?: any;
+  /** Set by a caller that must know the id before the group exists. */
+  id?: string;
   messageIds: string[];
   metadata: CompressionGroupMetadata;
+  /** A running Go turn holds the history it was given, so nobody else may fold it. */
+  requireIdleBranch?: boolean;
   sourceGroupIds?: string[];
   threadId?: string | null;
   topicId: string;
@@ -153,6 +167,11 @@ export class CompressionRepository {
       notTrashed(messages.isDeleted),
     );
     return this.db.transaction(async (tx) => {
+      if (params.requireIdleBranch) {
+        const owner = { userId: this.userId, workspaceId: this.workspaceId };
+        const branch = await branchHead(tx, owner, topicId, params.threadId, true);
+        if (branch === undefined || branch?.activeTurnId) throw new CompressionBranchBusyError();
+      }
       // A merge without new messages still takes over the source groups' members.
       let newestMemberCreatedAt = await this.assertGroupScope(
         tx,
@@ -183,6 +202,7 @@ export class CompressionRepository {
       const [group] = await tx
         .insert(messageGroups)
         .values({
+          ...(params.id && { id: params.id }),
           content,
           // Date the group where its members sit in the conversation, not when it
           // was created. Readers place the group node by `createdAt`, and a
@@ -284,14 +304,15 @@ export class CompressionRepository {
    * Source messages move before their old groups are deleted so the cascade
    * never removes conversation history.
    */
-  async finalizeCompressionGroup(params: FinalizeCompressionGroupParams): Promise<void> {
+  /** @returns whether the conversation belongs to the Go engine */
+  async finalizeCompressionGroup(params: FinalizeCompressionGroupParams): Promise<boolean> {
     const { content, groupId, topicId } = params;
     if (!content.trim()) throw new Error('Compression summary is empty');
     const requestedSourceGroupIds = [
       ...new Set((params.sourceGroupIds ?? []).filter((id) => id !== groupId)),
     ];
 
-    await this.db.transaction(async (trx) => {
+    return this.db.transaction(async (trx) => {
       await this.assertGroupScope(trx, [groupId, ...requestedSourceGroupIds].sort(), params);
       const finalizedGroups = await trx
         .update(messageGroups)
@@ -304,13 +325,18 @@ export class CompressionRepository {
             this.groupsOwnership(),
           ),
         )
-        .returning({ id: messageGroups.id });
+        .returning({
+          id: messageGroups.id,
+          onGo: sql<boolean>`coalesce((select ${topics.metadata}->>'harness' from ${topics}
+            where ${topics.id} = ${messageGroups.topicId}) = 'go-v1', false)`,
+        });
 
       if (finalizedGroups.length === 0) {
         throw new Error(`Compression group not found: ${groupId}`);
       }
 
-      if (requestedSourceGroupIds.length === 0) return;
+      const onGo = finalizedGroups[0].onGo && !lacksGo();
+      if (requestedSourceGroupIds.length === 0) return onGo;
 
       const sourceGroups = await trx
         .select({ id: messageGroups.id })
@@ -342,6 +368,7 @@ export class CompressionRepository {
       await trx
         .delete(messageGroups)
         .where(and(this.groupsOwnership(), inArray(messageGroups.id, sourceGroupIds)));
+      return onGo;
     });
   }
 

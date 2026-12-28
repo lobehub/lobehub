@@ -19,8 +19,52 @@ import pc from 'picocolors';
 import { cliFetch } from '../../../api/fetch';
 import { getAuthInfo } from '../../../api/http';
 import { log } from '../../../utils/logger';
+import { loadTraceSelection, resolveTraceTarget } from './selection';
 import { resolveSnapshotOrExit } from './snapshot';
-import { printTrajectorySummary, TrajectoryStrip } from './trajectoryView';
+import { formatReplayUsage, printTrajectorySummary, TrajectoryStrip } from './trajectoryView';
+
+type ReplaySource = Pick<ExecutionSnapshot, 'model' | 'operationId' | 'provider' | 'steps'>;
+
+function recordedRoute(step: ExecutionSnapshot['steps'][number]) {
+  // The model may have changed during the run. A selected call's own
+  // route evidence wins over operation-level defaults.
+  const { loop, context, contextEngine } = step;
+  const field = (key: 'model' | 'provider') => {
+    for (const record of [loop, context?.payload, contextEngine?.input]) {
+      const value = (record as Record<string, unknown> | undefined)?.[key];
+      if (typeof value === 'string' && value) return value;
+    }
+  };
+  return { model: field('model'), provider: field('provider') };
+}
+
+async function replaySource(
+  target: string | undefined,
+  stepIndex: number | undefined,
+): Promise<{ full?: ExecutionSnapshot; snapshot: ReplaySource }> {
+  if (target && stepIndex !== undefined) {
+    const steps = await loadTraceSelection(target, { stepIndex });
+    if (steps) {
+      return {
+        snapshot: {
+          operationId: target,
+          steps,
+          ...recordedRoute(steps[0]),
+        },
+      };
+    }
+  }
+  const full = await resolveSnapshotOrExit(target);
+  const selected =
+    stepIndex === undefined
+      ? full.steps.findLast((step) => step.stepType === 'call_llm')
+      : full.steps.find((step) => step.stepIndex === stepIndex);
+  return {
+    full,
+    snapshot:
+      selected?.loop?.schema === 'loop.trace.v1' ? { ...full, ...recordedRoute(selected) } : full,
+  };
+}
 
 const DEFAULT_JUDGE_MODEL = 'openai/gpt-4o-mini';
 
@@ -40,7 +84,11 @@ export function registerOpReplayCommand(parent: Command) {
   parent
     .command('replay')
     .description('Re-issue a frozen LLM call from a recorded operation against one or more models')
-    .argument('[target]', 'Operation id, trace id, snapshot json path, URL, or "latest"')
+    .argument(
+      '[target]',
+      'Operation id, message id, trace id, snapshot json path, URL, or "latest"',
+    )
+    .option('--operation <id>', 'Choose one operation when a message maps to multiple runs')
     .option(
       '-s, --step <n>',
       'Snapshot step index to replay (default: the last call_llm step)',
@@ -76,12 +124,14 @@ export function registerOpReplayCommand(parent: Command) {
           judgeModel: string;
           maxTokens?: number;
           model?: string;
+          operation?: string;
           step?: number;
           temperature?: number;
           tools: boolean;
         },
       ) => {
-        const snapshot = await resolveSnapshotOrExit(target);
+        const source = await resolveTraceTarget(target, options.operation);
+        const { snapshot, full } = await replaySource(source, options.step);
         const allSteps = Boolean(options.allSteps);
 
         if (allSteps && options.step !== undefined) {
@@ -122,7 +172,7 @@ export function registerOpReplayCommand(parent: Command) {
         const { serverUrl, headers } = await getAuthInfo();
         const connection: ReplayConnection = { fetch: cliFetch, headers, serverUrl };
 
-        if (allSteps) {
+        if (allSteps && full) {
           if (targets.length > 1) {
             log.error('Replaying every call runs one model at a time — pass a single --model.');
             process.exit(1);
@@ -134,7 +184,7 @@ export function registerOpReplayCommand(parent: Command) {
             : new TrajectoryStrip(listReplayableSteps(snapshot).length);
 
           if (!options.json) {
-            printTrajectoryHeader(snapshot, targets[0]);
+            printTrajectoryHeader(full, targets[0]);
             strip?.start();
           }
 
@@ -144,7 +194,7 @@ export function registerOpReplayCommand(parent: Command) {
             maxTokens: options.maxTokens,
             onNode: (node) => strip?.settle(node),
             verdictJudge: judgeModel ? { criteria: options.judge, judgeModel } : undefined,
-            snapshot,
+            snapshot: full,
             target: targets[0],
             temperature: options.temperature,
             withTools: options.tools,
@@ -179,6 +229,7 @@ export function registerOpReplayCommand(parent: Command) {
               connection,
               criteria: options.judge,
               judgeModel,
+              loop: call.loop,
             });
           }
 
@@ -204,7 +255,7 @@ export function registerOpReplayCommand(parent: Command) {
     );
 }
 
-const originalTarget = (snapshot: ExecutionSnapshot): ModelTarget[] => {
+const originalTarget = (snapshot: ReplaySource): ModelTarget[] => {
   if (!snapshot.model || !snapshot.provider) {
     throw new Error(
       'Snapshot does not record a model/provider — pass targets explicitly with --model provider/model',
@@ -220,10 +271,8 @@ const originalTarget = (snapshot: ExecutionSnapshot): ModelTarget[] => {
 };
 
 /**
- * Traces do not record sampling parameters, so a replay runs at the server's
- * current defaults for them. Say so where the comparison is set up, rather than
- * letting a run that used non-default temperature or reasoning settings read as
- * a clean model-to-model comparison. Disappears once a trace carries them.
+ * Older recordings omit sampling parameters. Tell the caller when the
+ * replay will use the target's defaults.
  */
 const printParamsCaveat = (call?: FrozenCall) => {
   if (call?.params && Object.keys(call.params).length > 0) return;
@@ -239,7 +288,7 @@ const printTrajectoryHeader = (snapshot: ExecutionSnapshot, target: ModelTarget)
   console.log('');
 };
 
-const printHeader = (snapshot: ExecutionSnapshot, call: FrozenCall, targets: ModelTarget[]) => {
+const printHeader = (snapshot: ReplaySource, call: FrozenCall, targets: ModelTarget[]) => {
   console.log(pc.bold('Replaying frozen call'));
   console.log(`  operation  ${snapshot.operationId}`);
   console.log(`  recorded   ${snapshot.provider ?? '?'}/${snapshot.model ?? '?'}`);
@@ -260,19 +309,15 @@ const printAttempt = (attempt: ReplayAttempt) => {
     return;
   }
 
-  const meta = [
-    `${attempt.durationMs}ms`,
-    attempt.usage?.promptTokens === undefined ? undefined : `in ${attempt.usage.promptTokens}`,
-    attempt.usage?.completionTokens === undefined
-      ? undefined
-      : `out ${attempt.usage.completionTokens}`,
-  ]
+  const meta = [`${attempt.durationMs}ms`, formatReplayUsage(attempt.usage)]
     .filter(Boolean)
     .join('  ');
   console.log(pc.dim(`  ${meta}`));
 
   if (attempt.judge) {
     const verdict = attempt.judge.passed ? pc.green('PASS') : pc.red('FAIL');
+    if (attempt.judge.usage)
+      console.log(pc.dim('  Judge tokens  ' + formatReplayUsage(attempt.judge.usage)));
     console.log(
       `  ${verdict} ${attempt.judge.score.toFixed(2)} ${pc.dim(attempt.judge.reason ?? '')}`,
     );

@@ -145,6 +145,7 @@ export const startEvidenceSubmission = async (params: {
     ephemeralUserMessage: evidencePrompt,
     exclusivePluginIds: [AcceptanceEvidenceIdentifier],
     hooks,
+    loopSource: { kind: 'verify', sourceId: `evidence:${parentOperationId}` },
     parentOperationId,
     // Heterogeneous CLI adapters execute `prompt` directly, while the native
     // runtime also renders the ephemeral user message in the existing topic.

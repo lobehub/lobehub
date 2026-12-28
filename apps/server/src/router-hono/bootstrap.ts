@@ -1,5 +1,8 @@
 import { register } from '@lobechat/observability-otel/node';
 
+import { reportLoopConfiguration } from '@/server/modules/AgentLoop/configuration';
+import { startTurnScan } from '@/server/services/agentLoop/turn/scan';
+
 import { version } from '../../../../package.json';
 import { installFetchDataCache } from '../utils/fetchDataCache';
 
@@ -43,6 +46,10 @@ export const bootstrapServer = async (
       sweepDeletedDocumentBodies(await getServerDB(), ids),
     );
   }
+
+  reportLoopConfiguration(env);
+  if (env.DATABASE_URL && env.AGENT_RUNTIME_WORKER_URL)
+    runInBackground('scanning running agent turns', () => startTurnScan(env));
 
   // The in-process job driver forgets its running set on restart.
   if (env.DATABASE_URL) {

@@ -4,6 +4,8 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
 import type { LobeChatDatabase } from '@/database/type';
+import { turnFollowUps } from '@/server/services/agentLoop/turn/followUps';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { resolveAgentSender } from '@/server/services/aiAgent/agentSenderResolver';
 import {
   AgentRelayHopLimitError,
@@ -17,7 +19,7 @@ import {
 
 import { cancelHeteroDelivery } from './heteroCancelSteer';
 import type { QueuedFollowUp, QueuedFollowUpRequest } from './index';
-import { findOwnLiveRuns, isRunAlive } from './liveRuns';
+import { completedNormally, findOwnLiveRuns, isRunAlive } from './liveRuns';
 
 const log = debug('lobe-server:steer-queue');
 
@@ -56,12 +58,47 @@ export type QueueFollowUpResult =
 
 type Behind = Pick<QueueFollowUpParams, 'behindOperationId' | 'scope'>;
 
+async function queueBehindTurn(
+  ctx: FollowUpQueueContext,
+  params: Behind,
+  turnId: string,
+  entry: QueuedFollowUp,
+): Promise<QueueFollowUpResult> {
+  const { behindOperationId, scope } = params;
+  const followUps = turnFollowUps(ctx.db);
+  // Nobody runs that turn any more. The message starts the next run, which ends it.
+  if (!followUps) return { queued: false, reason: 'idle' };
+  const outcome = await followUps.queue(turnId, entry, scope);
+  if (outcome === 'unknown')
+    throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Queue unavailable' });
+  if (outcome === 'ended') {
+    // Somebody may have started the next turn already.
+    const [newest] = behindOperationId ? [] : await findOwnLiveRuns(ctx, scope);
+    if (newest && newest !== turnId) return storeFollowUp(ctx, params, newest, entry);
+    return { queued: false, reason: 'idle' };
+  }
+  if (outcome !== 'queued') return { queued: false, reason: outcome };
+
+  // The turn may have finished just before the message came into the queue.
+  if (
+    !(await isRunAlive(ctx, ctx.userId, turnId)) &&
+    (await completedNormally(ctx, ctx.userId, turnId))
+  ) {
+    const { AiAgentService } = await import('@/server/services/aiAgent');
+    await new AiAgentService(ctx.db, ctx.userId, {
+      workspaceId: ctx.workspaceId ?? undefined,
+    }).startQueuedFollowUp({ operationId: turnId, scope });
+  }
+  return { id: entry.id, length: 1, queued: true, state: 'queued' };
+}
+
 async function storeFollowUp(
   ctx: FollowUpQueueContext,
   params: Behind,
   behindOperationId: string,
   entry: QueuedFollowUp,
 ): Promise<QueueFollowUpResult> {
+  if (isTurn(behindOperationId)) return queueBehindTurn(ctx, params, behindOperationId, entry);
   const { scope } = params;
 
   let length: Awaited<ReturnType<typeof redisService.steerQueue.append>>;
@@ -134,6 +171,9 @@ export const queueFollowUp = async (
     if (state === 'queued') return { id: params.id, length: 1, queued: true, state: 'queued' };
     if (state === 'delivering' || state === 'taken')
       return { id: params.id, length: 0, queued: true, state };
+    const given = await turnFollowUps(ctx.db)?.given(scope, params.id);
+    if (given)
+      return { id: params.id, length: given === 'queued' ? 1 : 0, queued: true, state: given };
   }
   const liveRuns = await findOwnLiveRuns({ db: ctx.db, workspaceId: ctx.workspaceId }, scope);
   if (liveRuns.length === 0) return { queued: false, reason: 'idle' };
@@ -196,9 +236,15 @@ export interface ListedFollowUp {
  * they are withdrawn only by taking them back from the agent ({@link withdrawFollowUp}),
  * and come back as waiting should the delivery fail.
  */
-export const listFollowUps = async (scope: SteerQueueScope): Promise<ListedFollowUp[]> => {
+export const listFollowUps = async (
+  { db }: Pick<FollowUpQueueContext, 'db'>,
+  scope: SteerQueueScope,
+): Promise<ListedFollowUp[]> => {
   let snapshot: { delivering: QueuedFollowUp[]; waiting: QueuedFollowUp[] };
+  let held: QueuedFollowUp[];
   try {
+    // The turn first: what it gives back meanwhile is in the queue then.
+    held = (await turnFollowUps(db)?.held(scope)) ?? [];
     snapshot = await redisService.steerQueue.snapshot<QueuedFollowUp>(scope);
   } catch (error) {
     // Unknown, not empty: a client must keep what it shows as queued.
@@ -211,7 +257,11 @@ export const listFollowUps = async (scope: SteerQueueScope): Promise<ListedFollo
   const { delivering, waiting } = snapshot;
   const own = (entry: QueuedFollowUp) => entry.userId === scope.userId;
   const waitingIds = new Set(waiting.map((entry) => entry.id));
+  const queuedIds = new Set([...waiting, ...delivering].map((entry) => entry.id));
   return [
+    ...held
+      .filter((entry) => own(entry) && !queuedIds.has(entry.id))
+      .map((entry) => ({ entry, delivering: false })),
     ...waiting.filter(own).map((entry) => ({ entry, delivering: false })),
     // An entry returned to the queue mid-read is listed once, as waiting.
     ...delivering
@@ -255,6 +305,11 @@ export const withdrawFollowUp = async (
   options: { cancelDelivery?: boolean } = {},
 ) => {
   const result = await removeFollowUp(scope, id);
+  if (result.state === 'removed') await turnFollowUps(ctx.db)?.withdrawn(scope, id);
+  if (result.state === 'absent') {
+    const state = await turnFollowUps(ctx.db)?.takeBack(scope, id);
+    if (state) return { removed: state === 'removed', state };
+  }
   if (result.state !== 'delivering' || !options.cancelDelivery) return result;
   if (!(await cancelHeteroDelivery(ctx, scope, id))) return result;
   return { removed: true, state: 'removed' as const };

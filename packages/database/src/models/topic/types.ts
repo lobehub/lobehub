@@ -99,6 +99,9 @@ export interface VisitorTopicItem {
 
 export interface CreateTopicParams {
   agentId?: string | null;
+  /** Internal callers only. An admitted turn has already selected its engine.
+   * System supervision threads are never user-created Agent chats. */
+  creationContext?: 'admitted-turn' | 'goal-supervision';
   favorite?: boolean;
   groupId?: string | null;
   messages?: string[];

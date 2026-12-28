@@ -8,9 +8,12 @@ import { messagePlugins, messages, topics } from '../../schemas';
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { markCopiedMessageMetadata } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
+import { copiedTopicMetadata } from '../../utils/loopBranch';
 import { buildWorkspacePayload } from '../../utils/workspace';
+import { readCopySource } from './copyScope';
+import { duplicateIntoGoTopic } from './duplicateIntoGo';
 import { parentsFirst } from './parentsFirst';
-import { messageOwnership, topicOwnership, type TopicRepositoryScope } from './scope';
+import { messageOwnership, type TopicRepositoryScope } from './scope';
 
 /**
  * Copy a topic into a new one.
@@ -27,13 +30,14 @@ export const duplicateTopic = async (
 ) => {
   return scope.db.transaction(async (tx) => {
     // find original topic
-    const originalTopic = await tx.query.topics.findFirst({
-      where: and(eq(topics.id, topicId), topicOwnership(scope)),
-    });
+    const source = await readCopySource(tx, scope, topicId);
 
-    if (!originalTopic) {
+    if (!source) {
       throw new Error(`Topic with id ${topicId} not found`);
     }
+    if (source.metadata.harness === 'go-v1')
+      return duplicateIntoGoTopic(tx, scope, source, newTitle, options);
+    const originalTopic = source.topic;
 
     // A copy is a brand-new topic: stamp its own timestamps instead of
     // inheriting the source's. The sidebar sorts and groups by the latest
@@ -52,7 +56,7 @@ export const duplicateTopic = async (
             ...originalTopic,
             ...COPIED_TOPIC_USAGE_RESET,
             // Credential cards and the keys allowed on them belong to the source conversation.
-            metadata: withoutTopicCredentials(originalTopic.metadata),
+            metadata: withoutTopicCredentials(copiedTopicMetadata(originalTopic.metadata)),
             clientId: null,
             createdAt: copiedAt,
             id: idGenerator('topics'),

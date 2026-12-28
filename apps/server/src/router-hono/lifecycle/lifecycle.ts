@@ -31,6 +31,11 @@ export const DEFAULT_MANAGEMENT_PORT = 9090;
 export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 5000;
 /** 29.5 minutes: fires before SIGKILL with `terminationGracePeriodSeconds: 1800`. */
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 1_770_000;
+/**
+ * 59.5 minutes where the Go engine is deployed: its tools run here, and one that is cut off cannot
+ * be run again. Fires before SIGKILL with `terminationGracePeriodSeconds: 3600`.
+ */
+export const GO_SHUTDOWN_TIMEOUT_MS = 3_570_000;
 /** setTimeout clamps anything longer to 1 ms. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -151,6 +156,9 @@ export async function createKubernetesLifecycle(
   const host = options.host ?? process;
   const logger = options.logger ?? console;
   const env = options.env ?? process.env;
+  const defaultTimeoutMs = env.AGENT_RUNTIME_WORKER_URL
+    ? GO_SHUTDOWN_TIMEOUT_MS
+    : DEFAULT_SHUTDOWN_TIMEOUT_MS;
   let drainDelayMs =
     options.drainDelayMs ??
     readDuration(env, 'SHUTDOWN_DRAIN_DELAY_MS', DEFAULT_SHUTDOWN_DRAIN_DELAY_MS, logger, {
@@ -158,16 +166,16 @@ export async function createKubernetesLifecycle(
     });
   let timeoutMs =
     options.timeoutMs ??
-    readDuration(env, 'SHUTDOWN_TIMEOUT_MS', DEFAULT_SHUTDOWN_TIMEOUT_MS, logger, {
+    readDuration(env, 'SHUTDOWN_TIMEOUT_MS', defaultTimeoutMs, logger, {
       allowZero: false,
     });
   if (drainDelayMs >= timeoutMs) {
     logger.warn(
       `${LOG_PREFIX} drain delay ${drainDelayMs} ms is not shorter than the shutdown timeout ` +
-        `${timeoutMs} ms; using ${DEFAULT_SHUTDOWN_DRAIN_DELAY_MS} and ${DEFAULT_SHUTDOWN_TIMEOUT_MS}`,
+        `${timeoutMs} ms; using ${DEFAULT_SHUTDOWN_DRAIN_DELAY_MS} and ${defaultTimeoutMs}`,
     );
     drainDelayMs = DEFAULT_SHUTDOWN_DRAIN_DELAY_MS;
-    timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS;
+    timeoutMs = defaultTimeoutMs;
   }
   const resumableStreamPaths = new Set(options.resumableStreamPaths ?? RESUMABLE_STREAM_PATHS);
   const metrics = createServerMetrics({

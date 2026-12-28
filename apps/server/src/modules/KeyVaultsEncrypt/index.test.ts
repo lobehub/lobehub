@@ -26,6 +26,23 @@ describe('KeyVaultsGateKeeper', () => {
     consoleErrorSpy.mockRestore();
   });
 
+  it('round trips private object bytes only with the original binding, including after rotation', async () => {
+    const raw = Buffer.from([255, 0, 1, 222, 7]);
+    const body = await gateKeeper.encryptObject(raw, 'object/1');
+    expect(body.byteLength).toEqual(raw.byteLength + 28);
+    expect(await gateKeeper.decryptObject(body, 'object/1')).toEqual(raw);
+    await expect(gateKeeper.decryptObject(body, 'object/2')).rejects.toThrow();
+    await expect(gateKeeper.decryptObject(body.subarray(0, 10), 'object/1')).rejects.toThrow();
+    process.env.KEY_VAULTS_FALLBACK_SECRET = process.env.KEY_VAULTS_SECRET;
+    process.env.KEY_VAULTS_SECRET = Buffer.alloc(32, 8).toString('base64');
+    const rotating = await KeyVaultsGateKeeper.initWithEnvKey();
+    expect(await rotating.decryptObject(body, 'object/1')).toEqual(raw);
+    const next = await rotating.encryptObject(raw, 'object/1');
+    await expect(gateKeeper.decryptObject(next, 'object/1')).rejects.toThrow();
+    next[0] ^= 1;
+    await expect(rotating.decryptObject(next, 'object/1')).rejects.toThrow();
+  });
+
   it('should encrypt and decrypt data correctly', async () => {
     const originalData = 'sensitive user data';
     const encryptedData = await gateKeeper.encrypt(originalData);

@@ -1,15 +1,14 @@
-import type {
-  AgentSenderMetadata,
-  ComposerUserMessage,
-  FirstSendWorktree,
-  WorkingDirConfig,
-  WorktreeStartRun,
-} from '@lobechat/types';
+import { goOperationId } from '@lobechat/const/operationId';
 import {
+  type AgentSenderMetadata,
   allowsAgentWorkingDirectory,
+  type ComposerUserMessage,
+  type FirstSendWorktree,
   isCheckoutOfSource,
   isWorkingDirectorySelectionFixed,
   RequestTrigger,
+  type WorkingDirConfig,
+  type WorktreeStartRun,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
@@ -19,6 +18,8 @@ import { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas/agentOperations';
+import { sourceBinding } from '@/database/utils/operationSource';
+import { commandKey } from '@/server/services/agentLoop/identity';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
 import { toTitleText } from '@/utils/markdownToTxt';
 
@@ -87,6 +88,9 @@ export type WorktreeTurnJob = Pick<
   userMessageId: string;
   worktree: FirstSendWorktree & { branch?: string; ownerNonce?: string; ownerToken?: string };
 };
+
+/** One per topic, so that every retry of a submit names the same operation. */
+export const worktreeOperationId = (topicId: string) => `op_worktree_${topicId}`;
 
 /** Persist the conversation, first message and dispatch reservation together. */
 export const submitWorktreeTurn = async (
@@ -168,11 +172,11 @@ export const submitWorktreeTurn = async (
 
   const now = new Date();
   const at = now.toISOString();
-  const operationId = `op_worktree_${topicId}`;
-  const scheduledRun: WorktreeStartRun = {
+  const legacyOperationId = worktreeOperationId(topicId);
+  const legacyRun: WorktreeStartRun = {
     createdAt: at,
     kind: 'worktree_start',
-    operationId,
+    operationId: legacyOperationId,
     runAt: at,
     updatedAt: at,
     userMessageId,
@@ -198,7 +202,7 @@ export const submitWorktreeTurn = async (
 
   return db.transaction(async (tx) => {
     // The client keeps these ids when retrying an ambiguous HTTP response.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${operationId}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${legacyOperationId}))`);
     const topics = new TopicModel(tx, userId, workspaceId);
     const messages = new MessageModel(tx, userId, workspaceId);
     const existing = await topics.findOwnTopicById(topicId);
@@ -227,7 +231,7 @@ export const submitWorktreeTurn = async (
       workspaceId,
     });
 
-    const topic = await topics.create(
+    const created = await topics.create(
       {
         ...snapshot,
         agentId,
@@ -238,7 +242,7 @@ export const submitWorktreeTurn = async (
           boundDeviceId: worktree.deviceId,
           deviceBindingPinned: true,
           ...(openedBy && { openedBy }),
-          scheduledRun,
+          scheduledRun: legacyRun,
         },
         projectId,
         projectWorkingDirectoryId: directory?.id,
@@ -248,6 +252,20 @@ export const submitWorktreeTurn = async (
       },
       topicId,
     );
+    // The new row says which engine it belongs to. The Go engine only takes ids
+    // of its own form.
+    const bound = created.metadata?.harness === 'go-v1';
+    const operationId = bound
+      ? goOperationId({
+          agentId,
+          at: now.getTime(),
+          digest: commandKey({ userId, workspaceId }, `worktree:${topicId}`),
+          topicId,
+        })
+      : legacyOperationId;
+    const scheduledRun = { ...legacyRun, operationId };
+    if (bound) await topics.armScheduledRun(topicId, scheduledRun);
+    const topic = { ...created, metadata: { ...created.metadata, scheduledRun } };
     await messages.create(
       {
         agentId,
@@ -267,6 +285,9 @@ export const submitWorktreeTurn = async (
     await tx.insert(agentOperations).values({
       agentId,
       id: operationId,
+      ...(bound && {
+        appContext: { sourceBinding: sourceBinding({ agentId, userId, topicId, workspaceId }) },
+      }),
       metadata: { firstSendWorktree: job },
       status: 'idle',
       topicId,

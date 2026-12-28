@@ -15,6 +15,7 @@ import {
 } from '../schemas/workspace';
 import type { LobeChatDatabase } from '../type';
 import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../utils/documentBody';
+import { loopDeleteFilter } from '../utils/loopDeletion';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE, AgentTransferJobModel } from './agentTransferJob';
 import { countOf } from './utils/rows';
 import { DEFAULT_TEAM_IDENTIFIER, deriveTeamIdentifier } from './workspaceTeam';
@@ -167,12 +168,15 @@ export class WorkspaceModel {
     }
     let bodyDocumentIds: string[] = [];
     const deleted = await this.db.transaction(async (tx) => {
+      const owned = await loopDeleteFilter(
+        tx,
+        workspaces,
+        and(eq(workspaces.id, id), eq(workspaces.primaryOwnerId, this.userId)),
+      );
       // The workspace cascade removes its documents; their stored bodies go after
       // commit. The sweeper skips any that survive (a caller who is not the owner).
       bodyDocumentIds = await listStoredBodyDocumentIds(tx, eq(documents.workspaceId, id));
-      return tx
-        .delete(workspaces)
-        .where(and(eq(workspaces.id, id), eq(workspaces.primaryOwnerId, this.userId)));
+      return tx.delete(workspaces).where(owned);
     });
     await releaseDeletedDocumentBodies(bodyDocumentIds);
     return deleted;

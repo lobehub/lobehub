@@ -16,6 +16,7 @@ import {
 } from '@/business/client/hooks/useBusinessChatInputSendAreaPrefix';
 import type { ActionKeys, ChatInputFeature } from '@/features/ChatInput';
 import { ChatInputProvider, DesktopChatInput } from '@/features/ChatInput';
+import { LoopContextTrigger } from '@/features/ChatInput/ActionBar/Token/loopContextTrigger';
 import {
   needsSendTimeGit,
   prepareComposerGitSend,
@@ -25,6 +26,7 @@ import {
   type SendButtonHandler,
   type SendButtonProps,
 } from '@/features/ChatInput/store/initialState';
+import dynamic from '@/libs/next/dynamic';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -48,6 +50,7 @@ import TodoProgress from '../TodoProgress';
 import IdleCacheNotice from './IdleCacheNotice';
 import InputCompletionErrorAlert from './InputCompletionErrorAlert';
 import LinkedGoalTray from './LinkedGoalTray';
+import LoopControls from './LoopControls';
 import { registerConversationInput } from './mountedInputs';
 import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
@@ -57,7 +60,9 @@ import SendErrorAlert from './SendErrorAlert';
 import { sendVoiceMessage } from './sendVoiceMessage';
 import { transcribeVoiceMessage } from './transcribeVoiceMessage';
 import { useConversationChatInputUiState } from './useConversationChatInputUiState';
+import { useLoopContextCommand } from './useLoopContextCommand';
 import { useRestoreServerQueue } from './useRestoreServerQueue';
+import { useThreadRun } from './useThreadRun';
 import {
   createSendPreflightGate,
   getContextWindow,
@@ -380,10 +385,18 @@ const ChatInput = memo<ChatInputProps>(
     const businessAlerts = useBusinessChatInputAlerts();
     const businessSendAreaPrefix = getBusinessChatInputSendAreaPrefix(sendAreaPrefix);
     const sendGate = useMemo(createSendPreflightGate, []);
+    const {
+      close: closeBudget,
+      intercept: inspectContext,
+      open: openBudget,
+      visible: showBudget,
+    } = useLoopContextCommand(context, contextKey);
+    useThreadRun(context);
 
     // Send handler - the composer's draft as it was when Send was pressed
     const handleSend: SendButtonHandler = useCallback(
       async (params) => {
+        if (inspectContext(params)) return;
         // Host surface is read-only (e.g. page locked) — block Enter too, not
         // just the grayed-out button.
         if (disableSend || isWorktreePending) return;
@@ -396,6 +409,7 @@ const ChatInput = memo<ChatInputProps>(
       },
       [
         contextKey,
+        inspectContext,
         sendGate,
         sendMessage,
         storeApi,
@@ -493,6 +507,7 @@ const ChatInput = memo<ChatInputProps>(
                 so the whole floating column shares one pair of edges. */}
             {notices}
             <InputCompletionErrorAlert />
+            <LoopControls threadId={context.threadId} topicId={context.topicId} />
             {!disableQueue && hasQueuedMessages && <QueueTray />}
             <TodoProgress topAttached={!disableQueue && hasQueuedMessages} />
             <OpStatusTray topAttached={(!disableQueue && hasQueuedMessages) || hasTodos} />
@@ -551,11 +566,16 @@ const ChatInput = memo<ChatInputProps>(
         onSend={handleSend}
         onVoiceMessageSend={handleVoiceMessageSend}
       >
-        {children ?? defaultContent}
+        <LoopContextTrigger.Provider value={openBudget}>
+          {children ?? defaultContent}
+          {showBudget && <LoopContextModal context={context} onClose={closeBudget} />}
+        </LoopContextTrigger.Provider>
       </ChatInputProvider>
     );
   },
 );
+
+const LoopContextModal = dynamic(() => import('./LoopContextModal'), { ssr: false });
 
 ChatInput.displayName = 'ConversationChatInput';
 

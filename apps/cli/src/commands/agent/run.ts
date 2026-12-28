@@ -5,6 +5,7 @@ import { HETERO_PERMISSION_MODES, isHeteroPermissionMode } from '@lobechat/types
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
+import { startCliTurn } from '../../api/agentLoop';
 import { getTrpcClient } from '../../api/client';
 import type { AgentRunOutcome } from '../../utils/agentRunOutcome';
 import { AGENT_RUN_EXIT_CODES } from '../../utils/agentRunOutcome';
@@ -12,34 +13,9 @@ import { replayAgentEvents } from '../../utils/agentStream';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
 import { log, setVerbose } from '../../utils/logger';
+import { followLoopRun } from './followLoopRun';
 import { followAgentRun } from './followRun';
 import { pollAgentRunStatus, probeRunOutcome, RUN_POLL_INTERVAL_MS } from './runStatus';
-
-/**
- * Start a run, retrying without `streamFeatures` on a server old enough to
- * validate its input strictly: the CLI ships independently of the server, and
- * `streamFeatures` is an optional key that such a server rejects outright.
- */
-const startAgentRun = async (
-  client: Awaited<ReturnType<typeof getTrpcClient>>,
-  input: Record<string, any>,
-) => {
-  try {
-    return await client.aiAgent.execAgent.mutate(input as any);
-  } catch (error) {
-    const { data, message } = (error ?? {}) as { data?: { code?: string }; message?: unknown };
-    if (
-      data?.code !== 'BAD_REQUEST' ||
-      typeof message !== 'string' ||
-      !message.includes('unrecognized_keys') ||
-      !message.includes('streamFeatures')
-    ) {
-      throw error;
-    }
-    const { streamFeatures: _rejected, ...legacyInput } = input;
-    return await client.aiAgent.execAgent.mutate(legacyInput as any);
-  }
-};
 
 export function registerAgentRunCommand(agent: Command) {
   agent
@@ -263,7 +239,7 @@ Exit codes:
           };
         }
 
-        const result = await startAgentRun(client, input);
+        const result = await startCliTurn(client, input);
         const r = result as any;
 
         if (!r.success) {
@@ -284,13 +260,24 @@ Exit codes:
           return;
         }
         if (options.jsonl) {
-          console.log(JSON.stringify({ operationId, topicId: r.topicId, type: 'operation_started' }));
+          console.log(
+            JSON.stringify({ operationId, topicId: r.topicId, type: 'operation_started' }),
+          );
         } else if (!options.json) {
           log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
         }
 
         // 2. Follow the run over the agent gateway WebSocket
+        const controller = new AbortController();
         const waitForRun = async (): Promise<AgentRunOutcome> => {
+          if (r.engine === 'go-v1') {
+            return followLoopRun(client, operationId, {
+              json: options.json,
+              jsonl: options.jsonl,
+              signal: controller.signal,
+              verbose: options.verbose,
+            });
+          }
           try {
             return await followAgentRun(operationId, {
               json: options.json,
@@ -319,6 +306,7 @@ Exit codes:
             : new Promise<AgentRunOutcome>((resolve) => {
                 timeoutTimer = setTimeout(() => {
                   didTimeOut = true;
+                  controller.abort();
                   log.error(
                     `Stopped waiting after ${options.timeout}s (--timeout). The run may still be executing — check it with 'lh agent status ${operationId}'.`,
                   );

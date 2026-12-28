@@ -14,6 +14,10 @@ export default {
   'actions.addNewTopic': 'Start new topic',
   'actions.addNewTopicInProject': 'Start new topic in {{directory}}',
   'actions.autoRename': 'Smart rename',
+  'actions.confirmNewHarness':
+    'From the next message on, this topic uses the new engine for everyone in it. It can’t be switched back.',
+  'actions.useNewHarness': 'Use the new engine',
+  'actions.usingNewHarness': 'Using the new engine',
   'actions.diagnose': 'Check message chain',
   'actions.archiveMergedPullRequests': 'Archive topics with merged PRs',
   'actions.archiveMergedPullRequestsOwn': 'Archive my topics with merged PRs',

@@ -85,7 +85,11 @@ export async function executeRemoteDeviceCommand(params: {
   try {
     execToken = await resolveExecToken(
       auth,
-      { deviceId: params.deviceId, workspaceId: params.workspaceId },
+      {
+        deviceId: params.deviceId,
+        engine: gw.endpoint.engine,
+        workspaceId: params.workspaceId,
+      },
       // Shown to the device's managers if the caller has to ask for exec.
       { command: params.argv.join(' ') },
     );

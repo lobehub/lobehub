@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { ChatGroupItem } from '../../schemas';
 import { agents, chatGroups, chatGroupsAgents } from '../../schemas';
 import { isOwnedMembership } from '../../utils/groupMembership';
+import { deleteLoopSource } from '../../utils/loopDeletion';
 import { type ChatGroupContext, groupOwnership } from './scope';
 
 /**
@@ -48,10 +49,12 @@ export const findGroupIdsInScope = async (ctx: ChatGroupContext): Promise<string
 
 /** Delete one group row; its junction rows cascade. Throws when not in scope. */
 export const deleteGroup = async (ctx: ChatGroupContext, id: string): Promise<ChatGroupItem> => {
-  const [result] = await ctx.db
-    .delete(chatGroups)
-    .where(and(eq(chatGroups.id, id), groupOwnership(ctx)))
-    .returning();
+  const [result] = await deleteLoopSource(
+    ctx.db,
+    chatGroups,
+    and(eq(chatGroups.id, id), groupOwnership(ctx)),
+    (tx, where) => tx.delete(chatGroups).where(where).returning(),
+  );
 
   if (!result) {
     throw new Error('Chat group not found or access denied');
@@ -61,5 +64,7 @@ export const deleteGroup = async (ctx: ChatGroupContext, id: string): Promise<Ch
 };
 
 export const deleteAllGroups = async (ctx: ChatGroupContext): Promise<void> => {
-  await ctx.db.delete(chatGroups).where(groupOwnership(ctx));
+  await deleteLoopSource(ctx.db, chatGroups, groupOwnership(ctx), (tx, where) =>
+    tx.delete(chatGroups).where(where),
+  );
 };

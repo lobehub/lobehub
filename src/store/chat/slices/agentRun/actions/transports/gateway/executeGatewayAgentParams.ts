@@ -16,6 +16,7 @@ import type {
 
 /** Parameters of `executeGatewayAgent`. */
 export interface ExecuteGatewayAgentParams {
+  browserSubmittedAt?: number;
   /**
    * Client-minted ids for the rows this run creates (fresh sends only), honoured
    * verbatim so optimistic rows keep their ids — see `ExecAgentClientIds`.

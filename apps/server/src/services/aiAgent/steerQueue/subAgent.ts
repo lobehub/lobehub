@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { redisService } from '@/server/services/redis';
 
 import type { ComposerRunContext } from '../composerRun';
@@ -30,6 +31,7 @@ export const queueSubAgentSteer = async (
   params: {
     agentId: string;
     groupId?: string | null;
+    id?: string;
     instruction: string;
     operationId: string;
     threadId: string;
@@ -40,7 +42,9 @@ export const queueSubAgentSteer = async (
   const scope = { threadId, topicId, userId: ctx.userId };
   const entry: QueuedFollowUp = {
     createdAt: Date.now(),
-    id: randomUUID(),
+    id: params.id ?? randomUUID(),
+    // A Go turn may only take it in, never leave it for a turn of its own.
+    ...(isTurn(operationId) && { followUpMode: 'steer' as const, joinOnly: true }),
     request: {
       agentId,
       appContext: { groupId: groupId ?? undefined, threadId, topicId },

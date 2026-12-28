@@ -85,9 +85,6 @@ import {
   resolveHeteroResumeWithCarryover,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
 import { type QueuedMessage, snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
-import { PortalViewType } from '@/store/chat/slices/portal/initialState';
-import { chatPortalSelectors } from '@/store/chat/slices/portal/selectors';
-import { topicListFilterOf } from '@/store/chat/slices/topic/projection';
 import { resolveTopicHeteroPin } from '@/store/chat/slices/topic/selectors';
 import { type ChatStore } from '@/store/chat/store';
 import {
@@ -99,7 +96,6 @@ import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { renderedTail } from '@/store/chat/utils/renderedTail';
 import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
-import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getElectronStoreState } from '@/store/electron';
 import { getFileStoreState } from '@/store/file/store';
 import { useGlobalStore } from '@/store/global';
@@ -126,12 +122,13 @@ import {
   parseSingleAgentMentionDirectRoute,
   processCommands,
 } from '../commandBus';
-import { pageConversationNeedsGateway, preparePageConversation } from '../pageConversation';
+import { preparePageConversation } from '../pageConversation';
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
 import { resolveComposerRuntime } from './composerRuntime';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
+import { getTopicFilter } from './getTopicFilter';
 import { mergeTopicMetadata } from './mergeTopicMetadata';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
 import { buildPersistedSelectionContent } from './persistedSelectionContent';
@@ -139,23 +136,18 @@ import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
+import { acceptsGatewayHandoff, resolveSendHarness, shouldUseGateway } from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
-import type { SendMessageResult, SendMessageWithContextParams } from './types';
+import { syncCreatedThread } from './syncCreatedThread';
+import { throwIfSendAborted } from './throwIfSendAborted';
+import type {
+  OptimisticTopicPlaceholder,
+  SendMessageResult,
+  SendMessageServerResponseMeta,
+  SendMessageWithContextParams,
+} from './types';
 
 export type { SendMessageResult, SendMessageWithContextParams } from './types';
-
-type SendMessageServerResponseMeta = SendMessageServerResponse & {
-  __isPartialMessages?: boolean;
-};
-
-interface OptimisticTopicPlaceholder {
-  id: string;
-  metadata?: ChatTopicMetadata;
-  /** Pinned model snapshot — top-level `topics.model` column, not metadata. */
-  model?: string;
-  provider?: string;
-  title: string;
-}
 
 /**
  * Actions managing the complete lifecycle of conversations including sending,
@@ -166,14 +158,6 @@ type Setter = StoreSetter<ChatStore>;
 export const conversationLifecycle = (set: Setter, get: () => ChatStore, _api?: unknown) =>
   new ConversationLifecycleActionImpl(set, get, _api);
 
-const throwIfSendAborted = (signal?: AbortSignal) => {
-  if (!signal?.aborted) return;
-
-  throw signal.reason instanceof Error
-    ? signal.reason
-    : new DOMException('Message send was cancelled', 'AbortError');
-};
-
 export class ConversationLifecycleActionImpl {
   readonly #get: () => ChatStore;
 
@@ -183,45 +167,8 @@ export class ConversationLifecycleActionImpl {
     this.#get = get;
   }
 
-  /** The active topic-list filter, forwarded to `sendMessageInServer` (see `topicListFilterOf`). */
-  #getTopicFilter = (agentId?: string, groupId?: string) =>
-    agentId || groupId
-      ? topicListFilterOf(this.#get().topicDataMap[topicMapKey({ agentId, groupId })])
-      : undefined;
-
-  /**
-   * Land a thread the server created for this send: record it on the operation,
-   * pivot the portal from the staged `isNew` thread to the persisted one, and
-   * refresh the sidebar's nested list. Shared by both send transports — the
-   * gateway path creates the thread through `execAgentTask.appContext.newThread`
-   * and the client path through `sendMessageInServer.newThread`, but everything
-   * downstream of "the row now exists" is identical.
-   */
-  #syncCreatedThread = (
-    operationId: string,
-    createdThreadId: string,
-    sourceMessageId?: string,
-  ): void => {
-    this.#get().updateOperationMetadata(operationId, { createdThreadId });
-
-    // When the active portal view is already the Thread surface (the
-    // main-page "create subtopic" flow staged it before sending), pivot it
-    // from `isNew` → persisted thread id. Otherwise the thread was started
-    // by a panel-hosted ConversationProvider (e.g. FloatingChatPanel inside
-    // the Document portal) and we must NOT push a Thread view — doing so
-    // would cover the host view the user is still reading.
-    const currentPortalViewType = chatPortalSelectors.currentViewType(this.#get());
-    if (currentPortalViewType === PortalViewType.Thread) {
-      this.#get().openThreadInPortal(createdThreadId, sourceMessageId);
-    } else {
-      this.#get().syncThreadInPortal(createdThreadId, sourceMessageId);
-    }
-
-    // Refresh threads list to update the sidebar
-    void Promise.resolve(this.#get().refreshThreads()).catch(console.error);
-  };
-
   sendMessage = async ({
+    browserSubmittedAt,
     message,
     editorData: inputEditorData,
     files,
@@ -259,6 +206,9 @@ export class ConversationLifecycleActionImpl {
     // below). Agent and group are pinned too: two blank views share
     // `activeTopicId === null`. The workspace scopes the agent CLI run it may start.
     const sendOriginWorkspaceId = getActiveWorkspaceId();
+    const contextKey = messageMapKey(context);
+    const originDisplay =
+      inputMessages ?? displayMessageSelectors.getDisplayMessagesByKey(contextKey)(this.#get());
     const sendOriginActiveTopicId = this.#get().activeTopicId || null;
     const sendOriginActiveAgentId = this.#get().activeAgentId ?? null;
     const sendOriginActiveGroupId = this.#get().activeGroupId ?? null;
@@ -332,9 +282,15 @@ export class ConversationLifecycleActionImpl {
     // A single explicit @Agent is an execution route, not a supervisor turn.
     // Keep the current conversation as the owner, but resolve runtime/config
     // from the mentioned agent so Lobe AI is never invoked for this message.
-    const directMentionRoute = !context.groupId
-      ? parseSingleAgentMentionDirectRoute(editorData)
-      : undefined;
+    // During a live Go run it waits in the conversation's queue like any other message.
+    const hasBlockingRun =
+      !!context.topicId &&
+      resolveSendHarness(this.#get, context).go &&
+      operationSelectors.getRunningQueueBlockingOperationIds(context)(this.#get()).length > 0;
+    const directMentionRoute =
+      !context.groupId && !hasBlockingRun
+        ? parseSingleAgentMentionDirectRoute(editorData)
+        : undefined;
     const agentId = directMentionRoute?.agent.id ?? ownerAgentId;
 
     let agentState = getAgentStoreState();
@@ -378,9 +334,7 @@ export class ConversationLifecycleActionImpl {
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
     /** Where this send runs, and in which directory. Nothing when its device refused it. */
     const resolveRun = async (context: ConversationContext) => {
-      const boundTopic = context.topicId
-        ? topicSelectors.getTopicById(context.topicId)(this.#get())
-        : undefined;
+      const { boundTopic, go } = resolveSendHarness(this.#get, context, agentId);
       // Runtime selection uses the switcher's per-user device override (a private
       // workspace-local pick is safe to run in-process on this member's desktop);
       // an existing conversation then stays on the machine it already ran on.
@@ -396,8 +350,7 @@ export class ConversationLifecycleActionImpl {
         getTopicBoundDeviceId(boundTopic, agentId),
         getElectronStoreState().gatewayDeviceInfo?.deviceId,
       );
-      const isGatewayMode =
-        this.#get().isGatewayModeEnabled(agentId) || pageConversationNeedsGateway(context);
+      const isGatewayMode = shouldUseGateway(this.#get, context, go, agentId);
       const projectRun = await resolveSendProjectRun({
         agencyConfig: boundConfig,
         boundTopic,
@@ -423,6 +376,7 @@ export class ConversationLifecycleActionImpl {
           workspaceScoped,
         }),
         agencyConfig,
+        go,
         inheritedTopic,
         isGatewayMode,
         newTopicProject,
@@ -431,19 +385,9 @@ export class ConversationLifecycleActionImpl {
         workspaceScoped,
       };
     };
-    const run = await resolveRun(context);
-    if (!run) return void onPreflightFailure?.(); // own device refused it (toasted)
-    const {
-      agencyConfig,
-      heterogeneousProvider,
-      inheritedTopic,
-      isGatewayMode,
-      newTopicProject,
-      runtimeType,
-      stagedDirectory,
-      stagedProjectId,
-      workspaceScoped,
-    } = run;
+    const startsOnGo = resolveSendHarness(this.#get, context, agentId).go;
+    let run = startsOnGo ? undefined : await resolveRun(context);
+    if (!run && !startsOnGo) return void onPreflightFailure?.(); // own device refused it (toasted)
 
     // ── Command Bus: extract and process built-in commands from editorData ──
     const commandOverrides: CommandSendOverrides = processCommands({
@@ -493,8 +437,33 @@ export class ConversationLifecycleActionImpl {
       context = { ...context, topicId: undefined };
     }
 
-    // When creating new thread, override threadId to undefined (server will create it)
-    // Check if current agentId is the supervisor agent of the group
+    // The commands of a Go topic come first, and /newTopic can move the send to Go.
+    if (
+      !run ||
+      (commandOverrides.forceNewTopic && resolveSendHarness(this.#get, context, agentId).go)
+    )
+      run = await resolveRun(context);
+    if (!run) return void onPreflightFailure?.();
+    const {
+      agencyConfig,
+      go,
+      heterogeneousProvider,
+      inheritedTopic,
+      isGatewayMode,
+      newTopicProject,
+      runtimeType,
+      stagedDirectory,
+      stagedProjectId,
+      workspaceScoped,
+    } = run;
+
+    if (go && (runtimeType !== 'gateway' || onlyAddUserMessage)) {
+      showSendErrorInContext(this.#get(), context, t('runHarness.unsupported', { ns: 'chat' }));
+      if (inputEditorData) targetInputEditor?.setJSONState(inputEditorData);
+      else targetInputEditor?.setDocument('markdown', message);
+      return void onPreflightFailure?.();
+    }
+
     let isGroupSupervisor = false;
     if (context.groupId) {
       const group = agentGroupByIdSelectors.groupById(context.groupId)(getChatGroupStoreState());
@@ -733,12 +702,14 @@ export class ConversationLifecycleActionImpl {
 
     // Use provided messages or query from store
     // For /newTopic from existing topic, start with empty message list (fresh topic)
-    const contextKey = messageMapKey(context);
+    // A Go turn checks the branch it was sent from, so there it is the one seen on Enter.
     const messages = (
       forceNewTopicFromExisting
         ? []
-        : (inputMessages ??
-          displayMessageSelectors.getDisplayMessagesByKey(contextKey)(this.#get()))
+        : go
+          ? originDisplay
+          : (inputMessages ??
+            displayMessageSelectors.getDisplayMessagesByKey(messageMapKey(context))(this.#get()))
     ).filter((item) => !isLocalOnlyMessage(item));
     const lastMessage = renderedTail(messages) ?? messages.at(-1);
 
@@ -752,7 +723,9 @@ export class ConversationLifecycleActionImpl {
     // Use provided parentId or calculate from messages
     let parentId: string | undefined = forceNewTopicFromExisting ? undefined : inputParentId;
     if (!parentId && lastMessage) {
-      parentId = displayMessageSelectors.findLastMessageId(lastMessage.id)(this.#get());
+      parentId = go
+        ? displayMessageSelectors.renderedParentId(lastMessage)
+        : displayMessageSelectors.findLastMessageId(lastMessage.id)(this.#get());
     }
 
     // Mint the ids this turn will live under, up front. These are the FINAL
@@ -857,20 +830,19 @@ export class ConversationLifecycleActionImpl {
     }
     throwIfSendAborted(signal);
 
-    // Shared run lifecycle for the post-persist topic-title hook. Built once here
-    // so all three runtime branches fire the SAME `afterUserMessagePersisted`
-    // — gateway/hetero previously had no LLM title before the unified lifecycle.
-    // `parentMessage*` are unused by this hook.
+    // The run lifecycle of the topic-title hook, for the runtime that accepted the send: all
+    // three branches fire the SAME `afterUserMessagePersisted`. It does not use `parentMessage*`.
     const sendRunScope: RunScope =
       operationContext.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
-    const sendRunLifecycle = buildRunLifecycle(this.#get, {
-      context: operationContext,
-      parentMessageId: parentId ?? tempId,
-      parentMessageType: 'user',
-      runId: operationId,
-      runScope: sendRunScope,
-      runtimeType,
-    });
+    const sendRunLifecycle = (acceptedRuntime = runtimeType) =>
+      buildRunLifecycle(this.#get, {
+        context: operationContext,
+        parentMessageId: parentId ?? tempId,
+        parentMessageType: 'user',
+        runId: operationId,
+        runScope: sendRunScope,
+        runtimeType: acceptedRuntime,
+      });
 
     const optimisticUserMessage = {
       content: message,
@@ -1255,7 +1227,8 @@ export class ConversationLifecycleActionImpl {
               parentId,
             },
             threadId: operationContext.threadId ?? undefined,
-            topicFilter: this.#getTopicFilter(
+            topicFilter: getTopicFilter(
+              this.#get,
               topicListAgentId,
               operationContext.groupId ?? undefined,
             ),
@@ -1405,7 +1378,7 @@ export class ConversationLifecycleActionImpl {
       // Topic title: hetero used to set only a sliced placeholder
       // title on new topics — upgrade it to the LLM summary via the shared hook
       // (reads the just-persisted conversation from the store). Fire-and-forget.
-      void sendRunLifecycle
+      void sendRunLifecycle()
         .afterUserMessagePersisted({
           assistantMessageId: heteroData.assistantMessageId,
           context: heteroContext,
@@ -1551,6 +1524,7 @@ export class ConversationLifecycleActionImpl {
         // round-trip. Once the request is out the server persists the turn, so a Stop
         // keeps it in the chat instead of handing the text back to the composer.
         const result = await this.#get().executeGatewayAgent({
+          browserSubmittedAt,
           // Ids and branch tail the optimistic rows render under; the server honours
           // them like sendMessageInServer, so the turn stays on the visible branch.
           clientIds: {
@@ -1614,7 +1588,12 @@ export class ConversationLifecycleActionImpl {
 
         // Record created threadId in operation metadata
         if (result.createdThreadId) {
-          this.#syncCreatedThread(operationId, result.createdThreadId, context.sourceMessageId);
+          syncCreatedThread(
+            this.#get,
+            operationId,
+            result.createdThreadId,
+            context.sourceMessageId,
+          );
         }
 
         // Topic title: gateway-created topics had no LLM-summarized
@@ -1630,7 +1609,7 @@ export class ConversationLifecycleActionImpl {
             optimisticTopicActive = false;
           }
           if (!cancelledAfterPersistence) {
-            void sendRunLifecycle
+            void sendRunLifecycle('gateway')
               .afterUserMessagePersisted({
                 assistantMessageId: result.assistantMessageId,
                 context: {
@@ -1648,7 +1627,7 @@ export class ConversationLifecycleActionImpl {
                 operationId,
                 runId: operationId,
                 runScope: sendRunScope,
-                runtimeType,
+                runtimeType: 'gateway',
                 topicId: result.topicId,
               })
               .catch(console.error);
@@ -1696,7 +1675,8 @@ export class ConversationLifecycleActionImpl {
     };
     if (runtimeType === 'gateway' && !directMentionRoute) return sendViaGateway();
 
-    // ── Client mode: send via server API then run agent locally ──
+    // A topic may have been upgraded in another session since the last sidebar read.
+    let handedOff = false;
     let data: SendMessageServerResponse | undefined;
     const isCreatedTopicResponse = (response?: SendMessageServerResponse) =>
       Boolean(
@@ -1745,7 +1725,8 @@ export class ConversationLifecycleActionImpl {
           // While creating, the topic exists only client-side — the server
           // sees `newTopic` (with the minted id) and no topicId.
           topicId: willCreateNewTopic ? undefined : (topicId ?? undefined),
-          topicFilter: this.#getTopicFilter(
+          topicFilter: getTopicFilter(
+            this.#get,
             topicListAgentId,
             operationContext.groupId ?? undefined,
           ),
@@ -1837,7 +1818,7 @@ export class ConversationLifecycleActionImpl {
 
       // Record created threadId in operation metadata
       if (data.createdThreadId) {
-        this.#syncCreatedThread(operationId, data.createdThreadId, context.sourceMessageId);
+        syncCreatedThread(this.#get, operationId, data.createdThreadId, context.sourceMessageId);
       }
 
       // Create final context with updated topicId/threadId from server response
@@ -1887,6 +1868,25 @@ export class ConversationLifecycleActionImpl {
         });
       }
     } catch (e) {
+      if (
+        !data &&
+        !abortController.signal.aborted &&
+        runtimeType === 'client' &&
+        !forceRuntime &&
+        !directMentionRoute &&
+        !onlyAddUserMessage &&
+        !heterogeneousProvider &&
+        acceptsGatewayHandoff(e, {
+          agentId,
+          topicId: operationContext.topicId,
+          userMessageId: tempId,
+        })
+      ) {
+        handedOff = true;
+        if (willCreateNewTopic)
+          void getAgentStoreState().internal_refreshAgentConfig(agentId).catch(console.error);
+        return sendViaGateway();
+      }
       console.error(e);
       rollbackOptimisticTopic('sendMessage/rollbackOptimisticTopic');
       // Fail operation on error
@@ -1904,7 +1904,7 @@ export class ConversationLifecycleActionImpl {
       // under the ids the server persisted, so `replaceMessages` reconciled them
       // in place — and for a brand-new topic `switchTopic({ clearNewKey: true })`
       // drops the now-empty `_new` bucket anyway.
-      if (!data)
+      if (!data && !handedOff)
         cleanupTempMessages({
           preserveOptimisticUser: Boolean(optimisticUserMessageId && !hasNotifiedMessageAccepted),
         });
@@ -1934,7 +1934,7 @@ export class ConversationLifecycleActionImpl {
     // hook. The client passes its freshly-created `data.messages`
     // (not yet in the store under the real topicId); gateway/hetero call the same
     // hook from their branches and let it read the persisted conversation.
-    void sendRunLifecycle
+    void sendRunLifecycle()
       .afterUserMessagePersisted({
         assistantMessageId: data.assistantMessageId,
         context: operationContext,

@@ -1,5 +1,6 @@
 import type { ConversationContext } from '@lobechat/types';
 
+import { isGoOperation } from '@/helpers/topicHarness';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { Operation } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
@@ -44,3 +45,13 @@ export const getRunningServerOps = (context: ConversationContext, get: () => Cha
       !(groupId && isLiveGatewayOp(op, get)),
   );
 };
+
+/**
+ * The ops a decision replaces with a resumed one. A go-v1 run takes the
+ * decision in place and goes on under the same operation, so retiring it
+ * would hide the rest of the reply.
+ */
+export const getPausedOpIds = (context: ConversationContext, get: () => ChatStore) =>
+  getRunningServerOps(context, get)
+    .filter((op) => !isGoOperation(op.metadata?.serverOperationId))
+    .map((op) => op.id);

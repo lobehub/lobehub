@@ -1,0 +1,133 @@
+import {
+  currentObservationScope,
+  getAgentLoopObservation,
+  type IoResource,
+  type StepSink,
+} from './agentLoopObservation/registry';
+
+// Route bundles and the metrics lifecycle can execute in different module
+// instances. The only shared data is a bounded-phase observer, with no IDs.
+export const LOOP_HOST_OBSERVER = Symbol.for('lobehub.loopHostObserver');
+const HOST_PHASE = Symbol.for('lobehub.loopHostPhase');
+
+type HostPhase =
+  | 'tool.stream'
+  | 'trace.decompress'
+  | 'trace.download'
+  | 'trace.export'
+  | 'trace.read_index'
+  | 'trace.read_step'
+  | 'trace.read_timing';
+
+type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
+export interface HostObserver {
+  duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
+  io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
+  volume: (kind: 'trace.download', size: number) => void;
+}
+export const hostBridge = globalThis as typeof globalThis & { [LOOP_HOST_OBSERVER]?: HostObserver };
+
+function report(observe: (observer: HostObserver) => void) {
+  const sink = hostBridge[LOOP_HOST_OBSERVER];
+  if (!sink) return;
+  try {
+    observe(sink);
+  } catch {
+    // Observation must not change the result of a call or authorize a retry.
+  }
+}
+
+export function hostVolume(kind: Parameters<HostObserver['volume']>[0], count: number) {
+  if (Number.isSafeInteger(count) && count >= 0) report((o) => o.volume(kind, count));
+}
+
+function observeObjectIo(ms: number, bytes?: number) {
+  const phase = (currentObservationScope()?.step as HostStep | undefined)?.[HOST_PHASE];
+  if (phase && ms >= 0 && Number.isFinite(ms)) report((o) => o.io(phase, 's3', ms, bytes));
+}
+
+// Reuse the existing pool and Redis hooks. These are deliberately separate
+// from the legacy step counters. Nested work reports I/O to its innermost
+// scope while the parent interval still measures wall time.
+function contextFor(phase: HostPhase) {
+  const step: HostStep = {
+    [HOST_PHASE]: phase,
+    operationId: '',
+    stepIndex: 0,
+    addCpu: () => {},
+    addIo: (_phase, resource, ms, bytes) => {
+      if (Number.isFinite(ms) && ms >= 0) report((o) => o.io(phase, resource, ms, bytes));
+    },
+  };
+  return { phase, step };
+}
+
+export async function hostPhase<T>(phase: HostPhase, run: () => Promise<T>): Promise<T> {
+  if (!hostBridge[LOOP_HOST_OBSERVER]) return run();
+  const start = performance.now();
+  try {
+    const value = await getAgentLoopObservation().als.run(contextFor(phase), run);
+    report((o) => o.duration(phase, performance.now() - start, 'ok'));
+    return value;
+  } catch (error) {
+    report((o) => o.duration(phase, performance.now() - start, 'error'));
+    throw error;
+  }
+}
+
+export function objectIo<T>(
+  phase: 'trace.download',
+  run: () => Promise<T>,
+  size: (value: T) => number,
+) {
+  if (!hostBridge[LOOP_HOST_OBSERVER]) return run();
+  return hostPhase(phase, async () => {
+    const start = performance.now();
+    let bytes: number | undefined;
+    try {
+      const value = await run();
+      try {
+        const measured = size(value);
+        if (Number.isSafeInteger(measured) && measured >= 0) bytes = measured;
+      } catch {
+        // A failed size probe is missing telemetry. The storage operation
+        // itself has completed and must not be retried or exposed in logs.
+      }
+      return value;
+    } finally {
+      observeObjectIo(performance.now() - start, bytes);
+    }
+  });
+}
+
+// The Connect handler returns an iterator before performing the work. Observe
+// iteration itself, including cancellation and producer cleanup.
+export async function* hostStream<T>(phase: 'tool.stream', source: AsyncGenerator<T>) {
+  if (!hostBridge[LOOP_HOST_OBSERVER]) {
+    yield* source;
+    return;
+  }
+  const start = performance.now();
+  const context = contextFor(phase);
+  const { als } = getAgentLoopObservation();
+  let result: 'ok' | 'error' | 'cancelled' = 'cancelled';
+  try {
+    while (true) {
+      const value = await als.run(context, () => source.next());
+      if (value.done) {
+        result = 'ok';
+        return;
+      }
+      yield value.value;
+    }
+  } catch (error) {
+    result = 'error';
+    throw error;
+  } finally {
+    try {
+      if (result === 'cancelled') await als.run(context, () => source.return(undefined));
+    } finally {
+      report((o) => o.duration(phase, performance.now() - start, result));
+    }
+  }
+}

@@ -341,6 +341,13 @@ export const configRouter = router({
       });
 
       let safeValue = input.value;
+      if (isRecord(input.value.chatConfig) && 'newTopicHarness' in input.value.chatConfig) {
+        const harness = z
+          .enum(['legacy', 'go-v1'])
+          .safeParse(input.value.chatConfig.newTopicHarness);
+        if (!harness.success)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid topic harness.' });
+      }
 
       // Model / execution-environment / topic-share policies govern every member.
       // Only the creator or workspace primary owner may write them; other

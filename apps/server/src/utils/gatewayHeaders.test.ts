@@ -2,7 +2,7 @@
 import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { appEnv, gatewayEnv } = vi.hoisted(() => ({
+const { appEnv, gatewayEnv, loop } = vi.hoisted(() => ({
   appEnv: {
     AGENT_GATEWAY_SERVICE_TOKEN: 'agent-token',
     AGENT_GATEWAY_URL: 'https://agent-gateway.test',
@@ -12,15 +12,39 @@ const { appEnv, gatewayEnv } = vi.hoisted(() => ({
     DEVICE_GATEWAY_URL: 'https://device-gateway.test',
     GATEWAY_REQUEST_SECRET: undefined as string | undefined,
   },
+  loop: {
+    AGENT_RUNTIME_DEVICE_GATEWAY_URL: 'https://go-gateway.test',
+    AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'receipt-token',
+  },
 }));
 vi.mock('@/envs/app', () => ({ appEnv }));
 vi.mock('@/envs/gateway', () => ({ gatewayEnv }));
+vi.mock('@/server/modules/AgentLoop/configuration', () => ({
+  goServesDevices: () => loop.AGENT_RUNTIME_DEVICE_GATEWAY_URL,
+  readLoopDeployment: () => loop,
+  requireLoopDeployment: () => loop,
+}));
+vi.mock('@/server/modules/AgentLoop/tickets', () => ({
+  issueLoopRequestTicket: async () => 'proof',
+}));
+vi.mock('@/server/routers/lambda/device/guards', () => ({
+  assertDeviceExecAllowed: async () => ({}),
+  DeviceExecNeedsApproval: Error,
+}));
+vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => ({}) }));
+vi.mock('@/database/models/device', () => ({
+  DeviceModel: class {
+    queryPersonal = async () => [{ deviceId: 'dev-1', userId: 'user-1' }];
+  },
+}));
 
 const { GatewayStreamNotifier } =
   await import('@/server/modules/AgentRuntime/GatewayStreamNotifier');
 const { DeviceGateway } = await import('@/server/services/deviceGateway');
+const { readGoDevices } = await import('@/server/services/deviceGateway/goPresence');
 const { DeviceTunnelRegistry } = await import('@/server/services/deviceGateway/tunnels');
 const { MessageGatewayClient } = await import('@/server/services/gateway/MessageGatewayClient');
+const { relayLoopTerminal } = await import('@/server/routers/lambda/device/loopTerminal');
 const { createPageRoomClient } = await import('@/server/services/pageCollab/roomClient');
 const { notifyUsers } = await import('@/server/services/user/notify');
 
@@ -51,6 +75,19 @@ const requests: [name: string, token: string, send: () => Promise<unknown>][] = 
         slug: 'abcdefgh',
         userId: 'user-1',
       } as never),
+  ],
+  // These two reject the empty answer below, after the request.
+  ['Go device presence', 'receipt-token', () => readGoDevices('user-1').catch(() => {})],
+  [
+    'Go terminal',
+    'proof',
+    () =>
+      relayLoopTerminal(
+        { userId: 'user-1' } as never,
+        { deviceId: 'dev-1', userId: 'user-1' } as never,
+        'closeTerminal',
+        { client: 'cli', deviceId: 'dev-1', id: 'pty_1' },
+      ).catch(() => {}),
   ],
   [
     'message',

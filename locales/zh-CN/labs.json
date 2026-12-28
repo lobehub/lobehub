@@ -16,6 +16,8 @@
   "features.deviceStreaming.title": "远程查看",
   "features.groupChat.desc": "启用多代理协同群聊功能。",
   "features.groupChat.title": "群聊（多代理）",
+  "features.harnessSettings.desc": "在智能体设置和话题中显示引擎选项。关闭后，已经使用新版引擎的智能体和话题不受影响。",
+  "features.harnessSettings.title": "新版智能体引擎",
   "features.imessage.desc": "通过本地 LobeHub 桌面 BlueBubbles 桥接器将代理连接到 iMessage。",
   "features.imessage.title": "iMessage 渠道",
   "features.inAppBrowser.desc": "在会话侧边栏显示「浏览器」标签页:内嵌浏览器可就地打开搜索结果,并让 Agent 的浏览操作实时可见。",

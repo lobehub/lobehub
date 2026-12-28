@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
   buildTaskPrompt: vi.fn(),
   execAgent: vi.fn(),
   mergeMetadata: vi.fn(),
+  wasAccepted: vi.fn(),
 }));
+
+vi.mock('@/server/modules/AgentLoop/configuration', () => ({ readLoopDeployment: () => ({}) }));
 
 vi.mock('@/database/models/task', () => ({ TaskModel: vi.fn() }));
 vi.mock('@/database/models/taskTopic', () => ({ TaskTopicModel: vi.fn() }));
@@ -29,6 +32,7 @@ vi.mock('@/database/models/agentOperation', () => ({
     return { mergeMetadata: mocks.mergeMetadata };
   }),
 }));
+vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted: mocks.wasAccepted }));
 vi.mock('@/database/models/brief', () => ({ BriefModel: vi.fn() }));
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: vi.fn().mockImplementation(function () {
@@ -125,6 +129,27 @@ describe('TaskRunnerService.runTask run provenance', () => {
     expect(result).toMatchObject({ operationId: 'op-1', taskId: 'task-1', topicId: 'tpc-1' });
   });
 
+  it.each(['schedule', 'heartbeat'] as const)(
+    'deduplicates a %s retry before another lifecycle transition',
+    async (trigger) => {
+      const run = () =>
+        new TaskRunnerService(db, 'user-1').runTask({
+          automationOccurrence: 'tick-1',
+          taskId: 'task-1',
+          trigger,
+        });
+      mocks.wasAccepted.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      await run();
+      await expect(run()).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(mocks.wasAccepted.mock.calls[0][1]).toMatch(/^task:[\da-f]{64}$/);
+      expect(mocks.wasAccepted.mock.calls[1]).toEqual(mocks.wasAccepted.mock.calls[0]);
+      expect(mocks.execAgent).toHaveBeenCalledTimes(1);
+      expect(mocks.execAgent.mock.calls[0][0].loopSource).toEqual({
+        kind: 'task',
+        sourceId: JSON.stringify(['task-1', trigger, 'tick-1']),
+      });
+    },
+  );
   it.each([['schedule'], ['manual']] as const)(
     'records what started the run on its operation before the caller hook: %s',
     async (trigger) => {

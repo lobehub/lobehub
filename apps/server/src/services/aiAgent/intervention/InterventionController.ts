@@ -13,8 +13,15 @@ import {
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { MessageModel } from '@/database/models/message';
+import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
 import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { sendDecisions } from '@/server/services/agentLoop/turn/decisions';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { endLeftTurn, handOverLeftTurn } from '@/server/services/agentLoop/turn/leftTurn';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
+import { stopOwn } from '@/server/services/agentLoop/turn/stop';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
@@ -55,6 +62,7 @@ interface InterventionControllerDeps {
   threadModel: ThreadModel;
   topicModel: TopicModel;
   userId: string;
+  workspaceId?: string;
 }
 
 /**
@@ -104,6 +112,7 @@ export class InterventionController {
     pending: boolean;
   }): Promise<{ success: boolean }> {
     const { followUpMode, operationId, pending } = params;
+    if (isTurn(operationId)) return { success: false };
     const success = await this.deps.agentRuntimeService.setQueuedMessages(
       operationId,
       pending,
@@ -163,6 +172,13 @@ export class InterventionController {
 
     if (!resolvedOperationId) {
       throw new Error('Operation ID not found');
+    }
+
+    // Thread-only cancellation obtains the same durable identity here as a
+    // direct stop. No legacy process or device fallback may receive this id.
+    if (isTurn(resolvedOperationId)) {
+      const { db, userId, workspaceId } = this.deps;
+      return stopOwn(db, resolvedOperationId, { userId, workspaceId }, params);
     }
 
     // Not every cancellation entry point knows the topic (reconnect, task,
@@ -420,11 +436,21 @@ export class InterventionController {
     const { approvalResolutionRequestId, batchId, operationId, toolMessageIds, topicId } = params;
 
     const operation = await this.deps.agentOperationModel.findById(operationId);
-    if (!operation)
+    if (!operation || (!isTurn(operationId) && !!operation.metadata?.loop))
       throw new StopPendingApprovalRejectedError(
         'not_parked_owner',
         'stopPendingApproval: operation is not the parked owner of this topic',
       );
+
+    if (isTurn(operationId) && readLoopDeployment()) {
+      await sendDecisions(turnServices(this.deps.db), {
+        action: { batchId, terminalStatus: 'stopped', toolMessageIds, topicId, type: 'stop' },
+        actorId: this.deps.userId,
+        operation,
+        resolutionId: approvalResolutionRequestId,
+      });
+      return { operationId, settledToolMessageIds: toolMessageIds, success: true };
+    }
 
     await settleStoppedBatch(this.deps.messageModel, operation, {
       approvalResolutionRequestId,
@@ -432,6 +458,11 @@ export class InterventionController {
       toolMessageIds,
       topicId,
     });
+
+    if (isTurn(operationId)) {
+      await endLeftTurn(this.deps.db, operationId);
+      return { operationId, settledToolMessageIds: toolMessageIds, success: true };
+    }
 
     // Read before the interrupt retires the runtime snapshot.
     const groupMember = await this.deps.agentRuntimeService.loadGroupMemberBridge(operationId);
@@ -496,6 +527,12 @@ export class InterventionController {
    * this call is safe, including after Cloud supersession won the race.
    */
   async retirePendingApprovalOperation(operationId: string): Promise<void> {
+    if (isTurn(operationId)) {
+      if (readLoopDeployment())
+        throw new Error('Cannot retire a Go operation through a legacy approval');
+      await handOverLeftTurn(this.deps.db, operationId);
+      return;
+    }
     await this.deps.agentRuntimeService.interruptOperation(operationId);
 
     const operation = await this.deps.agentOperationModel.findById(operationId);

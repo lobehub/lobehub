@@ -37,6 +37,7 @@ import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngi
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { mayHaveRunContext, readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
+  type ContextSnapshotStore,
   heldAgentDocuments,
   loadContextReplays,
   logContextLoss,
@@ -63,6 +64,8 @@ interface BuildServerCallLlmContextInput {
   llmPayload: CallLLMPayload;
   model: string;
   provider: string;
+  /** Where the snapshots of earlier requests are, when not in this server's own store. */
+  snapshotStore?: ContextSnapshotStore;
   state: AgentState;
   /** Receives the durations of the phases whose cost grows with the conversation. */
   timer?: PhaseTimer;
@@ -89,12 +92,16 @@ const hasTrailingTodoMutation = (messages: UIChatMessage[]) => {
 };
 
 export interface ServerCallLlmContextBuildResult {
+  /** What the message pipeline ran on. The Go engine runs it again on the same input. */
+  contextEngineInput?: Parameters<typeof serverMessagesEngine>[0];
   contextReplaySnapshot?: ContextReplaySnapshot;
   executionModel?: string;
   getToolActivationContext?: ResolveToolActivationContext;
   preserveThinkingForPayload?: boolean;
   processedMessages: ChatStreamPayload['messages'];
   resolvedExtendParams?: ServerCallLlmContextHints['resolvedExtendParams'];
+  /** The last of `contextEngineInput.additionalContexts`, when it tells what changed in the sandbox. */
+  sandboxTail?: RuntimeAdditionalContextFragment;
   shouldReplayAssistantReasoning: boolean;
   /** An explicit operation-level `stream` wins; otherwise the agent's chat config. */
   stream?: boolean;
@@ -134,6 +141,7 @@ export const buildServerCallLlmContext = async ({
   llmPayload,
   model,
   provider,
+  snapshotStore,
   state,
   timer,
   tooling,
@@ -259,6 +267,7 @@ export const buildServerCallLlmContext = async ({
             topicId,
           },
           [...contextReplayMessageIds(messagesForContext), replayContext.invocationId],
+          snapshotStore,
         ),
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
@@ -496,6 +505,7 @@ export const buildServerCallLlmContext = async ({
   );
 
   return {
+    contextEngineInput,
     ...(!isolatedVisitorUserId && { contextReplaySnapshot: ceMetadata.contextReplaySnapshot }),
     ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
@@ -507,6 +517,7 @@ export const buildServerCallLlmContext = async ({
     preserveThinkingForPayload,
     processedMessages,
     resolvedExtendParams,
+    ...(sandboxOutcome.tail && { sandboxTail: sandboxOutcome.tail }),
     shouldReplayAssistantReasoning,
     stream: ctx.stream ?? contextHints.stream,
   };

@@ -1,6 +1,7 @@
 import type { ISnapshotStore } from '@lobechat/agent-tracing';
 import { LOADING_FLAT } from '@lobechat/const';
 import { ABANDONED_OPERATION_ERROR_PREFIX } from '@lobechat/const/goal';
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { ChatMessageError } from '@lobechat/types';
 import { AgentRuntimeErrorType, isAgentOperationSettled } from '@lobechat/types';
 import debug from 'debug';
@@ -185,6 +186,9 @@ export class AbandonOperationService {
       found: false,
     };
 
+    // The Go worker owns its lease even when the legacy coordinator is empty.
+    if (isGoOperation(operationId)) return result;
+
     // A caller that already CAS'd the row to a terminal status owns the
     // abandonment: its claim is the decision, and this call only runs the side
     // effects. `StaleOperationReaper` and the orphaned-run settle in `runStep`
@@ -202,6 +206,7 @@ export class AbandonOperationService {
     // delivered its answer, and reports it as a phantom so the gateway can
     // reconcile rather than record one.
     const row = await this.findOperationRow(operationId);
+    if (row?.metadata && Object.hasOwn(row.metadata, 'loop')) return result;
     // A claim that never finished is not a settled run. `claimForAbandonment`
     // retires the row *before* the side effects that the conversation depends
     // on, so a host recycled in that window leaves a terminal row with nothing

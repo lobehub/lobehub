@@ -36,6 +36,17 @@ For the full repository map or help locating a code layer, read the `project-ove
 
 Before changing SPA routes, read the `spa-routes` skill. Register common Web/Electron paths, metadata, lazy loaders and `preloadId` values once in `src/spa/router/desktopRouter.shared.tsx`; keep `desktopRouter.config*.tsx` limited to platform differences and `desktopRouter.sync.test.tsx` passing. Do not create `features` directories inside `src/routes`.
 
+## Two agent engines
+
+A server-side agent run is carried out by the engine in TypeScript or by the one in Go (`go/loop`), and users must get the same from both. Until the TypeScript one is removed, **change both in the same pull request**: how requests are built, how model answers are read, how a run goes on, stops, retries, compresses its context or asks for approval.
+
+- Go has its own copy of what is in `packages/{agent-runtime,context-engine,mecha,model-runtime,prompts,token-estimator,builtin-tool-local-system}`, the cards in `packages/model-bank/src/{aiModels,modelProviders}`, `apps/server/src/modules/AgentRuntime` and `apps/server/src/services/agentRuntime`. The `Go Follows TypeScript` check fails when one of them changes without `go/loop`.
+- When Go needs no change, say why on a line of the pull request description: `- Go engine: <reason>`. Typical reasons: the browser or a CLI agent alone runs it, only types or logs changed, or both engines call this code.
+- Admission, tools on the server, and everything in `apps/server/src/services/{agentLoop,aiAgent}` run in TypeScript for both engines. Check that a change there holds for a run of either: `isGoOperation` of `@lobechat/const/operationId` tells the engine by the id of a run, and their steps are not in the LobeHub Redis.
+- After changing model cards, context texts, error codes or the security blacklist, run `go/loop/scripts/export-data.sh` and commit the files it writes.
+- CI does not run both engines. After changing how a request is built, how an answer is read or how a run goes on, compare them locally with `go/loop/scripts/compare.sh`. When they differ, fix the one that is wrong instead of the recording. `go/loop/offline/README.md` tells how.
+- The cases in `apps/server/src/modules/AgentRuntime/__tests__/bothEngines` are read by a test of each engine. When one fails, make the same change in the other engine, then change the case.
+
 ## Development
 
 ### Starting the Dev Environment

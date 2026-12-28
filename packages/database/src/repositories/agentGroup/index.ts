@@ -16,6 +16,7 @@ import { agents, chatGroups, chatGroupsAgents, sessionGroups } from '../../schem
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { GROUP_SUPERVISOR_ROLE, resolveGroupMembershipType } from '../../utils/groupMembership';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
+import { loopDeleteFilter } from '../../utils/loopDeletion';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import {
   type AgentStorageReleaseOptions,
@@ -517,7 +518,8 @@ export class AgentGroupRepository {
       ).deleteAgents(
         targets.map((row) => row.id),
         async () => {
-          if (targets.length > 0) await trx.delete(agents).where(deletable);
+          if (targets.length > 0)
+            await trx.delete(agents).where(await loopDeleteFilter(trx, agents, deletable));
         },
         options,
       );

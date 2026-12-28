@@ -6,16 +6,21 @@ import { appendBoundFollowUp } from './append';
 const mocks = vi.hoisted(() => ({
   append: vi.fn(),
   isRunAlive: vi.fn(),
+  queue: vi.fn(),
   remove: vi.fn(),
 }));
 vi.mock('@/server/services/redis', () => ({
   redisService: { steerQueue: { append: mocks.append, remove: mocks.remove } },
 }));
+vi.mock('@/server/services/agentLoop/turn/followUps', () => ({
+  turnFollowUps: () => ({ queue: mocks.queue }),
+}));
 vi.mock('./liveRuns', () => ({ isRunAlive: mocks.isRunAlive }));
 
-describe('a message handed to a run', () => {
-  const operationId = 'op_1';
-
+describe.each([
+  ['a turn of the Go engine', `op_1798459200000_agt_a_tpc_b_go_${'1'.repeat(32)}`],
+  ['a run of the other engine', 'op_1'],
+])('a message handed to %s', (_, operationId) => {
   const give = () =>
     appendBoundFollowUp({ db: {} as never, userId: 'user' }, operationId, {
       entry: { id: 'entry' } as never,
@@ -25,6 +30,7 @@ describe('a message handed to a run', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.append.mockResolvedValue(1);
+    mocks.queue.mockResolvedValue('queued');
     mocks.isRunAlive.mockResolvedValue(true);
   });
 

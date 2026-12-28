@@ -104,6 +104,7 @@ export class GoalSupervisorService {
       const topic = await new TopicModel(tx, this.userId, this.workspaceId).create({
         agentId: agent.id,
         title: `Supervision: ${goal.title}`,
+        creationContext: 'goal-supervision',
         trigger: TopicTrigger.GoalSupervision,
       });
       const state = await model.updateSupervisorState(goal.id, 0, {

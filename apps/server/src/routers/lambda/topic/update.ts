@@ -130,6 +130,11 @@ export const updateRouter = router({
       await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
 
       const { sandboxDrive, sandboxInstanceId, sandboxWorkingDirectory } = input.metadata;
+      if (input.metadata.harness === 'go-v1') {
+        const topic = await ctx.topicModel.findOwnTopicById(input.id);
+        if (!topic?.agentId)
+          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This topic has no agent.' });
+      }
       if (
         (sandboxDrive || sandboxInstanceId || sandboxWorkingDirectory != null) &&
         getSandboxStorageAccess('', ctx.userId)

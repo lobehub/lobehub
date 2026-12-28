@@ -1,4 +1,3 @@
-import type { ChatTopicMetadata } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
 import type { CreateTopicParams, ModelTimingContext } from '../../models/topic';
@@ -6,12 +5,14 @@ import { agentOperations, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { copyMessagesInDatabase } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
+import { legacyOperation } from '../../utils/operationSource';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import {
-  BRANCH_TOPIC_METADATA_KEYS,
   pruneCopiedGroups,
   readCopyRows,
+  readCopySource,
   selectAncestors,
+  selectPrefix,
 } from './copyScope';
 import { batchCreateTopics, createTopic } from './create';
 import { duplicateTopic } from './duplicate';
@@ -97,6 +98,7 @@ export class TopicRepository {
             eq(agentOperations.topicId, id),
             eq(agentOperations.userId, this.userId),
             eq(agentOperations.status, 'idle'),
+            legacyOperation(),
           ),
         );
       await tx
@@ -140,20 +142,15 @@ export class TopicRepository {
     edit: { content: string; editorData?: Record<string, unknown> | null; title?: string },
   ) => {
     return this.db.transaction(async (tx) => {
-      const source = await tx.query.topics.findFirst({
-        where: and(eq(topics.id, topicId), this.ownership()),
-      });
-      if (!source) return;
+      const origin = await readCopySource(tx, this.scope, topicId);
+      if (!origin) return;
+      const { topic: source, metadata } = origin;
 
-      const rows = await readCopyRows(tx, this.scope, topicId);
+      const toGo = metadata.harness === 'go-v1';
+      const rows = await readCopyRows(tx, this.scope, topicId, toGo);
       if (!rows.some((row) => row.id === messageId && row.role === 'user')) return;
-      const keep = selectAncestors(rows, messageId);
+      const keep = toGo ? selectPrefix(rows, messageId) : selectAncestors(rows, messageId);
 
-      const metadata = Object.fromEntries(
-        BRANCH_TOPIC_METADATA_KEYS.filter((key) => source.metadata?.[key] !== undefined).map(
-          (key) => [key, source.metadata?.[key]],
-        ),
-      ) as ChatTopicMetadata;
       // Marks the copy so only this topic's fresh local run replays its history.
       metadata.editedFrom = { messageId, topicId };
       const [branch] = await tx
@@ -187,6 +184,7 @@ export class TopicRepository {
         childScope: (table) =>
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table),
         executor: tx,
+        goTopicIds: toGo || source.metadata?.harness === 'go-v1' ? [topicId] : undefined,
         groupId: source.groupId,
         messageIdPairs,
         targetIdExpr: sql`${messages.targetId}`,

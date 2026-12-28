@@ -4359,6 +4359,7 @@ export type TaskRunStarted = {
     autoStarted: boolean;
     createdAt: string;
     createdThreadId?: string;
+    engine?: 'legacy' | 'go-v1';
     error?: string;
     errorData?: {
         code: 'DEVICE_NOT_FOUND';
@@ -4367,8 +4368,10 @@ export type TaskRunStarted = {
         scope: 'personal' | 'workspace';
         workspaceId?: string;
     };
+    generation?: number;
     groupMemberContinuation?: boolean;
     heteroType?: string | null;
+    historyRev?: number;
     memberOperationId?: string;
     message: string;
     messageId?: string;
@@ -4385,6 +4388,7 @@ export type TaskRunStarted = {
     timestamp: string;
     token?: string;
     topicId: string;
+    turnId?: string;
     userMessageId: string;
 };
 
@@ -4853,6 +4857,7 @@ export type UserPreference = {
         enableTaskVerify?: boolean;
         enableEvalCapture?: boolean;
         enableTopicBugReport?: boolean;
+        showHarnessSettings?: boolean;
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
         enableDeviceTunnel?: boolean;
@@ -30197,6 +30202,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableTaskVerify?: boolean;
                 enableEvalCapture?: boolean;
                 enableTopicBugReport?: boolean;
+                showHarnessSettings?: boolean;
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;
                 enableDeviceTunnel?: boolean;

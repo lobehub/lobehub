@@ -1,4 +1,5 @@
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
+import { resolvedContext, shownTools } from '../utils/modelPayload';
 import {
   analyzeAgentSignal,
   renderAgentSignal,
@@ -90,7 +91,7 @@ export function inspectSnapshot(snapshot: ExecutionSnapshot, opts: InspectOption
 }
 
 /** A single-step view needs only these steps of a single publication. */
-function inspectStepQuery(opts: InspectOptions) {
+export function inspectStepQuery(opts: InspectOptions) {
   if (opts.agentSignal) return;
   if (opts.diff !== undefined && !opts.systemRole && !opts.env) {
     throw new InspectError('--diff requires -r or --env.');
@@ -109,7 +110,7 @@ function inspectStepQuery(opts: InspectOptions) {
 
 /** Takes a resolved step, or the two resolved steps of a comparison.
  * No operation summary is needed for these views. */
-function inspectSteps(
+export function inspectSteps(
   steps: StepSnapshot[],
   opts: InspectOptions,
   selection: NonNullable<ReturnType<typeof inspectStepQuery>>,
@@ -143,7 +144,7 @@ function inspectSteps(
     if (opts.json) {
       const ceEvent = resolveCeSnapshot(step, steps) as any;
       return json({
-        payloadTools: (step.context?.payload as any)?.tools,
+        payloadTools: shownTools(step, steps),
         toolsConfig: ceEvent?.input?.toolsConfig,
       });
     }
@@ -169,7 +170,11 @@ function inspectSteps(
     // stored refs / omitted fields that only make sense against other steps.
     const step = findStep(steps, stepIndex);
     if (step.contextEngine === undefined) return json(step);
-    return json({ ...step, contextEngine: resolveCeSnapshot(step, steps) });
+    return json({
+      ...step,
+      context: resolvedContext(step, steps),
+      contextEngine: resolveCeSnapshot(step, steps),
+    });
   }
 
   const step = findStep(steps, stepIndex);

@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Hono } from 'hono';
 
 import { afterTaskStats, drainAfterTasks } from '../utils/requestScope';
-import { RESUMABLE_STREAM_PATHS } from './lifecycle/lifecycle';
+import { GO_SHUTDOWN_TIMEOUT_MS, RESUMABLE_STREAM_PATHS } from './lifecycle/lifecycle';
 
 const DEFAULT_PORT = 3011;
 
@@ -40,7 +40,10 @@ export const resolveStandaloneOptions = (
   // The name the Next standalone server read; production sets it above the ALB's idle timeout.
   keepAliveTimeoutMs: parseInteger(env.KEEP_ALIVE_TIMEOUT, 65_000),
   port: parseInteger(env.HONO_PORT ?? env.PORT, DEFAULT_PORT),
-  shutdownTimeoutMs: parseInteger(env.HONO_SHUTDOWN_TIMEOUT_MS, 10_000),
+  shutdownTimeoutMs: parseInteger(
+    env.HONO_SHUTDOWN_TIMEOUT_MS,
+    env.AGENT_RUNTIME_WORKER_URL ? GO_SHUTDOWN_TIMEOUT_MS : 10_000,
+  ),
 });
 
 const normalizeRemoteAddress = (address: string | undefined) => address?.replace(/^::ffff:/, '');

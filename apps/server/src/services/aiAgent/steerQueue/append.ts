@@ -1,5 +1,6 @@
 import debug from 'debug';
 
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { redisService } from '@/server/services/redis';
 import {
   type SteerQueueScope,
@@ -30,6 +31,17 @@ export async function appendBoundFollowUp(
       return 'unknown';
     }
   };
+  if (isTurn(operationId)) {
+    const { turnFollowUps } = await import('@/server/services/agentLoop/turn/followUps');
+    const followUps = turnFollowUps(ctx.db);
+    // Without the Go engine nobody runs the turn any more.
+    if (!followUps) return 'ended';
+    const outcome = (await followUps.queue(operationId, entry, scope)) ?? 'unavailable';
+    // It may have come to the queue after the turn let go of it.
+    return outcome === 'queued'
+      ? takeOutAfter(async () => !(await isRunAlive(ctx, ctx.userId, operationId)))
+      : outcome;
+  }
   const appendOnce = () =>
     redisService.steerQueue.append(scope, entry, operationId).catch((error) => {
       if (!(error instanceof SteerQueueWriteUnknownError)) throw error;

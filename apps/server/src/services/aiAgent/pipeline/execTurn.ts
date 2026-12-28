@@ -18,8 +18,12 @@ import type { MessageModel } from '@/database/models/message';
 import type { PluginModel } from '@/database/models/plugin';
 import type { TopicModel } from '@/database/models/topic';
 import { appEnv } from '@/envs/app';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { rethrowLoopAdmissionError } from '@/server/services/agentLoop/admissionError';
+import { acceptTurn } from '@/server/services/agentLoop/start/accept';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { visitorRunOwnerOf } from '@/server/services/agentRuntime/runOwner';
@@ -43,12 +47,14 @@ import { dispatchHeteroAgent } from './heteroDispatch';
 import { narrowIsolatedVisitorRun } from './isolatedVisitor';
 import { toPersistedInitRequest } from './operationInit';
 import { loadResumeParentMessage } from './resumeParent';
+import { resolveRunEngine, type RunEngine } from './runEngine';
 import { bindRunFee, claimRunFee, type RunFeeClaim, shouldHoldRunFee } from './runFee';
-import { buildRunContext, prepareRunInit, resolveRunAgent } from './runInit';
+import { buildRunContext, prepareRunInit } from './runInit';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
 import { resolveRunStartingModel } from './topicModelPin';
+import type { MayStopRun } from './topicStart';
 import { bindTopicWorkingDirectory } from './topicWorkingDirectory';
 import { setupTurn } from './turnSetup';
 
@@ -84,6 +90,12 @@ export interface ExecAgentTurnDeps {
     destinationAgentId: string,
     sourceOperationId?: string,
   ) => Promise<AgentSenderMetadata | undefined>;
+  /** See `pipeline/topicStart`. */
+  retireLiveRun: (
+    params: InternalExecAgentParams,
+    runFacts?: RunFacts,
+    mayStop?: MayStopRun,
+  ) => Promise<void>;
   retirePendingApprovalOperation: (operationId: string) => Promise<void>;
   topicModel: TopicModel;
   userId: string;
@@ -104,6 +116,7 @@ export const execAgentTurn = async (
   runSlot: RunSlotClaim = {},
   runFee: RunFeeClaim = {},
   sharedRunFacts?: RunFacts,
+  resolvedEngine?: RunEngine,
 ): Promise<ExecAgentResult> => {
   const params = narrowIsolatedVisitorRun(deps, requested);
   const {
@@ -209,7 +222,8 @@ export const execAgentTurn = async (
     !!resumeApprovals?.length ||
     !!resumeToolResult ||
     !!parentMessageId;
-  const clientIds = isResumeLike ? undefined : params.clientIds;
+  // The batch route names rows only for a turn of the Go engine.
+  const clientIds = isResumeLike || params.batchStart ? undefined : params.clientIds;
 
   // Validate that either agentId or slug is provided
   if (!agentId && !slug) {
@@ -219,7 +233,8 @@ export const execAgentTurn = async (
   // Determine the identifier to use (agentId takes precedence)
   const identifier = agentId || slug!;
 
-  if (params.reservedOperationId) {
+  const assertReserved = async () => {
+    if (!params.reservedOperationId) return;
     const reserved = await deps.agentOperationModel.findById(params.reservedOperationId);
     if (
       !reserved ||
@@ -230,7 +245,9 @@ export const execAgentTurn = async (
       (reserved.workspaceId ?? undefined) !== deps.workspaceId
     )
       throw new Error('The reserved operation does not match this execution');
-  }
+  };
+  const reservedForGo = !!params.reservedOperationId && isTurn(params.reservedOperationId);
+  if (!reservedForGo) await assertReserved();
 
   log('execAgent: identifier=%s, prompt=%s', identifier, prompt.slice(0, 50));
 
@@ -278,8 +295,9 @@ export const execAgentTurn = async (
     createRunFacts({ db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId });
 
   // Stages 1–2.5 — resolve the effective agent config for this run
-  // (see `pipeline/runInit`).
-  const agent = await resolveRunAgent(deps, params, { runFacts, throwIfExecutionAborted });
+  // (see `pipeline/runInit`) and the engine that executes it.
+  const { agent, engine, replayOnly } =
+    resolvedEngine ?? (await resolveRunEngine(deps, params, { runFacts, throwIfExecutionAborted }));
   const {
     agentConfig,
     agentSlug,
@@ -306,6 +324,26 @@ export const execAgentTurn = async (
       workspaceId: deps.workspaceId,
     });
   }
+
+  if (engine === 'go-v1') {
+    return acceptTurn(
+      deps,
+      { ...params, shareGate },
+      {
+        agent,
+        deployment: readLoopDeployment(),
+        operationTaskId,
+        replayOnly,
+        runFacts,
+        runFee,
+        runSlot,
+        throwIfExecutionAborted,
+      },
+    ).catch(rethrowLoopAdmissionError);
+  }
+
+  // The Go engine checks its own reservation when it admits the turn.
+  if (reservedForGo) await assertReserved();
 
   // Before the turn writes any row: a refused send leaves nothing behind.
   const runOwner = visitorRunOwnerOf(shareGate) ?? {
