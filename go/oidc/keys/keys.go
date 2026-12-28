@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/go-jose/go-jose/v4"
 )
@@ -104,6 +105,11 @@ func Merge(sets ...jose.JSONWebKeySet) (out jose.JSONWebKeySet, err error) {
 		}
 	}
 	return out, nil
+}
+
+// Covers tells whether a set has all of the other keys.
+func Covers(set, others jose.JSONWebKeySet) bool {
+	return !slices.ContainsFunc(others.Keys, func(key jose.JSONWebKey) bool { return len(set.Key(key.KeyID)) == 0 })
 }
 
 // Verify checks the signature and returns the claims as they are. The caller

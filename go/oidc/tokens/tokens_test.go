@@ -58,7 +58,9 @@ func TestIssue(t *testing.T) {
 			Claims: map[string]any{"device_id": "device-1"},
 		}
 	}
-	token, expires, err := r.Issue(valid())
+	q := valid()
+	q.Claims["single_use"] = true
+	token, expires, err := r.Issue(q)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +68,7 @@ func TestIssue(t *testing.T) {
 		t.Errorf("expires in %s", left)
 	}
 	claims, err := r.Check("device-exec", token)
-	if err != nil || claims.String("device_id") != "device-1" || claims.String("sub") != "user_a" {
+	if err != nil || claims.String("device_id") != "device-1" || claims.String("sub") != "user_a" || claims["single_use"] != true || claims.String("jti") == "" {
 		t.Errorf("got %v, %v", claims, err)
 	}
 	if _, err := r.Check("managed-device", token); !errors.Is(err, verify.ErrInvalid) {

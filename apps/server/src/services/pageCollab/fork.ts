@@ -1,5 +1,5 @@
 import type { HeadlessEditor } from '@lobehub/editor/headless';
-import type { SerializedEditorState, SerializedLexicalNode } from 'lexical';
+import type { SerializedEditorState } from 'lexical';
 import * as Y from 'yjs';
 
 import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/headlessEditor';
@@ -7,7 +7,7 @@ import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/h
 import { IYjsService, YjsPlugin } from './editorYjs';
 import type { PageDraft } from './session';
 
-type SerializedEditor = SerializedEditorState<SerializedLexicalNode>;
+type SerializedEditor = SerializedEditorState;
 
 type Listener = (...args: any[]) => void;
 

@@ -408,6 +408,7 @@ const readLobehubSkillManifests = async (
       // looks exactly like a user with no connected skills.
       let failureCount = 0;
       const manifests = await marketService.getLobehubSkillManifests({
+        isShareVisitor: !!ctx.shareGate,
         onError: () => {
           failureCount += 1;
         },
@@ -684,6 +685,7 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
                 identifiers: ctx.shareGrantedExtensionIds
                   ? [...ctx.shareGrantedExtensionIds]
                   : undefined,
+                isShareVisitor: !!ctx.shareGate,
                 // The wave already read the installed plugins; the legacy
                 // Composio mirrors filter from that same read. A shared
                 // resolution that did not complete (or failed) resolves to

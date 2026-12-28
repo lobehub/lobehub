@@ -62,6 +62,7 @@ import {
   HeteroTraceRecorder,
   type HeteroTraceTotals,
 } from './HeteroTraceRecorder';
+import { readIngestRejection } from './ingestRejection';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
 import { resolveRunMeterSignal } from './runMeterSignal';
@@ -466,7 +467,8 @@ export class HeterogeneousAgentService {
           operationId,
           err.message,
         );
-        return this.rejectIngest(operationId, 'stale-operation', events.length);
+        const { activeOperationId } = err;
+        return this.rejectIngest(operationId, 'stale-operation', events.length, activeOperationId);
       }
       throw err;
     }
@@ -556,11 +558,13 @@ export class HeterogeneousAgentService {
     operationId: string,
     reason: HeteroIngestRejectionReason,
     droppedEvents: number,
+    supersededBy?: string,
   ): Promise<HeterogeneousIngestResult> {
     const marker: HeteroIngestRejectionMarker = {
       at: new Date().toISOString(),
       droppedEvents,
       reason,
+      ...(supersededBy && { supersededBy }),
     };
 
     try {
@@ -570,28 +574,6 @@ export class HeterogeneousAgentService {
     }
 
     return { accepted: false, reason };
-  }
-
-  /**
-   * Read back the refusal {@link rejectIngest} stamped, if any. Never throws: a
-   * failed read must leave the producer's own verdict standing rather than
-   * fabricate a failure for a run that was fine.
-   */
-  private async readIngestRejection(
-    operationId: string,
-  ): Promise<HeteroIngestRejectionMarker | undefined> {
-    try {
-      const operation = await this.agentOperationModel.findById(operationId);
-      const marker = (operation?.metadata as Record<string, unknown> | null | undefined)
-        ?.heteroIngestRejection;
-
-      return marker && typeof marker === 'object'
-        ? (marker as HeteroIngestRejectionMarker)
-        : undefined;
-    } catch (err) {
-      log('heteroFinish: failed to read ingest rejection op=%s (non-fatal): %O', operationId, err);
-      return undefined;
-    }
   }
 
   async heteroFinish(params: HeterogeneousFinishParams): Promise<void> {
@@ -612,18 +594,34 @@ export class HeterogeneousAgentService {
     // the topic/task as if it had been answered. Downgrade it here, where the
     // refusal was recorded, so every terminal consumer below (error bubble,
     // operation row, completion hooks, bot callback) agrees it failed.
+    //
+    // A run the user's next message replaced is the exception: the conversation
+    // moved on to the newer run, so it settles as interrupted, without an error
+    // card. A current CLI stops on the refusal and reports `error` itself, so
+    // that result is corrected as well.
+    const ingestRejection =
+      reportedResult === 'success' || reportedResult === 'error'
+        ? await readIngestRejection(this.agentOperationModel, operationId)
+        : undefined;
+    const superseded = !!ingestRejection?.superseded;
     const rejection =
-      reportedResult === 'success' ? await this.readIngestRejection(operationId) : undefined;
-    const result: HeterogeneousFinishResult = rejection ? 'error' : reportedResult;
+      reportedResult === 'success' && !superseded ? ingestRejection?.marker : undefined;
+    const result: HeterogeneousFinishResult = superseded
+      ? 'interrupted'
+      : rejection
+        ? 'error'
+        : reportedResult;
     // The CLI sends its terminal error on its own, apart from the ingested
     // events: redact it the same way before it is logged, stored or published.
     const reported = params.error ? redactOutputSecrets([params.error]) : undefined;
     if (reported?.secrets.length) {
       this.reportOutputSecrets({ agentType, operationId, secrets: reported.secrets, topicId });
     }
-    const error = rejection
-      ? buildIngestRejectionError(rejection)
-      : normalizeHeterogeneousFinishError(agentType, reported?.events[0]);
+    const error = superseded
+      ? undefined
+      : rejection
+        ? buildIngestRejectionError(rejection)
+        : normalizeHeterogeneousFinishError(agentType, reported?.events[0]);
 
     if (rejection) {
       log(

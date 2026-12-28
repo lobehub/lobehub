@@ -31,13 +31,14 @@ func apiProvider(t *testing.T, public string) *Provider {
 	})}
 }
 
-func TestTheMetadataOfTheAPINamesTheAddressThatTheClientUsed(t *testing.T) {
+func TestTheMetadataOfTheAPINamesItsAddress(t *testing.T) {
 	for _, it := range []struct{ host, public, resource, issuer string }{
-		{"lobehub.test", "id.test", "https://lobehub.test/api/v1", "https://id.test"},
 		{"api.test", "id.test", "https://api.test/api/v1", "https://id.test"},
-		// Nobody can make it name a domain of their own.
-		{"evil.test", "id.test", "https://lobehub.test/api/v1", "https://id.test"},
-		{"", "id.test", "https://lobehub.test/api/v1", "https://id.test"},
+		// Whoever asks elsewhere is told the address, too. Nobody can make it name
+		// a domain of their own.
+		{"lobehub.test", "id.test", "https://api.test/api/v1", "https://id.test"},
+		{"evil.test", "id.test", "https://api.test/api/v1", "https://id.test"},
+		{"", "id.test", "https://api.test/api/v1", "https://id.test"},
 		// Without a domain of its own, the service is behind the main one.
 		{"api.test", "", "https://api.test/api/v1", "https://lobehub.test/oidc"},
 	} {
@@ -57,8 +58,30 @@ func TestTheMetadataOfTheAPINamesTheAddressThatTheClientUsed(t *testing.T) {
 		if got.Resource != it.resource || len(got.Servers) != 1 || got.Servers[0] != it.issuer {
 			t.Errorf("%+v: got %+v", it, got)
 		}
-		if vary := strings.Join(answer.Header().Values("Vary"), ", "); vary != "Origin, Host, X-Forwarded-Host" {
-			t.Errorf("Vary is %q", vary)
+	}
+}
+
+// What the metadata names is what a client then asks for.
+func TestTheAPIHasOneAddress(t *testing.T) {
+	const usual, other = "https://lobehub.test/api/v1", "https://api.test/api/v1"
+	p := apiProvider(t, "")
+	for _, it := range []struct {
+		more          map[string]business.Resource
+		used, refused string
+	}{
+		{nil, usual, other},
+		{map[string]business.Resource{other: {Audience: other}}, other, usual},
+	} {
+		p.resources = resources(p.config, it.more)
+		r := &request{Provider: p, client: &clients.Client{ID: "app"}}
+		if got := addressOf(p.resources, apiPath); got != it.used {
+			t.Errorf("the metadata names %s, not %s", got, it.used)
+		}
+		if _, err := r.target(it.used); err != nil {
+			t.Errorf("%s: %v", it.used, err)
+		}
+		if _, err := r.target(it.refused); err == nil {
+			t.Errorf("%s: accepted", it.refused)
 		}
 	}
 }
@@ -76,10 +99,9 @@ func TestADeploymentCanReplaceABuiltInResource(t *testing.T) {
 func TestAResourceWithoutAScopeAllowsWhatTheClientMayAskFor(t *testing.T) {
 	r := &request{Provider: apiProvider(t, ""), client: &clients.Client{ID: "app", Scope: "openid agent:read"}}
 	for id, scope := range map[string]string{
-		APIAudience:                   "openid agent:read",
-		"https://lobehub.test/api/v1": "openid agent:read",
-		"https://api.test/api/v1":     "openid agent:read",
-		"urn:other":                   "other",
+		APIAudience:               "openid agent:read",
+		"https://api.test/api/v1": "openid agent:read",
+		"urn:other":               "other",
 	} {
 		it, err := r.target(id)
 		if err != nil || it.audience != id || it.scope != scope {
@@ -94,7 +116,7 @@ func TestAResourceWithoutAScopeAllowsWhatTheClientMayAskFor(t *testing.T) {
 	if it, err := r.target("https://api.test/api/v1"); err != nil || !slices.Contains(strings.Fields(it.scope), "agent:read") {
 		t.Errorf("got %+v, %v", it, err)
 	}
-	for _, id := range []string{"https://lobehub.test/api/v1/", "https://evil.test/api/v1"} {
+	for _, id := range []string{"https://api.test/api/v1/", "https://evil.test/api/v1"} {
 		if _, err := r.target(id); err == nil {
 			t.Errorf("%s: accepted", id)
 		}

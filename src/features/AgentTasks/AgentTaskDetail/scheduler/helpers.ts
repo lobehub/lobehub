@@ -1,4 +1,4 @@
-import { validateCronPattern } from '@lobechat/utils/cronEval';
+import { isCronOccurrence, validateCronPattern } from '@lobechat/utils/cronEval';
 import dayjs, { type Dayjs } from 'dayjs';
 import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
@@ -140,6 +140,16 @@ const computeNextScheduleFiring = (
 export const nextScheduleFiring = (pattern: string, tz: string | null): Dayjs | null => {
   const parsed = parseCronPattern(pattern);
   const safeTz = tz || dayjs.tz.guess();
+  // Only the daily preset has exactly one slot per calendar day. Custom cron
+  // expressions can also be classified as daily by parseCronPattern.
+  if (/^\d+\s+\d+\s+\*\s+\*\s+\*$/.test(pattern.trim())) {
+    // A DST gap can shift the first candidate, and a repeated hour can be skipped
+    // by the dispatcher. Use its occurrence check before showing either date.
+    const result = validateCronPattern(pattern, safeTz, { count: 2 });
+    if (!result.valid) return null;
+    const next = result.nextRuns.find((date) => isCronOccurrence(pattern, safeTz, date));
+    return next ? dayjs(next).tz(safeTz) : null;
+  }
   if (parsed.scheduleType === 'weekly' && !parsed.weekdays?.length) {
     const result = validateCronPattern(pattern, safeTz, { count: 1 });
     return result.valid ? dayjs(result.nextRuns[0]).tz(safeTz) : null;

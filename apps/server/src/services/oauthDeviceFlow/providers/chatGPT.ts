@@ -177,6 +177,7 @@ export class ChatGPTOAuthService extends OAuthDeviceFlowService {
         accessToken: tokens.access_token,
         accountId,
         expiresIn: tokens.expires_in,
+        idToken: tokens.id_token,
         refreshToken: tokens.refresh_token,
         scope: tokens.scope,
         tokenType: tokens.token_type || 'bearer',

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf16"
 
 	"github.com/lobehub/lobehub/go/oidc/clients"
@@ -101,8 +100,8 @@ func (r *request) createClient(given clients.Metadata) error {
 	if !found {
 		return invalidToken("initial access token not found")
 	}
-	// The token can be older than the rule, and its owner was shown this address.
-	if err := r.checkAge(time.Now()); err != nil {
+	// A new app only uses the service's own domain, so it registers there, too.
+	if err := r.requirePublicURL(); err != nil {
 		return err
 	}
 
@@ -140,7 +139,7 @@ func (r *request) createClient(given clients.Metadata) error {
 		Scopes:                  strings.Split(client.Scope, " "),
 		TokenEndpointAuthMethod: &client.AuthMethod, ApplicationType: &client.ApplicationType,
 		ClientUri: text(client.URI), LogoUri: text(client.LogoURI), PolicyUri: text(client.PolicyURI), TosUri: text(client.TosURI),
-		Enabled: pointer(!r.config.Flags.RegistrationApproval),
+		Enabled: pointer(!r.config.Flags.RegistrationApproval), AtPublicUrl: r.config.Deployment.PublicURL != nil,
 	}
 	if client.Secret != "" {
 		row.ClientSecret = pointer(r.config.Vault.Encrypt(client.Secret))

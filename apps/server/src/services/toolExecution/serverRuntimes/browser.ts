@@ -1,7 +1,7 @@
 import { BrowserIdentifier, BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { BRANDING_NAME } from '@lobechat/business-const';
-import type { DeviceClient } from '@lobechat/types';
+import { type DeviceClient } from '@lobechat/types';
 import debug from 'debug';
 
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -9,6 +9,7 @@ import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway
 import { resolveDeviceClientKind } from '@/server/services/deviceGateway/deviceChannels';
 import { FileService } from '@/server/services/file';
 
+import { createSandboxBrowserRuntime, usesBrowserOfSandbox } from './browserSandbox';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
@@ -23,7 +24,8 @@ import { withoutDeviceReplay } from './withoutDeviceReplay';
  * `browserExecutor` (mount webview / snapshot / click / …) verified for the
  * local runtime. A device with only `lh connect` runs it in a headless
  * `agent-browser` instead, returning the same result shape — but only when it
- * lists the tool in `supportedTools`.
+ * lists the tool in `supportedTools`. A run without a device uses the browser of its sandbox
+ * (`browserSandbox.ts`).
  *
  * The browser session on the device is keyed by `topic:<topicId>`. The gateway
  * tool-call envelope only carries `apiName` + `arguments`, so the runtime rides
@@ -163,6 +165,8 @@ export const browserRuntime: ServerRuntimeRegistration = {
     if (!context.userId) {
       throw new Error('userId is required for Browser device proxy execution');
     }
+    if (usesBrowserOfSandbox(context)) return createSandboxBrowserRuntime(context);
+
     // No active device: `activeDeviceId` is legitimately empty in device-capable
     // runs (never bound yet, or the device dropped offline mid-run and the plan
     // re-resolved to `device-unrouted`). Historically this guard threw a bare
@@ -250,6 +254,7 @@ export const browserRuntime: ServerRuntimeRegistration = {
             deviceId: context.activeDeviceId!,
             operationId: context.operationId,
             userId: context.userId!,
+            visitor: context.agentShareVisitor,
             workspaceId: await getDeviceWorkspaceId(),
           },
           {

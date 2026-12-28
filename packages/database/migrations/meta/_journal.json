@@ -1834,6 +1834,20 @@
       "when": 1798206273623,
       "tag": "0261_tool_call_file_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 262,
+      "version": "7",
+      "when": 1798213162712,
+      "tag": "0262_generation_async_task_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 263,
+      "version": "7",
+      "when": 1798273723068,
+      "tag": "0263_task_credential_allowance",
+      "breakpoints": true
     }
   ],
   "version": "6"

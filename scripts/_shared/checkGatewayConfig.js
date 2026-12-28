@@ -93,8 +93,10 @@ function collectGatewayConfigIssues(env = process.env) {
   const missing = [];
   if (isUnset(env.AGENT_GATEWAY_URL)) missing.push('AGENT_GATEWAY_URL');
   if (isUnset(env.AGENT_GATEWAY_SERVICE_TOKEN)) missing.push('GATEWAY_SERVICE_TOKEN');
-  if (isUnset(env.JWKS_KEY)) missing.push('JWKS_KEY');
-  else if (!privateJwks || privateRsaKeys.length === 0)
+  if (isUnset(env.JWKS_KEY)) {
+    // The OIDC service has the key instead.
+    if (isUnset(env.OIDC_SERVICE_URL)) missing.push('JWKS_KEY');
+  } else if (!privateJwks || privateRsaKeys.length === 0)
     missing.push('JWKS_KEY (not valid JWKS JSON)');
 
   const publicJwks = isUnset(env.JWKS_PUBLIC_KEY) ? undefined : readJwks(env.JWKS_PUBLIC_KEY);

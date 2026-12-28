@@ -1,26 +1,28 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
+import {
+  ToolResult,
+  ToolResultList,
+  ToolResultRow,
+  ToolResultStatus,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { ActionIcon, Flexbox, Icon, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { CircleCheckIcon, CircleXIcon, DownloadIcon } from 'lucide-react';
+import { formatSize } from '@lobechat/utils/format';
+import { ActionIcon, MaterialFileTypeIcon } from '@lobehub/ui';
+import { DownloadIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { ExportFileState } from '../../../types';
-
-const styles = stylex.create({
-  container: { overflow: 'hidden', paddingInlineStart: '8px', paddingInlineEnd: '0' },
-  statusRow: { fontSize: '12px' },
-});
 
 interface ExportFileParams {
   path: string;
 }
 
-const ExportFile = memo<BuiltinRenderProps<ExportFileParams, ExportFileState>>(
-  ({ args, pluginState }) => {
-    const isSuccess = pluginState?.success;
+const ExportFile = memo<BuiltinRenderProps<ExportFileParams, ExportFileState, string>>(
+  ({ args, content, pluginState }) => {
+    const { t } = useTranslation(['plugin', 'common']);
 
     const handleDownload = useCallback(async () => {
       if (!pluginState?.downloadUrl || !pluginState?.filename) return;
@@ -47,34 +49,49 @@ const ExportFile = memo<BuiltinRenderProps<ExportFileParams, ExportFileState>>(
       }
     }, [pluginState?.downloadUrl, pluginState?.filename]);
 
+    if (!pluginState) return null;
+
+    if (!pluginState.success)
+      return (
+        <ToolResult>
+          <ToolResultStatus
+            title={t('builtins.lobe-cloud-sandbox.exportFile.failed')}
+            tone={'error'}
+          >
+            {content}
+          </ToolResultStatus>
+        </ToolResult>
+      );
+
+    const filename = pluginState.filename || args.path;
+
     return (
-      <Flexbox className={stylex.props(styles.container).className} gap={8}>
-        <Flexbox
-          horizontal
-          align={'center'}
-          className={stylex.props(styles.statusRow).className}
-          gap={8}
-        >
-          {pluginState === undefined ? null : isSuccess ? (
-            <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
-          ) : (
-            <Icon color={cssVar.colorError} icon={CircleXIcon} />
-          )}
-          <Text code as={'span'} fontSize={12}>
-            {isSuccess
-              ? `Exported: ${pluginState?.filename || args.path}`
-              : `Failed to export ${args.path}`}
-          </Text>
-          {isSuccess && pluginState?.downloadUrl && (
-            <ActionIcon
-              icon={DownloadIcon}
-              size={'small'}
-              title="Download"
-              onClick={handleDownload}
-            />
-          )}
-        </Flexbox>
-      </Flexbox>
+      <ToolResult>
+        <ToolResultList>
+          <ToolResultRow
+            meta={pluginState.size ? formatSize(pluginState.size) : undefined}
+            title={filename}
+            actions={
+              pluginState.downloadUrl && (
+                <ActionIcon
+                  icon={DownloadIcon}
+                  size={'small'}
+                  title={t('download', { ns: 'common' })}
+                  onClick={handleDownload}
+                />
+              )
+            }
+            icon={
+              <MaterialFileTypeIcon
+                filename={filename}
+                size={ICON_SIZE.xl}
+                type={'file'}
+                variant={'raw'}
+              />
+            }
+          />
+        </ToolResultList>
+      </ToolResult>
     );
   },
 );

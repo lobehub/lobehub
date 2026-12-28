@@ -28,8 +28,12 @@ export interface BusinessResourceServer {
  * clients they describe may sign in.
  */
 export interface BusinessClientIdMetadataDocument {
-  /** Whether the fetched client may sign in, e.g. by its redirect URIs. */
-  allowClient: (client: { clientId: string; redirectUris: string[] }) => boolean;
+  /** Whether the fetched client may sign in, e.g. by its name and redirect URIs. */
+  allowClient: (client: {
+    clientId: string;
+    clientName?: string;
+    redirectUris: string[];
+  }) => boolean;
   /** Whether the issuer may fetch this client id (a URL). */
   allowFetch: (clientId: string) => boolean;
 }

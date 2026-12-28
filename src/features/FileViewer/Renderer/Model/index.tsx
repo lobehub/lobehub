@@ -1,6 +1,6 @@
 import { MAX_MODEL_BYTES, type ModelFormat } from '@lobechat/utils/modelPreview';
 import { readBlobWithLimit } from '@lobechat/utils/readBlobWithLimit';
-import { Center, Spin } from '@lobehub/ui';
+import { Center } from '@lobehub/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Box3,
@@ -13,6 +13,8 @@ import {
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+
+import FileSketch from '@/components/Skeleton/Sketch/File';
 
 import { toSameOriginFileProxyUrl } from '../../fileProxyUrl';
 import { disposeModel, parseModel } from './parse';
@@ -144,7 +146,7 @@ export default function ModelViewer({ fallback, format, source }: Props) {
           visibility: status === 'ready' ? 'visible' : 'hidden',
         }}
       />
-      {status === 'loading' && <Spin />}
+      {status === 'loading' && <FileSketch />}
       {(status === 'failed' || status === 'oversized') && fallback(status === 'oversized')}
     </Center>
   );

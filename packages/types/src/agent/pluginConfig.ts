@@ -61,6 +61,7 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['lobe-attachments', 'builtin-attachments'],
   ['lobe-brief', 'builtin-brief'],
   ['lobe-calculator', 'builtin-calculator'],
+  ['lobe-computer-use', 'builtin-computer-use'],
   ['lobe-goal-report', 'builtin-goal-report'],
   ['lobe-goal-supervisor', 'builtin-goal-supervisor'],
   ['lobe-group-agent-builder', 'builtin-group-agent-builder'],

@@ -60,9 +60,10 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 		}),
 		"device-exec": signed(business.TokenType{
 			Purpose:  "device-exec",
+			ID:       true,
 			Subject:  true,
 			Required: []string{"device_id"},
-			Optional: []string{"workspace_id"},
+			Optional: []string{"workspace_id", "single_use"},
 			TTL:      5 * time.Minute, MaxTTL: 5 * time.Minute,
 		}),
 		"tunnel-access": signed(business.TokenType{

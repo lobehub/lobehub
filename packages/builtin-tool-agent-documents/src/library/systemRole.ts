@@ -37,7 +37,9 @@ Files elsewhere belong to other tools: a \`<file>\` preview in this conversation
 - To tidy up: listDocuments with titleContains, pick or create the parent (createFolder reuses a folder of the same name), then one moveDocuments call with all IDs, and report moved, unchanged and failed counts.
 - Skills and web pages cannot be parents, and skills cannot be moved.
 - removeDocument works in your own library only, and refuses a document with children unless withChildren is true; set that only when the user wants the children gone too. removeFiles takes an item out of another knowledge base without deleting it.
-- updateLoadRule changes how a document of your own library is loaded into your context. Say what the change does.
+- updateLoadRule changes how a document of your own library reaches you. Say what the change does.
+  - rule.mode: "progressive" (the start) lists only the title in the document index; "always" puts the full text into every later model call. Use it for rules and decisions that must hold every time, and cap long ones with maxTokens.
+  - rule.audience: "private" works only in LobeHub and in the owner's one-to-one chats with a bot. In group chats, and when anyone else messages the bot, the document is not loaded and cannot be found, read or edited. "all" works everywhere. A document switched to "always" becomes private unless you pass an audience; pass "all" only when the user wants it in groups too.
 - deleteKnowledgeBase is permanent and also deletes the files only that knowledge base has. The user is always asked to confirm it, so say what you are deleting and why.
 </organizing>
 

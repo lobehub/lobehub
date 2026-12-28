@@ -196,6 +196,19 @@ export const settleRunningOperation = async (
   });
 };
 
+export const withChildOperation = (
+  runningOperation: RunningOperation,
+  child: RunningOperation,
+): RunningOperation => ({
+  ...runningOperation,
+  childOperations: [
+    ...(runningOperation.childOperations ?? []).filter(
+      (operation) => operation.operationId !== child.operationId,
+    ),
+    child,
+  ],
+});
+
 export const appendRunningOperationChild = async (
   ctx: TopicModelContext,
   id: string,
@@ -216,15 +229,7 @@ export const appendRunningOperationChild = async (
       .set({
         metadata: {
           ...existing.metadata,
-          runningOperation: {
-            ...runningOperation,
-            childOperations: [
-              ...(runningOperation.childOperations ?? []).filter(
-                (operation) => operation.operationId !== child.operationId,
-              ),
-              child,
-            ],
-          },
+          runningOperation: withChildOperation(runningOperation, child),
         },
       })
       .where(and(eq(topics.id, id), ctx.ownership()));

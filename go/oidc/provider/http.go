@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/metrics"
@@ -185,9 +184,6 @@ const (
 	EntryHeader = "X-Lobe-Oidc-Entry"
 	// UserHeader is the user who is signed in to the web app, percent-encoded.
 	UserHeader = "X-Lobe-Oidc-User"
-	// AppsBeforeHeader is a moment. Apps created since then have to use the
-	// service's own domain, and are refused behind the main service.
-	AppsBeforeHeader = "X-Lobe-Oidc-Apps-Before"
 )
 
 func cutPrefixFold(path, prefix string) (string, bool) {
@@ -304,27 +300,18 @@ func (r *request) identified(client *clients.Client) error {
 // was never told the address of the main service, or has said that nothing uses
 // it any more, so no login gets lost.
 func (r *request) checkEntry() error {
-	if r.client.IssuerSetAt.IsZero() {
+	if !r.client.AtPublicURL {
 		return nil
 	}
-	return r.checkAge(r.client.IssuerSetAt)
+	return r.requirePublicURL()
 }
 
-// checkAge does so for an app that got its issuer then, which may not exist yet.
-// What counts is where the app asked: its user enters the code of a device in
-// LobeHub.
-func (r *request) checkAge(issuerSetAt time.Time) error {
+// requirePublicURL refuses a request that the main service has passed on, once
+// the service has its own domain. What counts is where the app asked: its user
+// enters the code of a device in LobeHub.
+func (r *request) requirePublicURL() error {
 	public := r.config.Deployment.PublicURL
-	limit := r.r.Header.Get(AppsBeforeHeader)
-	if public == nil || limit == "" || !grantEntry(r.entry, r.deviceCode).Forwarded {
-		return nil
-	}
-	before, err := time.Parse(time.RFC3339, limit)
-	if err != nil {
-		slog.ErrorContext(r.r.Context(), "a header of the main service is not valid", "header", AppsBeforeHeader, "error", err)
-		return nil
-	}
-	if issuerSetAt.Before(before) {
+	if public == nil || !grantEntry(r.entry, r.deviceCode).Forwarded {
 		return nil
 	}
 	return protocolError("unauthorized_client", "this app has to use the issuer "+clients.Origin(public))
@@ -413,6 +400,9 @@ func (r *request) showError(answer *Error) {
 func (r *request) site() string {
 	if r.entry.Forwarded {
 		return ""
+	}
+	if pages := r.slots.Pages; pages != nil {
+		return clients.Origin(pages(r.config.Deployment))
 	}
 	return clients.Origin(r.config.Deployment.AppURL)
 }

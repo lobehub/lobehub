@@ -12,7 +12,6 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@lobehub/ui', () => ({
-  Block: ({ children }: any) => <div data-testid="block">{children}</div>,
   CodeDiff: ({ fileName, language, newContent, oldContent }: any) => (
     <div
       data-filename={fileName}
@@ -23,7 +22,6 @@ vi.mock('@lobehub/ui', () => ({
     />
   ),
   cx: (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' '),
-  Flexbox: ({ children }: any) => <div>{children}</div>,
   Highlighter: ({ children, language }: any) => (
     <pre data-language={language} data-testid="highlighter">
       {children}
@@ -31,6 +29,7 @@ vi.mock('@lobehub/ui', () => ({
   ),
   Icon: () => <span data-testid="icon" />,
   MaterialFileTypeIcon: ({ filename }: any) => <span data-testid="file-icon">{filename}</span>,
+  ScrollShadow: ({ children }: any) => <div>{children}</div>,
   Text: ({ children }: any) => <span>{children}</span>,
 }));
 
@@ -51,10 +50,6 @@ vi.mock('../../styles', () => ({
   shinyTextStyles: { shinyText: 'shiny-text' },
 }));
 
-vi.mock('../RunCommand/AnsiOutput', () => ({
-  default: ({ text }: { text: string }) => <pre data-testid="ansi-output">{text}</pre>,
-}));
-
 afterEach(cleanup);
 
 const baseInspectorProps = {
@@ -72,7 +67,7 @@ const baseRenderProps = {
 };
 
 describe('RunCommandInspector + DeviceCommandInspector', () => {
-  it('strips lh device exec device id boilerplate in the collapsed chip', () => {
+  it('strips lh device exec device id boilerplate in the title row', () => {
     render(
       <RunCommandInspector
         {...baseInspectorProps}
@@ -82,12 +77,12 @@ describe('RunCommandInspector + DeviceCommandInspector', () => {
       />,
     );
 
-    expect(screen.getByText('builtins.deviceCommand.exec:')).toBeTruthy();
+    expect(screen.getByText('builtins.deviceCommand.exec')).toBeTruthy();
     expect(screen.getByText('git status --short')).toBeTruthy();
     expect(screen.queryByText(/6a44284baf6d0fb1bb10c4ecac239879/)).toBeNull();
   });
 
-  it('shows file pill and +/- diff stats for lh device edit', () => {
+  it('shows the file and +/- diff stats for lh device edit', () => {
     const diff = [
       '--- a/src/app.ts',
       '+++ b/src/app.ts',
@@ -107,7 +102,7 @@ describe('RunCommandInspector + DeviceCommandInspector', () => {
       />,
     );
 
-    expect(screen.getByText('builtins.deviceCommand.edit:')).toBeTruthy();
+    expect(screen.getByText('builtins.deviceCommand.edit')).toBeTruthy();
     expect(screen.getByText('src/app.ts')).toBeTruthy();
     expect(container.textContent).toContain('2');
     expect(container.textContent).toContain('1');
@@ -123,7 +118,7 @@ describe('RunCommandInspector + DeviceCommandInspector', () => {
       />,
     );
 
-    expect(screen.getByText('builtins.deviceCommand.read:')).toBeTruthy();
+    expect(screen.getByText('builtins.deviceCommand.read')).toBeTruthy();
     expect(screen.getByText('src/a.ts')).toBeTruthy();
     expect(screen.getByText('+2')).toBeTruthy();
   });
@@ -168,7 +163,7 @@ describe('RunCommandRender + DeviceCommandRender', () => {
 
     expect(screen.getByTestId('highlighter').textContent).toBe('bun test');
     expect(screen.getByText('~/repo')).toBeTruthy();
-    expect(screen.getByTestId('ansi-output').textContent).toBe('3 pass');
+    expect(screen.getByText('3 pass')).toBeTruthy();
   });
 
   it('syntax-highlights single-file lh device read output without line-number gutters', () => {
@@ -188,7 +183,7 @@ describe('RunCommandRender + DeviceCommandRender', () => {
     expect(hl.textContent).toBe('const ok = true;\nexport default ok;');
   });
 
-  it('falls back to AnsiOutput when lh device edit fails', () => {
+  it('falls back to what was printed when lh device edit fails', () => {
     render(
       <RunCommandRender
         {...baseRenderProps}
@@ -204,6 +199,6 @@ describe('RunCommandRender + DeviceCommandRender', () => {
     );
 
     expect(screen.queryByTestId('code-diff')).toBeNull();
-    expect(screen.getByTestId('ansi-output').textContent).toBe('No match found for `old` text');
+    expect(screen.getByText('No match found for `old` text')).toBeTruthy();
   });
 });

@@ -13,8 +13,10 @@
  * that producers have no business pulling in).
  */
 export {
+  ANTIGRAVITY_RELAY_GEMINI_DIR_ENV,
   type AntigravityAcpLaunch,
   buildAntigravityAcpLaunch,
+  type BuildAntigravityAcpLaunchOptions,
   getAntigravitySpawnEnv,
 } from '../adapters/antigravity/launch';
 export {
@@ -98,6 +100,7 @@ export {
   DshAcpSession,
   type DshAcpSessionHandle,
   type DshAcpSessionOptions,
+  isDshAcpSessionNotFoundError,
   resolveDshSpawnCommand,
   spawnDshAcpSession,
   type SpawnDshAcpSessionOptions,

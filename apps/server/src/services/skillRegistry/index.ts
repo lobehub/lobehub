@@ -9,8 +9,10 @@ import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
+  type MovableSkill,
   type OwnedSkillWithAgent,
   type RegistrySkill,
+  type SkillMoveBlocker,
   type SkillPackage,
   type SkillVersionSummary,
 } from '@/database/models/agentSkillRegistry';
@@ -20,12 +22,12 @@ import { appEnv } from '@/envs/app';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
+import { createPackageReader, PACKAGE_READ_CONCURRENCY } from '../skill/packageReader';
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
 import { packSkillArchive } from '../userSkill/archive';
+import { mergeText } from './mergeText';
 import { skillRegistryStorage } from './storage';
 
-/** Storage reads one package rebuild runs at once. */
-const STORAGE_READ_CONCURRENCY = 5;
 /** Times an update is re-applied on a newer version before it gives up as STALE. */
 const UPDATE_REBASE_ATTEMPTS = 3;
 
@@ -51,15 +53,46 @@ export interface RegistrySkillDetail extends RegistrySkill {
   versions?: SkillVersionSummary[];
 }
 
+/** Part of a skill as its latest version has it. */
+export interface SkillLatestText {
+  content: string;
+  /** `SKILL.md` or the path of a file beside it. */
+  path: string;
+  version: number;
+}
+
+/** What an update writes, once settled against the latest version. */
+interface SkillUpdateContent {
+  body?: string;
+  upserts: SkillFileInput[];
+}
+
+interface SkillUpdateConflict {
+  latest?: SkillLatestText;
+  /** What both changed, for the message. */
+  what: string;
+}
+
 export class SkillRegistryError extends Error {
   constructor(
-    public code: 'AGENT_NOT_FOUND' | 'FORBIDDEN' | 'INVALID' | 'NAME_TAKEN' | 'NOT_FOUND' | 'STALE',
+    public code:
+      'AGENT_NOT_FOUND' | 'FORBIDDEN' | 'INVALID' | 'IN_USE' | 'NAME_TAKEN' | 'NOT_FOUND' | 'STALE',
     message: string,
+    /** `STALE` only: the text that is there now, so the caller can redo its edit on it. */
+    public latest?: SkillLatestText,
   ) {
     super(message);
     this.name = 'SkillRegistryError';
   }
 }
+
+const isUniqueViolation = (error: unknown) => {
+  const { cause, code } = (error ?? {}) as { cause?: { code?: string }; code?: string };
+  return code === '23505' || cause?.code === '23505';
+};
+
+/** Notes and logs, where two entries added at one spot can both stay. */
+const isProse = (path: string) => /\.(?:md|mdx|txt)$/i.test(path);
 
 const isSafeRelativePath = (path: string) =>
   !!path &&
@@ -163,6 +196,8 @@ export class SkillRegistryService {
    */
   private buildPackage = async (params: {
     body: string;
+    /** Files of the version this one replaces; those it keeps are not stored again. */
+    current?: Record<string, SkillResourceMeta> | null;
     description: string;
     files: { data: Uint8Array | string; path: string }[];
     name: string;
@@ -187,6 +222,7 @@ export class SkillRegistryService {
               Buffer.from(typeof file.data === 'string' ? file.data : file.data),
             ]),
           ),
+          params.current,
         )
       : {};
 
@@ -199,21 +235,21 @@ export class SkillRegistryService {
     };
   };
 
-  /** Reads every file of the current package back, by path. */
+  /** Reads files of a package back, by path; `zipFileHash` is the zip that holds them all. */
   private readFiles = async (
     resources: Record<string, SkillResourceMeta> | null,
-  ): Promise<{ data: Uint8Array; path: string }[]> =>
-    pMap(
-      Object.entries(resources ?? {}),
-      async ([path, meta]) => ({
-        data:
-          meta.content !== undefined
-            ? new TextEncoder().encode(meta.content)
-            : await skillRegistryStorage.readByHash(this.owner(), meta.fileHash),
-        path,
-      }),
-      { concurrency: STORAGE_READ_CONCURRENCY },
-    );
+    zipFileHash?: string | null,
+  ): Promise<{ data: Uint8Array; path: string }[]> => {
+    const files = Object.entries(resources ?? {});
+    const read = await createPackageReader({
+      files: files.map(([, meta]) => meta),
+      readByHash: (hash) => skillRegistryStorage.readByHash(this.owner(), hash),
+      zipFileHash,
+    });
+    return pMap(files, async ([path, meta]) => ({ data: await read(meta), path }), {
+      concurrency: PACKAGE_READ_CONCURRENCY,
+    });
+  };
 
   // ========== Agent-owned skills ==========
 
@@ -241,13 +277,15 @@ export class SkillRegistryService {
     const detail: RegistrySkillDetail = { ...skill };
     if (options.includeFiles) {
       const decoder = new TextDecoder('utf-8', { fatal: true });
-      detail.files = (await this.readFiles(skill.resources)).map(({ data, path }) => {
-        try {
-          return { content: decoder.decode(data), path };
-        } catch {
-          return { content: '', path };
-        }
-      });
+      detail.files = (await this.readFiles(skill.resources, skill.zipFileHash)).map(
+        ({ data, path }) => {
+          try {
+            return { content: decoder.decode(data), path };
+          } catch {
+            return { content: '', path };
+          }
+        },
+      );
     }
     if (options.includeVersions) detail.versions = await this.model.listVersions(skill.id);
     return detail;
@@ -299,6 +337,7 @@ export class SkillRegistryService {
     name: string;
     note?: string;
     origin?: SkillVersionOrigin;
+    summary?: string;
   }): Promise<RegistrySkill> => {
     const { visibility } = await this.resolveAgent(params.agentId, 'write');
     let name: string;
@@ -339,14 +378,12 @@ export class SkillRegistryService {
         name,
         note: params.note,
         origin: params.origin,
+        summary: params.summary,
         visibility,
       });
     } catch (error) {
       // A concurrent create of the same name loses on the unique index.
-      if (
-        (error as { code?: string; cause?: { code?: string } })?.code === '23505' ||
-        (error as { cause?: { code?: string } })?.cause?.code === '23505'
-      )
+      if (isUniqueViolation(error))
         throw new SkillRegistryError(
           'NAME_TAKEN',
           `This agent already has a skill named "${name}"; update it instead, or pick another name.`,
@@ -369,6 +406,7 @@ export class SkillRegistryService {
     files?: SkillFileEdits;
     note?: string;
     origin?: SkillVersionOrigin;
+    summary?: string;
     target: { id?: string; name?: string };
   }): Promise<RegistrySkill> => {
     await this.resolveAgent(params.agentId, 'write');
@@ -395,9 +433,10 @@ export class SkillRegistryService {
     assertFiles(upserts);
 
     // Another write may land between reading the skill and publishing. The
-    // edit is re-applied on the newer version as long as it touches nothing
-    // that write changed, so concurrent runs editing different files of one
-    // skill do not keep bouncing each other with STALE.
+    // edit is re-applied on the newer version: files that write left alone are
+    // taken as they are, and a text both changed is merged line by line, so
+    // concurrent runs of one agent do not keep bouncing each other with STALE.
+    // Only edits to the same lines are refused.
     // The base is what the caller saw: the version just read when it names
     // none. It must stay fixed across retries, or a retry would rebase onto the
     // racing write unchecked and silently overwrite it.
@@ -405,27 +444,31 @@ export class SkillRegistryService {
     let target = skill;
     for (let attempt = 0; ; attempt++) {
       const latest = target.latestVersion ?? 0;
+      let edit: SkillUpdateContent = { body: params.body, upserts };
       if (baseVersion !== latest) {
-        const conflict = await this.findUpdateConflict(target, baseVersion, params);
-        if (conflict)
+        const rebased = await this.rebaseUpdate(target, baseVersion, params);
+        if ('conflict' in rebased)
           throw new SkillRegistryError(
             'STALE',
-            `The skill changed since version ${baseVersion} (${conflict} changed in version ${latest}); read it again and reapply the change.`,
+            `The skill changed since version ${baseVersion} (${rebased.conflict.what} changed in version ${latest}); reapply the change on the latest version.`,
+            rebased.conflict.latest,
           );
+        edit = rebased;
       }
 
       for (const path of params.files?.remove ?? [])
         if (!target.resources?.[path])
           throw new SkillRegistryError('INVALID', `Skill file "${path}" does not exist.`);
 
-      const current = await this.readFiles(target.resources);
+      const current = await this.readFiles(target.resources, target.zipFileHash);
       const byPath = new Map<string, Uint8Array | string>(current.map((f) => [f.path, f.data]));
       for (const path of params.files?.remove ?? []) byPath.delete(path);
-      for (const file of upserts) byPath.set(file.path, file.content);
+      for (const file of edit.upserts) byPath.set(file.path, file.content);
 
       const pkg = await this.buildPackage({
-        body: params.body ?? target.content ?? '',
+        body: edit.body ?? target.content ?? '',
         description: params.description ?? target.description,
+        current: target.resources,
         files: [...byPath.entries()].map(([path, data]) => ({ data, path })),
         name: target.name,
       });
@@ -436,6 +479,7 @@ export class SkillRegistryService {
         droppedZips,
         note: params.note,
         origin: params.origin,
+        summary: params.summary,
       });
       if (result !== 'stale') {
         if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);
@@ -454,36 +498,98 @@ export class SkillRegistryService {
   };
 
   /**
-   * What an update based on `baseVersion` touches that a later version changed
-   * — the body, the description or one of the files it edits — or undefined
-   * when the update can be applied on top of `latest` as it is. A base version
-   * that cannot be read counts as a conflict.
+   * Settles an update based on `baseVersion` against a later version. What only
+   * one of them changed is taken from that one; a text both changed is merged
+   * line by line. Edits to the same lines, the description, a removed or a
+   * binary file, or a base version that cannot be read, are a conflict.
    */
-  private findUpdateConflict = async (
+  private rebaseUpdate = async (
     latest: RegistrySkill,
     baseVersion: number,
     params: { body?: string; description?: string; files?: SkillFileEdits },
-  ): Promise<string | undefined> => {
+  ): Promise<SkillUpdateContent | { conflict: SkillUpdateConflict }> => {
     const base = await this.model.findVersion(latest.id, baseVersion);
-    if (!base) return `version ${baseVersion} is not available`;
+    if (!base) return { conflict: { what: `version ${baseVersion} is not available, and it` } };
 
-    if (params.body !== undefined && (base.content ?? '') !== (latest.content ?? ''))
-      return 'SKILL.md';
-    if (
+    const isUnchanged = (path: string) =>
+      base.resources?.[path]?.fileHash === latest.resources?.[path]?.fileHash;
+    const latestBody = latest.content ?? '';
+    const descriptionChanged =
       params.description !== undefined &&
-      (base.manifest?.description ?? '') !== (latest.description ?? '')
-    )
-      return 'the description';
+      (base.manifest?.description ?? '') !== (latest.description ?? '');
+    const bodyChanged = params.body !== undefined && (base.content ?? '') !== latestBody;
 
+    // A retry on the latest version is not checked against `baseVersion` again.
+    // So the text goes along only when it is all this update has to be redone
+    // on; with more parts changed, the caller has to read the whole skill.
     const paths = [
-      ...(params.files?.upsert ?? []).map((file) => file.path),
       ...(params.files?.remove ?? []),
+      ...(params.files?.upsert ?? []).map((file) => file.path),
     ];
-    for (const path of paths)
-      if (base.resources?.[path]?.fileHash !== latest.resources?.[path]?.fileHash)
-        return `"${path}"`;
+    const changedParts =
+      Number(descriptionChanged) +
+      Number(bodyChanged) +
+      paths.filter((path) => !isUnchanged(path)).length;
+    const conflictOn = (path: string, what: string, content?: string) => ({
+      conflict: {
+        ...(content !== undefined &&
+          changedParts === 1 && {
+            latest: { content, path, version: latest.latestVersion ?? 0 },
+          }),
+        what,
+      },
+    });
 
-    return undefined;
+    if (descriptionChanged)
+      return conflictOn('description', 'the description', latest.description ?? '');
+
+    let { body } = params;
+    if (body !== undefined && bodyChanged) {
+      body = mergeText(base.content ?? '', body, latestBody, { keepBothInsertions: true });
+      if (body === undefined) return conflictOn('SKILL.md', 'SKILL.md', latestBody);
+    }
+
+    for (const path of params.files?.remove ?? [])
+      if (!isUnchanged(path)) return conflictOn(path, `"${path}"`);
+
+    const upserts: SkillFileInput[] = [];
+    for (const file of params.files?.upsert ?? []) {
+      if (isUnchanged(file.path)) {
+        upserts.push(file);
+        continue;
+      }
+
+      const [before, now] = await Promise.all([
+        this.readText(base.resources, file.path),
+        this.readText(latest.resources, file.path),
+      ]);
+      const content =
+        before === undefined || now === undefined
+          ? undefined
+          : mergeText(before, file.content, now, {
+              keepBothInsertions: isProse(file.path),
+            });
+      if (content === undefined) return conflictOn(file.path, `"${file.path}"`, now);
+      upserts.push({ content, path: file.path });
+    }
+
+    return { body, upserts };
+  };
+
+  /** One file of a version as text; undefined when it is absent or binary. */
+  private readText = async (
+    resources: Record<string, SkillResourceMeta> | null | undefined,
+    path: string,
+  ): Promise<string | undefined> => {
+    const meta = resources?.[path];
+    if (!meta) return undefined;
+
+    const [file] = await this.readFiles({ [path]: meta });
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(file.data);
+    } catch {
+      return undefined;
+    }
   };
 
   /**
@@ -544,7 +650,71 @@ export class SkillRegistryService {
     return row;
   };
 
-  /** Moves an agent's own skill into the library; the agent keeps it through a binding. */
+  /**
+   * What stands in the way of making a library skill this agent's own, for the
+   * dialog that offers it; undefined when nothing does. Takes edit access to the
+   * agent, like the move. The caller checks the right to manage the skill.
+   */
+  checkMoveToAgent = async (
+    agentId: string,
+    skill: MovableSkill,
+  ): Promise<SkillMoveBlocker | undefined> => {
+    const { visibility } = await this.resolveAgent(agentId, 'write');
+    return this.model.checkMoveToAgent(agentId, skill, visibility);
+  };
+
+  /**
+   * Makes a library skill one agent's own, the reverse of
+   * {@link promoteAgentSkill}: the same row, files and history, no longer in the
+   * library. Refused (`IN_USE`) while another agent, or the
+   * visitors of its share, use the skill. The caller
+   * checks the right to manage the skill.
+   */
+  moveSkillToAgent = async (agentId: string, skillId: string): Promise<RegistrySkill> => {
+    const { visibility } = await this.resolveAgent(agentId, 'write');
+    const nameTaken = () =>
+      new SkillRegistryError(
+        'NAME_TAKEN',
+        'This agent already has a skill of its own with this name; rename one of them first.',
+      );
+
+    let result: Awaited<ReturnType<AgentSkillRegistryModel['moveToAgent']>>;
+    try {
+      result = await this.model.moveToAgent({
+        agentId,
+        identifier: buildAgentSkillIdentifier,
+        skillId,
+        visibility,
+      });
+    } catch (error) {
+      // The agent got a skill of this name after the check.
+      if (isUniqueViolation(error)) throw nameTaken();
+      throw error;
+    }
+    if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skillId}`);
+    if ('skill' in result) return result.skill;
+
+    switch (result.blocker.kind) {
+      case 'name-taken': {
+        throw nameTaken();
+      }
+      case 'other-member': {
+        throw new SkillRegistryError(
+          'FORBIDDEN',
+          'Another member added this skill, so a private agent cannot take it.',
+        );
+      }
+      case 'in-use': {
+        const { agents: users, hidden } = result.blocker;
+        throw new SkillRegistryError(
+          'IN_USE',
+          `${users.length + hidden} other agent(s), or the visitors of their share, use this skill; turn it off for them first.`,
+        );
+      }
+    }
+  };
+
+  /** Moves an agent's own skill into the library; the agent keeps it turned on. */
   promoteAgentSkill = async (
     agentId: string,
     skillId: string,
@@ -556,9 +726,7 @@ export class SkillRegistryService {
       row = await this.model.promoteToLibrary(agentId, skillId, visibility);
     } catch (error) {
       // The library already has a skill of this name (unique per owner / workspace).
-      const code =
-        (error as { code?: string }).code ?? (error as { cause?: { code?: string } }).cause?.code;
-      if (code === '23505')
+      if (isUniqueViolation(error))
         throw new SkillRegistryError(
           'NAME_TAKEN',
           'The skill library already has a skill with this name; rename one of them first.',

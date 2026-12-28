@@ -59,6 +59,7 @@ export class AgentModel {
 
   // **************** Plugins *************** //
 
+  listAllPluginModes = this.withContext(plugins.listAllPluginModes);
   listPluginModes = this.withContext(plugins.listPluginModes);
   setPluginMode = this.withContext(plugins.setPluginMode);
   removePluginFromLibraryAgents = this.withContext(plugins.removePluginFromLibraryAgents);
@@ -68,6 +69,7 @@ export class AgentModel {
   getAgentToolPolicy = this.withContext(find.getAgentToolPolicy);
   getAgentDisplayFields = this.withContext(find.getAgentDisplayFields);
   getAgentVisibility = this.withContext(find.getAgentVisibility);
+  getRunAgentAccess = this.withContext(find.getRunAgentAccess);
   existsById = this.withContext(find.existsById);
   existsOwnedById = this.withContext(find.existsOwnedById);
   getAgentModelConfig = this.withContext(find.getAgentModelConfig);

@@ -1,6 +1,7 @@
 'use client';
 
-import { Flexbox, Text } from '@lobehub/ui';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
+import { ToolResultRow, ToolResultSection } from '@lobechat/shared-tool-ui/tool-result';
 import dayjs from 'dayjs';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,21 +11,23 @@ import {
   AutomationStatusTag,
 } from '@/features/Automations/AutomationStatus';
 import { summarizeArguments } from '@/features/Automations/formatArguments';
+import { resolveAutomationStatus } from '@/features/Automations/status';
+import ConnectorBrandIcon from '@/features/Connectors/ConnectorBrandIcon';
+import { useConnectorDisplay } from '@/features/Connectors/useConnectorDisplay';
 import { useAgentStore } from '@/store/agent';
 import { useToolStore } from '@/store/tool';
 import { connectorSelectors } from '@/store/tool/slices/connector';
 
 import type { McpEventSubscriptionSummary } from '../../types';
-import ConnectorEventLabel from './ConnectorEventLabel';
 
 interface SubscriptionSummaryProps {
-  /** Add the reason line when something is wrong (a single result, not a list row). */
+  /** A single result, not one of a list: say the state even when healthy, and why it is not. */
   detailed?: boolean;
   subscription: McpEventSubscriptionSummary;
 }
 
 /**
- * One subscription as the conversation shows it: the name people gave it, where
+ * One subscription as a row: the name people gave it, where
  * events come from (the fixed event it follows), the filter, its state, how long
  * it lasts and, when known, the topic its events run in. The status reads the
  * same as the settings list because both resolve it through `AutomationStatus`.
@@ -32,6 +35,7 @@ interface SubscriptionSummaryProps {
 const SubscriptionSummary = memo<SubscriptionSummaryProps>(({ detailed, subscription }) => {
   const { t } = useTranslation('plugin');
   const { identifier } = subscription.connector;
+  const connector = useConnectorDisplay(identifier, subscription.connector.name);
   // The tool result names the connector only by identifier. Resolve the row the
   // way the server does for this agent, so "Reconnect" opens the connector this
   // subscription actually uses — the agent's own copy when it has one.
@@ -57,23 +61,16 @@ const SubscriptionSummary = memo<SubscriptionSummaryProps>(({ detailed, subscrip
       ? subscription.name.trim()
       : undefined;
 
+  const status = resolveAutomationStatus(subscription);
+
   return (
-    <Flexbox gap={6}>
-      {title && (
-        <Text ellipsis weight={500}>
-          {title}
-        </Text>
-      )}
-      <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-        <ConnectorEventLabel
-          event={subscription.eventName}
-          fallbackName={subscription.connector.name}
-          identifier={subscription.connector.identifier}
-        />
-        <AutomationStatusTag item={subscription} />
-      </Flexbox>
-      <Text style={{ fontSize: 12 }} type={'secondary'}>
-        {[
+    <>
+      <ToolResultRow
+        descriptionRows={3}
+        title={title ?? subscription.eventName}
+        description={[
+          connector.name,
+          title && subscription.eventName,
           filter,
           lifetime,
           subscription.topic &&
@@ -91,14 +88,26 @@ const SubscriptionSummary = memo<SubscriptionSummaryProps>(({ detailed, subscrip
         ]
           .filter(Boolean)
           .join(' · ')}
-      </Text>
-      {detailed && (
-        <AutomationStatusReason
-          connector={{ agentId: connectorAgentId, identifier }}
-          item={subscription}
-        />
+        icon={
+          <ConnectorBrandIcon
+            avatar={connector.avatar}
+            identifier={connector.identifier}
+            name={connector.name}
+            size={ICON_SIZE.md}
+            sourceType={connector.sourceType}
+          />
+        }
+        tags={(detailed || status.kind !== 'active') && <AutomationStatusTag item={subscription} />}
+      />
+      {detailed && status.reasonKey && (
+        <ToolResultSection>
+          <AutomationStatusReason
+            connector={{ agentId: connectorAgentId, identifier }}
+            item={subscription}
+          />
+        </ToolResultSection>
       )}
-    </Flexbox>
+    </>
   );
 });
 

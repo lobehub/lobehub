@@ -1,5 +1,4 @@
 import type { ChannelMemberActorType } from './channel';
-import type { UIChatMessage } from './message/ui/chat';
 
 /** The member who asked for a Channel run: a person, or another Agent. */
 export interface ChannelRunTopicRequester {
@@ -20,8 +19,8 @@ export interface ChannelRunTopic {
   createdAt: Date;
   /**
    * The run executed as the Agent's owner for someone who may not use the Agent themselves (a
-   * shared Agent's requester). It is that person's conversation: the owner sees it listed, but
-   * cannot open or continue it.
+   * shared Agent's requester). It is that person's conversation: the owner opens and reads it, but
+   * cannot write to it.
    */
   forGuest?: boolean;
   id: string;
@@ -40,12 +39,8 @@ export interface ChannelRunTopic {
   updatedAt: Date;
 }
 
-/**
- * A Channel run topic with its transcript, read-only. Only released clients still read it: runs
- * now open as regular conversations.
- */
-export interface ChannelRunTopicDetail {
-  /** Requests carry the requester as their sender. */
-  messages: UIChatMessage[];
-  topic: ChannelRunTopic & { agentId: string };
-}
+/** What a Channel run topic has beyond a regular topic, as a row of its Agent's topic list. */
+export type ChannelRunTopicSource = Pick<
+  ChannelRunTopic,
+  'channel' | 'forGuest' | 'preview' | 'requester' | 'thread'
+>;

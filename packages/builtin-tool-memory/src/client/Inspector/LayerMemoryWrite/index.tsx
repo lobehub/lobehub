@@ -1,18 +1,11 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Check } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import { MemoryApiName } from '../../../types';
-
-const styles = stylex.create({ statusIcon: { marginBlockEnd: '-2px', marginInlineStart: '4px' } });
 
 type LayerIdKey = 'activityId' | 'contextId' | 'preferenceId';
 
@@ -37,11 +30,10 @@ const createUpdateInspector = (apiName: LayerUpdateApiName, displayName: string)
     const { t } = useTranslation('plugin');
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-          {t(`builtins.lobe-user-memory.apiName.${apiName}` as const)}
-        </span>
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        title={t(`builtins.lobe-user-memory.apiName.${apiName}` as const)}
+      />
     );
   });
   Inspector.displayName = displayName;
@@ -49,44 +41,19 @@ const createUpdateInspector = (apiName: LayerUpdateApiName, displayName: string)
   return Inspector;
 };
 
-/** Header of a remove*Memory call: names the removed id and confirms success. */
-const createRemoveInspector = (
-  apiName: LayerRemoveApiName,
-  idKey: LayerIdKey,
-  displayName: string,
-) => {
+/** Header of a remove*Memory call: names the removed id. */
+const createRemoveInspector = (apiName: LayerRemoveApiName, displayName: string) => {
   const Inspector = memo<LayerWriteInspectorProps>(
-    ({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState }) => {
+    ({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
       const { t } = useTranslation('plugin');
       const id = args?.id || partialArgs?.id;
-      const title = t(`builtins.lobe-user-memory.apiName.${apiName}` as const);
-
-      if (isArgumentsStreaming && !id) {
-        return (
-          <div className={inspectorTextStyles.root}>
-            <span className={shinyTextStyles.shinyText}>{title}</span>
-          </div>
-        );
-      }
-
       return (
-        <div className={inspectorTextStyles.root}>
-          <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-            {title}
-          </span>
-          {id && (
-            <>
-              :<span className={highlightTextStyles.warning}>{id}</span>
-            </>
-          )}
-          {!isLoading && pluginState?.[idKey] && (
-            <Check
-              className={stylex.props(styles.statusIcon).className}
-              color={cssVar.colorSuccess}
-              size="1em"
-            />
-          )}
-        </div>
+        <InspectorRow
+          active={isArgumentsStreaming || isLoading}
+          code={true}
+          subject={id}
+          title={t(`builtins.lobe-user-memory.apiName.${apiName}` as const)}
+        />
       );
     },
   );
@@ -101,7 +68,6 @@ export const UpdateContextMemoryInspector = createUpdateInspector(
 );
 export const RemoveContextMemoryInspector = createRemoveInspector(
   MemoryApiName.removeContextMemory,
-  'contextId',
   'RemoveContextMemoryInspector',
 );
 export const UpdatePreferenceMemoryInspector = createUpdateInspector(
@@ -110,7 +76,6 @@ export const UpdatePreferenceMemoryInspector = createUpdateInspector(
 );
 export const RemovePreferenceMemoryInspector = createRemoveInspector(
   MemoryApiName.removePreferenceMemory,
-  'preferenceId',
   'RemovePreferenceMemoryInspector',
 );
 export const UpdateActivityMemoryInspector = createUpdateInspector(
@@ -119,6 +84,5 @@ export const UpdateActivityMemoryInspector = createUpdateInspector(
 );
 export const RemoveActivityMemoryInspector = createRemoveInspector(
   MemoryApiName.removeActivityMemory,
-  'activityId',
   'RemoveActivityMemoryInspector',
 );

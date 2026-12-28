@@ -23,6 +23,10 @@ struct WindowInfo {
 std::vector<WindowInfo> ListWindows(std::string *error);
 // Where the window is now, in global points; false once it is gone.
 bool WindowFrame(uint32_t windowId, CGRect *frame, std::optional<std::string> *title);
+// The frontmost normal (layer 0) window under a global point, as a drop there would find it; false
+// over the desktop. Cheap enough to ask while a drag moves: it reads the window server's list, not
+// ScreenCaptureKit's.
+bool WindowAtPoint(CGPoint point, WindowInfo *window);
 // Brings the window and its app to the front so typed keys reach it. Needs Accessibility.
 bool FocusWindow(uint32_t windowId);
 

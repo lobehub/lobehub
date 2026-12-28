@@ -2,18 +2,17 @@
 
 import type { RunCommandState } from '@lobechat/tool-runtime';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox, Highlighter } from '@lobehub/ui';
-import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
+import { ToolResult, ToolResultCode, ToolResultNoOutput, ToolResultOutput } from '../../ToolResult';
 import { getDeviceCommand } from '../../utils/deviceCommand';
-import { getRunCommandDisplayCommand, getRunCommandStdout } from '../../utils/runCommand';
+import {
+  getCommandFailure,
+  getRunCommandDisplayCommand,
+  getRunCommandStdout,
+  isCommandFinished,
+} from '../../utils/runCommand';
 import DeviceCommandRender from '../DeviceCommand';
-import AnsiOutput from './AnsiOutput';
-
-const styles = stylex.create({
-  container: { overflow: 'hidden', paddingInlineStart: '8px', paddingInlineEnd: '0' },
-});
 
 interface RunCommandArgs {
   background?: boolean;
@@ -30,25 +29,20 @@ const RunCommand = memo<BuiltinRenderProps<RunCommandArgs, RunCommandState>>((pr
   }
 
   const output = getRunCommandStdout(pluginState, content);
-  const stderr = pluginState?.stderr;
+  const stderr = pluginState?.stderr?.trim();
   const command = getRunCommandDisplayCommand(args?.command);
 
+  if (!command && !output && !stderr) return null;
+
   return (
-    <Flexbox className={stylex.props(styles.container).className} gap={8}>
-      <Block gap={8} padding={8} variant={'outlined'}>
-        <Highlighter
-          wrap
-          language={'sh'}
-          showLanguage={false}
-          style={{ maxHeight: 200, overflow: 'auto', paddingInline: 8 }}
-          variant={'borderless'}
-        >
-          {command}
-        </Highlighter>
-        {output && <AnsiOutput text={output} />}
-        {stderr?.trim() && <AnsiOutput text={stderr} />}
-      </Block>
-    </Flexbox>
+    <ToolResult>
+      {command && <ToolResultCode language={'sh'}>{command}</ToolResultCode>}
+      {output && <ToolResultOutput>{output}</ToolResultOutput>}
+      {stderr && (
+        <ToolResultOutput error={!!getCommandFailure(pluginState)}>{stderr}</ToolResultOutput>
+      )}
+      {!output && !stderr && isCommandFinished(pluginState) && <ToolResultNoOutput />}
+    </ToolResult>
   );
 });
 

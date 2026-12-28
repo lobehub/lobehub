@@ -27,6 +27,18 @@ describe('TopicService channel history visibility', () => {
     );
   });
 
+  it('asks for channel topics when the filter lets them through', async () => {
+    const service = new TopicService();
+    await service.getTopics({ agentId: 'agent', excludeTriggers: ['cron'] });
+    await service.getTopics({ agentId: 'agent', includeTriggers: ['channel', 'bot'] });
+    await service.getTopics({ agentId: 'agent', includeTriggers: ['bot'] });
+
+    const calls = vi.mocked(lambdaClient.topic.getTopics.query).mock.calls.map(([input]) => input);
+    expect(calls[0]).toMatchObject({ excludeTriggers: ['cron'], includeChannelTopics: true });
+    expect(calls[1]).toMatchObject({ includeChannelTopics: true });
+    expect(calls[2]).toMatchObject({ includeChannelTopics: false });
+  });
+
   it('preserves existing trigger exclusions without duplicating channel', async () => {
     await new TopicService().getTopics({
       agentId: 'agent',

@@ -90,11 +90,18 @@ const prefixSchema = z
   .max(64)
   .regex(/^[\w.-]+$/, 'prefix may only contain letters, numbers, dot, underscore and dash');
 
+const REFUSAL_TRPC_CODES = {
+  conflict: 'CONFLICT',
+  invalid: 'BAD_REQUEST',
+  limit: 'TOO_MANY_REQUESTS',
+} as const;
+
 /**
  * Surface a service-layer refusal as a tRPC error the caller can act on.
  *
  * Only the service's recognized refusals are translated: a handle already bound
- * or a pool with nothing left is a CONFLICT, a request no state would admit (a
+ * or a pool with nothing left is a CONFLICT, a used-up allowance a
+ * TOO_MANY_REQUESTS, a request no state would admit (a
  * mount on a managed provider, a provider-owned field) a BAD_REQUEST. Anything
  * else — a provider 5xx, a database outage, a KeyVaults misconfiguration — is
  * the server's failure, so it stays an INTERNAL_SERVER_ERROR with a sanitized
@@ -105,7 +112,7 @@ const mapAccountError = (error: unknown, operation: string): never => {
   if (isAgentAccountError(error)) {
     throw new TRPCError({
       cause: error,
-      code: error.reason === 'conflict' ? 'CONFLICT' : 'BAD_REQUEST',
+      code: REFUSAL_TRPC_CODES[error.reason],
       message: error.message,
     });
   }
@@ -363,12 +370,19 @@ const emailRouter = router({
         });
       }
 
-      const { providerMessageId } = await ctx.agentAccountService.send(account.id, {
-        subject: input.subject,
-        text: input.text,
-        threadKey: input.threadKey,
-        to: input.to,
-      });
+      const { providerMessageId } = await ctx.agentAccountService
+        .send(account.id, {
+          subject: input.subject,
+          text: input.text,
+          threadKey: input.threadKey,
+          to: input.to,
+        })
+        .catch((error) => {
+          // Only the recognized refusals are restated; the provider's own reason for anything
+          // else (a malformed recipient, say) still reaches the caller as it is.
+          if (isAgentAccountError(error)) mapAccountError(error, 'send');
+          throw error;
+        });
 
       // The mail is out; recording it is bookkeeping. A failure here must not
       // turn a successful send into a reported failure.

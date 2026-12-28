@@ -9,7 +9,7 @@ import {
   ReactToolbarPlugin,
   ReactVideoPlugin,
 } from '@lobehub/editor';
-import { act, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,7 +35,14 @@ vi.mock('@lobehub/editor/react', () => ({
   Editor: Object.assign(
     vi.fn((props: any) => {
       editorProps.last = props;
-      return <div data-testid="editor" />;
+      return (
+        <div data-testid="editor">
+          <a href="https://example.com/docs">
+            <span>link</span>
+          </a>
+          <a href="#section">section</a>
+        </div>
+      );
     }),
     {
       withProps: (plugin: unknown, props: any) => {
@@ -141,7 +148,7 @@ describe('InternalEditor readonly state', () => {
 
     expect(container.firstElementChild).toHaveStyle({
       maxWidth: '100%',
-      overflow: 'hidden',
+      overflow: 'clip',
       width: '100%',
     });
   });
@@ -175,6 +182,36 @@ describe('InternalEditor readonly state', () => {
     render(<InternalEditor disabled editor={editor} />);
 
     expect(editorProps.last?.plugins).not.toContain(ReactToolbarPlugin);
+  });
+
+  describe('clicking a link', () => {
+    const click = (text: string) => {
+      const target = screen.getByText(text);
+      const event = createEvent.click(target);
+      fireEvent(target, event);
+      return { anchor: target.closest('a')!, followed: !event.defaultPrevented };
+    };
+
+    it('follows it into a new tab when the body is read-only', () => {
+      render(<InternalEditor editable={false} editor={editor} />);
+
+      const { anchor, followed } = click('link');
+      expect(followed).toBe(true);
+      expect(anchor.target).toBe('_blank');
+      expect(anchor.rel).toBe('noopener noreferrer');
+    });
+
+    it('stays on the page for an in-page target', () => {
+      render(<InternalEditor editable={false} editor={editor} />);
+
+      expect(click('section').followed).toBe(false);
+    });
+
+    it('leaves the click to the caret while editing', () => {
+      render(<InternalEditor editor={editor} />);
+
+      expect(click('link').followed).toBe(false);
+    });
   });
 
   describe('readonly selection items', () => {

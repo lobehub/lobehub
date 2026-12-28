@@ -26,7 +26,7 @@ func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, conf
 	// They act for any user the caller names, so only the main service may.
 	trusted := append([]connect.HandlerOption{connect.WithInterceptors(caller.Only(caller.MainService))}, options...)
 	mux.Handle(oidcv1connect.NewClientServiceHandler(&clients{
-		apps: apps.New(state, config.Vault), registrations: config.Flags.Registration,
+		apps: apps.New(state, config.Vault, config.Deployment.PublicURL != nil), registrations: config.Flags.Registration,
 	}, trusted...))
 	mux.Handle(oidcv1connect.NewGrantServiceHandler(&grants{store: state}, trusted...))
 	mux.Handle(oidcv1connect.NewInteractionServiceHandler(&interactions{oidc: oidc}, trusted...))

@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Center, Icon, Spin } from '@lobehub/ui';
+import { Button, Center, Icon } from '@lobehub/ui';
 import { Info, RefreshCw } from 'lucide-react';
 import { createContext, type ReactNode, use } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,21 +42,17 @@ export const AcceptanceScope = ({
 export const AcceptanceBundleGate = ({
   children,
   height = '100%',
+  loading,
 }: {
   children: ReactNode;
   height?: string | number;
+  loading: ReactNode;
 }) => {
   const { t } = useTranslation('verify');
   const { acceptanceId, embedded } = useAcceptanceScope();
   const { data, error, isLoading, mutate } = useAcceptanceBundle(acceptanceId);
 
-  if (isLoading && !data) {
-    return (
-      <Center height={height}>
-        <Spin size="large" />
-      </Center>
-    );
-  }
+  if (isLoading && !data) return loading;
 
   /**
    * A deleted acceptance and one that was never shared with this reader answer

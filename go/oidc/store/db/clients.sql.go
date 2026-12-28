@@ -13,11 +13,12 @@ const createClient = `-- name: CreateClient :one
 INSERT INTO oidc_clients (
   id, name, description, client_secret, redirect_uris, grants, response_types, scopes,
   token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri,
-  is_first_party, user_id, workspace_id, enabled
+  is_first_party, user_id, workspace_id, enabled, issuer_migrated_at
 ) VALUES (
   $1, $2, $3, $4, $5::text[], $6::text[], $7::text[], $8::text[],
   $9, $10, $11, $12, $13, $14,
-  false, $15, $16, $17
+  false, $15, $16, $17,
+  CASE WHEN $18::boolean THEN now() END
 ) RETURNING id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, issuer_migrated_at, accessed_at, created_at, updated_at
 `
 
@@ -39,6 +40,7 @@ type CreateClientParams struct {
 	UserID                  *string
 	WorkspaceID             *string
 	Enabled                 *bool
+	AtPublicUrl             bool
 }
 
 func (q *Queries) CreateClient(ctx context.Context, arg CreateClientParams) (OidcClient, error) {
@@ -60,6 +62,7 @@ func (q *Queries) CreateClient(ctx context.Context, arg CreateClientParams) (Oid
 		arg.UserID,
 		arg.WorkspaceID,
 		arg.Enabled,
+		arg.AtPublicUrl,
 	)
 	var i OidcClient
 	err := row.Scan(

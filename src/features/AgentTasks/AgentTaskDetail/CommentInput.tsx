@@ -83,6 +83,7 @@ const CommentInput = memo<{ taskId: string }>(({ taskId }) => {
             floatingToolbar={false}
             mentionOption={mentionOption}
             placeholder={t('taskDetail.commentPlaceholder')}
+            variant={'chat'}
             style={{
               fontSize: 14,
               maxWidth: '100%',

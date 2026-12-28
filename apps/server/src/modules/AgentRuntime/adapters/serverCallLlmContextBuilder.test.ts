@@ -1,8 +1,11 @@
 import type { AgentState, AgentWorldSnapshot, CallLLMPayload } from '@lobechat/agent-runtime';
 import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import type { ResolvedToolSet } from '@lobechat/context-engine';
 import type { ContextReplaySnapshot } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 
 import type { RuntimeExecutorContext } from '../context';
 import { buildServerCallLlmContext } from './serverCallLlmContextBuilder';
@@ -238,6 +241,47 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
       ],
       knowledgeBases: [{ id: 'kb-visible', name: 'Visible KB' }],
     });
+  });
+
+  it.each([
+    ['a group', { isDirectMessage: false }, ['file-open']],
+    ['a direct message of the owner', { isDirectMessage: true }, ['file-open', 'file-private']],
+  ])('sends the attached files %s may use', async (_, conversation, expected) => {
+    const listHidden = vi
+      .spyOn(AgentDocumentModel.prototype, 'listHiddenDocumentIds')
+      .mockImplementation(async function (this: any) {
+        return this.ctx.documentAccessScope.excludePrivate ? ['file-private'] : [];
+      });
+    const files = ['file-open', 'file-private'].map((id) => ({
+      content: id,
+      enabled: true,
+      id,
+      name: id,
+    }));
+
+    await buildServerCallLlmContext({
+      ctx: createCtx({
+        botContext: {
+          applicationId: 'app',
+          isOwner: true,
+          platform: 'feishu',
+          platformThreadId: 'thread',
+          senderExternalUserId: 'owner',
+          ...conversation,
+        },
+      }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        world: { agent: { ...agent, files } as unknown as AgentWorldSnapshot['agent'] },
+      }),
+      tooling,
+    });
+
+    const { fileContents } = serverMessagesEngineMock.mock.calls[0][0].knowledge;
+    expect(fileContents.map(({ fileId }: { fileId: string }) => fileId)).toEqual(expected);
+    listHidden.mockRestore();
   });
 
   it('forwards the project instructions off the world snapshot', async () => {
@@ -647,6 +691,48 @@ describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the sn
 
     expect(engineInput().additionalContexts).toBeUndefined();
     expect(engineInput().sandboxChanges).toBeUndefined();
+  });
+});
+
+describe('buildServerCallLlmContext - Channel progress reminder', () => {
+  const startedMinutesAgo = (minutes: number) =>
+    new Date(Date.now() - minutes * 60_000).toISOString();
+  const channelTooling = {
+    ...tooling,
+    resolved: {
+      ...tooling.resolved,
+      promptManifestMap: {
+        [ChannelIdentifier]: {
+          api: [{ name: ChannelApiName.postMessage, parameters: { properties: { progress: {} } } }],
+        },
+      },
+    },
+  } as unknown as ServerCallLlmTooling;
+  const tailsOf = async (overrides: Partial<AgentState>) => {
+    await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'gemini',
+      provider: 'google',
+      state: createState({ createdAt: startedMinutesAgo(6), ...overrides }),
+      tooling: channelTooling,
+    });
+    const contexts = serverMessagesEngineMock.mock.calls.at(-1)![0].additionalContexts ?? [];
+    return contexts.map(({ wrapper }: { wrapper: { tag: string } }) => wrapper.tag);
+  };
+  const channel = { agentId: 'agent-1', trigger: 'channel' } as AgentState['origin'];
+
+  it('reminds a Channel run that has been silent for five minutes', async () => {
+    expect(await tailsOf({ origin: channel })).toEqual(['progress_reminder']);
+    expect(await tailsOf({ createdAt: startedMinutesAgo(4), origin: channel })).toEqual([]);
+  });
+
+  it('leaves other runs alone, a sub-agent and a run that is wrapping up included', async () => {
+    expect(await tailsOf({ origin: { agentId: 'agent-1', trigger: 'chat' } as never })).toEqual([]);
+    expect(
+      await tailsOf({ origin: { ...channel, lineage: { isSubAgent: true } } as never }),
+    ).toEqual([]);
+    expect(await tailsOf({ forceFinish: true, origin: channel })).toEqual([]);
   });
 });
 

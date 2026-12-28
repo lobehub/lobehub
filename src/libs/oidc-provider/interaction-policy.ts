@@ -4,6 +4,7 @@ import { interactionPolicy, type KoaContextWithOIDC } from 'oidc-provider';
 
 import { needsWebSessionLogin } from './acceptanceReview';
 import { isApi, isOpened, WHOLE_API_SCOPE } from './businessResources';
+import { isUrlClient } from './urlClients';
 
 const { base, Check } = interactionPolicy;
 const log = debug('lobe-oidc:interaction-policy');
@@ -89,6 +90,21 @@ export const createInteractionPolicy = () => {
         'interaction_required',
         (ctx) =>
           needsDesktopConfirmation(ctx.oidc.client?.clientId, ctx.oidc.result)
+            ? Check.REQUEST_PROMPT
+            : Check.NO_NEED_TO_PROMPT,
+      ),
+    );
+    consentPrompt.checks.add(
+      // Any program on the user's computer can take the name of a client that runs there, and the
+      // library only asks each time when the client's document says that it is a native one.
+      new Check(
+        'url_client_prompt',
+        'clients identified by a URL require End-User interaction',
+        'interaction_required',
+        ({ oidc }) =>
+          isUrlClient(oidc.client?.clientId) &&
+          oidc.params?.response_type !== 'none' &&
+          !oidc.result?.consent
             ? Check.REQUEST_PROMPT
             : Check.NO_NEED_TO_PROMPT,
       ),

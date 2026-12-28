@@ -26,6 +26,7 @@ import { useDocumentComments } from '../DocumentComments/context';
 import EditingIndicator from '../EditingIndicator';
 import { useIsHtmlPage } from '../HtmlPageBody';
 import { usePageAgentPanelControl } from '../RightPanel/OverrideContext';
+import StartEditingButton from '../StartEditingButton';
 import { selectors, usePageEditorStore } from '../store';
 import Breadcrumb from './Breadcrumb';
 import PresenceStack from './PresenceStack';
@@ -52,6 +53,7 @@ const Header = memo(() => {
     s.parentId,
     s.onBack,
   ]);
+  const [reading, onStartEditing] = usePageEditorStore((s) => [s.reading, s.onStartEditing]);
   const rightPanelMode = usePageEditorStore(selectors.rightPanelMode);
   const isHtmlPage = useIsHtmlPage(documentId);
   const { allowed: hasEditPermission } = usePermission('edit_own_content');
@@ -113,6 +115,7 @@ const Header = memo(() => {
             // A phone header has room for the title and the actions, not the
             // save status.
             !mobile &&
+            !reading &&
             documentId && <AutoSaveHint documentId={documentId} style={{ marginLeft: 6 }} />
           )}
         </>
@@ -121,6 +124,9 @@ const Header = memo(() => {
         <>
           <EditingIndicator />
           {!mobile && <PresenceStack />}
+          {reading && !isHtmlPage && onStartEditing && (
+            <StartEditingButton onClick={onStartEditing} />
+          )}
           {documentId && <ShareButton documentId={documentId} />}
           {/* Three-dot menu */}
           <DropdownMenu

@@ -83,6 +83,33 @@ bool WindowFrame(uint32_t windowId, CGRect *frame, std::optional<std::string> *t
   return found;
 }
 
+bool WindowAtPoint(CGPoint point, WindowInfo *window) {
+  CFArrayRef list = CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+  if (!list) return false;
+  bool found = false;
+  const int self = getpid();
+  // Front to back, so the first window that contains the point is the one on top there.
+  for (NSDictionary *info in (__bridge NSArray *)list) {
+    if ([info[(__bridge NSString *)kCGWindowLayer] intValue] != 0) continue;
+    if ([info[(__bridge NSString *)kCGWindowAlpha] doubleValue] <= 0) continue;
+    const int pid = [info[(__bridge NSString *)kCGWindowOwnerPID] intValue];
+    if (pid == self) continue;
+    CGRect bounds;
+    NSDictionary *rect = info[(__bridge NSString *)kCGWindowBounds];
+    if (!rect || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)rect, &bounds)) continue;
+    if (!CGRectContainsPoint(bounds, point)) continue;
+    window->id = [info[(__bridge NSString *)kCGWindowNumber] unsignedIntValue];
+    window->pid = pid;
+    window->app = Utf8(info[(__bridge NSString *)kCGWindowOwnerName]);
+    window->frame = bounds;
+    found = true;
+    break;
+  }
+  CFRelease(list);
+  return found;
+}
+
 bool FocusWindow(uint32_t windowId) {
   int pid = OwnerPid(windowId);
   if (pid <= 0) return false;

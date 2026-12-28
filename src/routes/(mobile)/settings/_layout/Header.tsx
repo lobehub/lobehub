@@ -7,29 +7,21 @@ import { useTranslation } from 'react-i18next';
 import { useMatch, useParams, useSearchParams } from 'react-router';
 
 import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
+import { SETTINGS_TAB_TITLE_KEYS } from '@/features/Settings/features/tabTitles';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useShowMobileWorkspace } from '@/hooks/useShowMobileWorkspace';
 import { useAgentStore } from '@/store/agent';
 import { SettingsTabs } from '@/store/global/initialState';
 import { mobileHeaderSticky } from '@/styles/mobileHeader';
 
-// Explicit tab → i18n key map. Covers:
-// - Cross-namespace entries (subscription / auth).
-// - Kebab-case SettingsTabs (e.g. 'service-model') whose URL slug doesn't match the camelCase locale key.
-//   Without an explicit entry, `setting:tab.${tab}` would resolve to a missing key and render the raw string.
-// - Profile: prefer shorter "Profile" (`auth:profile.title`) over "My Account" (`auth:tab.profile`) on mobile.
-const TAB_TITLE_KEY: Partial<Record<SettingsTabs, string>> = {
-  [SettingsTabs.Billing]: 'subscription:tab.billing',
-  [SettingsTabs.Credits]: 'subscription:tab.credits',
-  [SettingsTabs.Labs]: 'labs:title',
-  [SettingsTabs.Plans]: 'subscription:tab.plans',
-  [SettingsTabs.Profile]: 'auth:profile.title',
-  [SettingsTabs.Referral]: 'subscription:tab.referral',
-  [SettingsTabs.ServiceModel]: 'setting:tab.serviceModel',
-  [SettingsTabs.Stats]: 'auth:tab.stats',
-  [SettingsTabs.SystemTools]: 'setting:tab.systemTools',
-  [SettingsTabs.Usage]: 'subscription:tab.usage',
+// Titles that differ from the desktop header's; every other tab shares its table,
+// so a tab added there never shows a raw key here.
+const MOBILE_TAB_TITLE_KEY: Partial<Record<SettingsTabs, string>> = {
+  [SettingsTabs.Devices]: 'setting:tab.devices',
 };
+
+const getTabTitleKey = (tab: SettingsTabs) =>
+  MOBILE_TAB_TITLE_KEY[tab] ?? SETTINGS_TAB_TITLE_KEYS[tab]?.join(':');
 
 const WORKSPACE_TAB_TITLE_KEY: Record<string, string> = {
   'audit-log': 'setting:workspaceSetting.tab.auditLog',
@@ -90,7 +82,7 @@ const Header = memo(() => {
     SettingsTabs | undefined;
   const tabTitleKey = tab
     ? (WORKSPACE_TAB_TITLE_KEY[workspaceTab ?? ''] ??
-      TAB_TITLE_KEY[tab] ??
+      getTabTitleKey(tab) ??
       `setting:tab.${camelCaseSlug(tab)}`)
     : 'setting:tab.all';
   // i18next's strict key union rejects dynamic strings. `Parameters<typeof t>[0]` would push TS

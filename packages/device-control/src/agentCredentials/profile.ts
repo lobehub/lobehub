@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, copyFile, lstat, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -44,6 +54,22 @@ const CLAUDE_SETTINGS_AUTH_KEYS = ['apiKeyHelper', 'awsAuthRefresh', 'awsCredent
 /** Linked so the run sees the user's live copies. */
 const CLAUDE_LINKED_ENTRIES = ['CLAUDE.md', 'agents', 'commands', 'plugins', 'skills'];
 const CODEX_LINKED_ENTRIES = ['AGENTS.md', 'prompts', 'skills'];
+/** Non-secret Antigravity customization entries under `~/.gemini` and `~/.gemini/antigravity-cli`. */
+const ANTIGRAVITY_GEMINI_LINKED_ENTRIES = ['GEMINI.md', 'config'];
+const ANTIGRAVITY_APP_LINKED_ENTRIES = ['conversations'];
+
+/** Settings keys in `antigravity-cli/settings.json` that pick a provider or login. */
+const ANTIGRAVITY_SETTINGS_AUTH_KEYS = [
+  'apiKey',
+  'auth',
+  'authType',
+  'cloudCodeEndpoint',
+  'geminiApiKey',
+  'googleApiKey',
+  'googleGeminiBaseUrl',
+  'modelProvider',
+  'oauth',
+];
 
 /**
  * Top-level Codex config keys that pick a login method, a credential store,
@@ -339,4 +365,50 @@ export const seedCodexProfile = async (
   );
 
   await linkEntries(userHome, managedHome, CODEX_LINKED_ENTRIES);
+};
+
+/**
+ * Isolated `antigravity-cli/settings.json` for a Gemini relay run: keeps the
+ * user's non-auth settings while pinning `modelProvider: "gemini"` so `agy`
+ * routes through `GOOGLE_GEMINI_BASE_URL` / `GEMINI_API_KEY` instead of OAuth.
+ */
+export const buildAntigravityRelaySettings = (
+  userSettings: Record<string, unknown> | undefined,
+): Record<string, unknown> => {
+  const next: Record<string, unknown> = userSettings ? { ...userSettings } : {};
+  for (const key of ANTIGRAVITY_SETTINGS_AUTH_KEYS) delete next[key];
+  next.modelProvider = 'gemini';
+  return next;
+};
+
+/**
+ * Seed the isolated `--gemini-dir` an Antigravity relay run uses from the
+ * user's `~/.gemini`. Links non-secret customizations (`config`, `GEMINI.md`,
+ * `antigravity-cli/conversations`) while never copying or linking OAuth tokens
+ * (`antigravity-oauth-token*`, `oauth_creds.json`) and never modifying the
+ * user's real `~/.gemini/antigravity-cli/settings.json`.
+ */
+export const seedAntigravityProfile = async (
+  managedGeminiDir: string,
+  { homeDir = os.homedir() }: SeedProfileOptions,
+) => {
+  const userGeminiDir = path.join(homeDir, '.gemini');
+  if (isSameDir(userGeminiDir, managedGeminiDir)) {
+    throw new Error('Refusing to seed Antigravity relay profile into the user Gemini directory');
+  }
+
+  const userAppDir = path.join(userGeminiDir, 'antigravity-cli');
+  const managedAppDir = path.join(managedGeminiDir, 'antigravity-cli');
+  await mkdir(managedAppDir, { mode: 0o700, recursive: true });
+  await chmod(managedAppDir, 0o700);
+
+  const userSettings = await readJsonObject(path.join(userAppDir, 'settings.json'));
+  // Not best-effort: without `modelProvider: "gemini"`, agy falls back to OAuth.
+  await writePrivate(
+    path.join(managedAppDir, 'settings.json'),
+    `${JSON.stringify(buildAntigravityRelaySettings(userSettings), null, 2)}\n`,
+  );
+
+  await linkEntries(userGeminiDir, managedGeminiDir, ANTIGRAVITY_GEMINI_LINKED_ENTRIES);
+  await linkEntries(userAppDir, managedAppDir, ANTIGRAVITY_APP_LINKED_ENTRIES);
 };

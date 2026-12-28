@@ -13,6 +13,9 @@ func TestValidateNamesTheMissingSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	slots := business.Default()
+	if slots.Pages != nil {
+		t.Fatal("the pages of the open-source program are at AppURL")
+	}
 	slots.Rules = nil
 	if err := slots.Validate(); err == nil || !strings.Contains(err.Error(), "Rules") {
 		t.Fatalf("got %v", err)

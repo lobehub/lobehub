@@ -27,6 +27,7 @@ vi.mock('@/database/models/workspace', () => ({
   }),
 }));
 // A pre-configured auth config short-circuits the discovery branch.
+vi.mock('@/server/services/inboundWebhook/lifecycle', () => ({ removeByConnector: vi.fn() }));
 vi.mock('@/config/composio', () => ({ getServerComposioAuthConfigId: () => 'auth-cfg-1' }));
 vi.mock('@/libs/composio', () => ({
   getComposioClient: () => ({
@@ -73,6 +74,14 @@ describe('composioRouter — workspace scoping (workspace-agent connector bug)',
       // The shared row only (the lookup a create of a new row uses).
       findScopedByIdentifier: vi.fn().mockResolvedValue(null),
       delete: vi.fn().mockResolvedValue(undefined),
+      // Every row here holds one account, so removing it removes the connection.
+      getComposioAccountModel: () => ({
+        deleteWithAccounts: async (id: string, accountIds: string[]) => {
+          await connectorModelMock.delete(id);
+          return { accountIds, deleted: true };
+        },
+        remove: async () => 'last',
+      }),
       // By default the account a write names is held by the row the write
       // resolves (the implementation is read without recording a lookup call).
       queryComposioAccountHolders: vi.fn(async () => {
@@ -392,8 +401,11 @@ describe('composioRouter — workspace scoping (workspace-agent connector bug)',
       });
 
       expect(pluginModelMock.queryComposioMirrors).toHaveBeenCalledWith(['gmail']);
-      expect(composioClientMocks.deleteAccount).toHaveBeenCalledWith('acc-legacy');
-      expect(connectorModelMock.delete).toHaveBeenCalledWith('conn-shared');
+      // Only the connection it names goes: the shared connector holds other
+      // accounts, which stay authorized
+      expect(composioClientMocks.deleteAccount.mock.calls).toEqual([['acc-legacy']]);
+      expect(pluginModelMock.deleteComposioMirrors).toHaveBeenCalledWith('gmail', 'acc-legacy');
+      expect(connectorModelMock.delete).not.toHaveBeenCalled();
     });
 
     it('never treats an agent connection as a legacy one', async () => {

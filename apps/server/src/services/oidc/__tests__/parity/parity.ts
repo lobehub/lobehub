@@ -62,7 +62,8 @@ export const describeParity = (
     let node: MainService;
 
     beforeAll(async () => {
-      running = await startServices(serverUrl!, name, extra);
+      // The provider in Node has no domain of its own, and new apps would only use it.
+      running = await startServices(serverUrl!, name, { OIDC_PUBLIC_URL: '', ...extra });
       node = await startMainService(running.database.db, running.env);
     }, 180_000);
 

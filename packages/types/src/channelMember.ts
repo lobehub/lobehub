@@ -61,7 +61,10 @@ export interface ChannelPublicMember {
   username: string | null;
   /**
    * Agent members only: the Agent's own word for working (`chatConfig.workingStatusText`), shown
-   * in place of the default working state; null when it sets none.
+   * in place of the default working state; null when it sets none. The first one when there are
+   * several, for clients that predate `workingStatusTexts`.
    */
   workingStatusText?: string | null;
+  /** Every text of `workingStatusText`, when there are several: each reply takes one of them. */
+  workingStatusTexts?: string[];
 }

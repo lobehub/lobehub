@@ -604,7 +604,12 @@ export const botWakeKeys = {
     'botWake:decisions',
     (
       botId: string,
-      filters: { followupOnly: boolean; outcome?: string; unmarkedOnly: boolean },
+      filters: {
+        flaggedOnly?: boolean;
+        followupOnly: boolean;
+        outcome?: string;
+        unmarkedOnly: boolean;
+      },
       page: number,
     ) => [
       'botWake:decisions',
@@ -612,6 +617,7 @@ export const botWakeKeys = {
       filters.outcome ?? null,
       filters.followupOnly,
       filters.unmarkedOnly,
+      filters.flaggedOnly ?? false,
       page,
     ],
   ),

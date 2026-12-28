@@ -5,6 +5,8 @@ import { isResponsesAPIModel } from '../../providers/openai/modelId';
 export interface ShouldUseResponsesAPIParams {
   /** Context for logging (e.g., 'chat', 'generateObject', 'tool calling') */
   context?: string;
+  /** Id prefixes that use the Responses API only while `userApiMode` is unset */
+  defaultResponseModels?: string[];
   /** Factory/instance level useResponse flag */
   flagUseResponse?: boolean;
   /** Factory/instance level model patterns for Responses API */
@@ -26,6 +28,7 @@ export const shouldUseResponsesAPI = (
   logPrefix: string,
 ): boolean => {
   const {
+    defaultResponseModels,
     model,
     userApiMode,
     responseApi,
@@ -96,6 +99,17 @@ export const shouldUseResponsesAPI = (
       log('using Responses API: model %s matches useResponseModels config', model);
       return true;
     }
+  }
+
+  // Priority 6: The provider card's default for this model. Unlike useResponseModels it does
+  // not narrow an explicit userApiMode=responses, which returned above.
+  const lowerCaseModel = model?.toLowerCase();
+  if (
+    lowerCaseModel &&
+    defaultResponseModels?.some((prefix) => lowerCaseModel.startsWith(prefix.toLowerCase()))
+  ) {
+    log('using Responses API: model %s matches defaultResponseModels', model);
+    return true;
   }
 
   log('using Chat Completions API for %s', context);

@@ -32,6 +32,7 @@ import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { readTaskSkillIds } from '@/server/services/userSkill';
 
 import { buildTaskPrompt } from './buildTaskPrompt';
+import { taskRunCredentialMetadata } from './credentialAllowance';
 import {
   isSameTopicExecution,
   resolveRunDeviceId,
@@ -281,6 +282,7 @@ export class TaskRunnerService {
 
       const {
         acceptanceEnabled,
+        context: promptContext,
         fileIds: attachmentFileIds,
         prompt,
       } = await buildTaskPrompt(
@@ -441,7 +443,15 @@ export class TaskRunnerService {
         onOperationCreated: async (operationId) => {
           await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(
             operationId,
-            taskRunMetadata(task.id, trigger),
+            {
+              ...taskRunMetadata(task.id, trigger),
+              // Keys the responsible person allowed on the Task, for a tick of the Task as it is.
+              ...taskRunCredentialMetadata(task, {
+                context: promptContext,
+                extraPrompt,
+                trigger,
+              }),
+            },
           );
           await onOperationCreated?.(operationId);
         },

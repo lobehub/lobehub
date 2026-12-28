@@ -10,6 +10,7 @@
 #import "Cursor.h"
 #import "DisplayInput.h"
 #import "DisplaySource.h"
+#import "KeyCapture.h"
 #import "WindowList.h"
 #import "OpusEncoder.h"
 #import "Pasteboard.h"
@@ -446,6 +447,41 @@ class AudioTap : public Napi::ObjectWrap<AudioTap> {
   bool closed_ = false;
 };
 
+// new KeyCapture(): takes every key from macOS for this app until close(); throws without permission.
+class KeyCaptureWrap : public Napi::ObjectWrap<KeyCaptureWrap> {
+ public:
+  static void Init(Napi::Env env, Napi::Object exports) {
+    Napi::Function fn = DefineClass(env, "KeyCapture", {InstanceMethod("close", &KeyCaptureWrap::Close)});
+    exports.Set("KeyCapture", fn);
+  }
+
+  KeyCaptureWrap(const Napi::CallbackInfo &info) : Napi::ObjectWrap<KeyCaptureWrap>(info) {
+    std::string error;
+    if (!capture_.Start(&error)) Napi::Error::New(info.Env(), error).ThrowAsJavaScriptException();
+  }
+
+ private:
+  Napi::Value Close(const Napi::CallbackInfo &info) {
+    capture_.Stop();
+    return info.Env().Undefined();
+  }
+
+  KeyCapture capture_;
+};
+
+// keyCapturePermissions(): what taking the keyboard needs, checked without prompting.
+Napi::Value KeyCapturePermissionsJs(const Napi::CallbackInfo &info) {
+  Napi::Object out = Napi::Object::New(info.Env());
+  out.Set("inputMonitoring", KeyCapture::HasListenAccess());
+  out.Set("accessibility", KeyCapture::HasPostAccess());
+  return out;
+}
+
+Napi::Value RequestKeyCapturePermissionsJs(const Napi::CallbackInfo &info) {
+  KeyCapture::RequestAccess();
+  return KeyCapturePermissionsJs(info);
+}
+
 // new DisplayInput(); every method runs on the JS thread.
 class DisplayInputWrap : public Napi::ObjectWrap<DisplayInputWrap> {
  public:
@@ -568,6 +604,21 @@ Napi::Value WindowFrameJs(const Napi::CallbackInfo &info) {
   return result;
 }
 
+// windowAtPoint(x, y): { id, app, frame } of the window on top at that global point, or null.
+Napi::Value WindowAtPointJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsNumber()) return env.Null();
+  WindowInfo window;
+  const CGPoint point = CGPointMake(info[0].As<Napi::Number>().DoubleValue(),
+                                    info[1].As<Napi::Number>().DoubleValue());
+  if (!WindowAtPoint(point, &window)) return env.Null();
+  Napi::Object result = Napi::Object::New(env);
+  result.Set("id", window.id);
+  result.Set("app", window.app);
+  result.Set("frame", FrameToJs(env, window.frame));
+  return result;
+}
+
 // focusWindow(id): whether the window was raised with its app brought to the front.
 Napi::Value FocusWindowJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
@@ -680,9 +731,13 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   SimulatorInput::Init(env, exports);
   DisplayInputWrap::Init(env, exports);
   AudioTap::Init(env, exports);
+  KeyCaptureWrap::Init(env, exports);
+  exports.Set("keyCapturePermissions", Napi::Function::New(env, KeyCapturePermissionsJs));
+  exports.Set("requestKeyCapturePermissions", Napi::Function::New(env, RequestKeyCapturePermissionsJs));
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("listWindows", Napi::Function::New(env, ListWindowsJs));
   exports.Set("windowFrame", Napi::Function::New(env, WindowFrameJs));
+  exports.Set("windowAtPoint", Napi::Function::New(env, WindowAtPointJs));
   exports.Set("focusWindow", Napi::Function::New(env, FocusWindowJs));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
   exports.Set("requestDisplayPermissions", Napi::Function::New(env, RequestDisplayPermissions));

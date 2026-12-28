@@ -10,6 +10,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useTaskStore } from '@/store/task';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 import { useDensityTokens } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { taskDetailPath } from '../shared/taskDetailPath';
 import { useTaskListOriginState } from '../shared/taskListOrigin';
@@ -129,6 +130,16 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
     </Tooltip>
   ) : null;
 
+  const subtaskProgressNode = (
+    <TaskSubtaskProgressTag
+      currentIdentifier={task.identifier}
+      progress={task.subtaskProgress}
+      subtasks={taskDetail?.subtasks}
+      onRequestSubtasks={handleRequestSubtasks}
+      onSubtaskClick={handleSubtaskClick}
+    />
+  );
+
   const titleRow = (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
       <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
@@ -150,13 +161,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
         </Text>
       )}
       {scheduledBadge}
-      <TaskSubtaskProgressTag
-        currentIdentifier={task.identifier}
-        progress={task.subtaskProgress}
-        subtasks={taskDetail?.subtasks}
-        onRequestSubtasks={handleRequestSubtasks}
-        onSubtaskClick={handleSubtaskClick}
-      />
+      {subtaskProgressNode}
       <TaskLabelChips labels={task.labels} />
     </Flexbox>
   );
@@ -218,13 +223,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
               {hasName ? task.name : task.identifier}
             </Text>
             {scheduledBadge}
-            <TaskSubtaskProgressTag
-              currentIdentifier={task.identifier}
-              progress={task.subtaskProgress}
-              subtasks={taskDetail?.subtasks}
-              onRequestSubtasks={handleRequestSubtasks}
-              onSubtaskClick={handleSubtaskClick}
-            />
+            {subtaskProgressNode}
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0}>
             <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
@@ -232,6 +231,57 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
             {projectNode}
             {scheduleNode}
             {timeNode}
+          </Flexbox>
+        </Block>
+      </ContextMenuTrigger>
+    );
+  }
+
+  // A phone row has no room for the title beside every tag, so the title keeps
+  // the first line to itself and the tags move to a second one.
+  if (isMobileSurface()) {
+    return (
+      <ContextMenuTrigger items={contextMenuItems} onContextMenu={handleContextMenuOpen}>
+        <Block
+          clickable
+          className={className}
+          gap={6}
+          paddingBlock={10}
+          paddingInline={12}
+          variant={'borderless'}
+          onClick={handleClick}
+          onPointerDown={hoverPrefetch.onPointerDown}
+        >
+          <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0}>
+            <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
+            <TaskStatusTag
+              scheduled={!!task.automationMode}
+              status={status}
+              taskIdentifier={task.id}
+            />
+            {privacyBadge}
+            {archivedBadge}
+            <Text ellipsis fontSize={rowFontSize} style={{ flex: 1, minWidth: 0 }} weight={500}>
+              {hasName ? task.name : task.identifier}
+            </Text>
+            {assigneeNode}
+          </Flexbox>
+          <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0} wrap={'wrap'}>
+            {hasName && (
+              <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+                {task.identifier}
+              </Text>
+            )}
+            {scheduledBadge}
+            {subtaskProgressNode}
+            {projectNode}
+            <TaskLabelChips labels={task.labels} max={2} />
+            {scheduleNode}
+            {time && (
+              <Text fontSize={12} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
+                {time}
+              </Text>
+            )}
           </Flexbox>
         </Block>
       </ContextMenuTrigger>

@@ -409,13 +409,16 @@ export const operateRouter = router({
         });
       }
       await assertDeviceOperable(ctx, input.deviceId, 'run a command');
-      const { grantId } = await assertDeviceExecAllowed(ctx, input.deviceId);
-      if (grantId) {
+      const { grantId, singleUse } = await assertDeviceExecAllowed(ctx, input.deviceId, {
+        consume: true,
+      });
+      if (grantId && !singleUse) {
         await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
       }
 
       const { expiresAt, token } = await signDeviceExecToken({
         deviceId: input.deviceId,
+        singleUse,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });

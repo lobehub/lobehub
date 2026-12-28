@@ -66,7 +66,7 @@ func TestDocumentClientRenewsItsAccess(t *testing.T) {
 			body, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key.Public()}})
 			return answer(200, string(body)), err
 		}
-		return answer(200, document(`,"grant_types":["authorization_code","refresh_token"],"response_types":["code"],
+		return answer(200, document(`,"logo_uri":"https://app.test/logo.png","grant_types":["authorization_code","refresh_token"],"response_types":["code"],
 			"token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_signing_alg":"RS256","jwks_uri":"https://app.test/keys"`)), nil
 	})
 	service := p.Direct()
@@ -170,6 +170,10 @@ func TestDocumentClientRenewsItsAccess(t *testing.T) {
 		if err := parsed.UnsafeClaimsWithoutVerification(&claims); err != nil || !claims.Audience.Contains(resource) || claims.Subject != "user_a" {
 			t.Errorf("renewed %+v, %v", claims, err)
 		}
+	}
+
+	if shown, err := p.Describe(t.Context(), documentID); err != nil || shown.Name != "App" || shown.LogoURI != "https://app.test/logo.png" {
+		t.Errorf("the pages show %+v, %v", shown, err)
 	}
 
 	// Access lasts beyond this visit, so what the user allowed before is no answer.

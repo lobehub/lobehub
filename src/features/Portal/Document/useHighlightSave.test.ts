@@ -60,6 +60,23 @@ describe('useHighlightSave', () => {
     expect(onSaved).toHaveBeenCalledWith('after', '2024-01-02T00:00:00.000Z');
   });
 
+  it('saves under the lock id of this edit session', async () => {
+    mockUpdateDocument.mockResolvedValue({});
+    const { result } = renderHook(() =>
+      useHighlightSave({
+        content: 'before',
+        documentId: 'doc-1',
+        lockOwnerId: 'page:me',
+        onSaveStart: () => vi.fn(),
+      }),
+    );
+
+    act(() => result.current.handleChange('after'));
+    await act(() => result.current.handleSave());
+
+    expect(mockUpdateDocument.mock.calls[0][0]).toMatchObject({ lockOwnerId: 'page:me' });
+  });
+
   it('starts the commit before the write is awaited', async () => {
     let answer: (value: unknown) => void = () => {};
     mockUpdateDocument.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
@@ -330,6 +347,31 @@ describe('useHighlightSave', () => {
     });
     expect(result.current.editingValue).toBe('new remote draft');
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('reports each save on the document entry, a failed one included', async () => {
+    act(() =>
+      useDocumentStore.getState().internal_dispatchDocument({
+        id: 'doc-1',
+        type: 'addDocument',
+        value: { content: 'before', lastSavedContent: 'before', sourceType: 'notebook' },
+      }),
+    );
+    const status = () => useDocumentStore.getState().documents['doc-1'].saveStatus;
+    const { result } = renderHook(() =>
+      useHighlightSave({ content: 'before', documentId: 'doc-1', onSaveStart: () => vi.fn() }),
+    );
+
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    mockUpdateDocument.mockRejectedValueOnce(new Error('offline'));
+    act(() => result.current.handleChange('after'));
+    await act(() => result.current.handleSave());
+    expect(status()).toBe('failed');
+
+    mockUpdateDocument.mockResolvedValueOnce({ updatedAt: '2024-01-02T00:00:00.000Z' });
+    await act(() => result.current.handleSave());
+    expect(status()).toBe('saved');
+    act(() => useDocumentStore.getState().closeDocument('doc-1'));
   });
 
   describe('plan character limit', () => {

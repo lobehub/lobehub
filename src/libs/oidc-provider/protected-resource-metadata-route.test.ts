@@ -21,6 +21,8 @@ vi.mock('@/business/server/oidcResources', () => {
 const { GET: getProtectedResourceMetadata } =
   await import('@/server/routeHandlers/well-known/oauth-protected-resource/api/v1/route');
 
+const API = 'https://api.lobehub.com/api/v1';
+
 const { GET: getMcpMetadata } =
   await import('@/server/routeHandlers/well-known/oauth-protected-resource/mcp/route');
 
@@ -57,7 +59,7 @@ describe('GET /.well-known/oauth-protected-resource/api/v1', () => {
     const res = await read();
     const body = await res.json();
 
-    expect(body.resource).toBe('https://app.lobehub.com/api/v1');
+    expect(body.resource).toBe(API);
     expect(body.authorization_servers).toEqual(['https://app.lobehub.com/oidc']);
     expect(body.bearer_methods_supported).toEqual(['header']);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
@@ -69,18 +71,17 @@ describe('GET /.well-known/oauth-protected-resource/api/v1', () => {
     expect(await (await read()).json()).not.toHaveProperty('authorization_servers');
   });
 
-  // A client compares `resource` with the address it knows, and trusts nothing else.
-  it('names the address of the API that the client has used', async () => {
+  // A client compares `resource` with the address it knows, and trusts nothing else. The issuer
+  // knows the API by this address only.
+  it('names the address that the deployment gives the API, wherever it is asked', async () => {
     auth.ENABLE_OIDC = true;
-    expect((await read()).headers.get('Vary')).toBe('Host, X-Forwarded-Host');
     const resourceAt = async (headers: Record<string, string>) =>
       (await (await read(headers)).json()).resource;
 
-    const other = 'https://api.lobehub.com/api/v1';
-    expect(await resourceAt({ host: 'api.lobehub.com' })).toBe(other);
+    for (const host of ['api.lobehub.com', 'app.lobehub.com', 'evil.example.com'])
+      expect(await resourceAt({ host }), host).toBe(API);
     expect(await resourceAt({ 'host': '10.0.0.1', 'x-forwarded-host': 'API.lobehub.com' })).toBe(
-      other,
+      API,
     );
-    expect(await resourceAt({ host: 'evil.example.com' })).toBe('https://app.lobehub.com/api/v1');
   });
 });
