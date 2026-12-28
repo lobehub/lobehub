@@ -27,6 +27,11 @@ describe('publishesDesktop', () => {
     expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, addon(true, []))).toBe(false);
   });
 
+  it('is false, without throwing, on a shell whose addon predates has()', () => {
+    const old = { isSupported: () => true };
+    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, old as never)).toBe(false);
+  });
+
   it('is false on Linux', () => {
     expect(publishesDesktop('linux', { [WIN_STREAM_FLAG]: '1' }, addon(true))).toBe(false);
   });

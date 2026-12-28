@@ -551,4 +551,28 @@ describe('StreamingSessionManager', () => {
     expect(ended.at(-1)).toEqual({ reason: 'signed_out', sessionId });
     expect(gateway.sent.at(-1)).toEqual({ kind: 'close', sessionId, targetDeviceId: 'mac' });
   });
+
+  it('turns down an open on a desktop that does not publish, without starting a host', () => {
+    const quiet = new FakeGateway();
+    const started: FakeHost[] = [];
+    const off = new StreamingSessionManager({
+      canPublish: () => false,
+      createHost: () => {
+        const host = new FakeHost();
+        started.push(host);
+        return host;
+      },
+    });
+    off.attachGateway(quiet);
+    quiet.deliver({ fromDeviceId: 'viewer', iceServers: ICE, kind: 'open', sessionId: 's1' });
+    expect(started).toEqual([]);
+    expect(quiet.sent).toEqual([
+      {
+        kind: 'reject',
+        payload: { reason: 'publishing_unavailable' },
+        sessionId: 's1',
+        targetDeviceId: 'viewer',
+      },
+    ]);
+  });
 });

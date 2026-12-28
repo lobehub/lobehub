@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
 import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
@@ -16,6 +17,7 @@ import {
   type WebContents,
 } from 'electron';
 
+import { resourcesDir } from '@/const/dir';
 import type { App } from '@/core/App';
 import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
 import { createLogger } from '@/utils/logger';
@@ -136,9 +138,18 @@ const buildViewerMenu = (t: Translate) =>
     },
   ]);
 
-/** A menubar item of its own: it must show while streaming even when the app tray is hidden. */
+/**
+ * A menubar item of its own: it must show while streaming even when the app tray is hidden. macOS
+ * shows its title in the menu bar; Windows has no tray titles, so it gets the app's icon in the
+ * notification area with the title as its tooltip.
+ */
 const createPresenceTray = (): PresenceTray => {
-  const tray = new ElectronTray(nativeImage.createEmpty());
+  const mac = process.platform === 'darwin';
+  const tray = new ElectronTray(
+    mac
+      ? nativeImage.createEmpty()
+      : nativeImage.createFromPath(path.join(resourcesDir, 'tray.png')),
+  );
   return {
     destroy: () => tray.destroy(),
     setMenu: (items) =>
@@ -153,7 +164,7 @@ const createPresenceTray = (): PresenceTray => {
           ),
         ),
       ),
-    setTitle: (title) => tray.setTitle(title),
+    setTitle: (title) => (mac ? tray.setTitle(title) : tray.setToolTip(title)),
   };
 };
 
@@ -240,6 +251,7 @@ export class StreamingRuntime {
     });
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
+      canPublish: () => publishesDesktop(),
       createHost: forkStreamHost,
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),

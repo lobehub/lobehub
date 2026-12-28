@@ -548,7 +548,9 @@ export class PublisherController {
     this.hinge = opened.hinge;
     this.current = source;
     if (source.kind === 'simulator') void this.sendDeviceBody(source.udid);
-    else if (source.kind === 'display' || source.kind === 'window') this.screenLock.watch();
+    // Windows locks onto a secure desktop that injected keys cannot reach: no unlock form there.
+    else if ((source.kind === 'display' || source.kind === 'window') && supports.unlock)
+      this.screenLock.watch();
     if (opened.sourceWidth) this.cursor.watch(opened.sourceWidth);
     else this.cursor.stop();
     this.applyAudio();
@@ -564,8 +566,10 @@ export class PublisherController {
     return {
       close: () => {
         opened.stopWatching?.();
-        opened.stream.close();
+        // Input first: keys and buttons held on the computer are let go even if closing the
+        // capture is slow.
         opened.closeInput();
+        opened.stream.close();
         if (this.stream === opened.stream) {
           this.cursor.stop();
           this.stopSimulatorAudio();
