@@ -5,7 +5,7 @@ import { DownloadIcon, PauseIcon, PlayIcon, RotateCcwIcon, XIcon } from 'lucide-
 import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDelayedVisible } from '@/components/Skeleton/Delayed';
+import { useDelayedWhile } from '@/components/Skeleton/Delayed';
 import { SketchBlock } from '@/components/Skeleton/Sketch';
 import { sketchStyles } from '@/components/Skeleton/Sketch/styles';
 import { ICON_SIZE } from '@/const/iconSize';
@@ -260,8 +260,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
 
     // Until the clip's length is known, light travels along the bars instead of a `0:00`.
     const [failedUrl, setFailedUrl] = useState<string>();
-    const waited = useDelayedVisible();
-    const loading = waited && !duration && !uploadState && failedUrl !== url;
+    const loading = useDelayedWhile(!duration && !uploadState && failedUrl !== url);
 
     const peaks = useWaveform(url, waveformEnabled);
     const progress = duration > 0 ? currentTime / duration : 0;
