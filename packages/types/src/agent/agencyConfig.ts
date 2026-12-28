@@ -1155,3 +1155,30 @@ export const applyHeteroEnvRemovals = (
   if (!env) return;
   for (const key of getRemovedHeteroEnvKeys(patch)) delete env[key];
 };
+
+/**
+ * Replace each stashed driver snapshot present in `patch.savedHeterogeneousProviders` atomically.
+ *
+ * Run after a config deep-merge so keys omitted from the newly stashed provider snapshot (such as
+ * deleted environment variables, credentials, or routing overrides) do not survive from an older
+ * snapshot saved for the same driver. Mutates `merged` in place (safe on an immer draft).
+ */
+export const applySavedHeterogeneousProvidersPatch = (
+  merged:
+    { savedHeterogeneousProviders?: Partial<Record<string, unknown>> | null } | null | undefined,
+  patch:
+    { savedHeterogeneousProviders?: Partial<Record<string, unknown>> | null } | null | undefined,
+): void => {
+  const incoming = patch?.savedHeterogeneousProviders;
+  const target = merged?.savedHeterogeneousProviders;
+  if (!incoming || !target) return;
+
+  for (const key of Object.keys(incoming)) {
+    const snapshot = incoming[key];
+    if (snapshot === undefined || snapshot === null) {
+      delete target[key];
+    } else {
+      target[key] = snapshot;
+    }
+  }
+};
