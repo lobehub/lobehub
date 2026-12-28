@@ -29,6 +29,16 @@ public final class RemoteView: NSView {
     return gate
   }()
 
+  /// A Simulator or phone: drawn in its body, with touches instead of a mouse.
+  public var deviceBody: DeviceBody? {
+    didSet { needsLayout = true }
+  }
+  /// Touches instead of a mouse (a device's screen); `touchWheel` keeps the wheel (a phone scrolls).
+  public var touchMode = false
+  public var touchWheel = false
+  private let bezel = CAShapeLayer()
+  private var frameLayout: DeviceFrameLayout?
+
   private let display = AVSampleBufferDisplayLayer()
   private let builder = SampleBuilder()
   private var pictureSize = CGSize(width: 16, height: 10)
@@ -40,6 +50,10 @@ public final class RemoteView: NSView {
     layer?.backgroundColor = NSColor.black.cgColor
     display.videoGravity = .resizeAspect
     display.frame = bounds
+    bezel.fillColor = NSColor(white: 0.11, alpha: 1).cgColor
+    bezel.strokeColor = NSColor(white: 0.32, alpha: 1).cgColor
+    bezel.lineWidth = 1
+    layer?.addSublayer(bezel)
     layer?.addSublayer(display)
     registerForDraggedTypes([.fileURL])
   }
@@ -53,7 +67,24 @@ public final class RemoteView: NSView {
     super.layout()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    display.frame = bounds
+    if let deviceBody {
+      let layout = DeviceFrameLayout.fit(deviceBody, unfolded: DeviceFrameLayout.unfolded(deviceBody, picture: pictureSize),
+                                         in: bounds.insetBy(dx: 12, dy: 12))
+      frameLayout = layout
+      bezel.path = layout.path
+      bezel.isHidden = false
+      display.frame = layout.screen
+      display.cornerRadius = layout.screenRadius
+      display.masksToBounds = true
+      display.videoGravity = .resize
+    } else {
+      frameLayout = nil
+      bezel.isHidden = true
+      display.frame = bounds
+      display.cornerRadius = 0
+      display.masksToBounds = false
+      display.videoGravity = windowId == nil ? .resizeAspect : .resize
+    }
     CATransaction.commit()
   }
 
@@ -72,7 +103,12 @@ public final class RemoteView: NSView {
       if !unit.key { onNeedKeyframe?() }
       return
     }
-    if let dims = builder.dimensions { pictureSize = CGSize(width: CGFloat(dims.width), height: CGFloat(dims.height)) }
+    if let dims = builder.dimensions {
+      let next = CGSize(width: CGFloat(dims.width), height: CGFloat(dims.height))
+      // A foldable opened or closed: its body changes with the picture.
+      if next != pictureSize, deviceBody != nil { needsLayout = true }
+      pictureSize = next
+    }
     let renderer = display.sampleBufferRenderer
     if renderer.status == .failed {
       renderer.flush()
@@ -84,7 +120,9 @@ public final class RemoteView: NSView {
 
   // MARK: - Input
 
-  private var mapper: InputMapper { InputMapper(picture: windowId == nil ? pictureSize : bounds.size, view: bounds.size) }
+  private var mapper: InputMapper {
+    InputMapper(picture: windowId == nil ? pictureSize : bounds.size, view: bounds.size, screen: frameLayout?.screen)
+  }
 
   private func point(_ event: NSEvent) -> CGPoint? { mapper.normalized(convert(event.locationInWindow, from: nil)) }
 
@@ -103,12 +141,33 @@ public final class RemoteView: NSView {
   }
 
   private func press(_ event: NSEvent, _ phase: PressPhase) {
+    if touchMode {
+      // One finger, the left button's; a press outside the screen touches nothing.
+      guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return }
+      if phase == .down {
+        guard let p = mapper.normalized(convert(event.locationInWindow, from: nil), clamp: false) else { return }
+        touching = true
+        emit(.touch(.init(phase: .down, points: [.init(x: p.x, y: p.y)])))
+      } else if touching, let p = point(event) {
+        touching = false
+        emit(.touch(.init(phase: .up, points: [.init(x: p.x, y: p.y)])))
+      }
+      return
+    }
     guard let p = point(event) else { return }
     if phase == .down { chord.pointerPressed() }
     emit(.mouse(.init(button: button(event), phase: phase, x: p.x, y: p.y)))
   }
 
+  private var touching = false
+
   private func move(_ event: NSEvent) {
+    if touchMode {
+      // A drag is a finger moving; hovering touches nothing. It ends at the screen's edge.
+      guard touching, event.type == .leftMouseDragged, let p = point(event) else { return }
+      emit(.touch(.init(phase: .move, points: [.init(x: p.x, y: p.y)])))
+      return
+    }
     guard let p = point(event) else { return }
     emit(.mouseMove(.init(x: p.x, y: p.y)))
   }
@@ -149,6 +208,7 @@ public final class RemoteView: NSView {
   public override func otherMouseDragged(with event: NSEvent) { move(event) }
 
   public override func scrollWheel(with event: NSEvent) {
+    if touchMode && !touchWheel { return }
     guard let p = point(event) else { return }
     // Pixels when the device has them (trackpad), lines otherwise, the way a browser reports deltas.
     let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16

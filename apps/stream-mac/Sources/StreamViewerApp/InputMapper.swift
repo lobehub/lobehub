@@ -8,11 +8,14 @@ import StreamPublisher
 public struct InputMapper: Sendable {
   public var picture: CGSize
   public var view: CGSize
+  /// Where the picture is drawn when the view decides it (a device's screen inside its body).
+  public var screen: CGRect?
 
-  public init(picture: CGSize, view: CGSize) { self.picture = picture; self.view = view }
+  public init(picture: CGSize, view: CGSize, screen: CGRect? = nil) { self.picture = picture; self.view = view; self.screen = screen }
 
   /// The picture's rectangle in view coordinates (origin bottom-left, as AppKit's).
   public var pictureRect: CGRect {
+    if let screen { return screen }
     guard picture.width > 0, picture.height > 0, view.width > 0, view.height > 0 else { return .zero }
     let scale = min(view.width / picture.width, view.height / picture.height)
     let size = CGSize(width: picture.width * scale, height: picture.height * scale)

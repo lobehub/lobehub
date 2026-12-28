@@ -27,6 +27,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
   private var outlineAsked = false
   private var showing: StreamSource = .display
+  /// Device bodies by udid: one may come before its picture is selected.
+  private var bodies: [String: DeviceBody] = [:]
   public private(set) var state = "opening"
   public var onEnded: ((String?) -> Void)?
 
@@ -105,6 +107,10 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
     controls.onSelect = { [weak self] source in self?.send(["type": "select", "source": Self.json(source)]) }
     controls.onListWindows = { [weak self] in self?.send(["type": "list-windows"]) }
+    controls.onButton = { [weak self] name in
+      for phase in ["down", "up"] { self?.session.input(InputMessage.button(.init(name: name, phase: PressPhase(rawValue: phase)!))) }
+    }
+    controls.onFold = { [weak self] angle in self?.send(["type": "hinge", "angle": angle]) }
     controls.onPopOut = { [weak self] entry in
       guard let self, let bundleId = entry.bundleId else { return }
       self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title)
@@ -129,14 +135,15 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     let scale = window.backingScaleFactor
     send([
       "type": "hello", "protocol": 1, "viewerName": Host.current().localizedName ?? "Mac",
-      "decoders": ["h264": true, "hevc": true], "windows": true,
+      "decoders": ["h264": true, "hevc": true], "windows": true, "android": true,
       "viewport": ["width": Int(size.width * scale), "height": Int(size.height * scale)],
     ])
   }
 
   private func control(_ message: ControlMessage) {
     switch message {
-    case .sources:
+    case let .sources(sources):
+      controls.show(simulators: sources.simulators, phones: sources.android ?? [])
       // Another app of this session (a proxy) said hello too: what is shown here stays.
       guard !selectedOnce else { return }
       selectedOnce = true
@@ -146,7 +153,20 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
       }
       controls.show(selected: selected.source)
+      if selected.source != showing { view.deviceBody = nil }
       showing = selected.source
+      switch selected.source {
+      case .simulator, .android:
+        view.touchMode = true
+        // A phone scrolls with the wheel; a Simulator has none.
+        view.touchWheel = selected.source.kind == .android
+      default:
+        view.touchMode = false
+        view.deviceBody = nil
+        controls.show(foldable: false, unfolded: false)
+      }
+      if case let .simulator(udid) = selected.source, let body = bodies[udid] { view.deviceBody = body }
+      if let body = view.deviceBody { showBody(body, picture: CGSize(width: selected.width, height: selected.height)) }
     case let .windows(list):
       controls.show(windows: list.windows)
       if outlineAsked { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
@@ -167,10 +187,29 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       case .notAllowed: showToast(String(localized: "That Mac does not let LobeHub unlock it."))
       }
     case let .error(error): setStatus(error.message)
+    case let .deviceBody(message):
+      bodies[message.udid] = message.body
+      guard case let .simulator(udid) = showing, udid == message.udid else { return }
+      view.deviceBody = message.body
+      showBody(message.body, picture: view.picture)
+    case let .bootProgress(progress):
+      switch progress.state {
+      case .booting: setStatus(String(localized: "Starting the Simulator…"))
+      case .booted: setStatus(nil)
+      case .failed: setStatus(String(localized: "The Simulator did not start."))
+      }
     case let .peerActivity(activity):
       if activity.active { showToast(String(localized: "Someone is using that Mac right now.")) }
     default: break
     }
+  }
+
+  /// The window takes the device's shape (open or closed), the fold button its state.
+  private func showBody(_ body: DeviceBody, picture: CGSize) {
+    let unfolded = DeviceFrameLayout.unfolded(body, picture: picture)
+    let size = unfolded ? CGSize(width: body.fold!.width, height: body.fold!.height) : CGSize(width: body.width, height: body.height)
+    window.contentAspectRatio = NSSize(width: size.width + 30, height: size.height + 30)
+    controls.show(foldable: body.fold != nil, unfolded: unfolded)
   }
 
   private func askToUnlock(again: Bool = false) {
