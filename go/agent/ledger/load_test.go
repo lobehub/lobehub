@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,8 +64,99 @@ func (c *tally) add(cmd redis.Cmder) {
 	c.mu.Unlock()
 }
 
+// TestWorkersDoNotRaceForTheSameEvent has many workers look for events at once. If
+// all of them began with the oldest one, each event would cost a command for every
+// worker, and all of them on the one slot of the list.
+func TestWorkersDoNotRaceForTheSameEvent(t *testing.T) {
+	const events, workers = 256, 32
+	f := setup(t)
+	host := New(f.db, Config{Deployment: f.dep, Worker: "host"})
+	for n := range events {
+		f.start(host, fmt.Sprint("t", n))
+		c, _, err := host.Next(f.ctx, Room{})
+		f.ok(err)
+		f.ok(c.Seal(f.ctx, Change{}))
+		f.ok(c.Finish(f.ctx, []byte("end")))
+	}
+	seen := &tally{calls: map[string]int{}, bytes: map[string]int{}}
+	db, err := durable.Open(testredis.URL(t), f.dep, 64)
+	f.ok(err)
+	t.Cleanup(func() { db.Close() })
+	db.AddHook(seen)
+	var taken atomic.Int64
+	var all sync.WaitGroup
+	for n := range workers {
+		l := New(db, Config{Deployment: f.dep, Worker: fmt.Sprint("w", n)})
+		all.Go(func() {
+			for taken.Load() < events {
+				e, err := l.NextEvent(f.ctx, time.Minute)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if e == nil {
+					continue
+				}
+				taken.Add(1)
+				if err = e.Confirm(f.ctx); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	all.Wait()
+	if taken.Load() != events {
+		t.Error(taken.Load(), "events were taken")
+	}
+	t.Log(seen.calls)
+	if each := float64(seen.calls["a turn"]) / events; each > 12 {
+		t.Errorf("an event cost %.1f commands of its turn", each)
+	}
+}
+
+// TestWorkersDoNotRaceForTheSameTurn is the same for turns that a worker can claim,
+// as after a deployment that all workers left at once.
+func TestWorkersDoNotRaceForTheSameTurn(t *testing.T) {
+	const turns, workers = 256, 32
+	f := setup(t)
+	host := New(f.db, Config{Deployment: f.dep, Worker: "host"})
+	for n := range turns {
+		f.start(host, fmt.Sprint("t", n))
+	}
+	seen := &tally{calls: map[string]int{}, bytes: map[string]int{}}
+	db, err := durable.Open(testredis.URL(t), f.dep, 64)
+	f.ok(err)
+	t.Cleanup(func() { db.Close() })
+	db.AddHook(seen)
+	var taken atomic.Int64
+	var all sync.WaitGroup
+	for n := range workers {
+		l := New(db, Config{Deployment: f.dep, Worker: fmt.Sprint("w", n)})
+		all.Go(func() {
+			for taken.Load() < turns {
+				c, _, err := l.Next(f.ctx, Room{})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if c != nil {
+					taken.Add(1)
+				}
+			}
+		})
+	}
+	all.Wait()
+	t.Log(seen.calls)
+	if each := float64(seen.calls["a turn"]) / turns; each > 12 {
+		t.Errorf("a claim cost %.1f commands of its turn", each)
+	}
+}
+
 // TestManyTurnsAtOnce holds many turns at the same time, as many workers do. It
-// says how long a turn waits for a worker and what each list has to take.
+// says how long a turn waits for a worker and what each list has to take. A
+// Redis that is too slow for a while makes commands fail. As in a deployment, a
+// start is repeated, another worker goes on with a turn and the watchdog finds
+// what the lists forgot, so that every turn still ends and nothing stays.
 func TestManyTurnsAtOnce(t *testing.T) {
 	turns, _ := strconv.Atoi(os.Getenv("GO_TEST_TURNS"))
 	if turns == 0 {
@@ -84,10 +176,17 @@ func TestManyTurnsAtOnce(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(f.ctx)
 	defer stop()
-	var held, most, ended, renewals, late atomic.Int64
+	var held, most, renewals, late, repeated, lost, repaired atomic.Int64
+	var troubles sync.Map
+	trouble := func(err error) {
+		if ctx.Err() == nil {
+			n, _ := troubles.LoadOrStore(regexp.MustCompile(`[\d.:]+->`).ReplaceAllString(err.Error(), ""), new(atomic.Int64))
+			n.(*atomic.Int64).Add(1)
+		}
+	}
+	var ended sync.Map
 	var mu sync.Mutex
 	var waited []time.Duration
-	all := make(chan struct{})
 	var others sync.WaitGroup
 	one := func(l *Ledger, c *Claim) error {
 		if err := c.Open(ctx); err != nil {
@@ -133,8 +232,8 @@ func TestManyTurnsAtOnce(t *testing.T) {
 			for ctx.Err() == nil {
 				for len(free) < slots {
 					c, _, err := l.Next(ctx, Room{})
-					if err != nil && ctx.Err() == nil {
-						t.Error(err)
+					if err != nil {
+						trouble(err)
 					}
 					if c == nil {
 						break
@@ -146,18 +245,23 @@ func TestManyTurnsAtOnce(t *testing.T) {
 					most.Store(max(most.Load(), held.Add(1)))
 					others.Go(func() {
 						defer func() { <-free; held.Add(-1); nudge() }()
-						if err := one(l, c); err != nil && ctx.Err() == nil {
-							t.Error(err)
+						if err := one(l, c); err != nil {
+							lost.Add(1)
+							trouble(err)
 						}
 					})
 				}
 				for {
 					e, err := l.NextEvent(ctx, time.Minute)
-					if e == nil || err != nil || e.Confirm(ctx) != nil {
-						break
+					if err == nil && e != nil {
+						ended.Store(e.Turn, true)
+						err = e.Confirm(ctx)
 					}
-					if ended.Add(1) == int64(turns) {
-						close(all)
+					if err != nil {
+						trouble(err)
+					}
+					if err != nil || e == nil {
+						break
 					}
 				}
 				select {
@@ -173,13 +277,47 @@ func TestManyTurnsAtOnce(t *testing.T) {
 	var starts sync.WaitGroup
 	for n := range turns {
 		time.Sleep(time.Until(began.Add(starting * time.Duration(n) / time.Duration(turns))))
-		starts.Go(func() { f.ok(f.begin(host, fmt.Sprint("t", n), noise(4000))) })
+		starts.Go(func() {
+			for body := noise(4000); ctx.Err() == nil; time.Sleep(time.Second) {
+				err := f.begin(host, fmt.Sprint("t", n), body)
+				if err == nil {
+					return
+				}
+				repeated.Add(1)
+				trouble(err)
+			}
+		})
 	}
 	starts.Wait()
-	select {
-	case <-all:
-	case <-time.After(5 * time.Minute):
-		t.Fatal("only", ended.Load(), "turns ended,", held.Load(), "still run")
+	others.Go(func() {
+		tick := time.NewTicker(10 * time.Second)
+		defer tick.Stop()
+		for cursor := uint64(0); ctx.Err() == nil; {
+			page, next, err := host.Check(ctx, cursor, 256)
+			if err != nil {
+				trouble(err)
+			}
+			for _, turn := range page {
+				if turn.Repaired {
+					repaired.Add(1)
+				}
+			}
+			if cursor = next; cursor == 0 || err != nil {
+				select {
+				case <-ctx.Done():
+				case <-tick.C:
+				}
+			}
+		}
+	})
+	count := func() (n int) {
+		ended.Range(func(any, any) bool { n++; return true })
+		return n
+	}
+	for end := time.Now().Add(5 * time.Minute); count() < turns; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("only", count(), "turns ended,", held.Load(), "still run")
+		}
 	}
 	took := time.Since(began)
 	// Somebody who looked at an event while another process confirmed it can put a
@@ -190,9 +328,12 @@ func TestManyTurnsAtOnce(t *testing.T) {
 	stop()
 	others.Wait()
 	slices.Sort(waited)
-	if len(waited) != turns {
-		t.Error("turns were claimed", len(waited), "times")
+	// A worker that lost a turn did so because of Redis, and nobody else took one twice.
+	if again := len(waited) - turns; again > int(lost.Load()+repeated.Load()) {
+		t.Error("turns were claimed", len(waited), "times, but only", lost.Load(), "were lost")
 	}
+	t.Logf("%d starts repeated, %d turns taken over, %d found by the watchdog", repeated.Load(), lost.Load(), repaired.Load())
+	troubles.Range(func(what, n any) bool { t.Log(n.(*atomic.Int64).Load(), what); return true })
 	t.Logf("%d turns in %s, %d at once, %d renewals of which %d came late; waited p50 %s, p99 %s, max %s", turns, took.Round(time.Second), most.Load(), renewals.Load(), late.Load(),
 		waited[len(waited)/2], waited[len(waited)*99/100], waited[len(waited)-1])
 	for _, name := range slices.SortedFunc(maps.Keys(seen.calls), func(a, b string) int { return cmp.Compare(seen.calls[b], seen.calls[a]) }) {

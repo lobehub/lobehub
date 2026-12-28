@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"math/rand/v2"
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/agenda"
@@ -23,6 +24,8 @@ func (l *Ledger) NextEvent(ctx context.Context, limit time.Duration) (*Event, er
 	if err != nil {
 		return nil, err
 	}
+	// Workers that all began with the oldest one would race for each event.
+	rand.Shuffle(len(ready), func(i, j int) { ready[i], ready[j] = ready[j], ready[i] })
 	var idle []agenda.Seen
 	defer func() { l.correct(ctx, idle) }()
 	for _, one := range ready {
