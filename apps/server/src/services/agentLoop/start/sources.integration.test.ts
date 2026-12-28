@@ -7,17 +7,28 @@
  * Runs like parity.integration.test.ts.
  */
 import type { ContextReplaySnapshot } from '@lobechat/types';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
-import { agentDocuments } from '@/database/schemas';
+import { agentDocuments, agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { redisService } from '@/server/services/redis';
 
-import { agentId, now, rowsOf, type Scenario, type Stage, userId } from './flow.testHelper';
+import {
+  agentId,
+  leadGroup,
+  now,
+  operationsOf,
+  rowsOf,
+  type Scenario,
+  type Stage,
+  topicId,
+  userId,
+} from './flow.testHelper';
 import { openPlayers, type Players } from './players.testHelper';
+import type { Reply } from './vendor.testHelper';
 
 const { database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
@@ -51,20 +62,24 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
   }, 300_000);
   afterAll(() => players?.close());
 
-  /** A higher number is more recent, and the prompt lists the most recent ones. */
+  /**
+   * A higher number is more recent, and the prompt lists the most recent ones. It
+   * names their IDs, so both engines get the same.
+   */
   const seed = async (db: LobeChatDatabase) => {
     await db.execute(sql`
       INSERT INTO documents
         (id, file_type, filename, source, source_type, title, content, total_char_count,
           total_line_count, user_id)
       SELECT 'docs_flow_' || n, 'markdown', 'note-' || n || '.md', 'test://note-' || n, 'agent',
-        'Note ' || n, 'The text of note ' || n, 10, 1, ${userId}
+        'Note ' || n, 'The text of note ' || n || ', which follows docs_flow_' || n + 2, 10, 1,
+        ${userId}
       FROM generate_series(0, ${many - 1}::int) n
     `);
     await db.execute(sql`
       INSERT INTO agent_documents
-        (agent_id, document_id, policy_load, created_at, updated_at, user_id)
-      SELECT ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${now.toISOString()},
+        (id, agent_id, document_id, policy_load, created_at, updated_at, user_id)
+      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${now.toISOString()},
         ${now.toISOString()}::timestamptz + n * interval '1 second', ${userId}
       FROM generate_series(0, ${many - 1}::int) n
     `);
@@ -82,6 +97,21 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
       .set({ accessSelf: 0 })
       .where(eq(agentDocuments.id, await bindingOf(db, index)));
   };
+  const losses = [
+    ['the user may not read any more', lose],
+    [
+      'was deleted for good',
+      async (db: LobeChatDatabase, index: number) => {
+        await db.delete(agentDocuments).where(eq(agentDocuments.id, await bindingOf(db, index)));
+      },
+    ],
+    [
+      'was removed from the agent',
+      async (db: LobeChatDatabase, index: number) => {
+        await new AgentDocumentModel(db, userId).delete(await bindingOf(db, index));
+      },
+    ],
+  ] as const;
   const goOn = async ({ send, until }: Stage) => {
     await send({
       clientIds: players.newIds(),
@@ -134,47 +164,145 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
     return [...found.keys()];
   };
 
-  /** The model reads a note that is too old to be listed, and answers with it. */
-  const reads = (index: number, act: (stage: Stage) => Promise<unknown>): Scenario => {
+  /** The model reads a note that is too old to be listed. */
+  const reading = (index: number, ...replies: Reply[]) => {
     const read = { args: { id: '' }, id: 'call_2', name: 'lobe-agent-documents____readDocument' };
+    const activated = { identifiers: ['lobe-agent-documents'] };
     return {
-      act,
-      prepare: async (db) => {
+      prepare: async (db: LobeChatDatabase) => {
         await seed(db);
         read.args.id = await bindingOf(db, index);
       },
       replies: [
-        {
-          calls: [
-            {
-              args: { identifiers: ['lobe-agent-documents'] },
-              id: 'call_1',
-              name: 'lobe-activator____activateTools',
-            },
-          ],
-        },
+        { calls: [{ args: activated, id: 'call_1', name: 'lobe-activator____activateTools' }] },
         { calls: [read] },
-        { text: first },
-        { text: 'It is 13.' },
-      ],
+        ...replies,
+      ] as Reply[],
     };
   };
+  const look = (id: string) => ({ args: {}, id, name: 'builtin-skills____listSkills' });
   const last = ({ requests }: { requests: { body: string }[] }) => requests.at(-1)!.body;
 
   it.each([
-    ['a note that a tool showed', 3, false],
-    ['a note that the prompt listed', many - 1, false],
-    ['a note that the model never saw', 0, true],
-  ])('the user loses access to %s', async (_name, lost, stays) => {
-    const played = await players.compare(() =>
-      reads(3, async (stage) => {
+    ['that a tool showed', 3, false],
+    // Only in the text of the other.
+    ['that a tool result named', 5, false],
+    ['that the prompt listed', many - 1, false],
+    ['that the model never saw', 0, true],
+  ])('goes on after the user lost a note %s', async (_name, lost, stays) => {
+    const played = await players.compare(() => ({
+      ...reading(3, { text: first }, { text: 'It is 13.' }),
+      act: async (stage) => {
         await stage.until('done');
+        const { found } = await kept(stage.db);
+        const sources = new Set([...found.values()].flatMap(({ sourceIds }) => sourceIds));
+        expect(sources).toContain(`document:${await bindingOf(stage.db, 5)}`);
+        expect(sources.has(`document:${await bindingOf(stage.db, lost)}`)).toBe(!stays);
         await lose(stage.db, lost);
         await goOn(stage);
-      }),
-    );
+      },
+    }));
     expect(played.requests[2].body).toContain('The text of note 3');
     expect(last(played).includes(first)).toBe(stays);
+  });
+
+  describe.each(losses)('a note that %s', (_name, lose) => {
+    it.each([
+      ['read', 3],
+      ['found the name of', 5],
+    ])('while a run works that %s it', async (_how, lost) => {
+      const played = await players.compare(() => {
+        let db: LobeChatDatabase;
+        const { prepare, replies } = reading(
+          3,
+          // It has seen the note when it asks for this, and its next answer has not.
+          { calls: [look('call_3')], meanwhile: () => lose(db, lost), text: first },
+          { calls: [look('call_4')] },
+          { text: 'It is 13.' },
+        );
+        return {
+          prepare: (of) => prepare((db = of)),
+          replies,
+        };
+      });
+      expect(played.requests).toHaveLength(5);
+      expect(played.requests[2].body).toContain('The text of note 3');
+    });
+
+    it('before the next question', async () => {
+      await players.compare(() => ({
+        ...reading(3, { text: first }, { text: 'It is 13.' }),
+        act: async (stage) => {
+          await stage.until('done');
+          await lose(stage.db, 3);
+          await goOn(stage);
+        },
+      }));
+    });
+  });
+
+  it('a note of the agent before, which the next one of the group does not hold', async () => {
+    const member = 'agt_flow_member';
+    const groupId = 'cg_flow_sources';
+    const played = await players.compare(() => {
+      let db: LobeChatDatabase;
+      const { prepare, replies } = reading(
+        3,
+        {
+          calls: [
+            {
+              args: { agentId: member, instruction: 'Add them.' },
+              id: 'call_3',
+              name: 'builtin-group-management____speak',
+            },
+          ],
+        },
+        { text: 'The end.' },
+      );
+      const script: Record<string, Reply[]> = {
+        // The other agent loses its note while this one works with what it said.
+        MEMBER: [
+          { calls: [look('call_4')], meanwhile: () => lose(db, 3), text: 'I look.' },
+          { text: 'It is 13.' },
+        ],
+        SUPERVISOR: replies,
+      };
+      const speakerOf = (body: string) => (body.includes('ROLE_MEMBER') ? 'MEMBER' : 'SUPERVISOR');
+      return {
+        act: async ({ db }) => {
+          await vi.waitFor(
+            async () => {
+              const runs = await operationsOf(db);
+              expect(runs.length).toBeGreaterThan(1);
+              expect(runs.every(({ status }) => status === 'done')).toBe(true);
+              expect((await rowsOf(db)).map(({ content }) => content)).toContain('The end.');
+            },
+            { interval: 100, timeout: 45_000 },
+          );
+          const { found } = await kept(db);
+          const answers = (await rowsOf(db)).filter(({ agentId }) => agentId === member);
+          const own = answers.flatMap(({ id }) => found.get(id)?.sourceIds ?? []);
+          expect(own.filter((id) => id.startsWith('document:'))).toEqual([]);
+        },
+        agent: { systemRole: 'ROLE_SUPERVISOR' },
+        prepare: async (of) => {
+          db = of;
+          await prepare(db);
+          await leadGroup(db, groupId, [member]);
+          await db
+            .update(agents)
+            .set({ chatConfig: { enableAgentMode: true }, systemRole: 'ROLE_MEMBER' })
+            .where(and(eq(agents.id, member), eq(agents.userId, userId)));
+        },
+        replies: [],
+        replyTo: (body) => script[speakerOf(body)].shift(),
+        send: { appContext: { groupId, orchestrationRole: 'supervisor', topicId } as never },
+        speakerOf,
+      };
+    });
+    const asked = played.requests.filter(({ body }) => body.includes('ROLE_MEMBER'));
+    expect(asked).toHaveLength(2);
+    for (const { body } of asked) expect(body).toContain('The text of note 3');
   });
 
   describe.each([

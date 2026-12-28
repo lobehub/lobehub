@@ -8,6 +8,12 @@ import { redisService } from '@/server/services/redis';
 /** The most `GetView` reads at once. */
 const batchSize = 64;
 
+/** For a turn that goes on: what its earlier requests added stays with the engine. */
+export const nothingAdded: ContextSnapshotStore = {
+  getMany: async () => ({ snapshots: {}, storeFailed: false }),
+  replace: async () => {},
+};
+
 /**
  * What earlier requests added to the context. The Go engine keeps its own
  * snapshots. The ones of turns before the topic moved to it are in this

@@ -140,11 +140,7 @@ func (f *facts) answer(arguments string) *js.Object {
 		return nil
 	}
 	if f.id == "" {
-		label := "Local System"
-		if f.identifier == browser {
-			label = "Browser device proxy"
-		}
-		return noDevice(label, slices.Contains(texts(f.device.Get("knownToolIds")), devicePick))
+		return noDevice(slices.Contains(texts(f.device.Get("knownToolIds")), devicePick))
 	}
 	if f.identifier != localSystem {
 		return nil

@@ -105,14 +105,14 @@ func TestBuildMatchesLobeHub(t *testing.T) {
 			return
 		}
 		count++
-		if failed < 10 && !t.Run(text(record.Get("name")), func(t *testing.T) { compareBuild(t, record) }) {
+		if !t.Run(text(record.Get("name")), func(t *testing.T) { compareBuild(t, record) }) {
 			failed++
 		}
 	})
 	if count == 0 {
 		t.Fatal("no records")
 	}
-	t.Logf("%d requests", count)
+	t.Logf("%d of %d requests differ", failed, count)
 }
 
 func compareBuild(t *testing.T, record object) {

@@ -10,6 +10,9 @@ import { toolRunFacts } from './runtime';
 import { ToolHost } from './toolHost';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
+vi.mock('@/business/server/agent-share/gate', async () =>
+  (await import('@/server/services/aiAgent/shareGate/testSlots')).shareGateSlot(),
+);
 
 const db = await getTestDB();
 beforeEach(() => seed(db));
@@ -29,23 +32,28 @@ it.each([
   const composio = vi
     .spyOn(ComposioService.prototype, 'executeComposioTool')
     .mockResolvedValue(executed);
-  const facts = toolRunFacts({ principal: { actor: { shareVisitor } } } as never);
+  const facts = toolRunFacts({
+    operationToolSet: {
+      enabledToolIds: [],
+      sourceMap: { gmail: 'composio', linear: 'lobehubSkill' },
+    },
+    principal: { actor: { shareVisitor } },
+  } as never);
   const visiting = shareVisitor && { visitor: { shareId: 'share', userId: 'visitor' } };
-  const send = async (source: string, identifier: string) => {
+  const send = async (identifier: string) => {
     const manifest = { accountParam: 'link_id', api: [], identifier, meta: {} };
     const message = await request(facts, {
       apiName: 'list_issues',
       argumentsJson: '{"link_id":"second"}',
-      dispatchId: source,
+      dispatchId: identifier,
       identifier,
       manifestJson: JSON.stringify(manifest),
       scope: { ...scope, ...visiting },
-      source,
     });
     expect(await executeResult(new ToolHost(services(db)), message)).toMatchObject(executed);
   };
-  await send('lobehubSkill', 'linear');
-  await send('composio', 'gmail');
+  await send('linear');
+  await send('gmail');
   const isShareVisitor = !!shareVisitor;
   expect(skill).toHaveBeenCalledWith(
     expect.objectContaining({
