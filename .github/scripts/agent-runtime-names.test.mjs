@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-/** Constants in the code. Everything else with these prefixes was once a variable. */
-const CONSTANTS = new Set([
+/** Everything else with these prefixes was once a variable of the Go engine. */
+const ALLOWED = new Set([
+  // A variable of the engine in TypeScript, which deployments may have set.
+  'AGENT_LOOP_LOG_SAMPLE_RATE',
+  // Constants in the code.
   'AGENT_LOOP_OBSERVATION_KEY',
   'AGENT_LOOP_OBSERVERS_KEY',
   'LOOP_DELAY',
@@ -41,20 +44,25 @@ const grep = (pattern, ...paths) => {
 };
 
 const findOldNames = (lines) =>
-  lines.filter((line) => [...line.matchAll(OLD_NAME)].some(([name]) => !CONSTANTS.has(name)));
+  lines.filter((line) => [...line.matchAll(OLD_NAME)].some(([name]) => !ALLOWED.has(name)));
 
-it('tells an old name from a constant', () => {
+it('tells an old name from the allowed ones', () => {
   const variable = (name) => `LOOP_${name}`;
   const old = [
     `# ${variable('WORKER_URL')}=http://127.0.0.1:8080`,
-    `os.Getenv("AGENT_${variable('LOG_SAMPLE_RATE')}")`,
+    `os.Getenv("AGENT_${variable('CONCURRENCY')}")`,
     `prefix := "${variable('S3_')}"`,
     ['urn:lobehub', 'loop:gateway'].join(':'),
     ['loop', 'gateway', 'browser'].join('-'),
   ];
   assert.deepEqual(findOldNames(old), old);
   assert.deepEqual(
-    findOldNames(['EVENT_LOOP_LAG_MS', 'const LOOP_TIMEOUT = 1', "headers.get('loop-gateway')"]),
+    findOldNames([
+      'EVENT_LOOP_LAG_MS',
+      'const LOOP_TIMEOUT = 1',
+      'process.env.AGENT_LOOP_LOG_SAMPLE_RATE',
+      "headers.get('loop-gateway')",
+    ]),
     [],
   );
 });
