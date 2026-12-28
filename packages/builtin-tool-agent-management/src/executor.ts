@@ -72,7 +72,7 @@ class AgentManagementExecutor extends BaseExecutor<typeof AgentManagementApiName
   };
 
   updateAgent = async (params: UpdateAgentParams): Promise<BuiltinToolResult> => {
-    const { agentId } = params;
+    const { agentId, profile } = params;
     // LLMs sometimes double-encode JSON, sending config/meta as stringified JSON
     // instead of objects. Parse them defensively before passing to runtime.
     let { config, meta } = params;
@@ -90,7 +90,7 @@ class AgentManagementExecutor extends BaseExecutor<typeof AgentManagementApiName
         /* ignore */
       }
     }
-    return runtime.updateAgentConfig(agentId, { config, meta });
+    return runtime.updateAgentConfig(agentId, { config, meta, profile });
   };
 
   deleteAgent = async (params: DeleteAgentParams): Promise<BuiltinToolResult> => {

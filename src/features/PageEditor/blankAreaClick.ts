@@ -1,4 +1,4 @@
-import type { IEditor } from '@lobehub/editor';
+import { getBlockLocator, type IEditor } from '@lobehub/editor';
 import {
   $createNodeSelection,
   $createParagraphNode,
@@ -155,13 +155,34 @@ const selectLineBesidePoint = (
 };
 
 /**
+ * A virtualized body has no document root: only the rows near the viewport are
+ * mounted, each in an island. Its block locator puts the caret in the row at the
+ * press (a no-op on a read-only surface); a press below the body goes to the last
+ * mounted row instead of a new line.
+ */
+const focusVirtualizedAtBlankPoint = (lexicalEditor: LexicalEditor, point: ClickPoint) => {
+  const locator = getBlockLocator(lexicalEditor);
+  const container = locator?.virtual ? locator.container : null;
+  if (!locator?.focusAt || !container) return;
+
+  const { bottom, top } = container.getBoundingClientRect();
+  if (point.clientY < top) return;
+  locator.focusAt(point.clientX, Math.min(point.clientY, bottom - 1));
+};
+
+/**
  * Handle a click on the page's blank layout space at `point`. A no-op unless
  * the body is editable.
  */
 export const focusEditorAtBlankPoint = (editor: IEditor | undefined, point: ClickPoint) => {
   const lexicalEditor = editor?.getLexicalEditor?.();
-  const root = lexicalEditor?.getRootElement();
-  if (!lexicalEditor || !root || !lexicalEditor.isEditable()) return;
+  if (!lexicalEditor) return;
+  const root = lexicalEditor.getRootElement();
+  if (!root) {
+    focusVirtualizedAtBlankPoint(lexicalEditor, point);
+    return;
+  }
+  if (!lexicalEditor.isEditable()) return;
 
   const zone = getBlankZone(
     { bodyTop: root.getBoundingClientRect().top, contentBottom: getContentBottom(root) },

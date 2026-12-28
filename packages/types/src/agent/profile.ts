@@ -117,3 +117,27 @@ export interface AgentProfile {
   /** Western zodiac sign, e.g. `libra`. */
   zodiac?: ZodiacSign;
 }
+
+/**
+ * Read a `profile` argument written by a model. Models sometimes double-encode
+ * nested objects, and a profile replaces the stored card as a whole, so anything
+ * that is not an object is an error instead of a write. An empty object is a
+ * valid card: it clears the stored one. `undefined` means nothing was sent.
+ */
+export const parseAgentProfileArgument = (value: unknown): AgentProfile | undefined => {
+  if (value === undefined || value === null) return undefined;
+
+  let profile: unknown = value;
+  if (typeof profile === 'string') {
+    try {
+      profile = JSON.parse(profile);
+    } catch {
+      profile = undefined;
+    }
+  }
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+    throw new Error('`profile` must be an object with the character card fields.');
+  }
+
+  return profile as AgentProfile;
+};

@@ -21,6 +21,7 @@ import { notShareVisitorTopicRef } from '../utils/shareVisitor';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import { findLiveTopicOperations, findScopedOperation } from './agentOperationQueries';
 import { claimStaleRedrive, releaseStaleRedrive } from './agentOperationRedrive';
+import { operationStart } from './agentOperationStart';
 import { listClientWaits, moveOperationStatus } from './agentOperationWaits';
 
 /**
@@ -51,6 +52,7 @@ export interface AgentAbandonmentMark {
    */
   handoff?: Record<string, unknown>;
   phase: 'claimed' | 'finalized' | 'handoff_pending';
+  /** Why the run was given up. Set by the claim and kept through the later phases. */
   reason?: string;
 }
 
@@ -181,27 +183,7 @@ export class AgentOperationModel {
    * the primary key; only an idle reservation with the same identity may be initialized.
    */
   async recordStart(params: RecordOperationStartParams): Promise<void> {
-    const values: NewAgentOperation = {
-      agentId: params.agentId ?? null,
-      appContext: params.appContext,
-      chatGroupId: params.chatGroupId ?? null,
-      id: params.operationId,
-      maxSteps: params.maxSteps,
-      ...(params.metadata ? { metadata: params.metadata } : {}),
-      model: params.model,
-      modelRuntimeConfig: params.modelRuntimeConfig,
-      parentOperationId: params.parentOperationId ?? null,
-      provider: params.provider,
-      startedAt: params.startedAt ?? new Date(),
-      status: 'running',
-      taskId: params.taskId ?? null,
-      threadId: params.threadId ?? null,
-      topicId: params.topicId ?? null,
-      trigger: params.trigger,
-      userId: this.userId,
-      workspaceId: this.workspaceId ?? null,
-    };
-
+    const values = operationStart(params, this.userId, this.workspaceId);
     const reservationIdentity = and(
       eq(agentOperations.id, params.operationId),
       eq(agentOperations.status, 'idle'),
@@ -454,12 +436,16 @@ export class AgentOperationModel {
     return Boolean(row);
   }
 
-  /** Idempotently settle a running operation without rewriting an existing terminal outcome. */
+  /**
+   * Idempotently settle a running operation without rewriting an existing terminal outcome.
+   * Pass the `error` when settling to `error`: nothing else records why the run failed.
+   */
   async settleRunning(
     operationId: string,
     status: 'done' | 'error' | 'interrupted',
+    error?: AgentOperationError,
   ): Promise<boolean> {
-    return this.settleFrom(operationId, status, ['running']);
+    return this.settleFrom(operationId, status, ['running'], error);
   }
 
   /**
@@ -471,13 +457,14 @@ export class AgentOperationModel {
   async settleLive(
     operationId: string,
     status: 'done' | 'error' | 'interrupted',
+    error?: AgentOperationError,
   ): Promise<boolean> {
-    return this.settleFrom(operationId, status, [
-      'running',
-      'waiting_for_human',
-      'waiting_for_async_tool',
-      'waiting_for_client',
-    ]);
+    return this.settleFrom(
+      operationId,
+      status,
+      ['running', 'waiting_for_human', 'waiting_for_async_tool', 'waiting_for_client'],
+      error,
+    );
   }
 
   /**
@@ -491,8 +478,15 @@ export class AgentOperationModel {
    * in the same UPDATE keeps the claim and its provenance inseparable: a retry
    * can tell a half-finished abandonment (`phase: 'claimed'`) from a foreign or
    * completed terminal row, and pick the finalisation back up.
+   *
+   * `error` lands with the claim because the finalisation does not always write one: it skips a
+   * sub-agent, and it can die halfway.
    */
-  async claimForAbandonment(operationId: string, reason: string): Promise<boolean> {
+  async claimForAbandonment(
+    operationId: string,
+    reason: string,
+    error?: AgentOperationError,
+  ): Promise<boolean> {
     const mark: AgentAbandonmentMark = {
       at: new Date().toISOString(),
       phase: 'claimed',
@@ -503,6 +497,7 @@ export class AgentOperationModel {
       .set({
         completedAt: new Date(),
         completionReason: 'error',
+        ...(error && { error }),
         metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
         status: 'error',
       })
@@ -528,13 +523,7 @@ export class AgentOperationModel {
    * that was already finalised.
    */
   async markAbandonmentFinalized(operationId: string): Promise<void> {
-    const mark: AgentAbandonmentMark = { phase: 'finalized' };
-    await this.db
-      .update(agentOperations)
-      .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
-      })
-      .where(and(eq(agentOperations.id, operationId), this.ownership()));
+    await this.replaceAbandonmentMark(operationId, { phase: 'finalized' });
   }
 
   /**
@@ -552,15 +541,23 @@ export class AgentOperationModel {
     operationId: string,
     handoff: Record<string, unknown>,
   ): Promise<void> {
-    const mark: AgentAbandonmentMark = {
+    await this.replaceAbandonmentMark(operationId, {
       at: new Date().toISOString(),
       handoff,
       phase: 'handoff_pending',
-    };
+    });
+  }
+
+  /** Move the mark to its next phase. The reason of the claim stays: often nothing else records it. */
+  private async replaceAbandonmentMark(
+    operationId: string,
+    mark: AgentAbandonmentMark,
+  ): Promise<void> {
+    const reason = sql`jsonb_strip_nulls(jsonb_build_object('reason', ${agentOperations.metadata} #> '{abandonment,reason}'))`;
     await this.db
       .update(agentOperations)
       .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
+        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || jsonb_build_object('abandonment', ${JSON.stringify(mark)}::jsonb || ${reason})`,
       })
       .where(and(eq(agentOperations.id, operationId), this.ownership()));
   }
@@ -569,12 +566,14 @@ export class AgentOperationModel {
     operationId: string,
     status: 'done' | 'error' | 'interrupted',
     fromStatuses: AgentOperationStatus[],
+    error?: AgentOperationError,
   ): Promise<boolean> {
     const [row] = await this.db
       .update(agentOperations)
       .set({
         completedAt: new Date(),
         completionReason: status === 'interrupted' ? 'interrupted' : status,
+        ...(status === 'error' && error && { error }),
         status,
       })
       .where(
@@ -852,18 +851,11 @@ export class AgentOperationModel {
    * Mirrors `TopicModel.findById` / `TopicModel.findOwnTopicById`.
    */
   async findOwnOperationById(operationId: string) {
-    const [row] = await this.db
-      .select()
-      .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          notShareVisitorTopicRef(agentOperations.topicId),
-        ),
-      )
-      .limit(1);
-    return row ?? null;
+    return findScopedOperation(
+      this.db,
+      and(this.ownership(), notShareVisitorTopicRef(agentOperations.topicId)),
+      operationId,
+    );
   }
 
   /** Match a server-minted turn identity when a diagnostic dispatch receipt was lost. */

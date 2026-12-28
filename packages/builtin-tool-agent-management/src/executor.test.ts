@@ -4,12 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentManagementExecutor } from './executor';
 import { AgentManagementApiName, AgentManagementIdentifier } from './types';
 
-const { refreshAgentConfig, refreshAgentList } = vi.hoisted(() => ({
+const { refreshAgentConfig, refreshAgentList, updateAgentConfig } = vi.hoisted(() => ({
   refreshAgentConfig: vi.fn().mockResolvedValue(undefined),
   refreshAgentList: vi.fn().mockResolvedValue(undefined),
+  updateAgentConfig: vi.fn().mockResolvedValue({ content: '', success: true }),
 }));
 
-vi.mock('@lobechat/agent-manager-runtime', () => ({ AgentManagerRuntime: vi.fn() }));
+vi.mock('@lobechat/agent-manager-runtime', () => ({
+  AgentManagerRuntime: vi.fn(function () {
+    return { updateAgentConfig };
+  }),
+}));
 vi.mock('@/services/agent', () => ({ agentService: {} }));
 vi.mock('@/services/discover', () => ({ discoverService: {} }));
 vi.mock('@/store/agent', () => ({
@@ -38,6 +43,19 @@ const serverResult = (
   params,
   // What the server runtime returns for `updatePrompt`: no agent id in the state.
   result: { content: '', state: { newPrompt: 'v2', success: true }, success },
+});
+
+describe('AgentManagementExecutor.updateAgent', () => {
+  it('passes the character card on to the client runtime', async () => {
+    const profile = { mbti: 'INTJ' as const };
+
+    await agentManagementExecutor.updateAgent({ agentId: 'target-agent', profile });
+
+    expect(updateAgentConfig).toHaveBeenCalledWith(
+      'target-agent',
+      expect.objectContaining({ profile }),
+    );
+  });
 });
 
 describe('AgentManagementExecutor.onAfterCall', () => {

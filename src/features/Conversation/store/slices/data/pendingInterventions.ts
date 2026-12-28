@@ -1,6 +1,6 @@
+import { resolveToolInterventionPresentation } from '@lobechat/builtin-tools/interventionPresentation';
 import {
   type ChatToolPayloadWithResult,
-  classifyToolInterventionPresentation,
   isAbandonedRunError,
   isHeterogeneousInterventionExpired,
   readHeterogeneousInterventionDeadline,
@@ -174,7 +174,7 @@ export const canApproveInterventionBatch = (
 
   return batch.every(
     ({ apiName, identifier }) =>
-      classifyToolInterventionPresentation(identifier, apiName).surface === 'binary',
+      resolveToolInterventionPresentation(identifier, apiName).surface === 'binary',
   );
 };
 

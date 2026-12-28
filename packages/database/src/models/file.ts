@@ -49,6 +49,7 @@ import {
   users,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../utils/documentBody';
 import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileTransferUpdate } from '../utils/fileTransfer';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
@@ -302,6 +303,8 @@ export class FileModel {
     removeGlobalFile: boolean,
     tx: Transaction,
     accessScope: FileAccessScope,
+    /** Collects removed mirror documents whose bodies are in object storage. */
+    bodyIds: string[] = [],
   ) => {
     // In pglite environment, non-transactional operations cannot be used within a transaction as it will block
     const file = await this.findById(id, { accessScope, transaction: tx });
@@ -315,15 +318,13 @@ export class FileModel {
     // 2. Delete mirror documents whose source is this file. Without this,
     // documents.fileId would be set null by FK and leave orphan rows behind
     // (still indexed by BM25, still occupying KB slots).
-    await tx
-      .delete(documents)
-      .where(
-        and(
-          eq(documents.fileId, id),
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
-          eq(documents.sourceType, 'file'),
-        ),
-      );
+    const mirrorDocuments = and(
+      eq(documents.fileId, id),
+      buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
+      eq(documents.sourceType, 'file'),
+    );
+    bodyIds.push(...(await listStoredBodyDocumentIds(tx, mirrorDocuments)));
+    await tx.delete(documents).where(mirrorDocuments);
 
     // 3. Delete the chunk/embedding asyncTasks tied to this file. files.chunkTaskId
     // and embeddingTaskId are `set null` on the asyncTasks side, so without this
@@ -370,15 +371,18 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true, transaction } = options;
+    const bodyIds: string[] = [];
     const executeInTransaction = async (tx: Transaction) => {
       // Wait for first publication before enumerating the chunks to remove.
       await lockVideoTranscripts(tx, eq(files.id, id), this.ownership());
-      return this.deleteInTransaction(id, removeGlobalFile, tx, accessScope);
+      return this.deleteInTransaction(id, removeGlobalFile, tx, accessScope, bodyIds);
     };
 
-    return transaction
-      ? executeInTransaction(transaction)
-      : this.db.transaction(executeInTransaction);
+    // Inside the caller's transaction nothing is committed yet: bodies stay.
+    if (transaction) return executeInTransaction(transaction);
+    const deleted = await this.db.transaction(executeInTransaction);
+    await releaseDeletedDocumentBodies(bodyIds);
+    return deleted;
   };
 
   /**
@@ -401,7 +405,8 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true } = options;
-    return this.db.transaction(async (trx) => {
+    const bodyIds: string[] = [];
+    const deleted = await this.db.transaction(async (trx) => {
       await lockVideoTranscripts(trx, eq(files.id, id), this.ownership());
       const [file] = await trx
         .select({ id: files.id })
@@ -420,8 +425,10 @@ export class FileModel {
 
       if ((await findReferencedFileIds(trx, [id])).size > 0) return;
 
-      return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope);
+      return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope, bodyIds);
     });
+    await releaseDeletedDocumentBodies(bodyIds);
+    return deleted;
   };
 
   private hasEmojiReference = async (db: Transaction, hashList: string[]) =>

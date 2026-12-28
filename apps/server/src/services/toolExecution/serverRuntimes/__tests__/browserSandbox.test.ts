@@ -4,18 +4,14 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, type MockedObject, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BrowserSignIns } from '@/business/server/browserSignIn';
-
-import { createSandboxBrowserRuntime } from '../browserSandbox';
+import { createSandboxBrowserRuntime, SandboxBrowser } from '../browserSandbox';
 
 const mocks = vi.hoisted(() => ({
-  getBrowserSignIns: vi.fn(),
   sandbox: { callTool: vi.fn(), exportAndUploadFile: vi.fn() },
 }));
 
-vi.mock('@/business/server/browserSignIn', () => ({ getBrowserSignIns: mocks.getBrowserSignIns }));
 vi.mock('../conversationSandbox', () => ({
   openConversationSandbox: async () => ({ sandbox: mocks.sandbox, workspaceId: 'ws-1' }),
 }));
@@ -29,12 +25,11 @@ D="$AGENT_BROWSER_SOCKET_DIR"
 if [ "$1 $2" = "session list" ]; then
   printf '{"data":{"sessions":['; ls "$D" | sed -n 's/^\\(.*\\)\\.sock$/"\\1"/p' | paste -sd, -; echo ']}}'; exit
 fi
-state=
 while [ $# -gt 0 ]; do case "$1" in
-  --session) s="$2"; shift 2;; --state) state="$2"; shift 2;; close) close=1; shift;; *) shift;;
+  --session) s="$2"; shift 2;; close) close=1; shift;; *) shift;;
 esac; done
 if [ -n "$close" ]; then [ -e "$D/$s.sock" ] && echo close >> "$LOG"; rm -f "$D/$s.sock"; exit; fi
-if [ ! -e "$D/$s.sock" ]; then echo "start$([ -n "$state" ] && echo " $(cat "$state")")" >> "$LOG"; touch "$D/$s.sock"; fi
+if [ ! -e "$D/$s.sock" ]; then echo start >> "$LOG"; touch "$D/$s.sock"; fi
 node -e 'const c=JSON.parse(require("fs").readFileSync(0,"utf8"));
 console.log(JSON.stringify(c.map((command)=>({command,error:null,success:true,
 result:command[0]==="open"?{title:"T",url:command[1]}:command[0]==="snapshot"?{snapshot:"- link"}:{}}))))'
@@ -45,26 +40,12 @@ let context: any;
 const log = async () =>
   (await readFile(path.join(dir, 'log'), 'utf8').catch(() => '')).split('\n').filter(Boolean);
 
-const signIns = (
-  version: string | undefined,
-  over: Partial<MockedObject<BrowserSignIns>> = {},
-) => ({
-  finish: vi.fn<BrowserSignIns['finish']>(),
-  forget: vi.fn<BrowserSignIns['forget']>(),
-  version: vi.fn<BrowserSignIns['version']>(async () => version),
-  writeState: vi.fn<BrowserSignIns['writeState']>(async ({ path: file, run }) => {
-    await run(`printf 'state-${version}' > ${file}`);
-  }),
-  ...over,
-});
-
 beforeEach(async () => {
   vi.clearAllMocks();
   dir = await mkdtemp(path.join(tmpdir(), 'browser-sandbox-'));
   await writeFile(path.join(dir, 'agent-browser'), FAKE_AGENT_BROWSER);
   await chmod(path.join(dir, 'agent-browser'), 0o755);
   context = { serverDB: {}, toolManifestMap: {}, topicId: randomUUID(), userId: 'user-1' };
-  mocks.getBrowserSignIns.mockResolvedValue(undefined);
   mocks.sandbox.callTool.mockImplementation(
     (_name: string, { command }: { command: string }) =>
       new Promise((resolve) => {
@@ -87,7 +68,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await createSandboxBrowserRuntime(context).forgetSignIns();
+  const browser: any = new SandboxBrowser(mocks.sandbox as any, context);
+  await browser.run(`agent-browser --session ${browser.session} close`);
   await rm(dir, { force: true, recursive: true });
 });
 
@@ -118,90 +100,6 @@ describe('the browser of the sandbox', () => {
 
     const other: any = createSandboxBrowserRuntime({ ...context, userId: 'user-2' });
     expect((await other.snapshot()).success).toBe(false);
-  });
-
-  it('starts with the saved sign-ins, and again only when they change', async () => {
-    const first = signIns('v1');
-    mocks.getBrowserSignIns.mockResolvedValue(first);
-    const runtime: any = createSandboxBrowserRuntime(context);
-
-    await runtime.navigate({ url: 'https://a.com/x?y=1' });
-    await runtime.navigate({ url: 'https://a.com/z' });
-    expect(first.writeState).toHaveBeenCalledTimes(1);
-    expect(first.writeState).toHaveBeenCalledWith(
-      expect.objectContaining({ origin: 'https://a.com' }),
-    );
-    // The file with the sign-ins does not stay in the sandbox.
-    const { path: stateFile } = first.writeState.mock.calls[0][0];
-    await expect(readFile(stateFile, 'utf8')).rejects.toThrow();
-
-    mocks.getBrowserSignIns.mockResolvedValue(signIns('v2'));
-    await runtime.navigate({ url: 'https://a.com' });
-    // Forgotten in another conversation.
-    mocks.getBrowserSignIns.mockResolvedValue(signIns(undefined));
-    await runtime.navigate({ url: 'https://a.com' });
-
-    expect(await log()).toEqual(['start state-v1', 'close', 'start state-v2', 'close', 'start']);
-  });
-
-  it('opens the page signed out, and says so, when the sign-ins cannot be loaded', async () => {
-    mocks.getBrowserSignIns.mockResolvedValue(
-      signIns('v1', { writeState: vi.fn().mockRejectedValue(new Error('down')) }),
-    );
-    const runtime: any = createSandboxBrowserRuntime(context);
-
-    const result = await runtime.navigate({ url: 'https://a.com' });
-    expect(result.success).toBe(true);
-    expect(result.content).toContain('signed out of every site');
-    // The page in use is not closed to try again.
-    await runtime.navigate({ url: 'https://a.com/2' });
-    expect(await log()).toEqual(['start']);
-  });
-
-  it('keeps the running browser when the saved sign-ins cannot be checked', async () => {
-    mocks.getBrowserSignIns.mockResolvedValue(signIns('v1'));
-    const runtime: any = createSandboxBrowserRuntime(context);
-    await runtime.navigate({ url: 'https://a.com' });
-
-    mocks.getBrowserSignIns.mockResolvedValue(
-      signIns('v1', { version: vi.fn().mockRejectedValue(new Error('down')) }),
-    );
-    expect((await runtime.navigate({ url: 'https://a.com/2' })).success).toBe(true);
-    expect(await log()).toEqual(['start state-v1']);
-  });
-
-  it('never carries the sign-ins into a run that answers someone else', async () => {
-    mocks.getBrowserSignIns.mockResolvedValue(signIns('v1'));
-    const runtime: any = createSandboxBrowserRuntime({ ...context, answersSomeoneElse: true });
-
-    await runtime.navigate({ url: 'https://a.com' });
-    expect(mocks.getBrowserSignIns).not.toHaveBeenCalled();
-    expect(await log()).toEqual(['start']);
-    expect((await runtime.signIn({ reason: '', url: 'https://a.com' })).success).toBe(false);
-  });
-
-  it('saves a sign-in the user confirmed, and passes on why it could not', async () => {
-    const saved = signIns(undefined);
-    mocks.getBrowserSignIns.mockResolvedValue(saved);
-    const runtime: any = createSandboxBrowserRuntime(context);
-
-    expect((await runtime.signIn({ reason: '', url: 'https://a.com' })).success).toBe(true);
-    expect(saved.finish).toHaveBeenCalledWith('https://a.com');
-
-    saved.finish.mockRejectedValue(new Error('The window was closed'));
-    await expect(runtime.signIn({ reason: '', url: 'https://a.com' })).resolves.toMatchObject({
-      content: 'The window was closed',
-      success: false,
-    });
-  });
-
-  it('closes the page when the user forgets their sign-ins', async () => {
-    mocks.getBrowserSignIns.mockResolvedValue(signIns('v1'));
-    const runtime: any = createSandboxBrowserRuntime(context);
-    await runtime.navigate({ url: 'https://a.com' });
-    await runtime.forgetSignIns();
-
-    expect((await runtime.snapshot()).success).toBe(false);
   });
 
   it('stores a screenshot without passing it through a command', async () => {

@@ -21,6 +21,7 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { INSERT_BATCH_SIZE } from '../../utils/batchInsert';
+import { registerDocumentBodySweeper } from '../../utils/documentBody';
 import { ChunkModel } from '../chunk';
 import { DocumentModel } from '../document';
 import { FileModel } from '../file';
@@ -374,6 +375,29 @@ describe('ChunkModel', () => {
       });
       await publish('first');
     });
+
+    it.each(['single', 'batch'])(
+      'releases the stored transcript body on %s deletion',
+      async (mode) => {
+        const [transcript] = await serverDB
+          .update(documents)
+          .set({ bodyBytes: 1, bodyKey: 'documents/transcript/body.json' })
+          .where(eq(documents.fileId, fileId))
+          .returning({ id: documents.id });
+        const released: string[] = [];
+        registerDocumentBodySweeper(async (ids) => {
+          released.push(...ids);
+        });
+        try {
+          const file = new FileModel(serverDB, userId);
+          if (mode === 'single') await file.delete(fileId);
+          else await file.deleteMany([fileId]);
+          expect(released).toEqual([transcript.id]);
+        } finally {
+          registerDocumentBodySweeper(undefined);
+        }
+      },
+    );
 
     it('inherits the file order and preserves existing transcript metadata on reindex', async () => {
       const read = () =>

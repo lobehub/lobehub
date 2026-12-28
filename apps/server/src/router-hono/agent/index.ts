@@ -14,6 +14,7 @@ import { deviceToolCompletion } from './handlers/deviceToolCompletion';
 import {
   documentAccess,
   documentProjection,
+  documentProjectionUploadUrl,
   documentRoomStatus,
   documentSeed,
 } from './handlers/documentCollab';
@@ -95,6 +96,7 @@ app.get('/llm-relay/:callId/payload', llmRelayPayload);
 app.post('/llm-relay/:callId/chunks', llmRelayChunks);
 app.get('/document-access', serviceTokenAuth(), documentAccess);
 app.post('/document-projection', serviceTokenAuth(), documentProjection);
+app.post('/document-projection/upload-url', serviceTokenAuth(), documentProjectionUploadUrl);
 app.post('/document-seed', serviceTokenAuth(), documentSeed);
 app.get('/document-room-status', serviceTokenAuth(), documentRoomStatus);
 

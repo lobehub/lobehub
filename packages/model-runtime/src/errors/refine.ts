@@ -115,7 +115,7 @@ export const refineErrorCode = (
   const { configuredProvider, errorType, httpStatus, message, provider } = input;
   if (!errorType || !PATTERN_REFINABLE_CODES.has(errorType)) return undefined;
 
-  const matched = matchErrorPattern({ errorType, message, provider });
+  const matched = matchErrorPattern({ configuredProvider, errorType, message, provider });
   if (
     QUOTA_ONLY_REFINABLE_CODES.has(errorType) &&
     // On the platform's own provider the exhausted account is ours, not the user's.

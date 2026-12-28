@@ -1,18 +1,105 @@
 import type { ILobeAgentRuntimeErrorType } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
+import { ModelProvider } from 'model-bank';
 
 import { type ErrorPattern, sub } from './patternEntry';
 
 const wordings = (
   code: ILobeAgentRuntimeErrorType,
   values: (RegExp | string)[],
-  provider?: string,
+  { exceptProvider, provider }: Pick<ErrorPattern, 'exceptProvider' | 'provider'> = {},
 ): ErrorPattern[] =>
   values.map((value) => ({
     code,
     match: typeof value === 'string' ? sub(value) : { kind: 'regex', value },
+    ...(exceptProvider && { exceptProvider }),
     ...(provider && { provider }),
   }));
+
+const thirdParty = (code: ILobeAgentRuntimeErrorType, values: (RegExp | string)[]) =>
+  wordings(code, values, { exceptProvider: ModelProvider.LobeHub });
+
+/**
+ * Wordings from the 2026 full-year review of the catch-all buckets. Some of them also come back
+ * from LobeHub's own provider, where the account, channel and request are ours: there they stay in
+ * the catch-all, which counts as a failure.
+ */
+const THIRD_PARTY_WORDING_PATTERNS: ErrorPattern[] = [
+  ...thirdParty(AgentRuntimeErrorType.ExceededContextWindow, [
+    'exceeds the available context size',
+    'Prompt exceeds max length',
+    'Context window is full',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.InsufficientQuota, [
+    'not available in your subscription tier',
+    'Billing verification failed',
+    'An active OpenCode Go subscription is required',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.RateLimitExceeded, [
+    'Request was rejected due to rate limiting',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.ModelNotFound, [
+    // A preview model whose trial ended; the provider names its replacement.
+    /^404\b.*\bStealth\b.*\btesting period\b/is,
+    /\bmodel is not found\b/i,
+    'unknown aliased model',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.NoAvailableChannel, [
+    'cannot be routed at the moment',
+    /\b0 endpoints out of \d+ requested\b/i,
+    'model route not found',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.ProviderServiceUnavailable, [
+    'all eligible accounts are cooling down',
+    'Service temporarily overloaded',
+    'Service temporarily at capacity',
+    'endpoint is paused',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.RemoteMediaDownloadTimeout, [
+    'Download multimodal file timed out',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.RemoteMediaDownloadFailed, [
+    'Error while downloading file',
+    'Failed to read image type=url',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.UnsupportedClient, [
+    'is only available on agentic harnesses',
+    'free tier can only be used from within OpenCode',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.InvalidProviderAPIKey, [
+    'Failed to refresh access token: 401',
+    'Authorization header is missing or empty',
+    '无效的令牌',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.CapabilityNotSupported, [
+    'multimodal processing is not enabled',
+    '请求模型不支持此内容',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.ExceededToolLimit, [/Invalid 'tools': array too long/]),
+  ...thirdParty(AgentRuntimeErrorType.ExceededImageLimit, [
+    /\bAt most \d+ image\(s\) may be provided\b/i,
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.RequestBodyTooLarge, [
+    /"code":\s*413,\s*"status":\s*"Payload Too Large"/,
+    /\bstatus=413\b/,
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.UserConfigError, [
+    // The base URL already ends in the path the runtime appends.
+    '/chat/completions/chat/completions',
+    'requires Global regions',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.ProviderStreamInterrupted, [
+    'Stream ended without receiving any events',
+    'Upstream idle timeout exceeded',
+    'upstream returned empty stream',
+  ]),
+  ...thirdParty(AgentRuntimeErrorType.ProviderNetworkError, ['您的网络可能存在异常波动']),
+  ...thirdParty(AgentRuntimeErrorType.UpstreamGatewayError, [
+    // Cloudflare's plain-text answer when the origin did not respond.
+    /\berror code: 52\d\b/,
+    /\b405 Not Allowed\b.*\bnginx\b/is,
+  ]),
+];
 
 /**
  * Provider and relay wordings harvested from the 2026-12 production residue.
@@ -107,11 +194,9 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
   ]),
   // NIM answers an unknown model with 404 and a retired one with 410. The reason sits in
   // `detail`, which the OpenAI SDK drops.
-  ...wordings(
-    AgentRuntimeErrorType.ModelNotFound,
-    [/^4(?:04|10) status code \(no body\)/],
-    'nvidia',
-  ),
+  ...wordings(AgentRuntimeErrorType.ModelNotFound, [/^4(?:04|10) status code \(no body\)/], {
+    provider: 'nvidia',
+  }),
   ...wordings(AgentRuntimeErrorType.ProviderServiceUnavailable, [
     'An upstream recovery check is in progress',
     'Модель перегружена',
@@ -174,5 +259,16 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
   // The watchdog's text before it wrote a code of its own.
   ...wordings(AgentRuntimeErrorType.OperationInactivityTimeout, [
     'Operation abandoned: inactivity_watchdog',
+    'Operation abandoned: partial snapshot recovered post-hoc',
   ]),
+  // Our own preflight check, for errors stored without its code.
+  ...wordings(AgentRuntimeErrorType.ExceededContextWindow, [
+    /\bPrompt tokens \(\d+\) (?:leave less than|exceed the model context window)\b/,
+  ]),
+  ...wordings(AgentRuntimeErrorType.ProviderContentPolicyViolation, [
+    '检测到该会话包含敏感信息',
+    'blocked the request: PROHIBITED_CONTENT',
+    'flagged as potentially violating our usage policy',
+  ]),
+  ...THIRD_PARTY_WORDING_PATTERNS,
 ];

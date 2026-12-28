@@ -29,6 +29,7 @@ import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
+import { idGenerator } from '@/database/utils/idGenerator';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { normalizeEditorDataDiffNodes } from '@/libs/editor/normalizeDiffNodes';
@@ -45,6 +46,13 @@ import { normalizeParseFileError } from '../fileParse/normalizeError';
 import { syncBackingDocumentUpdateToPersona } from '../memory/userMemory/persona/document';
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
+import {
+  deleteDocumentBodies,
+  lockDocumentBodies,
+  releaseDocumentBodyKeys,
+  resolveOptionalDocumentBody,
+  toStoredDocumentBody,
+} from './bodyStorage';
 import { countEditorDataText } from './editorData';
 import { DocumentHistoryService } from './history';
 import { assertValidDocumentParent } from './parentGuard';
@@ -318,10 +326,15 @@ export class DocumentService {
         ? { ...sanitizedMetadata, knowledgeBaseId }
         : sanitizedMetadata;
 
+    // A body too large for the row goes to S3 under the document's id, so the
+    // id is minted here instead of by the insert.
+    const id = idGenerator('documents', 16);
+    const body = await toStoredDocumentBody(id, editorData ?? null);
     const document = await this.documentModel.create({
+      ...body,
+      ...(body.bodyKey ? { id } : {}),
       content,
       createdByAgentId: params.createdByAgentId,
-      editorData,
       fileId,
       fileType,
       filename: title,
@@ -341,7 +354,7 @@ export class DocumentService {
     if (knowledgeBaseId && isAgentSpace)
       await this.agentSpaceRepository.adopt(knowledgeBaseId, [document.id]);
 
-    return document;
+    return body.bodyKey ? { ...document, editorData: editorData ?? null } : document;
   }
 
   /**
@@ -429,7 +442,7 @@ export class DocumentService {
    * Get document by ID
    */
   async getDocumentById(id: string) {
-    return this.documentModel.findById(id);
+    return resolveOptionalDocumentBody(await this.documentModel.findById(id));
   }
 
   /**
@@ -656,7 +669,7 @@ export class DocumentService {
 
     const normalizedEditorData = normalizeEditorDataDiffNodes(editorData);
     const savedAt = new Date();
-    const history = await this.documentHistoryService.createHistory({
+    const history = await this.createHistoryUnderLock({
       documentId,
       editorData: normalizedEditorData,
       saveSource,
@@ -664,6 +677,29 @@ export class DocumentService {
     });
 
     return { historyId: history.id, savedAt };
+  }
+
+  /**
+   * Records a version under the document's row lock, so a body it stores cannot
+   * be released from under it (see `lockDocumentBodies`); bodies it stops
+   * referencing are released once it commits.
+   */
+  private async createHistoryUnderLock(
+    params: Parameters<DocumentHistoryService['createHistory']>[0],
+  ) {
+    const supersededBodyKeys: string[] = [];
+    const history = await this.db.transaction(async (tx) => {
+      await lockDocumentBodies(tx, params.documentId);
+      const historyService = new DocumentHistoryService(
+        tx as unknown as LobeChatDatabase,
+        this.userId,
+        this.workspaceId,
+        (keys) => supersededBodyKeys.push(...keys),
+      );
+      return historyService.createHistory(params);
+    });
+    await releaseDocumentBodyKeys(this.db, supersededBodyKeys);
+    return history;
   }
 
   /**
@@ -675,13 +711,15 @@ export class DocumentService {
     editorDataOverride?: Record<string, any>,
   ): Promise<SaveDocumentHistoryResult | undefined> {
     try {
-      const currentDocument = await this.documentModel.findById(documentId);
+      const currentDocument = editorDataOverride
+        ? undefined
+        : await this.getDocumentById(documentId);
       const editorData = editorDataOverride ?? currentDocument?.editorData;
       if (!isValidEditorData(editorData)) return undefined;
 
       const normalizedEditorData = normalizeEditorDataDiffNodes(editorData);
       const savedAt = new Date();
-      const history = await this.documentHistoryService.createHistory({
+      const history = await this.createHistoryUnderLock({
         documentId,
         editorData: normalizedEditorData,
         saveSource,
@@ -752,6 +790,7 @@ export class DocumentService {
     // Finally delete the document itself
     const deleted = await this.documentModel.delete(id);
     if (document.workspaceId) dropPageRooms([id]);
+    await deleteDocumentBodies(id);
     return deleted;
   }
 
@@ -822,6 +861,8 @@ export class DocumentService {
    */
   async updateDocument(id: string, params: UpdateDocumentParams): Promise<UpdateDocumentResult> {
     let changed = false;
+    // Stored bodies this save stops referencing; released once it commits.
+    const supersededBodyKeys: string[] = [];
     const result = await this.db.transaction(async (tx) => {
       const transactionDb = tx as unknown as LobeChatDatabase;
       const documentModel = new DocumentModel(
@@ -836,9 +877,12 @@ export class DocumentService {
         transactionDb,
         this.userId,
         this.workspaceId,
+        (keys) => supersededBodyKeys.push(...keys),
       );
 
-      const currentDocument = await documentModel.findById(id);
+      // Before any body is uploaded: see `lockDocumentBodies`.
+      await lockDocumentBodies(transactionDb, id);
+      const currentDocument = await resolveOptionalDocumentBody(await documentModel.findById(id));
       if (!currentDocument) {
         throw new Error(`Document not found: ${id}`);
       }
@@ -947,10 +991,16 @@ export class DocumentService {
       }
 
       if (editorDataParam !== undefined) {
-        updates.editorData = editorDataParam;
+        Object.assign(updates, await toStoredDocumentBody(id, editorDataParam));
       } else if (isHtmlDocument && currentDocument.editorData != null) {
-        updates.editorData = null;
+        Object.assign(updates, await toStoredDocumentBody(id, null));
       }
+      if (
+        'bodyKey' in updates &&
+        currentDocument.bodyKey &&
+        updates.bodyKey !== currentDocument.bodyKey
+      )
+        supersededBodyKeys.push(currentDocument.bodyKey);
 
       if (params.fileType !== undefined) {
         updates.fileType = params.fileType;
@@ -1032,6 +1082,8 @@ export class DocumentService {
         updatedAt,
       };
     });
+
+    await releaseDocumentBodyKeys(this.db, supersededBodyKeys);
 
     // Notify other workspace members that the document changed so their open
     // editor refreshes immediately (best-effort; the heartbeat is the fallback).

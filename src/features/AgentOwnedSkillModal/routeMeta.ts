@@ -4,12 +4,12 @@ import { usePublishDynamicRouteMeta } from '@/features/RouteMeta/usePublishDynam
 import type { DynamicRouteMetaProps } from '@/spa/router/routeMeta';
 import { routeMeta } from '@/spa/router/routeMeta';
 
-import { useLocateAgentOwnedSkill } from './useLocateAgentOwnedSkill';
+import { useLocateSkill } from './useLocateSkill';
 
 /** Titles a skill page's tab, Recent Pages and pins by the skill's own name. */
 const SkillDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
-  const { data } = useLocateAgentOwnedSkill(params.id);
-  usePublishDynamicRouteMeta({ title: data?.name }, onResolve);
+  const { data } = useLocateSkill(params.id);
+  usePublishDynamicRouteMeta({ title: data?.title || data?.name }, onResolve);
   return null;
 };
 

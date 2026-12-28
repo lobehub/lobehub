@@ -82,7 +82,7 @@ catalog:
   '@lexical/rich-text': 0.54.0
   '@lexical/table': 0.54.0
   '@lexical/utils': 0.54.0
-  '@lobehub/editor': 7.5.2
+  '@lobehub/editor': 7.7.0
   lexical: 0.54.0
 
 overrides:

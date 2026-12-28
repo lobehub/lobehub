@@ -178,7 +178,7 @@ const createRunContext = ({
   host,
   mode,
   parentMessageId,
-  reuseExistingMessage,
+  assistantMessageId = parentMessageId,
   state,
   stepContext,
   tool,
@@ -187,7 +187,7 @@ const createRunContext = ({
   host: AgentRuntimeHost;
   mode: ToolRunContext['mode'];
   parentMessageId: string;
-  reuseExistingMessage?: boolean;
+  assistantMessageId?: string;
   state: AgentState;
   stepContext?: AgentRuntimeContext['stepContext'];
   tool: ChatToolPayload;
@@ -202,7 +202,7 @@ const createRunContext = ({
     abortSignal: host.operation.abortSignal,
     activatedSkills: extractActivatedSkillsFromMessages(state.messages),
     agentId: host.operation.agentId ?? state.origin?.agentId,
-    assistantMessageId: parentMessageId,
+    assistantMessageId,
     callIndex: resolveCallIndex(state, toolName),
     // Todo state is reconstructed from message history for the same reason the
     // prompt side does it (`serverCallLlmContextBuilder`): the plan document is
@@ -217,7 +217,7 @@ const createRunContext = ({
     operationId: host.operation.operationId,
     parentMessageId,
     parsedArgs: parseToolArgs(tool),
-    reuseExistingMessage,
+    reuseExistingMessage: !!toolMessageId,
     state,
     stepIndex: host.operation.stepIndex,
     stepContext,
@@ -441,7 +441,7 @@ export const callTool =
       host,
       mode: 'single',
       parentMessageId: payload.parentMessageId,
-      reuseExistingMessage: !!replay.toolMessageId,
+      assistantMessageId: replay.assistantMessageId,
       state,
       stepContext: runtimeContext?.stepContext,
       tool,
@@ -872,7 +872,6 @@ export const callToolsBatch =
         host,
         mode: 'batch',
         parentMessageId,
-        reuseExistingMessage: !!existingMessageId,
         state,
         stepContext: runtimeContext?.stepContext,
         tool,
