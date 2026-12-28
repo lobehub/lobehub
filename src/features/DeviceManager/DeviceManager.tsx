@@ -55,7 +55,12 @@ import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
 import { DeviceGridSkeleton } from './Skeleton';
-import { type DeviceTab, resolveDeviceTabs, useDeviceListFilter } from './useDeviceListFilter';
+import {
+  type DeviceTab,
+  resolveDeviceTabs,
+  resolveManagedQuotaPill,
+  useDeviceListFilter,
+} from './useDeviceListFilter';
 import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -358,10 +363,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const ownQuotaFull = isOwnDeviceQuotaFull(ownDeviceQuota);
   const hasOwnQuotaLimit = ownDeviceQuota?.limit !== null && ownDeviceQuota?.limit !== undefined;
   const managedDeviceQuota = useManagedDeviceQuota(scope, managedCount > 0);
-  const hasManagedQuotaLimit =
-    managedDeviceQuota?.limit !== null && managedDeviceQuota?.limit !== undefined;
-  const managedQuotaFull =
-    hasManagedQuotaLimit && managedDeviceQuota.count >= managedDeviceQuota.limit!;
 
   // The machine the user is on right now (desktop only) — personal pool only;
   // a workspace device is never "this machine" in the personal sense.
@@ -603,10 +604,11 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     !isSearching && hasOwnQuotaLimit
       ? `${ownDeviceQuota.count}/${ownDeviceQuota.limit}`
       : ownDevices.length;
-  const cloudTabCountLabel =
-    !isFilteringCloud && hasManagedQuotaLimit
-      ? `${managedDeviceQuota.count}/${managedDeviceQuota.limit}`
-      : managedDevices.length;
+  const cloudQuotaPill = resolveManagedQuotaPill({
+    filteredCount: managedDevices.length,
+    isFiltering: isFilteringCloud,
+    quota: managedDeviceQuota,
+  });
   const privateTabCountLabel = privateDevices.length;
 
   const ownTabTooltip = isWorkspace
@@ -630,7 +632,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         label: (
           <Tooltip
             title={
-              managedQuotaFull && !isFilteringCloud
+              cloudQuotaPill.full
                 ? t('devices.sections.cloudQuotaFullHint')
                 : t('devices.sections.cloudHint')
             }
@@ -639,12 +641,12 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
               {t('devices.sections.cloud')}
               <span
                 className={
-                  managedQuotaFull && !isFilteringCloud
+                  cloudQuotaPill.full
                     ? `${styles.sectionCount} ${styles.sectionCountFull}`
                     : styles.sectionCount
                 }
               >
-                {cloudTabCountLabel}
+                {cloudQuotaPill.label}
               </span>
             </Flexbox>
           </Tooltip>
@@ -779,15 +781,15 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   <Text color={cssVar.colorTextTertiary} fontSize={12}>
                     {t('devices.sections.cloudHint')}
                   </Text>
-                  {hasManagedQuotaLimit && !isFilteringCloud && (
+                  {cloudQuotaPill.hasLimit && !isFilteringCloud && (
                     <span
                       className={
-                        managedQuotaFull
+                        cloudQuotaPill.full
                           ? `${styles.sectionCount} ${styles.sectionCountFull}`
                           : styles.sectionCount
                       }
                     >
-                      {cloudTabCountLabel}
+                      {cloudQuotaPill.label}
                     </span>
                   )}
                 </Flexbox>

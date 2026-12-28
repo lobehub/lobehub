@@ -84,6 +84,12 @@ describe('a server without the Go engine it was made for', () => {
     expect((await stored(asked.id))?.harness).toBeUndefined();
   });
 
+  it('keeps the choice of a user for the time the engine is there', async () => {
+    const { id } = await model.create({ agentId, title: 'Old' });
+    await model.updateMetadata(id, { harness: 'go-v1' });
+    expect((await stored(id))?.harness).toBe('go-v1');
+  });
+
   it('lets a run of the previous engine take the topic, which stays switched', async () => {
     await add();
     const next = { assistantMessageId: 'next_answer', operationId: 'op_1_next' };

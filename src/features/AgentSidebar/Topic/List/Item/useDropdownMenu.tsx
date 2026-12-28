@@ -44,6 +44,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
+import { useHarnessSettings } from '@/hooks/useHarnessSettings';
 import { usePermission } from '@/hooks/usePermission';
 import { topicService } from '@/services/topic';
 import { useAgentStore } from '@/store/agent';
@@ -103,10 +104,9 @@ export const useTopicItemDropdownMenu = ({
   const { scope, refresh } = useScopedTopics();
   const fallbackAgentId = useAgentStore((s) => s.activeAgentId);
   const activeAgentId = scopedTopic?.agentId ?? fallbackAgentId;
-  // Offered whether or not the deployment has the new engine: without it, it waits.
-  const showHarness = useUserStore(labPreferSelectors.showHarnessSettings);
+  const showHarness = useHarnessSettings(activeAgentId ?? undefined);
   const bound = useChatStore(
-    (s) => showHarness && !!id && topicSelectors.getTopicById(id)(s)?.metadata?.harness === 'go-v1',
+    (s) => !!id && topicSelectors.getTopicById(id)(s)?.metadata?.harness === 'go-v1',
   );
   const alreadyUpgraded = bound || scopedTopic?.metadata?.harness === 'go-v1';
   // Project rows carry their agent's provider type, since a cold project visit
@@ -381,7 +381,7 @@ export const useTopicItemDropdownMenu = ({
         sfSymbol: 'stethoscope',
       },
       ...(enableTopicBugReport && bugReportItem ? [bugReportItem] : []),
-      ...(showHarness && !isHeterogeneous
+      ...((showHarness || alreadyUpgraded) && !isHeterogeneous
         ? [
             {
               disabled: !canEditTopic || alreadyUpgraded,

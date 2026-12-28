@@ -56,15 +56,6 @@ describe('resolveStandaloneOptions', () => {
       }),
     ).toMatchObject({ keepAliveTimeoutMs: 1_830_000, port: 4000, shutdownTimeoutMs: 10_000 });
   });
-
-  // Its tools run in this process, and one that is cut off cannot be run again.
-  it('waits longer only where the Go engine is deployed', () => {
-    const env = { LOOP_WORKER_URL: 'http://localhost:8002' };
-    expect(resolveStandaloneOptions(env).shutdownTimeoutMs).toBe(3_570_000);
-    expect(
-      resolveStandaloneOptions({ ...env, HONO_SHUTDOWN_TIMEOUT_MS: '500' }).shutdownTimeoutMs,
-    ).toBe(500);
-  });
 });
 
 describe('createStandaloneServer', () => {

@@ -454,7 +454,7 @@ describe('useTopicItemDropdownMenu', () => {
     expect(getMenuItem(items, 'share')).toMatchObject({ label: 'shareModal.title' });
   });
 
-  it('offers the irreversible topic upgrade to anyone who turned the Lab preference on', () => {
+  it('offers the irreversible topic upgrade where the engine settings show', () => {
     const { result, rerender } = renderHook(() =>
       useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
     );
@@ -467,14 +467,19 @@ describe('useTopicItemDropdownMenu', () => {
       'agent-1': { agencyConfig: { heterogeneousProvider: { type: 'codex' } } },
     };
     rerender();
-    // An external agent brings an engine of its own.
     expect(item()).toBeUndefined();
-    agentMapFixture.value = {};
+    labState.showHarnessSettings = false;
+    agentMapFixture.value = { 'agent-1': { chatConfig: { newTopicHarness: 'go-v1' } } };
+    rerender();
+    expect(item()).toMatchObject({ disabled: false, label: 'actions.useNewHarness' });
     permissionMock.edit_own_content = false;
     rerender();
     expect(item()).toMatchObject({ disabled: true });
     permissionMock.edit_own_content = true;
     harnessFixture.bound = true;
+    rerender();
+    expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });
+    agentMapFixture.value = {};
     rerender();
     expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });
   });
