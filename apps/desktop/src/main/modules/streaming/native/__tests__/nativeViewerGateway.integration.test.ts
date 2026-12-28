@@ -53,6 +53,7 @@ const startHelper = async (deviceId: string, authorize: (viewer: string) => bool
     onLocalNetworkDenied: () => {},
     onPermissionNeeded: () => {},
     onPublishing: (sessions) => publishing.push(sessions.length),
+    onViewerCredential: () => {},
     retryDelayMs: 50,
     spawn: () => void spawnNativeHelper(binary, { socket, version: '9.9.9-viewer' }, () => {}),
   });
