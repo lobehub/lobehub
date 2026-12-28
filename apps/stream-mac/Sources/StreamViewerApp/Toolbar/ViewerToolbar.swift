@@ -102,7 +102,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       menu.isNavigational = true
       item = menu
     case Self.windowsId:
-      item = menuItem(id, kind: "windows", symbol: "macwindow", label: T("streaming.window.title"))
+      item = menuItem(id, kind: "windows", image: ToolbarGlyphs.image(.window, on: false), label: T("streaming.window.title"))
     case Self.statsId, Self.pinId:
       item = NSToolbarItem(itemIdentifier: id)
       item.target = self
@@ -110,9 +110,9 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     default:
       guard let action = Self.action(of: id) else { return nil }
       switch action {
-      case .clipboard: item = menuItem(id, kind: "clipboard", symbol: "clipboard", label: T("streaming.clipboard.title"))
-      case .quality: item = menuItem(id, kind: "quality", symbol: "slider.horizontal.3", label: T("streaming.quality.title"))
-      case .deviceButtons: item = menuItem(id, kind: "deviceButtons", symbol: "iphone", label: T("streaming.keys.title"))
+      case .clipboard: item = menuItem(id, kind: "clipboard", image: ToolbarGlyphs.image(.clipboard, on: false), label: T("streaming.clipboard.title"))
+      case .quality: item = menuItem(id, kind: "quality", image: ToolbarGlyphs.image(.quality, on: false), label: T("streaming.quality.title"))
+      case .deviceButtons: item = menuItem(id, kind: "deviceButtons", image: symbol("iphone"), label: T("streaming.keys.title"))
       default:
         item = NSToolbarItem(itemIdentifier: id)
         item.target = self
@@ -126,14 +126,14 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     return item
   }
 
-  private func menuItem(_ id: NSToolbarItem.Identifier, kind: String, symbol name: String, label: String) -> NSToolbarItem {
+  private func menuItem(_ id: NSToolbarItem.Identifier, kind: String, image: NSImage, label: String) -> NSToolbarItem {
     let item = NSMenuToolbarItem(itemIdentifier: id)
     let menu = NSMenu()
     menu.identifier = .init(kind)
     menu.delegate = self
     item.menu = menu
     item.showsIndicator = false
-    item.image = symbol(name)
+    item.image = image
     item.label = label
     item.toolTip = label
     return item
@@ -205,28 +205,30 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     }
     if id == Self.statsId {
       let tip = T(state.statsShown ? "streaming.stats.hide" : "streaming.stats.show")
-      item.image = symbol(state.statsShown ? "chart.bar.fill" : "chart.bar")
+      item.image = ToolbarGlyphs.image(.stats, on: state.statsShown)
       item.label = tip
       item.toolTip = tip
       return
     }
     if id == Self.pinId {
-      item.image = symbol(pinned ? "pin.fill" : "pin")
+      item.image = ToolbarGlyphs.image(.pin, on: pinned)
       item.label = pinned ? "Unpin" : "Pin on top"
       item.toolTip = item.label
       return
     }
     guard let action = Self.action(of: id), let entry = state.item(action) else { return }
     item.isEnabled = entry.enabled
-    func set(_ name: String, _ tip: String) {
-      item.image = symbol(name)
+    func set(_ name: String, _ tip: String) { set(symbol(name), tip) }
+    func set(_ image: NSImage, _ tip: String) {
+      item.image = image
       item.label = tip
       item.toolTip = tip
     }
     switch action {
-    case .fit: set("arrow.up.left.and.arrow.down.right", T("streaming.fitWindow"))
-    case .sound: set(state.sound ? "speaker.wave.2" : "speaker.slash", T(state.sound ? "streaming.sound.on" : "streaming.sound.off"))
-    case .clipboard: set(entry.active ? "clipboard.fill" : "clipboard", T("streaming.clipboard.title"))
+    // Our own glyphs (ToolbarGlyphs); a device's buttons keep the system's symbols.
+    case .fit: set(ToolbarGlyphs.image(.fit, on: false), T("streaming.fitWindow"))
+    case .sound: set(ToolbarGlyphs.image(state.sound ? .soundOn : .soundOff, on: false), T(state.sound ? "streaming.sound.on" : "streaming.sound.off"))
+    case .clipboard: set(ToolbarGlyphs.image(entry.active ? .clipboardSync : .clipboard, on: entry.active), T("streaming.clipboard.title"))
     case .back: set("arrow.left", T("streaming.keys.back"))
     case .home: set("house", T("streaming.keys.home"))
     case .recents: set("square.3.layers.3d", T("streaming.keys.appSwitch"))
@@ -235,7 +237,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       set(state.unfolded ? "rectangle.portrait" : "rectangle.split.2x1", T(state.unfolded ? "streaming.fold.close" : "streaming.fold.open"))
     case .deviceButtons: set("iphone", T("streaming.keys.title"))
     case .quality:
-      set("slider.horizontal.3",
+      set(ToolbarGlyphs.image(entry.active ? .qualityLimited : .quality, on: entry.active),
           state.qualityOutdated ? T("streaming.quality.outdated", ["name": deviceName]) : T("streaming.quality.title"))
     case .stats: break
     }
