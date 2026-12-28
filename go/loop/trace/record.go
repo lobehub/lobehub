@@ -85,6 +85,8 @@ type record struct {
 	// lost is set when values are gone that later parts would refer to.
 	lost bool
 
+	closed bool
+
 	pool *recorded // only for the goroutine that writes
 }
 
@@ -112,6 +114,9 @@ func (r *record) Sent(step int, llmCall string, body []byte) {
 func (r *record) queue(items ...*item) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
 	r.items = append(r.items, items...)
 	if !r.busy && len(items) > 0 {
 		r.busy = true
@@ -131,6 +136,9 @@ func (r *record) write() {
 		r.mu.Unlock()
 		saved, err := r.encode(one)
 		r.mu.Lock()
+		if r.closed {
+			break
+		}
 		if err != nil {
 			r.service.log.Error("a part of a trace could not be written", "turn", r.turn, "step", one.part.Step, "error", err)
 			// Its values may be missing from now on.
@@ -256,6 +264,18 @@ func (r *record) Saved(kept bool) {
 	r.ready -= r.taken
 	r.taken, r.gap = 0, false
 	r.lost = r.lost || !kept
+}
+
+func (r *record) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	for _, one := range r.items {
+		if one.name != nil {
+			r.service.bodies.free(len(one.saved))
+		}
+	}
+	r.items, r.ready, r.taken = nil, 0, 0
 }
 
 // recorded knows which values a trace has, so that later steps only refer to

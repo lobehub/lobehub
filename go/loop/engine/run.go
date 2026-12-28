@@ -248,6 +248,9 @@ func (t *turn) live(process context.Context) error {
 	}
 	cancel(nil)
 	keeper.Wait()
+	if t.record != nil {
+		t.record.Close()
+	}
 	var unread *unreadError
 	switch {
 	case errors.Is(err, errSettled), errors.Is(err, errHandedOver):
