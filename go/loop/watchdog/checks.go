@@ -5,8 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -62,48 +60,6 @@ func Receipts(db *redis.Client, deployment string) Check {
 		}
 		return nil
 	}}
-}
-
-// Memory tells how much Redis holds, and its limit where it has one. A Redis that
-// evicts nothing refuses every write once it is full. A serverless service has no
-// limit, and is billed by what it holds. One that does not tell is no outage: the
-// numbers are missing then, instead of saying that it is empty.
-func Memory(db *redis.Client) Check {
-	told := true
-	return Check{Name: "memory", Every: 30 * time.Second, Run: func(ctx context.Context, w *Watchdog) error {
-		info, err := db.Info(ctx, "memory").Result()
-		var refused redis.Error
-		if err != nil && !errors.As(err, &refused) {
-			return err
-		}
-		used, limit := memory(info)
-		if used <= 0 {
-			if told {
-				w.Log.Warn("Redis does not tell how much memory it uses", "error", err)
-			}
-			told = false
-			return nil
-		}
-		told = true
-		w.Gauge("redis_used_bytes", used)
-		if limit > 0 {
-			w.Gauge("redis_limit_bytes", limit)
-		}
-		return nil
-	}}
-}
-
-func memory(info string) (used, limit float64) {
-	for line := range strings.Lines(info) {
-		name, value, _ := strings.Cut(strings.TrimSpace(line), ":")
-		switch name {
-		case "used_memory":
-			used, _ = strconv.ParseFloat(value, 64)
-		case "maxmemory":
-			limit, _ = strconv.ParseFloat(value, 64)
-		}
-	}
-	return used, limit
 }
 
 const (

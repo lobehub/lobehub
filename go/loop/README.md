@@ -136,8 +136,8 @@ promises decides what a failure of Redis costs:
   state is gone. It is not started again. Messages already in PostgreSQL are not
   affected. The service evicts only keys that expire. The keys of a running turn
   do not, but the records of calls to devices do, so do not set a storage limit.
-  Watch the usage with an alert instead. `agent_runtime_watchdog_redis_used_bytes` has it when
-  the user of the watchdog may run `INFO`; there is no `redis_limit_bytes` then.
+  Watch the usage with an alert of the service instead: its `INFO` does not say how
+  much it holds, so the watchdog has no metric of it.
 
 For a disposable local test:
 
@@ -216,13 +216,13 @@ The worker, the watchdog and the gateway serve Prometheus metrics at
 `GET /metrics` on port 9090, and nowhere else. It asks for no credential, so let
 only the monitoring reach that port.
 
-| Series                            | Content                                                                                                                           |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `lobehub_agent_*{engine="go-v1"}` | What means the same in both engines. LobeHub Server exports them with `engine="legacy"`                                           |
-| `agent_runtime_worker_*`          | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host                      |
-| `agent_runtime_watchdog_*`        | The queue, turns that are not settled, traces that are not written, how much Redis holds, and what the watchdog repaired or ended |
-| `agent_runtime_gateway_*`         | Connections, publishers, devices, bridges                                                                                         |
-| `agent_runtime_build_info`        | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`                                   |
+| Series                            | Content                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `lobehub_agent_*{engine="go-v1"}` | What means the same in both engines. LobeHub Server exports them with `engine="legacy"`                      |
+| `agent_runtime_worker_*`          | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host |
+| `agent_runtime_watchdog_*`        | The queue, turns that are not settled, traces that are not written, and what the watchdog repaired or ended  |
+| `agent_runtime_gateway_*`         | Connections, publishers, devices, bridges                                                                    |
+| `agent_runtime_build_info`        | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`              |
 
 [`metrics/shared.json`](metrics/shared.json) names the series and labels that
 both engines have, and [`metrics/stream.json`](metrics/stream.json) what they
