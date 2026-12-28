@@ -149,6 +149,15 @@ export const isTopicSnapshotCurrent = (db: LobeChatDatabase, snapshot: TopicSumm
     notExists(newerEligibleMessage(db, snapshot)),
   );
 
+/**
+ * The topic already has a summary of exactly these messages. A settled failure stores the same
+ * watermark, but there a summary that arrives late is worth keeping.
+ */
+const isAlreadySummarized = (snapshot: TopicSummarySnapshot) => {
+  const marker = sql`${topics.metadata}->'autoSummary'`;
+  return sql<boolean>`(COALESCE(${marker}->>'lastMessageId', '') = ${snapshot.lastMessageId} AND COALESCE(${marker}->>'lastMessageUpdatedAt', '') = ${snapshot.lastMessageUpdatedAt} AND COALESCE(${marker}->>'failureReason', '') = '')`;
+};
+
 /** System-scoped queries used only by the authenticated background summary workflow. */
 export class TopicSummaryModel {
   constructor(private readonly db: LobeChatDatabase) {}
@@ -217,8 +226,9 @@ export class TopicSummaryModel {
       .limit(limit);
   };
 
+  /** `force` replaces a summary of the same messages; otherwise the first one written stays. */
   updateSummaryIfCurrent = async (
-    input: TopicSummarySnapshot & { description: string; summary: string },
+    input: TopicSummarySnapshot & { description: string; force?: boolean; summary: string },
   ): Promise<boolean> => {
     const marker: NonNullable<ChatTopicMetadata['autoSummary']> = {
       lastMessageId: input.lastMessageId,
@@ -247,6 +257,7 @@ export class TopicSummaryModel {
           // Trashed between candidate selection and commit → leave it alone.
           notTrashed(topics.isDeleted),
           isTopicSnapshotCurrent(this.db, input),
+          input.force ? undefined : not(isAlreadySummarized(input)),
         ),
       )
       .returning({ id: topics.id });
