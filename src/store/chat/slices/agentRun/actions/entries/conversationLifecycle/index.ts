@@ -139,11 +139,7 @@ import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
-import {
-  acceptsGatewayHandoff,
-  resolveSendHarness,
-  shouldUseGateway,
-} from './sendHarness';
+import { acceptsGatewayHandoff, resolveSendHarness, shouldUseGateway } from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 import type { SendMessageResult, SendMessageWithContextParams } from './types';
 
@@ -889,8 +885,9 @@ export class ConversationLifecycleActionImpl {
     }
     throwIfSendAborted(signal);
 
-    // Shared run lifecycle for the post-persist topic-title hook. Built once here
-    // so all three runtime branches fire the SAME `afterUserMessagePersisted`
+    // Shared run lifecycle for the post-persist topic-title hook. Built in one place,
+    // for the runtime that accepted the send, so all three runtime branches fire the
+    // SAME `afterUserMessagePersisted`
     // — gateway/hetero previously had no LLM title before the unified lifecycle.
     // `parentMessage*` are unused by this hook.
     const sendRunScope: RunScope =
