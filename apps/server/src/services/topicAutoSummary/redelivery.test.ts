@@ -147,36 +147,73 @@ describe('a topic summary that is delivered again while the first one still runs
     expect((await readTopic()).historySummary).toBe('forced');
   });
 
-  it('stops waiting for the model at the time limit and retries the topic later', async () => {
-    const limit = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
-    const hang = (signal: AbortSignal) =>
-      new Promise((_, reject) => {
+  /** Time limits the test ends by hand, by their length. */
+  const manualLimits = () => {
+    const limits = new Map<number, AbortController>();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const limit = new AbortController();
+      limits.set(ms, limit);
+      return limit.signal;
+    });
+    return limits;
+  };
+
+  /** A model call that never answers: its own time limit ends it. */
+  const hangUntilLimit =
+    (limits: Map<number, AbortController>) =>
+    ({ signal }: { signal: AbortSignal }) =>
+      new Promise<never>((_, reject) => {
         // A provider may map the abort to something that looks final.
         signal.addEventListener('abort', () => reject({ errorType: 'InvalidProviderAPIKey' }));
-        limit.abort();
+        for (const limit of limits.values()) if (limit.signal === signal) limit.abort();
       });
-    mocks.generateObject.mockImplementation((_, { signal }) => hang(signal));
-    const service = new TopicAutoSummaryService(db, userId);
 
-    expect(await service.summarize(topicId)).toEqual({ reason: 'deferred', summarized: false });
+  it('asks the model once more when the first request gets no answer', async () => {
+    const hang = hangUntilLimit(manualLimits());
+    mocks.generateObject.mockImplementationOnce((_, options) => hang(options));
+
+    expect(await new TopicAutoSummaryService(db, userId).summarize(topicId)).toEqual({
+      summarized: true,
+    });
+    expect(mocks.generateObject).toHaveBeenCalledTimes(2);
+    expect((await readTopic()).historySummary).toBe('fast');
+  });
+
+  it('does not repeat a request that failed before its time limit', async () => {
+    mocks.generateObject.mockRejectedValue({
+      error: { status: 502 },
+      errorType: 'ProviderBizError',
+    });
+
+    expect(await new TopicAutoSummaryService(db, userId).summarize(topicId)).toEqual({
+      reason: 'deferred',
+      summarized: false,
+    });
+    expect(mocks.generateObject).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for the model at the time limit and retries the topic later', async () => {
+    const limits = manualLimits();
+    const hang = hangUntilLimit(limits);
+    mocks.generateObject.mockImplementation((_, options) => hang(options));
+
+    expect(await new TopicAutoSummaryService(db, userId).summarize(topicId)).toEqual({
+      reason: 'deferred',
+      summarized: false,
+    });
+    expect(mocks.generateObject).toHaveBeenCalledTimes(2);
     // Below the 120 seconds after which the step is delivered again.
-    expect(timeout).toHaveBeenCalledWith(90_000);
+    expect(Math.max(...limits.keys())).toBe(90_000);
     expect((await readTopic()).metadata?.autoSummary?.lastMessageUpdatedAt).toBeUndefined();
   });
 
   it('puts the same time limit on the analysis', async () => {
-    const limit = new AbortController();
-    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
-    mocks.analyzeTopic.mockImplementation(async ({ signal }) => {
-      expect(signal).toBe(limit.signal);
-      limit.abort();
-      throw new Error('Request was aborted.');
-    });
+    mocks.analyzeTopic.mockImplementation(hangUntilLimit(manualLimits()));
 
     expect(await new TopicAutoSummaryService(db, userId).analyze(topicId)).toEqual({
       analyzed: false,
       reason: 'deferred',
     });
+    expect(mocks.analyzeTopic).toHaveBeenCalledTimes(2);
   });
 });

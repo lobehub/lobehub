@@ -28,6 +28,7 @@ import { redisService } from '@/server/services/redis';
 import { resolveSystemAgentModelConfig } from '@/server/services/systemAgent/modelConfig';
 
 import { classifyTopicSummaryFailure, isBudgetRefusal, type TopicSummaryFailure } from './failure';
+import { callWithinTimeLimit, createDeadline } from './timeLimit';
 
 const log = debug('lobe-server:service:topic-auto-summary');
 
@@ -35,14 +36,6 @@ const MAX_MESSAGES = 80;
 const MAX_MESSAGE_CHARS = 12_000;
 const MAX_PREVIOUS_SUMMARY_CHARS = 20_000;
 const MAX_TRANSCRIPT_CHARS = 60_000;
-
-/**
- * A workflow step has to answer within 120 seconds: CloudFront gives up on the origin then, and QStash
- * delivers the step again while this one is still waiting. A longer QStash timeout would not help.
- * Without a limit here a provider that never answers holds the call for 300 seconds per SDK attempt.
- * The rest of the 120 seconds is for loading the topic and saving the result.
- */
-const MODEL_CALL_TIMEOUT_MS = 90_000;
 
 type SkipReason = 'disabled' | 'empty' | 'stale';
 
@@ -189,26 +182,30 @@ export class TopicAutoSummaryService {
     }
 
     const ai = new AiGenerationService(this.db, this.userId, this.workspaceId);
-    const signal = AbortSignal.timeout(MODEL_CALL_TIMEOUT_MS);
+    const deadline = createDeadline();
     let output: { description?: string; summary?: string };
     try {
-      output = (await ai.generateObject(
-        {
-          messages: prompt,
-          model,
-          provider,
-          schema: TOPIC_AUTO_SUMMARY_JSON_SCHEMA,
-        },
-        {
-          metadata: { trigger: RequestTrigger.TopicSummary },
-          signal,
-          tracing: {
-            promptVersion: TOPIC_AUTO_SUMMARY_PROMPT_VERSION,
-            scenario: TRACING_SCENARIOS.TopicAutoSummary,
-            schemaName: TOPIC_AUTO_SUMMARY_JSON_SCHEMA.name,
-            topicId,
-          } satisfies TracingOptions,
-        },
+      output = (await callWithinTimeLimit(
+        (signal) =>
+          ai.generateObject(
+            {
+              messages: prompt,
+              model,
+              provider,
+              schema: TOPIC_AUTO_SUMMARY_JSON_SCHEMA,
+            },
+            {
+              metadata: { trigger: RequestTrigger.TopicSummary },
+              signal,
+              tracing: {
+                promptVersion: TOPIC_AUTO_SUMMARY_PROMPT_VERSION,
+                scenario: TRACING_SCENARIOS.TopicAutoSummary,
+                schemaName: TOPIC_AUTO_SUMMARY_JSON_SCHEMA.name,
+                topicId,
+              } satisfies TracingOptions,
+            },
+          ),
+        deadline,
       )) as { description?: string; summary?: string };
     } catch (error) {
       // A device-only model (Ollama, LM Studio) runs in the user's open tab,
@@ -219,7 +216,7 @@ export class TopicAutoSummaryService {
         log('skip topic %s: %s has no executor outside a browser tab', topicId, provider);
         return { reason: 'no-executor', summarized: false };
       }
-      const failure = classifyTopicSummaryFailure(error, signal);
+      const failure = classifyTopicSummaryFailure(error, deadline);
       logFailure(failureContext, failure);
       // The budget ran out between the check above and the call.
       if (isBudgetRefusal(error)) return { reason: 'insufficient-budget', summarized: false };
@@ -278,23 +275,27 @@ export class TopicAutoSummaryService {
     const { config, historySummary, latest, transcript } = loaded.context;
 
     const { model, provider } = await this.resolveModel(config);
-    const signal = AbortSignal.timeout(MODEL_CALL_TIMEOUT_MS);
+    const deadline = createDeadline();
     let result: Awaited<ReturnType<typeof analyzeTopic>>;
     try {
-      result = await analyzeTopic({
-        db: this.db,
-        model,
-        provider,
-        signal,
-        summary: historySummary?.slice(-MAX_PREVIOUS_SUMMARY_CHARS) || undefined,
-        topicId,
-        transcript,
-        userId: this.userId,
-        workspaceId: this.workspaceId,
-      });
+      result = await callWithinTimeLimit(
+        (signal) =>
+          analyzeTopic({
+            db: this.db,
+            model,
+            provider,
+            signal,
+            summary: historySummary?.slice(-MAX_PREVIOUS_SUMMARY_CHARS) || undefined,
+            topicId,
+            transcript,
+            userId: this.userId,
+            workspaceId: this.workspaceId,
+          }),
+        deadline,
+      );
     } catch (error) {
       if (isClientOnlyModelError(error)) return { analyzed: false, reason: 'no-executor' };
-      const failure = classifyTopicSummaryFailure(error, signal);
+      const failure = classifyTopicSummaryFailure(error, deadline);
       logFailure(this.failureContext('analyze', topicId, model, provider), failure);
       if (failure.retryable) return { analyzed: false, reason: 'deferred' };
       // The summary step already moved the watermark, so a settled analysis
