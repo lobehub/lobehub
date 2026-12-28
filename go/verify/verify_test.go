@@ -83,6 +83,37 @@ func TestToken(t *testing.T) {
 	}
 }
 
+func TestShortLivedToken(t *testing.T) {
+	set, now := newKeys(t, "a"), time.Now()
+	expect := Expect{Purpose: "p", MaxTTL: time.Minute, Skew: 10 * time.Second, Check: func(c Claims) error {
+		if c.String("access") == "" {
+			return errors.New("the access is missing")
+		}
+		return nil
+	}}
+	for name, it := range map[string]struct {
+		change func(map[string]any)
+		ok     bool
+	}{
+		"valid":                   {func(map[string]any) {}, true},
+		"a clock that is ahead":   {func(c map[string]any) { c["iat"], c["exp"] = now.Unix()+9, now.Unix()+69 }, true},
+		"from the future":         {func(c map[string]any) { c["iat"], c["exp"] = now.Unix()+12, now.Unix()+60 }, false},
+		"too long":                {func(c map[string]any) { c["exp"] = now.Unix() + 62 }, false},
+		"without a start":         {func(c map[string]any) { delete(c, "iat") }, false},
+		"an end before the start": {func(c map[string]any) { c["iat"], c["exp"] = now.Unix()+9, now.Unix()+5 }, false},
+		// A clock that is behind does not make a token last longer.
+		"expired":         {func(c map[string]any) { c["iat"], c["exp"] = now.Unix()-60, now.Unix() }, false},
+		"a contradiction": {func(c map[string]any) { delete(c, "access") }, false},
+	} {
+		claims := map[string]any{"purpose": "p", "access": "read", "iat": now.Unix(), "exp": now.Unix() + 60}
+		it.change(claims)
+		_, err := Token(set.Public(), sign(t, set, claims), now, expect)
+		if it.ok != (err == nil) || err != nil && !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestVerifierKeepsTheKeys(t *testing.T) {
 	first, second := newKeys(t, "first"), newKeys(t, "second")
 	now := time.Now()

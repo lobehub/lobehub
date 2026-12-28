@@ -12,7 +12,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true
-        overrides:
+        overrides: &overrides
           - db_type: pg_catalog.timestamptz
             go_type: time.Time
           - db_type: pg_catalog.timestamptz
@@ -28,3 +28,14 @@ sql:
           - db_type: uuid
             nullable: true
             go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: schema.sql
+    queries: loop/store/queries
+    gen:
+      go:
+        package: db
+        out: loop/store/db
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

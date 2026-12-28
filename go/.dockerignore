@@ -1,0 +1,13 @@
+*
+!agent/
+!caller/
+!cmd/
+!gateway/
+!gen/
+!loop/
+!oidc/
+!verify/
+!go.mod
+!go.sum
+**/*_test.go
+**/testdata/

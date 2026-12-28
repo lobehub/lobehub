@@ -7,10 +7,11 @@ import (
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/oidc/provider"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 // InternalIssuer is the issuer of tokens that never leave LobeHub's services.
-const InternalIssuer = "urn:lobehub:internal"
+const InternalIssuer = verify.InternalIssuer
 
 // builtinTypes are the tokens of the open-source program, by the name that
 // callers use. They have the same claims as the ones the main service signs
@@ -20,6 +21,19 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 	signed := func(t business.TokenType) business.TokenType {
 		t.Callers, t.Keys = callers, d.Keys
 		return t
+	}
+	// The gateway of the agent loop checks its tickets with the same definition.
+	ticket := func(it verify.Expect, optional ...string) business.TokenType {
+		t := business.TokenType{
+			Issuer: it.Issuer, Audience: it.Audience, Purpose: it.Purpose,
+			ID: true, Subject: true,
+			Required: it.Claims, Optional: optional,
+			TTL: it.MaxTTL, MaxTTL: it.MaxTTL,
+		}
+		if it.Check != nil {
+			t.Check = func(_ string, claims map[string]any) error { return it.Check(claims) }
+		}
+		return signed(t)
 	}
 	return map[string]business.TokenType{
 		// A call from one part of the main service to another.
@@ -85,6 +99,13 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 			},
 			TTL: 15 * time.Minute, MaxTTL: 15 * time.Minute,
 		}),
+		// What clients and devices show the gateway of the agent loop. The last two
+		// are for single requests of the main service.
+		"agent-runtime-browser":      ticket(verify.LoopBrowser, "operation_id"),
+		"agent-runtime-device":       ticket(verify.LoopDevice, "device_workspace_id"),
+		"agent-runtime-terminal":     ticket(verify.LoopTerminal, "device_workspace_id", "device_grant_revision"),
+		"agent-runtime-terminal-rpc": ticket(verify.LoopTerminalRPC, "device_workspace_id", "device_grant_revision", "device_owner_id"),
+		"agent-runtime-file-version": ticket(verify.LoopFileVersion, "device_workspace_id", "device_grant_revision", "device_owner_id"),
 		// What the browser extension for acceptances gets for its own token. It is
 		// the same as the one a reviewer signs in for.
 		"acceptance-review": signed(business.TokenType{
