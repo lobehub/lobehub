@@ -337,6 +337,57 @@ describe('file document replica', () => {
   });
 
   describe('writes', () => {
+    it('copies a readable page to the library root when its folder is private', async () => {
+      vi.mocked(documentService.getDocumentById)
+        .mockResolvedValueOnce(serverRow({ parentId: 'private-folder' }))
+        .mockRejectedValueOnce({ data: { code: 'FORBIDDEN' } });
+      vi.mocked(documentService.createDocument).mockResolvedValue(serverRow({ id: 'docs_copy' }));
+
+      await useFileStore.getState().duplicateDocument('doc-1', 'kb-1');
+
+      expect(documentService.createDocument).toHaveBeenCalledWith(
+        expect.objectContaining({ knowledgeBaseId: 'kb-1', parentId: undefined }),
+      );
+    });
+
+    it('does not silently relocate a copy on a failed folder request', async () => {
+      vi.mocked(documentService.getDocumentById)
+        .mockResolvedValueOnce(serverRow({ parentId: 'folder-1' }))
+        .mockRejectedValueOnce(new Error('Network error'));
+
+      await expect(useFileStore.getState().duplicateDocument('doc-1', 'kb-1')).rejects.toThrow(
+        'Network error',
+      );
+      expect(documentService.createDocument).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { filesOnly: true },
+      { filesOnly: true, libraryId: 'kb-1' },
+      { libraryId: undefined },
+      { creatorAgentId: 'agent-1', libraryId: 'kb-1' },
+      { creatorUserId: 'other-user', libraryId: 'kb-1' },
+    ])('keeps a pending library copy out of a different query %o', async (query) => {
+      useFileStore.setState({ queryParams: { libraryId: 'kb-1', parentId: null } });
+      vi.mocked(documentService.getDocumentById).mockResolvedValue(serverRow());
+      vi.mocked(documentService.createDocument).mockImplementation(async () => {
+        useFileStore.setState({ queryParams: { ...query, parentId: null }, total: 0 });
+        return serverRow({
+          createdByAgentId: null,
+          id: 'docs_copy',
+          knowledgeBaseId: 'kb-1',
+          userId: 'me',
+        });
+      });
+
+      await useFileStore.getState().duplicateDocument('doc-1', 'kb-1');
+
+      const { documentMap, resourceList, total } = useFileStore.getState();
+      expect(resourceList).toHaveLength(0);
+      expect(total).toBe(0);
+      expect(documentMap['docs_copy']?.document?.content).toBe('Body');
+    });
+
     it.each([null, 'folder-1'])(
       'duplicates a library page beside its source under %s',
       async (parentId) => {

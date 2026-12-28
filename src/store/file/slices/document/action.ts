@@ -383,7 +383,11 @@ export class DocumentActionImpl {
     // the original folder in place. Only reuse a folder in the open library.
     let parentId: string | undefined;
     if (knowledgeBaseId && sourcePage.parentId) {
-      const parent = await documentService.getDocumentById(sourcePage.parentId);
+      const parent = await documentService.getDocumentById(sourcePage.parentId).catch((error) => {
+        // A readable page can belong to another member's private folder.
+        if (isTrpcErrorCode(error, 'FORBIDDEN')) return undefined;
+        throw error;
+      });
       if (
         parent?.knowledgeBaseId === knowledgeBaseId &&
         parent.fileType === CUSTOM_FOLDER_FILE_TYPE
@@ -414,7 +418,16 @@ export class DocumentActionImpl {
     // `getDocumentById` resolves, so the editor does not wait on a refetch.
     this.#documents.replace(newPage.id, { document: this.#toLobeDocument(newPage) });
 
-    if (knowledgeBaseId) {
+    // The user may have switched to Drive or changed filters while copying.
+    const { queryParams } = this.#get();
+    if (
+      knowledgeBaseId &&
+      queryParams?.libraryId === knowledgeBaseId &&
+      !queryParams.filesOnly &&
+      (!queryParams.creatorUserId || queryParams.creatorUserId === newPage.userId) &&
+      (queryParams.creatorAgentId === undefined ||
+        queryParams.creatorAgentId === newPage.createdByAgentId)
+    ) {
       this.#syncResourceItem(
         this.#createResourceItem(this.#toResourceSnapshot(newPage, knowledgeBaseId)),
       );
