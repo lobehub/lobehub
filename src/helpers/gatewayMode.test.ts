@@ -2,12 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as serverConfigStore from '@/store/serverConfig';
 
-import {
-  canConfigureHarness,
-  operationGatewayUrl,
-  resolveGatewayModeEnabled,
-  routesThroughGo,
-} from './gatewayMode';
+import { operationGatewayUrl, resolveGatewayModeEnabled, routesThroughGo } from './gatewayMode';
 
 const mockServerConfig = (serverConfig?: {
   agentGatewayUrl?: string;
@@ -38,15 +33,8 @@ describe('resolveGatewayModeEnabled', () => {
 describe('Go execution routing', () => {
   const config = {
     agentGatewayUrl: 'https://legacy.example',
-    goAgentGatewayAgentIds: ['agent-1'],
     goAgentGatewayUrl: 'https://go.example',
   };
-
-  it('limits who can edit the setting independently of execution', () => {
-    expect(canConfigureHarness(config, 'agent-1')).toBe(true);
-    expect(canConfigureHarness(config, 'agent-2')).toBe(false);
-    expect(canConfigureHarness(undefined, 'agent-1')).toBe(false);
-  });
 
   it('uses the agent default only for new topics', () => {
     expect(routesThroughGo(null, undefined, undefined)).toBe(false);

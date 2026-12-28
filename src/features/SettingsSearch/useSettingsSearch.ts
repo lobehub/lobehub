@@ -141,6 +141,7 @@ export const useSettingsSearch = (
   const enableNextMessageSuggestion = useServerConfigStore(
     serverConfigSelectors.enableNextMessageSuggestion,
   );
+  const harnessConfigurable = useServerConfigStore(serverConfigSelectors.harnessConfigurable);
   const disableEmailPassword = useServerConfigStore(serverConfigSelectors.disableEmailPassword);
   const isLogin = useUserStore(authSelectors.isLogin);
   const hasEmail = useUserStore((s) => !!userProfileSelectors.userProfile(s)?.email);
@@ -158,6 +159,7 @@ export const useSettingsSearch = (
       enableChannels,
       enableComposio: !!enableComposio,
       enableNextMessageSuggestion,
+      harnessConfigurable,
       hasEmail,
       hideDocs: !!hideDocs,
       isDesktop,
@@ -312,6 +314,7 @@ export const useSettingsSearch = (
     enableChannels,
     enableComposio,
     enableNextMessageSuggestion,
+    harnessConfigurable,
     hasEmail,
     hideDocs,
     isLogin,

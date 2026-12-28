@@ -5,7 +5,11 @@ import { Alert, Flexbox, Tag } from '@lobehub/ui';
 import { FlaskConicalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { LAB_FEATURES, type LabFeatureItem } from '@/features/Settings/labs/features';
+import {
+  getGeneralLabFeatures,
+  LAB_FEATURES,
+  type LabFeatureItem,
+} from '@/features/Settings/labs/features';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import SkeletonBar from '../../Bar';
@@ -21,6 +25,7 @@ export const LabsFormSkeleton = () => {
   const { t, ready } = useTranslation('labs');
   // Workspaces exist wherever business features are enabled.
   const enableWorkspace = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
+  const harnessConfigurable = useServerConfigStore(serverConfigSelectors.harnessConfigurable);
   const text = (key: string, width: number, height = 14) =>
     ready ? (t(key as any) as string) : <SkeletonBar height={height} width={width} />;
 
@@ -47,7 +52,7 @@ export const LabsFormSkeleton = () => {
     minWidth: undefined,
   });
 
-  const general = LAB_FEATURES.filter((f) => !f.desktopOnly && !f.workspaceOnly);
+  const general = getGeneralLabFeatures(harnessConfigurable);
   const workspace = enableWorkspace ? LAB_FEATURES.filter((f) => f.workspaceOnly) : [];
   const desktop = LAB_FEATURES.filter((f) => f.desktopOnly);
 

@@ -38,6 +38,8 @@ export interface LabFeatureItem {
   desktopOnly?: boolean;
   /** Lab flag, also the search anchor suffix (`labs-${flag}`) */
   flag: keyof typeof labPreferSelectors;
+  /** Only rendered (and searchable) for users this server offers the experiment to */
+  harnessOnly?: boolean;
   /** Locale key stem in the `labs` namespace: `features.${i18nKey}.title|desc` */
   i18nKey: LabFeatureI18nKey;
   /**
@@ -55,6 +57,7 @@ export interface LabFeatureItem {
 const ALL_LAB_FEATURES: LabFeatureItem[] = [
   {
     flag: 'showHarnessSettings',
+    harnessOnly: true,
     i18nKey: 'harnessSettings',
     searchKeywords: ['agent harness', 'execution engine', 'topic'],
     stage: 'alpha',
@@ -130,6 +133,15 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
 ];
+
+/** The experiments that every settings page shows, whatever the platform. */
+export const getGeneralLabFeatures = (harnessConfigurable: boolean): LabFeatureItem[] =>
+  LAB_FEATURES.filter(
+    (feature) =>
+      !feature.desktopOnly &&
+      !feature.workspaceOnly &&
+      (harnessConfigurable || !feature.harnessOnly),
+  );
 
 export const filterAvailableLabFeatures = (
   features: LabFeatureItem[],

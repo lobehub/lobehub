@@ -2019,8 +2019,9 @@ export default {
   'settingAgent.knowledgePage.remove': 'Remove from this agent',
   'settingAgent.model.desc': 'The model it answers with.',
   'settingAgent.newTopicHarness.desc':
-    'This applies to everyone who starts a new topic with this agent. Existing topics keep their current harness.',
-  'settingAgent.newTopicHarness.title': 'Use the new harness for new topics',
+    'Applies to everyone who uses this agent, and only to new topics, including those of its tasks. Existing topics stay as they are.',
+  'settingAgent.newTopicHarness.notAllowed': 'Only the creator of this agent can turn this on.',
+  'settingAgent.newTopicHarness.title': 'Use the new engine for new topics',
   'settingAgent.model.title': 'Model',
   'settingAgent.reasoning.desc': 'Thinking longer is more accurate, but slower and costlier.',
   'settingAgent.reasoning.descWorkspace':
@@ -2363,6 +2364,12 @@ export default {
   'settingModel.params.panel.chatMode': 'Mode',
   'settingModel.params.panel.contextCompression': 'Auto-compress context',
   'settingModel.params.panel.creativity': 'Creativity',
+  'settingModel.params.panel.engine': 'Engine of this topic',
+  'settingModel.params.panel.engineCurrent': 'Previous',
+  'settingModel.params.panel.engineDesc':
+    'The engine that runs the agent in this topic, for everyone in it. A topic on the new engine can’t go back.',
+  'settingModel.params.panel.engineNew': 'New',
+  'settingModel.params.panel.engineUpgrade': 'Switch to new',
   'settingModel.params.panel.historyLimit': 'Limit history messages',
   'settingModel.params.panel.openness': 'Openness',
   'settingModel.params.panel.responseLength': 'Limit response length',

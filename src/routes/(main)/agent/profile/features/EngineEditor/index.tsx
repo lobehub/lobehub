@@ -7,7 +7,6 @@ import {
   resolveClaudeCodeEntrypoint,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
-import type { AgentHarness } from '@lobechat/types';
 import { Alert, Button, Flexbox, Switch, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
@@ -40,6 +39,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { harnessRefusal } from '@/utils/harnessChangeError';
 
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
@@ -64,17 +64,18 @@ const EngineEditor = memo(() => {
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const showHarness = useHarnessSettings(agentId);
   const [savingHarness, setSavingHarness] = useState(false);
-  const saveHarness = async (newTopicHarness: AgentHarness) => {
+  const setAgentHarness = useAgentStore((s) => s.setAgentHarness);
+  const saveHarness = async (enabled: boolean) => {
     if (!canEdit || savingHarness) return;
     setSavingHarness(true);
     try {
-      await updateAgentConfigById(
-        agentId,
-        { chatConfig: { newTopicHarness } },
-        { rethrow: true, showErrorMessage: false },
+      await setAgentHarness(agentId, enabled);
+    } catch (error) {
+      toast.error(
+        harnessRefusal(error) === 'not_allowed'
+          ? t('settingAgent.newTopicHarness.notAllowed')
+          : t('operationFailed', { ns: 'common' }),
       );
-    } catch {
-      toast.error(t('operationFailed', { ns: 'common' }));
     } finally {
       setSavingHarness(false);
     }
@@ -98,7 +99,7 @@ const EngineEditor = memo(() => {
         checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
         disabled={!canEdit || savingHarness}
         loading={savingHarness}
-        onChange={(checked) => saveHarness(checked ? 'go-v1' : 'legacy')}
+        onChange={saveHarness}
       />
     </Flexbox>
   );
