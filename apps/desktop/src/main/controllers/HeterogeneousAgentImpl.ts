@@ -1425,10 +1425,8 @@ export default class HeterogeneousAgentCtr {
 
   /**
    * Send a prompt to an agent session.
-   *
-   * Spawns the CLI process with preset flags. Pipes each stdout chunk through
-   * the shared `AgentStreamPipeline` (JSONL → adapter → toStreamEvent) and
-   * broadcasts the resulting `AgentStreamEvent`s on `heteroAgentEvent`.
+   * Spawns the CLI process with preset flags. Pipes each stdout chunk through the shared
+   * `AgentStreamPipeline` and broadcasts its `AgentStreamEvent`s on `heteroAgentEvent`.
    */
   async sendPrompt(
     params: SendPromptParams,
@@ -1438,8 +1436,7 @@ export default class HeterogeneousAgentCtr {
       session.cancelledByUs = false;
       session.processOwner = { topicId: params.topicId, agentId: params.agentId };
     }
-    // A replay reads a file and calls no model, so it bypasses server-default
-    // operation accounting entirely.
+    // A replay calls no model, so it bypasses server-default operation accounting entirely.
     if (params.replayTranscript) return this.replayTranscript(params);
     const serverDefaultApiConfig = session?.serverDefaultApiConfig;
     if (!session || !serverDefaultApiConfig) return this.sendPromptImpl(params);
@@ -1455,7 +1452,7 @@ export default class HeterogeneousAgentCtr {
       operationId: params.operationId,
       topicId: params.topicId,
     });
-    let result: 'done' | 'error' = 'error';
+    let outcome: { error?: { message: string }; result: 'done' | 'error' } = { result: 'error' };
     let settlement: ServerDefaultOperationSettlement | void;
     try {
       if (session.cancelledByUs) {
@@ -1465,13 +1462,16 @@ export default class HeterogeneousAgentCtr {
 
       session.serverOperationToken = operation.token;
       await this.sendPromptImpl(params);
-      if (!session.cancelledByUs) result = 'done';
+      if (!session.cancelledByUs) outcome = { result: 'done' };
+    } catch (error) {
+      outcome.error = { message: this.getErrorMessage(error) ?? 'Unknown error' };
+      throw error;
     } finally {
       session.serverOperationToken = undefined;
       settlement = await settleServerDefaultOperation(this.remoteServerAuth, {
         cancelled: session.cancelledByUs,
         operationId: params.operationId,
-        result,
+        ...outcome,
       }).catch((error) => logger.warn('Failed to settle server-default operation:', error));
     }
     return settlement;

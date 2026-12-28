@@ -124,6 +124,7 @@ const buildPayloadBody = (
  * would only bloat every stored error row.
  */
 const STACK_MAX_CHARS = 1000;
+const CAUSE_MAX_CHARS = 300;
 
 const truncateStack = (stack: string | undefined): string | undefined => {
   if (!stack) return undefined;
@@ -236,6 +237,22 @@ const platformLimitFields = (
       severity: 'error',
     }),
   };
+};
+
+/**
+ * The driver or socket error behind a wrapper such as `Failed query: …` or `fetch failed`. The
+ * wrapper's own message does not say why it failed.
+ */
+const readErrorCause = (error: Error) => {
+  const { cause } = error;
+  if (!isRecord(cause) && !(cause instanceof Error)) return undefined;
+  const { code, message, name } = cause as { code?: unknown; message?: unknown; name?: unknown };
+  const fields = {
+    ...((typeof code === 'string' || typeof code === 'number') && { code }),
+    ...(typeof message === 'string' && message && { message: message.slice(0, CAUSE_MAX_CHARS) }),
+    ...(typeof name === 'string' && name && { name }),
+  };
+  return fields.code !== undefined || fields.message ? fields : undefined;
 };
 
 const enrichWithSpec = (
@@ -373,10 +390,12 @@ export const normalizeChatMessageError = (
     // Error hooks attach display fields such as `traceId` through `_responseBody` — also on
     // plain Errors, e.g. a provider stream that fails with `TypeError: terminated`.
     const responseBody = (error as { _responseBody?: unknown })._responseBody;
+    const cause = readErrorCause(error);
     return enrichWithSpec(
       {
         body: {
           ...(isRecord(responseBody) ? responseBody : {}),
+          ...(cause && { cause }),
           name: error.name,
           stack: truncateStack(error.stack),
         },

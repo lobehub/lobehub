@@ -118,6 +118,7 @@ describe('dispatchTopicAutoSummary', () => {
       },
       {
         id: 'topic-2',
+        imported: true,
         lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
         userId: 'user-2',
         workspaceId: 'workspace-2',
@@ -148,7 +149,11 @@ describe('dispatchTopicAutoSummary', () => {
     });
     expect(mocks.triggerDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        cursor: { id: 'topic-2', lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z' },
+        cursor: {
+          id: 'topic-2',
+          imported: true,
+          lastMessageUpdatedAt: '2026-07-31T10:01:00.402483Z',
+        },
         processed: 2,
       }),
     );
@@ -194,6 +199,57 @@ describe('dispatchTopicAutoSummary', () => {
       expect(mocks.triggerDispatch).toHaveBeenCalledWith(
         expect.objectContaining({ cursor: expect.objectContaining({ id: 't-2' }), processed: 0 }),
       );
+    });
+
+    it('asks once per payer over the pages of a run and logs the run totals on the last page', async () => {
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      mocks.hasBudget.mockImplementation(async (userId: string) => userId !== 'poor');
+      mocks.listCandidates
+        .mockResolvedValueOnce([candidate('poor-1', 'poor'), candidate('poor-2', 'poor')])
+        .mockResolvedValueOnce([candidate('poor-3', 'poor'), candidate('rich-1', 'rich')])
+        .mockResolvedValueOnce([candidate('poor-4', 'poor')]);
+
+      await dispatchTopicAutoSummary(createContext({ pageSize: 2 }));
+      await dispatchTopicAutoSummary(createContext(mocks.triggerDispatch.mock.calls[0][0]));
+      expect(info).not.toHaveBeenCalled();
+      const result = await dispatchTopicAutoSummary(
+        createContext(mocks.triggerDispatch.mock.calls[1][0]),
+      );
+
+      expect(mocks.hasBudget.mock.calls.map(([userId]) => userId)).toEqual(['poor', 'rich']);
+      expect(scheduledIds()).toEqual(['rich-1']);
+      expect(result).toMatchObject({ hasNextPage: false, processed: 1, skippedWithoutBudget: 4 });
+      expect(info).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(info.mock.calls[0][0].replace('[topic-auto-summary] ', ''))).toEqual({
+        event: 'topic_auto_summary.dispatch_finished',
+        maxTopics: 500,
+        payersWithoutBudget: 1,
+        reachedMaxTopics: false,
+        scheduled: 1,
+        skippedWithoutBudget: 4,
+      });
+    });
+
+    it('reads full pages and stops at maxTopics when few topics are left to schedule', async () => {
+      vi.spyOn(console, 'info').mockImplementation(() => {});
+      mocks.hasBudget.mockImplementation(async (userId: string) => userId !== 'poor');
+      mocks.listCandidates.mockResolvedValue([
+        candidate('poor-1', 'poor'),
+        candidate('rich-1', 'rich'),
+        candidate('rich-2', 'rich'),
+      ]);
+
+      const result = await dispatchTopicAutoSummary(
+        createContext({ maxTopics: 500, pageSize: 3, processed: 499 }),
+      );
+
+      expect(mocks.listCandidates).toHaveBeenCalledWith(expect.objectContaining({ limit: 3 }));
+      expect(scheduledIds()).toEqual(['rich-1']);
+      expect(result).toMatchObject({
+        hasNextPage: false,
+        processed: 500,
+        skippedWithoutBudget: 1,
+      });
     });
 
     it('schedules a payer again once the budget is back', async () => {

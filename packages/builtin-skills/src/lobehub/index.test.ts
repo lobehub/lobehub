@@ -28,6 +28,16 @@ describe('LobeHubSkill', () => {
     expect(LobeHubSkill.resources?.['references/task']?.content).toContain('lh task complete <id>');
   });
 
+  it('documents the agent character card and how to generate it', () => {
+    const characterCard = LobeHubSkill.resources?.['references/character-card']?.content;
+
+    expect(characterCard).toContain('personaTraits');
+    expect(characterCard).toContain('characterSheet');
+    expect(LobeHubSkill.resources?.['references/agent']?.content).toContain(
+      'references/character-card',
+    );
+  });
+
   it('documents workspace scope in the guide', () => {
     expect(LobeHubSkill.content).toContain('`lh workspace`');
     expect(LobeHubSkill.content).toContain('references/workspace');
