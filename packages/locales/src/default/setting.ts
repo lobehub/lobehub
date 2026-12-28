@@ -2379,6 +2379,12 @@ export default {
   'settingModel.params.panel.chatMode': 'Mode',
   'settingModel.params.panel.contextCompression': 'Auto-compress context',
   'settingModel.params.panel.creativity': 'Creativity',
+  'settingModel.params.panel.engine': 'Engine of this topic',
+  'settingModel.params.panel.engineCurrent': 'Previous',
+  'settingModel.params.panel.engineDesc':
+    'The engine that runs the agent in this topic, for everyone in it. A topic on the new engine can’t go back.',
+  'settingModel.params.panel.engineNew': 'New',
+  'settingModel.params.panel.engineUpgrade': 'Switch to new',
   'settingModel.params.panel.historyLimit': 'Limit history messages',
   'settingModel.params.panel.openness': 'Openness',
   'settingModel.params.panel.responseLength': 'Limit response length',

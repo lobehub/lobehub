@@ -57,6 +57,7 @@ function expected(): Array<
     ['removeAgent', 'mutation', 13],
     ['resolveAgentIdBySlug', 'query', 12],
     ['resolveAgentRoute', 'query', 12],
+    ['setAgentHarness', 'mutation', 13],
     ['setAgentVisibility', 'mutation', 13],
     ['setPluginMode', 'mutation', 13],
     ['toggleFile', 'mutation', 13],

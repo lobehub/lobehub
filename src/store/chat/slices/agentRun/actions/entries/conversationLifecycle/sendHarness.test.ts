@@ -12,9 +12,7 @@ const context = { agentId: 'a', scope: 'main' as const, topicId: 't' };
 const bound = { id: 't', metadata: { harness: 'go-v1' } } as ChatTopic;
 const legacyTopic = { id: 't', metadata: {} } as ChatTopic;
 const onGo = { chatConfig: { newTopicHarness: 'go-v1' } };
-const goConfig = {
-  goAgentGatewayUrl: 'https://go.example',
-} as GlobalServerConfig;
+const goConfig = { goAgentGatewayUrl: 'https://go.example' } as GlobalServerConfig;
 const store = (topic?: ChatTopic) => () =>
   ({ topicDataMap: {}, topicDetailMap: { t: topic } }) as unknown as ChatStore;
 
@@ -102,6 +100,19 @@ describe('resolveSendHarness', () => {
     expect(
       resolveSendHarness(store(c.topic), { ...context, topicId: c.topic?.id ?? null }, 'b'),
     ).toMatchObject({ go: c.go });
+  });
+
+  it.each([
+    ['on a server without the engine', {}, {}],
+    ['in a group', goConfig, { groupId: 'g' }],
+  ])('sends a new topic to the previous engine %s', (_name, config, scope) => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(config as GlobalServerConfig);
+    vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
+      agentMap: { a: onGo },
+    } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
+    expect(resolveSendHarness(store(), { ...context, ...scope, topicId: null })).toMatchObject({
+      go: false,
+    });
   });
 
   it('leaves a topic it has not loaded to the server, without a lookup', async () => {

@@ -203,7 +203,9 @@ export class TopicModel {
   settleRunningStatus = this.withContext(update.settleRunningStatus);
   markRead = this.withContext(update.markRead);
   recomputeUsage = this.withContext(update.recomputeUsage);
+  releaseUnusedHarness = this.withContext(update.releaseUnusedHarness);
   updateMetadata = this.withContext(update.updateMetadata);
+  upgradeHarness = this.withContext(update.upgradeHarness);
   updateModelPin = this.withContext(update.updateModelPin);
 
   // **************** Running operation marker *************** //

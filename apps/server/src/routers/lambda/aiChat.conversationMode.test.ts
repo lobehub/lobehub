@@ -30,6 +30,7 @@ vi.mock('@/database/models/message', () => ({
 }));
 vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
+    releaseUnusedHarness = async () => [];
     resolveConversationMode = resolveMode;
   },
 }));

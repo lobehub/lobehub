@@ -20,6 +20,7 @@ import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import { sourceBinding } from '@/database/utils/operationSource';
 import { commandKey } from '@/server/services/agentLoop/identity';
+import { startsOnGo } from '@/server/services/agentLoop/start/support';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
 import { toTitleText } from '@/utils/markdownToTxt';
 
@@ -33,6 +34,7 @@ import { resolveTurnProjectId } from './topicProject';
 export interface SubmitWorktreeTurnInput {
   agentId: string;
   assistantMessageId: string;
+  clientCapabilities?: string[];
   /** Deployment-specific parameters of the new topic; see `ExecAgentParams.extensions`. */
   extensions?: Record<string, string>;
   fileIds?: string[];
@@ -200,6 +202,12 @@ export const submitWorktreeTurn = async (
   };
   const title = input.title ?? toTitleText(prompt).slice(0, 50);
 
+  const onGo = await startsOnGo(deps, {
+    agentConfig,
+    request: { clientCapabilities: input.clientCapabilities, interactiveStart: true },
+    starting: snapshot,
+  });
+
   return db.transaction(async (tx) => {
     // The client keeps these ids when retrying an ambiguous HTTP response.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${legacyOperationId}))`);
@@ -243,6 +251,7 @@ export const submitWorktreeTurn = async (
           deviceBindingPinned: true,
           ...(openedBy && { openedBy }),
           scheduledRun: legacyRun,
+          ...(onGo && { harness: 'go-v1' }),
         },
         projectId,
         projectWorkingDirectoryId: directory?.id,
@@ -252,10 +261,8 @@ export const submitWorktreeTurn = async (
       },
       topicId,
     );
-    // The new row says which engine it belongs to. The Go engine only takes ids
-    // of its own form.
-    const bound = created.metadata?.harness === 'go-v1';
-    const operationId = bound
+    // The Go engine only takes ids of its own form.
+    const operationId = onGo
       ? goOperationId({
           agentId,
           at: now.getTime(),
@@ -264,7 +271,7 @@ export const submitWorktreeTurn = async (
         })
       : legacyOperationId;
     const scheduledRun = { ...legacyRun, operationId };
-    if (bound) await topics.armScheduledRun(topicId, scheduledRun);
+    if (onGo) await topics.armScheduledRun(topicId, scheduledRun);
     const topic = { ...created, metadata: { ...created.metadata, scheduledRun } };
     await messages.create(
       {
@@ -285,7 +292,7 @@ export const submitWorktreeTurn = async (
     await tx.insert(agentOperations).values({
       agentId,
       id: operationId,
-      ...(bound && {
+      ...(onGo && {
         appContext: { sourceBinding: sourceBinding({ agentId, userId, topicId, workspaceId }) },
       }),
       metadata: { firstSendWorktree: job },

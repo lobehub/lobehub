@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { gunzipSync } from 'node:zlib';
+
 import { documentHistories, documents, users } from '@lobechat/database/schemas';
 import { desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,13 +42,7 @@ vi.mock('@/server/modules/S3', () => ({
     }
   },
 }));
-vi.mock('@/envs/file', async (importOriginal) => {
-  const actual = await importOriginal<{ fileEnv: Record<string, unknown> }>();
-  return {
-    ...actual,
-    fileEnv: { ...actual.fileEnv, DOCUMENT_BODY_S3_ENABLED: true },
-  };
-});
+vi.mock('../largeDocumentGate', () => ({ isLargeDocumentEnabled: async () => true }));
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => null }));
 vi.mock('../../resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
 vi.mock('../../pageCollab/notify', () => ({ dropPageRooms: vi.fn() }));
@@ -105,9 +101,9 @@ describe('DocumentService body storage', () => {
     const row = await readRow(id);
     expect(row.editorData).toBeNull();
     expect(row.content).toBe('# Page');
-    expect(row.bodyKey).toMatch(new RegExp(`^documents/${id}/[\\da-f]{64}\\.json$`));
+    expect(row.bodyKey).toMatch(new RegExp(`^documents/${id}/[\\da-f]{64}\\.json\\.gz$`));
     expect(row.bodyBytes).toBe(Buffer.byteLength(JSON.stringify(body)));
-    expect(JSON.parse(Buffer.from(objects.get(row.bodyKey!)!).toString('utf8'))).toEqual(body);
+    expect(JSON.parse(gunzipSync(objects.get(row.bodyKey!)!).toString('utf8'))).toEqual(body);
 
     expect((await service.getDocumentById(id))?.editorData).toEqual(body);
   });

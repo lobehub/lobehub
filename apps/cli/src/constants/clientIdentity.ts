@@ -1,4 +1,4 @@
-import { CLIENT_VERSION_HEADER } from '@lobechat/const';
+import { CLIENT_CAPABILITIES_HEADER, CLIENT_VERSION_HEADER } from '@lobechat/const';
 
 import { cliPackageName, cliVersion } from '../pkg';
 
@@ -14,4 +14,6 @@ export const CLI_USER_AGENT = `${cliPackageName}/${cliVersion}`;
 export const cliClientHeaders: Readonly<Record<string, string>> = {
   'User-Agent': CLI_USER_AGENT,
   [CLIENT_VERSION_HEADER]: cliVersion,
+  // Without it, the server starts new topics on the previous agent engine.
+  [CLIENT_CAPABILITIES_HEADER]: 'go-v1',
 };

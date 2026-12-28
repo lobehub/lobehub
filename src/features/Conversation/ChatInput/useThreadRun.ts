@@ -28,9 +28,7 @@ export const useThreadRun = ({ agentId, agentShareId, threadId, topicId }: Conve
       : 0,
   );
   const { data } = threadRuns.useReplica(
-    follows && !connected
-      ? { changedAt, threadId, topicId, workspaceId }
-      : null,
+    follows && !connected ? { changedAt, threadId, topicId, workspaceId } : null,
     { revalidateOnFocus: false },
   );
   const running = data?.changedAt === changedAt ? data.runningOperation : undefined;

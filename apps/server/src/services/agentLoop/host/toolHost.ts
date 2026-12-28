@@ -534,8 +534,6 @@ export class ToolHost {
     const { store } = this.services;
     if (continuation?.kind !== 'mcp-open') return;
     const deadlineMs = Number(request.deadlineMs);
-    if (!(await store.setNew(`tool:answered:${id}:${continuation.index}`, '1', dayMs))) return;
-
     let answers: Record<string, unknown> | undefined;
     if (request.answerJson)
       try {
@@ -543,6 +541,7 @@ export class ToolHost {
       } catch (error) {
         console.error('[AgentLoop] Invalid MCP answer', error);
       }
+    if (await readReply(store, id, index)) return;
     const taken = await handAnswer(store, id, continuation.index, { answers, deadlineMs });
     if (taken || (await readReply(store, id, index))) return;
     const result = answerFailed(lostConnection);

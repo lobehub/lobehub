@@ -246,11 +246,7 @@ export class AgentCopyJobModel {
         ? !!sourceTopicId
         : !!(newAgentId && sourceAgentId && sourceTopicId);
       if (hasCoordinates) {
-        const sourceTopic = await AgentCopyJobModel.readSourceTopic(
-          trx,
-          source,
-          sourceTopicId!,
-        );
+        const sourceTopic = await AgentCopyJobModel.readSourceTopic(trx, source, sourceTopicId!);
 
         if (sourceTopic) {
           const { onGo } = sourceTopic;

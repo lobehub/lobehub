@@ -8,6 +8,7 @@ import { merge } from '@/utils/merge';
 import type { AgentItem, NewAgent, NewSession, SessionItem } from '../schemas';
 import { agents, agentsToSessions, messages, sessionGroups, sessions, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { withoutHarness } from '../utils/agentEngine';
 import { idGenerator } from '../utils/idGenerator';
 import { loopDeleteFilter } from '../utils/loopDeletion';
 import { isTrashed, notTrashed } from '../utils/softDelete';
@@ -254,7 +255,7 @@ export class SessionModel {
             {
               avatar,
               backgroundColor,
-              chatConfig: chatConfig || {},
+              chatConfig: withoutHarness(chatConfig) || {},
               createdAt: new Date(),
               description,
               editorData: editorData || null,

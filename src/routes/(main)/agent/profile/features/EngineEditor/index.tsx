@@ -7,7 +7,6 @@ import {
   resolveClaudeCodeEntrypoint,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
-import type { AgentHarness } from '@lobechat/types';
 import { Alert, Button, Flexbox, Switch, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
@@ -67,15 +66,12 @@ const EngineEditor = memo(() => {
   const showHarness = useHarnessSettings(agentId);
   const hasGoEngine = useServerConfigStore(serverConfigSelectors.hasGoEngine);
   const [savingHarness, setSavingHarness] = useState(false);
-  const saveHarness = async (newTopicHarness: AgentHarness) => {
+  const setAgentHarness = useAgentStore((s) => s.setAgentHarness);
+  const saveHarness = async (enabled: boolean) => {
     if (!canEdit || savingHarness) return;
     setSavingHarness(true);
     try {
-      await updateAgentConfigById(
-        agentId,
-        { chatConfig: { newTopicHarness } },
-        { rethrow: true, showErrorMessage: false },
-      );
+      await setAgentHarness(agentId, enabled);
     } catch {
       toast.error(t('operationFailed', { ns: 'common' }));
     } finally {
@@ -104,7 +100,7 @@ const EngineEditor = memo(() => {
         checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
         disabled={!canEdit || savingHarness}
         loading={savingHarness}
-        onChange={(checked) => saveHarness(checked ? 'go-v1' : 'legacy')}
+        onChange={saveHarness}
       />
     </Flexbox>
   );

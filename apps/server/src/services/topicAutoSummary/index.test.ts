@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   getUserSettings: vi.fn(),
   resolveSystemAgentModelConfig: vi.fn(),
   markSummaryFailed: vi.fn(),
+  markSummaryRetry: vi.fn(),
   updateSummaryIfCurrent: vi.fn(),
 }));
 
@@ -37,6 +38,7 @@ vi.mock('@/database/models/topicSummary', async (importOriginal) => ({
   ...(await importOriginal<typeof TopicSummaryModule>()),
   TopicSummaryModel: class {
     markSummaryFailed = mocks.markSummaryFailed;
+    markSummaryRetry = mocks.markSummaryRetry;
     updateSummaryIfCurrent = mocks.updateSummaryIfCurrent;
   },
 }));
@@ -400,7 +402,9 @@ describe('TopicAutoSummaryService', () => {
       mocks.hasBudgetForModelCall.mockResolvedValue(false);
       const db = createDb();
 
-      expect(await new TopicAutoSummaryService(db, 'user-1', 'ws-1').hasBudget()).toBe(false);
+      expect(await new TopicAutoSummaryService(db, 'user-1', 'ws-1').payerStatus()).toBe(
+        'no-budget',
+      );
       expect(mocks.resolveSystemAgentModelConfig.mock.lastCall?.[0].taskConfig).toMatchObject({
         model: 'own',
         provider: 'acme',
