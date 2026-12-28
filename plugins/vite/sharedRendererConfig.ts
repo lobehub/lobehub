@@ -3,6 +3,7 @@ import type { BuildOptions, ModulePreloadOptions, Plugin } from 'vite';
 
 import { canvasRuntime } from './canvasRuntime';
 import { viteCompletionSounds } from './completionSounds';
+import { highlighterFallback } from './highlighterFallback';
 import { lobeIconImports } from './lobeIconImports';
 import { lobeUiImports } from './lobeUiImports';
 import { viteMarkdownImport } from './markdownImport';
@@ -517,6 +518,7 @@ export function sharedRendererPlugins(options: SharedRendererOptions) {
   return [
     canvasRuntime(),
     viteCompletionSounds(),
+    highlighterFallback(),
     viteMarkdownImport(),
     viteNodeModuleStub(),
     vitePlatformResolve(options.platform),

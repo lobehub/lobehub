@@ -61,14 +61,13 @@ export default {
   'devices.titleBarIndicator.desc':
     "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
   'devices.titleBarIndicator.title': 'Show device gateway in title bar',
-  'marketSubmission.entry': 'Publish',
-  'marketSubmission.title': 'Publish to Market',
+  'marketSubmission.title': 'Publish to Marketplace',
   'marketSubmission.submit': 'Publish',
   'marketSubmission.confirm':
-    '“{{name}}” will become a public agent when published to Market. Make sure its profile and prompt contain no private information or secrets.',
+    '“{{name}}” will become a public agent when published to the Marketplace. Make sure its profile and prompt contain no private information or secrets.',
   'marketSubmission.required': 'Add an agent name and prompt before publishing.',
   'marketSubmission.success':
-    'Submitted. Your agent is under review and will appear in Market after approval.',
+    'Submitted. Your agent is under review and will appear in the Marketplace after approval.',
   'marketSubmission.failed': 'Could not submit. Please try again.',
   'marketSubmission.linkFailed':
     'Submitted, but could not save the Market link locally ({{identifier}}). Keep this identifier and avoid resubmitting as a new agent.',
@@ -467,11 +466,81 @@ export default {
   'agentSkillModal.url.title': 'Import from URL',
   'agentSkillModal.url.urlPlaceholder': 'https://example.com/path/to/SKILL.md',
   'agentSkillTag': 'Agent skill',
+  'agentTab.character': 'Character card',
   'agentTab.graph': 'Graph runtime',
-  'agentTab.opening': 'Opening settings',
   'agentTab.plugin': 'Tool settings',
   'agentTab.prompt': 'Agent profile',
   'agentTab.tts': 'Voice service',
+  'characterCard.catchphrase': 'Catchphrase',
+  'characterCard.catchphrasePlaceholder': 'The line it always says',
+  'characterCard.clear': 'Clear',
+  'characterCard.drawing':
+    'Drawing the character sheet, about a minute. You can look at other pages, but keep this window open.',
+  'characterCard.emojis.add': 'Add images',
+  'characterCard.emojis.addFailed_one':
+    '{{count}} image was not added. Use PNG, JPEG, GIF or WebP, up to 2 MB each.',
+  'characterCard.emojis.addFailed_other':
+    '{{count}} images were not added. Use PNG, JPEG, GIF or WebP, up to 2 MB each.',
+  'characterCard.emojis.desc': 'Stickers it sends in conversations. It picks one by its name.',
+  'characterCard.emojis.empty':
+    'No stickers yet. Add a few images, or ask it to make a set in a conversation.',
+  'characterCard.emojis.loadFailed': 'Stickers could not be loaded.',
+  'characterCard.emojis.name': 'Sticker name',
+  'characterCard.emojis.remove': 'Delete {{name}}',
+  'characterCard.emojis.removeConfirm':
+    'It can no longer send this sticker. Messages that already use it keep showing it.',
+  'characterCard.emojis.removeFailed': 'Could not delete the sticker. Try again.',
+  'characterCard.emojis.renameFailed':
+    'Use letters, digits or underscores, and a name no other sticker has.',
+  'characterCard.emojis.title': 'Stickers',
+  'characterCard.emptyHint':
+    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar. How it talks, how it opens a conversation and its cover are filled in too, where they are still empty.',
+  'characterCard.emptyUploadHint':
+    'Upload a character sheet: every angle, its expressions and the things it carries.',
+  'characterCard.gender.female': 'Female',
+  'characterCard.gender.label': 'Gender',
+  'characterCard.gender.male': 'Male',
+  'characterCard.gender.neutral': 'Neutral',
+  'characterCard.generate': 'Generate character card',
+  'characterCard.habit': 'A habit',
+  'characterCard.habitPlaceholder': 'What it always does, flaws included',
+  'characterCard.mbti': 'MBTI',
+  'characterCard.more': 'More actions',
+  'characterCard.noteDescription': 'Note {{index}} description',
+  'characterCard.noteTitle': 'Note {{index}} title',
+  'characterCard.object': 'An object',
+  'characterCard.objectPlaceholder': 'Something it always carries',
+  'characterCard.redraw': 'Redraw',
+  'characterCard.remove': 'Remove picture',
+  'characterCard.share.copy': 'Copy image',
+  'characterCard.share.download': 'Download image',
+  'characterCard.share.failed': 'The picture could not be made.',
+  'characterCard.share.send': 'Share image',
+  'characterCard.share.sendFailed': 'Sharing did not open. You can download the image instead.',
+  'characterCard.share.title': 'Share character card',
+  'characterCard.sheetAlt': 'Character sheet of {{name}}',
+  'characterCard.sizeExceeded': 'The picture must be smaller than 10 MB',
+  'characterCard.traits.add': 'Add',
+  'characterCard.traits.label': 'Personality tags',
+  'characterCard.traits.placeholder': 'Personality tags, e.g. sharp-tongued',
+  'characterCard.traits.remove': 'Delete {{name}}',
+  'characterCard.upload': 'Upload picture',
+  'characterCard.voiceFailed':
+    'How it talks could not be written. The card goes on without it, and you can try again below.',
+  'characterCard.writing': 'Writing how it talks, its habits and the things it carries…',
+  'characterCard.zodiac.aquarius': 'Aquarius',
+  'characterCard.zodiac.aries': 'Aries',
+  'characterCard.zodiac.cancer': 'Cancer',
+  'characterCard.zodiac.capricorn': 'Capricorn',
+  'characterCard.zodiac.gemini': 'Gemini',
+  'characterCard.zodiac.label': 'Zodiac sign',
+  'characterCard.zodiac.leo': 'Leo',
+  'characterCard.zodiac.libra': 'Libra',
+  'characterCard.zodiac.pisces': 'Pisces',
+  'characterCard.zodiac.sagittarius': 'Sagittarius',
+  'characterCard.zodiac.scorpio': 'Scorpio',
+  'characterCard.zodiac.taurus': 'Taurus',
+  'characterCard.zodiac.virgo': 'Virgo',
   'identity.add': 'Add mailbox',
   'identity.copy': 'Copy address',
   'identity.empty.open': 'Open mailbox',
@@ -502,6 +571,8 @@ export default {
     'Letters, numbers, dot, underscore and dash. A released address can be reopened with the same prefix for 30 days.',
   'identity.provision': 'Open',
   'identity.provision.failed': 'Could not open the address: {{reason}}',
+  'identity.provision.limitReached':
+    'You already have the maximum number of mailboxes. Release one you no longer use, then try again.',
   'identity.provision.success': 'Opened {{identifier}}',
   'identity.release': 'Release',
   'identity.release.confirm': 'Release',
@@ -1289,6 +1360,7 @@ export default {
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
   'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
   'devices.sections.own': 'Self-hosted servers',
+  'devices.sections.usage': 'Usage',
   'devices.spec.cores': '{{count}} vCPU',
   'devices.spec.gib': '{{count}} GiB',
   'devices.share.alreadyShared': 'Shared',
@@ -1623,9 +1695,21 @@ export default {
   'settingAgent.artwork.avatar.image': 'AI avatar',
   'settingAgent.artwork.background.empty': 'Add a background to give this agent a visual identity',
   'settingAgent.artwork.background.emptyHint': 'Add a cover image',
+  'settingAgent.artwork.background.followAvatar': 'Same as the avatar',
+  'settingAgent.artwork.background.followCard': 'Same as the card',
   'settingAgent.artwork.background.generate': 'Generate background',
+  'settingAgent.artwork.background.generateHint': 'Takes about a minute.',
   'settingAgent.artwork.background.generating': 'Creating a matching background…',
+  'settingAgent.artwork.background.keep': 'Keep the current one',
+  'settingAgent.artwork.background.later': 'Not now',
+  'settingAgent.artwork.background.place': 'What to paint',
+  'settingAgent.artwork.background.placePlaceholder': 'Leave empty to follow its character',
+  'settingAgent.artwork.background.regenerate': 'Generate again',
+  'settingAgent.artwork.background.regenerateHint':
+    'Takes about a minute. The current background is kept until the new one is ready.',
   'settingAgent.artwork.background.remove': 'Remove background',
+  'settingAgent.artwork.background.replaced': 'The background has been replaced',
+  'settingAgent.artwork.background.restore': 'Bring back the old one',
   'settingAgent.artwork.background.upload': 'Upload background',
   'settingAgent.artwork.cancel': 'Cancel generation',
   'settingAgent.artwork.generateFailed': 'Could not generate the image. Try again.',
@@ -1653,6 +1737,7 @@ export default {
   'settingAgent.export.dialogTitle': 'Export agent profile',
   'settingAgent.export.enabledPlugins': 'Enabled tools',
   'settingAgent.export.error': 'Failed to export the agent profile',
+  'settingAgent.export.markdown': 'Export as Markdown',
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
   'settingAgent.export.provider': 'Provider',
@@ -2005,6 +2090,25 @@ export default {
   'settingAgent.topicSharePolicy.membersCannotShare': 'Creator and owners only',
   'settingAgent.topicSharePolicy.title': 'Topic sharing',
   'settingAgent.toolsConfig.title': 'Tools',
+  'settingAgent.speakingStyle.hint':
+    'How it sounds when it talks to people. It changes the wording, not the work.',
+  'settingAgent.speakingStyle.label': 'Speaking style',
+  'settingAgent.speakingStyle.lines.apply': 'Set it up with these',
+  'settingAgent.speakingStyle.lines.close': 'Close',
+  'settingAgent.speakingStyle.lines.failed': 'No lines came back. Try again.',
+  'settingAgent.speakingStyle.lines.generate': 'Suggest lines it would say',
+  'settingAgent.speakingStyle.lines.pick':
+    'Pick up to {{count}} lines that sound right. Its speaking style, replying text and opening will all follow them.',
+  'settingAgent.speakingStyle.lines.refresh': 'Show others',
+  'settingAgent.speakingStyle.lines.retry': 'Try again',
+  'settingAgent.speakingStyle.lines.settingUp': 'Writing its replying text and opening to match…',
+  'settingAgent.speakingStyle.lines.setupFailed':
+    'The speaking style is saved, but the replying text and opening were not.',
+  'settingAgent.speakingStyle.lines.styleHeading': 'It sounds like this:',
+  'settingAgent.speakingStyle.lines.undo': 'Restore previous setup',
+  'settingAgent.speakingStyle.placeholder':
+    'How it types and what it often says, e.g. short, lowercase, no full stops. "wait, where is this number from"',
+  'settingAgent.speakingStyle.tone': 'Speaking style',
   'settingAgent.submit': 'Update agent',
   'settingAgent.tag.desc': 'Agent tags will be displayed in the Marketplace',
   'settingAgent.tag.placeholder': 'Enter tag',
@@ -2314,9 +2418,11 @@ export default {
   'settingOpening.openingQuestions.title': 'Opening questions',
   'settingOpening.title': 'Opening settings',
   'settingOpening.workingStatusText.desc':
-    'Shown in place of "Working" while this agent replies, e.g. on a channel\'s typing line. Leave empty for the default',
+    'Shown above the input of a group chat while this agent replies. Separate several with "|" and each reply shows a random one. Leave empty to show "Working".',
   'settingOpening.workingStatusText.placeholder': 'Working',
-  'settingOpening.workingStatusText.title': 'Working status',
+  'settingOpening.workingStatusText.preview': 'In a group chat',
+  'settingOpening.workingStatusText.previewRandom': 'In a group chat, a random one per reply',
+  'settingOpening.workingStatusText.title': 'Replying text',
   'settingPlugin.title': 'Tool list',
   'settingGraphRuntime.enabled.desc':
     'Route this agent through the graph runtime using the snapshot stored below.',
@@ -2535,18 +2641,23 @@ When I am ___, I need ___
   'skillStore.wantMore.feedback.title':
     '[Skill request] Summarize the skill you need in one sentence',
   'skillStore.wantMore.reachedEnd': "You've reached the end. Can't find what you need?",
+  'skillCenter.access.choose': 'Choose',
   'skillCenter.access.differentSkill':
     'This computer has a different skill with this name. Open it and choose which one to keep',
   'skillCenter.access.followed': 'It reads another agent’s skills, so switch that one off instead',
+  'skillCenter.access.nobody': 'Nobody yet',
   'skillCenter.access.pick': 'Choose who can use it',
   'skillCenter.access.reads': 'Reads {{name}}’s skills',
   'skillCenter.access.search': 'Search assistants',
+  'skillCenter.access.title': 'Who can use it',
   'skillCenter.access.usedBy': 'Used by {{names}}',
   'skillCenter.action.update': 'Update',
   'skillCenter.action.upload': 'Upload',
   'skillCenter.action.uploadChanges': 'Upload changes',
   'skillCenter.agents.assistants': 'Assistants',
   'skillCenter.agents.local': 'Agents on this computer',
+  'skillCenter.author.added': 'Added by {{name}}',
+  'skillCenter.author.created': 'Created by {{name}}',
   'skillCenter.bulk.access': 'Who can use them',
   'skillCenter.bulk.done': 'Done',
   'skillCenter.bulk.pick': 'Select',
@@ -2603,16 +2714,13 @@ When I am ___, I need ___
   'skillCenter.nav.library': 'Library',
   'skillCenter.nav.more_one': '1 more',
   'skillCenter.nav.more_other': '{{count}} more',
-  'skillCenter.own.allVersions': 'All {{count}} versions',
-  'skillCenter.own.desc': 'Learned in conversations, only for this assistant',
+  'skillCenter.own.desc': 'Only this assistant can use them',
   'skillCenter.own.only': 'Only {{name}} can use it',
   'skillCenter.own.promoteDesc':
     'In the library, other agents can use it too, and it can sync to your computer.',
   'skillCenter.own.title': 'Its own',
   'skillCenter.own.version': 'Version {{version}}',
-  'skillCenter.own.versions': 'Versions',
   'skillCenter.panel.content': 'Content',
-  'skillCenter.panel.moreFiles': '{{count}} more files',
   'skillCenter.picker.add': 'Add',
   'skillCenter.picker.added': 'Added',
   'skillCenter.picker.install': 'Install skills',
@@ -2639,6 +2747,29 @@ When I am ___, I need ___
   'skillCenter.status.unreadable': 'Cannot be read',
   'skillCenter.sync.review': 'Review',
   'skillCenter.syncAll': 'Sync all {{count}}',
+  'skillCenter.toOwn.action': 'Make exclusive',
+  'skillCenter.toOwn.content':
+    'It leaves the library, and only {{name}} can use it. Its files and versions stay, and you can add it back to the library later.',
+  'skillCenter.toOwn.done': '“{{skill}}” is now exclusive to {{name}}',
+  'skillCenter.toOwn.failed': 'Couldn’t move the skill. Try again.',
+  'skillCenter.toOwn.hidden_one':
+    '1 of them is another member’s private agent. Only that member can turn the skill off there.',
+  'skillCenter.toOwn.hidden_other':
+    '{{count}} of them are other members’ private agents. Only those members can turn the skill off there.',
+  'skillCenter.toOwn.inUse_one': 'Another agent uses this skill. Turn it off there first.',
+  'skillCenter.toOwn.inUse_other':
+    '{{count}} other agents use this skill. Turn it off for them first.',
+  'skillCenter.toOwn.nameTaken':
+    '{{name}} already has a skill of its own with this name. Rename or delete one of them first.',
+  'skillCenter.toOwn.note': 'From the library, open to other agents',
+  'skillCenter.toOwn.noteDesc': 'If only {{name}} needs it, make it exclusive.',
+  'skillCenter.toOwn.otherMember':
+    'Another member added this skill, so {{name}} cannot take it while it is private.',
+  'skillCenter.toOwn.title': 'Make “{{skill}}” exclusive?',
+  'skillCenter.toOwn.visitors':
+    'Visitors can still use this skill through a shared page, though the agent itself has it off.',
+  'skillCenter.toOwn.visitorsHow':
+    'Turn the skill on for the agent, turn it off for visitors in its share settings, then turn it off for the agent again.',
   'skillSync.action.decide': 'Resolve',
   'skillSync.action.download': 'Download',
   'skillSync.action.openFolder': 'Show in folder',
@@ -2915,6 +3046,10 @@ When I am ___, I need ___
   'systemAgent.inputCompletion.modelDesc':
     'Suggests text while you type. When enabled, this model generates the suggestions.',
   'systemAgent.inputCompletion.title': 'Input suggestions',
+  'systemAgent.nextMessageSuggestion.label': 'Model',
+  'systemAgent.nextMessageSuggestion.modelDesc':
+    'When a reply finishes, suggests your next message in the empty input. Press Tab to fill it in. Each reply uses this model once more.',
+  'systemAgent.nextMessageSuggestion.title': 'Next message suggestion',
   'systemAgent.userMemoryEmbedding.label': 'Model',
   'systemAgent.userMemoryEmbedding.modelDesc':
     'Model used to embed memory content for retrieval. The context limit caps each embedding input.',
@@ -3740,6 +3875,7 @@ When I am ___, I need ___
   'workspace.billingPage.usage.activity.model': 'Model',
   'workspace.billingPage.usage.activity.viewAll': 'View all',
   'workspace.billingPage.usage.activity.viewAllTitle': 'All recent activity',
+  'workspace.billingPage.usage.aiSpend': 'AI spend',
   'workspace.billingPage.usage.at': 'When',
   'workspace.billingPage.usage.breakdownTitle': 'Usage breakdown',
   'workspace.billingPage.usage.byMemberTitle': 'Spend by member',
@@ -3750,6 +3886,7 @@ When I am ___, I need ___
   'workspace.billingPage.usage.categories.musicGeneration': 'Music generation',
   'workspace.billingPage.usage.categories.tts': 'Text to speech',
   'workspace.billingPage.usage.categories.videoGeneration': 'Video generation',
+  'workspace.billingPage.usage.deviceSpend': 'Cloud device',
   'workspace.billingPage.usage.empty':
     'No spend yet. Spend appears here once members start using models.',
   'workspace.billingPage.usage.logsTitle': 'Recent activity',
@@ -5089,6 +5226,10 @@ When I am ___, I need ___
   'workspaceSetting.devices.connectTitlePrivate': 'Add private device',
   'workspaceSetting.devices.connectTitlePublic': 'Add public device',
   'workspaceSetting.devices.empty': 'No workspace devices yet.',
+  'workspaceSetting.devices.emptyOwn':
+    'No shared self-hosted devices yet. Connect one via CLI or publish a personal device to this workspace.',
+  'workspaceSetting.devices.emptyPrivate':
+    'No personal devices yet. Personal devices are visible only to you and don’t count toward the workspace server limit.',
   'workspaceSetting.devices.enrollDesc':
     'Run this on the machine you want to share with the workspace:',
   'workspaceSetting.devices.enrolledBy': 'Enrolled by {{name}}',
@@ -5098,6 +5239,9 @@ When I am ___, I need ___
   'workspaceSetting.devices.heroTitle': 'No device connected',
   'workspaceSetting.devices.orConnectOwn': 'Or connect your own server',
   'workspaceSetting.devices.sections.own': 'Self-hosted devices',
+  'workspaceSetting.devices.sections.private': 'Personal devices',
+  'workspaceSetting.devices.sections.privateHint':
+    'Private devices visible only to you — not counted toward the workspace self-hosted server limit',
   'workspaceSetting.devices.offline': 'Offline',
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
@@ -5356,8 +5500,8 @@ When I am ___, I need ___
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',
   'tools.builtins.find-skills.title': 'Find skills',
-  'tools.builtins.lobe-computer-use.title': 'Computer use',
-  'tools.builtins.lobe-computer-use.description':
+  'tools.builtins.builtin-computer-use.title': 'Computer use',
+  'tools.builtins.builtin-computer-use.description':
     'Use desktop applications, interact with controls, and capture the screen.',
   'tools.builtins.lobe-agent-browser.description':
     'Browser automation CLI for AI agents. Use when tasks involve website or Electron interaction such as navigation, form filling, clicking, screenshot capture, scraping data, login flows, and end-to-end app testing.',
@@ -5566,6 +5710,9 @@ When I am ___, I need ___
   'tools.lobehubSkill.connected': 'Connected',
 
   'tools.lobehubSkill.disconnect': 'Disconnect',
+
+  'tools.lobehubSkill.disconnectConfirm.allAccounts':
+    'All {{total}} connected accounts will be disconnected.',
 
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",

@@ -108,6 +108,22 @@ describe('DocumentIdMode', () => {
     saveHotkeyHandler = undefined;
   });
 
+  it('writes nothing while saving is suspended', async () => {
+    vi.mocked(InternalEditor).mockClear();
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    render(<DocumentIdMode suspendSave documentId="doc-1" editable={false} editor={editor} />);
+
+    const { editable, onContentChange } = vi.mocked(InternalEditor as any).mock.lastCall![0];
+    expect(editable).toBe(false);
+    await act(async () => {
+      onContentChange();
+      await saveHotkeyHandler?.();
+    });
+
+    expect(markEditorChanged).not.toHaveBeenCalled();
+    expect(saveVersion).not.toHaveBeenCalled();
+  });
+
   it('should save with manual source when save hotkey is triggered', async () => {
     render(
       <DocumentIdMode

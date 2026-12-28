@@ -14,6 +14,7 @@ import {
   ReactSlashOption,
   ReactSlashPlugin,
   ReactTablePlugin,
+  ReactTocPlugin,
   ReactToolbarPlugin,
   ReactVideoPlugin,
 } from '@lobehub/editor';
@@ -33,6 +34,7 @@ import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTear
 import { type EditorCanvasProps } from './EditorCanvas';
 import InlineToolbar from './InlineToolbar';
 import LinearFilePlugin from './LinearFilePlugin';
+import { openLinkInNewTab } from './openLinkInNewTab';
 import { registerAttachmentClickOpen } from './registerAttachmentClickOpen';
 import { registerBlockDecoratorCaretGuard } from './registerBlockDecoratorCaretGuard';
 import { registerBlockDecoratorClickToWrite } from './registerBlockDecoratorClickToWrite';
@@ -80,6 +82,9 @@ const STATIC_PLUGINS = [
   Editor.withProps(ReactMentionPlugin, { markdownWriter: writeTopicCommentMentionMarkdown }),
   ReactTablePlugin,
   ReactAlertPlugin,
+  // Indexes headings from the document, so the page outline also covers blocks a
+  // virtualized body has not mounted.
+  ReactTocPlugin,
   ReactFootnotePlugin,
   ReactChartPlugin,
   // After ReactListPlugin (in the rich plugins above), whose markdown it extends.
@@ -200,7 +205,8 @@ const InternalEditor = memo<InternalEditorProps>(
         maxWidth: '100%',
         minWidth: 0,
         opacity: disabled ? 0.65 : undefined,
-        overflow: allowContentBleed ? 'visible' : 'hidden',
+        // `clip`, not `hidden`: selecting text near the edge scrolls a hidden box sideways.
+        overflow: allowContentBleed ? 'visible' : 'clip',
         pointerEvents: disabled ? 'none' : undefined,
         width: '100%',
       }),
@@ -484,6 +490,7 @@ const InternalEditor = memo<InternalEditorProps>(
           style={wrapperStyle}
           onClick={(e) => {
             e.stopPropagation();
+            if (!editable && openLinkInNewTab(e)) return;
             e.preventDefault();
           }}
         >

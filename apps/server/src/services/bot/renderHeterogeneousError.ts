@@ -23,10 +23,19 @@ const COPY: Record<HeteroErrorKind, { description: string; title: string }> = {
     description: 'Ask the bot owner to sign in again on the device running {{agent}}.',
     title: 'Sign-in required',
   },
+  cli_crashed: {
+    description:
+      '{{agent}} quit before finishing. Retry; if it happens again, ask the bot owner to update {{agent}} on the device running this task.',
+    title: 'Agent CLI quit unexpectedly',
+  },
   cli_not_found: {
     description:
       'Ask the bot owner to install or repair {{agent}} on the device running this task.',
     title: 'Agent CLI unavailable',
+  },
+  cli_outdated: {
+    description: 'Ask the bot owner to update {{agent}} on the device running this task.',
+    title: 'Agent CLI out of date',
   },
   credit_limit: {
     description:

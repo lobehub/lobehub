@@ -3,25 +3,12 @@ import type {
   TopicAnalysisReview,
   TopicAnalysisReviewSource,
 } from '@lobechat/types';
-import {
-  and,
-  count,
-  desc,
-  eq,
-  exists,
-  gt,
-  isNotNull,
-  isNull,
-  lt,
-  notExists,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { messages, topicAnalyses, type TopicAnalysisItem, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { notTrashed } from '../utils/softDelete';
-import { topicSummaryEligibleMessage } from './topicSummary';
+import { isTopicSnapshotCurrent, type TopicSummarySnapshot, toTimestamptz } from './topicSummary';
 
 /** The topic's own consumption at analysis time; `null` means not measured. */
 export interface TopicUsageSnapshot {
@@ -37,11 +24,8 @@ export interface TopicUsageSnapshot {
   userMessages: number;
 }
 
-export interface SaveTopicAnalysisParams {
-  lastMessageId: string;
-  lastMessageUpdatedAt: Date;
+export interface SaveTopicAnalysisParams extends TopicSummarySnapshot {
   result: TopicAnalysisResult;
-  topicId: string;
   usage?: TopicUsageSnapshot;
 }
 
@@ -102,7 +86,11 @@ export class TopicAnalysisModel {
     topicId,
     usage,
   }: SaveTopicAnalysisParams) => {
-    const isCurrent = this.isSnapshotCurrent(topicId, lastMessageId, lastMessageUpdatedAt);
+    const isCurrent = isTopicSnapshotCurrent(this.db, {
+      lastMessageId,
+      lastMessageUpdatedAt,
+      topicId,
+    });
 
     // The insert branch has no WHERE of its own, so check the fence up front;
     // the conflict branch re-checks it atomically inside the same statement.
@@ -119,7 +107,7 @@ export class TopicAnalysisModel {
       labels: result.labels ?? null,
       lastMessageId,
       metadata: result.metadata ?? null,
-      lastMessageUpdatedAt,
+      lastMessageUpdatedAt: toTimestamptz(lastMessageUpdatedAt),
       model: result.model,
       outcome: result.outcome ?? null,
       provider: result.provider,
@@ -146,43 +134,6 @@ export class TopicAnalysisModel {
 
     return row;
   };
-
-  /** The snapshot message is unchanged and no newer eligible message exists. */
-  private isSnapshotCurrent = (
-    topicId: string,
-    lastMessageId: string,
-    lastMessageUpdatedAt: Date,
-  ) =>
-    and(
-      exists(
-        this.db
-          .select({ id: messages.id })
-          .from(messages)
-          .where(
-            and(
-              eq(messages.topicId, topicId),
-              topicSummaryEligibleMessage,
-              eq(messages.id, lastMessageId),
-              eq(messages.updatedAt, lastMessageUpdatedAt),
-            ),
-          ),
-      ),
-      notExists(
-        this.db
-          .select({ id: messages.id })
-          .from(messages)
-          .where(
-            and(
-              eq(messages.topicId, topicId),
-              topicSummaryEligibleMessage,
-              or(
-                gt(messages.updatedAt, lastMessageUpdatedAt),
-                and(eq(messages.updatedAt, lastMessageUpdatedAt), gt(messages.id, lastMessageId)),
-              ),
-            ),
-          ),
-      ),
-    );
 
   /**
    * Read the topic's rolled-up token and cost totals plus live message counts.

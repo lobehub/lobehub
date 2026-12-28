@@ -6,6 +6,7 @@ import { useLocation, useSearchParams } from 'react-router';
 
 import DragUploadZone from '@/components/DragUploadZone';
 import { PageEditor } from '@/features/PageEditor';
+import { useReadingView } from '@/features/PageEditor/readingView';
 import { RESOURCE_HOME_PATH } from '@/features/ResourceHome/paths';
 import { useLibraryItemBackPath } from '@/features/ResourceManager/hooks/useLibraryItemBackPath';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
@@ -17,6 +18,7 @@ import { invalidateDocumentMutation } from '@/services/document/invalidation';
 import { useFileStore } from '@/store/file';
 import { documentSelectors } from '@/store/file/slices/document/selectors';
 import { pageSelectors, usePageStore } from '@/store/page';
+import { getDocumentRenderMode } from '@/utils/documentRenderMode';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import FileEditor from './components/Editor';
@@ -120,6 +122,10 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero, pen
     [theme.colorBgContainerSecondary],
   );
 
+  const { reading, startEditing } = useReadingView();
+  // This page has no code editor, and the rich one rewrites a source file: do not offer it.
+  const isSource = !!currentDocument && getDocumentRenderMode(currentDocument).mode === 'highlight';
+
   // Keep the open item's document row in the replica. Deliberately not gated on
   // `mode`: on a cold `?file=` deep link the page/file decision itself needs the
   // row, so gating on it would wait for the very network the projection exists
@@ -192,11 +198,13 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero, pen
                 emoji={(currentDocument?.metadata?.emoji as string | undefined) ?? listedEmoji}
                 knowledgeBaseId={libraryId}
                 pageId={currentViewItemId}
+                reading={reading}
                 // Mobile has no room for the copilot / comments panel.
                 rightPanel={!isMobileSurface()}
                 title={currentDocument?.title ?? (listedTitle || undefined)}
                 onBack={handleBack}
                 onEmojiChange={handleMetadataSaved}
+                onStartEditing={isSource ? undefined : startEditing}
                 onTitleChange={handleMetadataSaved}
               />
             </Flexbox>

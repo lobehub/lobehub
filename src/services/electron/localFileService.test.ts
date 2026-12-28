@@ -399,3 +399,21 @@ describe('localFileService', () => {
     });
   });
 });
+
+it('preserves local OBJ bytes even when served as text', async () => {
+  mockLocalSystem.getLocalFilePreviewUrl.mockResolvedValue({
+    success: true,
+    url: 'localfile://preview/a.obj',
+  });
+  vi.stubGlobal('fetch', async () => new Response('v 1 2 3'));
+  try {
+    const result = await localFileService.getLocalFilePreview({
+      path: '/repo/a.obj',
+      workingDirectory: '/repo',
+    });
+    expect(result.type).toBe('model');
+    if (result.type === 'model') expect(result.blob.size).toBe(7);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

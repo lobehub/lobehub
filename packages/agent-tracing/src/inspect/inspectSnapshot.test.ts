@@ -85,6 +85,13 @@ describe('inspectSnapshot', () => {
     });
   });
 
+  it('reads the leading number of a step', () => {
+    expect(JSON.parse(inspectSnapshot(snapshot([{}, {}]), { json: true, step: '1x' }))).toEqual(
+      expect.objectContaining({ stepIndex: 1 }),
+    );
+    expect(() => inspectSnapshot(snapshot([{}]), { step: 'x' })).toThrow(/Step NaN not found/);
+  });
+
   it('surfaces the payload tools recorded on the step', () => {
     const tools = [{ function: { name: 'search' }, type: 'function' }];
     const snap = snapshot([{ context: { payload: { tools }, phase: 'x' } }]);

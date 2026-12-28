@@ -19,6 +19,7 @@ const { mockTrpcClient } = vi.hoisted(() => ({
       search: { query: vi.fn() },
       update: { mutate: vi.fn() },
     },
+    workspace: { getById: { query: vi.fn(async () => ({ slug: 'team' })) } },
   },
 }));
 
@@ -27,6 +28,8 @@ const { getTrpcClient: mockGetTrpcClient } = vi.hoisted(() => ({
 }));
 
 vi.mock('../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
+vi.mock('../api/workspace', () => ({ resolveWorkspaceId: () => 'ws_1' }));
+vi.mock('../settings/webUrl', () => ({ resolveWebUrl: () => 'https://lobe.test' }));
 describe('skill command', () => {
   let exitSpy: ReturnType<typeof vi.spyOn>;
   let consoleSpy: ReturnType<typeof vi.spyOn>;
@@ -86,7 +89,9 @@ describe('skill command', () => {
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'skill', 'list', '--json']);
 
-      expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(items, null, 2));
+      expect(consoleSpy).toHaveBeenCalledWith(
+        JSON.stringify([{ ...items[0], url: 'https://lobe.test/team/skills/s1' }], null, 2),
+      );
     });
 
     it('should filter by source', async () => {
@@ -172,6 +177,9 @@ describe('skill command', () => {
         }),
       );
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('new-skill'));
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('https://lobe.test/team/skills/new-skill'),
+      );
     });
   });
 
@@ -250,8 +258,8 @@ describe('skill command', () => {
   describe('install', () => {
     it('should install from GitHub URL', async () => {
       mockTrpcClient.agentSkills.importFromGitHub.mutate.mockResolvedValue({
-        id: 'imported',
-        name: 'GH Skill',
+        skill: { id: 'imported', name: 'GH Skill' },
+        status: 'created',
       });
 
       const program = createProgram();
@@ -267,12 +275,15 @@ describe('skill command', () => {
         expect.objectContaining({ gitUrl: 'https://github.com/user/repo' }),
       );
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Installed'));
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('https://lobe.test/team/skills/imported'),
+      );
     });
 
     it('should install from GitHub shorthand (owner/repo)', async () => {
       mockTrpcClient.agentSkills.importFromGitHub.mutate.mockResolvedValue({
-        id: 'imported',
-        name: 'GH Skill',
+        skill: { id: 'imported', name: 'GH Skill' },
+        status: 'created',
       });
 
       const program = createProgram();
@@ -284,7 +295,9 @@ describe('skill command', () => {
     });
 
     it('should install from GitHub with --branch', async () => {
-      mockTrpcClient.agentSkills.importFromGitHub.mutate.mockResolvedValue({ id: 'imported' });
+      mockTrpcClient.agentSkills.importFromGitHub.mutate.mockResolvedValue({
+        skill: { id: 'imported' },
+      });
 
       const program = createProgram();
       await program.parseAsync([
@@ -304,7 +317,7 @@ describe('skill command', () => {
     });
 
     it('should install from ZIP URL', async () => {
-      mockTrpcClient.agentSkills.importFromUrl.mutate.mockResolvedValue({ id: 'zip1' });
+      mockTrpcClient.agentSkills.importFromUrl.mutate.mockResolvedValue({ skill: { id: 'zip1' } });
 
       const program = createProgram();
       await program.parseAsync([
@@ -321,7 +334,9 @@ describe('skill command', () => {
     });
 
     it('should install from marketplace by identifier', async () => {
-      mockTrpcClient.agentSkills.importFromMarket.mutate.mockResolvedValue({ id: 'mk1' });
+      mockTrpcClient.agentSkills.importFromMarket.mutate.mockResolvedValue({
+        skill: { id: 'mk1' },
+      });
 
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'skill', 'install', 'some-skill']);
@@ -333,7 +348,9 @@ describe('skill command', () => {
     });
 
     it('should work with alias "i"', async () => {
-      mockTrpcClient.agentSkills.importFromMarket.mutate.mockResolvedValue({ id: 'mk1' });
+      mockTrpcClient.agentSkills.importFromMarket.mutate.mockResolvedValue({
+        skill: { id: 'mk1' },
+      });
 
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'skill', 'i', 'some-skill']);

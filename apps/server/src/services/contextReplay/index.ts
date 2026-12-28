@@ -30,6 +30,8 @@ import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revok
 import { redisService } from '@/server/services/redis';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
+import { narrowLegacyDocumentSources } from './legacySources';
+
 interface ReplayAccessContext {
   agentId?: string;
   db: LobeChatDatabase;
@@ -39,11 +41,14 @@ interface ReplayAccessContext {
   workspaceId?: string;
 }
 
+const documentScopeOf = ({ shareVisitor, topicId }: ReplayAccessContext) =>
+  shareVisitor
+    ? agentShareDocumentAccessScope({ ...shareVisitor, topicId: topicId ?? '' })
+    : ordinaryDocumentAccessScope;
+
 /** Re-check old dependencies, not merely the resources selected for this turn. */
 export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds: string[]) => {
-  const documentScope = ctx.shareVisitor
-    ? agentShareDocumentAccessScope({ ...ctx.shareVisitor, topicId: ctx.topicId ?? '' })
-    : ordinaryDocumentAccessScope;
+  const documentScope = documentScopeOf(ctx);
   const documents = new AgentDocumentsService(
     ctx.db,
     ctx.userId,
@@ -82,23 +87,19 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
   };
   // A long topic repeats the same sources across many snapshots: check each once.
   const uniqueSources = [...new Set(sourceIds)];
-  // Agents can carry hundreds of documents, so resolve every bound document in one query.
+  // Resolve every bound document in one query that returns only the ones that lost access.
   const documentRefs = uniqueSources
     .filter((source) => source.startsWith('document:'))
     .map((source) => source.slice('document:'.length));
-  const readableDocumentRefs = new Set<string>();
-  if (ctx.agentId && documentRefs.length > 0) {
-    const bindings = await agentDocuments.listBindingStatesByRefs(ctx.agentId, documentRefs);
-    for (const binding of bindings) {
-      // A soft-deleted binding is not a lost permission: it simply stops loading, and an
-      // earlier read of it is withheld through its `document-read:` source. Treating it as
-      // revoked reset the whole history, so an agent that removed its own BOOTSTRAP.md
-      // mid-run lost every message of that run and repeated one tool call until stopped.
-      if (!canReadDocument(binding)) continue;
-      readableDocumentRefs.add(binding.id);
-      readableDocumentRefs.add(binding.documentId);
-    }
-  }
+  // A soft-deleted binding is not a lost permission: it simply stops loading, and an
+  // earlier read of it is withheld through its `document-read:` source. Treating it as
+  // revoked reset the whole history, so an agent that removed its own BOOTSTRAP.md
+  // mid-run lost every message of that run and repeated one tool call until stopped.
+  const unreadableDocumentRefs = new Set(
+    ctx.agentId && documentRefs.length > 0
+      ? await agentDocuments.listUnreadableRefs(ctx.agentId, documentRefs)
+      : documentRefs,
+  );
   const checked = await pMap(
     uniqueSources,
     async (source) => {
@@ -108,7 +109,7 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
       try {
         switch (kind) {
           case 'document': {
-            return readableDocumentRefs.has(id);
+            return !unreadableDocumentRefs.has(id);
           }
           case 'document-read': {
             if (!ctx.agentId) return false;
@@ -202,6 +203,20 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
   return sourceIds.filter((source) => revoked.has(source));
 };
 
+/** Which of these ids are documents of the conversation's agent, mapped to their binding ids. */
+export const heldAgentDocuments = async (
+  ctx: ReplayAccessContext,
+  ids: string[],
+): Promise<Record<string, string[]>> =>
+  ctx.agentId
+    ? new AgentDocumentModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId,
+        documentScopeOf(ctx),
+      ).findBindingIdsByRefs(ctx.agentId, ids)
+    : {};
+
 export const redactRevokedSnapshots = (
   snapshots: Record<string, ContextReplaySnapshot>,
   revoked: string[],
@@ -230,10 +245,14 @@ export const redactRevokedSnapshots = (
 };
 
 export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]) => {
-  const { snapshots, storeFailed } = await redisService.contextReplay.getMany(ctx.userId, ids);
-  if (!Object.keys(snapshots).length)
-    return { invalidatedBy: [] as string[], snapshots, storeFailed };
-  await assertCanViewMessageTargets(ctx, Object.keys(snapshots));
+  const { snapshots: stored, storeFailed } = await redisService.contextReplay.getMany(
+    ctx.userId,
+    ids,
+  );
+  if (!Object.keys(stored).length)
+    return { invalidatedBy: [] as string[], snapshots: stored, storeFailed };
+  await assertCanViewMessageTargets(ctx, Object.keys(stored));
+  const snapshots = await narrowLegacyDocumentSources(ctx, stored, { persist: !storeFailed });
   const revoked = await revokedContextSources(
     ctx,
     Object.values(snapshots).flatMap((snapshot) => snapshot.sourceIds),

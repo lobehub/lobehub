@@ -26,6 +26,7 @@ import { useDocumentComments } from '../DocumentComments/context';
 import EditingIndicator from '../EditingIndicator';
 import { useIsHtmlPage } from '../HtmlPageBody';
 import { usePageAgentPanelControl } from '../RightPanel/OverrideContext';
+import StartEditingButton from '../StartEditingButton';
 import { selectors, usePageEditorStore } from '../store';
 import Breadcrumb from './Breadcrumb';
 import PresenceStack from './PresenceStack';
@@ -53,6 +54,7 @@ const Header = memo(() => {
     s.parentId,
     s.onBack,
   ]);
+  const [reading, onStartEditing] = usePageEditorStore((s) => [s.reading, s.onStartEditing]);
   const rightPanelMode = usePageEditorStore(selectors.rightPanelMode);
   // The room's own status (EditingIndicator) says the page is offline or connecting;
   // "Latest version loaded" beside it would say the opposite.
@@ -118,6 +120,7 @@ const Header = memo(() => {
             // save status.
             !mobile &&
             !roomNotSynced &&
+            !reading &&
             documentId && <AutoSaveHint documentId={documentId} style={{ marginLeft: 6 }} />
           )}
           {!isHtmlPage && !mobile && documentId && <SizeUsage documentId={documentId} />}
@@ -127,6 +130,9 @@ const Header = memo(() => {
         <>
           <EditingIndicator />
           {!mobile && <PresenceStack />}
+          {reading && !isHtmlPage && onStartEditing && (
+            <StartEditingButton onClick={onStartEditing} />
+          )}
           {documentId && <ShareButton documentId={documentId} />}
           {/* Three-dot menu */}
           <DropdownMenu

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
 import type {
   ControlMessage,
   InputMessage,
@@ -73,7 +74,7 @@ import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
 import { applyAndroidInput } from './androidInputBridge';
-import { bitrateProfile, limitBitrate, pacingFor } from './bitrate';
+import { bitrateProfile, limitBitrate, pacingFor, relayedCeiling } from './bitrate';
 import { CursorWatch } from './cursorWatch';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
@@ -197,6 +198,7 @@ export class PublisherController {
       this.desktopAllowed && (this.current?.kind === 'display' || this.current?.kind === 'window'),
     directory: path.join(homedir(), 'Downloads'),
     place: (files, point) => this.placeFiles(files, point),
+    maxBytes: () => (this.link === 'relay' ? this.options.relayQuota?.fileBytes : undefined),
     reveal: (file) => execFile('open', ['-R', file], () => {}),
     send: (wire) => this.session.sendFiles(wire),
   });
@@ -210,6 +212,8 @@ export class PublisherController {
       /** Xcode's location; only a Simulator source needs it. */
       developerDir: () => string;
       iceServers: IceServerInput[];
+      /** The plan's relay limits; kept while the session goes through the relay. */
+      relayQuota?: StreamRelayQuota;
       onPeerState?: (state: string) => void;
       /** Guides whoever sits at this Mac to a permission streaming lacks; else its pane opens. */
       onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
@@ -330,7 +334,7 @@ export class PublisherController {
         kind === 'simulator' || kind === 'android' ? 'simulator' : 'display',
         this.link,
       ),
-      this.quality.maxBitrate,
+      relayedCeiling(this.link, this.quality.maxBitrate, this.options.relayQuota?.bitrateMbps),
     );
     this.session.setPacing(pacingFor(this.link, limits.max));
     return limits;

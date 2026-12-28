@@ -12,6 +12,7 @@ import { registerSkillSyncCommands } from './skillSync';
 const mocks = vi.hoisted(() => ({ library: {} as SkillLibrary, userId: '' }));
 vi.mock('../api/client', () => ({ getTrpcClient: async () => ({}) }));
 vi.mock('../api/workspace', () => ({ resolveWorkspaceId: () => undefined }));
+vi.mock('../settings/webUrl', () => ({ resolveWebUrl: () => 'https://lobe.test' }));
 vi.mock('../auth/resolveToken', () => ({
   resolveToken: async () => ({ serverUrl: 'https://lobe.test', userId: mocks.userId }),
 }));
@@ -42,6 +43,26 @@ describe('lh skill push', () => {
     process.exitCode = undefined;
     vi.restoreAllMocks();
     await rm(home, { force: true, recursive: true });
+  });
+
+  it('hands out the page of the skill it uploaded, and of one that was already the same', async () => {
+    mocks.userId = 'account-a';
+    mocks.library = {
+      fetch: vi.fn(),
+      list: async () => [],
+      publish: async () => ({ id: 'skl_1', name: 'deploy', status: 'created', version: 1 }),
+    };
+    await push();
+    const [[printed]] = vi.mocked(console.log).mock.calls;
+    expect(JSON.parse(printed)).toMatchObject([
+      { action: 'pushed', id: 'skl_1', url: 'https://lobe.test/skills/skl_1' },
+    ]);
+
+    mocks.library.list = async () => [{ id: 'skl_1', name: 'deploy', version: 1 }];
+    await push();
+    expect(JSON.parse(vi.mocked(console.log).mock.lastCall![0])).toMatchObject([
+      { action: 'unchanged', url: 'https://lobe.test/skills/skl_1' },
+    ]);
   });
 
   it('does not let a link made under one account vouch for another account’s skill', async () => {

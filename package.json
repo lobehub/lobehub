@@ -46,7 +46,7 @@
     "alint": "alint",
     "alint:audit": "alint --config alint.audit.toml --format json --rule-concurrency 48 src packages",
     "alint:setup": "bun packages/alint/setup.ts",
-    "build": "bun run build:spa && bun run build:spa:auth && bun run build:spa:workbench && bun run build:spa:share && bun run build:spa:copy && bun run build:server",
+    "build": "bun run build:spa && bun run build:spa:mobile && bun run build:spa:auth && bun run build:spa:workbench && bun run build:spa:share && bun run build:spa:copy && bun run build:server",
     "build:artboard-viewer": "pnpm --filter @lobechat/artboard-viewer build",
     "build:canvas-runtime": "pnpm --filter @lobechat/canvas-runtime build",
     "build:docker": "pnpm run build:file-parse-worker && pnpm run build:spa && pnpm run build:spa:mobile && pnpm run build:spa:auth && pnpm run build:spa:workbench && pnpm run build:spa:share && cross-env WORKBENCH_REQUIRED=1 SHARE_REQUIRED=1 pnpm run build:spa:copy && pnpm --filter @lobechat/server build",
@@ -150,7 +150,6 @@
     "workflow:docs-cdn": "tsx ./scripts/docsWorkflow/autoCDN.ts",
     "workflow:i18n": "tsx ./scripts/i18nWorkflow/index.ts",
     "workflow:mdx": "tsx ./scripts/mdxWorkflow/index.ts",
-    "workflow:mobile-spa": "tsx scripts/mobileSpaWorkflow/index.ts",
     "workflow:readme": "tsx ./scripts/readmeWorkflow/index.ts",
     "workflow:reset-onboarding": "tsx ./scripts/resetOnboarding/index.ts",
     "workflow:seed-user-info": "tsx ./scripts/seedUserInfo/index.ts",
@@ -190,7 +189,6 @@
     "better-auth": "1.7.16",
     "drizzle-orm": "^0.45.2",
     "fast-xml-parser": "5.4.2",
-    "lexical": "0.54.0",
     "pdfjs-dist": "5.4.530"
   },
   "dependencies": {
@@ -229,10 +227,10 @@
     "@icons-pack/react-simple-icons": "^13.15.1",
     "@khmyznikov/pwa-install": "0.3.9",
     "@larksuiteoapi/node-sdk": "^1.73.0",
-    "@lexical/list": "0.54.0",
-    "@lexical/rich-text": "0.54.0",
-    "@lexical/table": "0.54.0",
-    "@lexical/utils": "0.54.0",
+    "@lexical/list": "catalog:",
+    "@lexical/rich-text": "catalog:",
+    "@lexical/table": "catalog:",
+    "@lexical/utils": "catalog:",
     "@lobechat/agent-address-linq": "workspace:*",
     "@lobechat/agent-address-mail": "workspace:*",
     "@lobechat/agent-gateway-client": "workspace:*",
@@ -344,9 +342,9 @@
     "@lobehub/analytics": "^1.6.4",
     "@lobehub/charts": "^6.3.1",
     "@lobehub/desktop-ipc-typings": "workspace:*",
-    "@lobehub/editor": "7.4.1",
+    "@lobehub/editor": "catalog:",
     "@lobehub/icons": "^6.21.0",
-    "@lobehub/market-sdk": "0.53.1",
+    "@lobehub/market-sdk": "0.56.0",
     "@lobehub/tts": "^6.1.0",
     "@lobehub/ui": "^6.29.2",
     "@modelcontextprotocol/client": "~2.4.0",
@@ -423,7 +421,7 @@
     "keygrip": "^1.1.0",
     "langfuse": "^3.38.20",
     "langfuse-core": "^3.38.20",
-    "lexical": "0.54.0",
+    "lexical": "catalog:",
     "local-replica": "^0.4.1",
     "loro-crdt": "1.21.2",
     "lucide-react": "^1.31.0",
@@ -630,5 +628,13 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
+  },
+  "catalog": {
+    "@lexical/list": "0.54.0",
+    "@lexical/rich-text": "0.54.0",
+    "@lexical/table": "0.54.0",
+    "@lexical/utils": "0.54.0",
+    "@lobehub/editor": "7.7.0",
+    "lexical": "0.54.0"
   }
 }

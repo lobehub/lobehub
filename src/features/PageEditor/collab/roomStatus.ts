@@ -28,15 +28,16 @@ export const applyRoomStatus = (status: PageCollabStatus, target: RoomStatusTarg
 };
 
 /**
- * How a page goes on after its room refused it.
+ * How a page goes on after its room refused it, when large documents are on;
+ * otherwise, and for a deleted page, it stays read-only.
  *
  * A page too large for a room, refused before it joined (or while it rejoins),
- * is edited by one member at a time on its stored body when large documents are
- * on: the room refuses only a page whose edits are all stored. So is a page
- * whose size-blocked room was dropped for its members to trim it alone
- * (`document.leaveBlockedRoom`). Otherwise the page stays read-only, including
- * a room that filled up after this member joined (its edits live in the room,
- * which would have to be projected and closed first).
+ * is edited by one member at a time on its stored body: the room refuses only a
+ * page whose edits are all stored. So is a page whose size-blocked room was
+ * dropped for its members to trim it alone (`document.leaveBlockedRoom`). A room
+ * that filled up after this member joined holds edits the server has not stored:
+ * it is dropped through the server, which has the room store them first, and then
+ * every member goes on alone (`drop_room`).
  */
 export const resolveRoomRefusal = ({
   joined,
@@ -49,12 +50,18 @@ export const resolveRoomRefusal = ({
   reason: PageCollabBlockedReason;
   /** The room was read-only for the size limit when it refused the page. */
   sizeBlocked?: boolean;
-}): 'read_only' | 'single_writer' =>
-  reason === 'too_large' && largeDocument && (!joined || sizeBlocked)
-    ? 'single_writer'
-    : 'read_only';
+}): 'drop_room' | 'read_only' | 'single_writer' => {
+  if (reason !== 'too_large' || !largeDocument) return 'read_only';
+  if (!joined || sizeBlocked) return 'single_writer';
+  return 'drop_room';
+};
 
 export interface RoomRefusalTarget extends Pick<RoomStatusTarget, 'getCollab' | 'setCollab'> {
+  /**
+   * Drops the page's room through the server (`document.leaveBlockedRoom`), so
+   * every member edits the stored body alone; this page reopens on it.
+   */
+  dropRoom: () => void;
   /** Keeps what this member typed and the room never acked, to offer it back. */
   keepOfflineEdits: () => void;
   largeDocument: boolean;
@@ -69,9 +76,9 @@ export interface RoomRefusalTarget extends Pick<RoomStatusTarget, 'getCollab' | 
 
 /**
  * Applies a room's refusal ({@link resolveRoomRefusal}). A page that leaves the
- * room keeps the edits the room never took (typed offline, before it rejoined),
- * except a size-blocked room's: those are the ones the size limit refused, so
- * it reopens on the body the server stored instead of the room's.
+ * room keeps the edits the room never took (typed offline, before it rejoined,
+ * or refused by a full room), except a size-blocked room's: those are the ones
+ * the size limit refused, so it reopens on the body the server stored instead.
  */
 export const applyRoomRefusal = (reason: PageCollabBlockedReason, target: RoomRefusalTarget) => {
   const collab = target.getCollab();
@@ -86,10 +93,29 @@ export const applyRoomRefusal = (reason: PageCollabBlockedReason, target: RoomRe
     target.setCollab({ blocked: reason });
     return;
   }
+  if (refusal === 'drop_room') {
+    target.keepOfflineEdits();
+    target.dropRoom();
+    return;
+  }
   if (sizeBlocked) {
     target.reopenOnStoredBody();
     return;
   }
   target.keepOfflineEdits();
   target.leaveRoom();
+};
+
+/**
+ * The room says whether the page is past its plan's size limit, where it takes
+ * no edit. With large documents on, the page leaves such a room at once to be
+ * trimmed alone, instead of staying read-only until someone asks; the edits it
+ * refused go with the room. Otherwise it stays read-only until the room lifts it.
+ */
+export const applyRoomSizeBlocked = (
+  blocked: boolean,
+  target: Pick<RoomRefusalTarget, 'dropRoom' | 'largeDocument' | 'setCollab'>,
+) => {
+  target.setCollab({ sizeBlocked: blocked });
+  if (blocked && target.largeDocument) target.dropRoom();
 };

@@ -114,6 +114,19 @@ const messageOf = (error: unknown): string | undefined => {
   return value.length > MAX_LOG_MESSAGE_CHARS ? `${value.slice(0, MAX_LOG_MESSAGE_CHARS)}…` : value;
 };
 
+/** The platform refused the call because the user's or workspace's own allowance is used up. */
+const BUDGET_REFUSALS = new Set<string>([
+  ChatErrorType.FreePlanLimit,
+  ChatErrorType.InsufficientBudgetForModel,
+  ChatErrorType.SubscriptionPlanLimit,
+]);
+
+/**
+ * Unlike the other quota errors, this one ends without the user touching the topic: the allowance
+ * resets or is topped up. The topic must stay a candidate until then.
+ */
+export const isBudgetRefusal = (error: unknown) => BUDGET_REFUSALS.has(errorTypeOf(error) ?? '');
+
 /**
  * The user's own model setup rejected the call (invalid key, no balance or
  * budget, unknown or retired model). Retrying cannot succeed until the user
@@ -130,8 +143,17 @@ const isUserSettingsRejection = (errorType: string) => {
  *
  * Unknown errors stay retryable, so a bug on our side keeps failing the step
  * visibly instead of being silently recorded as a settled outcome.
+ *
+ * @param signal - the time limit the call ran under
  */
-export const classifyTopicSummaryFailure = (error: unknown): TopicSummaryFailure => {
+export const classifyTopicSummaryFailure = (
+  error: unknown,
+  signal?: AbortSignal,
+): TopicSummaryFailure => {
+  // Every SDK names an aborted request differently; the signal is what says it was our time limit.
+  if (signal?.aborted)
+    return { errorType: 'ModelCallTimeout', message: messageOf(error), retryable: true };
+
   const errorType = errorTypeOf(error);
   const name = errorNameOf(error);
   const status = httpStatusOf(error);

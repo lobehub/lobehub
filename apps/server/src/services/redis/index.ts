@@ -35,6 +35,7 @@ import { skillTools } from './skillTools';
 import { steerQueue } from './steerQueue';
 import { taskRunDelivery } from './taskRunDelivery';
 import { threadStartFence } from './threadStartFence';
+import { topicSummaryLease } from './topicSummaryLease';
 import { tweets } from './tweets';
 import { workspaceRescan } from './workspaceRescan';
 
@@ -75,6 +76,7 @@ export const redisService = {
   steerQueue,
   taskRunDelivery,
   threadStartFence,
+  topicSummaryLease,
   tweets,
   workspaceRescan,
 };

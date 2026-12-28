@@ -16,13 +16,13 @@ import { usePageEditorStore } from './store';
 import { usePageLockedByOther } from './usePageLockedByOther';
 
 // Stable lock RPC binding for the document resource.
-const documentLockClient: EditLockClient = {
+export const documentLockClient: EditLockClient = {
   acquire: (id, ownerId) => documentService.acquireDocumentLock(id, ownerId),
   peek: (id, ownerId) => documentService.getDocumentLock(id, ownerId),
   release: (id, ownerId) => documentService.releaseDocumentLock(id, ownerId),
 };
 
-const createLockOwnerId = (documentId: string, inRoom: boolean) => {
+export const createLockOwnerId = (documentId: string, inRoom: boolean) => {
   const randomId =
     typeof crypto !== 'undefined' && 'randomUUID' in crypto
       ? crypto.randomUUID()

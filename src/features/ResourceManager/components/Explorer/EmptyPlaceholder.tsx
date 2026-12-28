@@ -24,6 +24,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
 import { ResourceSourceFilter } from '@/types/files';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 const ICON_SIZE = 80;
 
@@ -136,8 +137,15 @@ const EmptyPlaceholder = () => {
   return (
     <Center gap={24} height={'100%'} style={{ paddingBottom: 100 }} width={'100%'}>
       <Flexbox justify={'center'} style={{ textAlign: 'center' }}>
-        <Text as={'h4'}>{t('FileManager.emptyStatus.title')}</Text>
-        <Text type={'secondary'}>{t('FileManager.emptyStatus.or')}</Text>
+        {/* A phone has nothing to drag from. */}
+        {isMobileSurface() ? (
+          <Text as={'h4'}>{t('FileManager.emptyStatus.titleTouch')}</Text>
+        ) : (
+          <>
+            <Text as={'h4'}>{t('FileManager.emptyStatus.title')}</Text>
+            <Text type={'secondary'}>{t('FileManager.emptyStatus.or')}</Text>
+          </>
+        )}
       </Flexbox>
       {/* Wraps so the three 200px cards stack on a phone instead of clipping. */}
       <Flexbox horizontal gap={12} justify={'center'} paddingInline={16} wrap={'wrap'}>

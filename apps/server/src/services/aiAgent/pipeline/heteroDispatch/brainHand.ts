@@ -3,6 +3,7 @@ import {
   buildHeterogeneousSystemPrompt,
 } from '@lobechat/heterogeneous-agents';
 import type { ManagedDeviceWakeFailureReason } from '@lobechat/observability-otel/modules/managed-device-wake';
+import { speakingStylePrompt } from '@lobechat/prompts';
 import type {
   DeviceClient,
   ExecAgentResult,
@@ -106,9 +107,10 @@ export const dispatchBrainHandRun = async (
   const { githubToken: _sandboxGithubToken, ...deviceHeteroParams } = heteroParams;
   const { agentId: resolvedAgentId, operationId, topicId } = run;
   const { brainDeviceId, brainDeviceWorkspaceId } = brainRoute;
-  // Converged default: `device-exec` (`lh device exec|read|edit|write|cp` + mandatory
-  // short-lived relay credential). Callers must explicitly request `mode: 'hand-proxy'`
-  // to use the legacy `--tools ""` + `lobe_cc` MCP proxy path.
+  // Converged default: `device-exec` (`lh device exec|read|edit|write|cp` with
+  // local loopback credential proxy or short-lived relay credential). Callers
+  // must explicitly request `mode: 'hand-proxy'` to use the legacy `--tools ""`
+  // + `lobe_cc` MCP proxy path.
   const isDeviceExecMode = brainRoute.mode !== 'hand-proxy';
 
   // Fail closed: in `device-exec` mode the Brain CLI retains its native Bash
@@ -119,7 +121,7 @@ export const dispatchBrainHandRun = async (
     brainRoute.runCredential.secret.type === 'claude-oauth-token'
   ) {
     const detail =
-      'Brain-Hand device-exec mode requires a short-lived relay credential and refuses raw OAuth tokens.';
+      'Brain-Hand device-exec mode requires a local-proxy or relay credential and refuses raw OAuth tokens.';
     log('execAgent: brain-hand device-exec refused raw oauth token for brain %s', brainDeviceId);
     return failHeteroDispatch(
       deps,
@@ -129,12 +131,18 @@ export const dispatchBrainHandRun = async (
     );
   }
 
+  const requireLocalProxy =
+    brainRoute.runCredential?.provider === 'claude-code' &&
+    brainRoute.runCredential.secret.type === 'claude-oauth-local-proxy';
+
   const probeBrain = () => {
     const read = (clientKinds: DeviceClient[]) =>
       deviceGateway.readDeviceSystemInfo(deps.userId, brainDeviceId, brainDeviceWorkspaceId, {
         clientKinds,
       });
-    return isDeviceExecMode ? checkBrainExecSupport(read) : checkHandProxySupport(read);
+    return isDeviceExecMode
+      ? checkBrainExecSupport(read, { requireLocalProxy })
+      : checkHandProxySupport(read);
   };
 
   // Fail closed: a Brain node must advertise the required runtime capability
@@ -358,6 +366,7 @@ export const dispatchBrainHandRun = async (
     ? deviceHeteroParams.systemPrompt
     : buildHeterogeneousSystemPrompt(heteroType, {
         ...(brainExec ? { brainExec } : { handTools: heteroHand.mode }),
+        speakingStyle: speakingStylePrompt(agentConfig.chatConfig?.speakingStyle),
         systemRole: agentConfig.systemRole,
       });
   // For providers that do not take an appended system prompt (e.g. Codex, AGY),

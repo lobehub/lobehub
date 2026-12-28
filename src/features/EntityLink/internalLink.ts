@@ -1,5 +1,6 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { OFFICIAL_SITE, OFFICIAL_URL } from '@lobechat/const';
+import { ARTBOARD_BOARD_PARAM } from '@lobechat/types';
 
 import { getIdFromIdentifier } from '@/utils/identifier';
 
@@ -31,7 +32,7 @@ const SPA_ROUTE_ROOTS = new Set([
   'page',
   'resource',
   'settings',
-  // An agent-owned skill's own page (`/skills/:id`).
+  // A skill's own page (`/skills/:id`).
   'skills',
   'task',
   'tasks',
@@ -42,7 +43,14 @@ const SPA_ROUTE_ROOTS = new Set([
 export type InternalLinkReference =
   | { acceptanceId: string; pathname: string; type: 'acceptance'; workspaceSlug?: string }
   | { agentId: string; pathname: string; type: 'agent'; workspaceSlug?: string }
-  | { artboardId: string; pathname: string; type: 'artboard'; workspaceSlug?: string }
+  | {
+      artboardId: string;
+      /** The board the link opens the artboard at. */
+      boardId?: string;
+      pathname: string;
+      type: 'artboard';
+      workspaceSlug?: string;
+    }
   | {
       agentId?: string;
       documentId: string;
@@ -54,7 +62,7 @@ export type InternalLinkReference =
   | { pathname: string; type: 'route'; workspaceSlug?: string }
   | { pathname: string; runId: string; type: 'verify'; workspaceSlug?: string }
   | {
-      /** Known only from an agent-scoped link; `/skills/:id` looks its owner up. */
+      /** Known only from an agent-scoped link; `/skills/:id` looks up where the skill is. */
       agentId?: string;
       pathname: string;
       skillId: string;
@@ -206,8 +214,10 @@ const parseInternalLinkReference = (
         ? segments[2]
         : undefined;
   if (artboardId) {
+    const boardId = url.searchParams.get(ARTBOARD_BOARD_PARAM);
     return {
       artboardId,
+      ...(boardId ? { boardId } : {}),
       pathname,
       type: 'artboard',
       ...(workspaceSlug ? { workspaceSlug } : {}),
@@ -232,7 +242,7 @@ const parseInternalLinkReference = (
     };
   }
 
-  // An agent-owned skill's own page: the link a created or updated skill is
+  // A skill's own page: the link a created or updated skill is
   // reported with. The bare `/skills` is a list, so it stays a route.
   if (segments[0] === 'skills' && segments[1] && !segments[2]) {
     return {

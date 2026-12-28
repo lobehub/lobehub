@@ -149,6 +149,9 @@ export const updateToolCallBudget = (state: AgentState, toolsCalling: ChatToolPa
  */
 export const TOOL_CALL_STALE_LIMIT = TOOL_CALL_REPEAT_LIMIT;
 
+/** Different results remembered per call, the latest ones; the state is saved every step. */
+const MAX_SEEN_RESULTS = 20;
+
 /** cyrb53: a fast 53-bit string hash, so state keeps short keys, not arguments. */
 const hashString = (value: string) => {
   let h1 = 0xde_ad_be_ef;
@@ -164,9 +167,40 @@ const hashString = (value: string) => {
   return (4_294_967_296 * (2_097_151 & h2) + (h1 >>> 0)).toString(36);
 };
 
+/** Arguments that say what a call runs, next to which a label only describes it. */
+const EXECUTED_ARGUMENTS = ['argv', 'code', 'command'];
+/** What the model writes for the user to read; it never changes what runs. */
+const LABEL_ARGUMENTS = ['description', 'reasoning'];
+
+/**
+ * Leaves the label out of a command's arguments: a model that numbered its
+ * description ("re-measure (36)", "(37)", …) ran one command 1,087 times, each
+ * of them a new call to a check on the raw arguments. Without a command,
+ * `description` may well be the content (a task, a skill), so it stays.
+ */
+const dropLabelArguments = (argumentsValue: string) => {
+  try {
+    const parsed = JSON.parse(argumentsValue);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return argumentsValue;
+    if (!EXECUTED_ARGUMENTS.some((key) => key in parsed)) return argumentsValue;
+
+    return JSON.stringify(
+      Object.fromEntries(Object.entries(parsed).filter(([key]) => !LABEL_ARGUMENTS.includes(key))),
+    );
+  } catch {
+    return argumentsValue;
+  }
+};
+
 const hashCallSignature = (
   toolCalling: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>,
-) => hashString(getToolCallSignature(toolCalling as ChatToolPayload));
+) =>
+  hashString(
+    getToolCallSignature({
+      ...toolCalling,
+      arguments: dropLabelArguments(toolCalling.arguments),
+    } as ChatToolPayload),
+  );
 
 /**
  * Image URLs attached to a result (`pluginState.images`). The context engine
@@ -179,8 +213,20 @@ const getResultImageUrls = (state: unknown): string[] => {
   return images.flatMap((image) => (typeof image?.url === 'string' ? [image.url] : []));
 };
 
+/**
+ * Rounds decimals to one place, so a measurement that wobbles (`0.1625`,
+ * `0.1712`) reads as one value. Whole numbers stay as they are: they carry the
+ * progress of a job (`epoch 4/100`), which must keep counting as new.
+ */
+const roundDecimals = (text: string) =>
+  text.replaceAll(/(?<![\d.])\d+\.\d{2,}(?![\d.])/g, (value) =>
+    String(Math.round(Number(value) * 10) / 10),
+  );
+
 const hashResultContent = (content: unknown, imageUrls: string[]) => {
-  const text = typeof content === 'string' ? content : JSON.stringify(content ?? null);
+  const text = roundDecimals(
+    typeof content === 'string' ? content : JSON.stringify(content ?? null),
+  );
   return hashString(imageUrls.length > 0 ? JSON.stringify([text, imageUrls]) : text);
 };
 
@@ -190,7 +236,7 @@ const hashResultContent = (content: unknown, imageUrls: string[]) => {
  * transient failure worth retrying.
  */
 export const buildStaleToolCallContent = (toolCalling: ChatToolPayload, limit: number) =>
-  `Tool call not executed: ${toolCalling.apiName} was already called with these exact arguments ${limit} times in a row that returned the same result, and nothing else changed in between. Its result is in the conversation above. Do not call it again with these arguments: use that result, try a different approach, or answer now with what you have.`;
+  `Tool call not executed: ${toolCalling.apiName} was already called with these same arguments ${limit} times in a row without returning anything new, and nothing else changed in between. Its results are in the conversation above. Do not call it again with these arguments: use those results, try a different approach, or answer now with what you have.`;
 
 interface VisibleToolResult {
   content: unknown;
@@ -258,8 +304,10 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
  * `updateToolCallRepeatGuard` only counts a call in consecutive turns, so a
  * model alternating between two reads (A, B, A, B…) resets it every turn and
  * runs for hundreds of steps. This check spans the operation and keys on
- * results instead: a repeat is stale only when it returned exactly what it did
- * last time and no other call brought anything new since. Re-running tests
+ * results instead: a repeat is stale only when it returned a result it had
+ * returned before and no other call brought anything new since. Any earlier
+ * result counts, not just the last one, or a value flipping between two
+ * readings would look new every time. Re-running tests
  * after an edit, or polling a job whose output changes, keeps resetting it;
  * reading the same two unchanged documents in turn does not.
  *
@@ -304,11 +352,20 @@ export const updateStaleToolCallGuard = (
       const hash = hashResultContent(content, imageUrls);
       const previous = staleResults[signature];
       // A repeat only adds nothing when the earlier result is still in view.
-      const unchanged = previous?.hash === hash && isVisible(previous);
-      const stale = unchanged && previous.novel === novelResults ? previous.stale + 1 : 0;
-      if (previous?.hash !== hash) novelResults += 1;
+      const seen = previous?.seen ?? (previous ? [previous.hash] : []);
+      const known = seen.includes(hash);
+      const unchanged = known && isVisible(previous);
+      const stale = unchanged && previous!.novel === novelResults ? previous!.stale + 1 : 0;
+      if (!known) novelResults += 1;
 
-      staleResults[signature] = { hash, novel: novelResults, resultKey: key, stale };
+      const distinct = [...seen.filter((item) => item !== hash), hash].slice(-MAX_SEEN_RESULTS);
+      staleResults[signature] = {
+        hash,
+        novel: novelResults,
+        resultKey: key,
+        ...(distinct.length > 1 && { seen: distinct }),
+        stale,
+      };
     }
   }
 

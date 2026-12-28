@@ -88,4 +88,5 @@ export {
   withContextReplays,
 } from './utils/contextReplayMessages';
 export { memoryPersonaRevision } from './utils/memorySources';
+export { matchDocumentIds } from './utils/namedDocumentIds';
 export { replayToolActivationContext } from './utils/replayToolActivationContext';

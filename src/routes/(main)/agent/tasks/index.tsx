@@ -9,7 +9,8 @@ const AgentScopedTasksRoute = () => {
 
   if (!aid) return null;
 
-  return <AgentTasksPage agentId={aid} />;
+  // Switching agents stays on this route: work still running for one agent must not land on the next.
+  return <AgentTasksPage agentId={aid} key={aid} />;
 };
 
 export default AgentScopedTasksRoute;

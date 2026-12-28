@@ -93,6 +93,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   commandFooter: css`
     display: flex;
+    flex-shrink: 0;
     gap: ${densityVars.sectionGap};
     align-items: center;
     justify-content: center;
@@ -117,6 +118,39 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     &[data-closing='true'] {
       animation: ${slideUp} 0.15s ease-out forwards;
+    }
+
+    &[data-wide='true'] {
+      width: min(1040px, 92vw);
+      height: min(620px, 78vh);
+      max-height: min(620px, 78vh);
+
+      @media (width <= 819px) {
+        width: min(680px, 92vw);
+        height: auto;
+        max-height: min(560px, 76vh);
+      }
+    }
+
+    &[data-wide='true'] [cmdk-list] {
+      flex: 0 0 44%;
+
+      min-width: 0;
+      height: 100%;
+      max-height: none;
+      border-inline-end: 1px solid ${cssVar.colorBorderSecondary};
+
+      @media (width <= 819px) {
+        flex: 1;
+        max-height: 400px;
+        border-inline-end: none;
+      }
+    }
+
+    &[data-wide='true'] [cmdk-list-sizer] {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
     }
 
     [cmdk-input] {
@@ -173,10 +207,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       &[aria-selected='true'] {
         background: ${cssVar.colorBgTextHover};
       }
-
-      &:hover {
-        background: ${cssVar.colorBgTextHover};
-      }
     }
 
     [cmdk-group-heading] {
@@ -207,6 +237,18 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 6px;
     padding-inline: ${densityVars.sectionGap};
   `,
+  emptyHint: css`
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+
+    padding: 24px;
+
+    font-size: ${densityVars.fontSize};
+    color: ${cssVar.colorTextTertiary};
+    text-align: center;
+  `,
   icon: css`
     flex-shrink: 0;
     width: ${densityVars.iconSize};
@@ -215,6 +257,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   inputWrapper: css`
     display: flex;
+    flex-shrink: 0;
     gap: 8px;
     align-items: center;
 
@@ -228,6 +271,9 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
 
     min-width: 0;
+  `,
+  itemContentTop: css`
+    align-items: flex-start;
   `,
   itemDescription: css`
     overflow: hidden;
@@ -268,6 +314,9 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     color: ${cssVar.colorTextSecondary};
   `,
+  itemIconTop: css`
+    margin-block-start: 2px;
+  `,
   itemLabel: css`
     font-size: ${densityVars.fontSize};
     font-weight: 500;
@@ -288,6 +337,9 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     font-variant-numeric: tabular-nums;
     color: ${cssVar.colorTextTertiary};
     text-transform: capitalize;
+  `,
+  itemTypeTop: css`
+    margin-block-start: 2px;
   `,
   kbd: css`
     display: flex;
@@ -319,6 +371,20 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     &[data-closing='true'] {
       animation: ${fadeOut} 0.15s ease-out forwards;
+    }
+  `,
+  splitBody: css`
+    overflow: hidden;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  `,
+  splitBodyWide: css`
+    flex-direction: row;
+
+    @media (width <= 819px) {
+      flex-direction: column;
     }
   `,
   skeleton: css`

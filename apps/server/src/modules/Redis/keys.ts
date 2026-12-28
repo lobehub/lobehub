@@ -373,6 +373,11 @@ export const RedisKeys = {
      * Full key: aiGeneration:home_brief:{userId}
      */
     homeBrief: (userId: string): string => `home_brief:${userId}`,
+    /**
+     * Held while a background summary of the topic is being generated and saved.
+     * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
+     */
+    topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.
@@ -383,6 +388,11 @@ export const RedisKeys = {
      * Full key: integrations:connector_oauth_completion:v1:{flowId}
      */
     connectorOAuthCompletion: (flowId: string): string => `connector_oauth_completion:v1:${flowId}`,
+    /**
+     * A Composio account authorization in progress.
+     * Full key: integrations:composio_account_flow:v1:{flowId}
+     */
+    composioAccountFlow: (flowId: string): string => `composio_account_flow:v1:${flowId}`,
     /**
      * The commit a public GitHub ref pointed at when it was last resolved.
      * Full key: integrations:github_ref_commit:v1:{owner}/{repo}:{ref}

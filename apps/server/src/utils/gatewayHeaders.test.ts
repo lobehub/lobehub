@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { appEnv, gatewayEnv } = vi.hoisted(() => ({
@@ -80,6 +81,14 @@ describe('gateway request headers', () => {
 
     expect(headers.get('x-lobe-gateway-secret')).toBe('edge-secret');
     expect(headers.get('authorization')).toBe(`Bearer ${token}`);
+  });
+
+  // The device gateway can refuse callers that name no semver version (HTTP 426).
+  it.each(requests)('names the server version on a %s request', async (_name, _token, send) => {
+    const headers = await sentHeaders(send);
+
+    expect(headers.get(CLIENT_VERSION_HEADER)).toBe(CURRENT_VERSION);
+    expect(CURRENT_VERSION).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it.each(requests)('sends no secret on a %s request when unset', async (_name, token, send) => {

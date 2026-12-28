@@ -1,6 +1,7 @@
 import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
 
 import { type TopicItem, topics } from '../../schemas';
+import { resolveBuilderTopicVisibility } from '../../utils/builderTopicVisibility';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { buildWorkspacePayload } from '../../utils/workspace';
 import type { TopicModelContext } from './context';
@@ -29,6 +30,8 @@ export const create = async (
     );
   }
 
+  const visibility = await resolveBuilderTopicVisibility(ctx.db, params.metadata, ctx.workspaceId);
+
   const insertData = buildWorkspacePayload(
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
     {
@@ -40,6 +43,7 @@ export const create = async (
       groupId: params.groupId || null,
       id,
       sessionId: params.sessionId || null,
+      ...(visibility && { visibility }),
     },
   );
 

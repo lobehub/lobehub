@@ -511,6 +511,10 @@ export default {
   'pageEditor.collab.status.offline': 'Offline. Edits sync when you reconnect.',
   'pageEditor.collab.tooLarge.description':
     'It reached its size limit. Contact support to trim it or restore an earlier version.',
+  'pageEditor.collab.tooLarge.leaveDescription':
+    "Switching to solo editing didn't work. Try again to keep editing; one member edits the page at a time.",
+  'pageEditor.collab.tooLarge.leaveRoom': 'Switch to solo editing',
+  'pageEditor.collab.tooLarge.leaveTitle': "Live collaboration can't hold this page",
   'pageEditor.collab.tooLarge.title': 'This page is too large to edit',
   'pageEditor.comments.anchor.add': 'Comment',
   'pageEditor.comments.anchor.addToLine': 'Comment on this line',
@@ -670,6 +674,8 @@ export default {
   'pageEditor.sizeLimit.shrink.title': 'Ways to make this page smaller',
   'pageEditor.sizeLimit.usage': '{{percent}}% used',
   'pageEditor.titlePlaceholder': 'Untitled',
+  'pageEditor.toc.noMatch': 'No matching headings',
+  'pageEditor.toc.search': 'Search headings',
   'pageEditor.toc.title': 'Contents',
   'pageEditor.wordCount': '{{wordCount}} words',
   'pageList.actions.openInNewTab': 'Open in new tab',

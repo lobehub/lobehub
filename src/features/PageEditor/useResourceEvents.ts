@@ -50,14 +50,18 @@ const buildHeaders = async (): Promise<Record<string, string>> => {
  * being a workspace page ONLY (not on holding the lock) — pure viewers must
  * receive updates too. Degrades silently to polling when the stream is
  * unavailable.
+ *
+ * `openedInWorkspaceId` is for a reader outside the page editor: its document
+ * need not be in the page list the workspace is otherwise read from.
  */
-export const useResourceEvents = () => {
+export const useResourceEvents = (openedInWorkspaceId?: string) => {
   const documentId = usePageEditorStore((s) => s.documentId);
   const setLockState = usePageEditorStore((s) => s.setLockState);
   const lockOwnerId = usePageEditorStore((s) => s.lockOwnerId);
-  const workspaceId = usePageStore(
+  const pageWorkspaceId = usePageStore(
     (s) => pageSelectors.getDocumentById(documentId)(s)?.workspaceId,
   );
+  const workspaceId = openedInWorkspaceId ?? pageWorkspaceId;
   const myUserId = useUserStore(userProfileSelectors.userId);
 
   // Read at (re)open time only: a lock owner change (joining a room, gaining

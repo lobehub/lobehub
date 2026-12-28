@@ -5,6 +5,7 @@ import type { LobeToolManifest } from '@lobechat/context-engine';
 import { assertToolDispatchPolicy } from '@lobechat/mecha';
 import type { ContextReplayExecutionBinding } from '@lobechat/types';
 import {
+  EVERY_API_RESOLVE_CONTEXT,
   getOptedInPluginIds,
   normalizeBuiltinToolIdentifier,
   resolveAgentAgencyConfig,
@@ -23,6 +24,11 @@ import {
 interface ToolPolicyContext {
   agentId: string;
   db: LobeChatDatabase;
+  /**
+   * Set by a server run checking its own topic, which was authorized when the run started. A run
+   * that answers someone else as the agent's owner works on a topic tagged with the asker, which
+   * the owner's own reads leave out. A client's check never sets it.
+   */
   includeShareVisitor?: boolean;
   isolatedVisitorUserId?: string;
   /**
@@ -102,7 +108,7 @@ const findCurrentManifest = (identifier: string): LobeToolManifest | undefined =
   const tool = builtinTools.find(
     (item) => item.identifier === normalizeBuiltinToolIdentifier(identifier),
   );
-  const merged = tool?.resolveManifest?.({ libraryToolsMerged: true });
+  const merged = tool?.resolveManifest?.(EVERY_API_RESOLVE_CONTEXT);
   if (!tool || !merged) return tool?.manifest as LobeToolManifest | undefined;
   return { ...tool.manifest, api: [...tool.manifest.api, ...merged.api] } as LobeToolManifest;
 };

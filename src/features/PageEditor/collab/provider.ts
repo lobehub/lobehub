@@ -364,9 +364,11 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
         // Peers see this member at once instead of at its next renewal.
         this.awareness.renewLocal();
         this.resendPending();
-        if (message.capacity) this.reportCapacity(message.capacity);
         if (message.bootstrapped) this.markSynced();
         else this.waitingForSeed = true;
+        // After the sync: a room full on join holds the page, so the page leaves it
+        // the way a member who filled it up does.
+        if (message.capacity) this.reportCapacity(message.capacity);
         return;
       }
 
