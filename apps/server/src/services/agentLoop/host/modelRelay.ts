@@ -169,7 +169,8 @@ export async function* relayModelCall(
       throw createClientLlmExecutorUnavailableError(provider, 'no_executor');
     const runtime = new RelayModelRuntime({
       ...call,
-      assistantMessageId: request.assistantMessageId || undefined,
+      // A summary is no answer in the conversation.
+      assistantMessageId: (!request.summary && request.assistantMessageId) || undefined,
       attempt: request.attempt,
       callId,
       deadlines: UNLIMITED_LLM_RELAY_DEADLINES,

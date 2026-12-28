@@ -47,6 +47,11 @@ type noClientError struct {
 
 func (e *noClientError) Unwrap() error { return e.Failure }
 
+// askedNobody reports a call that ended before anybody was asked.
+func askedNobody(failed *provider.Failure) bool {
+	return failed.Type == "ClientLlmExecutorUnavailable" && str(obj(failed.Detail.Get("error")).Get("reason")) == "no_executor"
+}
+
 // relays reports whether a device answers the requests of this route.
 func relays(route *loopv1.ModelRoute) bool { return route.GetRelay() != nil }
 

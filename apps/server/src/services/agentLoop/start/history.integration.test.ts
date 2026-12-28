@@ -991,9 +991,11 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
           await stage.until('done');
           await stage.send({ prompt: 'And now?' });
           await stage.until('done');
-          const [joined, now] = (await rowsOf(db)).filter(({ metadata }) => metadata?.steer);
-          expect(joined.metadata!.steerOperationId).toBe(stage.operationId);
-          expect(now.metadata!.steerOperationId).toBeNull();
+          const [joined, now] = (await rowsOf(db))
+            .map(({ metadata }) => metadata as Record<string, unknown> | null)
+            .filter((metadata) => metadata?.steer);
+          expect(joined!.steerOperationId).toBe(stage.operationId);
+          expect(now!.steerOperationId).toBeNull();
         },
         during: { '1a': () => players.queue('STEER be brief') },
         read: treeOf,

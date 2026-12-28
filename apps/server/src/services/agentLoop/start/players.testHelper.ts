@@ -52,11 +52,12 @@ export async function openPlayers(
   database: { current: unknown },
   redisUrl: string,
   redis: RedisClient,
+  env?: Record<string, string>,
 ) {
   const db = await getTestDB();
   database.current = db;
   const vendor = await openVendor();
-  const worker = await openWorker({ databaseUrl: await getTestDatabaseUrl(), db, redisUrl });
+  const worker = await openWorker({ databaseUrl: await getTestDatabaseUrl(), db, env, redisUrl });
   let played = 0;
   /** Names what no two runs may share. */
   const nextId = () => ++played;

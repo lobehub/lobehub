@@ -547,7 +547,7 @@ func (t *turn) finalState() object {
 	state := js.Obj("cost", t.Cost, "lastModified", t.nowText(), "llmCalls", float64(t.Progress.LLMCalls),
 		"modelRuntimeConfig", js.Obj("model", t.model().ID, "provider", t.model().Provider), "operationId", t.id,
 		"origin", js.Obj("agentId", scope.GetAgentId(), "topicId", scope.GetTopicId(), "userId", scope.GetUserId()),
-		"status", "done", "stepCount", float64(t.Steps), "usage", t.Usage)
+		"status", "done", "stepCount", float64(t.counted()), "usage", t.Usage)
 	if most := t.plan.start.GetLimits().GetMaxSteps(); most > 0 {
 		state.Set("maxSteps", float64(most))
 	}

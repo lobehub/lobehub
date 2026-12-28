@@ -159,13 +159,49 @@ func TestADeviceThatVanishes(t *testing.T) {
 	}
 }
 
+// A call that waits is no step yet, and none was made as long as nobody could be asked.
+func TestAWaitingCallIsNotCounted(t *testing.T) {
+	for reason, calls := range map[string]int{"no_executor": 0, "not_delivered": 1} {
+		for _, stops := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, stopped %t", reason, stops), func(t *testing.T) {
+				w := newWorld(t)
+				gone := noClient(map[bool]time.Duration{true: time.Minute, false: 300 * time.Millisecond}[stops])
+				gone.GetFailed().ErrorJson = strings.Replace(gone.GetFailed().ErrorJson, "not_delivered", reason, 1)
+				w.devices = []relayed{device(gone)}
+				w.start(w.relaying())
+				w.engine()
+				w.waitsForClient()
+				counted := fmt.Sprintf(`{"steps":0,"calls":%d}`, calls)
+				query := `SELECT jsonb_build_object('steps', step_count, 'calls', llm_calls) FROM agent_operations WHERE id = 'op'`
+				if stops {
+					w.is(counted, query)
+					w.stop()
+					w.finished("interrupted", "interrupted")
+				} else {
+					w.finished("error", "error")
+				}
+				w.is(counted, query)
+			})
+		}
+	}
+}
+
+func TestACallWithoutAClientThatCannotWait(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{device(relayFailed("ClientLlmExecutorUnavailable", `{"reason":"no_executor","recoverable":true}`, nil))}
+	w.start(w.relaying())
+	w.engine()
+	w.finished("error", "error")
+	w.is(`{"steps":1,"calls":0}`, `SELECT jsonb_build_object('steps', step_count, 'calls', llm_calls) FROM agent_operations WHERE id = 'op'`)
+}
+
 func TestATurnWaitsForAClient(t *testing.T) {
 	w := newWorld(t)
 	w.devices = []relayed{device(noClient(time.Minute)), deviceSays("hello")}
 	w.start(w.relaying())
 	w.engine()
 	w.waitsForClient()
-	w.is(`{"s":"waiting_for_client","steps":1}`, `SELECT jsonb_build_object('s', status, 'steps', step_count) FROM agent_operations WHERE id = 'op'`)
+	w.is(`{"s":"waiting_for_client","steps":0}`, `SELECT jsonb_build_object('s', status, 'steps', step_count) FROM agent_operations WHERE id = 'op'`)
 	w.is(`{"c":"...","w":true}`, `SELECT jsonb_build_object('c', content, 'w', error #> '{body,waitingForClient}') FROM messages WHERE id = 'a1'`)
 	w.until("free slot", func() bool { return w.free() })
 

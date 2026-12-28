@@ -367,7 +367,9 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 		}
 		var missing *noClientError
 		if errors.As(err, &missing) {
-			t.Failed++
+			if !askedNobody(missing.Failure) {
+				t.Failed++
+			}
 			t.asked("failed", completion, err)
 			return nil, t.waitForClient(ctx, missing)
 		}
@@ -476,6 +478,9 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *provider.Comple
 	t.asked("failed", completion, err)
 	delay, again := rules.ModelRetryDelay(t.model().Provider, value, t.Failed)
 	if !again {
+		if askedNobody(failed) {
+			t.Failed--
+		}
 		t.countCall(nil, t.Failed)
 		if relays(t.plan.route) {
 			if t.partial != nil && (strings.HasPrefix(failed.Type, "ClientLlm") || failed.Type == "ModelOutputLimitReached") {
@@ -611,6 +616,15 @@ func (t *turn) countCall(usage object, attempts int) {
 	t.countProgress()
 }
 
+// counted is the number of steps the turn took. A call that waits for a client
+// is none until somebody takes it.
+func (t *turn) counted() int {
+	if t.Waiting != nil && t.Waiting.Client != nil && t.Begun {
+		return max(t.Steps-1, 0)
+	}
+	return t.Steps
+}
+
 // countProgress keeps the numbers of the operation row.
 func (t *turn) countProgress() {
 	count := func(path ...string) float64 {
@@ -623,7 +637,7 @@ func (t *turn) countProgress() {
 	}
 	total, _ := t.Cost.Get("total").(float64)
 	t.Progress = store.Progress{
-		Steps: int32(t.Steps), LLMCalls: int32(count("llm", "apiCalls")), ToolCalls: int32(count("tools", "totalCalls")), Cost: total,
+		Steps: int32(t.counted()), LLMCalls: int32(count("llm", "apiCalls")), ToolCalls: int32(count("tools", "totalCalls")), Cost: total,
 		InputTokens: int64(count("llm", "tokens", "input")), OutputTokens: int64(count("llm", "tokens", "output")), TotalTokens: int64(count("llm", "tokens", "total")),
 	}
 }
