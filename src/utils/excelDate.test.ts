@@ -70,6 +70,17 @@ describe('excelDateToText', () => {
     expect(await format(serial, numFmt, true)).toBe(expected);
   });
 
+  it.each([
+    ['yyyy-mm-dd;[Red]-[h]:mm', 46_384 + 17.75 * HOUR, '2026-12-28'],
+    ['yyyy-mm-dd;[Red]-[h]:mm', -1.5 * HOUR, '-1:30'],
+    ['[h]:mm;-[h]:mm;"-"', 26.5 * HOUR, '26:30'],
+    ['[h]:mm;-[h]:mm;"-"', 0, '0:00'],
+    ['yyyy-mm-dd;@', 46_384 + 17.75 * HOUR, '2026-12-28'],
+    ['[<1]h:mm;[h]:mm', 26.5 * HOUR, '26:30'],
+  ])('uses the section of the format for the value: %s', async (numFmt, serial, expected) => {
+    expect(await format(serial, numFmt)).toBe(expected);
+  });
+
   it('reads dates and times of the 1904 date system', async () => {
     expect(await format(9 * HOUR, 'h:mm', true)).toBe('09:00');
     expect(await format(44_922 + 17.75 * HOUR, 'yyyy-mm-dd hh:mm', true)).toBe('2026-12-28 17:45');
