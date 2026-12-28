@@ -34,6 +34,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   /// The zoom button: the remote window zooms, this one follows its frame.
   public var onZoomRemote: (() -> Void)?
   private var remoteButtons: CGRect?
+  private var remoteBadge: CGRect?
   private var remoteRadius: Double?
   private let cover = BadgeCover()
   private var probing = false
@@ -213,8 +214,11 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   /// much as the remote one moved (an app moving its own window), and size it when not resizing here.
   /// The remote window's buttons (from its top left): this window's own go where they are (macOS
   /// hides them from the capture). The title bar colour is no longer needed: nothing is covered.
-  public func showButtons(_ buttons: WindowFrame?, background _: String?) {
+  /// `badge`: where macOS shows them while the window is captured (an app's own placement is undone
+  /// meanwhile), what the cover goes over.
+  public func showButtons(_ buttons: WindowFrame?, badge: WindowFrame? = nil) {
     remoteButtons = buttons.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+    remoteBadge = badge.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
     placeLights()
   }
 
@@ -223,7 +227,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private func probe(_ sample: CMSampleBuffer) {
     guard !probing, let remoteFrame else { return }
     probing = true
-    let width = CGFloat(remoteFrame.width), buttons = parent == nil ? remoteButtons : nil
+    let width = CGFloat(remoteFrame.width), buttons = parent == nil ? remoteBadge ?? remoteButtons : nil
     nonisolated(unsafe) let sample = sample
     DispatchQueue.global(qos: .utility).async {
       PictureProbe.decode(sample) { buffer in
@@ -237,7 +241,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private func apply(_ reading: PictureProbe.Reading?, buttons: CGRect?) {
     probing = false
     guard let reading else { return }
-    if let background = reading.backgroundColor, buttons == remoteButtons { cover.color = NSColor(cgColor: background) }
+    if let background = reading.backgroundColor, buttons == remoteBadge ?? remoteButtons { cover.color = NSColor(cgColor: background) }
     // The other Mac cannot measure while it records the window; the picture can.
     if let radius = reading.cornerRadius, remoteRadius != PictureProbe.clipRadius(radius) {
       Self.log.notice("fusion: corners \(radius) from the picture")
@@ -255,7 +259,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     for kind in Self.buttonKinds { window.standardWindowButton(kind)?.isHidden = remoteButtons == nil }
     guard let remoteButtons else { return }
     let scale = view.bounds.width / max(1, remoteFrame.width)
-    let badge = PictureProbe.cover(buttons: remoteButtons)
+    let badge = PictureProbe.cover(buttons: remoteBadge ?? remoteButtons)
     cover.frame = CGRect(x: badge.minX * scale, y: view.bounds.height - badge.maxY * scale, width: badge.width * scale, height: badge.height * scale)
     cover.isHidden = cover.color == nil
     let style = FusionTitleBar.style(buttons: remoteButtons, scale: scale)

@@ -98,13 +98,17 @@ extension ControlMessage {
     /// over them (macOS puts a screen-sharing badge there while it is captured). Absent when it has
     /// none or the publisher predates it.
     public var buttons: WindowFrame?
+    /// Where macOS shows them while the window is captured, as a screen-sharing badge (some apps'
+    /// own placement is undone meanwhile): what the viewer covers. Absent: where `buttons` are.
+    public var badge: WindowFrame?
     /// The title bar's colour around them (#rrggbb), what the viewer covers the badge with.
     public var buttonsBackground: String?
     /// How round its corners are, in points: the viewer rounds its window as much, so no corner of
     /// the picture shows black.
     public var cornerRadius: Double?
-    public init(windowId: Int, frame: WindowFrame, buttons: WindowFrame? = nil, buttonsBackground: String? = nil, cornerRadius: Double? = nil) {
-      self.windowId = windowId; self.frame = frame; self.buttons = buttons; self.buttonsBackground = buttonsBackground
+    public init(windowId: Int, frame: WindowFrame, buttons: WindowFrame? = nil, badge: WindowFrame? = nil, buttonsBackground: String? = nil,
+                cornerRadius: Double? = nil) {
+      self.windowId = windowId; self.frame = frame; self.buttons = buttons; self.badge = badge; self.buttonsBackground = buttonsBackground
       self.cornerRadius = cornerRadius
     }
   }
@@ -126,7 +130,7 @@ extension ControlMessage {
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
     case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true)
     case let .windowFrame(p):
-      return windowId(p.windowId) && p.frame.isValid && (p.buttons?.isValid ?? true)
+      return windowId(p.windowId) && p.frame.isValid && (p.buttons?.isValid ?? true) && (p.badge?.isValid ?? true)
         && (p.buttonsBackground.map { $0.wholeMatch(of: /#[0-9a-f]{6}/) != nil } ?? true)
         && (p.cornerRadius.map { $0.isFinite && $0 >= 0 && $0 <= 100 } ?? true)
     case .windowPlacement, .peerActivity: return true

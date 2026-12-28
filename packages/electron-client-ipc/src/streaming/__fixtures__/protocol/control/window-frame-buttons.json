@@ -1,4 +1,10 @@
 {
+  "badge": {
+    "height": 16,
+    "width": 62,
+    "x": 8,
+    "y": 8
+  },
   "buttons": {
     "height": 14,
     "width": 52,

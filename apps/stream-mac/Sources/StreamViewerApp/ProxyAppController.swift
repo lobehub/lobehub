@@ -108,7 +108,7 @@ public final class ProxyAppController: NSObject {
     case let .cursor(cursor): cursors.show(cursor, in: fusion.values.map(\.view))
     case let .windowFrame(change):
       fusion[change.windowId]?.follow(change.frame)
-      fusion[change.windowId]?.showButtons(change.buttons, background: change.buttonsBackground)
+      fusion[change.windowId]?.showButtons(change.buttons, badge: change.badge)
       if let radius = change.cornerRadius { fusion[change.windowId]?.setCornerRadius(radius) }
       FusionWindow.log.info("frame \(change.windowId) buttons \(String(describing: change.buttons), privacy: .public) background \(change.buttonsBackground ?? "-", privacy: .public) radius \(change.cornerRadius ?? -1)")
     case let .windowPlacement(placement):

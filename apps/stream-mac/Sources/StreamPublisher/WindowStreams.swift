@@ -36,6 +36,10 @@ final class WindowStreams: @unchecked Sendable {
     var frame: CGRect
     /// Its buttons from its top left and the title bar colour around them (TitleBarButtons).
     var buttons: CGRect?
+    /// Where they were before the capture started (macOS moves some apps' while it runs).
+    var buttonsBefore: CGRect?
+    /// Where they are while it is captured: macOS badges that spot.
+    var badge: CGRect?
     var buttonsBackground: String?
     var cornerRadius: Double?
     init(windowId: UInt32, ssrc: UInt32, options: Options, capture: ScreenCapture, frame: CGRect) {
@@ -119,12 +123,16 @@ final class WindowStreams: @unchecked Sendable {
     // The app's sound comes with its first streamed window.
     let bundleId = owner > 0 ? NSRunningApplication(processIdentifier: owner)?.bundleIdentifier : nil
     let audioSsrc = bundleId.flatMap { bundle in streams.values.contains { $0.bundleId == bundle } ? nil : takeAudioSsrc() }
+    // Read before capturing: macOS moves an app's own button placement back to its default meanwhile.
+    let before = TitleBarButtons.find(windowId: windowId, frame: frame)
+    TitleBarButtons.remember(before, for: bundleId)
     do {
       let capture = try makeCapture(windowId, ssrc: ssrc, frame: frame, options: options, bitrate: share(of: windowId, adding: true),
                                     audioSsrc: audioSsrc)
       let stream = Stream(windowId: windowId, ssrc: ssrc, options: options, capture: capture, frame: frame)
       stream.bundleId = bundleId
       stream.audioSsrc = audioSsrc
+      stream.buttonsBefore = TitleBarButtons.choose(read: before, remembered: TitleBarButtons.remembered(bundleId))
       streams[windowId] = stream
       if let audioSsrc, let bundleId { session.sendControl(.appAudio(.init(bundleId: bundleId, ssrc: Int(audioSsrc)))) }
     } catch {
@@ -143,6 +151,11 @@ final class WindowStreams: @unchecked Sendable {
     // The viewer places its window where this one was; moving it onto the virtual display is not news.
     session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
     findButtons(windowId, reported: frame)
+    // macOS moves the buttons once the capture is running: look again for where the badge went.
+    queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+      guard let self, let stream = self.streams[windowId] else { return }
+      self.findButtons(windowId, reported: self.placement.reported(windowId, stream.frame))
+    }
     measureCorners(windowId)
     if let landed = placement.adopt(windowId) { streams[windowId]?.frame = landed }
     if sentPlacement != placement.mode {
@@ -307,7 +320,9 @@ final class WindowStreams: @unchecked Sendable {
     let buttons = stream.buttons.map { WindowFrame(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
     session.sendControl(.windowFrame(.init(windowId: Int(stream.windowId),
                                            frame: .init(x: seen.minX, y: seen.minY, width: seen.width, height: seen.height),
-                                           buttons: buttons, buttonsBackground: buttons == nil ? nil : stream.buttonsBackground,
+                                           buttons: buttons,
+                                           badge: buttons == nil ? nil : stream.badge.map { WindowFrame(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) },
+                                           buttonsBackground: buttons == nil ? nil : stream.buttonsBackground,
                                            cornerRadius: stream.cornerRadius)))
   }
 
@@ -317,12 +332,16 @@ final class WindowStreams: @unchecked Sendable {
     guard let stream = streams[windowId] else { return }
     var frame = CGRect.zero
     guard LHWindows.frameOfWindow(windowId, frame: &frame, title: nil) else { return }
-    let buttons = TitleBarButtons.find(windowId: windowId, frame: frame)
-    guard buttons != stream.buttons else { return }
+    // Where they were before the capture; read now only when they could not be read then. Where
+    // they are now is where the badge is.
+    let now = TitleBarButtons.find(windowId: windowId, frame: frame)
+    let buttons = stream.buttonsBefore ?? TitleBarButtons.choose(read: now, remembered: TitleBarButtons.remembered(stream.bundleId))
+    guard buttons != stream.buttons || now != stream.badge else { return }
     stream.buttons = buttons
+    stream.badge = now
     // Where they are goes out now; the colour around them follows once it is sampled.
     sendFrame(stream, reported)
-    TitleBarButtons.log.info("window \(windowId) buttons \(String(describing: buttons), privacy: .public)")
+    TitleBarButtons.log.info("window \(windowId) buttons \(String(describing: buttons), privacy: .public) badge \(String(describing: now), privacy: .public)")
     guard let buttons else { return }
     let rect = TitleBarButtons.sampleRect(buttons: buttons, windowWidth: frame.width)
     TitleBarButtons.sampleColor(windowId: windowId, rect: rect) { [weak self] color in

@@ -8,11 +8,11 @@ import Testing
   #expect(FusionTitleBar.style(buttons: CGRect(x: 8, y: 8, width: 56, height: 16), scale: 1) == .plain)
 }
 
-@Test func lowerButtonsGetATitleBarTallEnoughToHoldThem() {
-  // System Settings' end 34 points down: the 40-point title bar holds them.
-  #expect(FusionTitleBar.style(buttons: CGRect(x: 18, y: 18, width: 62, height: 16), scale: 1) == .compact)
-  #expect(FusionTitleBar.style(buttons: CGRect(x: 18, y: 30, width: 62, height: 16), scale: 1) == .unified)
-  #expect(FusionTitleBar.style(buttons: CGRect(x: 11, y: 12, width: 62, height: 16), scale: 1) == .plain)
+@Test func theTitleBarIsTheOneWhoseButtonsSitWhereTheRemoteOnesDo() {
+  // System Settings (a toolbar): close centred at (26, 26).
+  #expect(FusionTitleBar.style(buttons: CGRect(x: 18, y: 18, width: 62, height: 16), scale: 1) == .unified)
+  // LobeHub (Electron, hiddenInset): (19, 20).
+  #expect(FusionTitleBar.style(buttons: CGRect(x: 11, y: 12, width: 62, height: 16), scale: 1) == .compact)
 }
 
 @Test func theHeightIsJudgedAtTheLocalSize() {

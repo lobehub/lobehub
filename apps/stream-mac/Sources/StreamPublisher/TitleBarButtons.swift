@@ -19,6 +19,35 @@ enum TitleBarButtons {
     return relative(buttons, in: frame)
   }
 
+  /// Where macOS puts a plain window's buttons, and where it moves a window's to while the window
+  /// is captured: an app that places its own (Electron's trafficLightPosition) has them there from
+  /// the capture's start until it lays its title bar out again, after the capture too.
+  static let captureDefault = CGRect(x: 8, y: 8, width: 62, height: 16)
+
+  /// The buttons to tell the viewer about: what was read, unless that is the capture's default
+  /// while the app is known to place them elsewhere.
+  static func choose(read: CGRect?, remembered: CGRect?) -> CGRect? {
+    guard let read else { return nil }
+    if read == captureDefault, let remembered { return remembered }
+    return read
+  }
+
+  /// Where each app was last seen to put its buttons (away from the capture's default), kept across
+  /// launches: a window captured before keeps the default until its app lays it out again.
+  static func remembered(_ bundleId: String?, defaults: UserDefaults = .standard) -> CGRect? {
+    guard let bundleId, let values = (defaults.dictionary(forKey: memoryKey)?[bundleId] as? [Double]), values.count == 4 else { return nil }
+    return CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+  }
+
+  static func remember(_ buttons: CGRect?, for bundleId: String?, defaults: UserDefaults = .standard) {
+    guard let bundleId, let buttons, buttons != captureDefault else { return }
+    var all = defaults.dictionary(forKey: memoryKey) ?? [:]
+    all[bundleId] = [buttons.minX, buttons.minY, buttons.width, buttons.height]
+    defaults.set(all, forKey: memoryKey)
+  }
+
+  private static let memoryKey = "LHTitleBarButtons"
+
   static func relative(_ buttons: CGRect, in frame: CGRect) -> CGRect? {
     let local = buttons.offsetBy(dx: -frame.minX, dy: -frame.minY)
     guard local.minX >= 0, local.minY >= 0, local.maxX <= frame.width, local.maxY <= frame.height else { return nil }

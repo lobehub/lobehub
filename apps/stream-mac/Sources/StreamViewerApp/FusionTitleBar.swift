@@ -10,6 +10,15 @@ enum FusionTitleBar {
   enum Style: CaseIterable, Equatable {
     case plain, compact, unified
 
+    /// The close button's centre (points from the window's top left) AppKit gives each (macOS 27).
+    var closeCenter: CGPoint {
+      switch self {
+      case .plain: CGPoint(x: 16, y: 16)
+      case .compact: CGPoint(x: 19, y: 20)
+      case .unified: CGPoint(x: 26, y: 26)
+      }
+    }
+
     var buttonCenter: CGFloat {
       switch self {
       case .plain: 16
@@ -27,12 +36,14 @@ enum FusionTitleBar {
     }
   }
 
-  /// The lowest title bar tall enough to hold the buttons where the remote ones are (each title bar
-  /// is twice its buttons' centre tall). `buttons` is the remote close-to-zoom frame from the
-  /// window's top left, in remote points; `scale` local per remote.
+  /// The title bar whose own buttons sit nearest the remote ones: the remote window most likely has
+  /// it, and its buttons are drawn as that title bar's are (a toolbar window's are larger).
+  /// `buttons` is the remote close-to-zoom frame from the window's top left, in remote points;
+  /// `scale` local per remote.
   static func style(buttons: CGRect, scale: CGFloat) -> Style {
-    let bottom = buttons.maxY * scale + 2
-    return Style.allCases.first { $0.buttonCenter * 2 >= bottom } ?? .unified
+    let close = CGPoint(x: (buttons.minX + buttons.height / 2) * scale, y: buttons.midY * scale)
+    func distance(_ style: Style) -> CGFloat { hypot(style.closeCenter.x - close.x, style.closeCenter.y - close.y) }
+    return Style.allCases.min { distance($0) < distance($1) } ?? .plain
   }
 
   /// Where each remote button's centre is (close, minimize, zoom; local points from the window's top

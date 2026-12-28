@@ -32,6 +32,13 @@ BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"}
 clang++ -std=c++17 -fobjc-arc -mmacosx-version-min=14.2 -framework AppKit -framework Foundation \
   -framework ApplicationServices -framework CoreGraphics \
   "$ROOT/../../packages/mac-media/tools/DropHelper.mm" -o "$BIN/lobehub-drop"
+# Swift Build records the deployment target as the SDK the products were linked against, and AppKit
+# treats an app linked before macOS 26 as an old one: its title bar buttons are drawn flat, not as
+# glass. Record the SDK they were built with.
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+for product in LobeHubStreamHelper LobeHubRemote; do
+  vtool -set-build-version macos 14.2 "$SDK_VERSION" -replace -output "$BIN/$product" "$BIN/$product"
+done
 
 # bundle <app name> <executable> <built product> <bundle id> <extra plist keys> [<more executables>]
 bundle() {

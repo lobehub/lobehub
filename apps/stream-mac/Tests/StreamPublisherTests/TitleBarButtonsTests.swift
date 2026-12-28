@@ -37,3 +37,21 @@ import Testing
 @Test func coloursAreSentAsHex() {
   #expect(TitleBarButtons.hex(red: 1, green: 0.5, blue: 0) == "#ff8000")
 }
+
+// Electron's LobeHub puts its buttons at (11, 12); while captured macOS moves them to (8, 8).
+@Test func theCapturesDefaultIsTakenForWhereTheAppPutsThemWhenItsKnown() {
+  let own = CGRect(x: 11, y: 12, width: 62, height: 16)
+  #expect(TitleBarButtons.choose(read: TitleBarButtons.captureDefault, remembered: own) == own)
+  #expect(TitleBarButtons.choose(read: TitleBarButtons.captureDefault, remembered: nil) == TitleBarButtons.captureDefault)
+  // Read anywhere else, they are where they are.
+  #expect(TitleBarButtons.choose(read: CGRect(x: 18, y: 18, width: 62, height: 16), remembered: own) == CGRect(x: 18, y: 18, width: 62, height: 16))
+}
+
+@Test func whereAnAppPutsItsButtonsIsRememberedButNeverTheCapturesDefault() throws {
+  let defaults = try #require(UserDefaults(suiteName: "TitleBarButtonsTests-\(UUID().uuidString)"))
+  let own = CGRect(x: 11, y: 12, width: 62, height: 16)
+  TitleBarButtons.remember(own, for: "com.lobehub", defaults: defaults)
+  TitleBarButtons.remember(TitleBarButtons.captureDefault, for: "com.lobehub", defaults: defaults)
+  #expect(TitleBarButtons.remembered("com.lobehub", defaults: defaults) == own)
+  #expect(TitleBarButtons.remembered("com.other", defaults: defaults) == nil)
+}

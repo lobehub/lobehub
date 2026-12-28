@@ -100,6 +100,8 @@ const windowingSchemas = [
   }),
   z.object({ type: z.literal('window-closed'), windowId }),
   z.object({
+    /** Where macOS shows them while the window is captured (its screen-sharing badge), what the viewer covers. */
+    badge: windowFrame.optional(),
     /** Its close, minimize and zoom buttons from its top left; the viewer draws its own over them. */
     buttons: windowFrame.optional(),
     /** The title bar colour around them, what covers the screen-sharing badge macOS puts there. */
