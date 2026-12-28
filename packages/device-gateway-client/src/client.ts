@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import type { Agent } from 'node:http';
 import os from 'node:os';
 
 import type { DeviceMetricSample } from '@lobechat/types';
@@ -100,6 +101,13 @@ export function isJwtExpired(token: string, skewMs = DEFAULT_JWT_EXPIRY_SKEW_MS)
 }
 
 export interface GatewayClientOptions {
+  /**
+   * Agent for the socket's HTTP upgrade request, e.g. a proxy agent. Called on
+   * every connect attempt, so a proxy setting changed in the meantime applies
+   * to the next reconnect. Returning `undefined` leaves the choice to the
+   * proxy environment variables.
+   */
+  agent?: () => Agent | undefined;
   /** Auto-reconnect on disconnection (default: true) */
   autoReconnect?: boolean;
   /**
@@ -216,9 +224,11 @@ export class GatewayClient extends EventEmitter {
   private logger: GatewayClientLogger;
   private autoReconnect: boolean;
   private connectTimeoutMs: number;
+  private getAgent?: () => Agent | undefined;
 
   constructor(options: GatewayClientOptions) {
     super();
+    this.getAgent = options.agent;
     this.token = options.token;
     this.tokenType = options.tokenType;
     this.clientVersion = options.clientVersion;
@@ -484,7 +494,7 @@ export class GatewayClient extends EventEmitter {
       // a black-holed handshake into a normal error/close pair. The watchdog
       // below is the belt to that suspenders: it also covers the phase `ws`
       // knows nothing about — an opened socket whose `auth_success` never lands.
-      const proxyAgent = createWebSocketProxyAgent(wsUrl);
+      const agent = this.getAgent?.() ?? createWebSocketProxyAgent(wsUrl);
       const headers: Record<string, string> = {
         ...(this.userAgent ? { 'User-Agent': this.userAgent } : {}),
         ...(this.clientVersion ? { 'x-lobe-client-version': this.clientVersion } : {}),
@@ -492,7 +502,7 @@ export class GatewayClient extends EventEmitter {
       const wsOptions = {
         handshakeTimeout: this.connectTimeoutMs,
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
-        ...(proxyAgent ? { agent: proxyAgent } : {}),
+        ...(agent ? { agent } : {}),
       };
       const ws = new WebSocket(wsUrl, wsOptions);
 
