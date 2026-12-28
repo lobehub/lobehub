@@ -7,10 +7,9 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
-import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
 
 import { useCommandMenuContext } from '../CommandMenuContext';
+import { useScopedAgents } from '../hooks/useScopedAgents';
 import { styles } from '../styles';
 
 interface CommandInputProps {
@@ -18,40 +17,33 @@ interface CommandInputProps {
   isValidating?: boolean;
   onBack: () => void;
   onInputChange: (value: string) => void;
-  onTypeFilterChange: () => void;
 }
 
 const CommandInput = memo<CommandInputProps>(
-  ({ inputRef, isValidating, onBack, onInputChange, onTypeFilterChange }) => {
+  ({ inputRef, isValidating, onBack, onInputChange }) => {
     const { t } = useTranslation('common');
 
     const {
       activeAgentId,
-      clearAgentScope,
-      launchMode,
-      menuContext,
+      detectedAgentId,
+      onClose,
       pages,
       search,
       setSearch,
       selectedAgent,
       setSelectedAgent,
     } = useCommandMenuContext();
-
-    const activeAgentMeta = useAgentStore((s) =>
-      activeAgentId ? agentSelectors.getAgentMetaById(activeAgentId)(s) : undefined,
-    );
+    const { activeAgent } = useScopedAgents(activeAgentId, detectedAgentId);
 
     const hasPages = pages.length > 0;
     const hasSelectedAgent = !!selectedAgent;
-    const hasActiveAgent = !!activeAgentId && menuContext === 'agent';
-    const agentName = agentDisplayName(activeAgentMeta, t('defaultAgent'));
 
     const getPlaceholder = () => {
       if (hasSelectedAgent) {
         return t('cmdk.askAgentPlaceholder', { agent: agentDisplayName(selectedAgent) });
       }
-      if (launchMode === 'search' && hasActiveAgent) {
-        return t('cmdk.searchInAgentPlaceholder', { agent: agentName });
+      if (activeAgent) {
+        return t('cmdk.searchInAgentPlaceholder', { agent: activeAgent.name });
       }
       return t('cmdk.searchPlaceholder');
     };
@@ -69,32 +61,6 @@ const CommandInput = memo<CommandInputProps>(
           <Spin size="small" style={{ flexShrink: 0 }} />
         ) : (
           <Icon className={styles.icon} icon={SearchIcon} size={ICON_SIZE.sm} />
-        )}
-
-        {hasActiveAgent && !hasPages && !hasSelectedAgent && (
-          <Tag
-            closable
-            className={styles.contextTag}
-            style={{ flexShrink: 0 }}
-            icon={
-              <AgentAvatar
-                agentId={activeAgentId}
-                avatar={activeAgentMeta?.avatar}
-                background={activeAgentMeta?.backgroundColor}
-                name={agentName}
-                shape="square"
-                size={14}
-              />
-            }
-            onMouseDown={(event) => event.preventDefault()}
-            onClose={() => {
-              onTypeFilterChange();
-              clearAgentScope();
-              inputRef.current?.focus();
-            }}
-          >
-            {agentName}
-          </Tag>
         )}
 
         {hasSelectedAgent && (
@@ -129,7 +95,14 @@ const CommandInput = memo<CommandInputProps>(
           }}
         />
 
-        <Tag style={{ flexShrink: 0 }}>{t('cmdk.keyboard.ESC')}</Tag>
+        <Tag
+          role="button"
+          style={{ cursor: 'pointer', flexShrink: 0 }}
+          onClick={onClose}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {t('cmdk.keyboard.ESC')}
+        </Tag>
       </div>
     );
   },

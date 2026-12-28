@@ -1,9 +1,11 @@
+import { cx } from '@lobehub/ui';
 import { Command } from 'cmdk';
 import { type ComponentProps, type ReactNode } from 'react';
 import { cloneElement, isValidElement, memo } from 'react';
 
 import { useCommandMenuContext } from '../CommandMenuContext';
 import { styles } from '../styles';
+import { hasActiveCommandQuery } from '../utils/searchFilters';
 
 type BaseCommandItemProps = Omit<ComponentProps<typeof Command.Item>, 'children' | 'title'> & {
   /**
@@ -36,9 +38,8 @@ type CommandItemProps = SimpleCommandItemProps | DetailedCommandItemProps;
 const CommandItem = memo<CommandItemProps>((props) => {
   const { search } = useCommandMenuContext();
 
-  // Check if item should be rendered
-  // Unpinned items are only rendered when there's an active search
-  const shouldRender = props.unpinned ? !!search : true;
+  // Unpinned items stay hidden for an empty input or a bare `>` command prefix
+  const shouldRender = props.unpinned ? hasActiveCommandQuery(search) : true;
 
   if (!shouldRender) {
     return null;
@@ -56,8 +57,10 @@ const CommandItem = memo<CommandItemProps>((props) => {
     } = props;
     return (
       <Command.Item {...itemProps}>
-        <div className={styles.itemContent}>
-          <div className={styles.itemIcon}>{icon}</div>
+        <div className={cx(styles.itemContent, multilineDescription && styles.itemContentTop)}>
+          <div className={cx(styles.itemIcon, multilineDescription && styles.itemIconTop)}>
+            {icon}
+          </div>
           <div className={styles.itemDetails}>
             <div className={styles.itemTitle}>{title}</div>
             {description && (
@@ -70,7 +73,11 @@ const CommandItem = memo<CommandItemProps>((props) => {
               </div>
             )}
           </div>
-          {trailingLabel && <div className={styles.itemType}>{trailingLabel}</div>}
+          {trailingLabel && (
+            <div className={cx(styles.itemType, multilineDescription && styles.itemTypeTop)}>
+              {trailingLabel}
+            </div>
+          )}
         </div>
       </Command.Item>
     );
