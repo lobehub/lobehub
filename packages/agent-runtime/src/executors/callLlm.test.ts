@@ -660,6 +660,8 @@ describe('callLlm executor', () => {
 
     const retryEvent = {
       data: {
+        // The retried attempt restarts the step's reply on this message.
+        assistantMessageId: 'assistant-1',
         attempt: 2,
         delayMs: 1000,
         errorType: 'UPSTREAM_TIMEOUT',
