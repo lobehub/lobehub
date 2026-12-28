@@ -21,10 +21,10 @@ const styles = stylex.create({
 });
 
 /**
- * The person's Codex login for cloud machines: who is signed in, and signing in or out. Hidden for
- * someone with no cloud machine to use it on.
+ * The person's Codex login for the cloud: who is signed in, and signing in or out. Hidden for someone
+ * who has neither a login nor a cloud machine, unless `alwaysVisible`: the place it is shown needs one.
  */
-const CodexLoginRow = () => {
+const CodexLoginRow = ({ alwaysVisible }: { alwaysVisible?: boolean }) => {
   const { t } = useTranslation('chat');
   const useFetchCodexLogin = useAgentQuotaStore((s) => s.useFetchCodexLogin);
   const signOutCodex = useAgentQuotaStore((s) => s.signOutCodex);
@@ -33,7 +33,8 @@ const CodexLoginRow = () => {
   const { data: devices } = useDeviceList();
 
   const account = status?.account;
-  if (!status || (!account && !devices?.some(isManagedCloudDevice))) return null;
+  if (!status) return null;
+  if (!account && !alwaysVisible && !devices?.some(isManagedCloudDevice)) return null;
 
   const signOut = () =>
     confirmModal({

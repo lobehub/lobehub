@@ -231,7 +231,8 @@ export class ActionImpl {
     this.#bindings.useSync(agentId || null, this.#syncOptions('bindings', agentId));
 
   /** Sync the Codex login LobeHub keeps for the person. */
-  useFetchCodexLogin = (): ReplicaSyncResult => this.#codexLogin.useSync(CODEX_LOGIN_KEY);
+  useFetchCodexLogin = (enabled = true): ReplicaSyncResult =>
+    this.#codexLogin.useSync(enabled ? CODEX_LOGIN_KEY : null);
 
   /** Sync which login the person's run of an agent uses on one device (gateway id). */
   useFetchCodexDeviceLogin = (

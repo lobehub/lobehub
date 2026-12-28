@@ -7,6 +7,7 @@ import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import HeteroDeviceAccountField from '@/business/client/heteroQuota/HeteroDeviceAccountField';
+import CodexLoginRow from '@/features/CodexHostedLogin/CodexLoginRow';
 import { AgentDefaultWorkingDirectoryCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentDefaultWorkingDirectoryCard';
 import AgentEnvironment from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironment';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
@@ -116,6 +117,8 @@ const EnvironmentEditor = memo(() => {
         );
       }
       case 'sandbox': {
+        // The sandbox signs Codex in with this login, so it is shown where the sandbox is picked.
+        if (heterogeneousProvider.type === 'codex') return <CodexLoginRow alwaysVisible />;
         return (
           <Alert
             showIcon

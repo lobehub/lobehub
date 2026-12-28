@@ -32,6 +32,7 @@ import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 import ApiModeModelBar from './ApiModeModelBar';
+import { resolveCodexLoginNotice } from './codexLoginNotice';
 import { resolveDeviceSelectionGap } from './deviceSelectionGap';
 import HeteroPlus from './HeteroPlus';
 import ScheduledSendChip from './ScheduledSendChip';
@@ -345,14 +346,20 @@ const HeterogeneousChatInput = memo(() => {
   const codexLogin = useAgentQuotaStore(
     agentQuotaSelectors.codexDeviceLogin(agentId, codexLoginDeviceId),
   );
-  const codexNotice =
-    codexLogin?.device === 'signed-out'
-      ? codexLogin.account?.expired
-        ? 'expired'
-        : 'signedOut'
-      : codexLogin?.device === 'update-required'
-        ? 'updateRequired'
-        : undefined;
+  // The sandbox signs Codex in with the same login, and has no other.
+  const codexInSandbox =
+    providerType === 'codex' &&
+    !isApiAuth &&
+    !isPreferenceLoading &&
+    !deviceSelectionRequired &&
+    executionTarget === 'sandbox';
+  const useFetchCodexLogin = useAgentQuotaStore((s) => s.useFetchCodexLogin);
+  useFetchCodexLogin(codexInSandbox);
+  const codexSandboxLogin = useAgentQuotaStore(agentQuotaSelectors.codexLogin);
+  const { blocksSending: codexLoginBlocked, notice: codexNotice } = resolveCodexLoginNotice(
+    codexInSandbox ? codexSandboxLogin : codexLogin,
+    { inSandbox: codexInSandbox },
+  );
 
   const renderCodexLoginNotice = () =>
     codexNotice && (
@@ -468,7 +475,8 @@ const HeterogeneousChatInput = memo(() => {
     deviceBlocked ||
     deviceWaking ||
     deviceWakeStalled ||
-    deviceWakeChecking;
+    deviceWakeChecking ||
+    codexLoginBlocked;
   const hasGuard =
     apiModeTargetUnsupported ||
     !!apiModeBindingError ||

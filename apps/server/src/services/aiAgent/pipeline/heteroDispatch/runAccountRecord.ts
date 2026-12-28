@@ -36,7 +36,10 @@ export const buildRunAccountRecord = (input: RunAccountInput): RunAccountRecord 
     ...(input.deviceId && { deviceId: input.deviceId }),
     scheduledAt: input.scheduledAt.toISOString(),
   };
-  if (input.sandbox) return { scheduledAt: base.scheduledAt, source: 'sandbox' };
+  if (input.sandbox)
+    return input.hostedAccountId
+      ? { ...base, accountId: input.hostedAccountId, source: 'hosted-login' }
+      : { ...base, source: 'sandbox' };
 
   if (plan?.applied)
     return {
