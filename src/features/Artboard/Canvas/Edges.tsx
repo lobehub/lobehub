@@ -8,7 +8,7 @@ import type { BoardEdge } from '../model';
 import { useArtboardStore } from '../store';
 import { type FlowNodeState, nodeState } from '../Verify/flow';
 import { useBoardCapabilities } from '../Viewport/capabilities';
-import { ARROW_STROKE_RATIO, arrowSize, edgeArrow, edgeCurve, strokeWidthOf } from './curve';
+import { arrowSize, edgeArrow, edgeCurve, strokeWidthOf } from './curve';
 import {
   EDGE_LABEL_MAX_WIDTH,
   EDGE_LABEL_PAD,
@@ -34,7 +34,7 @@ const toneOf = (
     return { color: cssVar.colorError, strong: true };
   if (hot && (edge.from === hot || edge.to === hot))
     return { color: cssVar.colorPrimary, strong: true };
-  return { color: cssVar.colorTextSecondary, strong: false };
+  return { color: cssVar.colorTextQuaternary, strong: false };
 };
 
 const Edges = ({ k }: { k: number }) => {
@@ -100,11 +100,7 @@ const Edges = ({ k }: { k: number }) => {
                   .map((v) => Number(v) * width)
                   .join(' ')}
               />
-              <path
-                {...line}
-                d={edgeArrow(edge.points, head)}
-                strokeWidth={width * ARROW_STROKE_RATIO}
-              />
+              <path {...line} d={edgeArrow(edge.points, head)} />
               <path
                 d={edgeCurve(edge.points)}
                 fill="none"

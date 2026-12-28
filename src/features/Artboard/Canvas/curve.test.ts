@@ -61,15 +61,15 @@ describe('edgeArrow', () => {
 });
 
 describe('sizes', () => {
-  it('draws a 4px line that never gets thinner than 1.5px on screen', () => {
-    expect(strokeWidthOf(0.25, false)).toBe(6);
-    expect(strokeWidthOf(1, false)).toBe(4);
-    expect(strokeWidthOf(2, false)).toBe(4);
-    expect(strokeWidthOf(1, true)).toBe(6);
+  it('draws a hairline that never gets thinner than 1px on screen', () => {
+    expect(strokeWidthOf(0.25, false)).toBe(4);
+    expect(strokeWidthOf(1, false)).toBe(1.5);
+    expect(strokeWidthOf(2, false)).toBe(1.5);
+    expect(strokeWidthOf(1, true)).toBe(2.25);
   });
 
   it('sizes the chevron from the stroke it ends', () => {
-    expect(arrowSize(4)).toBeCloseTo(15);
-    expect(arrowSize(6)).toBeCloseTo(22.5);
+    expect(arrowSize(1.5)).toBeCloseTo(7.5);
+    expect(arrowSize(4)).toBeCloseTo(20);
   });
 });
