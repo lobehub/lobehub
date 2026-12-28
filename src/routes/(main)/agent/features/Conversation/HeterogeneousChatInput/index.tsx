@@ -1,11 +1,9 @@
 'use client';
 
-import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import { isHeteroSelectorAvailable, isManagedCloudDevice } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
-import { Codex } from '@lobehub/icons';
-import { Alert, type AlertProps, Button, Flexbox } from '@lobehub/ui';
+import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,6 +14,7 @@ import { DevicePickerOpenContext } from '@/features/ChatInput/ControlBar/deviceP
 import HeteroControlBar from '@/features/ChatInput/ControlBar/HeteroControlBar';
 import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
 import { stagedProjectDirectoryIdSelector } from '@/features/ChatInput/ControlBar/useProjectTopicDirectory';
+import CodexLoginCard from '@/features/CodexHostedLogin/CodexLoginCard';
 import { openCodexSignInModal } from '@/features/CodexHostedLogin/CodexSignInModal';
 import { ChatInput } from '@/features/Conversation';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
@@ -66,14 +65,11 @@ const blockedRightActions: ActionKeys[] = [];
 const GuardBanner = memo<{
   action?: ReactNode;
   hint?: string;
-  /** Replaces the warning triangle, for a notice about one product. */
-  icon?: AlertProps['icon'];
   title: string;
-}>(({ title, hint, icon, action }) => (
+}>(({ title, hint, action }) => (
   <Flexbox paddingBlock={'0 8px'}>
     <Alert
       action={action}
-      icon={icon}
       type={'secondary'}
       title={
         <Flexbox horizontal align={'baseline'} gap={6} style={{ flexWrap: 'wrap' }}>
@@ -363,18 +359,19 @@ const HeterogeneousChatInput = memo(() => {
 
   const renderCodexLoginNotice = () =>
     codexNotice && (
-      <GuardBanner
-        hint={t(`codexLogin.notice.${codexNotice}.desc`)}
-        icon={<Codex.Avatar size={ICON_SIZE.xxl} />}
-        title={t(`codexLogin.notice.${codexNotice}.title`)}
-        action={
-          codexNotice !== 'updateRequired' && (
-            <Button size={'small'} variant={'primary'} onClick={openCodexSignInModal}>
-              {t(codexNotice === 'expired' ? 'codexLogin.signInAgain' : 'codexLogin.signIn')}
-            </Button>
-          )
-        }
-      />
+      <Flexbox paddingBlock={'0 8px'}>
+        <CodexLoginCard
+          description={t(`codexLogin.notice.${codexNotice}.desc`)}
+          title={t(`codexLogin.notice.${codexNotice}.title`)}
+          actions={
+            codexNotice !== 'updateRequired' && (
+              <Button variant={'primary'} onClick={openCodexSignInModal}>
+                {t(codexNotice === 'expired' ? 'codexLogin.signInAgain' : 'codexLogin.signIn')}
+              </Button>
+            )
+          }
+        />
+      </Flexbox>
     );
 
   const renderCloudConfigGuard = () => {
