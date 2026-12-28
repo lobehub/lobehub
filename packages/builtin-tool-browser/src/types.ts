@@ -15,21 +15,7 @@ export const BrowserApiName = {
   switchTab: 'switchTab',
 } as const;
 
-/** Only in a run whose browser is the sandbox's, and only where the user can sign in to it. */
-export const BrowserSignInApiName = {
-  forgetSignIns: 'forgetSignIns',
-  signIn: 'signIn',
-} as const;
-
-export type BrowserApiNameType =
-  | (typeof BrowserApiName)[keyof typeof BrowserApiName]
-  | (typeof BrowserSignInApiName)[keyof typeof BrowserSignInApiName];
-
-export interface BrowserSignInArgs {
-  /** What the user is asked to do there, in their language. */
-  reason: string;
-  url: string;
-}
+export type BrowserApiNameType = (typeof BrowserApiName)[keyof typeof BrowserApiName];
 
 export interface BrowserPageState {
   title?: string;

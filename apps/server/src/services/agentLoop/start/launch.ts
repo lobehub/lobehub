@@ -25,7 +25,7 @@ import { openAsk, restoreSource } from './ask';
 import { buildRunState, collectContext, type RunSource } from './collect';
 import { noteFollowUpSettings } from './followUpSettings';
 import { buildStartRequest, type TurnTrace } from './request';
-import { snapshotReader } from './snapshots';
+import { snapshotStore } from './snapshots';
 
 /** `metadata.loop` of an accepted turn. */
 export interface AcceptedTurn extends TurnTrace {
@@ -122,8 +122,8 @@ async function collect(
     }
   const deviceId = state.binding?.device?.id;
   if (deviceId) await noteFollowUpSettings(deps.db, operation.id, { deviceId });
-  const { previous, read } = snapshotReader(client);
-  const run = await collectContext(deps, state, read);
+  const { previous, store } = snapshotStore(client);
+  const run = await collectContext(deps, state, store);
   return buildStartRequest({
     db: deps.db,
     deployment,

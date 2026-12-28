@@ -112,10 +112,11 @@ const transformOpenAIStream = (
               data: [
                 {
                   function: {
+                    // Volcengine Ark leaves the field out here and only streams deltas.
                     arguments:
-                      chunk.item.type === 'custom_tool_call'
+                      (chunk.item.type === 'custom_tool_call'
                         ? chunk.item.input
-                        : chunk.item.arguments,
+                        : chunk.item.arguments) ?? '',
                     name: chunk.item.name,
                   },
                   ...namespace,

@@ -91,6 +91,8 @@ type Snapshots interface {
 	// Commit stores a snapshot unless the answer has one, and returns the one
 	// that counts.
 	Commit(ctx context.Context, user, id string, snapshot *js.Object) (*js.Object, error)
+	// Replace overwrites a snapshot that is still stored.
+	Replace(ctx context.Context, user, id string, snapshot *js.Object) error
 }
 
 // Viewer shows a running turn. It must not block.

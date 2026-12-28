@@ -10,13 +10,16 @@ import { isFlagged, nodeScreenshot, nodeState } from '../Verify/flow';
 import { useBoardCapabilities } from '../Viewport/capabilities';
 import BoardBody from './BoardBody';
 import BoardLabel from './BoardLabel';
+import { boardRadius } from './boardRadius';
 import CompareBody from './CompareBody';
+import { DECISION_RADIUS } from './decisionLayout';
 import { canvasStyles } from './styles';
 
 const SELECTION_STROKE = 1.5;
+/** Decisions are filled with a blue close to the selection colour, so their outline stands off it. */
+const DECISION_OUTLINE_GAP = 2;
 const PICKED_STROKE = 3;
 const STATE_STROKE = 2;
-const FRAME_RADIUS = 2;
 
 const isRelated = (board: BoardModel, selected: string | null, id: string) =>
   !!selected &&
@@ -57,6 +60,7 @@ const BoardNode = ({ board: item, k, live }: BoardNodeProps) => {
   const picked = option?.chosenBoardId === item.id;
   const framed = picked || !!border;
   const outlined = s.selected || s.related;
+  const borderRadius = item.type === 'decision' ? DECISION_RADIUS : boardRadius(rect, k);
 
   return (
     <div
@@ -97,7 +101,13 @@ const BoardNode = ({ board: item, k, live }: BoardNodeProps) => {
           s.selected && canvasStyles.boardSelected,
           !s.selected && s.related && canvasStyles.boardRelated,
           s.flash && canvasStyles.flash,
-          outlined ? { outlineWidth: SELECTION_STROKE / k } : undefined,
+          {
+            borderRadius,
+            ...(outlined && {
+              outlineOffset: item.type === 'decision' ? DECISION_OUTLINE_GAP / k : undefined,
+              outlineWidth: SELECTION_STROKE / k,
+            }),
+          },
         )}
       >
         {compare === 'split' && screenshotUrl ? (
@@ -115,7 +125,7 @@ const BoardNode = ({ board: item, k, live }: BoardNodeProps) => {
           <div
             {...sx(canvasStyles.boardFrame, {
               borderColor: border,
-              borderRadius: FRAME_RADIUS / k,
+              borderRadius,
               borderWidth: (border ? STATE_STROKE : PICKED_STROKE) / k,
             })}
           />

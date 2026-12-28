@@ -261,7 +261,8 @@ describe('device MCP cancellation', () => {
       expect(run.seen).toEqual(['redeem', 'redeem']);
       expect(run.work.tryClose()).toBe(true);
       expect(await events()).toHaveLength(2);
-      expect(run.frames).toHaveLength(0);
+      // A slow start of the process may have announced a late result, never a result itself.
+      expect(run.frames.filter((f) => !f.result?.state?.completionWatch)).toHaveLength(0);
     } finally {
       await run.close();
       await rm(dir, { recursive: true, force: true });

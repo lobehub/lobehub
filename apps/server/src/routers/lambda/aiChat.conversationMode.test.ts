@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { aiChatRouter } from './aiChat';
 
 const { resolveMode, savePair, getMessages, createTopic, useTopic, agentPolicy } = vi.hoisted(
@@ -71,6 +73,8 @@ beforeEach(() => {
 });
 
 describe('local execution conversation mode contract', () => {
+  useGoDeployment();
+
   it('checks topic USE permission before committing a legacy mode', async () => {
     useTopic.mockRejectedValueOnce(new Error('USE denied'));
     await expect(

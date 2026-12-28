@@ -303,7 +303,7 @@ const responsesItem = (index: number): any =>
   pick<() => any>([
     () => ({ content: list(2, () => pick<any>([{ annotations: [], text: text(), type: 'output_text' }, { refusal: 'no', type: 'refusal' }])), id: `msg_${index}`, role: 'assistant', status: 'completed', type: 'message' }),
     () => ({ content: [{ text: 'Hi', type: 'output_text' }], id: `msg_${index}`, type: 'message' }),
-    () => ({ arguments: pick(['', '{"a":1}']), call_id: `call_${index}`, id: `fc_${index}`, name: 'run', namespace: some(0.2, () => 'ns'), type: 'function_call' }),
+    () => ({ arguments: some(0.9, () => pick(['', '{"a":1}'])), call_id: `call_${index}`, id: `fc_${index}`, name: 'run', namespace: some(0.2, () => 'ns'), type: 'function_call' }),
     () => ({ call_id: `call_${index}`, id: `ct_${index}`, input: pick(['', 'raw']), name: 'patch', type: 'custom_tool_call' }),
     () => ({ encrypted_content: pick([undefined, null, '', 'ZW5j', 'ZW5j']), id: `rs_${index}`, summary: pick<any>([[], [{ text: 'why', type: 'summary_text' }], [{ text: '' }], undefined, chance(0.1) ? 'str' : []]), type: 'reasoning' }),
     () => ({ action: { type: 'search' }, id: `ws_${index}`, status: 'completed', type: 'web_search_call' }),

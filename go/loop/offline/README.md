@@ -193,16 +193,28 @@ blobs they name. From seed 700 on, some turns begin with a message that is not
 stored. The test reads packed and plain files.
 
 How responses are read is compared the same way, with recorded answers instead
-of a network. After a change of the TypeScript runtime, record the references
-and contexts again. The recorders load the sources beside them, so install the
+of a network.
+
+After a change of the TypeScript runtime, run everything above again. This is not
+part of CI. The recorders load the sources beside them, so install the
 dependencies of LobeHub first:
 
 ```sh
-loop/scripts/record-parity.sh
-loop/scripts/record-contexts.sh
-loop/scripts/record-rules.sh
+REDIS_URL=redis://localhost:6379/9 \
+  GO_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres \
+  loop/scripts/compare.sh /tmp/turns
 ```
 
-The first two also write what is built into the services: the model catalog, the
-error patterns and the fixed texts. Commit these too. CI compares with the
-committed ones, and names those that are out of date.
+It also writes what is built into the services: the model catalog, the error
+patterns and the fixed texts. Commit these with the new recordings.
+
+Both engines on the same conversations, with real Go processes, are compared by
+these tests of LobeHub Server:
+
+```sh
+DATABASE_TEST_URL=postgresql://postgres:postgres@localhost:5432/postgres \
+  LOOP_INTEROP_REDIS_URL=redis://localhost:6379/9 TEST_SERVER_DB=1 \
+  npx vitest run --maxWorkers=1 apps/server/src/services/agentLoop/start/parity.integration.test.ts \
+  apps/server/src/services/agentLoop/start/flow.integration.test.ts \
+  apps/server/src/services/agentLoop/turn/worker.integration.test.ts
+```

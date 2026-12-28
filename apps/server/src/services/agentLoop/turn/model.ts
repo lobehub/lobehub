@@ -15,14 +15,12 @@ import { acceptedTurn } from '../start/launch';
 import { modelMaterials } from '../start/materials';
 import { mainModel, routeOf } from '../start/request';
 import { requireServerProvider } from '../start/serverProvider';
+import { nothingAdded } from '../start/snapshots';
 import { openOwnTurn, type TurnCaller } from './access';
 import { conflictOf } from './client';
 import type { TurnServices } from './services';
 
 const conflict = (message: string) => new TRPCError({ code: 'CONFLICT', message });
-
-/** What earlier requests added stays with the engine, and does not depend on the model. */
-const nothingAdded = async () => ({ snapshots: {}, storeFailed: false });
 
 /**
  * Lets the turn go on with another model from its next request. What depends on

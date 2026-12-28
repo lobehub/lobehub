@@ -66,6 +66,9 @@ type openAIRuntime struct {
 	custom func(payload *js.Object, base string) (*Request, error)
 	// alsoResponses finds more models that use the Responses API.
 	alsoResponses *regexp.Regexp
+	// defaultResponses are prefixes of the models that use it while nobody chose
+	// an API for the vendor.
+	defaultResponses []string
 }
 
 // hyModel finds Tencent's own ids of the Hy models, which spell the effort
@@ -116,7 +119,10 @@ func (c *conversion) wantsResponses(runtime openAIRuntime, payload *js.Object) b
 	if mode == "responses" && (model == "" || len(models) == 0 && also == nil) {
 		return true
 	}
-	return use && mode != "responses" || model != "" && (matchesAny(model, models) || also != nil && also.MatchString(model))
+	if mode != "responses" && (use || matchesPrefix(js.ToLower(model), runtime.defaultResponses...)) {
+		return true
+	}
+	return model != "" && (matchesAny(model, models) || also != nil && also.MatchString(model))
 }
 
 // openAI is chat of the OpenAI-compatible runtime. It treats a file it cannot

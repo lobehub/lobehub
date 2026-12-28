@@ -537,6 +537,50 @@ func TestSealedTurnsTakeNoSignals(t *testing.T) {
 	}
 }
 
+// LobeHub Server puts messages that nobody took in back into its queue when it
+// handles the end. Until then the user has to see them here.
+func TestMessagesLeftByATurnStayUntilItsEndIsHandled(t *testing.T) {
+	f := setup(t)
+	l := f.worker("w", "")
+	f.start(l, "t")
+	c := f.claimed(l)
+	for _, id := range []string{"adopted", "withdrawn", "left", "later"} {
+		f.signal(l, Signal{Turn: "t", ID: id, Kind: Steer, Subject: id, Body: []byte(id)}, Accepted, "")
+	}
+	f.signal(l, Signal{Turn: "t", ID: "w", Kind: Withdraw, Subject: "withdrawn"}, Accepted, "")
+	_, err := c.Signals(f.ctx)
+	f.ok(err)
+	f.ok(c.Save(f.ctx, Change{Adopt: []string{"adopted"}, Events: [][]byte{[]byte("one")}}))
+	f.ok(c.Seal(f.ctx, Change{}))
+	f.ok(c.Finish(f.ctx, []byte("finished")))
+	left := func(want ...string) {
+		t.Helper()
+		v, err := l.Inspect(f.ctx, "t")
+		f.ok(err)
+		var got []string
+		if v != nil {
+			for _, one := range v.Steers {
+				got = append(got, string(one.Body))
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("shows %q, want %q", got, want)
+		}
+	}
+	left("left", "later")
+	// They can not be taken back here any more.
+	f.signal(l, Signal{Turn: "t", ID: "x", Kind: Withdraw, Subject: "left"}, Ended, "")
+	f.signal(l, Signal{Turn: "t", ID: "left", Kind: Steer, Subject: "left", Body: []byte("left")}, Ended, "")
+	take := f.events(l)
+	f.ok(take("one", 1).Confirm(f.ctx))
+	left("left", "later")
+	f.ok(take("finished", 1).Confirm(f.ctx))
+	left()
+	if keys := f.db.Keys(f.ctx, durable.Prefix(f.dep, durable.Partition("t"))+"*").Val(); len(keys) != 0 {
+		t.Fatalf("left behind %v", keys)
+	}
+}
+
 func TestEventsArriveInOrderUntilConfirmed(t *testing.T) {
 	f := setup(t)
 	l := f.worker("w", "")

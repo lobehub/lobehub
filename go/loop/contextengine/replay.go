@@ -322,14 +322,38 @@ func (e *engine) prepareReplay(ctx context.Context) error {
 		}
 	}
 
-	documents := prefixed("document:", filter(p.documents, func(d object) bool { return js.Truthy(d.Get("id")) }), "id")
+	e.currentUserMessage = currentUserMessage(visible)
+	documents := e.documentSources(visible)
+	var held object
+	if e.env.FindHeldDocuments != nil {
+		if named := namedDocuments(visible); len(named) > 0 {
+			var err error
+			if held, err = e.env.FindHeldDocuments(ctx, named); err != nil {
+				return fmt.Errorf("find the documents tools named: %w", err)
+			}
+		}
+	}
+	// Only documents the prompt is built from. What a run saved is bound to the
+	// agent too, and the next agent of a group does not hold it.
+	listed, toolNamed := map[any]bool{}, newSet()
+	for _, item := range p.documents {
+		listed[obj(item).Get("id")] = true
+	}
+	for _, refs := range held.All() {
+		for _, ref := range list(refs) {
+			if listed[ref] {
+				toolNamed.add("document:" + text(ref))
+			}
+		}
+	}
 	reads := documentReads(visible)
 	sources := &sourceMap{ids: map[string][]string{}}
 	sources.set("Attachments", attachmentSources(visible))
 	sources.set("HistoricalDocumentReads", documentsRead(visible))
-	sources.set("SystemDocumentSources", documents)
-	sources.set("AgentDocumentContextInjector", documents)
-	sources.set("AgentDocumentMessageInjector", documents)
+	for _, provider := range documents.order {
+		sources.set(provider, documents.ids[provider])
+	}
+	sources.set("ToolNamedDocuments", toolNamed.order)
 	sources.set("ActiveTopicDocumentContextInjector", nil)
 	if active := obj(p.initialContext.Get("activeTopicDocument")); active != nil {
 		sources.set("ActiveTopicDocumentContextInjector", []string{"document:" + text(first(active.Get("agentDocumentId"), active.Get("documentId")))})
@@ -355,7 +379,7 @@ func (e *engine) prepareReplay(ctx context.Context) error {
 	}
 	local := newSet(sources.all()...)
 	ids := newSet(sources.all()...)
-	ids.add(documents...)
+	ids.add(documents.all()...)
 	ids.add(documentsRead(visible)...)
 	ids.add(inherited...)
 	ids.add(sourcesOfSnapshot(committed)...)
@@ -487,11 +511,7 @@ func (e *engine) prepareReplay(ctx context.Context) error {
 			if s, ok := isString(content); ok {
 				content = js.Trim(withoutSystemContext(s))
 			}
-			p.messages = append([]any{latest.With("content", content)}, currentTurn(visible[at+1:], func(message any) bool {
-				return slices.ContainsFunc(snapshotsOf(message), usesRevoked) || slices.ContainsFunc(documentReads([]any{message}), func(read documentRead) bool {
-					return revoked.has["document-read:"+read.document] || revoked.has["document:"+read.document]
-				})
-			})...)
+			p.messages = append([]any{latest.With("content", content)}, e.currentTurn(visible[at+1:], held, revoked, usesRevoked)...)
 		}
 		e.reset = &HistoryReset{InvalidatedSnapshots: invalidated, KeptMessages: len(p.messages), Requested: requested, RevokedSourceIDs: revoked.order, TotalMessages: total}
 		for i, item := range p.messages {
@@ -557,13 +577,20 @@ func (e *engine) prepareReplay(ctx context.Context) error {
 	for _, provider := range sources.order {
 		sources.ids[provider] = slices.DeleteFunc(slices.Clone(sources.ids[provider]), func(source string) bool { return !allowedHere(source) })
 	}
+	e.injectable = injectable{}
+	for _, source := range documents.all() {
+		if allowedHere(source) {
+			e.injectable[strings.TrimPrefix(source, "document:")] = true
+		}
+	}
 	out := newSet()
 	for _, source := range all.order {
 		if IsWithholdable(source) {
 			out.add(source)
 		}
 	}
-	e.replay = &replayer{engine: e, input: replay, historyStart: boundary, sources: sources, withheld: out, committed: committed, invocation: text(replay.Get("invocationId"))}
+	e.replay = &replayer{engine: e, input: replay, historyStart: boundary, sources: sources, withheld: out, committed: committed, invocation: text(replay.Get("invocationId")),
+		injectedOnly: !slices.ContainsFunc(historical, func(snapshot any) bool { return !js.Truthy(obj(snapshot).Get("injectedSourcesOnly")) })}
 	return nil
 }
 
@@ -583,11 +610,35 @@ func attachmentSources(messages []any) []string {
 
 // currentTurn keeps the running turn's messages, except calls that depend on a
 // revoked source together with their results.
-func currentTurn(messages []any, dependsOnRevoked func(any) bool) []any {
+func (e *engine) currentTurn(messages []any, held object, sources *set, usesRevoked func(any) bool) []any {
+	answeredFromRevoked := func(message any) bool { return slices.ContainsFunc(snapshotsOf(message), usesRevoked) }
+	dependsOnRevoked := func(message any) bool {
+		return answeredFromRevoked(message) || slices.ContainsFunc(documentReads([]any{message}), func(read documentRead) bool {
+			return sources.has["document-read:"+read.document] || sources.has["document:"+read.document]
+		})
+	}
+	lastRevokedAnswer := -1
+	for i, item := range slices.Backward(messages) {
+		if answeredFromRevoked(item) {
+			lastRevokedAnswer = i
+			break
+		}
+	}
+	// The binding of a deleted document cannot be looked up any more. So a
+	// document tool's result that an answer from a revoked source could see goes
+	// when it names an id that is no document of the agent now. Later results
+	// stay: without them the run would repeat its calls in every step.
+	namesRevoked := func(i int, message object) bool {
+		return slices.ContainsFunc(namedDocuments([]any{message}), func(id string) bool {
+			refs, known := js.AsArray(held.Get(id))
+			return slices.ContainsFunc(append([]any{id}, refs...), func(ref any) bool { return sources.has["document:"+text(ref)] }) ||
+				!known && e.env.FindHeldDocuments != nil && i < lastRevokedAnswer && e.params.isDocumentTool(obj(message.Get("plugin")).Get("identifier"))
+		})
+	}
 	revoked, dropped := map[any]bool{}, map[any]bool{}
-	for _, item := range messages {
+	for i, item := range messages {
 		message := obj(item)
-		if id := js.AsString(message.Get("tool_call_id")); role(message) == "tool" && id != "" && dependsOnRevoked(item) {
+		if id := js.AsString(message.Get("tool_call_id")); role(message) == "tool" && id != "" && (dependsOnRevoked(item) || namesRevoked(i, message)) {
 			revoked[id] = true
 		}
 	}
@@ -646,6 +697,7 @@ type replayer struct {
 	committed    object
 	invocation   string
 	session      string
+	injectedOnly bool
 
 	keys       []string
 	candidates map[string]object
@@ -932,8 +984,14 @@ func (r *replayer) newSnapshot(changes []any, previous object, sources []string)
 	if previous != nil {
 		parent = previous.Get("invocationId")
 	}
+	// Left out when a source may still come from the time when every document of
+	// the agent was one.
+	shownOnly := any(js.Undefined)
+	if r.injectedOnly {
+		shownOnly = true
+	}
 	return js.Obj("executionBinding", r.input.Get("executionBinding"), "toolDefinitions", definitions, "historyStartId", r.historyStart,
-		"changes", append([]any{}, changes...), "invocationId", r.input.Get("invocationId"), "parentSnapshotId", parent,
+		"injectedSourcesOnly", shownOnly, "changes", append([]any{}, changes...), "invocationId", r.input.Get("invocationId"), "parentSnapshotId", parent,
 		"sessionKey", r.session, "sourceIds", strs(sources))
 }
 

@@ -32,7 +32,7 @@ const SPA_ROUTE_ROOTS = new Set([
   'page',
   'resource',
   'settings',
-  // An agent-owned skill's own page (`/skills/:id`).
+  // A skill's own page (`/skills/:id`).
   'skills',
   'task',
   'tasks',
@@ -62,7 +62,7 @@ export type InternalLinkReference =
   | { pathname: string; type: 'route'; workspaceSlug?: string }
   | { pathname: string; runId: string; type: 'verify'; workspaceSlug?: string }
   | {
-      /** Known only from an agent-scoped link; `/skills/:id` looks its owner up. */
+      /** Known only from an agent-scoped link; `/skills/:id` looks up where the skill is. */
       agentId?: string;
       pathname: string;
       skillId: string;
@@ -242,7 +242,7 @@ const parseInternalLinkReference = (
     };
   }
 
-  // An agent-owned skill's own page: the link a created or updated skill is
+  // A skill's own page: the link a created or updated skill is
   // reported with. The bare `/skills` is a list, so it stays a route.
   if (segments[0] === 'skills' && segments[1] && !segments[2]) {
     return {

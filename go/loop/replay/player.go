@@ -555,18 +555,27 @@ func (p *player) internal(request *loopv1.ExecuteToolRequest) (object, error) {
 	case "anchor_user_message":
 		// No request shows where a message is stored.
 		return js.Obj(), nil
-	case "check_context_sources":
 	case "refresh_materials":
 		return p.merged()
+	case "check_context_sources", "find_held_documents":
 	default:
 		p.unsupported = "the engine asks the host for " + request.GetApiName()
 		p.stop()
 		return nil, context.Canceled
 	}
 	arguments, _ := js.Parse(request.GetArgumentsJson())
-	sources, _ := js.AsArray(obj(arguments).Get("ids"))
+	ids, _ := js.AsArray(obj(arguments).Get("ids"))
+	if request.GetApiName() == "find_held_documents" {
+		// A trace does not say what was found. This finds a binding that the list of
+		// documents has, and leaves out no result for want of its document.
+		held := js.Obj()
+		for _, id := range ids {
+			held.Set(js.AsString(id), []any{id})
+		}
+		return js.Obj("held", held), nil
+	}
 	revoked, now := []any{}, p.current()
-	for _, source := range sources {
+	for _, source := range ids {
 		if now != nil && now.revoked[js.AsString(source)] {
 			revoked = append(revoked, source)
 		}
@@ -656,6 +665,15 @@ func (p *player) Commit(_ context.Context, _, id string, snapshot *js.Object) (*
 		p.stored[id] = snapshot
 	}
 	return p.stored[id], nil
+}
+
+func (p *player) Replace(_ context.Context, _, id string, snapshot *js.Object) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stored[id] != nil {
+		p.stored[id] = snapshot
+	}
+	return nil
 }
 
 // finish compares the end of the turn with the end of the recording.

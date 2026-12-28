@@ -10,7 +10,7 @@ import { fileEnv } from '@/envs/file';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import { createUserTurnAnchor } from '@/server/services/aiAgent/pipeline/resolveUserMessageParentId';
-import { revokedContextSources } from '@/server/services/contextReplay';
+import { heldAgentDocuments, revokedContextSources } from '@/server/services/contextReplay';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 import {
   resolveLhServerUrl,
@@ -26,6 +26,7 @@ import { SealError } from './seal';
 
 const ANCHOR_USER_MESSAGE = 'anchor_user_message';
 const CHECK_SOURCES = 'check_context_sources';
+const FIND_HELD_DOCUMENTS = 'find_held_documents';
 const LOOK_AGAIN = 'look_again';
 const REFRESH_MATERIALS = 'refresh_materials';
 const SIGN_DEVICE_RUN = 'sign_device_run';
@@ -36,9 +37,14 @@ const SIGN_DEVICE_RUN = 'sign_device_run';
  */
 export const isUnkept = ({ apiName, internal }: { apiName: string; internal: boolean }) =>
   internal &&
-  [ANCHOR_USER_MESSAGE, CHECK_SOURCES, LOOK_AGAIN, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(
-    apiName,
-  );
+  [
+    ANCHOR_USER_MESSAGE,
+    CHECK_SOURCES,
+    FIND_HELD_DOCUMENTS,
+    LOOK_AGAIN,
+    REFRESH_MATERIALS,
+    SIGN_DEVICE_RUN,
+  ].includes(apiName);
 
 const lookArguments = z.object({
   documentReads: z
@@ -64,7 +70,7 @@ const lookArguments = z.object({
   visibleMessageIds: z.array(z.string()),
 });
 const patchArguments = z.object({ patches: z.array(z.record(z.string(), z.unknown())) });
-const sourceArguments = z.object({ ids: z.array(z.string()) });
+const idArguments = z.object({ ids: z.array(z.string()) });
 const archiveArguments = z.object({
   /** The device tool whose result is too long. */
   apiName: z.string(),
@@ -192,6 +198,9 @@ export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall
     case ANCHOR_USER_MESSAGE: {
       return anchorUserMessage(call);
     }
+    case FIND_HELD_DOCUMENTS: {
+      return findHeldDocuments(call);
+    }
     case LOOK_AGAIN: {
       return lookAround(services, call);
     }
@@ -207,21 +216,27 @@ export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall
   }
 }
 
+const documentAccess = ({ db, operation, run }: UnkeptCall) => ({
+  agentId: operation.appContext?.editingAgentId ?? operation.agentId ?? undefined,
+  db,
+  shareVisitor: run.principal?.actor?.shareVisitor,
+  topicId: operation.topicId ?? undefined,
+  userId: operation.userId,
+  workspaceId: operation.workspaceId ?? undefined,
+});
+
 /** The sources of the context that the turn may no longer read. */
-async function checkContextSources({ db, operation, request, run }: UnkeptCall) {
-  const { ids } = sourceArguments.parse(JSON.parse(request.argumentsJson));
-  const revoked = await revokedContextSources(
-    {
-      agentId: operation.appContext?.editingAgentId ?? operation.agentId ?? undefined,
-      db,
-      shareVisitor: run.principal?.actor?.shareVisitor,
-      topicId: operation.topicId ?? undefined,
-      userId: operation.userId,
-      workspaceId: operation.workspaceId ?? undefined,
-    },
-    ids,
-  );
+async function checkContextSources(call: UnkeptCall) {
+  const { ids } = idArguments.parse(JSON.parse(call.request.argumentsJson));
+  const revoked = await revokedContextSources(documentAccess(call), ids);
   return { content: '', state: { revoked }, success: true };
+}
+
+/** Which ids that tools named are documents of the agent, with the ids of their bindings. */
+async function findHeldDocuments(call: UnkeptCall) {
+  const { ids } = idArguments.parse(JSON.parse(call.request.argumentsJson));
+  const held = await heldAgentDocuments(documentAccess(call), ids);
+  return { content: '', state: { held }, success: true };
 }
 
 export async function runInternalCall({ db, operation, request, run, step }: InternalCall) {

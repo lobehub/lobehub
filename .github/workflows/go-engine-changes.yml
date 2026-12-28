@@ -30,6 +30,6 @@ jobs:
           fetch-depth: 2
 
       - name: Check
-        run: node .github/scripts/go-engine-changes.mjs check
+        run: node .github/scripts/go-engine-changes.mjs
         env:
           PR_BODY: ${{ github.event.pull_request.body }}

@@ -361,6 +361,14 @@ func TestSnapshots(t *testing.T) {
 	}
 	w.equal(seen, "[m1true gonefalse m2true m3true m4true]")
 	w.equal(rounds, 2)
+	// Of a snapshot, only the list of its sources ever gets shorter.
+	short := js.Obj("changes", []any{}, "injectedSourcesOnly", true)
+	w.ok(s.Snapshots.Replace(t.Context(), "u", "m1", short))
+	w.ok(s.Snapshots.Replace(t.Context(), "u", "gone", short))
+	all, err = s.Snapshots.Load(t.Context(), "u", []string{"m1", "gone"})
+	w.ok(err)
+	w.equal(string(js.Stringify(all["m1"])), string(js.Stringify(short)))
+	w.equal(len(all), 1)
 	if ttl := w.db.TTL(t.Context(), s.Snapshots.key("u", "m1")).Val(); ttl < 59*time.Minute || ttl > time.Hour {
 		t.Fatal(ttl)
 	}

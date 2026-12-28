@@ -16,6 +16,7 @@ import { continueConversation, type Overheard } from './conversation';
 import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
 import { acceptedTurn, storedHooks } from './launch';
 import { buildPlan } from './request';
+import { nothingAdded } from './snapshots';
 
 /** The request of the run the previous engine would start for a decision. */
 export type RenewalParams = Partial<InternalExecAgentParams>;
@@ -27,8 +28,6 @@ export interface Renewal {
 }
 
 const never = async () => {};
-/** What earlier requests added stays with the engine. */
-const nothingAdded = async () => ({ snapshots: {}, storeFailed: false });
 
 /**
  * The run the previous engine would start. It takes over the device and what the

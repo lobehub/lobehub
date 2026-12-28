@@ -348,6 +348,22 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(startQueuedFollowUp).not.toHaveBeenCalled();
   });
 
+  it('does not show a message again that was taken out of the queue after the turn', async () => {
+    await send('back-1');
+    await send('back-2');
+    const [operation] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId));
+    await end('interrupted');
+    await returnSteers(db, services.store, operation, waiting());
+    // Go has them until the end is handled as a whole.
+    expect(inTurn()).toEqual(['back-1', 'back-2']);
+    expect(await listed()).toEqual(['back-1', 'back-2']);
+    expect(await withdrawFollowUp(ctx, scope, 'back-1')).toMatchObject({ removed: true });
+    expect(await listed()).toEqual(['back-2']);
+  });
+
   it('keeps what an agent sends apart from the words of the user', async () => {
     const agentSender = { agentId: 'other', hop: 2, topicId: 'topic' } as never;
     await new TurnFollowUps(services).queue(turnId, entry('agent-1', { agentSender }), scope);

@@ -8,12 +8,6 @@ type Row = Pick<UIChatMessage, 'id' | 'metadata' | 'parentId' | 'role' | 'topicI
 const sameBranch = (row: Row, context: BranchScope) =>
   row.topicId === context.topicId && (row.threadId ?? null) === (context.threadId ?? null);
 
-/** Recovered task callbacks can sit after the active branch. Never reply to
- * those supplemental cards, or to an unpersisted local-only notification. */
-export function renderedTail(messages: readonly UIChatMessage[]) {
-  return messages.findLast((row) => row.role !== 'taskCallback' && !isLocalOnlyMessage(row));
-}
-
 /** Only resolve rows in the selected, rendered branch. A thread can display
  * inherited rows from its parent, and a newly minted ID can still be local. */
 export function visibleLoopBranch(

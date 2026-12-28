@@ -10,6 +10,7 @@ const Azure: ModelProviderCard = {
   modelsUrl: 'https://learn.microsoft.com/azure/ai-services/openai/concepts/models',
   name: 'Azure OpenAI',
   settings: {
+    acceptDeploymentName: true,
     defaultShowBrowserRequest: true,
     sdkType: 'azure',
     showDeployName: true,

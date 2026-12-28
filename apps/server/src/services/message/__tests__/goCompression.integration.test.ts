@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompressionGroupScopeError } from '@/database/repositories/compression';
 import { agents, messageGroups, messages, threads, topics, users } from '@/database/schemas';
 import { type BranchHead, initialBranch } from '@/database/utils/loopBranch';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { MessageService } from '../index';
 
@@ -66,6 +67,8 @@ afterEach(async () => {
 });
 
 describe('compacting a conversation of the Go engine', () => {
+  useGoDeployment();
+
   it('reports what the summary replaced and how much smaller it is', async () => {
     await setBranch({ generation: 3, historyRev: 7 });
     const { messageGroupId } = await start();

@@ -81,6 +81,10 @@ type world struct {
 	anchored  int
 	noFiles   bool
 	snapshots map[string]object
+	// held are the documents of the agent that tools named, nil for a host from
+	// before it was asked. named is what it was asked for.
+	held  object
+	named []any
 
 	recorder Recorder
 	traced   func() bool
@@ -253,6 +257,12 @@ func (w *world) internal(r *loopv1.ExecuteToolRequest, receive func(*loopv1.Exec
 			}
 		}
 		state = js.Obj("revoked", out)
+	case "find_held_documents":
+		w.named = append(w.named, arguments.Get("ids"))
+		if w.held == nil {
+			return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: "Unknown internal call"}}})
+		}
+		state = js.Obj("held", w.held)
 	case "look_again":
 		w.looked = append(w.looked, arguments)
 		patch, err := w.facts(arguments)
@@ -316,6 +326,15 @@ func (w *world) Commit(_ context.Context, _, id string, snapshot object) (object
 		w.snapshots[id] = snapshot
 	}
 	return w.snapshots[id], nil
+}
+
+func (w *world) Replace(_ context.Context, _, id string, snapshot object) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.snapshots[id] != nil {
+		w.snapshots[id] = snapshot
+	}
+	return nil
 }
 
 func (w *world) Show(_ string, u Update) {
