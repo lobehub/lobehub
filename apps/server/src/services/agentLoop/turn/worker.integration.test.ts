@@ -145,7 +145,6 @@ const steer = (id: string, prompt: string) =>
   );
 const rows = () =>
   db.select().from(messages).where(eq(messages.topicId, topicId)).orderBy(asc(messages.createdAt));
-/** What the engine keeps of a turn, all of it below the digest of its ID. */
 /** What Go still has of a turn. LobeHub Server marks for a while what it heard of one. */
 const kept = (turnId: string) => redis.keys(`*{${turnId}}*`);
 
