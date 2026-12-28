@@ -150,7 +150,8 @@ export async function nameTurn(
   command: Command,
   { agentId, topicId }: { agentId: string; topicId?: string },
 ) {
-  if (command.reserved) return { topicId, turnId: command.reserved };
+  if (command.reserved) return { isOwn: false, topicId, turnId: command.reserved };
+  let isOwn = true;
   let name = { at: Date.now(), topicId: topicId ?? idGenerator('topics') };
   if (command.id)
     try {
@@ -158,17 +159,22 @@ export async function nameTurn(
       const kept = (await store.setNew(nameKey(command), mine, nameKeptMs))
         ? null
         : await store.get(nameKey(command));
-      if (kept) name = { ...(JSON.parse(kept) as typeof name), ...(topicId && { topicId }) };
+      if (kept) {
+        name = { ...(JSON.parse(kept) as typeof name), ...(topicId && { topicId }) };
+        isOwn = false;
+      }
     } catch (error) {
       console.error('[AgentLoop] The name of a turn could not be kept', error);
     }
   return {
+    /** Nobody else had named it. */
+    isOwn,
     topicId: name.topicId,
     turnId: goOperationId({ ...name, agentId, digest: command.key }),
   };
 }
 
-/** Once the turn is stored it is found by its cause, and one that failed starts anew. */
+/** For a turn that is stored, which is found by its cause, or an own name that came to nothing. */
 export const forgetName = async (store: HostStore, command: Command) => {
   if (command.id && !command.reserved) await store.delete(nameKey(command));
 };

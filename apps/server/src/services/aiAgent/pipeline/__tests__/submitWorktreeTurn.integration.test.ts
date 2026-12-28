@@ -10,7 +10,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
-import { agents, messages, topics, users } from '@/database/schemas';
+import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
 import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
@@ -97,10 +97,21 @@ describe('submitWorktreeTurn', () => {
     const useEngine = (chatConfig: object) =>
       db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
     await useEngine({ newTopicHarness: 'go-v1' });
-    const { topic } = await submitWorktreeTurn(deps, input).finally(async () => {
+    // The ID holds the time, so nothing but the topic tells a repeated request.
+    const [{ topic }, second, third] = await (async () => {
+      const both = await Promise.all([
+        submitWorktreeTurn(deps, input),
+        submitWorktreeTurn(deps, input),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return [...both, await submitWorktreeTurn(deps, input)];
+    })().finally(async () => {
       vi.unstubAllEnvs();
       await useEngine({});
     });
+    for (const repeated of [second, third])
+      expect(repeated.topic.metadata!.scheduledRun).toEqual(topic.metadata!.scheduledRun);
+    expect(await db.$count(agentOperations, eq(agentOperations.topicId, input.topicId))).toBe(1);
     expect(topic.metadata!.harness).toBe('go-v1');
     const run = topic.metadata!.scheduledRun as { operationId: string };
     // The engine accepts no other form.

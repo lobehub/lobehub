@@ -327,13 +327,15 @@ export async function acceptTurn(
   await runFacts.userSettings(agent.shareGate?.visitorUserId).catch(() => {});
 
   let afterCommit: (() => unknown)[] = [];
-  let accepted: Accepted;
+  let accepted: Accepted | undefined;
+  let named: Awaited<ReturnType<typeof nameTurn>> | undefined;
   const { store } = turnServices(db, deployment);
   try {
-    const named = await nameTurn(store, command, {
+    const turn = await nameTurn(store, command, {
       agentId: resolvedAgentId,
       topicId: topicId ?? params.clientIds?.topicId,
     });
+    named = turn;
     accepted = await whileTopicBusy(() => {
       afterCommit = [];
       return write(deps, params, {
@@ -342,17 +344,19 @@ export async function acceptTurn(
         agentSender,
         command,
         deployment,
-        named,
+        named: turn,
         starting: { model, provider },
         tookOver,
         topic,
       });
     });
   } finally {
-    // It expires by itself, and what became of the turn does not depend on it.
-    await forgetName(store, command).catch((error) =>
-      console.error('[AgentLoop] The name of a turn could not be given up', error),
-    );
+    // It expires by itself, and what became of the turn does not depend on it. A
+    // request that failed leaves the name to the one it has it from.
+    if (accepted || named?.isOwn)
+      await forgetName(store, command).catch((error) =>
+        console.error('[AgentLoop] The name of a turn could not be given up', error),
+      );
     if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
   }
   const { operation, source } = accepted;

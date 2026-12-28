@@ -39,6 +39,7 @@ import { createHostStore } from '@/server/services/redis/loopHost';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { childKey, commandKey } from '../identity';
+import { endUnstarted } from '../turn/unstarted';
 import { wasAccepted } from './command';
 import { launch } from './launch';
 
@@ -440,6 +441,22 @@ describe('the ID of a turn', () => {
   it('is a new one after a request that failed', async () => {
     await expect(send({ fileIds: ['file_unknown'] })).rejects.toBeTruthy();
     expect(await store.get(name)).toBeNull();
+  });
+
+  it('is left to the request that chose it when another one fails', async () => {
+    const chosen = JSON.stringify({ at, topicId: 'tpc_start_kept' });
+    await store.setNew(name, chosen, 60_000);
+    await expect(send({ fileIds: ['file_unknown'] })).rejects.toBeTruthy();
+    expect(await store.get(name)).toBe(chosen);
+    await store.delete(name);
+  });
+
+  it('stays the same after a turn the engine never got has failed', async () => {
+    const first = await send();
+    await endUnstarted(db, first.operationId, async () => {}, { failure: { message: 'away' } });
+    expect(await operationOf(first.operationId)).toMatchObject({ status: 'error' });
+    expect((await send()).operationId).toBe(first.operationId);
+    expect(await operations()).toHaveLength(1);
   });
 
   it('does not need the store, and neither does starting one turn', async () => {
