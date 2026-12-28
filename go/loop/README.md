@@ -47,7 +47,7 @@ each process with only its own secrets. Never expose them in client config.
 | `LOOP_GATEWAY_URL`                         | Host                                     | Browser-facing gateway base used by the v2 mux                                                                                                                                                                                                                                 |
 | `LOOP_WORKER_URL`                          | Host                                     | Worker base URL                                                                                                                                                                                                                                                                |
 | `LOOP_DEPLOYMENT_ID`                       | Host, workers, watchdog, device gateways | Stable execution namespace shared by all replicas                                                                                                                                                                                                                              |
-| `LOOP_CHECKPOINT_REDIS_URL`                | Workers, watchdog, local device gateways | Required private durable Redis endpoint, TLS outside loopback                                                                                                                                                                                                                  |
+| `LOOP_CHECKPOINT_REDIS_URL`                | Workers, watchdog, local device gateways | Required private Redis endpoint, TLS outside loopback                                                                                                                                                                                                                          |
 | `LOOP_GATEWAY_ADMIN_TOKEN`                 | Gateway, operator                        | Optional private admin credential                                                                                                                                                                                                                                              |
 | `LOOP_ADMIN_TOKEN`                         | Host, operator                           | Separate credential for persistent administrative commands                                                                                                                                                                                                                     |
 | `LOOP_DEVICE_GATEWAY_INTERNAL_URL`         | Worker, host                             | Private base of the gateway that serves devices. Without it the host makes the calls of devices. The host needs it when devices connect to another address                                                                                                                     |
@@ -109,9 +109,24 @@ bounded replay window. A gap requires a fresh authorized host view.
 
 ## Durable execution
 
-Use a dedicated, private Redis 7+ with durable writes, no eviction and enough
-headroom for concurrent working sets. Use `rediss://` outside loopback. Keep
-it separate from the legacy Upstash service. For a disposable local test:
+Use a dedicated, private Redis 7+ or Valkey with enough headroom for concurrent
+working sets. Use `rediss://` outside loopback. Keep it separate from the legacy
+Upstash service. What it promises decides what a failure of Redis costs:
+
+- **Your own server (recommended settings):** `appendonly yes`,
+  `appendfsync always` and `maxmemory-policy noeviction`. A turn then continues
+  from its last recorded step after Redis restarts, and nothing is evicted.
+- **A serverless service, such as the ElastiCache Serverless for Valkey that
+  LobeHub Cloud uses:** neither setting can be chosen. Put the user name and the
+  password into the URL and use database 0. The service handles its own failovers,
+  but it can lose writes it has just confirmed. A turn may then continue from a
+  slightly earlier step, and the watchdog marks a turn as failed when all of its
+  state is gone. It is not started again. Messages already in PostgreSQL are not
+  affected. The service evicts only keys that expire. The keys of a running turn
+  do not, but the records of calls to devices do, so do not set a storage limit.
+  Watch the usage with an alert instead.
+
+For a disposable local test:
 
 ```sh
 docker run --rm -p 127.0.0.1:16388:6379 redis:7-alpine \

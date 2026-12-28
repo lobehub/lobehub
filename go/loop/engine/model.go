@@ -509,6 +509,9 @@ func failureValue(f *provider.Failure, begun bool) any {
 			fields.Set(key, value)
 		}
 	}
+	if f.Cause != nil {
+		fields.Set("cause", f.Cause)
+	}
 	return rules.Exception{Fields: fields}
 }
 

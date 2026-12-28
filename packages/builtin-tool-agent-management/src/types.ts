@@ -1,5 +1,10 @@
 import type { HeteroAgentRuntimeDescriptor } from '@lobechat/agent-manager-runtime';
-import type { HeterogeneousProviderConfig, LobeAgentConfig, MetaData } from '@lobechat/types';
+import type {
+  AgentProfile,
+  HeterogeneousProviderConfig,
+  LobeAgentConfig,
+  MetaData,
+} from '@lobechat/types';
 import type { PartialDeep } from 'type-fest';
 
 /**
@@ -127,6 +132,11 @@ export interface UpdateAgentParams {
    * Partial metadata to update
    */
   meta?: Partial<MetaData>;
+  /**
+   * Character card (角色卡) to write. Replaces the whole profile — send every
+   * field you want to keep; omitted fields are cleared, and `{}` clears the card.
+   */
+  profile?: AgentProfile;
 }
 
 export interface UpdateAgentState {
@@ -346,6 +356,10 @@ export interface GetAgentDetailState {
     tags?: string[];
     title?: string;
   };
+  /**
+   * Character card (角色卡): MBTI, zodiac, catchphrase, traits, notes and artwork.
+   */
+  profile?: AgentProfile;
   /**
    * Whether the retrieval was successful
    */

@@ -28,6 +28,12 @@ const getOptimisticConfigUpdateCalls = () =>
     return updateMock.mock.calls;
   });
 
+const getOptimisticMetaUpdateCalls = () =>
+  vi.mocked(getAgentStoreState).mock.results.flatMap((result) => {
+    const updateMock = result.value.optimisticUpdateAgentMeta as ReturnType<typeof vi.fn>;
+    return updateMock.mock.calls;
+  });
+
 const getAgentStoreActionCalls = (
   action: 'appendStreamingSystemRole' | 'finishStreamingSystemRole' | 'startStreamingSystemRole',
 ) =>
@@ -232,6 +238,34 @@ describe('AgentManagerRuntime', () => {
           pluginId: 'new-plugin',
         },
       });
+    });
+
+    it.each([
+      [
+        'writes the whole character card',
+        { catchphrase: '先看日志再说话', mbti: 'INTJ' },
+        'profile',
+      ],
+      ['clears the character card with an empty profile', {}, 'profile (cleared)'],
+    ] as const)('%s', async (_, profile, summary) => {
+      const result = await runtime.updateAgentConfig('agent-id', { profile });
+
+      expect(result.success).toBe(true);
+      expect(result.content).toBe(`Successfully updated agent. Updated ${summary}`);
+      expect(result.state).toMatchObject({ profile: { newValue: profile } });
+      expect(getOptimisticMetaUpdateCalls()).toEqual([
+        ['agent-id', { profile }, undefined, { rethrow: true }],
+      ]);
+    });
+
+    it('fails and writes nothing for a malformed profile', async () => {
+      const result = await runtime.updateAgentConfig('agent-id', {
+        meta: { title: 'New Title' },
+        profile: 'INTJ' as any,
+      });
+
+      expect(result.success).toBe(false);
+      expect(getAgentStoreState).not.toHaveBeenCalled();
     });
 
     it('should return no fields message when nothing to update', async () => {
@@ -765,6 +799,19 @@ describe('AgentManagerRuntime', () => {
         meta: expect.objectContaining({ title: 'Test Agent' }),
         config: expect.objectContaining({ model: 'gpt-4o' }),
       });
+    });
+
+    it('returns the character card', async () => {
+      const profile = { catchphrase: '先看日志再说话', mbti: 'INTJ' };
+      vi.mocked(mockAgentService.getAgentConfigById).mockResolvedValue({
+        profile,
+        title: 'Helper',
+      } as any);
+
+      const result = await runtime.getAgentDetail('agent-id');
+
+      expect(result.state).toMatchObject({ profile });
+      expect(result.content).toContain(`Character card (profile): ${JSON.stringify(profile)}`);
     });
 
     it('should tell the name from the title', async () => {

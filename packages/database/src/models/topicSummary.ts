@@ -30,6 +30,7 @@ import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 
 export interface TopicSummaryCandidateCursor {
   id: string;
+  imported?: boolean;
   /** Database precision, see `TopicSummarySnapshot`. */
   lastMessageUpdatedAt: string;
 }
@@ -44,6 +45,8 @@ export interface ListTopicSummaryCandidatesOptions {
 
 export interface TopicSummaryCandidate {
   id: string;
+  /** Brought in from a local CLI transcript; listed after every other topic. */
+  imported: boolean;
   /** Database precision, see `TopicSummarySnapshot`. */
   lastMessageUpdatedAt: string;
   userId: string;
@@ -98,6 +101,10 @@ const getAutoSummaryWatermark = () =>
   sql<Date>`COALESCE(NULLIF(COALESCE(${topics.metadata}->'autoSummary'->>'lastMessageUpdatedAt', ''), '')::timestamptz, 'epoch'::timestamptz)`.mapWith(
     topics.updatedAt,
   );
+
+// Sorts last in the candidate list. Imported messages keep their old dates, so by date alone one
+// import of hundreds would go before everybody's conversations and use up the run.
+const isImportedTopic = sql<boolean>`COALESCE(jsonb_exists(${topics.metadata}, 'importedFrom'), false)`;
 
 const mergeAutoSummaryMetadata = (marker: NonNullable<ChatTopicMetadata['autoSummary']>) =>
   sql`COALESCE(${topics.metadata}, '{}'::jsonb) || ${JSON.stringify({ autoSummary: marker })}::jsonb`;
@@ -155,16 +162,24 @@ export class TopicSummaryModel {
   }: ListTopicSummaryCandidatesOptions): Promise<TopicSummaryCandidate[]> => {
     const lastMessageUpdatedAt = max(messages.updatedAt).mapWith(messages.updatedAt);
     const cursorAt = cursor && toTimestamptz(cursor.lastMessageUpdatedAt);
+    const cursorImported = cursor?.imported ?? false;
     const cursorCondition = cursor
       ? or(
-          gt(lastMessageUpdatedAt, cursorAt),
-          and(eq(lastMessageUpdatedAt, cursorAt), gt(topics.id, cursor.id)),
+          gt(isImportedTopic, cursorImported),
+          and(
+            eq(isImportedTopic, cursorImported),
+            or(
+              gt(lastMessageUpdatedAt, cursorAt),
+              and(eq(lastMessageUpdatedAt, cursorAt), gt(topics.id, cursor.id)),
+            ),
+          ),
         )
       : undefined;
 
     return this.db
       .select({
         id: topics.id,
+        imported: isImportedTopic,
         lastMessageUpdatedAt: toIso(lastMessageUpdatedAt),
         userId: topics.userId,
         workspaceId: topics.workspaceId,
@@ -198,7 +213,7 @@ export class TopicSummaryModel {
           cursorCondition,
         ),
       )
-      .orderBy(asc(lastMessageUpdatedAt), asc(topics.id))
+      .orderBy(asc(isImportedTopic), asc(lastMessageUpdatedAt), asc(topics.id))
       .limit(limit);
   };
 

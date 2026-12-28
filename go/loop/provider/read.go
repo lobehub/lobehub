@@ -146,7 +146,7 @@ func (r *Request) Read(ctx context.Context, answer *http.Response, options ReadO
 	case thrown != nil && !accepted:
 		return nil, r.reading.refused(thrown)
 	case thrown != nil:
-		return completion, &Failure{Name: thrown.Name, Message: thrown.Message, Detail: thrown.object()}
+		return completion, &Failure{Name: thrown.Name, Message: thrown.Message, Detail: thrown.object(), Cause: thrown.behind()}
 	}
 	if failure := completion.settle(r.reading, options); failure != nil {
 		return completion, failure
