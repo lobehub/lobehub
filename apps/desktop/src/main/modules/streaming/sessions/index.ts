@@ -35,6 +35,7 @@ import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
 import { mergePublishing, type NativeStreaming } from '../native/nativeStreaming';
+import { publishesDesktop } from '../publishing';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
@@ -48,14 +49,15 @@ const logger = createLogger('streaming:sessions');
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
- * What this machine can publish. Every Desktop can view; publishing needs macOS, and Simulators
- * need CoreSimulator (installed with Xcode).
+ * What this machine can publish. Every Desktop can view; a Mac publishes its desktop, as does
+ * Windows when switched on (see publishesDesktop), and Simulators need CoreSimulator (installed
+ * with Xcode).
  */
 export const streamingCapabilities = (): DeviceCapabilities => {
   const mac = process.platform === 'darwin';
   return {
     streaming: {
-      desktop: mac,
+      desktop: publishesDesktop(),
       simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
     },
   };
