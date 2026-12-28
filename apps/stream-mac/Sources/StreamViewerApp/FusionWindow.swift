@@ -44,8 +44,10 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private var awaitingPicture = false
   /// Remote moves that were already under way when this window took over a drag.
   private var ignoreMovesUntil = Date.distantPast
-  /// The title bar in use and where its close button is with the group not moved.
-  private var titleBar: (style: FusionTitleBar.Style, close: CGRect)?
+  /// The title bar in use, and where each button goes (local points from the top left).
+  private var titleBarStyle: FusionTitleBar.Style?
+  private var buttonCenters: [CGPoint]?
+  private var buttonWatchers: [NSObjectProtocol] = []
   /// ⌘Q: quit the remote app.
   public var onQuit: (() -> Void)?
   /// ⌥⌘ then Put Back: the window goes back to the other Mac's screen and this one closes.
@@ -216,7 +218,6 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     placeLights()
   }
 
-  private static let groupOffset = "standardWindowButtonGroupOffset"
 
   /// Reads a keyframe off the main thread: the title bar's colour beside the buttons, and the corners.
   private func probe(_ sample: CMSampleBuffer) {
@@ -251,30 +252,53 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     // A child (a menu, a panel) is borderless: no buttons.
     guard parent == nil, let remoteFrame, window.styleMask.contains(.titled) else { return }
     // A remote window without buttons (a borderless one) shows none here either.
-    for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(kind)?.isHidden = remoteButtons == nil }
+    for kind in Self.buttonKinds { window.standardWindowButton(kind)?.isHidden = remoteButtons == nil }
     guard let remoteButtons else { return }
     let scale = view.bounds.width / max(1, remoteFrame.width)
     let badge = PictureProbe.cover(buttons: remoteButtons)
     cover.frame = CGRect(x: badge.minX * scale, y: view.bounds.height - badge.maxY * scale, width: badge.width * scale, height: badge.height * scale)
     cover.isHidden = cover.color == nil
     let style = FusionTitleBar.style(buttons: remoteButtons, scale: scale)
-    let canMove = window.responds(to: NSSelectorFromString(Self.groupOffset))
-    if titleBar?.style != style {
+    if titleBarStyle != style {
+      titleBarStyle = style
       if let toolbarStyle = style.toolbarStyle {
         if window.toolbar == nil { window.toolbar = NSToolbar(identifier: "fusion") }
         window.toolbarStyle = toolbarStyle
       } else {
         window.toolbar = nil
       }
-      if canMove { window.setValue(NSValue(size: .zero), forKey: Self.groupOffset) }
-      window.contentView?.superview?.layoutSubtreeIfNeeded()
-      guard let close = window.standardWindowButton(.closeButton) else { return }
-      titleBar = (style, close.convert(close.bounds, to: nil))
+      watchButtons()
       Self.log.notice("fusion: title bar \(String(describing: style), privacy: .public) for buttons \(String(describing: remoteButtons), privacy: .public)")
     }
-    guard canMove, let titleBar else { return }
-    let dx = FusionTitleBar.offset(buttons: remoteButtons, scale: scale, localClose: titleBar.close)
-    window.setValue(NSValue(size: CGSize(width: dx, height: 0)), forKey: Self.groupOffset)
+    buttonCenters = FusionTitleBar.centers(buttons: remoteButtons, scale: scale)
+    window.contentView?.superview?.layoutSubtreeIfNeeded()
+    pinButtons()
+  }
+
+  private static let buttonKinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+
+  /// Puts each button on its remote one's centre. AppKit lays them out again on resizes, key and
+  /// toolbar changes, so this runs again whenever one of them moves (as Electron's
+  /// trafficLightPosition does).
+  private func pinButtons() {
+    guard let centers = buttonCenters, let content = window.contentView else { return }
+    for (kind, center) in zip(Self.buttonKinds, centers) {
+      guard let button = window.standardWindowButton(kind), let holder = button.superview else { continue }
+      let point = holder.convert(CGPoint(x: center.x, y: content.bounds.height - center.y), from: content)
+      let origin = CGPoint(x: (point.x - button.frame.width / 2).rounded(), y: (point.y - button.frame.height / 2).rounded())
+      if abs(button.frame.minX - origin.x) > 0.25 || abs(button.frame.minY - origin.y) > 0.25 { button.setFrameOrigin(origin) }
+    }
+  }
+
+  private func watchButtons() {
+    buttonWatchers.forEach(NotificationCenter.default.removeObserver)
+    buttonWatchers = Self.buttonKinds.compactMap { window.standardWindowButton($0) }.map { button in
+      button.postsFrameChangedNotifications = true
+      return NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: button, queue: .main) { [weak self] _ in
+        // After the layout pass that moved it.
+        DispatchQueue.main.async { self?.pinButtons() }
+      }
+    }
   }
 
   public func follow(_ frame: WindowFrame) {
@@ -302,6 +326,8 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   }
 
   public func close() {
+    buttonWatchers.forEach(NotificationCenter.default.removeObserver)
+    buttonWatchers = []
     window.delegate = nil
     window.close()
   }

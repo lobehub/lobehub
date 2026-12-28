@@ -27,19 +27,22 @@ enum FusionTitleBar {
     }
   }
 
-  /// The title bar whose buttons sit nearest the remote ones' height. `buttons` is the remote
-  /// close-to-zoom frame from the window's top left, in remote points; `scale` local per remote.
+  /// The lowest title bar tall enough to hold the buttons where the remote ones are (each title bar
+  /// is twice its buttons' centre tall). `buttons` is the remote close-to-zoom frame from the
+  /// window's top left, in remote points; `scale` local per remote.
   static func style(buttons: CGRect, scale: CGFloat) -> Style {
-    let center = buttons.midY * scale
-    return Style.allCases.min { abs($0.buttonCenter - center) < abs($1.buttonCenter - center) } ?? .plain
+    let bottom = buttons.maxY * scale + 2
+    return Style.allCases.first { $0.buttonCenter * 2 >= bottom } ?? .unified
   }
 
-  /// How far the button group moves right so the local close button's centre lands on the remote
-  /// one's. The remote frame's first 16 points are its close button; `localClose` is where the
-  /// local one is with no offset (from the window's left).
-  static func offset(buttons: CGRect, scale: CGFloat, localClose: CGRect) -> CGFloat {
-    (buttons.minX + 8) * scale - localClose.midX
+  /// Where each remote button's centre is (close, minimize, zoom; local points from the window's top
+  /// left). The remote frame is the union of three square buttons, as far apart as that leaves them:
+  /// macOS spaces them differently by window (20 points in a plain window, 23 beside a sidebar).
+  static func centers(buttons: CGRect, scale: CGFloat) -> [CGPoint] {
+    let side = buttons.height, step = (buttons.width - side) / 2
+    return (0..<3).map { CGPoint(x: (buttons.minX + side / 2 + CGFloat($0) * step) * scale, y: buttons.midY * scale) }
   }
+
 }
 
 /// Hides the badge macOS draws in a captured window's title bar where its buttons are (it is part of
