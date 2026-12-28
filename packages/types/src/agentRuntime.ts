@@ -550,6 +550,14 @@ export const HETERO_HAND_PROXY_RUNTIME = 'hetero-hand-proxy-v1';
 export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
 
 /**
+ * Device capability of a client whose `lh connect` holds a per-run upstream
+ * credential in memory and exposes an ephemeral `127.0.0.1` loopback proxy
+ * authenticated by a per-run random bearer token, so the real credential never
+ * enters the spawned CLI's environment or touches disk.
+ */
+export const HETERO_BRAIN_LOCAL_PROXY_RUNTIME = 'hetero-brain-local-proxy-v1';
+
+/**
  * Device capability of a client that redeems a run's `credentialTicket` with the login of the
  * person who connected it, so the saved keys they allowed reach a run on their own computer. An
  * older client ignores the ticket there, so an agent on it is told a key card would not help.
