@@ -650,6 +650,8 @@ export default {
   'pageEditor.saveFailed': 'Failed to save the page, please try again later',
   'pageEditor.saving': 'Saving...',
   'pageEditor.titlePlaceholder': 'Untitled',
+  'pageEditor.toc.noMatch': 'No matching headings',
+  'pageEditor.toc.search': 'Search headings',
   'pageEditor.toc.title': 'Contents',
   'pageEditor.wordCount': '{{wordCount}} words',
   'pageList.actions.openInNewTab': 'Open in new tab',
