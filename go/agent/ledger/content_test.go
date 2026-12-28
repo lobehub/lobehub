@@ -338,6 +338,23 @@ func TestWhatIsGoneIsNotAwaited(t *testing.T) {
 	}
 }
 
+// A message that nobody took in goes back to the user when the turn ends, and a
+// user who stops it does not wait for the object store.
+func TestAWaitingMessageDoesNotNeedTheObjectStore(t *testing.T) {
+	f, m := setup(t), newMemory()
+	l := f.storing("a", m)
+	f.start(l, "t")
+	c := f.claimed(l)
+	said := noise(3 << 20)
+	f.signal(l, Signal{Turn: c.Turn, ID: "m", Kind: Steer, Subject: "m", Body: said}, Accepted, "")
+	m.breaks(out("put get delete"))
+	left, err := c.Steers(f.ctx)
+	f.ok(err)
+	if len(left) != 1 || !bytes.Equal(left[0].Body, said) || len(m.names()) != 0 {
+		t.Fatal(len(left), "messages", m.names())
+	}
+}
+
 func TestTheObjectsOfATurnGoWithIt(t *testing.T) {
 	f, m := setup(t), newMemory()
 	l := f.storing("a", m)

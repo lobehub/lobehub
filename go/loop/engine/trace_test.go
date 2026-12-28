@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -529,6 +530,47 @@ func TestASignalJustBeforeAStepIsSaved(t *testing.T) {
 		"done 5 0.5 ready",
 	}, "\n"))
 	w.equal(steps, []int{1, 4})
+}
+
+// counted tells how many records are in use.
+type counted struct {
+	Recorder
+	Record
+	open *atomic.Int64
+}
+
+func (c *counted) Open(start *loopv1.StartRequest) Record {
+	c.open.Add(1)
+	return &counted{Record: c.Recorder.Open(start), open: c.open}
+}
+
+func (c *counted) Close() { c.open.Add(-1); c.Record.Close() }
+
+// However a worker parts with a turn, it gives up the record.
+func TestARecordIsClosed(t *testing.T) {
+	w := newWorld(t)
+	w.record()
+	open := &atomic.Int64{}
+	w.recorder = &counted{Recorder: w.recorder, open: open}
+	started := make(chan struct{})
+	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, says("done")}
+	w.tools["remove"] = gives("removed")
+	closed := func() bool { return open.Load() == 0 }
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+	w.until("closed while it waits", closed)
+	w.approve("approve")
+	<-started
+	w.equal(open.Load(), int64(1))
+	// The lease is lost, and the turn goes on with another record.
+	w.die()
+	w.finished("done", "done")
+	w.until("closed after the lease was lost, and at the end", closed)
 }
 
 func TestTheTraceOfATurnThatMakesRoom(t *testing.T) {

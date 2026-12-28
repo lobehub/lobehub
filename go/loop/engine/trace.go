@@ -35,6 +35,8 @@ type Record interface {
 	Pending(last ...Part) *ledger.Trace
 	// Saved follows a save. Without room for it nothing was kept.
 	Saved(kept bool)
+	// Close gives up what was not saved. This worker is done with the turn.
+	Close()
 }
 
 // Part is something about one step, in the words of the traces of the previous

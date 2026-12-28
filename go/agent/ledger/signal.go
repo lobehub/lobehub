@@ -89,7 +89,13 @@ func (l *Ledger) Signal(ctx context.Context, s Signal) (Receipt, error) {
 			body = nil
 		}
 	}
-	body, objects, err := l.pack(ctx, s.Turn, body, false)
+	to := moved
+	if s.Kind == Steer {
+		// What nobody took in is part of the last event, which Redis keeps as a
+		// whole. So a turn that is stopped can end without the object store.
+		to = kept
+	}
+	body, objects, err := l.pack(ctx, s.Turn, body, to)
 	if err != nil {
 		return Receipt{}, err
 	}

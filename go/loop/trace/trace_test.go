@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -381,4 +382,42 @@ func (f *fixture) hold(server *s3test.Server, op string, n int) (arrived, releas
 		return &s3test.Fault{Wait: release}
 	})
 	return arrived, release
+}
+
+// A worker that loses a turn stores nothing more of it. What it had set aside for
+// that is free for other turns, also when a part is still being written.
+func TestAnAbandonedRecordKeepsNoRoom(t *testing.T) {
+	f := setup(t)
+	s := f.service()
+	noise := func() []byte {
+		raw := make([]byte, 2*largeBody)
+		_, _ = rand.Read(raw)
+		return js.Stringify(js.Obj("model", "gpt", "input", hex.EncodeToString(raw)))
+	}
+	for n := range 40 {
+		r := s.Open(startOf(fmt.Sprint("t", n))).(*record)
+		r.Sent(0, "a", noise())
+		if n%2 == 0 {
+			r.settle()
+			if s.bodies.bytes.Load() == 0 {
+				t.Fatal("nothing was set aside")
+			}
+			r.Pending()
+		}
+		r.Close()
+		r.Sent(1, "late", noise())
+		r.settle()
+		if left := s.bodies.bytes.Load(); left != 0 {
+			t.Fatal(left, "bytes are set aside for nobody")
+		}
+	}
+}
+
+// settle waits until everything is written.
+func (r *record) settle() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for r.busy {
+		r.idle.Wait()
+	}
 }

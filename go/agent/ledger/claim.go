@@ -428,7 +428,7 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 	objects := false
 	var set []any
 	for _, k := range slices.Sorted(maps.Keys(change.Set)) {
-		stored, outside, err := c.l.pack(ctx, c.Turn, change.Set[k], false)
+		stored, outside, err := c.l.pack(ctx, c.Turn, change.Set[k], moved)
 		if err != nil {
 			return errors.Join(ErrLost, err) // Only the end of the context gets here.
 		}
@@ -525,14 +525,21 @@ func (c *Claim) settle(ctx context.Context, result string, events [][]byte, dela
 
 // retry repeats a script whose reply was lost. The scripts recognize a change
 // they already made. It gives up when the lease can have ended.
+//
+// Once begun, a change does not end with ctx: one that gives the lease up makes
+// the next renewal fail, which cancels ctx. It is tried once more then.
 func (c *Claim) retry(ctx context.Context, s *redis.Script, args ...any) ([]any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(ErrLost, err)
+	}
 	behind := 0
 	for wait := 50 * time.Millisecond; ; wait = min(2*wait, time.Second) {
-		status, r, err := c.l.run(ctx, s, c.Turn, args...)
+		last := ctx.Err() != nil
+		status, r, err := c.l.run(context.WithoutCancel(ctx), s, c.Turn, args...)
 		if errors.Is(err, agenda.ErrBehind) {
 			// The change is made. After a few times the lists are left to the
 			// watchdog.
-			if behind++; behind == 3 || status != "ok" {
+			if behind++; behind == 3 || last || status != "ok" {
 				err = nil
 			}
 		}
@@ -549,12 +556,11 @@ func (c *Claim) retry(ctx context.Context, s *redis.Script, args ...any) ([]any,
 			}
 			return nil, unexpected(status)
 		}
-		if ctx.Err() != nil || time.Now().Add(wait).After(c.Expires()) {
+		if last || time.Now().Add(wait).After(c.Expires()) {
 			return nil, errors.Join(ErrLost, err)
 		}
 		select {
 		case <-ctx.Done():
-			return nil, errors.Join(ErrLost, err)
 		case <-time.After(wait):
 		}
 	}
