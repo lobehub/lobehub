@@ -40,7 +40,6 @@ vi.mock('@/server/modules/AgentLoop/configuration', async (original) => {
     LOOP_DEVICE_GRANT_TOKEN: 'd'.repeat(32),
     LOOP_DEVICE_GATEWAY_URL: 'https://devices.test',
     LOOP_DEVICE_RECEIPT_TOKEN: 'r'.repeat(32),
-    LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
   };
   return {
     ...(await original<object>()),

@@ -46,7 +46,6 @@ const { deployment, dispatchHeteroAgent, signal, watchdog } = vi.hoisted(() => {
   return {
     deployment: {
       LOOP_DEPLOYMENT_ID: 'children',
-      LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
       LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
       LOOP_SERVICE_TOKEN: 's'.repeat(32),
       LOOP_WORKER_URL: 'http://127.0.0.1:9',

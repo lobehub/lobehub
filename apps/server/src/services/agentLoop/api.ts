@@ -1,13 +1,13 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { loopBrowserTimingSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { SignJWT } from 'jose';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { issueLoopDeviceTicket } from '@/server/modules/AgentLoop/tickets';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
 import {
   assertDeviceExecAllowed,
@@ -91,20 +91,11 @@ export const loopHttpApi = router({
         deviceGrantRevision = grant.deviceGrantRevision;
       }
     }
-    const expiresAt = Math.floor(Date.now() / 1000) + 300;
-    const token = await new SignJWT({
-      deviceGrantRevision,
-      deviceId: input.deviceId,
-      workspaceId: ctx.workspaceId,
-      ...(input.kind === 'terminal' && { access: input.access, terminalId: input.terminalId }),
-    })
-      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setSubject(ctx.userId)
-      .setIssuer('urn:lobehub:loop')
-      .setAudience('urn:lobehub:loop:' + input.kind)
-      .setIssuedAt()
-      .setExpirationTime(expiresAt)
-      .sign(new TextEncoder().encode(config.LOOP_GATEWAY_JWT_SECRET));
-    return { token, gatewayUrl: config.LOOP_DEVICE_GATEWAY_URL, expiresAtMs: expiresAt * 1000 };
+    const issued = await issueLoopDeviceTicket(
+      ctx,
+      { deviceGrantRevision, deviceId: input.deviceId },
+      input.kind === 'terminal' ? input : undefined,
+    );
+    return { ...issued, gatewayUrl: config.LOOP_DEVICE_GATEWAY_URL };
   }),
 });

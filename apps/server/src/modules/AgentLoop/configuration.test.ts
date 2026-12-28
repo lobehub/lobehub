@@ -1,4 +1,3 @@
-import { jwtVerify } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { lacksGo, servesGo } from '@/database/utils/agentEngine';
@@ -6,7 +5,6 @@ import { lacksGo, servesGo } from '@/database/utils/agentEngine';
 import {
   getLoopClientConfig,
   goServesDevices,
-  issueLoopGatewayTicket,
   readLoopDeployment,
   reportLoopConfiguration,
   traceReadService,
@@ -16,8 +14,8 @@ const env = {
   APP_URL: 'http://localhost:3010',
   INTERNAL_RPC_PORT: '3313',
   INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}, loop=${'h'.repeat(32)}`,
+  JWKS_KEY: 'configured',
   LOOP_DEPLOYMENT_ID: 'local',
-  LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
   LOOP_GATEWAY_URL: 'http://localhost:8001/',
   LOOP_SERVICE_TOKEN: 's'.repeat(32),
   LOOP_WORKER_URL: 'http://localhost:8002/',
@@ -29,8 +27,10 @@ describe('Go deployment policy', () => {
   it.each([
     { LOOP_DEPLOYMENT_ID: '' },
     { LOOP_SERVICE_TOKEN: 'wrong' },
-    { LOOP_GATEWAY_JWT_SECRET: env.LOOP_SERVICE_TOKEN },
-    { LOOP_DEVICE_GRANT_TOKEN: env.LOOP_GATEWAY_JWT_SECRET },
+    { LOOP_DEVICE_GRANT_TOKEN: env.LOOP_SERVICE_TOKEN },
+    // Nobody could sign a ticket for the gateway.
+    { JWKS_KEY: undefined },
+    { JWKS_KEY: ' ' },
     { LOOP_DEVICE_GRANT_TOKEN: 'd'.repeat(32), LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32) },
     { DEVICE_GATEWAY_SERVICE_TOKEN: 'd'.repeat(32), LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32) },
     { LOOP_GATEWAY_URL: 'https://token@localhost' },
@@ -45,6 +45,11 @@ describe('Go deployment policy', () => {
     { LOOP_GATEWAY_URL: 'javascript:alert(1)' },
   ])('keeps incomplete or invalid deployments off (%j)', (change) => {
     expect(readLoopDeployment({ ...env, ...change })).toBeUndefined();
+  });
+
+  it('needs no key of its own where the OIDC service signs the tickets', () => {
+    const service = { ...env, JWKS_KEY: undefined, OIDC_SERVICE_URL: 'http://localhost:3400' };
+    expect(readLoopDeployment(service)).toBeDefined();
   });
 
   it('serves devices by Go only without another device gateway', () => {
@@ -78,12 +83,13 @@ describe('Go deployment policy', () => {
     reportLoopConfiguration({
       ...env,
       INTERNAL_RPC_PORT: undefined,
+      JWKS_KEY: undefined,
       LOOP_DEPLOYMENT_ID: undefined,
-      LOOP_GATEWAY_JWT_SECRET: 'too short',
+      LOOP_SERVICE_TOKEN: 'too short',
     });
     expect(log).toHaveBeenCalledOnce();
     expect(log.mock.calls[0]).toEqual([
-      '[AgentLoop] LOOP_WORKER_URL is set, but the Go engine stays off. Missing or invalid: INTERNAL_RPC_PORT, LOOP_DEPLOYMENT_ID, LOOP_GATEWAY_JWT_SECRET',
+      '[AgentLoop] LOOP_WORKER_URL is set, but the Go engine stays off. Missing or invalid: INTERNAL_RPC_PORT, JWKS_KEY, LOOP_DEPLOYMENT_ID, LOOP_SERVICE_TOKEN',
     ]);
     log.mockRestore();
   });
@@ -99,7 +105,7 @@ describe('Go deployment policy', () => {
     expect(readLoopDeployment({ ...env, APP_URL: 'https://chat.example.com' })).toBeDefined();
   });
 
-  it('issues only an actor-bound, short-lived gateway ticket', async () => {
+  it('tells only a signed-in browser where the gateway is, and nothing else', () => {
     const deployment = readLoopDeployment(env)!;
     expect(deployment.LOOP_GATEWAY_URL).toBe('http://localhost:8001');
     expect(getLoopClientConfig('bob', deployment)).toEqual({
@@ -107,19 +113,6 @@ describe('Go deployment policy', () => {
     });
     expect(getLoopClientConfig(undefined, deployment)).toEqual({});
     expect(getLoopClientConfig('bob', undefined)).toEqual({});
-    const ticket = await issueLoopGatewayTicket('alice', deployment);
-    const { payload } = await jwtVerify(
-      ticket,
-      new TextEncoder().encode(env.LOOP_GATEWAY_JWT_SECRET),
-      {
-        algorithms: ['HS256'],
-        audience: 'urn:lobehub:loop:gateway',
-        issuer: 'urn:lobehub:loop',
-        subject: 'alice',
-      },
-    );
-    expect(payload.exp! - payload.iat!).toBe(300);
-    expect(payload).not.toHaveProperty('LOOP_SERVICE_TOKEN');
   });
 
   it('takes no credential of another kind for reading traces', () => {

@@ -1,4 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -78,13 +79,23 @@ export async function openWorker({
   ];
   const deployment = {
     LOOP_DEPLOYMENT_ID: `parity-${Date.now()}`,
-    LOOP_GATEWAY_JWT_SECRET: 'gateway-ticket-secret-of-the-parity-test',
     LOOP_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
     LOOP_SERVICE_TOKEN: 'service-token-of-the-parity-test-worker',
     LOOP_WORKER_URL: `http://127.0.0.1:${enginePort}`,
   } satisfies LoopDeployment;
 
   const hostToken = 'host-token-of-the-parity-test-worker';
+  // The caller sets its own key when it signs tokens: this process has read it by now.
+  process.env.JWKS_KEY ??= JSON.stringify({
+    keys: [
+      {
+        ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
+        alg: 'RS256',
+        kid: 'parity',
+      },
+    ],
+  });
+  const [{ alg, e, kid, kty, n }] = JSON.parse(process.env.JWKS_KEY).keys;
   // This process is the server that offers the engine.
   Object.assign(process.env, {
     ...deployment,
@@ -107,6 +118,9 @@ export async function openWorker({
   );
   await host.listen();
   const application = createServer((request, response) => {
+    // The gateway checks its tickets with the key that this server publishes.
+    if (request.url === '/oidc/jwks')
+      return void response.end(JSON.stringify({ keys: [{ alg, e, kid, kty, n, use: 'sig' }] }));
     if (!request.url!.startsWith('/internal/llm/')) return void response.writeHead(404).end();
     void passOn(request, response).catch(() => response.destroy());
   }).listen(applicationPort, '127.0.0.1');
@@ -131,7 +145,7 @@ export async function openWorker({
     LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
     LOOP_GATEWAY_ADDR: `127.0.0.1:${gatewayPort}`,
     LOOP_GATEWAY_ALLOWED_ORIGINS: 'https://lobehub.test',
-    LOOP_GATEWAY_JWT_SECRET: deployment.LOOP_GATEWAY_JWT_SECRET,
+    LOOP_GATEWAY_JWKS_URL: `http://127.0.0.1:${applicationPort}/oidc/jwks`,
     LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
     LOOP_HOST_URL: `http://127.0.0.1:${applicationPort}`,
   });

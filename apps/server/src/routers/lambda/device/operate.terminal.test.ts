@@ -3,8 +3,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 
 import { HIDDEN_BRAIN_DEVICE_ROLE, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
-import { jwtVerify } from 'jose';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { readTicket } from '@/server/modules/AgentLoop/tickets.testHelper';
 
 import { operateRouter } from './operate';
 
@@ -20,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   writeTerminal: vi.fn(),
 }));
 
+vi.mock('@/envs/auth', async (original) =>
+  (await import('@/server/modules/AgentLoop/tickets.testHelper')).signsTickets(await original()),
+);
 vi.mock('@/business/server/managedDevice', () => ({
   managedDeviceProvider: undefined,
 }));
@@ -113,7 +117,6 @@ describe('terminal relay errors', () => {
 });
 
 describe('Go terminal relay', () => {
-  const secret = randomBytes(32).toString('hex');
   const deviceId = 'device-1';
   const session = { deviceId, id: 'pty_123', client: 'cli' } as const;
   const open = { cols: 80, rows: 24, deviceId } as const;
@@ -162,8 +165,8 @@ describe('Go terminal relay', () => {
       LOOP_WORKER_URL: origin,
       INTERNAL_RPC_PORT: '3313',
       INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
+      JWKS_KEY: 'configured',
       LOOP_DEPLOYMENT_ID: 'test',
-      LOOP_GATEWAY_JWT_SECRET: secret,
       LOOP_SERVICE_TOKEN: randomBytes(32).toString('hex'),
       LOOP_DEVICE_RECEIPT_TOKEN: randomBytes(32).toString('hex'),
       LOOP_DEVICE_GRANT_TOKEN: randomBytes(32).toString('hex'),
@@ -185,16 +188,12 @@ describe('Go terminal relay', () => {
     const { token, path, body } = records[index];
     expect(path).toBe('/loop/v1/terminal-rpc');
     expect(token).toMatch(/^Bearer /);
-    const { payload } = await jwtVerify(token!.slice(7), new TextEncoder().encode(secret), {
-      issuer: 'urn:lobehub:loop',
-      audience: 'urn:lobehub:loop:terminal-rpc',
-      algorithms: ['HS256'],
-    });
+    const payload = await readTicket(token!.slice(7), 'loop-gateway-terminal-rpc');
     expect(payload.exp! - payload.iat!).toBe(30);
     expect(payload).toMatchObject({
       sub: 'user-1',
-      deviceId,
-      bodyDigest: createHash('sha256').update(body).digest('hex'),
+      device_id: deviceId,
+      body_digest: createHash('sha256').update(body).digest('hex'),
       jti: expect.any(String),
     });
     return payload;
@@ -223,12 +222,18 @@ describe('Go terminal relay', () => {
     const tokens = await Promise.all(records.map((_, i) => proof(i)));
     expect(new Set(tokens.map((t) => t.jti)).size).toBe(5);
     for (const t of tokens) {
-      expect(t).not.toHaveProperty('deviceOwnerId');
-      expect(t).not.toHaveProperty('deviceGrantRevision');
-      expect(t).not.toHaveProperty('workspaceId');
+      expect(t).not.toHaveProperty('device_owner_id');
+      expect(t).not.toHaveProperty('device_grant_revision');
+      expect(t).not.toHaveProperty('device_workspace_id');
     }
     expect(mocks.personal).toHaveBeenCalledTimes(5);
     expect(mocks.createTerminalSession).not.toHaveBeenCalled();
+  });
+  it('sends operations to the private address when devices use another one', async () => {
+    vi.stubEnv('LOOP_DEVICE_GATEWAY_URL', 'https://devices.invalid');
+    vi.stubEnv('LOOP_DEVICE_GATEWAY_INTERNAL_URL', origin);
+    await expect(caller().readTerminal({ ...session, cursor: 0 })).resolves.toEqual(message);
+    expect(records).toHaveLength(1);
   });
   it('never reaches a hidden Brain device', async () => {
     const hidden = {
@@ -254,7 +259,11 @@ describe('Go terminal relay', () => {
     const grant = { deviceOwnerId: 'owner', deviceGrantRevision: 'a'.repeat(64) };
     mocks.grant.mockResolvedValue(grant);
     await expect(read()).resolves.toEqual(message);
-    expect(await proof(0)).toMatchObject({ ...grant, workspaceId: 'team' });
+    expect(await proof(0)).toMatchObject({
+      device_grant_revision: grant.deviceGrantRevision,
+      device_owner_id: grant.deviceOwnerId,
+      device_workspace_id: 'team',
+    });
     // An approval of one command does not cover a shell.
     mocks.active.mockResolvedValueOnce({ id: 'grant', scope: 'once' });
     await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });

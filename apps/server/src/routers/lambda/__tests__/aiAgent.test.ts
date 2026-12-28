@@ -116,6 +116,11 @@ vi.mock('@/libs/trpc/utils/internalJwt', async (importOriginal) => ({
   signUserJWT: (...args: any[]) => mockSignUserJWT(...args),
 }));
 
+// The tickets for the Go gateway are signed too.
+vi.mock('@/envs/auth', async (original) =>
+  (await import('@/server/modules/AgentLoop/tickets.testHelper')).signsTickets(await original()),
+);
+
 // Mock model-bank with dynamic import to preserve other exports
 vi.mock('model-bank', async (importOriginal) => {
   const actual = await importOriginal<typeof ModelBankModule>();
@@ -687,8 +692,8 @@ describe('AI Agent Router Integration Tests', () => {
       const config = {
         INTERNAL_RPC_PORT: '3313',
         INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
+        JWKS_KEY: 'configured',
         LOOP_DEPLOYMENT_ID: 'local',
-        LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
         LOOP_GATEWAY_URL: 'https://loop.example.test/',
         LOOP_SERVICE_TOKEN: 'w'.repeat(32),
         LOOP_WORKER_URL: 'https://worker.example.test/',

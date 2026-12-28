@@ -24,7 +24,9 @@ vi.mock('@/server/modules/AgentLoop/configuration', () => ({
   readLoopDeployment: () => loop,
   requireLoopDeployment: () => loop,
 }));
-vi.mock('@/server/modules/AgentLoop/deviceProof', () => ({ deviceProof: async () => 'proof' }));
+vi.mock('@/server/modules/AgentLoop/tickets', () => ({
+  issueLoopRequestTicket: async () => 'proof',
+}));
 vi.mock('@/server/routers/lambda/device/guards', () => ({
   assertDeviceExecAllowed: async () => ({}),
   DeviceExecNeedsApproval: Error,

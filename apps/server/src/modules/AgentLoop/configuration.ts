@@ -1,4 +1,3 @@
-import { SignJWT } from 'jose';
 import { z } from 'zod';
 
 import { registerGoEngine } from '@/database/utils/agentEngine';
@@ -22,7 +21,6 @@ const deploymentSchema = z.object({
   LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
   LOOP_DEVICE_GRANT_TOKEN: secret.optional(),
   LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
-  LOOP_GATEWAY_JWT_SECRET: secret,
   LOOP_GATEWAY_URL: endpoint,
   LOOP_SERVICE_TOKEN: secret,
   LOOP_WORKER_URL: endpoint,
@@ -46,7 +44,6 @@ export function traceReadService(env: Record<string, string | undefined> = proce
     !token.success ||
     !deploymentId.success ||
     [
-      env.LOOP_GATEWAY_JWT_SECRET,
       env.LOOP_ADMIN_TOKEN,
       env.LOOP_SERVICE_TOKEN,
       env.LOOP_DEVICE_RECEIPT_TOKEN,
@@ -64,7 +61,6 @@ export function traceReadService(env: Record<string, string | undefined> = proce
 export type LoopDeployment = z.infer<typeof deploymentSchema>;
 
 const separateSecrets = [
-  'LOOP_GATEWAY_JWT_SECRET',
   'LOOP_SERVICE_TOKEN',
   'LOOP_DEVICE_RECEIPT_TOKEN',
   'LOOP_DEVICE_GRANT_TOKEN',
@@ -95,6 +91,9 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
     env.LOOP_DEVICE_RECEIPT_TOKEN === env.DEVICE_GATEWAY_SERVICE_TOKEN
   )
     problems.add('LOOP_DEVICE_RECEIPT_TOKEN');
+
+  // Nobody could connect to the gateway: the OIDC service signs its tickets, or this server.
+  if (!env.OIDC_SERVICE_URL?.trim() && !env.JWKS_KEY?.trim()) problems.add('JWKS_KEY');
 
   // The engine calls back on that port. Without it turns would start whose tools have nobody to run
   // them.
@@ -149,19 +148,3 @@ export function requireLoopDeployment(deployment = readLoopDeployment()) {
 /** What the browser is told. Never send the deployment object itself. */
 export const getLoopClientConfig = (userId?: string, deployment = readLoopDeployment()) =>
   userId && deployment ? { goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL } : {};
-
-export async function issueLoopGatewayTicket(
-  userId: string,
-  deployment?: LoopDeployment,
-  projection?: { operationId: string; scope: string },
-) {
-  const config = requireLoopDeployment(deployment);
-  return new SignJWT(projection ?? {})
-    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-    .setSubject(userId)
-    .setIssuer('urn:lobehub:loop')
-    .setAudience('urn:lobehub:loop:gateway')
-    .setIssuedAt()
-    .setExpirationTime('5m')
-    .sign(new TextEncoder().encode(config.LOOP_GATEWAY_JWT_SECRET));
-}
