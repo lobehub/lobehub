@@ -1,9 +1,9 @@
 import { matchDocumentIds } from '@lobechat/context-engine';
 import type { ContextReplaySnapshot } from '@lobechat/types';
-import { and, eq, inArray, min, sql } from 'drizzle-orm';
+import { eq, inArray, min, sql } from 'drizzle-orm';
 
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { messagePlugins, messages, topics } from '@/database/schemas';
+import { messagePlugins, messages, topicDocuments, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { isUuid } from '@/database/utils/uuid';
 import { redisService } from '@/server/services/redis';
@@ -34,16 +34,19 @@ const idsShown = (snapshots: ContextReplaySnapshot[]) =>
 
 /**
  * What the whole conversation holds: when it started, which agents took part, and every
- * document-like id its tools named. Read by topic, since a caller only loads the newest part of
- * a long or compressed conversation, while the snapshots inherit from all of it.
+ * document-like id its messages, tools or topic documents named. Read by topic, since a caller
+ * only loads the newest part of a long or compressed conversation, while the snapshots inherit
+ * from all of it.
  */
 const conversationFacts = async (db: LobeChatDatabase, topicIds: string[]) => {
   const inTopics = inArray(messages.topicId, topicIds);
+  // A user's reference to a document can hold its id with markdown escapes (`docs\_…`).
   const named = sql<string>`regexp_matches(
-    concat_ws(' ', ${messages.content}, ${messagePlugins.arguments}, ${messagePlugins.state}::text),
+    concat_ws(' ', replace(${messages.content}, ${'\\_'}, '_'), ${messagePlugins.arguments},
+      ${messagePlugins.state}::text),
     '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:docs|file)_[0-9A-Za-z_]+', 'g'
   )`;
-  const [created, byAgent, toolIds] = await Promise.all([
+  const [created, byAgent, inMessages, inTopic] = await Promise.all([
     // The first messages may have been deleted since.
     db.select({ startedAt: topics.createdAt }).from(topics).where(inArray(topics.id, topicIds)),
     db
@@ -55,14 +58,22 @@ const conversationFacts = async (db: LobeChatDatabase, topicIds: string[]) => {
       .selectDistinct({ match: sql<string>`(${named})[1]` })
       .from(messages)
       .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
-      .where(and(inTopics, eq(messages.role, 'tool'))),
+      .where(inTopics),
+    // The open topic document goes into the prompt without any message naming it.
+    db
+      .select({ id: topicDocuments.documentId })
+      .from(topicDocuments)
+      .where(inArray(topicDocuments.topicId, topicIds)),
   ]);
   return {
     agentIds: byAgent.flatMap(({ agentId }) => agentId ?? []),
     startedAt: new Date(
       Math.min(...[...created, ...byAgent].map(({ startedAt }) => startedAt!.getTime())),
     ),
-    toolIds: toolIds.flatMap(({ match }) => matchDocumentIds(match)),
+    namedIds: [
+      ...inMessages.flatMap(({ match }) => matchDocumentIds(match)),
+      ...inTopic.map(({ id }) => id),
+    ],
   };
 };
 
@@ -74,8 +85,8 @@ const conversationFacts = async (db: LobeChatDatabase, topicIds: string[]) => {
  *
  * A document is dropped only when its content cannot have been in a prompt: it is readable now,
  * has been progressive since it was created or since before the conversation's first message,
- * and neither a snapshot, another provider nor a tool of the conversation named it. Everything
- * else stays and is checked as before, so a document that was injected still resets the history
+ * and neither a snapshot, another provider, a message nor a tool of the conversation named it.
+ * Everything else stays and is checked as before, so a document that was injected still resets the history
  * when access to it is lost. A failed lookup throws, like any other access check.
  */
 export const narrowLegacyDocumentSources = async (
@@ -105,7 +116,7 @@ export const narrowLegacyDocumentSources = async (
   const conversation = await conversationFacts(ctx.db, topicIds);
 
   const all = Object.values(snapshots);
-  const shown = new Set([...idsShown(all), ...conversation.toolIds]);
+  const shown = new Set([...idsShown(all), ...conversation.namedIds]);
   const named = new Set(
     all.flatMap(({ changes }) =>
       changes

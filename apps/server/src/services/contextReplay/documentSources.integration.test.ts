@@ -13,6 +13,7 @@ import {
   files,
   messagePlugins,
   messages,
+  topicDocuments,
   topics,
   users,
 } from '@/database/schemas';
@@ -439,6 +440,34 @@ describe('agent documents as context sources', () => {
       expect(kept).toContain(`document:${await bindingOf('docs_sources_1')}`);
       expect(kept).toContain(`document:${await bindingOf('docs_sources_2')}`);
     });
+  });
+
+  it('keeps documents the user brought into the conversation when it shortens a legacy snapshot', async () => {
+    await seed(1000);
+    const bindingOf = async (documentId: string) =>
+      (await db.select().from(agentDocuments).where(eq(agentDocuments.documentId, documentId)))[0]
+        .id;
+    // Neither the message nor the snapshot that carried the content is loaded any more.
+    await db.insert(messages).values({
+      agentId,
+      content: `<refer_document name="Plan" id="${await bindingOf('docs_sources_1')}" /> \\<refer\\_document name="B" id="docs\\_sources\\_2" />`,
+      createdAt: startedAt,
+      id: 'document-sources-u0',
+      role: 'user',
+      topicId,
+      userId,
+    });
+    await db.insert(topicDocuments).values({ documentId: 'docs_sources_3', topicId, userId });
+    store();
+    const first = await step(['u1'], 'a1');
+    const stored = store(await asLegacy(first.snapshot));
+
+    await step(['u1', 'a1', 'u2'], 'a2');
+
+    const kept = stored.get(first.snapshot.invocationId)!.sourceIds;
+    for (const id of ['docs_sources_1', 'docs_sources_2', 'docs_sources_3'])
+      expect(kept).toContain(`document:${await bindingOf(id)}`);
+    expect(kept).toHaveLength(103);
   });
 
   it('compares a legacy list with the start of the conversation, not of the loaded window', async () => {
