@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
@@ -110,6 +110,9 @@ describe('topic routes answer their documented payloads', () => {
   });
 
   it('takes the engine from a visible Agent, not caller metadata', async () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const agentId = 'agt_topic_route_go';
     await db
       .insert(agents)
@@ -126,7 +129,7 @@ describe('topic routes answer their documented payloads', () => {
     };
     expect(await engineOfNewTopic()).toBeUndefined();
     deployGo();
-    expect(await engineOfNewTopic().finally(() => vi.unstubAllEnvs())).toBe('go-v1');
+    expect(await engineOfNewTopic()).toBe('go-v1');
   });
 
   it('PATCH /:id replaces the metadata a caller may set, and keeps the engine and the live turn', async () => {

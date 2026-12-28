@@ -16,6 +16,7 @@ const (
 	unnamedError = "AgentRuntimeError"
 	agentError   = "HeteroAgentRuntimeError"
 	maxStack     = 1000
+	maxCause     = 300
 	// A message is looked for this many layers below the error.
 	maxErrorDepth = 5
 )
@@ -98,6 +99,26 @@ func isErrorType(value any) bool {
 	return false
 }
 
+// errorCause is what a wrapper such as "fetch failed" says of the error behind
+// it. The message of the wrapper does not tell why it failed.
+func errorCause(value any) *js.Object {
+	cause := js.AsObject(value)
+	fields := js.Obj()
+	if code := cause.Get("code"); isErrorType(code) {
+		fields.Set("code", code)
+	}
+	if message := js.AsString(cause.Get("message")); message != "" {
+		fields.Set("message", js.Head(message, maxCause))
+	}
+	if fields.Len() == 0 {
+		return nil
+	}
+	if name := js.AsString(cause.Get("name")); name != "" {
+		fields.Set("name", name)
+	}
+	return fields
+}
+
 func normalizeError(err any) *js.Object {
 	own := js.AsObject(fieldsOf(err))
 	_, thrown := err.(Exception)
@@ -107,6 +128,9 @@ func normalizeError(err any) *js.Object {
 		return js.Obj("body", payloadBody(err, message), "message", message, "type", own.Get("errorType"))
 	case thrown:
 		body := js.AsObject(own.Get("_responseBody")).Clone()
+		if cause := errorCause(own.Get("cause")); cause != nil {
+			body.Set("cause", cause)
+		}
 		body.Set("name", own.Get("name")).Set("stack", shortStack(js.AsString(own.Get("stack"))))
 		return js.Obj("body", body, "message", own.Get("message"), "type", 500.0)
 	case isErrorType(own.Get("type")):

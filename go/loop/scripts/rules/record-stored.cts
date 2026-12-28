@@ -76,7 +76,7 @@ const QUOTAS = [
   "You've hit your limit", 'you have hit your limit', "youve hit your limit · resets 6:30pm (Asia/Shanghai)", "You've hit your session limit · resets 6:30pm", "You've hit your weekly limit · resets Jul 3 at 1pm", "You've reached your weekly (7-day) usage limit. Your quota will reset when the current 7-day window ends", "You've reached your Pro limit", "You've reached your Pro limit. It renews tomorrow", `You've reached your ${'x'.repeat(41)} limit`, 'Run /usage-credits to continue', 'Run /usage-credits or wait until it resets', 'Individual quota reached. Resets in 28m39s.', 'third-party quota reached', 'Usage limit reached', '5-hour limit reached', 'five hour limit reached', 'seven-day limit reached',
   'API Error: Request rejected (429) · [1234][已达到 5 小时使用上限，2026-06-19 22:00:00 后可继续使用。]', '已达到每周使用上限', '已达到 7 天使用上限，额度将于明天重置', '达到使用上限。请等待额度刷新', "You've reached your limit 额度。重置", 'Server is temporarily limiting requests (not your usage limit) · Rate limited', 'not your usage limit: limit reached', 'rate limited', '429 Too Many Requests', "You've hit your\nlimit", "You've reached your a\u2028limit", 'delimit reached', 'please login', 'Not logged in · Please run /login', '401 authentication_error', 'spawn claude ENOENT',
   ...['2026-12-21T07:23:20Z', 'at 2026-12-21t07:23:20.9z', '2026-12-21T07:23+0800', '2026-12-21T24:00:00+08:00', '2026-02-30T07:23:20Z', '2026-02-32T07:23:20Z', '2026-12-21T07:23:20+08:60', '1970-01-01T00:00:00Z', '2026-12-21 07:23:20'].map((at) => `Usage limit reached. It resets ${at}`),
-  "You've hit your weekly limit. Reset 2026-12-21T07:23:20Z", 'Run /usage-credits. Resets 2026-12-21T07:23:20Z',
+  "You've hit your weekly limit. Reset 2026-12-21T07:23:20Z", 'You’ve hit your weekly limit. Reset 2026-12-21T07:23:20Z', 'You’ve reached your monthly limit', 'credit limit exceeded', 'Your spending limit covers only x', 'Run /usage-credits. Resets 2026-12-21T07:23:20Z',
 ];
 /** What a CLI says of a failure, one text for each expression, and texts that nearly fit. */
 const FAILURES = [
@@ -84,6 +84,9 @@ const FAILURES = [
   "There's an issue with the selected model (x)", 'x is not supported when using Codex with a ChatGPT account', 'session is not resumable: 1', '--resume requires a valid session ID',
   'Error: spawn codex ENOENT', 'spawn ENOENT', 'SPAWN codex ENOENT', 'ACP request timed out: session/new', 'getaddrinfo ENOTFOUND x', 'fetch failed', 'x\nTypeError: fetch failed\ny', 'x fetch failed', 'Connection error, send a message to continue retrying',
   'stream disconnected before completion: empty response', 'connect ECONNREFUSED 1', 'RPC produced no events for 5ms', 'exceeded retry limit, last status: 429 Too Many Requests', 'exceeded retry limit, last status: 4290', 'codex exited unexpectedly (code 1)', 'codex exited unexpectedly (code 1): not logged in',
+  'Claude Code could not authenticate. Sign in again', 'could not authenticate.', 'x\nModel unavailable: a/b', 'x Model unavailable: a/b', 'no rollout found for thread id 0', 'Codex CLI was not found', 'TRAE CLI was not found. Install it and make sure it runs', 'x was not found. Install it and make sure', 'x\nWorking directory does not exist: /a', 'the Working directory does not exist: /a',
+  'x requires a newer version of Codex', 'Cannot verify Pi version. Pi >= 0.80.5 is required', 'x\nPi >= 0.80.5 (stable) is required', 'Pi >= 0.80.5 is required', 'read ECONNRESET', 'xECONNRESET', 'API Error: Unable to connect to API (ConnectionRefused)', 'stream closed before response.completed', 'x\nReconnecting... 5/5', 'x Reconnecting... 5/5',
+  'API Error: Repeated 529 Overloaded errors', 'API Error: 503 upstream unavailable', 'API Error: 5031', 'Selected model is at capacity. Try another',
 ];
 for (const { kind, patterns } of CLI_FAILURE_TEXT) for (const re of patterns) if (!FAILURES.some((text) => re.test(text))) throw new Error(`no text fits ${re} of ${kind}`);
 const MESSAGES = [...PLAIN, ...TEXTS.filter((_, i) => i % 9 === 0), ...QUOTAS.slice(0, 6)];
@@ -113,9 +116,11 @@ const agent = () => {
   };
   return pick([() => body, () => ({ body, type: pick(['AgentRuntimeError', 'HeteroAgentRuntimeError']), message: pick(QUOTAS) }), () => ({ message: pick(QUOTAS), body, type: pick(['ProviderBizError', 'Nothing', 403]) }), () => ({ _responseBody: body, errorType: 'AgentRuntimeError' }), () => ({ exception: { message: pick(QUOTAS), name: 'Error', _responseBody: body } })])();
 };
+/** What an Error names as the one behind it. */
+const CAUSES = [{ code: 'ECONNRESET', message: 'read ECONNRESET', name: 'Error' }, { code: 5, detail: 'x' }, { message: 'a'.repeat(301) }, { message: '', name: 'Error' }, { code: true, message: 5 }, { name: 'Error' }, {}, ['a'], 'text', null];
 const exception = () => {
   const { message, ...fields } = shell() as any;
-  return { exception: { ...maybe({ name: () => pick(['Error', 'TypeError', 'AbortError', 'PipelineError', 'ModelEmptyError']), stack: () => `Error: x\n    at step (${'a/'.repeat(int(3) * 400)}file.js:1:2)`, diagnostics: () => ({ contentLength: 0 }) }, 0.3), ...fields, message: typeof message === 'string' ? message : 'boom' } };
+  return { exception: { ...maybe({ name: () => pick(['Error', 'TypeError', 'AbortError', 'PipelineError', 'ModelEmptyError']), stack: () => `Error: x\n    at step (${'a/'.repeat(int(3) * 400)}file.js:1:2)`, diagnostics: () => ({ contentLength: 0 }), cause: () => pick(CAUSES) }, 0.3), ...fields, message: typeof message === 'string' ? message : 'boom' } };
 };
 
 (async () => {
@@ -133,6 +138,15 @@ const exception = () => {
     '404 status code (no body)', '410 status code (no body)', 'The service x is temporarily unavailable', 'model a.b is temporarily unavailable', '424 Failed Dependency', '4244 failed dependency', 'Jailbreak attempt detected', '<html><title>404 Not Found</title>\n<center>nginx</center>', '<title>404 Not Found</title> openresty',
     'Failed to download file: HTTP 403', 'failed to download files', 'send a safe HTTPS URL or a small data:image payload', 'HTTPS URL\ndata:image', 'Fetch failed: The operation was aborted.',
   ]) for (const type of REFINABLE) for (const vendor of ['openai', 'nvidia']) await store({ error: { message }, errorType: type, provider: vendor });
+  // Some words say nothing of a user's mistake when they come from LobeHub's own provider.
+  const own = [
+    '404 The Stealth Example testing period\nhas ended', '404 Stealth', 'the model is not found', 'amodel is not found', '404 0 endpoints out of 12 requested', "400 Invalid 'tools': array too long", '400 At most 8 image(s) may be provided in one', '{"code":413,"status":"Payload Too Large"}', '{"code": 413,\n"status": "Payload Too Large"}', 'status=413', 'status=4130',
+    'error code: 524', 'error code: 5240', '405 Not Allowed</title>\n<center>nginx</center>', 'Prompt tokens (131000) leave less than 1024 tokens', 'Prompt tokens (1) exceed the model context window', 'Working directory does not exist: /a', 'x does not exist',
+    ...ERROR_PATTERNS.flatMap(({ exceptProvider, match }: any) => (exceptProvider && match.kind === 'substring' ? [match.value] : [])),
+  ];
+  for (const { exceptProvider, match } of ERROR_PATTERNS) if (exceptProvider && match.kind === 'regex' && !own.some((text) => match.value.test(text))) throw new Error(`no text fits ${match.value}`);
+  for (const message of own) for (const type of ['ProviderBizError', 'HeteroAgentRuntimeError', 'RateLimitExceeded']) for (const provider of [undefined, 'openai', 'lobehub']) for (const configuredProvider of [undefined, 'openai', 'lobehub'])
+    await record('stored', { configuredProvider, error: { body: { provider }, message, type } }, (input: any) => formatErrorForState(input.error, { configuredProvider: input.configuredProvider }));
   // A capital with a dot becomes two characters, so none of these fits.
   for (const { match } of ERROR_PATTERNS) if (match.caseInsensitive && match.value.includes('i')) await store({ message: match.value.replace('i', 'İ'), type: 'ProviderBizError' });
   for (const { errorType, match, provider } of ERROR_PATTERNS) for (const vendor of [provider ?? []].flat()) await store({ error: { message: match.value }, errorType: errorType ?? 'ProviderBizError', provider: vendor });
@@ -196,6 +210,8 @@ const exception = () => {
     }
   for (const name of [...Object.keys(NATIVE), 'AbortError', '']) for (const message of ['boom', '', 'error']) for (const type of [{}, { errorType: '' }, { errorType: 'StreamChunkError' }]) await all({ exception: { ...type, message, name } });
   for (const stack of ['', 'at x', 'a'.repeat(1000), 'a'.repeat(1001), `${'a'.repeat(999)}😀`, 'é'.repeat(1000)]) for (const type of [{}, { errorType: 'ModelEmptyCompletion' }]) await all({ exception: { message: 'boom', stack, ...type } });
+
+  for (const cause of CAUSES) for (const type of [{}, { errorType: 'ModelEmptyCompletion' }, { _responseBody: { cause: 'shown', traceId: 'x' } }]) await all({ exception: { cause, message: 'Failed query', name: 'Error', ...type } });
 
   await real(new ModelEmptyError(undefined, { contentLength: 0, finishReason: 'stop', provider: 'openai' }));
   await real(new ModelRefusalError('declined'));

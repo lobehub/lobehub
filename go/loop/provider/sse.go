@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"net"
 	"strings"
 	"syscall"
 
@@ -43,6 +44,11 @@ func (s *byteSource) next() ([]byte, *ModelError) {
 
 func lostConnection(err error) *ModelError {
 	cause := &ModelError{Name: "Error", Message: err.Error(), code: js.Undefined}
+	// Its text goes into the message of the user. Go would name our address there.
+	var socket *net.OpError
+	if errors.As(err, &socket) && socket.Err != nil {
+		cause.Message = socket.Op + " " + socket.Err.Error()
+	}
 	switch {
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		cause = &ModelError{Name: "SocketError", Message: "other side closed", code: "UND_ERR_SOCKET"}

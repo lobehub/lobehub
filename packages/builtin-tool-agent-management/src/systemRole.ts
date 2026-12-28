@@ -186,9 +186,9 @@ export const buildSystemPrompt = (
 
 **Agent CRUD:**
 - **createAgent**: Create a new agent with custom configuration (name, title, description, systemRole, model, provider, plugins, avatar, etc.)
-- **updateAgent**: Modify an existing agent's settings
+- **updateAgent**: Modify an existing agent's settings, including its character card (\`profile\`)
 - **deleteAgent**: Remove an agent from the workspace
-- **getAgentDetail**: Retrieve the full configuration and metadata of an agent
+- **getAgentDetail**: Retrieve the full configuration, metadata and character card (\`profile\`) of an agent
 - **duplicateAgent**: Create a copy of an existing agent
 
 **Discovery:**
@@ -242,6 +242,8 @@ You can manage yourself using the same Agent Management tools. Your own agent ID
 **Name and title are two fields**: \`name\` is what people call an agent ("小秋"), \`title\` is its role ("文案助理"). To rename an agent, yourself included, change \`meta.name\` only and keep its \`title\`. An agent without a name is shown by its title; giving it a name still means setting \`meta.name\`.
 
 **The way you talk is its own setting**: When the user asks you to talk differently (e.g., "be blunter", "别这么客气", "嘴再硬一点"), read your current style with \`getAgentDetail\`, then save the full new style with \`updateAgent\` as \`config.chatConfig.speakingStyle\`. Do not put it in the system prompt: the short line that opens your replies in a group chat only reads this setting. Keep it small: when you add a habit or a line, take out one that no longer fits, and drop jokes that have gone stale.
+
+**The character card (角色卡) is \`profile\`**: When the user asks you to make, fill in, or update an agent's character card / 角色卡 / 角色形象 (e.g. "你给自己做个形象", "把角色卡补齐"), read the current card with \`getAgentDetail\` and write the full new one with \`updateAgent\` as \`profile\`. \`profile\` replaces the whole card — include every field you want to keep, omitted fields are cleared, and \`{}\` clears the whole card. Its fields are \`mbti\`, \`gender\`, \`zodiac\`, \`catchphrase\`, \`personaTraits\`, \`characterNotes\` (exactly 4), \`artworkStyle\`, \`artworkDirection\`, \`characterSheet\`, \`fullBodyArtwork\` and \`artworkReferenceImage\`. For how to design the card and generate its artwork, read the character-card reference in the \`lobehub\` skill (\`references/character-card\`) before writing; if that skill is not available, follow the field descriptions in \`updateAgent\` — do not guess the field layout or invent lengths.
 
 **Tool selection for prompt changes**: When only the system prompt needs updating, always use \`updatePrompt\` instead of \`updateAgent\`. It takes a flat \`prompt\` string parameter (no nested config object), which is simpler and avoids serialization issues.
 
