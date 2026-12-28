@@ -37,6 +37,13 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private var remoteRadius: Double?
   private let cover = BadgeCover()
   private var probing = false
+  /// Where it starts (top left, screen points): where the window was in the viewer it was popped
+  /// out of. Without one it goes where the window is on the other Mac's screen.
+  public var startAt: CGPoint?
+  /// Placed, waiting for its first picture before showing (an empty window would flash first).
+  private var awaitingPicture = false
+  /// Remote moves that were already under way when this window took over a drag.
+  private var ignoreMovesUntil = Date.distantPast
   /// The title bar in use and where its close button is with the group not moved.
   private var titleBar: (style: FusionTitleBar.Style, close: CGRect)?
   /// ⌘Q: quit the remote app.
@@ -119,6 +126,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     cover.isHidden = true
     view.addSubview(cover)
     view.onKeyframe = { [weak self] sample in self?.probe(sample) }
+    view.onLocalDrag = { [weak self] in self?.ignoreMovesUntil = Date().addingTimeInterval(0.5) }
     window.title = title
     window.hasShadow = true
     window.isOpaque = false
@@ -143,7 +151,22 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     }
   }
 
-  public func show(_ unit: ViewerLinkVideo) { view.show(unit) }
+  public func show(_ unit: ViewerLinkVideo) {
+    view.show(unit)
+    if awaitingPicture, unit.key { present() }
+  }
+
+  private func present() {
+    guard awaitingPicture else { return }
+    awaitingPicture = false
+    // A child (a panel, a badge) shows without taking the keyboard from its window.
+    if parent == nil {
+      window.makeKeyAndOrderFront(nil)
+      window.makeFirstResponder(view)
+    } else {
+      window.orderFront(nil)
+    }
+  }
 
   private lazy var notice: NoticePill = {
     let pill = NoticePill()
@@ -215,9 +238,9 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     guard let reading else { return }
     if let background = reading.backgroundColor, buttons == remoteButtons { cover.color = NSColor(cgColor: background) }
     // The other Mac cannot measure while it records the window; the picture can.
-    if let radius = reading.cornerRadius, remoteRadius.map({ abs($0 - radius) > 1 }) ?? true {
+    if let radius = reading.cornerRadius, remoteRadius != PictureProbe.clipRadius(radius) {
       Self.log.notice("fusion: corners \(radius) from the picture")
-      setCornerRadius((radius * 2).rounded() / 2)
+      setCornerRadius(PictureProbe.clipRadius(radius))
     }
     placeLights()
   }
@@ -258,18 +281,19 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     defer { remoteFrame = frame; placeLights() }
     guard let previous = remoteFrame else {
       place(frame)
-      // A child (a panel, a badge) shows without taking the keyboard from its window.
-      if parent == nil {
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(view)
-      } else {
-        window.orderFront(nil)
-      }
+      awaitingPicture = true
+      // Shown with its first picture, or after a moment without one.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.present() }
       return
     }
     var local = window.frame
-    local.origin.x += frame.x - previous.x
-    local.origin.y -= frame.y - previous.y
+    let moved = frame.x != previous.x || frame.y != previous.y
+    // The other Mac moves the window under a press sent there: this one takes the drag over.
+    if moved, parent == nil, view.remoteLeftHeld { view.takeOverRemoteDrag() }
+    if Date() >= ignoreMovesUntil {
+      local.origin.x += frame.x - previous.x
+      local.origin.y -= frame.y - previous.y
+    }
     if !window.inLiveResize {
       local.origin.y += local.height - frame.height
       local.size = CGSize(width: frame.width, height: frame.height)
@@ -291,6 +315,15 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     return CGRect(x: x, y: y, width: width, height: height)
   }
 
+  /// Where a popped-out window starts: its top left where it was in the viewer, its own size, kept
+  /// on that screen.
+  static func anchoredFrame(_ frame: WindowFrame, at point: CGPoint, screen: CGRect) -> CGRect {
+    let width = min(frame.width, screen.width), height = min(frame.height, screen.height)
+    let x = min(max(point.x, screen.minX), screen.maxX - width)
+    let y = min(max(point.y - height, screen.minY), screen.maxY - height)
+    return CGRect(x: x, y: y, width: width, height: height)
+  }
+
   /// Where a child goes here: as far from its parent's top left as it is there.
   static func childFrame(_ frame: WindowFrame, parentRemote: WindowFrame, parentLocal: CGRect) -> CGRect {
     CGRect(x: parentLocal.minX + frame.x - parentRemote.x, y: parentLocal.maxY - (frame.y - parentRemote.y) - frame.height,
@@ -301,6 +334,12 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     if let parent, let parentRemote = parent.remoteFrame {
       window.setFrame(Self.childFrame(frame, parentRemote: parentRemote, parentLocal: parent.window.frame), display: true)
       parent.window.addChildWindow(window, ordered: .above)
+      return
+    }
+    if let at = startAt {
+      startAt = nil
+      let screen = (NSScreen.screens.first { $0.frame.contains(at) } ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+      window.setFrame(Self.anchoredFrame(frame, at: at, screen: screen), display: true)
       return
     }
     let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)

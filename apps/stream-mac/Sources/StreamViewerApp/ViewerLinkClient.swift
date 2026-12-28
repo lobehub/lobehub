@@ -37,8 +37,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
   }
 
   /// Gives a remote window its own app here (the helper makes that app's proxy and opens it there).
-  public func popOut(windowId: Int, bundleId: String, appName: String, macName: String) {
-    socket.send(ViewerLinkMessage(type: "pop-out", windowId: windowId, bundleId: bundleId, appName: appName, name: macName).frame())
+  /// `at`: where the window's top left is in this viewer (screen points), for it to start there.
+  public func popOut(windowId: Int, bundleId: String, appName: String, macName: String, at: CGPoint? = nil) {
+    socket.send(ViewerLinkMessage(type: "pop-out", windowId: windowId, bundleId: bundleId, appName: appName, name: macName,
+                                  x: at.map { Double($0.x) }, y: at.map { Double($0.y) }).frame())
   }
 
   /// `main` false: this app shows windows only and gets no frames of the selected source.

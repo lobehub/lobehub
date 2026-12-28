@@ -51,6 +51,8 @@ public final class HelperViewers: @unchecked Sendable {
     public var windowId: Int
     /// The app's icon (PNG), when the remote Mac sent it in time.
     public var icon: Data?
+    /// Where the window's top left was in the viewer (screen points, y up).
+    public var at: CGPoint?
   }
 
   /// Called on the viewers' queue once the icon arrived or the wait ended.
@@ -169,8 +171,9 @@ public final class HelperViewers: @unchecked Sendable {
         }
       case "pop-out":
         guard let windowId = message.windowId, let bundleId = message.bundleId else { return }
+        let at = message.x.flatMap { x in message.y.map { CGPoint(x: x, y: $0) } }
         popOut(PopOut(deviceId: session.peer, macName: message.name ?? session.peer, bundleId: bundleId,
-                      appName: message.appName ?? bundleId, windowId: windowId), viewer: viewer)
+                      appName: message.appName ?? bundleId, windowId: windowId, at: at), viewer: viewer)
       case "close": finish(session, reason: "viewer_closed", notifyPeer: true)
       default: break
       }

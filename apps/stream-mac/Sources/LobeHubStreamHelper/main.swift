@@ -132,12 +132,14 @@ viewers.onPopOut = { request in
       if !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty {
         // Already open: it takes the window as it is (remaking it under a running copy would not).
         DistributedNotificationCenter.default().postNotificationName(
-          .init("com.lobehub.remote.pop-out"), object: identifier, userInfo: ["windowId": request.windowId], deliverImmediately: true)
+          .init("com.lobehub.remote.pop-out"), object: identifier,
+          userInfo: ["windowId": request.windowId, "x": request.at.map { Double($0.x) } ?? .nan, "y": request.at.map { Double($0.y) } ?? .nan],
+          deliverImmediately: true)
         return
       }
       let app = try proxies.ensure(spec)
       let configuration = NSWorkspace.OpenConfiguration()
-      configuration.arguments = ["--window", "\(request.windowId)"]
+      configuration.arguments = ["--window", "\(request.windowId)"] + (request.at.map { ["--at", "\($0.x),\($0.y)"] } ?? [])
       configuration.activates = true
       NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
         if let error { log("could not open \(spec.displayName): \(error.localizedDescription)") }

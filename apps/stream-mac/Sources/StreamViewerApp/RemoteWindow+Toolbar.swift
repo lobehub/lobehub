@@ -17,7 +17,7 @@ extension RemoteWindow {
     }
     toolbar.onPopOut = { [weak self] entry in
       guard let self, let bundleId = entry.bundleId else { return }
-      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title)
+      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title, at: self.screenTopLeft(of: entry))
     }
     toolbar.onQuality = { [weak self] quality in
       guard let self else { return }

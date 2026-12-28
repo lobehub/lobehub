@@ -16,6 +16,8 @@ public final class ProxyAppController: NSObject {
   private var fusion: [Int: FusionWindow] = [:]
   private let cursors = FusionCursors()
   private var asked: Set<Int>
+  /// Where popped-out windows start (screen points, top left): where they were in the viewer.
+  private var anchors: [Int: CGPoint]
   private var started = false
   /// Windows the person closed here: a list that still has them (closing takes a moment) does not reopen them.
   private var closedHere: Set<Int> = []
@@ -23,7 +25,8 @@ public final class ProxyAppController: NSObject {
   private var notice: String? { state.notice }
   public var onEnded: ((String?) -> Void)?
 
-  public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int]) {
+  public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int], at anchors: [Int: CGPoint] = [:]) {
+    self.anchors = anchors
     self.link = link
     self.deviceId = deviceId
     self.bundleId = bundleId
@@ -51,7 +54,8 @@ public final class ProxyAppController: NSObject {
   public func start() { link.open(deviceId: deviceId, relayOnly: relayOnly, main: false, bundleId: bundleId) }
 
   /// Another window of this app was popped out while it runs.
-  public func take(windowId: Int) {
+  public func take(windowId: Int, at: CGPoint? = nil) {
+    if let at { anchors[windowId] = at }
     guard started else {
       asked.insert(windowId)
       return
@@ -143,6 +147,7 @@ public final class ProxyAppController: NSObject {
   private func open(_ windowId: Int, title: String = "", parent: FusionWindow? = nil) {
     guard fusion[windowId] == nil else { return }
     let window = FusionWindow(windowId: windowId, title: title)
+    window.startAt = anchors.removeValue(forKey: windowId)
     cursors.apply(to: window.view)
     if let parent { window.attach(to: parent) }
     window.setNotice(notice)

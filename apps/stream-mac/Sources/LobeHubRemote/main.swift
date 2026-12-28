@@ -56,12 +56,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let relayOnly = CommandLine.arguments.contains("--relay-only")
     if let bundleId = setting("--bundle", "LHRemoteBundleId") {
       installMenu()
-      let proxy = ProxyAppController(link: link, deviceId: deviceId, bundleId: bundleId, relayOnly: relayOnly,
-                                     windows: argumentValues("--window").compactMap(Int.init))
+      let windows = argumentValues("--window").compactMap(Int.init)
+      let at = setting("--at", "").flatMap { value -> CGPoint? in
+        let parts = value.split(separator: ",").compactMap { Double($0) }
+        return parts.count == 2 ? CGPoint(x: parts[0], y: parts[1]) : nil
+      }
+      let proxy = ProxyAppController(link: link, deviceId: deviceId, bundleId: bundleId, relayOnly: relayOnly, windows: windows,
+                                     at: windows.first.flatMap { id in at.map { [id: $0] } } ?? [:])
       proxy.onEnded = { [weak self] reason in self?.ended(reason, name: name) }
       self.proxy = proxy
       DistributedNotificationCenter.default().addObserver(forName: popOutNotification, object: Bundle.main.bundleIdentifier, queue: .main) { note in
-        if let windowId = note.userInfo?["windowId"] as? Int { proxy.take(windowId: windowId) }
+        guard let windowId = note.userInfo?["windowId"] as? Int else { return }
+        let x = note.userInfo?["x"] as? Double, y = note.userInfo?["y"] as? Double
+        proxy.take(windowId: windowId, at: x.flatMap { x in y.map { CGPoint(x: x, y: $0) } }.flatMap { $0.x.isNaN ? nil : $0 })
       }
       proxy.start()
     } else {

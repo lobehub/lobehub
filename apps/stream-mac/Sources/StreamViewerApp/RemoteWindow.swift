@@ -43,6 +43,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private let outline = OutlineOverlay()
   static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
   private var outlineAsked = false
+  /// The display the last window list is of, for where its windows are on the picture.
+  var listedDisplay: WindowFrame?
   var showing: StreamSource = .display
   /// Device bodies by udid: one may come before its picture is selected.
   var bodies: [String: DeviceBody] = [:]
@@ -91,7 +93,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     outline.onDismiss = { [weak self] in self.map { $0.window.makeFirstResponder($0.view) } }
     outline.onPopOut = { [weak self] entry in
       guard let self, let bundleId = entry.bundleId else { return }
-      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title)
+      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title, at: self.screenTopLeft(of: entry))
     }
     view.onChord = { [weak self] in
       // The outlines are of the whole screen's windows.
@@ -101,6 +103,16 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       self.send(["type": "list-windows"])
     }
     wire()
+  }
+
+  /// Where `entry`'s top left is on this Mac's screen while the whole screen is shown: its popped-out
+  /// window starts there. nil for another source, or a window list without the display.
+  func screenTopLeft(of entry: WindowEntry) -> CGPoint? {
+    guard case .display = showing, let frame = entry.frame, let display = listedDisplay else { return nil }
+    let mapper = InputMapper(picture: view.picture, view: view.bounds.size)
+    let rect = OutlineOverlay.rect(of: frame, display: display, picture: mapper.pictureRect)
+    let onScreen = window.convertToScreen(view.convert(rect, to: nil))
+    return CGPoint(x: onScreen.minX, y: onScreen.maxY)
   }
 
   public func start() {
@@ -200,6 +212,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       toolbar.selectCurrent()
       refreshToolbar()
     case let .windows(list):
+      if list.display != nil { listedDisplay = list.display }
       toolbar.show(windows: list.windows)
       if outlineAsked { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
       if outlineAsked, let display = list.display {

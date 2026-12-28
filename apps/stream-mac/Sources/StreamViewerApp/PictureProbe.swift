@@ -58,6 +58,10 @@ enum PictureProbe {
     return nil
   }
 
+  /// The radius to clip at for a measured one: the encoded picture blends the window's edge into the
+  /// black around it, which reads a little short; a point more hides that fringe.
+  static func clipRadius(_ measured: Double) -> Double { (measured + 1).rounded(.up) }
+
   /// What `buffer` (the whole remote window, `window` points wide) shows around `buttons`.
   static func read(_ buffer: CVPixelBuffer, windowWidth: CGFloat, buttons: CGRect?) -> Reading {
     CVPixelBufferLockBaseAddress(buffer, .readOnly)

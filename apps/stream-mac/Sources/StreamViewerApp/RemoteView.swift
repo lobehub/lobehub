@@ -19,6 +19,16 @@ public final class RemoteView: NSView {
     didSet { display.videoGravity = windowId == nil ? .resizeAspect : .resize }
   }
   public var localDragBand: CGFloat = 0
+  /// A left press that went to the other Mac and is still held there.
+  public private(set) var remoteLeftHeld = false
+  private var takeOverDrag = false
+  /// The local window took over a drag the other Mac had started moving its window by.
+  public var onLocalDrag: (() -> Void)?
+
+  /// The remote window moves under a press that went to it (its title bar, an app's drag area):
+  /// the next drag lets go there and moves this window here instead, with no round trip per step.
+  public func takeOverRemoteDrag() { if remoteLeftHeld { takeOverDrag = true } }
+
   /// Every keyframe as it is shown, for reading the picture (a fusion window's title bar colour).
   public var onKeyframe: ((CMSampleBuffer) -> Void)?
   /// Clicks in a fusion window's title bar are the remote window's; a drag there moves this one
@@ -180,6 +190,7 @@ public final class RemoteView: NSView {
     }
     guard let p = point(event) else { return }
     if phase == .down { chord.pointerPressed() }
+    if button(event) == .left { remoteLeftHeld = phase == .down }
     emit(.mouse(.init(button: button(event), phase: phase, x: p.x, y: p.y)))
   }
 
@@ -224,6 +235,14 @@ public final class RemoteView: NSView {
       guard hypot(now.x - start.x, now.y - start.y) > 3 else { return }
       pendingDown = nil
       window?.performDrag(with: down)
+      return
+    }
+    if takeOverDrag {
+      takeOverDrag = false
+      remoteLeftHeld = false
+      if let p = point(event) { emit(.mouse(.init(button: .left, phase: .up, x: p.x, y: p.y))) }
+      onLocalDrag?()
+      window?.performDrag(with: event)
       return
     }
     move(event)
