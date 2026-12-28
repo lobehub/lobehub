@@ -1,3 +1,5 @@
+import AppKit
+import StreamProtocol
 import StreamProtocol
 import Testing
 @testable import StreamViewerApp
@@ -89,7 +91,7 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
 }
 
 @Test func eachActionHasItsCapsule() {
-  #expect(ViewerToolbar.Group.of(.fit) == .windows)
+  #expect(ViewerToolbar.Group.of(.fit) == .view)
   #expect([.sound, .clipboard, .quality].allSatisfy { ViewerToolbar.Group.of($0) == .media })
   #expect([.back, .home, .recents, .deviceFrame, .fold, .deviceButtons].allSatisfy { ViewerToolbar.Group.of($0) == .device })
   #expect(ViewerToolbar.Group.of(.stats) == .info)
@@ -100,7 +102,8 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   state.connection = .connected
   state.source = .display
   let ids = ViewerToolbar.identifiers(for: state).map(\.rawValue)
-  #expect(ids == ["source", "NSToolbarFlexibleSpaceItem", "windows", "action.fit", "NSToolbarSpaceItem",
+  // The window list is a group of its own: choosing what to show is not fitting the window.
+  #expect(ids == ["source", "NSToolbarFlexibleSpaceItem", "windows", "NSToolbarSpaceItem", "action.fit", "NSToolbarSpaceItem",
                   "action.sound", "action.clipboard", "action.quality", "NSToolbarSpaceItem", "stats", "pin"])
   // A phone adds its buttons as a group of their own; it has no window picker.
   state.source = .android(serial: "x")
@@ -108,4 +111,39 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   #expect(!phone.contains("windows"))
   #expect(phone.contains("action.back") && phone.contains("action.deviceButtons"))
   #expect(phone.filter { $0 == "NSToolbarSpaceItem" }.count == 3)
+}
+
+@MainActor private func titles(_ menu: NSMenu) -> [String] { menu.items.map(\.title) }
+
+@MainActor @Test func theWindowListIsAskedForOnceConnectedSoTheMenuOpensWithIt() {
+  let toolbar = ViewerToolbar(deviceName: "Air")
+  var asked = 0
+  toolbar.onListWindows = { asked += 1 }
+  var state = ViewerToolbarState()
+  state.source = .display
+  state.connection = .connecting
+  toolbar.apply(state)
+  #expect(asked == 0)
+  state.connection = .connected
+  toolbar.apply(state)
+  #expect(asked == 1)
+  toolbar.apply(state)
+  #expect(asked == 1)
+  toolbar.show(windows: [WindowEntry(app: "Ghostty", id: 7, title: "caffeinate")])
+  toolbar.menuNeedsUpdate(toolbar.windowsMenu)
+  #expect(titles(toolbar.windowsMenu).contains("caffeinate"))
+  #expect(!titles(toolbar.windowsMenu).contains(T("streaming.window.loading")))
+}
+
+@MainActor @Test func aListArrivingWhileTheMenuIsOpenFillsItWithoutReopening() {
+  let toolbar = ViewerToolbar(deviceName: "Air")
+  var state = ViewerToolbarState()
+  state.source = .display
+  state.connection = .connected
+  toolbar.apply(state)
+  toolbar.menuNeedsUpdate(toolbar.windowsMenu)
+  #expect(titles(toolbar.windowsMenu).contains(T("streaming.window.loading")))
+  toolbar.show(windows: [WindowEntry(app: "Ghostty", id: 7, title: "caffeinate")])
+  #expect(titles(toolbar.windowsMenu).contains("caffeinate"))
+  #expect(!titles(toolbar.windowsMenu).contains(T("streaming.window.loading")))
 }

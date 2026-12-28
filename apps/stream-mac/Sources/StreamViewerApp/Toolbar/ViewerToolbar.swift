@@ -34,11 +34,11 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
   enum Group: String, CaseIterable {
-    case windows, media, device, info
+    case windows, view, media, device, info
 
     static func of(_ action: ViewerToolbarState.Action) -> Group {
       switch action {
-      case .fit: .windows
+      case .fit: .view
       case .sound, .clipboard, .quality: .media
       case .back, .home, .recents, .deviceFrame, .fold, .deviceButtons: .device
       case .stats: .info
@@ -78,6 +78,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     toolbar.delegate = self
     toolbar.displayMode = .iconOnly
     toolbar.allowsUserCustomization = false
+    windowsMenu.identifier = .init("windows")
+    windowsMenu.delegate = self
     rebuildSources()
     apply(state)
   }
@@ -102,7 +104,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       menu.isNavigational = true
       item = menu
     case Self.windowsId:
-      item = menuItem(id, kind: "windows", image: ToolbarGlyphs.image(.window, on: false), label: T("streaming.window.title"))
+      item = menuItem(id, kind: "windows", image: ToolbarGlyphs.image(.window, on: false), label: T("streaming.window.title"), menu: windowsMenu)
     case Self.statsId, Self.pinId:
       item = NSToolbarItem(itemIdentifier: id)
       item.target = self
@@ -126,9 +128,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     return item
   }
 
-  private func menuItem(_ id: NSToolbarItem.Identifier, kind: String, image: NSImage, label: String) -> NSToolbarItem {
+  private func menuItem(_ id: NSToolbarItem.Identifier, kind: String, image: NSImage, label: String, menu: NSMenu = NSMenu()) -> NSToolbarItem {
     let item = NSMenuToolbarItem(itemIdentifier: id)
-    let menu = NSMenu()
     menu.identifier = .init(kind)
     menu.delegate = self
     item.menu = menu
@@ -159,6 +160,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
   func apply(_ next: ViewerToolbarState) {
     let moved = next.source != state.source
+    // The window list is there before anyone opens it; opening it asks again for what changed since.
+    let listNow = next.connection == .connected && state.connection != .connected && next.windowPicker != .hidden
     state = next
     if moved { selectCurrent() }
     let wanted = Self.identifiers(for: next)
@@ -169,6 +172,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     items[Self.sourceId]?.isEnabled = next.connection != .ended && (!simulators.isEmpty || !phones.isEmpty || display.available)
     for id in items.keys { decorate(id) }
     updateSubtitle()
+    if listNow { onListWindows?() }
   }
 
   func show(title text: String) {
@@ -184,6 +188,14 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   func show(windows next: [WindowEntry]) {
     windows = next
     windowsListed = true
+    // Open, or opened before: shows the list now rather than on the next open.
+    if !windowsMenu.items.isEmpty { fill(windowsMenu, with: windowMenu()) }
+  }
+
+  private func fill(_ menu: NSMenu, with fresh: NSMenu) {
+    let moved = fresh.items
+    fresh.removeAllItems()
+    menu.items = moved
   }
 
   func show(sources next: ControlMessage.Sources) {
@@ -263,6 +275,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
+    if menu === windowsMenu { onListWindows?() }
     let fresh: NSMenu? = switch menu.identifier?.rawValue {
     case "windows": windowMenu()
     case "clipboard": clipboardMenu()
@@ -271,9 +284,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     default: nil
     }
     guard let fresh else { return }
-    let moved = fresh.items
-    fresh.removeAllItems()
-    menu.items = moved
+    fill(menu, with: fresh)
   }
 
   // MARK: - Menus
@@ -347,7 +358,6 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   }
 
   private func windowMenu() -> NSMenu {
-    onListWindows?()
     let menu = NSMenu()
     let whole = item(T("streaming.window.desktop"), symbol: "display") { [weak self] in self?.onSelect?(.display) }
     whole.state = state.source == .display ? .on : .off
@@ -381,6 +391,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
 
   private let sourceMenu = NSMenu()
+  /// The window list's menu, kept so a list that arrives while it is open fills it in place.
+  let windowsMenu = NSMenu()
 
   private func rebuildSources() {
     let menu = sourceMenu
