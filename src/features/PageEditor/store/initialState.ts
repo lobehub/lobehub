@@ -30,8 +30,12 @@ export interface PublicState {
   onDocumentIdChange?: (newId: string) => void;
   onEmojiChange?: (emoji: string | undefined) => void;
   onSave?: () => void;
+  /** Switches a page opened for reading to editing. */
+  onStartEditing?: () => void;
   onTitleChange?: (title: string) => void;
   parentId?: string;
+  /** The page is open for reading: nothing on it is editable until the reader asks to edit. */
+  reading?: boolean;
   title?: string;
 }
 

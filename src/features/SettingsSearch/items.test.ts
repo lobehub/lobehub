@@ -15,6 +15,7 @@ const webContext: SettingsSearchContext = {
   enableBusinessFeatures: true,
   enableChannels: false,
   enableComposio: true,
+  enableNextMessageSuggestion: true,
   hasEmail: true,
   hideDocs: false,
   isDesktop: false,

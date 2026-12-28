@@ -36,6 +36,7 @@ import SkillListRow, {
   useSkillListVariant,
 } from './SkillListRow';
 import { styles } from './style';
+import { useDisconnectAccountsNote } from './useDisconnectAccountsNote';
 
 const POLL_INTERVAL_MS = 1000;
 const POLL_TIMEOUT_MS = 15_000;
@@ -67,6 +68,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
     const createComposioConnection = useToolStore((s) => s.createComposioConnection);
     const refreshComposioConnectionStatus = useToolStore((s) => s.refreshComposioConnectionStatus);
     const removeComposioConnection = useToolStore((s) => s.removeComposioConnection);
+    const accountsNote = useDisconnectAccountsNote(serverType.identifier);
     const reauthorizeComposioConnection = useToolStore((s) => s.reauthorizeComposioConnection);
     const setServerError = useToolStore((s) => s.setComposioServerError);
     const actionError = useToolStore(composioStoreSelectors.getServerError(serverType.identifier));
@@ -228,7 +230,12 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
       if (!server) return;
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
-        content: t('tools.lobehubSkill.disconnectConfirm.desc', { name: serverType.label }),
+        content: [
+          accountsNote,
+          t('tools.lobehubSkill.disconnectConfirm.desc', { name: serverType.label }),
+        ]
+          .filter(Boolean)
+          .join(' '),
         okButtonProps: { danger: true },
         okText: t('tools.lobehubSkill.disconnect'),
         onOk: async () => {

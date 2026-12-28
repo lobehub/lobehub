@@ -96,6 +96,8 @@ export interface CreateAgentParams {
   backgroundColor?: string;
   description?: string;
   model?: string;
+  /** What people call the agent; `title` is its role */
+  name?: string;
   openingMessage?: string;
   openingQuestions?: string[];
   plugins?: string[];

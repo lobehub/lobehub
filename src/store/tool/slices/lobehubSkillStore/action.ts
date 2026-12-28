@@ -1,4 +1,5 @@
 import { getLobehubSkillProviderById } from '@lobechat/const';
+import type { LobehubSkillAccount } from '@lobechat/types';
 import { produce } from 'immer';
 
 import {
@@ -9,15 +10,19 @@ import {
   type ReplicaLens,
   type ReplicaSyncResult,
 } from '@/libs/replica';
+import { useClientDataSWR } from '@/libs/swr';
 import { toolsClient } from '@/libs/trpc/client';
 import { type StoreSetter } from '@/store/types';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import { isSkillConnectionError } from '@/types/skillConnectionError';
 import { type ConnectorActionError, toConnectorActionError } from '@/utils/connectorActionError';
+import { ConnectorOAuthError } from '@/utils/connectorOAuth';
+import { getSkillAccountRedirectUri, waitForSkillAccount } from '@/utils/lobehubSkillOAuth';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { type ToolStore } from '../../store';
+import { type ConnectorAccountFlowResult } from '../connector/types';
 import { type LobehubSkillStoreState } from './initialState';
 import {
   createLobehubSkillLocalIntent,
@@ -136,6 +141,7 @@ export class LobehubSkillStoreActionImpl {
   ): Promise<CallLobehubSkillToolResult> => {
     const { agentId, provider, toolName, args, topicId } = params;
     const toolId = `${provider}:${toolName}`;
+    const accounts = this.#accountsOf(provider);
 
     this.#set(
       produce((draft: LobehubSkillStoreState) => {
@@ -149,6 +155,7 @@ export class LobehubSkillStoreActionImpl {
       const response = await toolsClient.market.connectCallTool.mutate({
         agentId,
         args,
+        offeredAccounts: accounts && accounts.length > 1,
         provider,
         toolName,
         topicId,
@@ -254,6 +261,10 @@ export class LobehubSkillStoreActionImpl {
 
       if (server.isConnected) {
         this.#get().refreshLobehubSkillTools(provider);
+        // The status names one account; the list has all of them
+        this.#refreshAccounts(provider).catch((error) => {
+          console.error('[LobehubSkill] Failed to refresh accounts:', error);
+        });
       }
 
       return server;
@@ -270,6 +281,59 @@ export class LobehubSkillStoreActionImpl {
 
       return undefined;
     }
+  };
+
+  /**
+   * Sign in to one more account of a connected provider, or to `accountId`
+   * again. Resolves with the account the sign-in connected.
+   */
+  connectLobehubSkillAccount = async (
+    provider: string,
+    { accountId, popup }: { accountId?: string; popup: Window | null | undefined },
+  ): Promise<ConnectorAccountFlowResult> => {
+    const scope = cacheScope.get();
+    const before = new Set(this.#accountsOf(provider)?.map((account) => account.id));
+
+    try {
+      const { authorizationId, authorizeUrl } =
+        await toolsClient.market.connectAuthorizeAccount.mutate({
+          accountId,
+          provider,
+          redirectUri: getSkillAccountRedirectUri(provider),
+        });
+      if (!authorizationId) throw new ConnectorOAuthError('failed');
+
+      const linkId = await waitForSkillAccount(popup, authorizeUrl, async () => {
+        // Another space's accounts would answer, and be written to this row
+        if (cacheScope.get() !== scope) throw new ConnectorOAuthError('dismissed');
+        // A failed read says nothing about the sign-in: ask again
+        const accounts = await this.#refreshAccounts(provider).catch(() => undefined);
+        return accounts?.find((account) => account.lastAuthorizationId === authorizationId)?.id;
+      });
+      if (accountId === linkId) return { linkId, outcome: 'reauthorized' };
+      return { linkId, outcome: before.has(linkId) ? 'matchedExisting' : 'created' };
+    } finally {
+      popup?.close();
+    }
+  };
+
+  /** Disconnect one account of a provider; the provider goes with its last one. */
+  removeLobehubSkillAccount = async (provider: string, accountId: string): Promise<void> => {
+    const scope = cacheScope.get();
+    await toolsClient.market.connectRevokeAccount.mutate({ accountId, provider });
+    if (cacheScope.get() !== scope) return;
+
+    this.#server.update(provider, (server) => ({
+      ...server,
+      accounts: server.accounts?.filter((account) => account.id !== accountId),
+    }));
+    // Another tab or admin may have connected one this list never had, and the
+    // next account takes over what the row shows of the default one
+    const isLast = await this.#refreshAccounts(provider).then(
+      (accounts) => !accounts,
+      () => !this.#accountsOf(provider)?.length,
+    );
+    if (isLast && cacheScope.get() === scope) this.#dropServer(provider);
   };
 
   getLobehubSkillAuthorizeUrl = async (
@@ -341,12 +405,7 @@ export class LobehubSkillStoreActionImpl {
     try {
       await toolsClient.market.connectRevoke.mutate({ provider });
 
-      // Drop the row locally, and keep a list response that was already in
-      // flight from bringing the revoked provider back.
-      const intent = this.#localIntent();
-      intent.added.delete(provider);
-      intent.removed.add(provider);
-      this.#server.remove(provider);
+      this.#dropServer(provider);
 
       this.#set(
         produce((draft: LobehubSkillStoreState) => {
@@ -427,6 +486,19 @@ export class LobehubSkillStoreActionImpl {
   };
 
   /**
+   * Whether the space can connect several accounts of a provider. Market says;
+   * unknown (an older server, or no answer) reads as no.
+   */
+  useFetchLobehubSkillSupportsAccounts = (provider: string, enabled: boolean): boolean => {
+    const { data } = useClientDataSWR(
+      enabled ? ['lobehubSkillSupportsAccounts', cacheScope.get(), provider] : null,
+      () => toolsClient.market.connectSupportsAccounts.query({ provider }),
+      { revalidateOnFocus: false },
+    );
+    return data === true;
+  };
+
+  /**
    * Local intent of the active identity. Kept per scope: the intent is about
    * this user's unsynced writes, so a workspace / user switch starts clean
    * rather than carrying the previous identity's pending rows over.
@@ -438,6 +510,30 @@ export class LobehubSkillStoreActionImpl {
       this.#intent = createLobehubSkillLocalIntent();
     }
     return this.#intent;
+  };
+
+  /**
+   * Drop a revoked row locally, and keep a list response that was already in
+   * flight from bringing it back.
+   */
+  #dropServer = (provider: string): void => {
+    const intent = this.#localIntent();
+    intent.added.delete(provider);
+    intent.removed.add(provider);
+    this.#server.remove(provider);
+  };
+
+  #accountsOf = (provider: string): LobehubSkillAccount[] | undefined =>
+    this.#get().lobehubSkillServers?.find((server) => server.identifier === provider)?.accounts;
+
+  /** Read a connected provider's accounts into its row; undefined when it has none. */
+  #refreshAccounts = async (provider: string): Promise<LobehubSkillAccount[] | undefined> => {
+    const scope = cacheScope.get();
+    const servers = await this.#fetchServers();
+    const latest = servers.find((server) => server.identifier === provider);
+    if (!latest || cacheScope.get() !== scope) return;
+    this.#server.update(provider, (server) => ({ ...server, ...latest, tools: server.tools }));
+    return latest.accounts;
   };
 
   /** Replace the row in place (by identifier) or append the new one. */
@@ -466,6 +562,7 @@ export class LobehubSkillStoreActionImpl {
       // Get provider config from local definition for correct display name
       const providerConfig = getLobehubSkillProviderById(conn.providerId);
       return {
+        accounts: conn.accounts,
         cachedAt: Date.now(),
         icon: conn.icon,
         identifier: conn.providerId,

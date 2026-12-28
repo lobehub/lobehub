@@ -23,7 +23,7 @@ import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { BriefManifest } from '@lobechat/builtin-tool-brief';
-import { BrowserManifest } from '@lobechat/builtin-tool-browser';
+import { BrowserManifest, resolveBrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
@@ -415,6 +415,8 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: BrowserManifest.identifier,
     manifest: BrowserManifest,
+    // Context-aware: without a device it describes the sandbox's browser.
+    resolveManifest: resolveBrowserManifest,
     type: 'builtin',
   },
   {

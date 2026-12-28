@@ -1,4 +1,5 @@
 import { defaultUninstalledBuiltinTools, onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
+import type { BuiltinSkillManifest } from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -12,14 +13,18 @@ import {
   type ReplicaSyncResult,
 } from '@/libs/replica';
 import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
+import { agentSkillService } from '@/services/skill';
 import { userService } from '@/services/user';
 import { type StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { type ToolStore } from '../../store';
 import { invokeExecutor } from './executors/index';
+import { bundledBuiltinSkills } from './initialState';
 import {
   confirmedUninstalledBuiltinTools,
+  PROVIDED_SKILLS_KEY,
+  providedSkillsResource,
   resolveUninstalledBuiltinTools,
   runtimeUninstalledBuiltinTools,
   UNINSTALLED_BUILTIN_TOOLS_KEY,
@@ -56,6 +61,28 @@ const uninstalledBuiltinToolsLens: ReplicaLens<ToolStore, string[]> = {
 };
 
 /**
+ * Every skill listing reads `builtinSkills`, so the provided skills are merged into
+ * it here instead of in each listing. A bundled skill wins a shared identifier.
+ */
+const providedSkillsLens: ReplicaLens<ToolStore, BuiltinSkillManifest[]> = {
+  clear: () => ({ builtinSkills: bundledBuiltinSkills, providedSkills: undefined }),
+  get: (state) => state.providedSkills,
+  keys: (state) => (state.providedSkills ? [PROVIDED_SKILLS_KEY] : []),
+  set: (_state, _key, data) => {
+    const bundled = new Set(bundledBuiltinSkills.map((skill) => skill.identifier));
+    return {
+      builtinSkills: [
+        ...bundledBuiltinSkills,
+        ...(data ?? []).filter((skill) => !bundled.has(skill.identifier)),
+      ],
+      providedSkills: data,
+    };
+  },
+};
+
+const PROVIDED_SKILLS_PARAMS = {};
+
+/**
  * Builtin Tool Action Interface
  */
 
@@ -65,6 +92,7 @@ export const createBuiltinToolSlice = (set: Setter, get: () => ToolStore, _api?:
 
 export class BuiltinToolActionImpl {
   readonly #get: () => ToolStore;
+  readonly #providedSkills;
   readonly #set: Setter;
   readonly #uninstalledBuiltinTools;
 
@@ -84,9 +112,21 @@ export class BuiltinToolActionImpl {
       view: uninstalledBuiltinToolsLens,
     });
 
+    this.#providedSkills = createReplicaSlice(providedSkillsResource, {
+      actionPrefix: n('providedSkills'),
+      fetcher: () => agentSkillService.listProvided(),
+      get,
+      set,
+      stateKey: 'providedSkillsReplica',
+      view: providedSkillsLens,
+    });
+
     // Drop the previous workspace's view immediately on an identity switch,
-    // even on routes where `useFetchUninstalledBuiltinTools` is not mounted.
-    subscribeCacheScope((scope) => this.#uninstalledBuiltinTools.ensureScope(scope));
+    // even on routes where the fetch hooks are not mounted.
+    subscribeCacheScope((scope) => {
+      this.#uninstalledBuiltinTools.ensureScope(scope);
+      this.#providedSkills.ensureScope(scope);
+    });
   }
 
   invokeBuiltinTool = async (
@@ -151,6 +191,10 @@ export class BuiltinToolActionImpl {
       throw e;
     }
   };
+
+  /** Load the skills the server provides into `builtinSkills`. */
+  useFetchProvidedSkills = (enabled: boolean): ReplicaSyncResult =>
+    this.#providedSkills.useSync(PROVIDED_SKILLS_PARAMS, { enabled, revalidateOnFocus: false });
 
   // ========== Uninstalled Builtin Tools Management ==========
 

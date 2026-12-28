@@ -29,7 +29,7 @@ vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
 }));
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
-    getAgentVisibility = async () => 'private';
+    getRunAgentAccess = async () => ({ answersSomeoneElse: false, visibility: 'private' });
   },
 }));
 vi.mock('../executorHelpers', () => ({

@@ -25,6 +25,8 @@ import {
   canViewTopic,
 } from '../_helpers/conversationResourceGuard';
 import { batchResolveAgentIdFromSessions, resolveContext } from '../_helpers/resolveContext';
+import { omitOthersTopicMetadata, redactTopicMetadata } from '../_helpers/topicMetadataAccess';
+import { readTopicPreview, topicPreviewInput } from '../_helpers/topicPreview';
 import { readTopicTranscript, topicTranscriptInput } from '../_helpers/topicTranscript';
 import { guardCtx, topicProcedure, topicSearchProcedure } from './procedures';
 
@@ -54,11 +56,31 @@ export const queryRouter = router({
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
       const topic = await ctx.topicModel.findOwnTopicById(input.id);
+      if (!topic) {
+        // A guest's Channel run opens from the topic list too, described the way the list does.
+        const guestRun = await ctx.topicModel.findReadableGuestRun(input.id);
+        if (!guestRun || !(await canViewTopic(guardCtx(ctx), guestRun))) return null;
+        const [described] = await withChannelRuns([guestRun], {
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        });
+        return described;
+      }
       // A topic the caller may not view reads as missing, so the id says
       // nothing about whether it exists.
-      if (!topic || !(await canViewTopic(guardCtx(ctx), topic))) return null;
-      return topic;
+      if (!(await canViewTopic(guardCtx(ctx), topic))) return null;
+      const [readable] = await redactTopicMetadata(guardCtx(ctx), [topic]);
+      return readable;
     }),
+  getTopicPreview: topicProcedure
+    .input(topicPreviewInput)
+    .query(async ({ input, ctx }) =>
+      readTopicPreview(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      ),
+    ),
   getTopicTranscript: topicProcedure
     .input(topicTranscriptInput)
     .query(async ({ input, ctx }) =>
@@ -107,11 +129,12 @@ export const queryRouter = router({
         .optional(),
     )
     .query(async ({ input, ctx }) => {
-      return ctx.topicModel.queryTopics({
+      const items = await ctx.topicModel.queryTopics({
         pageSize: input?.pageSize,
         statuses: input?.statuses,
         withLastMessage: input?.withLastMessage,
       });
+      return redactTopicMetadata(guardCtx(ctx), items);
     }),
   getTopics: topicProcedure
     .input(
@@ -189,11 +212,15 @@ export const queryRouter = router({
           triggers,
           ...rest,
         });
-        return { items: result.items, total: result.total };
+        return {
+          items: await redactTopicMetadata(guardCtx(ctx), result.items),
+          total: result.total,
+        };
       }
 
       // If groupId is provided, query by groupId directly
       if (groupId) {
+        await assertCanViewConversationTargets(guardCtx(ctx), [{ groupId }]);
         const result = await ctx.topicModel.query({
           excludeStatuses,
           excludeTriggers,
@@ -202,7 +229,10 @@ export const queryRouter = router({
           triggers,
           ...rest,
         });
-        return { items: result.items, total: result.total };
+        return {
+          items: await redactTopicMetadata(guardCtx(ctx), result.items),
+          total: result.total,
+        };
       }
 
       const resolvedContext = await resolveContext(
@@ -271,12 +301,18 @@ export const queryRouter = router({
 
       after(runMigration);
 
+      const items = await redactTopicMetadata(guardCtx(ctx), result.items);
+
       return {
-        items: await withChannelRuns(result.items, {
-          db: ctx.serverDB,
-          userId: ctx.userId,
-          workspaceId: ctx.workspaceId,
-        }),
+        items: await withChannelRuns(
+          // Without an agent this is every topic of the workspace, not one conversation's list.
+          ctx.workspaceId && !effectiveAgentId ? omitOthersTopicMetadata(items, ctx.userId) : items,
+          {
+            db: ctx.serverDB,
+            userId: ctx.userId,
+            workspaceId: ctx.workspaceId,
+          },
+        ),
         total: result.total,
       };
     }),
@@ -459,7 +495,8 @@ export const queryRouter = router({
         groupId: input.groupId,
       };
       const byAgent = ctx.topicModel.queryByKeyword(input.keywords, scope, searchOptions);
-      if (!resolved.agentId || !resolved.sessionId || input.groupId) return byAgent;
+      if (!resolved.agentId || !resolved.sessionId || input.groupId)
+        return redactTopicMetadata(guardCtx(ctx), await byAgent);
 
       // Legacy topics can still lack agentId before the existing on-read
       // migration finishes. Search both scopes through the same search backend;
@@ -472,13 +509,13 @@ export const queryRouter = router({
           searchOptions,
         ),
       ]);
-      return [
+      return redactTopicMetadata(guardCtx(ctx), [
         ...new Map(
           [...current, ...legacy.filter((topic) => !topic.agentId)].map((topic) => [
             topic.id,
             topic,
           ]),
         ).values(),
-      ];
+      ]);
     }),
 });

@@ -2,6 +2,7 @@ import type debug from 'debug';
 import type OpenAI from 'openai';
 import type { Stream } from 'openai/streaming';
 
+import { toWireReasoningEffort } from '../../../providers/hunyuan/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import { respondJsonAfterStream } from '../../../utils/consumeStream';
 import { debugPayload, debugResponse, debugStream } from '../../../utils/debugStream';
@@ -104,6 +105,7 @@ export const chatViaChatCompletions = async (
     // Strip LobeHub-internal fields that should never reach downstream APIs.
     const {
       apiMode: _apiMode,
+      dropMismatchedThinking: _dropMismatchedThinking,
       preserveThinking: _preserveThinking,
       ...cleanProcessedPayload
     } = processedPayload as any;
@@ -133,9 +135,17 @@ export const chatViaChatCompletions = async (
     // Remove LobeHub-internal fields before sending to downstream API.
     // `preserveThinking` is only consumed by Qwen/Zhipu handlePayload (which runs above)
     // and must not leak to other providers' APIs as an unknown parameter.
-    const { apiMode: _, preserveThinking: _pt, ...cleanedPayload } = postPayload as any;
+    const {
+      apiMode: _,
+      dropMismatchedThinking: _dmt,
+      preserveThinking: _pt,
+      ...cleanedPayload
+    } = postPayload as any;
     const finalPayload = {
       ...cleanedPayload,
+      ...(cleanedPayload.reasoning_effort && {
+        reasoning_effort: toWireReasoningEffort(requestModel, cleanedPayload.reasoning_effort),
+      }),
       messages,
       ...(factory.chatCompletion?.noUserId ? {} : { user: options?.user }),
       ...runtime.resolvePromptCacheKeyParams(

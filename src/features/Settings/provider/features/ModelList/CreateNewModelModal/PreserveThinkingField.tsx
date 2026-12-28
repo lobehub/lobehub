@@ -1,7 +1,9 @@
-import { Checkbox } from '@lobehub/ui';
+import { Checkbox, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
-import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import AsyncError from '@/components/AsyncError';
+
+import { usePreserveThinkingField } from './usePreserveThinkingField';
 
 interface PreserveThinkingFieldProps {
   modelId: string;
@@ -17,13 +19,26 @@ interface PreserveThinkingFieldProps {
  */
 const PreserveThinkingField = memo<PreserveThinkingFieldProps>(
   ({ modelId, onChange, provider, value }) => {
-    const useFetchAiModelReasoningConfig = useAiInfraStore((s) => s.useFetchAiModelReasoningConfig);
-    useFetchAiModelReasoningConfig(modelId, provider);
-    const saved = useAiInfraStore(
-      aiModelSelectors.isModelPreserveThinkingEnabled(modelId, provider),
+    const { checked, disabled, loadError, retry, retrying } = usePreserveThinkingField(
+      modelId,
+      provider,
+      value,
     );
 
-    return <Checkbox checked={value ?? saved} onChange={onChange} />;
+    return (
+      <Flexbox align={'flex-end'}>
+        <Checkbox checked={checked} disabled={disabled} onChange={onChange} />
+        {!!loadError && (
+          <AsyncError
+            align={'start'}
+            error={loadError}
+            retrying={retrying}
+            variant={'inline'}
+            onRetry={() => void retry()}
+          />
+        )}
+      </Flexbox>
+    );
   },
 );
 

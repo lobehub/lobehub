@@ -61,7 +61,7 @@ export const AuvRunCommandInspector = ({
     <RunCommandInspector
       {...props}
       args={{ command, description: reasoning }}
-      translationKey={`builtins.lobe-computer-use.inspector.${activity}${loading ? '.loading' : ''}`}
+      translationKey={`builtins.builtin-computer-use.inspector.${activity}${loading ? '.loading' : ''}`}
     />
   );
 };

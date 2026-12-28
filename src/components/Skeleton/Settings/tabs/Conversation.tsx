@@ -3,6 +3,7 @@
 import { Flexbox } from '@lobehub/ui';
 import { Form } from '@lobehub/ui/form';
 
+import { useNextMessageSuggestionAvailable } from '@/hooks/useNextMessageSuggestionAvailable';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import SkeletonBar from '../../Bar';
@@ -55,8 +56,9 @@ export const ReplySectionSkeleton = () => {
   );
 };
 
-/** Chat assist: the follow-up suggestion and input completion rows. */
+/** Chat assist: the next message, follow-up suggestion and input completion rows. */
 export const ChatAssistSectionSkeleton = () => {
+  const nextMessageSuggestionAvailable = useNextMessageSuggestionAvailable();
   const text = useSkeletonText('setting');
   const row = (key: string) => ({
     control: { height: 32, width: 320 },
@@ -69,7 +71,11 @@ export const ChatAssistSectionSkeleton = () => {
       groups={[
         {
           desc: text('chatPreference.assist.desc', 360, 12),
-          items: [row('followUpAction'), row('inputCompletion')],
+          items: [
+            ...(nextMessageSuggestionAvailable ? [row('nextMessageSuggestion')] : []),
+            row('followUpAction'),
+            row('inputCompletion'),
+          ],
           title: text('chatPreference.assist.title', 64),
         },
       ]}

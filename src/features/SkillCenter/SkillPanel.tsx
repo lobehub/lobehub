@@ -11,10 +11,12 @@ import {
   hasGitHubSource,
 } from '@/features/AgentSkillDetail/GitHubSkillUpdate';
 import { usePermission } from '@/hooks/usePermission';
+import { useResourceManageableChecker } from '@/hooks/useResourceManageable';
 
 import { skillVersionOptions } from '../SkillSync/skillSyncView';
 import { useSkillSyncRun } from '../SkillSync/useSkillSync';
 import AccessSwitches from './AccessSwitches';
+import MoveToAssistantNote from './MoveToAssistantNote';
 import PanelHero from './PanelHero';
 import { PanelContent } from './SidePanel';
 import { LibrarySkillBody, LocalSkillBody } from './SkillBody';
@@ -29,15 +31,18 @@ interface SkillPanelProps {
   assistants: Assistant[];
   card: SkillCardData;
   onClose: () => void;
+  /** The assistant whose page this opened from: the skill can become its own there. */
+  viewedFrom?: Assistant;
 }
 
 /** One skill of the library or of this computer: who can use it, and what it says. */
-const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
+const SkillPanel = ({ assistants, card, onClose, viewedFrom }: SkillPanelProps) => {
   const { t } = useTranslation(['setting', 'common']);
   const { entry, item, view } = card;
   const access = useSkillAccess();
   const run = useSkillSyncRun();
   const { allowed: canEdit } = usePermission('edit_own_content');
+  const isManageable = useResourceManageableChecker();
   const onDelete = useDeleteSkills([card], onClose);
   const [picked, setPicked] = useState<string>();
   const options = skillVersionOptions(entry);
@@ -113,6 +118,18 @@ const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
           version={version}
           onVersionChange={setPicked}
         />
+        {viewedFrom?.mine &&
+          item &&
+          canEdit &&
+          card.assistantIds.includes(viewedFrom.id) &&
+          isManageable(item.userId) && (
+            <MoveToAssistantNote
+              assistant={viewedFrom}
+              skillId={item.id}
+              title={card.title}
+              onMoved={onClose}
+            />
+          )}
         <AccessSwitches
           agents={card.agents}
           assistantIds={card.assistantIds}

@@ -34,9 +34,10 @@ import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import type { TopicItem, UserSettingsItem } from '@/database/schemas';
 import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { appEnv } from '@/envs/app';
+import { isTrustedClientEnabled } from '@/libs/trusted-client';
 import { getServerGlobalConfig } from '@/server/globalConfig';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
-import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
+import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
 import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
@@ -55,7 +56,7 @@ import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 import { type AgentDocumentIndexTurn, resolveServerAgentDocumentIndex } from './agentDocumentIndex';
 
 export interface ServerContextFactSource {
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   /**
    * The step's conversation and provider cache TTL. With it the documents
    * index renders from a snapshot kept across warm turns; without it, from
@@ -68,7 +69,7 @@ export interface ServerContextFactSource {
 /** Which connector families this deployment offers (mirrors the global config). */
 export const resolveServerConnectorFeatures = (): ContextFactRequest['features'] => ({
   composio: !!composioEnv.COMPOSIO_API_KEY,
-  lobehubSkill: !!(appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID),
+  lobehubSkill: isTrustedClientEnabled(),
 });
 
 const toIsoString = (value: Date | string | null | undefined): string =>
@@ -110,7 +111,11 @@ export const createServerContextFactProviders = ({
   const readRunTopic = () => {
     if (!runTopicPromise) {
       runTopicPromise = runTopicId
-        ? new TopicModel(db, userId, ctx.workspaceId).findById(runTopicId)
+        ? // Authorized when the run started, and tagged with its asker when the run answers someone
+          // else as the agent's owner.
+          new TopicModel(db, userId, ctx.workspaceId, undefined, {
+            includeShareVisitor: true,
+          }).findById(runTopicId)
         : Promise.resolve(undefined);
     }
     return runTopicPromise;
@@ -218,6 +223,7 @@ export const createServerContextFactProviders = ({
         historySummary: topic.historySummary,
         id: topic.id,
         senderId: topic.senderId,
+        summarizedAt: topic.metadata?.autoSummary?.summarizedAt,
         title: topic.title,
       };
     },
@@ -548,6 +554,7 @@ export const createServerContextFactProviders = ({
       );
       return messages.map((message) => ({
         content: typeof message.content === 'string' ? message.content : '',
+        createdAt: message.createdAt,
         role: message.role,
       }));
     },
