@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveDeviceSelectionGap } from './deviceSelectionGap';
 
-const codex = { heterogeneousProvider: { type: 'codex' as const } };
+const amp = { heterogeneousProvider: { type: 'amp' as const } };
 const base = {
-  agencyConfig: codex,
+  agencyConfig: amp,
   executionTarget: 'none' as const,
-  providerType: 'codex',
+  providerType: 'amp',
   stagedDirectoryDeviceId: undefined,
 };
 
@@ -33,7 +33,7 @@ describe('resolveDeviceSelectionGap', () => {
     expect(
       resolveDeviceSelectionGap({
         ...base,
-        agencyConfig: { ...codex, executionTargetSelectionPolicy: 'fixed' },
+        agencyConfig: { ...amp, executionTargetSelectionPolicy: 'fixed' },
         stagedDirectoryDeviceId: 'dev-1',
       }),
     ).toBe('deviceOnly');

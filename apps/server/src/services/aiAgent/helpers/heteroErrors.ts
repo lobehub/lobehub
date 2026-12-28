@@ -145,7 +145,7 @@ export const humanizeHeteroDispatchError = (raw?: string): string => {
 
 /** Server side of `isHeterogeneousSandboxExecutionAvailable` in `@/helpers/executionTarget`. */
 export const supportsCloudHeterogeneousSandbox = (type: HeterogeneousAgentType): boolean =>
-  type === 'claude-code';
+  type === 'claude-code' || type === 'codex';
 
 export const getHeterogeneousAgentTitle = (type: HeterogeneousAgentType): string =>
   getHeterogeneousAgentConfig(type)?.title ?? type;
