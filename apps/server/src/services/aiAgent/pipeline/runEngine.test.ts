@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
+import {
+  isLoopOpenForNewTopics,
+  isLoopSwitchUnreadable,
+} from '@/business/server/agent-run/loopAccess';
 import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
+import { hostBridge, LOOP_HOST_OBSERVER } from '@/server/utils/loopHostObservation';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -12,7 +16,10 @@ import { resolveRunEngine } from './runEngine';
 import { resolveRunAgent } from './runInit';
 import { resolveRunStartingModel } from './topicModelPin';
 
-vi.mock('@/business/server/agent-run/loopAccess', () => ({ isLoopOpenForNewTopics: vi.fn() }));
+vi.mock('@/business/server/agent-run/loopAccess', () => ({
+  isLoopOpenForNewTopics: vi.fn(),
+  isLoopSwitchUnreadable: vi.fn(),
+}));
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
   resolveProviderRelay: vi.fn(),
 }));
@@ -150,6 +157,92 @@ describe('resolveRunEngine', () => {
       vi.mocked(resolveProviderRelay).mockResolvedValue(undefined);
       vi.unstubAllEnvs();
       expect(await engineOf(fresh)).toBe('legacy');
+    });
+
+    describe('counts the engine it got, and why', () => {
+      const newTopic = vi.fn();
+      beforeEach(() => {
+        newTopic.mockReset();
+        hostBridge[LOOP_HOST_OBSERVER] = {
+          duration: vi.fn(),
+          io: vi.fn(),
+          newTopic,
+          volume: vi.fn(),
+        };
+      });
+      afterEach(() => {
+        delete hostBridge[LOOP_HOST_OBSERVER];
+      });
+      const counted = async (params: object = {}) => {
+        await engineOf({ ...fresh, ...params } as never);
+        return newTopic.mock.calls.flat();
+      };
+      const closed = (unreadable: boolean) => {
+        vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
+        vi.mocked(isLoopSwitchUnreadable).mockReturnValue(unreadable);
+      };
+
+      it.each([
+        ['chosen', {}],
+        ['group', { appContext: { groupId: 'group' } }],
+        ['no_auto_start', { autoStart: false }],
+        ['caller_tools', { functionTools: [{ name: 'look' }] }],
+        ['old_client', { interactiveStart: true }],
+        ['visitor', { isolatedVisitorUserId: 'visitor' }],
+      ])('%s, by the request', async (reason, params) => {
+        expect(await counted(params)).toEqual([reason]);
+      });
+
+      it.each([
+        ['graph_agent', { agencyConfig: { enableGraphMode: true, graph: { nodes: [] } } }],
+        ['external_agent', { agencyConfig: { heterogeneousProvider: { type: 'codex' } } }],
+      ])('%s, by the agent', async (reason, config) => {
+        agent(config);
+        expect(await counted()).toEqual([reason]);
+      });
+
+      it('no_model and client_relay, by the model', async () => {
+        vi.mocked(resolveProviderRelay).mockResolvedValue({} as never);
+        expect(await counted()).toEqual(['client_relay']);
+        vi.mocked(resolveRunStartingModel).mockResolvedValue({ model: 'gpt-4o' } as never);
+        expect(await counted()).toEqual(['client_relay', 'no_model']);
+      });
+
+      it('tells a closed switch from one that nobody can read', async () => {
+        closed(false);
+        expect(await counted()).toEqual(['switch_off']);
+        closed(true);
+        expect(await counted()).toEqual(['switch_off', 'switch_unreadable']);
+      });
+
+      it('blames the switch only for topics that nothing else keeps off Go', async () => {
+        closed(false);
+        expect(await counted({ interactiveStart: true })).toEqual(['old_client']);
+      });
+
+      it('not_deployed, whatever else applies', async () => {
+        vi.unstubAllEnvs();
+        await counted();
+        await counted({ isolatedVisitorUserId: 'visitor' });
+        expect(await counted({ appContext: { groupId: 'group' } })).toEqual(
+          Array.from({ length: 3 }, () => 'not_deployed'),
+        );
+      });
+
+      it('leaves out other agents, the work of LobeHub itself and topics that exist', async () => {
+        await counted({ trigger: 'goal' });
+        await counted({ isolatedVisitorUserId: 'visitor', trigger: 'goal' });
+        await counted({ appContext: { topicId: 'tpc' }, isolatedVisitorUserId: 'visitor' });
+        vi.mocked(resolveRunStartingModel).mockResolvedValueOnce({
+          model: 'gpt-4o',
+          provider: 'openai',
+          topic: { metadata: {} },
+        } as never);
+        await counted({ appContext: { topicId: 'tpc' } });
+        agent({ chatConfig: {} });
+        await counted({ isolatedVisitorUserId: 'visitor' });
+        expect(await counted()).toEqual([]);
+      });
     });
 
     it('asks nothing about Go for an agent that is not set to it', async () => {

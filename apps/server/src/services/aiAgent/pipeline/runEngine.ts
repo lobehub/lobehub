@@ -4,7 +4,11 @@ import { RequestTrigger } from '@lobechat/types';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { directCommandId } from '@/server/services/agentLoop/identity';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
-import { startsOnGo, unsupportedRequest } from '@/server/services/agentLoop/start/support';
+import {
+  countVisitorTopic,
+  startsOnGo,
+  unsupportedRequest,
+} from '@/server/services/agentLoop/start/support';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -68,8 +72,11 @@ export const resolveRunEngine = async (
   const agent = await resolveRunAgent(deps, params, stage);
   const { agentConfig, resolvedAgentId, shareGate } = agent;
   const topicId = params.appContext?.topicId;
-  if (params.isolatedVisitorUserId || shareGate?.visitorScope)
+  const opens = opensConversation(params);
+  if (params.isolatedVisitorUserId || shareGate?.visitorScope) {
+    if (opens && !topicId) countVisitorTopic(agentConfig);
     return { agent, engine: 'legacy', replayOnly: false };
+  }
 
   // Read an existing topic from the same user-scoped facts as its model pin.
   // Without the Go engine, a topic that is bound to it goes on with the previous one.
@@ -83,7 +90,6 @@ export const resolveRunEngine = async (
   });
   const external = runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model });
   const bound = topic?.metadata?.harness === 'go-v1' && !!readLoopDeployment();
-  const opens = opensConversation(params);
 
   // A child has the engine of its parent, and was looked up before it got here.
   if (params.loopSource?.kind === 'child')
@@ -98,17 +104,16 @@ export const resolveRunEngine = async (
     }
   }
   if (
-    !external &&
-    (bound ||
-      (!topic &&
-        opens &&
-        (await startsOnGo(owner, {
-          agentConfig,
-          groupId: params.appContext?.groupId,
-          request: params,
-          shareGate,
-          starting: { model, provider },
-        }))))
+    (bound && !external) ||
+    (!topic &&
+      opens &&
+      (await startsOnGo(owner, {
+        agentConfig,
+        groupId: params.appContext?.groupId,
+        request: params,
+        shareGate,
+        starting: { model, provider },
+      })))
   )
     return { agent, engine: 'go-v1', replayOnly: false };
 

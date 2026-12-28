@@ -68,6 +68,7 @@ vi.mock('@/database/core/db-adaptor', async () => {
 });
 vi.mock('@/business/server/agent-run/loopAccess', () => ({
   isLoopOpenForNewTopics: async () => gate.open,
+  isLoopSwitchUnreadable: () => false,
 }));
 vi.mock('./start/launch', async (original) => ({
   ...(await original<object>()),

@@ -1,9 +1,11 @@
 import { runsExternalAgent } from '@lobechat/const';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
+import { newTopicsClosed } from '@/server/modules/AgentLoop/admission';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { countNewTopic, type NewTopicOutcome } from '@/server/utils/loopHostObservation';
 
 import { clientUpgradeMessage } from '../admissionError';
 import { needsClientRelay } from './serverProvider';
@@ -14,32 +16,49 @@ type EngineRequest = Pick<
 >;
 type EngineAgent = Pick<RunAgent['agentConfig'], 'agencyConfig' | 'chatConfig'>;
 
-/**
- * Why the Go engine has no turn for a request, however often it is sent. A new topic takes the
- * previous engine then. A topic that is bound to this one cannot, and the request is refused.
- */
-export function unsupportedRequest(
+/** The first thing the Go engine cannot do for a request, and what to tell whoever sent it. */
+function refusal(
   request: EngineRequest,
   { agencyConfig, chatConfig }: EngineAgent,
-): string | undefined {
+): { message: string; reason: NewTopicOutcome } | undefined {
   // Every accepted turn is handed over. There is no second call to start one.
-  if (request.autoStart === false) return 'This conversation does not support the request.';
+  if (request.autoStart === false)
+    return {
+      message: 'This conversation does not support the request.',
+      reason: 'no_auto_start',
+    };
   // Nothing hands a tool call back to the caller who brought the tool.
   if (request.functionTools?.length)
-    return 'Tools of the caller cannot run in this conversation. Start a new one.';
+    return {
+      message: 'Tools of the caller cannot run in this conversation. Start a new one.',
+      reason: 'caller_tools',
+    };
   if (
     request.interactiveStart &&
     !request.loopSource &&
     !request.clientCapabilities?.includes('go-v1')
   )
-    return clientUpgradeMessage;
+    return { message: clientUpgradeMessage, reason: 'old_client' };
 
   const legacy = chatConfig as { enableGraphMode?: boolean; graph?: unknown } | undefined;
   if (
     (agencyConfig?.enableGraphMode ?? legacy?.enableGraphMode) === true &&
     (agencyConfig?.graph ?? legacy?.graph)
   )
-    return 'Graph agents cannot run in this conversation.';
+    return { message: 'Graph agents cannot run in this conversation.', reason: 'graph_agent' };
+}
+
+/**
+ * Why the Go engine has no turn for a request, however often it is sent. A new topic takes the
+ * previous engine then. A topic that is bound to this one cannot, and the request is refused.
+ */
+export const unsupportedRequest = (request: EngineRequest, agent: EngineAgent) =>
+  refusal(request, agent)?.message;
+
+interface Owner {
+  db: LobeChatDatabase;
+  userId: string;
+  workspaceId?: string;
 }
 
 interface NewTopic {
@@ -51,20 +70,36 @@ interface NewTopic {
   starting: { model?: string | null; provider?: string | null };
 }
 
+const prefersGo = ({ chatConfig }: EngineAgent) => chatConfig?.newTopicHarness === 'go-v1';
+
+/** Counts a new topic that goes to the previous engine before anybody asks `startsOnGo`. */
+export function countVisitorTopic(agentConfig: EngineAgent) {
+  if (prefersGo(agentConfig)) countNewTopic(readLoopDeployment() ? 'visitor' : 'not_deployed');
+}
+
 /**
  * Whether a new topic starts on the Go engine: its agent is set to it, and it can run there.
  * Anything it cannot run starts on the previous engine, because whoever sends did not
  * necessarily choose this one. The agent is asked first, so that no other agent pays for it.
  */
-export async function startsOnGo(
-  owner: { db: LobeChatDatabase; userId: string; workspaceId?: string },
+export async function startsOnGo(owner: Owner, topic: NewTopic) {
+  if (!prefersGo(topic.agentConfig)) return false;
+  const outcome = await decide(owner, topic);
+  countNewTopic(outcome);
+  return outcome === 'chosen';
+}
+
+async function decide(
+  owner: Owner,
   { agentConfig, groupId, request = {}, shareGate, starting }: NewTopic,
-) {
-  if (agentConfig.chatConfig?.newTopicHarness !== 'go-v1') return false;
-  const { model, provider } = starting;
+): Promise<NewTopicOutcome> {
+  if (!readLoopDeployment()) return 'not_deployed';
   // The supervisor of a group only exists on the previous engine.
-  if (groupId || !model || !provider) return false;
-  if (runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model })) return false;
-  if (unsupportedRequest(request, agentConfig) || !(await admitsNewTopics())) return false;
-  return !(await needsClientRelay(owner, provider, shareGate));
+  if (groupId) return 'group';
+  const { model, provider } = starting;
+  if (!model || !provider) return 'no_model';
+  if (runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model })) return 'external_agent';
+  const blocked = refusal(request, agentConfig)?.reason ?? (await newTopicsClosed());
+  if (blocked) return blocked;
+  return (await needsClientRelay(owner, provider, shareGate)) ? 'client_relay' : 'chosen';
 }

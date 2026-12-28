@@ -5,6 +5,7 @@ import {
   type HostObserver,
   LOOP_HOST_OBSERVER,
   type NewTopicOutcome,
+  newTopicOutcomes,
   type UnstartedOutcome,
 } from '../../../utils/loopHostObservation';
 
@@ -13,13 +14,6 @@ const buckets = [
   10, 20, 30, 60, 120, 300, 600, 1800, 3600, 7200,
 ];
 
-const outcomes: NewTopicOutcome[] = [
-  'chosen',
-  'not_deployed',
-  'switch_off',
-  'switch_unreadable',
-  'unsupported',
-];
 const unstartedOutcomes: UnstartedOutcome[] = ['failed', 'refused', 'stopped', 'too_large'];
 const engineOf = (outcome: NewTopicOutcome) => (outcome === 'chosen' ? 'go-v1' : 'legacy');
 
@@ -65,7 +59,7 @@ export function installLoopHostMetrics(registers: Registry[]) {
   });
   const newTopics = new Counter({
     name: 'lobehub_agent_runtime_new_topics_total',
-    help: 'New topics of agents that are set to the Go engine: the engine that they got, and why.',
+    help: 'New topics of agents that are set to the Go engine: the engine that they got, and why. Counted for the topics that a turn opens, not for copies, imports and those a client creates ahead of a turn.',
     registers,
     labelNames: ['engine', 'reason'] as const,
   });
@@ -76,7 +70,7 @@ export function installLoopHostMetrics(registers: Registry[]) {
     labelNames: ['outcome'] as const,
   });
   // Rates and alerts need the zero before the first one.
-  for (const reason of outcomes) newTopics.inc({ engine: engineOf(reason), reason }, 0);
+  for (const reason of newTopicOutcomes) newTopics.inc({ engine: engineOf(reason), reason }, 0);
   for (const outcome of unstartedOutcomes) unstarted.inc({ outcome }, 0);
   const observe: HostObserver = {
     call: (method, ms, code) => calls.observe({ method, code }, ms / 1000),

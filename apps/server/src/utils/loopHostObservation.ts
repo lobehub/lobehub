@@ -23,12 +23,36 @@ type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
 
 /**
  * What became of a new topic whose agent is set to the Go engine. `chosen` runs there. The others
- * run on the previous engine: new topics are switched off (`switch_off`), nobody could read whether
- * they are (`switch_unreadable`), this server has no Go engine (`not_deployed`), or the Go engine
- * cannot serve what started the topic (`unsupported`).
+ * run on the previous engine. The first reason that applies is counted, in this order. What the Go
+ * engine cannot run comes before the switch, so that `switch_off` are the topics that only the
+ * switch keeps off it.
  */
-export type NewTopicOutcome =
-  'chosen' | 'not_deployed' | 'switch_off' | 'switch_unreadable' | 'unsupported';
+export const newTopicOutcomes = [
+  'chosen',
+  /** This server has no Go engine. */
+  'not_deployed',
+  /** The visitor of a shared agent pays, or is kept apart from its owner. */
+  'visitor',
+  'group',
+  /** Neither the agent nor the caller names a model and its provider. */
+  'no_model',
+  /** The agent is one such as Claude Code, which runs its own engine. */
+  'external_agent',
+  /** The caller starts the turn with a second call. */
+  'no_auto_start',
+  'caller_tools',
+  /** The client does not know the Go engine. */
+  'old_client',
+  'graph_agent',
+  /** Somebody closed the emergency switch. */
+  'switch_off',
+  /** Nobody could read the emergency switch, which counts as closed. */
+  'switch_unreadable',
+  /** Only the user's own computer reaches the provider of the model. */
+  'client_relay',
+] as const;
+
+export type NewTopicOutcome = (typeof newTopicOutcomes)[number];
 
 /**
  * Why a turn ended that this server accepted and the Go engine never had, so the engine reports
