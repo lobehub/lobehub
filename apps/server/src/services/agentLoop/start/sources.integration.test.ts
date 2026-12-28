@@ -7,12 +7,12 @@
  * Runs like parity.integration.test.ts.
  */
 import type { ContextReplaySnapshot } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
-import { agentDocuments, agents, messages } from '@/database/schemas';
+import { agentDocuments, agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { redisService } from '@/server/services/redis';
 
@@ -20,7 +20,6 @@ import {
   agentId,
   leadGroup,
   now,
-  operationsOf,
   rowsOf,
   type Scenario,
   type Stage,
@@ -59,10 +58,15 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
 
   beforeAll(async () => {
     redis = new Redis(redisUrl!);
+    // Answers have the same IDs in every run of this file.
+    const left = await redis.keys(`loop:context:*:${userId}:*`);
+    if (left.length > 0) await redis.del(...left);
     players = await openPlayers(database, redisUrl!, redis);
   }, 300_000);
   afterAll(() => players?.close());
 
+  // Not the ID of the document: Markdown escapes the underscores in it.
+  const bindingId = (n: SQL) => sql`('00000000-0000-4000-8000-' || lpad((${n})::text, 12, '0'))`;
   /**
    * A higher number is more recent, and the prompt lists the most recent ones. It
    * names their IDs, so both engines get the same. All are older than the conversation.
@@ -73,14 +77,14 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
         (id, file_type, filename, source, source_type, title, content, total_char_count,
           total_line_count, user_id)
       SELECT 'docs_flow_' || n, 'markdown', 'note-' || n || '.md', 'test://note-' || n, 'agent',
-        'Note ' || n, 'The text of note ' || n || ', which follows docs_flow_' || n + 2, 10, 1,
+        'Note ' || n, 'The text of note ' || n || ', which follows ' || ${bindingId(sql`n + 2`)}, 10, 1,
         ${userId}
       FROM generate_series(0, ${many - 1}::int) n
     `);
     await db.execute(sql`
       INSERT INTO agent_documents
         (id, agent_id, document_id, policy_load, created_at, updated_at, user_id)
-      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${seededAt.toISOString()},
+      SELECT ${bindingId(sql`n`)}::uuid, ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${seededAt.toISOString()},
         ${seededAt.toISOString()}::timestamptz + n * interval '1 second', ${userId}
       FROM generate_series(0, ${many - 1}::int) n
     `);
@@ -92,10 +96,11 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
       .where(eq(agentDocuments.documentId, `docs_flow_${index}`));
     return row.id;
   };
-  const lose = async (db: LobeChatDatabase, index: number) => {
+  /** Unless it counts as changed, the note stays where it was among the recent ones. */
+  const lose = async (db: LobeChatDatabase, index: number, changed = false) => {
     await db
       .update(agentDocuments)
-      .set({ accessSelf: 0 })
+      .set({ accessSelf: 0, ...(!changed && { updatedAt: sql`${agentDocuments.updatedAt}` }) })
       .where(eq(agentDocuments.id, await bindingOf(db, index)));
   };
   const losses = [
@@ -113,12 +118,6 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
       },
     ],
   ] as const;
-  /**
-   * The next question starts with a new list of documents. While the cache of the
-   * vendor may still hold the old one, a note tells what became of it instead.
-   */
-  const waitADay = (db: LobeChatDatabase) =>
-    db.update(messages).set({ createdAt: sql`${messages.createdAt} - interval '1 day'` });
   const goOn = async ({ send, until }: Stage) => {
     await send({
       clientIds: players.newIds(),
@@ -200,10 +199,10 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
     // Only in the text of the other.
     ['that a tool result named', 5, false, false],
     ['that the prompt listed', many - 1, false, false],
-    ['that the model never saw', 0, true, true],
-    // The note about the changes would name it.
-    ['that the model never saw, right after the answer', 0, false, true],
-  ])('goes on after the user lost a note %s', async (_name, lost, later, unseen) => {
+    ['that the model never saw', 0, true, false],
+    // Now it is one of the recent ones, which the prompt lists.
+    ['that the model never saw, and that has just changed', 0, false, true],
+  ])('goes on after the user lost a note %s', async (_name, lost, stays, changed) => {
     const played = await players.compare(() => ({
       ...reading(3, { text: first }, { text: 'It is 13.' }),
       act: async (stage) => {
@@ -211,14 +210,13 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
         const { found } = await kept(stage.db);
         const sources = new Set([...found.values()].flatMap(({ sourceIds }) => sourceIds));
         expect(sources).toContain(`document:${await bindingOf(stage.db, 5)}`);
-        expect(sources.has(`document:${await bindingOf(stage.db, lost)}`)).toBe(!unseen);
-        await lose(stage.db, lost);
-        if (later) await waitADay(stage.db);
+        expect(sources.has(`document:${await bindingOf(stage.db, lost)}`)).toBe(lost !== 0);
+        await lose(stage.db, lost, changed);
         await goOn(stage);
       },
     }));
     expect(played.requests[2].body).toContain('The text of note 3');
-    expect(last(played).includes(first)).toBe(later);
+    expect(last(played).includes(first)).toBe(stays);
   });
 
   describe.each(losses)('a note that %s', (_name, lose) => {
@@ -263,40 +261,26 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
       let db: LobeChatDatabase;
       const { prepare, replies } = reading(
         3,
-        {
-          calls: [
-            {
-              args: { agentId: member, instruction: 'Add them.' },
-              id: 'call_3',
-              name: 'builtin-group-management____speak',
-            },
-          ],
-        },
-        { text: 'The end.' },
+        { text: first },
+        // The other agent loses its note while this one works.
+        { calls: [look('call_3')], meanwhile: () => lose(db, 3), text: 'I look.' },
+        { text: 'It is 13.' },
       );
-      const script: Record<string, Reply[]> = {
-        // The other agent loses its note while this one works with what it said.
-        MEMBER: [
-          { calls: [look('call_4')], meanwhile: () => lose(db, 3), text: 'I look.' },
-          { text: 'It is 13.' },
-        ],
-        SUPERVISOR: replies,
-      };
-      const speakerOf = (body: string) => (body.includes('ROLE_MEMBER') ? 'MEMBER' : 'SUPERVISOR');
       return {
-        act: async ({ db }) => {
-          await vi.waitFor(
-            async () => {
-              const runs = await operationsOf(db);
-              expect(runs.length).toBeGreaterThan(1);
-              expect(runs.every(({ status }) => status === 'done')).toBe(true);
-              expect((await rowsOf(db)).map(({ content }) => content)).toContain('The end.');
-            },
-            { interval: 100, timeout: 45_000 },
-          );
+        act: async ({ send, until }) => {
+          await until('done');
+          await send({
+            agentId: member,
+            appContext: { groupId, topicId } as never,
+            clientIds: players.newIds(),
+            prompt: 'And you?',
+            userInterventionConfig: { approvalMode: 'headless' },
+          });
+          await until('done');
           const { found } = await kept(db);
           const answers = (await rowsOf(db)).filter(({ agentId }) => agentId === member);
           const own = answers.flatMap(({ id }) => found.get(id)?.sourceIds ?? []);
+          expect(own.length).toBeGreaterThan(0);
           expect(own.filter((id) => id.startsWith('document:'))).toEqual([]);
         },
         agent: { systemRole: 'ROLE_SUPERVISOR' },
@@ -309,15 +293,17 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
             .set({ chatConfig: { enableAgentMode: true }, systemRole: 'ROLE_MEMBER' })
             .where(and(eq(agents.id, member), eq(agents.userId, userId)));
         },
-        replies: [],
-        replyTo: (body) => script[speakerOf(body)].shift(),
+        replies,
         send: { appContext: { groupId, orchestrationRole: 'supervisor', topicId } as never },
-        speakerOf,
       };
     });
     const asked = played.requests.filter(({ body }) => body.includes('ROLE_MEMBER'));
     expect(asked).toHaveLength(2);
-    for (const { body } of asked) expect(body).toContain('The text of note 3');
+    // It may not read what the answer before it depends on, so it gets none of it.
+    for (const { body } of asked) {
+      expect(body).not.toContain('The text of note 3');
+      expect(body).not.toContain(first);
+    }
   });
 
   describe.each([
@@ -341,7 +327,6 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
           }),
         );
         await lose(db, lost);
-        await waitADay(db);
         await goOn(stage);
       },
       prepare: seed,

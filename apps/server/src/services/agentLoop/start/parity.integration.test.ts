@@ -195,7 +195,7 @@ vi.mock('./look', async (original) => {
 });
 
 /** The sandbox of a conversation, with a browser that opens every page. */
-const inSandbox = vi.hoisted(() => ({ commands: [] as string[][] }));
+const inSandbox = vi.hoisted(() => ({ plays: [] as string[][][] }));
 vi.mock('@/server/services/toolExecution/serverRuntimes/conversationSandbox', () => ({
   openConversationSandbox: async () => ({
     sandbox: {
@@ -203,7 +203,7 @@ vi.mock('@/server/services/toolExecution/serverRuntimes/conversationSandbox', ()
         const [, batch] = /printf '%s' '(\[.*\])' \| agent-browser/.exec(command)!;
         // A quote inside the argument is closed, escaped and opened again.
         const commands: string[][] = JSON.parse(batch.replaceAll(String.raw`'\''`, "'"));
-        inSandbox.commands.push(...commands);
+        inSandbox.plays.at(-1)!.push(...commands);
         const results = commands.map((command) => ({
           command,
           error: null,
@@ -580,7 +580,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
           plugins: ['lobe-browser'],
         },
         prepare: async () => {
-          inSandbox.commands.length = 0;
+          inSandbox.plays.push([]);
           await db.insert(userSettings).values({ id: userId, market });
         },
         replies,
@@ -600,8 +600,10 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       expect(requests[1].body).toContain('lobe-browser____navigate');
       expect(requests[3].body).toContain('Opened https://numbers.test/');
       expect(requests[3].body).toContain('heading \\"Six');
+      const [previous, go] = inSandbox.plays.splice(0);
+      expect(previous.map(([name]) => name)).toEqual(expect.arrayContaining(['open', 'snapshot']));
+      expect(go).toEqual(previous);
       // Not a command of a device either.
-      expect(inSandbox.commands.map(([name]) => name)).toEqual(['open', 'snapshot']);
       expect(vendor.engineCalls).toEqual([]);
     });
   });
