@@ -245,6 +245,27 @@ describe('resolveRunCredentialSpawnEnv (anthropic-relay)', () => {
     expect(result.kind).toBe('reject');
     expect(JSON.stringify(result)).not.toContain(RELAY_TOKEN);
   });
+
+  it('fails closed if claude-oauth-local-proxy reaches spawnEnv directly without a loopback proxy', async () => {
+    const result = await resolveRunCredentialSpawnEnv(
+      'claude-code',
+      {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2026-06-01T04:00:00.000Z',
+          token: 'sk-ant-oat-never-direct',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+      options(),
+    );
+
+    expect(result).toEqual({
+      kind: 'reject',
+      reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
+    });
+    expect(JSON.stringify(result)).not.toContain('sk-ant-oat-never-direct');
+  });
 });
 
 describe('resolveAgentCredentialSpawnEnv (installed Claude Code credential)', () => {

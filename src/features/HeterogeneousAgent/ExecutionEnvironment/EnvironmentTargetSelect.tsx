@@ -27,6 +27,7 @@ import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCr
 import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import { SelectActionRow, SelectRowIcon } from '@/features/DeviceManager/SelectRow';
 import {
   devicePoolForAgent,
   ExecutionTargetIcon,
@@ -41,7 +42,6 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { sx } from '@/styles/sx';
 
 import { getEnvironmentDeviceStatus, groupEnvironmentTargets } from './environmentTargets';
 import type { ExecutionScope, ScopedTarget } from './executionScope';
@@ -52,7 +52,6 @@ const FOLLOW_VALUE = 'follow';
 const SEARCH_THRESHOLD = 7;
 
 const styles = stylex.create({
-  dot: { borderRadius: '50%', flexShrink: 0, height: 6, width: 6 },
   footerButton: {
     alignItems: 'center',
     backgroundColor: { ':hover': cssVar.colorFillTertiary, 'default': 'transparent' },
@@ -71,6 +70,9 @@ const styles = stylex.create({
   // Lets a long name shorten instead of pushing the status out of the list.
   itemText: { minWidth: 0 },
   groupHint: { color: cssVar.colorTextTertiary, fontWeight: 400, marginInlineStart: 8 },
+  // The Select sets its fixed width as an inline min-width too, which would beat
+  // the popup's max-width and push the row ends off a phone screen.
+  popup: { minWidth: '0 !important' },
   select: { flex: '1', minWidth: 200 },
 });
 
@@ -78,7 +80,7 @@ const styles = stylex.create({
 // instead of the taller one the two-line pickers need.
 const selectClassNames = {
   itemText: stylex.props(styles.itemText).className,
-  popup: executionTargetSelectClassNames.popup,
+  popup: `${executionTargetSelectClassNames.popup} ${stylex.props(styles.popup).className}`,
   value: executionTargetSelectClassNames.value,
 };
 
@@ -149,19 +151,33 @@ const EnvironmentTargetSelect = ({
       : name;
   };
 
-  /** `fixedName`: a built-in choice's short name; only the note after it gives way. */
-  const renderRow = (icon: ReactNode, name: string, extra?: ReactNode, fixedName = false) => (
-    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, width: '100%' }}>
-      {icon}
-      <Text ellipsis style={fixedName ? { flex: 'none' } : undefined} weight={500}>
+  const renderRow = (
+    icon: ReactNode,
+    name: string,
+    extra?: ReactNode,
+    options: {
+      /** A built-in choice's short name; only the note after it gives way. */
+      fixedName?: boolean;
+      status?: { color: string; label: string };
+    } = {},
+  ) => (
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={8}
+      style={{ minWidth: 0, width: '100%' }}
+      title={options.status?.label}
+    >
+      <SelectRowIcon status={options.status}>{icon}</SelectRowIcon>
+      <Text ellipsis style={options.fixedName ? { flex: 'none' } : undefined} weight={500}>
         {name}
       </Text>
       {extra}
     </Flexbox>
   );
 
-  // The tag belongs to the machine's name; the status sits at the row's end, so
-  // the statuses of a long list line up and can be scanned in one column.
+  // The status is a dot on the icon, named on hover. Only a machine with a
+  // problem also says so in words.
   const renderDevice = (device: DeviceListItem) => {
     const status = getEnvironmentDeviceStatus(device);
 
@@ -178,19 +194,16 @@ const EnvironmentTargetSelect = ({
             {t('chat:heteroAgent.executionTarget.codingPlanTag')}
           </Tag>
         )}
-        <Flexbox
-          horizontal
-          align={'center'}
-          flex={'none'}
-          gap={6}
-          style={{ marginInlineStart: 'auto' }}
-        >
-          <span aria-hidden {...sx(styles.dot, { backgroundColor: status.color })} />
-          <Text fontSize={12} type={'secondary'}>
+        {status.isProblem && (
+          <Text
+            fontSize={12}
+            style={{ color: status.color, flex: 'none', marginInlineStart: 'auto' }}
+          >
             {t(status.labelKey)}
           </Text>
-        </Flexbox>
+        )}
       </>,
+      { status: { color: status.color, label: t(status.labelKey) } },
     );
   };
 
@@ -224,7 +237,7 @@ const EnvironmentTargetSelect = ({
       <ExecutionTargetIcon target={target} />,
       fixedTargets[target].name,
       fixedTargets[target].extra,
-      true,
+      { fixedName: true },
     );
 
   const fixedOption = (
@@ -260,10 +273,9 @@ const EnvironmentTargetSelect = ({
     ...groups.connected.map(deviceOption),
   ];
   const offlineExpanded = showOffline || !!search.trim();
-  // Group labels carry the rows that act instead of selecting: a press there
-  // must not reach the list, which would close it.
+  // Group labels carry the rows that act instead of selecting.
   const actionGroup = (content: ReactNode) => ({
-    label: <div onPointerDown={(event) => event.stopPropagation()}>{content}</div>,
+    label: <SelectActionRow>{content}</SelectActionRow>,
     options: [],
   });
 
@@ -356,11 +368,13 @@ const EnvironmentTargetSelect = ({
       ? [
           {
             label: (
-              <OfflineDevicesToggle
-                count={groups.offline.length}
-                expanded={offlineExpanded}
-                onToggle={() => setShowOffline((v) => !v)}
-              />
+              <SelectActionRow>
+                <OfflineDevicesToggle
+                  count={groups.offline.length}
+                  expanded={offlineExpanded}
+                  onToggle={() => setShowOffline((v) => !v)}
+                />
+              </SelectActionRow>
             ),
             options: offlineExpanded ? groups.offline.map(deviceOption) : [],
           },
@@ -382,7 +396,9 @@ const EnvironmentTargetSelect = ({
           navigate('/settings/devices');
         }}
       >
-        <Icon icon={SettingsIcon} />
+        <SelectRowIcon>
+          <Icon icon={SettingsIcon} />
+        </SelectRowIcon>
         {t('settingAgent.envPage.device.manageDevices')}
       </button>,
     ),

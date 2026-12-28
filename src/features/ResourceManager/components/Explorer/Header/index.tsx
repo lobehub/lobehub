@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionIcon, confirmModal, cssVar, Flexbox, toast } from '@lobehub/ui';
-import { BookMinusIcon, FileBoxIcon, Trash2Icon } from 'lucide-react';
+import { BookMinusIcon, FileBoxIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -61,8 +61,6 @@ const Header = memo(() => {
   const isMobile = useIsMobile();
   const mobile = isMobileSurface();
   const [searching, setSearching] = useState(false);
-  // The open search field takes the place of the view controls on a phone.
-  const hideViewControls = isMobile && searching;
   const total = useFileStore((s) => s.total);
   const selectCount = getExplorerSelectedCount({
     selectAllState,
@@ -190,11 +188,12 @@ const Header = memo(() => {
   );
 
   const categoryRow = mobile && !libraryId && !hasSelected;
+  // The open field takes its own row, so what is selected in the results keeps its actions above.
+  const searchRow = isMobile && searching;
 
   const header = (
     <NavHeader
       left={leftContent}
-      style={categoryRow ? undefined : { borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
       right={
         <>
           {/*
@@ -204,36 +203,47 @@ const Header = memo(() => {
             the chips live here instead, and a standing filter stays visible in
             both views.
           */}
-          {viewMode === 'list' && !hideViewControls && <SourceFilter />}
-          <SearchInput onExpandedChange={setSearching} />
-          {!hideViewControls && (
-            <>
-              <SortDropdown />
-              <BatchActionsDropdown selectCount={selectCount} onActionClick={onActionClick} />
-              <ViewSwitcher />
-            </>
+          {viewMode === 'list' && <SourceFilter />}
+          {!isMobile && <SearchInput />}
+          {isMobile && !searching && (
+            <ActionIcon
+              icon={SearchIcon}
+              size={headerActionSize}
+              title={t('FileManager.search.placeholder')}
+              onClick={() => setSearching(true)}
+            />
           )}
+          <SortDropdown />
+          <BatchActionsDropdown selectCount={selectCount} onActionClick={onActionClick} />
+          <ViewSwitcher />
           <Flexbox style={{ marginLeft: isMobile ? 4 : 8 }}>
             {/* A phone header has no room for the labelled button. */}
             <AddButton iconOnly={isMobile} />
           </Flexbox>
         </>
       }
+      style={
+        categoryRow || searchRow
+          ? undefined
+          : { borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }
+      }
     />
   );
 
-  if (!categoryRow) return header;
+  if (!categoryRow && !searchRow) return header;
 
   return (
     <>
       {header}
       <Flexbox
         flex={'none'}
+        gap={8}
         paddingBlock={'0 8px'}
         paddingInline={16}
         style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
       >
-        <DriveCategoryTabs />
+        {searchRow && <SearchInput block onExpandedChange={setSearching} />}
+        {categoryRow && <DriveCategoryTabs />}
       </Flexbox>
     </>
   );
