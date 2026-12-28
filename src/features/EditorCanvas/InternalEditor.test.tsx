@@ -1051,71 +1051,13 @@ describe('InternalEditor', () => {
     });
   });
 
-  describe('virtualized surface', () => {
-    const body = (lines: string[]) =>
-      JSON.stringify({
-        root: {
-          children: lines.map((text) => ({
-            children: [
-              { detail: 0, format: 0, mode: 'normal', style: '', text, type: 'text', version: 1 },
-            ],
-            direction: null,
-            format: '',
-            indent: 0,
-            textFormat: 0,
-            textStyle: '',
-            type: 'paragraph',
-            version: 1,
-          })),
-          direction: null,
-          format: '',
-          indent: 0,
-          type: 'root',
-          version: 1,
-        },
-      });
-
-    it('renders the virtualized surface in place of the standard one', async () => {
-      const { container } = render(<MinimalTestWrapper virtualized={{}} />);
-
-      await act(async () => {
-        await moment();
-      });
-
-      expect(container.querySelector('[data-virtual-editor]')).not.toBeNull();
-      expect(container.querySelector('[data-lobe-editor-variant="document"]')).not.toBeNull();
-    });
-
-    it('reports onInit once the document editor exists, so the body loads as usual', async () => {
-      const onInit = vi.fn((editor: IEditor) => {
-        editor.setDocument('json', body(['first line', 'second line']));
-      });
-      const { container } = render(<MinimalTestWrapper virtualized={{}} onInit={onInit} />);
-
-      await waitFor(() => expect(onInit).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(container.textContent).toContain('second line'));
-    });
-  });
-
-  // A room page keeps its editor mounted under display:none behind the stored body
-  // until the room fills it. Layout below is simulated: a box under display:none has
-  // none. The virtualized surface used to measure every row there at zero height and
-  // lay out again without end (React #185); it now waits for a layout box.
-  describe('virtualized surface in a hidden body host', () => {
-    const ROWS = 300;
-    const longBody = JSON.stringify({
+  // A Lexical JSON document of one paragraph per line.
+  const paragraphsBody = (lines: string[]) =>
+    JSON.stringify({
       root: {
-        children: Array.from({ length: ROWS }, (_, index) => ({
+        children: lines.map((text) => ({
           children: [
-            {
-              detail: 0,
-              format: 0,
-              mode: 'normal',
-              style: '',
-              text: `Line ${index}`,
-              type: 'text',
-              version: 1,
-            },
+            { detail: 0, format: 0, mode: 'normal', style: '', text, type: 'text', version: 1 },
           ],
           direction: null,
           format: '',
@@ -1132,6 +1074,37 @@ describe('InternalEditor', () => {
         version: 1,
       },
     });
+
+  describe('virtualized surface', () => {
+    it('renders the virtualized surface in place of the standard one', async () => {
+      const { container } = render(<MinimalTestWrapper virtualized={{}} />);
+
+      await act(async () => {
+        await moment();
+      });
+
+      expect(container.querySelector('[data-virtual-editor]')).not.toBeNull();
+      expect(container.querySelector('[data-lobe-editor-variant="document"]')).not.toBeNull();
+    });
+
+    it('reports onInit once the document editor exists, so the body loads as usual', async () => {
+      const onInit = vi.fn((editor: IEditor) => {
+        editor.setDocument('json', paragraphsBody(['first line', 'second line']));
+      });
+      const { container } = render(<MinimalTestWrapper virtualized={{}} onInit={onInit} />);
+
+      await waitFor(() => expect(onInit).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(container.textContent).toContain('second line'));
+    });
+  });
+
+  // A room page keeps its editor mounted under display:none behind the stored body
+  // until the room fills it. Layout below is simulated: a box under display:none has
+  // none. The virtualized surface used to measure every row there at zero height and
+  // lay out again without end (React #185); it now waits for a layout box.
+  describe('virtualized surface in a hidden body host', () => {
+    const ROWS = 300;
+    const longBody = paragraphsBody(Array.from({ length: ROWS }, (_, index) => `Line ${index}`));
 
     const hasNoBox = (element: Element | null) => {
       for (let node = element as HTMLElement | null; node; node = node.parentElement) {
