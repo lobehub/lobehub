@@ -160,6 +160,27 @@ describe('AgentOperationModel coverage', () => {
     expect(row.metadata).toMatchObject({ keep: 'value' });
   });
 
+  it('keeps the reason of the claim through the later phases', async () => {
+    const operationId = 'op-cov-abandon-reason';
+    const readMark = async () => {
+      const row = await model.findById(operationId);
+      return (row?.metadata as { abandonment?: Record<string, unknown> } | null)?.abandonment;
+    };
+    await model.recordStart({ operationId });
+    await model.claimForAbandonment(operationId, 'inactivity_watchdog');
+
+    await model.markAbandonmentHandoffPending(operationId, { parentOperationId: 'op-parent' });
+    expect(await readMark()).toEqual({
+      at: expect.any(String),
+      handoff: { parentOperationId: 'op-parent' },
+      phase: 'handoff_pending',
+      reason: 'inactivity_watchdog',
+    });
+
+    await model.markAbandonmentFinalized(operationId);
+    expect(await readMark()).toEqual({ phase: 'finalized', reason: 'inactivity_watchdog' });
+  });
+
   it('ignores abandonment marks for an operation owned by another user', async () => {
     await model.recordStart({ operationId: 'op-cov-abandon-foreign' });
     const otherModel = new AgentOperationModel(serverDB, 'agent-operation-cov-user-2');

@@ -1,7 +1,7 @@
 'use client';
 
-import { ActionIcon, Button, Flexbox } from '@lobehub/ui';
-import { FolderOpenIcon, Trash2Icon } from 'lucide-react';
+import { Button, Flexbox, Icon } from '@lobehub/ui';
+import { FolderOpenIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,12 +10,14 @@ import {
   GitHubSkillUpdate,
   hasGitHubSource,
 } from '@/features/AgentSkillDetail/GitHubSkillUpdate';
+import { usePortalShareUrl } from '@/features/Portal/components/PortalMoreMenu/shareUrl';
+import type { PortalMoreMenuConfig } from '@/features/Portal/components/PortalMoreMenu/types';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageableChecker } from '@/hooks/useResourceManageable';
 
 import { skillVersionOptions } from '../SkillSync/skillSyncView';
 import { useSkillSyncRun } from '../SkillSync/useSkillSync';
-import AccessSwitches from './AccessSwitches';
+import AccessRow from './AccessRow';
 import MoveToAssistantNote from './MoveToAssistantNote';
 import PanelHero from './PanelHero';
 import { PanelContent } from './SidePanel';
@@ -25,7 +27,6 @@ import StatusLabel from './StatusLabel';
 import SyncNote from './SyncNote';
 import type { Assistant } from './useAssistants';
 import { useDeleteSkills } from './useDeleteSkills';
-import { canSwitchAgents, useSkillAccess } from './useSkillCenter';
 
 interface SkillPanelProps {
   assistants: Assistant[];
@@ -37,9 +38,8 @@ interface SkillPanelProps {
 
 /** One skill of the library or of this computer: who can use it, and what it says. */
 const SkillPanel = ({ assistants, card, onClose, viewedFrom }: SkillPanelProps) => {
-  const { t } = useTranslation(['setting', 'common']);
+  const { t } = useTranslation('setting');
   const { entry, item, view } = card;
-  const access = useSkillAccess();
   const run = useSkillSyncRun();
   const { allowed: canEdit } = usePermission('edit_own_content');
   const isManageable = useResourceManageableChecker();
@@ -50,39 +50,45 @@ const SkillPanel = ({ assistants, card, onClose, viewedFrom }: SkillPanelProps) 
   // What is on screen: a version that was picked, else the library's, else the folder.
   const dir = version ? version.dir : item ? undefined : (entry?.dir ?? entry?.duplicates?.[0]);
   const folder = dir ?? entry?.dir;
+  const copyLink = usePortalShareUrl(item && `/skills/${item.id}`);
+  const menu: PortalMoreMenuConfig = {
+    copyLink,
+    delete: onDelete,
+    extraItems: folder
+      ? [
+          {
+            icon: <Icon icon={FolderOpenIcon} />,
+            key: 'openFolder',
+            label: t('skillSync.action.openFolder'),
+            onClick: () => run.openFolder(folder),
+          },
+        ]
+      : undefined,
+  };
 
   return (
     <PanelContent
+      title={card.title}
       actions={
-        <>
-          {item && hasGitHubSource(item) && (
-            <>
-              <GitHubSkillUpdate skill={item} />
-              <GitHubSkillSource skill={item} />
-            </>
-          )}
-          {folder && (
-            <ActionIcon
-              icon={FolderOpenIcon}
-              size={'small'}
-              title={t('skillSync.action.openFolder')}
-              onClick={() => run.openFolder(folder)}
-            />
-          )}
-          {onDelete && (
-            <ActionIcon
-              icon={Trash2Icon}
-              size={'small'}
-              title={t('common:delete')}
-              onClick={onDelete}
-            />
-          )}
-        </>
+        item &&
+        hasGitHubSource(item) && (
+          <>
+            <GitHubSkillUpdate skill={item} />
+            <GitHubSkillSource skill={item} />
+          </>
+        )
       }
       onClose={onClose}
     >
-      <Flexbox gap={20} padding={16}>
-        <PanelHero description={card.description} name={card.name} title={card.title}>
+      <Flexbox flex={'none'} gap={16} paddingBlock={'16px 8px'} paddingInline={16}>
+        <PanelHero
+          description={card.description}
+          menu={menu}
+          name={card.name}
+          title={card.title}
+          // A folder on this computer has no version of its own.
+          version={dir ? undefined : item?.latestVersion}
+        >
           <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
             <StatusLabel card={card} />
             {view.action === 'upload' && entry?.dir && (
@@ -130,20 +136,13 @@ const SkillPanel = ({ assistants, card, onClose, viewedFrom }: SkillPanelProps) 
               onMoved={onClose}
             />
           )}
-        <AccessSwitches
-          agents={card.agents}
-          assistantIds={card.assistantIds}
-          assistants={assistants.filter(({ mine }) => mine)}
-          disabled={!canEdit || !canSwitchAgents(card)}
-          onAssistant={(id, on) => access.setAssistant(card, id, on)}
-          onLocalAgent={(id, on) => access.setLocalAgent([card], id, on)}
-        />
-        {dir ? (
-          <LocalSkillBody dir={dir} key={dir} />
-        ) : (
-          item && <LibrarySkillBody id={item.id} key={item.id} />
-        )}
+        <AccessRow assistants={assistants} canEdit={canEdit} card={card} />
       </Flexbox>
+      {dir ? (
+        <LocalSkillBody dir={dir} key={dir} />
+      ) : (
+        item && <LibrarySkillBody id={item.id} key={item.id} />
+      )}
     </PanelContent>
   );
 };
