@@ -70,6 +70,14 @@ html[data-font-antialiasing='off'] * {
   -moz-osx-font-smoothing: auto;
 }
 
+/* A phone shows one full-width page with no panels, so the grey that sets desktop panels
+   apart only dulls it. Light mode uses the container colour; dark is already black. The
+   root element in the selector lets it win over the neutral colour themes. */
+html.mobile:not([data-theme='dark']) {
+  --lobe-color-bg-layout: var(--lobe-color-bg-container);
+  --lobe-color-bg-container-secondary: var(--lobe-color-bg-container);
+}
+
 html.desktop[data-theme='dark'] body {
   background-color: color-mix(in srgb, var(--lobe-color-bg-layout) 50%, transparent);
 }
