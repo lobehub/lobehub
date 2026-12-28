@@ -58,7 +58,7 @@ func run() error {
 	shared.AddHook(counted.Redis())
 	metrics.Pool(registry.Registerer(), "loop_watchdog", pool.Stat)
 	db, turns := store.New(pool), ledger.New(shared, ledger.Config{Deployment: deployment, Worker: "watchdog-" + rand.Text()})
-	w, err := watchdog.New(watchdog.Config{Ledger: turns, Store: db, Metrics: registry, Engine: engine.New(turns, engine.Config{Store: db, Metrics: counted}), Checks: []watchdog.Check{watchdog.Traces(shared, deployment), watchdog.Receipts(shared, deployment)}})
+	w, err := watchdog.New(watchdog.Config{Ledger: turns, Store: db, Metrics: registry, Engine: engine.New(turns, engine.Config{Store: db, Metrics: counted}), Checks: []watchdog.Check{watchdog.Traces(shared, deployment), watchdog.Receipts(shared, deployment), watchdog.Memory(shared)}})
 	if err != nil {
 		return err
 	}

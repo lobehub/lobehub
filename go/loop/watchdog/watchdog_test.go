@@ -445,6 +445,18 @@ func TestTracesThatNobodyWrites(t *testing.T) {
 	}
 }
 
+func TestHowFullRedisIs(t *testing.T) {
+	w := newWorld(t)
+	dog := w.watchdog(Memory(w.db))
+	scan(dog)
+	if used := dog.gauges["redis_used_bytes"]; used < 1<<18 {
+		t.Fatal(dog.gauges)
+	}
+	if used, limit := memory("# Memory\r\nused_memory:3000\r\nused_memory_human:3K\r\nmaxmemory:5000\r\nmaxmemory_policy:noeviction\r\n"); used != 3000 || limit != 5000 {
+		t.Fatal(used, limit)
+	}
+}
+
 // wait parks a turn without a limit.
 func (w *world) wait(id string) {
 	w.t.Helper()

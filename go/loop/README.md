@@ -186,13 +186,13 @@ The worker, the watchdog and the gateway serve Prometheus metrics at
 not be public. The older paths with a token serve the same: the worker's and the
 watchdog's `/internal/v1/metrics`, and the gateway's `/internal/v1/admin/metrics`.
 
-| Series                            | Content                                                                                                      |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `lobehub_agent_*{engine="go-v1"}` | What means the same in both engines. LobeHub Server exports them with `engine="legacy"`                      |
-| `loop_worker_*`                   | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host |
-| `loop_watchdog_*`                 | The queue, turns that are not settled, traces that are not written, and what the watchdog repaired or ended  |
-| `loop_gateway_*`                  | Connections, publishers, devices, bridges                                                                    |
-| `loop_build_info`                 | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`              |
+| Series                            | Content                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `lobehub_agent_*{engine="go-v1"}` | What means the same in both engines. LobeHub Server exports them with `engine="legacy"`                                        |
+| `loop_worker_*`                   | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host                   |
+| `loop_watchdog_*`                 | The queue, turns that are not settled, traces that are not written, how full Redis is, and what the watchdog repaired or ended |
+| `loop_gateway_*`                  | Connections, publishers, devices, bridges                                                                                      |
+| `loop_build_info`                 | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`                                |
 
 [`metrics/shared.json`](metrics/shared.json) names the series and labels that
 both engines have, and [`metrics/stream.json`](metrics/stream.json) what they

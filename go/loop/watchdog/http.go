@@ -86,6 +86,8 @@ var helps = map[string]string{
 	"traces_overdue":                    "Those of them that wait for more than 5 minutes.",
 	"receipts_waiting":                  "Late results of devices that LobeHub has not taken yet.",
 	"receipts_undelivered":              "Those of them that were refused at least 8 times.",
+	"redis_used_bytes":                  "Memory that Redis uses.",
+	"redis_limit_bytes":                 "Memory that Redis may use. It is full then and refuses every write.",
 	"requeued_turns_total":              "Turns that nobody would have worked on and that were put back into the queue.",
 	"abandoned_turns_total":             "Turns that were ended because they kept losing their worker.",
 	"orphaned_turns_total":              "Waiting turns that were ended because their operation was over.",

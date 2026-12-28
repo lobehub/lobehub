@@ -5,6 +5,8 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -60,6 +62,40 @@ func Receipts(db *redis.Client, deployment string) Check {
 		}
 		return nil
 	}}
+}
+
+// Memory tells how full Redis is. It evicts nothing, so once it is full no turn
+// can be saved any more. A server without a limit has none to show, and one that
+// does not say is no outage.
+func Memory(db *redis.Client) Check {
+	return Check{Name: "memory", Every: 30 * time.Second, Run: func(ctx context.Context, w *Watchdog) error {
+		info, err := db.Info(ctx, "memory").Result()
+		var refused redis.Error
+		if errors.As(err, &refused) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		used, limit := memory(info)
+		w.Gauge("redis_used_bytes", used)
+		if limit > 0 {
+			w.Gauge("redis_limit_bytes", limit)
+		}
+		return nil
+	}}
+}
+
+func memory(info string) (used, limit float64) {
+	for line := range strings.Lines(info) {
+		name, value, _ := strings.Cut(strings.TrimSpace(line), ":")
+		switch name {
+		case "used_memory":
+			used, _ = strconv.ParseFloat(value, 64)
+		case "maxmemory":
+			limit, _ = strconv.ParseFloat(value, 64)
+		}
+	}
+	return used, limit
 }
 
 const (
