@@ -1,4 +1,8 @@
-import { HETERO_BRAIN_EXEC_RUNTIME, HETERO_HAND_PROXY_RUNTIME } from '@lobechat/types';
+import {
+  HETERO_BRAIN_EXEC_RUNTIME,
+  HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
+  HETERO_HAND_PROXY_RUNTIME,
+} from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as DispatchUtils from './utils';
@@ -445,6 +449,81 @@ describe('dispatchBrainHandRun', () => {
       expect(dispatched.handTools).toBeUndefined();
       expect(dispatched.systemPrompt).toContain('lh device read');
       expect(dispatched.systemPrompt).toContain('MacBook Pro');
+    });
+
+    it('fails closed when claude-oauth-local-proxy is dispatched to a Brain node without hetero-brain-local-proxy-v1', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      const { deps, prepared, run } = createBaseInput();
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: {
+            provider: 'claude-code',
+            secret: {
+              expiresAt: '2027-01-01T00:00:00Z',
+              token: 'sk-ant-oat-local-proxy',
+              type: 'claude-oauth-local-proxy',
+            },
+          },
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toMatchObject({ success: false });
+      expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    });
+
+    it('dispatches claude-oauth-local-proxy when the Brain node advertises hetero-brain-local-proxy-v1', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: {
+          supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME, HETERO_BRAIN_LOCAL_PROXY_RUNTIME],
+        },
+      });
+      mocks.findByDeviceId.mockResolvedValue({
+        defaultCwd: '/Users/dev/project',
+        deviceId: 'dev_hand_mac',
+        friendlyName: 'MacBook Pro',
+        platform: 'darwin',
+      });
+      const { deps, prepared, run } = createBaseInput();
+      const localProxyCredential = {
+        provider: 'claude-code' as const,
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-local-proxy',
+          type: 'claude-oauth-local-proxy' as const,
+        },
+      };
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          planPurchaseId: 'pur_claude_1',
+          runCredential: localProxyCredential,
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toBeUndefined();
+      expect(mocks.dispatchAgentRun.mock.calls[0][0]).toMatchObject({
+        deviceId: 'dev_brain_1',
+        runCredential: localProxyCredential,
+      });
     });
 
     it('injects lh device exec guidance into systemContext for non-Claude providers (e.g. Codex)', async () => {
