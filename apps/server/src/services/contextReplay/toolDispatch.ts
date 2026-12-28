@@ -5,6 +5,7 @@ import type { LobeToolManifest } from '@lobechat/context-engine';
 import { assertToolDispatchPolicy } from '@lobechat/mecha';
 import type { ContextReplayExecutionBinding } from '@lobechat/types';
 import {
+  EVERY_API_RESOLVE_CONTEXT,
   getOptedInPluginIds,
   normalizeBuiltinToolIdentifier,
   resolveAgentAgencyConfig,
@@ -107,7 +108,7 @@ const findCurrentManifest = (identifier: string): LobeToolManifest | undefined =
   const tool = builtinTools.find(
     (item) => item.identifier === normalizeBuiltinToolIdentifier(identifier),
   );
-  const merged = tool?.resolveManifest?.({ libraryToolsMerged: true });
+  const merged = tool?.resolveManifest?.(EVERY_API_RESOLVE_CONTEXT);
   if (!tool || !merged) return tool?.manifest as LobeToolManifest | undefined;
   return { ...tool.manifest, api: [...tool.manifest.api, ...merged.api] } as LobeToolManifest;
 };

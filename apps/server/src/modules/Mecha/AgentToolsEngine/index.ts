@@ -120,6 +120,7 @@ export const createServerAgentToolsEngine = (
     model,
     modelAbilities,
     provider,
+    sandboxBrowserReady,
     useApplicationBuiltinSearchTool,
   } = params;
 
@@ -180,6 +181,7 @@ export const createServerAgentToolsEngine = (
     // the page agent was injected (it is left out without a usable sandbox).
     pageScope:
       manifestContext?.scope === 'page' && !!agentConfig.plugins?.includes(PageAgentIdentifier),
+    sandboxBrowserReady,
     useApplicationBuiltinSearchTool,
   });
 
