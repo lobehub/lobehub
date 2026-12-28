@@ -183,7 +183,7 @@ export class TopicSummaryModel {
           or(isNull(topics.trigger), not(inArray(topics.trigger, SYSTEM_TOPIC_TRIGGERS))),
           // One import brings in hundreds of finished CLI sessions, all created "now": summarizing
           // them would spend the user's budget on old conversations.
-          isNull(sql`${topics.metadata}->>'importedFrom'`),
+          sql`NOT COALESCE(jsonb_exists(${topics.metadata}, 'importedFrom'), false)`,
           or(isNull(topics.status), notInArray(topics.status, ['running', 'scheduled'])),
           // Visitor topics are creator-billed only through the share spend
           // gate; the auto-summary worker must never pick them, or a shared
