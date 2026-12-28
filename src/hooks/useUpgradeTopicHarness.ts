@@ -2,6 +2,8 @@ import { confirmModal, toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getGatewayServerConfig } from '@/helpers/gatewayMode';
+import { hasGoEngine } from '@/helpers/topicHarness';
 import { useChatStore } from '@/store/chat';
 import { harnessRefusal } from '@/utils/harnessChangeError';
 
@@ -12,7 +14,11 @@ export const useUpgradeTopicHarness = () => {
     (topicId: string, onUpgraded?: () => unknown) =>
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
-        content: t('actions.confirmNewHarness'),
+        content: t(
+          hasGoEngine(getGatewayServerConfig())
+            ? 'actions.confirmNewHarness'
+            : 'actions.confirmNewHarnessNotDeployed',
+        ),
         okText: t('actions.useNewHarness'),
         onOk: async () => {
           try {
