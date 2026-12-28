@@ -105,12 +105,13 @@ func (Book) Reply(cmd *redis.Cmd) (any, []Move, error) {
 }
 
 // Follow changes the lists. New entries come first: a member that is moved from
-// one list to another is never on none.
+// one list to another is never on none. The record has changed already, so this
+// happens even when the caller gave up meanwhile.
 func (b Book) Follow(ctx context.Context, member string, moves []Move) error {
 	if len(moves) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), durable.Timeout)
 	defer cancel()
 	for _, leaving := range []bool{false, true} {
 		var now []Move

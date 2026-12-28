@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -414,5 +415,95 @@ func TestALargeTurnWaitsForRoom(t *testing.T) {
 	f.lose(l, "large")
 	if c, _, err = l.Next(f.ctx, Room{Most: 3000}); err != nil || c == nil || c.Turn != "large" {
 		t.Fatalf("got %+v %v", c, err)
+	}
+}
+
+// ending does to a change that gives a lease up what the worker does meanwhile:
+// it renews the lease, hears that it has none, and gives the turn up.
+type ending struct {
+	giveUp context.CancelCauseFunc
+	claim  *Claim
+	// mute loses the reply, too.
+	mute bool
+}
+
+func (e *ending) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (e *ending) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (e *ending) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		if c := e.claim; c != nil && err == nil && strings.HasPrefix(cmd.Name(), "eval") {
+			e.claim = nil
+			if _, lost := c.Renew(ctx, false); errors.Is(lost, ErrLost) {
+				e.giveUp(ErrLost)
+			}
+			if e.mute {
+				cmd.SetErr(errDead)
+				return errDead
+			}
+		}
+		return err
+	}
+}
+
+// A lease that its owner gives up is not lost, and the lists still follow.
+func TestARenewalDoesNotDisturbTheEnd(t *testing.T) {
+	for name, end := range map[string]func(context.Context, *Claim) error{
+		"wait":    func(ctx context.Context, c *Claim) error { return c.Wait(ctx, []byte("parked")) },
+		"finish":  func(ctx context.Context, c *Claim) error { return c.Finish(ctx, []byte("end")) },
+		"release": func(ctx context.Context, c *Claim) error { return c.Release(ctx, 0, false) },
+	} {
+		for _, mute := range []bool{false, true} {
+			t.Run(fmt.Sprint(name, " mute ", mute), func(t *testing.T) {
+				f := setup(t)
+				db, err := durable.Open(testredis.URL(t), f.dep, 8)
+				f.ok(err)
+				t.Cleanup(func() { db.Close() })
+				l := New(db, Config{Deployment: f.dep, Worker: "w"})
+				f.start(l, "t")
+				c := f.claimed(l)
+				switch name {
+				case "wait":
+					f.ok(c.Enter(f.ctx, "p", time.Time{}, Change{}))
+				case "finish":
+					f.ok(c.Seal(f.ctx, Change{}))
+				}
+				// Redis has to know the script.
+				f.ok(settleScript.Load(f.ctx, db).Err())
+				ctx, giveUp := context.WithCancelCause(f.ctx)
+				defer giveUp(nil)
+				db.AddHook(&ending{giveUp: giveUp, claim: c, mute: mute})
+				if err := end(ctx, c); err != nil {
+					t.Fatal(err)
+				}
+				if ctx.Err() == nil {
+					t.Fatal("the renewal did not come in between")
+				}
+				if h := f.check(l, "t"); h.Repaired {
+					t.Fatal("a list did not follow")
+				}
+			})
+		}
+	}
+}
+
+// A turn that was given up changes nothing any more.
+func TestNoChangeBeginsAfterTheTurnWasGivenUp(t *testing.T) {
+	f := setup(t)
+	l := f.worker("w", "")
+	f.start(l, "t")
+	c := f.claimed(l)
+	ctx, giveUp := context.WithCancel(f.ctx)
+	giveUp()
+	if err := c.Save(ctx, Change{Set: map[string][]byte{"state": []byte("late")}}); !errors.Is(err, ErrLost) {
+		t.Fatal(err)
+	}
+	f.lose(l, "t")
+	if c = f.claimed(l); c.Parts["state"] != nil {
+		t.Fatal("it was saved")
 	}
 }
