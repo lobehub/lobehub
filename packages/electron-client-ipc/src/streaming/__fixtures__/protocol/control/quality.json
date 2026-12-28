@@ -1,0 +1,6 @@
+{
+  "maxBitrate": 20000000,
+  "maxShortSide": 1080,
+  "scale": 2,
+  "type": "quality"
+}

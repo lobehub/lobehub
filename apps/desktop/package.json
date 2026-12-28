@@ -86,6 +86,7 @@
     "@lobechat/electron-mac-sidebar-glass": "workspace:*",
     "@lobechat/electron-mac-stream": "workspace:*",
     "@lobechat/electron-server-ipc": "workspace:*",
+    "@lobechat/electron-win-stream": "workspace:*",
     "@lobechat/file-loaders": "workspace:*",
     "@lobechat/heterogeneous-agents": "workspace:*",
     "@lobechat/local-file-shell": "workspace:*",

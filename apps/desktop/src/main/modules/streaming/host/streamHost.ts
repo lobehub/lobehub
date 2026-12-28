@@ -26,6 +26,7 @@ import { prepareTurn } from '../transport/turnTunnel';
 import type { HostCommand, HostEvent } from './hostCommands';
 import { type ConsentAnswer, PublisherController } from './publisherController';
 import { STREAM_TOOLS_DIR_ENV } from './shellModules';
+import { raiseHostTimerResolution } from './timerResolution';
 import { ViewerBridge } from './viewerBridge';
 
 const STATS_INTERVAL_MS = 500;
@@ -41,6 +42,7 @@ const localNetwork = createLocalNetworkWatch(() => {
   emit({ type: 'local-network-blocked' });
 });
 nodeDataChannel.initLogger('Warning', localNetwork.onLog);
+if (raiseHostTimerResolution()) console.info('[streamHost] system timer raised to 1 ms');
 
 const logRelay = (message: string) => console.info(`[streamHost] relay only: ${message}`);
 
