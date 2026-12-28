@@ -62,6 +62,7 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(binary))(
         onLocalNetworkDenied: () => {},
         onPermissionNeeded: () => {},
         onPublishing: () => {},
+        onViewerCredential: () => {},
         retryDelayMs: 50,
         spawn: () => void spawnNativeHelper(binary, { socket, version: '9.9.9-test' }, () => {}),
       });
