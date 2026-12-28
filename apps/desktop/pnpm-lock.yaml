@@ -303,6 +303,9 @@ importers:
 
   ../../packages/agent-tracing:
     dependencies:
+      '@lobechat/const':
+        specifier: workspace:*
+        version: link:../const
       '@lobechat/eval-rubric':
         specifier: workspace:*
         version: link:../eval-rubric
