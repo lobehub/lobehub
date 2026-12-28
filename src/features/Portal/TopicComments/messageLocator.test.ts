@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   highlightMessageWhenScrollSettles,
   isTopicCommentAnchorDeleted,
+  MESSAGE_LOCATE_SETTLED_EVENT,
   resolveTopicCommentMessageLocation,
 } from './messageLocator';
 
@@ -91,8 +92,16 @@ describe('highlightMessageWhenScrollSettles', () => {
       expect(target).not.toHaveAttribute('data-message-locate-highlight');
     }
 
+    const settledSpy = vi.fn();
+    window.addEventListener(MESSAGE_LOCATE_SETTLED_EVENT, settledSpy);
+
     runNextFrame(240);
     expect(target).toHaveAttribute('data-message-locate-highlight');
+    expect(settledSpy).toHaveBeenCalledTimes(1);
+    expect((settledSpy.mock.calls[0][0] as CustomEvent<{ messageId: string }>).detail).toEqual({
+      messageId: 'message-2',
+    });
+    window.removeEventListener(MESSAGE_LOCATE_SETTLED_EVENT, settledSpy);
   });
 
   it('does not highlight when the target never stops moving', () => {

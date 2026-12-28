@@ -2,6 +2,8 @@ import type { RefObject } from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import type { VListHandle } from 'virtua';
 
+import { CONVERSATION_SCROLL_CLAIM_EVENT } from '@/features/Portal/TopicComments/messageLocator';
+
 import { AT_BOTTOM_THRESHOLD } from '../components/AutoScroll/const';
 import type { ResolvedMessageDeepLink } from '../utils/messageDeepLink';
 import {
@@ -26,6 +28,10 @@ const BOTTOM_SETTLE_QUIET_MS = 150;
 // Upper bound while a streaming reply keeps growing; auto-scroll follows after.
 const BOTTOM_SETTLE_MAX_MS = 1000;
 const USER_SCROLL_INPUT_EVENTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const;
+const DEEP_LINK_SETTLE_STOP_EVENTS = [
+  ...USER_SCROLL_INPUT_EVENTS,
+  CONVERSATION_SCROLL_CLAIM_EVENT,
+] as const;
 
 interface ScrollPosition {
   anchorId?: string;
@@ -363,7 +369,8 @@ export const useTopicScrollPersist = ({
                 return latest?.exact ? readCenteredScrollTop(latest.element, scroller) : undefined;
               },
               scroller,
-              stopEvents: USER_SCROLL_INPUT_EVENTS,
+              // Yield when keyword jump scrolling claims the scroller so deep-link settling does not pull scrollTop back to the top of a long message.
+              stopEvents: DEEP_LINK_SETTLE_STOP_EVENTS,
             });
             return;
           }

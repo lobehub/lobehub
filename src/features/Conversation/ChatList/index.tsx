@@ -375,9 +375,11 @@ const ChatListContent = memo<ChatListProps>(
     const loadCompressedGroupHistory = useConversationStore((s) => s.loadCompressedGroupHistory);
     const switchMessageBranch = useConversationStore((s) => s.switchMessageBranch);
     const [findOpen, setFindOpen] = useState(false);
+    const highlightNonceRef = useRef(0);
     const [transientHighlight, setTransientHighlight] = useState<{
       keyword: string;
       messageId?: string;
+      nonce: number;
     }>();
     const handleFindOpenChange = useCallback((open: boolean) => {
       setFindOpen(open);
@@ -394,7 +396,12 @@ const ChatListContent = memo<ChatListProps>(
       const consume = () => {
         const handoff = consumeSearchRevealHandoff(topicId);
         if (!handoff) return;
-        setTransientHighlight({ keyword: handoff.query, messageId: handoff.messageId });
+        highlightNonceRef.current += 1;
+        setTransientHighlight({
+          keyword: handoff.query,
+          messageId: handoff.messageId,
+          nonce: highlightNonceRef.current,
+        });
       };
       consume();
       return subscribeSearchRevealHandoff((updatedTopicId) => {
@@ -414,7 +421,9 @@ const ChatListContent = memo<ChatListProps>(
     useConversationHighlight({
       activeMessageId: transientHighlight?.messageId,
       enabled: Boolean(transientHighlight) && !findOpen,
+      flashNonce: transientHighlight?.nonce,
       keyword: transientHighlight?.keyword ?? '',
+      scrollToActiveMatch: true,
     });
 
     const isBackfillingCompressed = useDeepLinkCompressedBackfill({

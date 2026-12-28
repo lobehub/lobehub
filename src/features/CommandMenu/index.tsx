@@ -3,7 +3,7 @@
 import { cx, stopPropagation } from '@lobehub/ui';
 import { Command, defaultFilter } from 'cmdk';
 import { CornerDownLeft } from 'lucide-react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +18,11 @@ import CommandFooter from './components/CommandFooter';
 import CommandInput from './components/CommandInput';
 import FilterBar from './components/FilterBar';
 import TopicPreviewPane from './components/TopicPreviewPane';
+import {
+  MAX_SPLIT_LIST_RATIO,
+  MIN_SPLIT_LIST_RATIO,
+  useSplitPaneWidth,
+} from './hooks/useSplitPaneWidth';
 import { useIsPreviewViewportWide } from './hooks/useWidePreviewViewport';
 import MainMenu from './MainMenu';
 import SearchResults from './SearchResults';
@@ -131,6 +136,9 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const dialogContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const splitBodyRef = useRef<HTMLDivElement>(null);
+  const { isDragging, listRatio, onDividerDoubleClick, onDividerKeyDown, onDividerPointerDown } =
+    useSplitPaneWidth(splitBodyRef);
   const isClosingRef = useRef(isClosing);
   isClosingRef.current = isClosing;
   const previewMapRef = useRef<Map<string, TopicPreviewTarget | undefined> | null>(null);
@@ -327,7 +335,15 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             />
           )}
 
-          <div className={cx(styles.splitBody, showTopicPreviewPane && styles.splitBodyWide)}>
+          <div
+            className={cx(styles.splitBody, showTopicPreviewPane && styles.splitBodyWide)}
+            ref={splitBodyRef}
+            style={
+              showTopicPreviewPane
+                ? ({ '--cmdk-list-width': `${listRatio}%` } as CSSProperties)
+                : undefined
+            }
+          >
             <Command.List ref={listRef}>
               {/* SearchResults owns all 4 states whenever search is active */}
               {!(hasSearch && !isCommandPrefix) && !showEmptySearchHint && (
@@ -395,6 +411,24 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
 
               {page === 'theme' && <ThemeMenu />}
             </Command.List>
+
+            {showTopicPreviewPane && (
+              <div
+                aria-orientation="vertical"
+                aria-valuemax={MAX_SPLIT_LIST_RATIO}
+                aria-valuemin={MIN_SPLIT_LIST_RATIO}
+                aria-valuenow={Math.round(listRatio)}
+                className={styles.splitDivider}
+                data-dragging={isDragging || undefined}
+                data-lobe-focus-ring="off"
+                data-testid="cmdk-split-divider"
+                role="separator"
+                tabIndex={0}
+                onDoubleClick={onDividerDoubleClick}
+                onKeyDown={onDividerKeyDown}
+                onPointerDown={onDividerPointerDown}
+              />
+            )}
 
             {showTopicPreviewPane && (
               <TopicPreviewPane

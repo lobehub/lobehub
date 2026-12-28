@@ -6,9 +6,10 @@ import { splitQueryHighlightSegments } from '../utils/highlightSegments';
 
 const styles = stylex.create({
   mark: {
-    backgroundColor: cssVar.colorWarningBgHover,
-    borderRadius: 2,
-    color: cssVar.colorText,
+    backgroundColor: cssVar.yellow8,
+    borderRadius: 3,
+    // `colorShadow` resolves to `#000` in both light and dark modes (matching `@lobehub/ui`'s `::selection`) because there is no non-legacy always-dark text token.
+    color: cssVar.colorShadow,
     paddingInline: 2,
   },
 });

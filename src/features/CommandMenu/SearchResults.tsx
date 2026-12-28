@@ -763,7 +763,7 @@ const SearchResults = memo<SearchResultsProps>(
         <CommandItem
           forceMount
           description={subtitle}
-          icon={getIcon(result.type)}
+          icon={typeFilter ? undefined : getIcon(result.type)}
           key={result.id}
           multilineDescription={isMessage}
           title={titleWithPrefix}
@@ -900,7 +900,6 @@ const SearchResults = memo<SearchResultsProps>(
               return (
                 <CommandItem
                   forceMount
-                  icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={item.id}
                   multilineDescription={Boolean(item.matchedMessage)}
                   title={<HighlightedText query={searchQuery} text={item.title} />}
