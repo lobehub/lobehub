@@ -12,9 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, files, messages, topics, users } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 
 process.env.OPENAI_API_KEY = 'sk-test-fake-api-key-for-testing';
+process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 
 const db = await getTestDB();
 
@@ -247,33 +249,32 @@ afterEach(() => {
 });
 
 describe('run protocol negotiation', () => {
+  beforeEach(deployGo);
+
+  const preferGo = () =>
+    db
+      .update(agents)
+      .set({ chatConfig: { newTopicHarness: 'go-v1' } })
+      .where(eq(agents.id, agentId));
+  const harnessOf = async (id: string) => {
+    const [topic] = await db.select().from(topics).where(eq(topics.id, id));
+    return topic.metadata?.harness;
+  };
+
   it(
-    'rejects a fresh run on a Go-default Agent before writing, but keeps an older topic usable',
+    'starts a fresh run of an Agent that prefers Go there, and keeps an older topic on its engine',
     async () => {
       const oldTopic = 'tpc_run_legacy';
       await db.insert(topics).values({ id: oldTopic, userId: USER, agentId });
-      await db
-        .update(agents)
-        .set({ chatConfig: { newTopicHarness: 'go-v1' } })
-        .where(eq(agents.id, agentId));
+      await preferGo();
       const result = await request('/', {
         body: { agentId, input: 'New conversation' },
         method: 'POST',
       });
-      expect(result.status).toBe(412);
-      expect(await result.text()).toContain('Go');
-      expect(
-        await db.select({ id: topics.id }).from(topics).where(eq(topics.agentId, agentId)),
-      ).toEqual([{ id: oldTopic }]);
-      expect(
-        await db.select({ id: messages.id }).from(messages).where(eq(messages.agentId, agentId)),
-      ).toEqual([]);
-      expect(
-        await db
-          .select({ id: agentOperations.id })
-          .from(agentOperations)
-          .where(eq(agentOperations.agentId, agentId)),
-      ).toEqual([]);
+      expect(result.status).toBe(202);
+      const fresh = await json(result);
+      expect(fresh.id).toMatch(/^op_go_/);
+      expect(await harnessOf(fresh.topicId)).toBe('go-v1');
       expect(modelCall).not.toHaveBeenCalled();
       const legacyResult = await request('/', {
         body: {
@@ -288,6 +289,30 @@ describe('run protocol negotiation', () => {
       expect(legacyResult.status).toBe(202);
       const run = await json(legacyResult);
       expect(run.topicId).toBe(oldTopic);
+      expect(run.id).not.toMatch(/^op_go_/);
+      expect((await waitForStop(run.id)).status).toBe('waiting_for_human');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'runs an Agent that prefers Go on the previous engine when the deployment has no Go',
+    async () => {
+      vi.unstubAllEnvs();
+      await preferGo();
+      const result = await request('/', {
+        body: {
+          agentId,
+          input: 'New conversation',
+          approvalMode: 'allow-list',
+          allowList: [],
+        },
+        method: 'POST',
+      });
+      expect(result.status).toBe(202);
+      const run = await json(result);
+      expect(run.id).not.toMatch(/^op_go_/);
+      expect(await harnessOf(run.topicId)).toBeUndefined();
       expect((await waitForStop(run.id)).status).toBe('waiting_for_human');
     },
     TIMEOUT,
@@ -549,6 +574,7 @@ describe('runs: client tool results with images, on an overridden model', () => 
   it(
     'gives the calls back to the caller for an agent that starts conversations on the Go engine',
     async () => {
+      deployGo();
       modelCall.mockImplementation(() => Promise.resolve(screenshotTurn() as any) as any);
       await db
         .update(agents)

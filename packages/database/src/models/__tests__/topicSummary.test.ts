@@ -212,6 +212,47 @@ describe('TopicSummaryModel', () => {
     expect(await list(true)).toEqual(['chat', 'no-trigger']);
   });
 
+  it('lists imported topics after every other one, across pages', async () => {
+    const createdAt = new Date('2026-07-31T00:00:00Z');
+    const imported = { importedFrom: 'codex-local' };
+    const rows = [
+      // Imported messages keep their old dates, so by date alone they would come first.
+      { at: '2025-01-01T00:00:00Z', id: 'import-1', metadata: imported },
+      { at: '2025-01-02T00:00:00Z', id: 'import-2', metadata: imported },
+      { at: '2026-07-31T09:00:00Z', id: 'chat-1', metadata: { workingDirectory: '/repo' } },
+      { at: '2026-07-31T10:00:00Z', id: 'chat-2', metadata: undefined },
+    ];
+    await db
+      .insert(topics)
+      .values(rows.map(({ id, metadata }) => ({ createdAt, id, metadata, userId })));
+    await db.insert(messages).values(
+      rows.map(({ at, id }) => ({
+        content: id,
+        id: `m-${id}`,
+        role: 'user',
+        topicId: id,
+        updatedAt: new Date(at),
+        userId,
+      })),
+    );
+
+    const listed: string[] = [];
+    let cursor: Awaited<ReturnType<typeof model.listCandidates>>[number] | undefined;
+    for (let page = 0; page < 5; page++) {
+      const [candidate] = await model.listCandidates({
+        cursor,
+        idleBefore: new Date('2026-07-31T11:00:00Z'),
+        limit: 1,
+        topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
+      });
+      if (!candidate) break;
+      listed.push(candidate.id);
+      cursor = candidate;
+    }
+
+    expect(listed).toEqual(['chat-1', 'chat-2', 'import-1', 'import-2']);
+  });
+
   it('excludes share-visitor topics from candidates', async () => {
     // Visitor topics carry the creator's userId plus a non-null senderId so
     // they would otherwise satisfy the ownership predicate; the auto-summary

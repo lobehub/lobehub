@@ -35,6 +35,10 @@
         },
         {
           "ignoreCase": true,
+          "source": "\\bcould not authenticate\\. "
+        },
+        {
+          "ignoreCase": true,
           "source": "missing environment variable:\\W*\\w*(?:KEY|TOKEN)\\b"
         }
       ]
@@ -49,6 +53,10 @@
         {
           "ignoreCase": true,
           "source": "is not supported when using Codex with a ChatGPT account"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Model unavailable: )"
         }
       ]
     },
@@ -62,6 +70,10 @@
         {
           "ignoreCase": true,
           "source": "--resume requires a valid session id"
+        },
+        {
+          "ignoreCase": true,
+          "source": "no rollout found for thread id"
         }
       ]
     },
@@ -71,6 +83,40 @@
         {
           "ignoreCase": false,
           "source": "\\bspawn \\S+ ENOENT\\b"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bCLI was not found\\b"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bwas not found\\. Install it and make sure\\b"
+        }
+      ]
+    },
+    {
+      "kind": "working_directory_not_found",
+      "patterns": [
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Working directory does not exist: )"
+        }
+      ]
+    },
+    {
+      "kind": "cli_outdated",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "requires a newer version of Codex"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Cannot verify Pi version\\b)"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Pi >= \\S+ \\(stable\\) is required)"
         }
       ]
     },
@@ -102,6 +148,22 @@
           "source": "\\bECONNREFUSED\\b"
         },
         {
+          "ignoreCase": false,
+          "source": "\\bECONNRESET\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bUnable to connect to API\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "stream closed before response\\.completed"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Reconnecting\\.\\.\\. )"
+        },
+        {
           "ignoreCase": true,
           "source": "\\bRPC produced no events for \\d+ms"
         }
@@ -113,6 +175,23 @@
         {
           "ignoreCase": true,
           "source": "exceeded retry limit, last status: 429\\b"
+        }
+      ]
+    },
+    {
+      "kind": "server_overloaded",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "\\b529 Overloaded\\b"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bAPI Error: 5\\d{2}\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bSelected model is at capacity\\b"
         }
       ]
     },
@@ -591,6 +670,18 @@
         "severity": "error"
       }
     },
+    "cli_outdated": {
+      "spec": {
+        "attribution": "user",
+        "category": "environment",
+        "countAsFailure": false,
+        "errorRef": "H8004",
+        "isFallback": false,
+        "numericId": 8004,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
     "model_unavailable": {
       "spec": {
         "attribution": "provider",
@@ -620,7 +711,7 @@
     "credit": [
       {
         "ignoreCase": true,
-        "source": "you'?ve reached your .{0,40}\\blimit\\b"
+        "source": "you['’]?ve reached your .{0,40}\\blimit\\b"
       },
       {
         "ignoreCase": true,
@@ -633,6 +724,14 @@
       {
         "ignoreCase": true,
         "source": "insufficient balance"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bcredit limit exceeded\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bspending limit covers only\\b"
       },
       {
         "ignoreCase": false,
@@ -684,15 +783,15 @@
     "user": [
       {
         "ignoreCase": true,
-        "source": "you'?ve hit your limit"
+        "source": "you['’]?ve hit your limit"
       },
       {
         "ignoreCase": true,
-        "source": "you'?ve hit your \\S+ limit"
+        "source": "you['’]?ve hit your \\S+ limit"
       },
       {
         "ignoreCase": true,
-        "source": "you'?ve reached your .{0,40}\\blimit\\b"
+        "source": "you['’]?ve reached your .{0,40}\\blimit\\b"
       },
       {
         "ignoreCase": true,
@@ -705,6 +804,14 @@
       {
         "ignoreCase": true,
         "source": "insufficient balance"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bcredit limit exceeded\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bspending limit covers only\\b"
       },
       {
         "ignoreCase": false,

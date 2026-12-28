@@ -83,6 +83,20 @@ describe('TopicAutoSummaryService on a real database', () => {
     expect(await listIds()).toEqual([]);
   });
 
+  it('does not pay again when the same topic was queued twice', async () => {
+    await addMessages(['msg_1'], '2026-07-31T10:00:00.402483Z');
+    const service = new TopicAutoSummaryService(db, userId);
+    await service.summarize(topicId);
+
+    expect(await service.summarize(topicId)).toEqual({ reason: 'up-to-date', summarized: false });
+    expect(mocks.generateObject).toHaveBeenCalledTimes(1);
+
+    expect(await service.summarize(topicId, { force: true })).toEqual({ summarized: true });
+    await addMessages(['msg_2'], '2026-07-31T10:05:00Z');
+    expect(await service.summarize(topicId)).toEqual({ summarized: true });
+    expect(mocks.generateObject).toHaveBeenCalledTimes(3);
+  });
+
   it('drops the summary, says so and keeps the topic listed when a message arrives meanwhile', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await addMessages(['msg_1'], '2026-07-31T10:00:00.402483Z');

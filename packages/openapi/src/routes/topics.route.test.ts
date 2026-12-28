@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
@@ -17,6 +17,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { DeletedResourceSchema } from '../types/common.type';
 import { TopicListSchema, TopicSchema, TopicThreadListSchema } from '../types/topic.type';
@@ -109,6 +110,10 @@ describe('topic routes answer their documented payloads', () => {
   });
 
   it('takes the engine from a visible Agent, not caller metadata', async () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    deployGo();
     const agentId = 'agt_topic_route_go';
     await db
       .insert(agents)

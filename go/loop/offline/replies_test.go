@@ -216,6 +216,9 @@ func readReply(t *testing.T, line, wantLine string) string {
 		return what + " differs at " + b[from:at] + "\n   go: " + clip(a[at:]) + "\n want: " + clip(b[at:])
 	}
 	described := js.Obj("message", failure.Message, "name", failure.Name).Assign(failure.Detail)
+	if failure.Cause != nil {
+		described.Set("cause", failure.Cause)
+	}
 	if want.Has("thrown") {
 		if err == nil || completion != nil {
 			return "accepts the response, want " + text(want.Get("thrown"))

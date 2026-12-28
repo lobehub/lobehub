@@ -139,7 +139,9 @@ func (p *Peers) Ask(ctx context.Context, worker, turn, visibility string, after 
 		delete(p.waiting, q.ID)
 		p.mu.Unlock()
 	}()
-	if n, err := p.db.Publish(ctx, p.prefix+worker, body).Result(); err != nil || n == 0 {
+	// The count of receivers says nothing in a cluster, where it leaves out those
+	// on other nodes. A worker that is gone is waited for until peerTime.
+	if err := p.db.Publish(ctx, p.prefix+worker, body).Err(); err != nil {
 		return nil
 	}
 	select {

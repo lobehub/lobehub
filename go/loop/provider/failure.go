@@ -25,6 +25,9 @@ type Failure struct {
 	// Detail holds what the TypeScript runtime attaches to the error: the thrown
 	// payload, or the own properties of the error object.
 	Detail *js.Object
+	// Cause is the error behind one that says little, such as "terminated". It is
+	// not part of the Detail: JavaScript does not list it either.
+	Cause *js.Object
 	// Status is the upstream's HTTP status when it refused the request.
 	Status int
 	// ImagesRefused says that the upstream could not download an image of the
@@ -67,6 +70,7 @@ var embeddedPatterns string
 type errorPattern struct {
 	code, errorType string
 	providers       []any
+	exceptProvider  string
 	text            string
 	anyCase         bool
 	regex           *js.Regexp
@@ -95,6 +99,7 @@ var errorCodes = sync.OnceValue(func() errorTable {
 			text: js.AsString(row.Get("text")), anyCase: js.Truthy(row.Get("anyCase")),
 		}
 		next.providers, _ = js.AsArray(row.Get("provider"))
+		next.exceptProvider = js.AsString(row.Get("exceptProvider"))
 		if source := js.AsString(row.Get("regex")); source != "" {
 			next.regex = js.MustRegexp(source, next.anyCase)
 		} else if next.anyCase {
@@ -105,14 +110,18 @@ var errorCodes = sync.OnceValue(func() errorTable {
 	return table
 })
 
-// matchError is matchErrorPattern: the first pattern the message fits.
-func matchError(errorType, message, provider string) string {
+// matchError is matchErrorPattern: the first pattern the message fits. Configured
+// is the provider of the run, when the other may name the upstream behind it.
+func matchError(errorType, message, provider, configured string) string {
 	if message == "" {
 		return ""
 	}
 	lower := js.ToLower(message)
 	for _, p := range errorCodes().patterns {
 		if p.errorType != "" && p.errorType != errorType {
+			continue
+		}
+		if p.exceptProvider != "" && (p.exceptProvider == provider || p.exceptProvider == configured) {
 			continue
 		}
 		if p.providers != nil && !contains(p.providers, provider) {
@@ -145,7 +154,7 @@ func contains(items []any, want string) bool {
 }
 
 // classify is ErrorClassifier: the message alone decides.
-func classify(message string) string { return matchError("", message, "") }
+func classify(message string) string { return matchError("", message, "", "") }
 
 var leadingStatus = regexp.MustCompile(`^` + jsSpace + `*([45]\d{2})\b`)
 
@@ -161,7 +170,7 @@ func RefineError(errorType, message, provider, configured string, status any) st
 	default:
 		return ""
 	}
-	code := matchError(errorType, message, provider)
+	code := matchError(errorType, message, provider, configured)
 	if limit && (code != "InsufficientQuota" || cmp.Or(configured, provider) == "lobehub") {
 		// The exhausted account behind LobeHub's own provider is not the user's.
 		return ""
@@ -351,6 +360,18 @@ func unreachable(err error) *ModelError {
 	}
 	cause := &ModelError{Name: "TypeError", Message: "fetch failed", Cause: &ModelError{Name: "Error", Message: err.Error()}}
 	return &ModelError{Name: "Error", Message: "Connection error.", Cause: cause, api: true, code: js.Undefined, body: js.Undefined}
+}
+
+// behind is the error that caused this one, as an Error has it.
+func (e *ModelError) behind() *js.Object {
+	if e.Cause == nil {
+		return nil
+	}
+	out := js.Obj("message", e.Cause.Message, "name", e.Cause.Name)
+	if code := e.Cause.code; code != nil && !js.IsUndefined(code) {
+		out.Set("code", code)
+	}
+	return out
 }
 
 // object is what JSON.stringify shows of the error: an SDK error lists its

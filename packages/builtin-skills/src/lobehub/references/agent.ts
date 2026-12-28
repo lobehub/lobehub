@@ -73,6 +73,10 @@ echo '{"openingMessage":"Hi! Ask me about deploys.","tags":["devops"]}' > /tmp/c
 lh agent edit <agentId> --config-file /tmp/cfg.json --json
 \`\`\`
 
+The character card (角色卡, \`profile\`) also goes through \`--config-file\` as
+the whole object (\`{"profile": {...}}\`) — omitted fields are cleared. See
+\`references/character-card\` for its fields and how to generate one.
+
 \`openingQuestions\` is an array of messages the user can send with one click.
 Mark a part only the user can supply as \`[[hint]]\`; it becomes a slot to fill in
 the input. Use at most two per question, and none when the question is complete:

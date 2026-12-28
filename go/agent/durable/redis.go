@@ -62,7 +62,9 @@ func Open(endpoint, deployment string, concurrency int) (*redis.Client, error) {
 	// go-redis otherwise creates a second, independently sized pipeline
 	// pool. Keep batched and single requests inside the same socket budget.
 	opt.PipelinePoolSize = -1
-	opt.MaxIdleConns = 4
+	// Each new connection costs a TLS handshake and a login. Those not used for
+	// ConnMaxIdleTime are closed.
+	opt.MaxIdleConns = opt.PoolSize
 	opt.ConnMaxIdleTime = time.Minute
 	opt.ContextTimeoutEnabled = true
 	opt.DialTimeout = Timeout

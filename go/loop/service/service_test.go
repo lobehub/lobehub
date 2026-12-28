@@ -328,6 +328,57 @@ func TestGetView(t *testing.T) {
 	}
 }
 
+// uncounted hides who received a message, as a cluster does: PUBLISH counts only
+// the subscribers on the node that took it.
+type uncounted struct{}
+
+func (uncounted) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (uncounted) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		if n, ok := cmd.(*redis.IntCmd); ok && cmd.Name() == "publish" {
+			n.SetVal(0)
+		}
+		return err
+	}
+}
+
+func (uncounted) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+type written struct{}
+
+func (written) Read(turn, _ string, _ uint64) *loopv1.GetViewResponse {
+	return &loopv1.GetViewResponse{Found: turn == "op", ViewJson: `{"text":"being written"}`}
+}
+
+func TestAskDoesNotNeedTheCountOfReceivers(t *testing.T) {
+	w := newWorld(t)
+	w.db.AddHook(uncounted{})
+	a, b := NewPeers(w.db, w.dep, "a", written{}, slog.Default()), NewPeers(w.db, w.dep, "b", written{}, slog.Default())
+	go a.Run(t.Context())
+	go b.Run(t.Context())
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		counts, _ := w.db.PubSubNumSub(t.Context(), a.prefix+"a", a.prefix+"b").Result()
+		if counts[a.prefix+"a"] > 0 && counts[a.prefix+"b"] > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the workers do not listen")
+		}
+	}
+	if view := b.Ask(t.Context(), "a", "op", "owner", 0); view.GetViewJson() != `{"text":"being written"}` {
+		t.Fatalf("the answer of the other worker is not shown: %v", view)
+	}
+	// Nobody answers for a worker that is gone. What is saved is shown soon.
+	began := time.Now()
+	if view := b.Ask(t.Context(), "gone", "op", "owner", 0); view != nil || time.Since(began) > 2*peerTime {
+		t.Fatalf("a worker that is gone: %v after %v", view, time.Since(began))
+	}
+}
+
 func TestSnapshots(t *testing.T) {
 	w := newWorld(t)
 	s := w.side("a")

@@ -655,7 +655,9 @@ describe('AgentOperationModel', () => {
       await model.settleRunning('op-live-done', 'done');
 
       expect(await model.settleLive('op-live-running', 'error')).toBe(true);
-      expect(await model.settleLive('op-live-human', 'error')).toBe(true);
+      const error = { message: 'dispatch failed', type: 'QueueDispatchError' };
+      expect(await model.settleLive('op-live-human', 'error', error)).toBe(true);
+      expect(await model.findById('op-live-human')).toMatchObject({ error, status: 'error' });
       expect(await model.settleLive('op-live-async', 'error')).toBe(true);
       expect(await model.settleLive('op-live-done', 'error')).toBe(false);
 
@@ -714,9 +716,11 @@ describe('AgentOperationModel', () => {
         'op-claim-async',
         'op-claim-client',
       ]) {
-        expect(await model.claimForAbandonment(id, 'inactivity_watchdog')).toBe(true);
+        const error = { message: 'stalled', type: 'OperationInactivityTimeout' };
+        expect(await model.claimForAbandonment(id, 'inactivity_watchdog', error)).toBe(true);
         expect(await model.findById(id)).toMatchObject({
           completionReason: 'error',
+          error,
           status: 'error',
         });
       }
