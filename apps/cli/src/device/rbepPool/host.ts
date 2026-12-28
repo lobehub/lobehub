@@ -42,6 +42,8 @@ const WORKSPACE_MAX_LIFETIME_MS = 5 * 60_000;
 const JWT_EXPIRY_SKEW_MS = 30_000;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_SESSIONS = 16;
+const MAX_CACHE_ENTRIES = 128;
+const MAX_CACHE_TTL_MS = 30 * 60_000;
 
 export type OpenPoolSessionFn = (target: PoolTarget) => Promise<OpenedRbepClientSession>;
 
@@ -182,6 +184,7 @@ const pingEndpoint = (endpoint: string, token: string): Promise<boolean> =>
  */
 export class RbepPoolHost {
   readonly sessions = new Map<string, PooledSessionEntry>();
+  private readonly cache = new Map<string, { expiresAt: number; value: string }>();
   private readonly pendingConnects = new Map<string, Promise<PooledSessionEntry>>();
   private readonly sockets = new Set<net.Socket>();
   private server?: net.Server;
@@ -285,6 +288,7 @@ export class RbepPoolHost {
     for (const entry of Array.from(this.sessions.values())) {
       this.evictEntry(entry, 'pool shutdown');
     }
+    this.cache.clear();
     for (const socket of Array.from(this.sockets)) {
       socket.destroy();
     }
@@ -626,6 +630,43 @@ export class RbepPoolHost {
       }
       case 'shutdown': {
         return { stopping: true };
+      }
+      case 'cache_get': {
+        const now = Date.now();
+        const hits: Record<string, string> = {};
+        for (const key of req.keys) {
+          const entry = this.cache.get(key);
+          if (!entry) continue;
+          if (entry.expiresAt <= now) {
+            this.cache.delete(key);
+            continue;
+          }
+          hits[key] = entry.value;
+        }
+        return hits;
+      }
+      case 'cache_set': {
+        const now = Date.now();
+        let stored = 0;
+        for (const item of req.entries) {
+          if (!item.key || typeof item.value !== 'string') continue;
+          const ttlMs = Math.min(Math.max(0, Math.floor(item.ttlMs)), MAX_CACHE_TTL_MS);
+          if (ttlMs <= 0) continue;
+          if (this.cache.size >= MAX_CACHE_ENTRIES && !this.cache.has(item.key)) {
+            const oldestKey = this.cache.keys().next().value;
+            if (oldestKey !== undefined) this.cache.delete(oldestKey);
+          }
+          this.cache.set(item.key, { expiresAt: now + ttlMs, value: item.value });
+          stored += 1;
+        }
+        return { stored };
+      }
+      case 'cache_delete': {
+        let deleted = 0;
+        for (const key of req.keys) {
+          if (this.cache.delete(key)) deleted += 1;
+        }
+        return { deleted };
       }
       case 'status': {
         const now = Date.now();

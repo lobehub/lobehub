@@ -1,5 +1,7 @@
 export {
+  deletePoolCache,
   ensurePoolHost,
+  getPoolCache,
   getPoolStatus,
   isRbepPoolEnabled,
   openPoolRequest,
@@ -13,6 +15,7 @@ export {
   RbepPoolClientError,
   type RbepPoolClientOptions,
   requestPool,
+  setPoolCache,
   stopPoolHost,
 } from './client';
 export {
@@ -27,6 +30,7 @@ export {
 export {
   getPoolHomeDir,
   getPoolLogPath,
+  type PoolCacheEntry,
   type PoolErrorCode,
   type PoolExecClientFrame,
   type PoolExecServerFrame,

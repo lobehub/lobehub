@@ -7,9 +7,9 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -512,6 +512,53 @@ describe('project store replicas', () => {
         await useProjectStore.getState().updateProject('p1', { description: 'Plan' } as any);
       });
       expect(mocks.syncFavoriteSnapshot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Activity hide and reveal deduping', () => {
+    const flushAnimationFrame = () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 20));
+      });
+
+    it('dedupes project list revalidation on reveal and still refetches after hidden invalidation', async () => {
+      const listAll = vi
+        .mocked(projectService.listAll)
+        .mockResolvedValue(ok([project('p1', 'Cached')]) as any);
+      const cache = new Map();
+      let latest = { isValidating: false };
+
+      const Probe = () => {
+        latest = useProjectStore((s) => s.useFetchProjectList)(true);
+        return null;
+      };
+      const renderTree = (visible: boolean) =>
+        createElement(
+          SWRConfig,
+          { value: { dedupingInterval: 0, provider: () => cache } },
+          createElement(MutateBridge),
+          createElement(Activity, {
+            children: createElement(Probe),
+            mode: visible ? 'visible' : 'hidden',
+          }),
+        );
+
+      const { rerender } = render(renderTree(true));
+      await waitFor(() => expect(listAll).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(latest.isValidating).toBe(false));
+
+      rerender(renderTree(false));
+      rerender(renderTree(true));
+      await act(() => flushAnimationFrame());
+
+      expect(listAll).toHaveBeenCalledTimes(1);
+      expect(latest.isValidating).toBe(false);
+
+      rerender(renderTree(false));
+      await act(() => useProjectStore.getState().refreshProjectList());
+      rerender(renderTree(true));
+
+      await waitFor(() => expect(listAll).toHaveBeenCalledTimes(2));
     });
   });
 });
