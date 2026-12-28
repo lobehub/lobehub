@@ -18,6 +18,8 @@ describe('getFileShape', () => {
     ['index.ts', undefined, 'code'],
     ['素材.zip', undefined, 'file'],
     ['录音.mp3', undefined, 'file'],
+    ['模型.glb', undefined, 'file'],
+    ['模型', 'model/gltf+json', 'file'],
   ])('%s (%s) is drawn as %s', (fileName, fileType, shape) => {
     expect(getFileShape({ fileName, fileType })).toBe(shape);
   });
