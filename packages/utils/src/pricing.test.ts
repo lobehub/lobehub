@@ -2,6 +2,7 @@ import type { Pricing } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
 import {
+  computeCacheWriteCredits,
   getAudioInputUnitRate,
   getAudioOutputUnitRate,
   getCachedAudioInputUnitRate,
@@ -11,6 +12,7 @@ import {
   getTextOutputUnitRate,
   getUnitRateByName,
   getWriteCacheInputUnitRate,
+  weighCacheWriteTokens,
 } from './pricing';
 
 const tieredAudioInputUnit = (): NonNullable<Pricing['units']>[number] => ({
@@ -247,5 +249,20 @@ describe('pricing utilities (new)', () => {
       expect(getWriteCacheInputUnitRate(pricing)).toBe(0.2);
       expect(getCachedAudioInputUnitRate(pricing)).toBe(0.005);
     });
+  });
+});
+
+describe('cache write rates', () => {
+  it('keeps fractional weighted tokens separate from their charge', () => {
+    const usage = { inputWriteCacheTokens: 7, inputWriteCacheTokens1h: 3 };
+
+    expect(weighCacheWriteTokens(usage)).toBe(8.8);
+    expect(computeCacheWriteCredits(usage, 6.25)).toBe(55);
+  });
+
+  it('preserves a whole weighted quantity before applying a decimal rate', () => {
+    const usage = { inputWriteCacheTokens: 4400, inputWriteCacheTokens1h: 1000 };
+
+    expect(computeCacheWriteCredits(usage, 0.017)).toBe(85);
   });
 });

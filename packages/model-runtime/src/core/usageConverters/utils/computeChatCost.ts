@@ -1,8 +1,7 @@
 import type { ModelTokensUsage } from '@lobechat/types';
-import { weighCacheWriteTokens } from '@lobechat/utils/pricing';
+import { computeCacheWriteCredits, weighCacheWriteTokens } from '@lobechat/utils/pricing';
 import debug from 'debug';
 import type {
-  FixedPricingUnit,
   LookupPricingUnit,
   Pricing,
   PricingUnit,
@@ -270,10 +269,24 @@ const toUSDCredits = (
  */
 const creditsToUSD = (credits: number) => credits / CREDITS_PER_DOLLAR;
 
-/**
- * Returns raw credits, which will be rounded up uniformly at the final aggregation stage.
- */
-const computeFixedCredits = (unit: FixedPricingUnit, quantity: number) => quantity * unit.rate;
+const quotesOnlyDefaultTTL = (unit: LookupPricingUnit) =>
+  unit.lookup.pricingParams.includes('ttl') && !('1h' in unit.lookup.prices);
+
+const computeCredits = (
+  unit: PricingUnit,
+  quantity: number,
+  rate: number,
+  usage: ModelTokensUsage,
+) => {
+  if (
+    unit.name === 'textInput_cacheWrite' &&
+    (unit.strategy !== 'lookup' || quotesOnlyDefaultTTL(unit))
+  ) {
+    return computeCacheWriteCredits(usage, rate);
+  }
+
+  return quantity * rate;
+};
 
 /**
  * Google provider uses new pricing for entire input and output when exceeding threshold, not tiered calculation
@@ -282,7 +295,7 @@ const computeFixedCredits = (unit: FixedPricingUnit, quantity: number) => quanti
 const computeTieredCredits = (
   unit: TieredPricingUnit,
   quantity: number,
-  tierQuantity?: number,
+  usage: ModelTokensUsage,
 ): { credits: number; segments: Array<{ credits: number; quantity: number; rate: number }> } => {
   if (quantity <= 0) return { credits: 0, segments: [] };
 
@@ -290,8 +303,8 @@ const computeTieredCredits = (
   const tiers = unit.tiers ?? [];
   if (tiers.length === 0) return { credits: 0, segments };
 
-  // Use tierQuantity (from tierBy) to select the tier, but bill based on actual quantity
-  const lookupQuantity = tierQuantity ?? quantity;
+  // Select the tier by prompt length, independently of the weighted cache-write quantity.
+  const lookupQuantity = usage.totalInputTokens ?? usage.inputTextTokens ?? quantity;
 
   // Google and other providers charge the entire quantity at the new rate when exceeding threshold
   const matchedTier =
@@ -302,7 +315,7 @@ const computeTieredCredits = (
 
   if (!matchedTier) return { credits: 0, segments };
 
-  const credits = quantity * matchedTier.rate;
+  const credits = computeCredits(unit, quantity, matchedTier.rate, usage);
   segments.push({ credits, quantity, rate: matchedTier.rate });
 
   return { credits, segments };
@@ -436,7 +449,7 @@ const computeLookupCredits = (
   }
 
   return {
-    credits: quantity * lookupRate,
+    credits: computeCredits(unit, quantity, lookupRate, usage),
     key,
   };
 };
@@ -476,7 +489,7 @@ const resolveLookupPortions = (
   }
 
   // A card may quote the default TTL alone.
-  if (!('1h' in unit.lookup.prices)) {
+  if (quotesOnlyDefaultTTL(unit)) {
     const lookupParams = { ...options?.lookupParams, ttl: DEFAULT_CACHE_TTL };
     return [{ options: { ...options, lookupParams }, quantity: weighCacheWriteTokens(usage) }];
   }
@@ -537,16 +550,11 @@ export const computeChatCost = (
     const quantity = resolveQuantity(unit, usage, resolverContext);
     if (quantity === undefined) continue;
 
-    // Only lookup cards can quote a 1h cache-write price; the others quote the 5m one.
-    const pricedQuantity =
-      unit.name === 'textInput_cacheWrite' ? weighCacheWriteTokens(usage) : quantity;
-
     if (unit.strategy === 'fixed') {
       if (unit.unit !== 'millionTokens' && unit.unit !== 'millionCharacters')
         throw new Error(`Unsupported chat pricing unit: ${unit.unit}`);
 
-      const fixedUnit = unit as FixedPricingUnit;
-      const rawCredits = computeFixedCredits(fixedUnit, pricedQuantity);
+      const rawCredits = computeCredits(unit, quantity, unit.rate, usage);
       const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
       breakdown.push({
         cost: creditsToUSD(usdCredits),
@@ -559,15 +567,9 @@ export const computeChatCost = (
     }
 
     if (unit.strategy === 'tiered') {
-      const tieredUnit = unit as TieredPricingUnit;
-      // Use totalInputTokens to determine the tier — providers like OpenAI and Google
-      // set pricing tiers based on total prompt size, not per-unit quantity.
-      const tierQuantity = usage.totalInputTokens ?? usage.inputTextTokens;
-      const { credits: rawCredits, segments } = computeTieredCredits(
-        tieredUnit,
-        pricedQuantity,
-        tierQuantity,
-      );
+      const pricedQuantity =
+        unit.name === 'textInput_cacheWrite' ? weighCacheWriteTokens(usage) : quantity;
+      const { credits: rawCredits, segments } = computeTieredCredits(unit, pricedQuantity, usage);
       const usdCredits = toUSDCredits(rawCredits, currency, usdToCnyRate);
       breakdown.push({
         cost: creditsToUSD(usdCredits),
