@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
+import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime';
 import { AbandonOperationService } from '@/server/services/agentRuntime/AbandonOperationService';
 
 import { aiAgentRouter } from '../aiAgent';
@@ -105,6 +106,32 @@ describe('aiAgentRouter.getOperationStatus for a run the server gave up', () => 
       hasError: true,
       isActive: false,
       isCompleted: false,
+    });
+  });
+
+  // Between two steps the state is `idle`: no completion is recorded, so the
+  // claim's own mark is the only place that knows the reason.
+  it('keeps the reason of a run given up between two steps', async () => {
+    const coordinator = new AgentRuntimeCoordinator();
+    await coordinator.createAgentOperation(operationId, { userId: ownerId } as any);
+    await coordinator.saveAgentState(operationId, {
+      messages: [],
+      metadata: {},
+      operationId,
+      origin: { userId: ownerId },
+      status: 'idle',
+      stepCount: 1,
+    } as any);
+    await new AbandonOperationService(testDB, {
+      coordinator,
+      snapshotStore: null,
+    }).finalizeAbandoned(operationId, 'inactivity_watchdog');
+
+    const row = await new AgentOperationModel(testDB, ownerId).findById(operationId);
+    expect(row).toMatchObject({ error: null, metadata: { abandonment: { phase: 'finalized' } } });
+    expect(await statusFor(ownerId)).toMatchObject({
+      currentState: { error: 'Operation abandoned: inactivity_watchdog', status: 'error' },
+      hasError: true,
     });
   });
 
