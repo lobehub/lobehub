@@ -1,5 +1,7 @@
 import type { Border, Cell, Color, Row, Worksheet } from 'exceljs';
 
+import { excelDateToText } from '@/utils/excelDate';
+
 export interface CellStyle {
   b?: 1;
   bd?: Partial<Record<'b' | 'l' | 'r' | 't', [number, string]>>;
@@ -84,10 +86,10 @@ const formatNumber = (value: number, numFmt?: string): string => {
   return sign + prefix + body + suffix;
 };
 
-const formatCellValue = (value: Cell['value'] | unknown, numFmt?: string): string => {
+const formatCellValue = (value: Cell['value'] | unknown, cell: Cell): string => {
   if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === 'number') return formatNumber(value, numFmt);
+  if (value instanceof Date) return excelDateToText(value, cell);
+  if (typeof value === 'number') return formatNumber(value, cell.numFmt);
   if (typeof value === 'object') {
     const rich = value as {
       error?: string;
@@ -100,7 +102,7 @@ const formatCellValue = (value: Cell['value'] | unknown, numFmt?: string): strin
     if (rich.richText) return rich.richText.map((run) => run.text).join('');
     if (rich.formula !== undefined || rich.sharedFormula !== undefined) {
       const result = rich.result;
-      return formatCellValue(result, numFmt);
+      return formatCellValue(result, cell);
     }
     if (rich.text !== undefined) return String(rich.text);
     return rich.error ?? '';
@@ -108,7 +110,7 @@ const formatCellValue = (value: Cell['value'] | unknown, numFmt?: string): strin
   return String(value);
 };
 
-const cellText = (cell: Cell): string => formatCellValue(cell.value, cell.numFmt);
+const cellText = (cell: Cell): string => formatCellValue(cell.value, cell);
 
 const isNumericCell = (cell: Cell): boolean => {
   const value = cell.value;

@@ -1,15 +1,17 @@
 import { preflightXlsxZip } from '@lobechat/file-loaders/src/xlsxBudget';
-import type { CellValue } from 'exceljs';
+import type { Cell, CellValue } from 'exceljs';
+
+import { excelDateToText } from '@/utils/excelDate';
 
 import type { DocumentChunk } from '../../types';
 
-const cellToText = (value: CellValue): string => {
+const cellToText = (value: CellValue, cell: Cell): string => {
   if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) return excelDateToText(value, cell);
 
   if (typeof value === 'object') {
     if ('richText' in value) return value.richText.map((run) => run.text).join('');
-    if ('formula' in value || 'sharedFormula' in value) return cellToText(value.result);
+    if ('formula' in value || 'sharedFormula' in value) return cellToText(value.result, cell);
     if ('text' in value) return value.text;
     if ('error' in value) return value.error;
 
@@ -44,7 +46,7 @@ export const ExcelLoader = async (fileBlob: Blob): Promise<DocumentChunk[]> => {
     sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
       if (!hasHeader) {
         row.eachCell({ includeEmpty: false }, (cell, column) => {
-          headers.set(column, cellToText(cell.value));
+          headers.set(column, cellToText(cell.value, cell));
         });
         hasHeader = true;
         return;
@@ -52,7 +54,7 @@ export const ExcelLoader = async (fileBlob: Blob): Promise<DocumentChunk[]> => {
 
       const lines: string[] = [];
       row.eachCell({ includeEmpty: false }, (cell, column) => {
-        const value = cellToText(cell.value);
+        const value = cellToText(cell.value, cell);
         if (value.trim() === '') return;
 
         lines.push(`${headers.get(column) || `column ${column}`}: ${value}`);

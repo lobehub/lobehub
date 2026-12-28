@@ -96,6 +96,27 @@ describe('ExcelLoader', () => {
     expect(chunks[0].metadata).toMatchObject({ row: 4, sheetName: 'Leading blanks' });
   });
 
+  it('keeps the time of cells with a time format, in values and headers', async () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('Shifts');
+    sheet.addRow(['Day', new Date('1899-12-30T09:00:00Z'), 'Submitted', 'Worked']);
+    sheet.addRow([
+      new Date('2026-12-28T00:00:00Z'),
+      'Anna',
+      new Date('2026-12-28T17:45:00Z'),
+      { formula: 'C2-A2', result: new Date('1899-12-31T02:30:00Z') },
+    ]);
+    sheet.getCell('B1').numFmt = 'h:mm';
+    sheet.getCell('C2').numFmt = 'yyyy-mm-dd hh:mm';
+    sheet.getCell('D2').numFmt = '[h]:mm';
+
+    const [chunk] = await ExcelLoader(new Blob([Buffer.from(await workbook.xlsx.writeBuffer())]));
+
+    expect(chunk.pageContent).toBe(
+      'Day: 2026-12-28\n09:00: Anna\nSubmitted: 2026-12-28 17:45\nWorked: 26:30',
+    );
+  });
+
   it('reports malformed workbooks through the chunking error boundary', async () => {
     await expect(
       new ChunkingLoader().partitionContent('broken.xlsx', new TextEncoder().encode('invalid')),
