@@ -373,7 +373,16 @@ final class WindowStreams: @unchecked Sendable {
     timer.resume()
   }
 
+  /// Watch ticks between looks at where the buttons are: an app can lay its title bar out again at
+  /// any time (Electron does on a new tab), and the badge goes with it.
+  static let buttonsEvery = 20
+  private var ticks = 0
+
   private func watch() {
+    ticks += 1
+    if ticks % Self.buttonsEvery == 0 {
+      for stream in Array(streams.values) { findButtons(stream.windowId, reported: placement.reported(stream.windowId, stream.frame)) }
+    }
     for stream in Array(streams.values) {
       var frame = CGRect.zero
       guard LHWindows.frameOfWindow(stream.windowId, frame: &frame, title: nil) else {
