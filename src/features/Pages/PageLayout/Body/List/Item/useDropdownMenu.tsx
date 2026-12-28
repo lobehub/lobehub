@@ -1,6 +1,6 @@
 import { type DropdownItem } from '@lobehub/ui';
-import { confirmModal, Icon, toast } from '@lobehub/ui';
-import { CopyPlus, EyeOffIcon, PanelTop, Pencil, Trash2, UsersIcon } from 'lucide-react';
+import { confirmModal, copyToClipboard, Icon, toast } from '@lobehub/ui';
+import { CopyPlus, EyeOffIcon, Link2, PanelTop, Pencil, Trash2, UsersIcon } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -9,10 +9,10 @@ import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspa
 import { useDocumentTransferMenuItem } from '@/business/client/hooks/useDocumentTransferMenuItem';
 import { isDesktop } from '@/const/version';
 import { useFavoriteMenuItem } from '@/features/Favorites';
-import { docsPagePath } from '@/features/ResourceHome/paths';
+import { buildPagePath } from '@/features/ResourceManager/utils/resourcePath';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
+import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { usePermission } from '@/hooks/usePermission';
 import { useElectronStore } from '@/store/electron';
 import { pageActions, pageSelectors, usePageStore } from '@/store/page';
@@ -61,6 +61,7 @@ const wrapMenuItems = (items: DropdownItem[] | undefined | null): DropdownItem[]
 export const useDropdownMenu = ({ pageId, toggleEditing }: ActionProps): (() => DropdownItem[]) => {
   const { t } = useTranslation(['common', 'file']);
 
+  const appOrigin = useAppOrigin();
   const navigate = useWorkspaceAwareNavigate();
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
   const activeWorkspaceId = useActiveWorkspaceId();
@@ -128,6 +129,11 @@ export const useDropdownMenu = ({ pageId, toggleEditing }: ActionProps): (() => 
     }
   }, [canCreatePage, pageId]);
 
+  const handleCopyLink = useCallback(async () => {
+    await copyToClipboard(`${appOrigin}${buildPagePath(pageId, activeWorkspaceSlug)}`);
+    toast.success(t('pageEditor.linkCopied', { ns: 'file' }));
+  }, [activeWorkspaceSlug, appOrigin, pageId, t]);
+
   const handlePublish = useCallback(() => {
     if (!canPublish) return;
 
@@ -182,7 +188,7 @@ export const useDropdownMenu = ({ pageId, toggleEditing }: ActionProps): (() => 
                 key: 'openInNewTab',
                 label: t('pageList.actions.openInNewTab', { ns: 'file' }),
                 onClick: stopRowClick(() => {
-                  const url = buildWorkspaceAwarePath(docsPagePath(pageId), activeWorkspaceSlug);
+                  const url = buildPagePath(pageId, activeWorkspaceSlug);
                   addTab(url);
                   navigate(url, { escape: true });
                 }),
@@ -208,6 +214,17 @@ export const useDropdownMenu = ({ pageId, toggleEditing }: ActionProps): (() => 
           label: t('pageList.duplicate', { ns: 'file' }),
           onClick: stopRowClick(handleDuplicate),
         },
+        // A row still being created has a client-minted id; its link would open nothing.
+        ...(isTempPageId(pageId)
+          ? []
+          : [
+              {
+                icon: <Icon icon={Link2} />,
+                key: 'copyLink',
+                label: t('pageEditor.menu.copyLink', { ns: 'file' }),
+                onClick: stopRowClick(handleCopyLink),
+              },
+            ]),
         ...(transferMenuItems && transferMenuItems.length > 0
           ? [{ type: 'divider' as const }, ...wrapMenuItems(transferMenuItems)]
           : []),
@@ -247,6 +264,7 @@ export const useDropdownMenu = ({ pageId, toggleEditing }: ActionProps): (() => 
       t,
       toggleEditing,
       handleDuplicate,
+      handleCopyLink,
       handleDelete,
       handlePublish,
       handleMakePrivate,
