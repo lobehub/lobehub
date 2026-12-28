@@ -21,7 +21,7 @@ import (
 // A real child process owns the Gateway sessions and WebSocket. Test
 // credentials are sent over a private pipe, not in the process arguments.
 func TestGatewayChild(t *testing.T) {
-	if os.Getenv("LOOP_TEST_GATEWAY_CHILD") != "receipt" {
+	if os.Getenv("AGENT_RUNTIME_TEST_GATEWAY_CHILD") != "receipt" {
 		t.Skip("subprocess helper")
 	}
 	var cfg Config
@@ -51,7 +51,7 @@ func gatewayProcess(t *testing.T, cfg Config) *fixture {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestGatewayChild$")
-	cmd.Env = []string{"LOOP_TEST_GATEWAY_CHILD=receipt", "GOMAXPROCS=2"}
+	cmd.Env = []string{"AGENT_RUNTIME_TEST_GATEWAY_CHILD=receipt", "GOMAXPROCS=2"}
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

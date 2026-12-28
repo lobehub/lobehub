@@ -17,7 +17,7 @@ import (
 // open gives every test its own database.
 func open(t *testing.T) *Store {
 	t.Helper()
-	return New(testdb.Open(t, "grants.sql", "lobehub_loop").Service(t))
+	return New(testdb.Open(t, "grants.sql", "lobehub_agent_runtime").Service(t))
 }
 
 func check(t *testing.T, err error) {

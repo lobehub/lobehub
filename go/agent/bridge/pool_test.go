@@ -205,3 +205,36 @@ func TestNoFallbackOnUnauthorizedOrPlaintext(t *testing.T) {
 		t.Fatal(err, calls.Load())
 	}
 }
+
+// Both ends have the version in their code. A peer of another release may answer
+// a handshake that it should have refused.
+func TestAPeerWithAnotherRouteVersionIsRefused(t *testing.T) {
+	var version atomic.Uint64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		if wsjson.Write(t.Context(), ws, map[string]any{"type": "hello", "protocol": 1, "role": "agent", "routeVersion": version.Load(), "maxFrameBytes": 4096, "windowBytes": 8192}) != nil {
+			return
+		}
+		var f frame
+		if wsjson.Read(t.Context(), ws, &f) == nil {
+			_ = wsjson.Write(t.Context(), ws, reply{ID: f.ID, Seq: f.Seq, Type: "ack"})
+			_, _, _ = ws.Read(t.Context())
+		}
+	}))
+	defer server.Close()
+	for peer, want := range map[uint64]error{0: ErrProtocol, RouteVersion: nil, RouteVersion + 1: ErrProtocol} {
+		version.Store(peer)
+		pool, err := New(Config{Role: "agent", Token: rand.Text() + rand.Text(), URL: strings.Replace(server.URL, "http", "ws", 1), Version: RouteVersion})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := acquire(t, pool).Call(t.Context(), "open", nil, nil); !errors.Is(err, want) {
+			t.Errorf("a peer with version %d: %v", peer, err)
+		}
+		pool.Close()
+	}
+}

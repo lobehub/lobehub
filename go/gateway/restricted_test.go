@@ -6,17 +6,11 @@ import (
 	"testing"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
 )
 
 func (s *testServer) scopedSocket(t *testing.T, user, scope, op string) *websocket.Conn {
 	t.Helper()
-	c := userClaims{RegisteredClaims: validClaims(user), Scope: scope, OperationID: op}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(s.cfg.JWTSecret))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws, _, err := websocket.Dial(t.Context(), s.url+browserPath+"?token="+token, nil)
+	ws, _, err := websocket.Dial(t.Context(), s.url+browserPath+"?token="+viewTicket(t, user, scope, op), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

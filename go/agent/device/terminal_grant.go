@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 // One current grant is bound to the actor, workspace, and enrollment.
@@ -22,20 +24,20 @@ type terminalGrant struct {
 	invalid         bool
 }
 
-func (h *Hub) terminalClaims(ctx context.Context, token string) (claims, bool) {
-	c, ok := h.verify(token, terminalAudience)
-	if !ok || c.DeviceGrantRevision == "" {
-		return c, ok
+func (h *Hub) terminalClaims(ctx context.Context, token string) (claims, error) {
+	c, err := h.verify(ctx, token, verify.LoopTerminal)
+	if err != nil || c.DeviceGrantRevision == "" {
+		return c, err
 	}
 	if _, err := hex.DecodeString(c.DeviceGrantRevision); err != nil {
-		return claims{}, false
+		return claims{}, verify.ErrInvalid
 	}
 	owner := h.lookupDeviceOwner(ctx, c.Subject, c.DeviceGrantRevision, c.target())
 	if owner == "" {
-		return claims{}, false
+		return claims{}, verify.ErrInvalid
 	}
 	c.deviceOwner = owner
-	return c, true
+	return c, nil
 }
 
 func (h *Hub) lookupDeviceOwner(ctx context.Context, actor, revision string, device Target) string {

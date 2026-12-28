@@ -12,10 +12,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/rules"
@@ -34,24 +34,19 @@ type message struct {
 	ToolCall                             struct{ APIName, Arguments string }
 }
 
-// laptop starts a gateway for devices and connects one.
+// laptop starts a gateway that serves devices as well, and connects one.
 func (l *lobehub) laptop() *laptop {
 	l.t.Helper()
 	gate, err := gateway.New(gateway.Config{
-		ServiceToken: l.config.GatewayToken, JWTSecret: secret + secret, ReceiptToken: secret + "receipts", HostURL: l.config.HostURL,
+		ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), ReceiptToken: secret + "receipts", HostURL: l.config.HostURL, AllowedOrigins: []string{"https://lobehub.test"},
 		CheckpointRedisURL: l.config.RedisURL, DeploymentID: l.config.Deployment,
 	})
 	ok(l.t, err)
 	server := httptest.NewServer(l.marked(gate))
 	l.t.Cleanup(func() { _ = gate.Close(); server.Close() })
-	l.config.DeviceURL = server.URL
+	l.gate, l.config.GatewayURL = server.URL, server.URL
 	l.exec(`INSERT INTO devices (user_id, device_id, identity_source) VALUES ('u', 'laptop', 'machine-id')`)
 
-	now := time.Now()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": "urn:lobehub:loop", "aud": "urn:lobehub:loop:device", "sub": "u", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "deviceId": "laptop",
-	}).SignedString([]byte(secret + secret))
-	ok(l.t, err)
 	ws, _, err := websocket.Dial(l.t.Context(), server.URL+"/ws?userId=u&deviceId=laptop&platform=test", nil)
 	ok(l.t, err)
 	l.t.Cleanup(func() { ws.CloseNow() })
@@ -66,7 +61,7 @@ func (l *lobehub) laptop() *laptop {
 			d.frames <- m
 		}
 	}()
-	d.send(map[string]any{"type": "auth", "tokenType": "jwt", "token": token})
+	d.send(map[string]any{"type": "auth", "tokenType": "jwt", "token": testticket.Device(l.t, "u", "laptop")})
 	d.next("auth_success")
 	return d
 }
@@ -257,7 +252,7 @@ func TestDeviceCallOutlivesItsWorker(t *testing.T) {
 	d.alone()
 }
 
-// Without a gateway for devices the host makes the calls.
+// The host makes the calls when no device can connect to the gateway.
 func TestDeviceCallAtTheHost(t *testing.T) {
 	l := newLobehub(t)
 	r := l.deviceRequest()

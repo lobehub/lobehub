@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
-
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testpeer"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 // Real application auth frame, CLI dispatcher, tool client and gateway.
@@ -34,12 +34,11 @@ func TestProductMCPCancellation(t *testing.T) {
 	for _, mode := range []string{"standalone", "edge"} {
 		t.Run(mode, func(t *testing.T) {
 			secret := func() string { return rand.Text() + rand.Text() }
-			cfg := Config{Mode: "standalone", JWTSecret: secret(), ServiceToken: secret(), AdminToken: secret()}
+			cfg := Config{Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret()}
 			endpoint, login := "", ""
 			target := device.Target{UserID: "owner", DeviceID: "test", WorkspaceID: "team"}
 			if mode == "edge" {
 				testpeer.Fixtures(t)
-				cfg.Mode = "hybrid"
 				users := testpeer.NewUsers(t)
 				cfg.DeviceBridge = &testpeer.Start(t, testpeer.Options{Role: "device", Users: users}).Config
 				// People log in to the Worker, and use no workspace here: only
@@ -56,12 +55,12 @@ func TestProductMCPCancellation(t *testing.T) {
 				endpoint = gw.url
 			}
 			caller := device.Client{BaseURL: gw.url, ServiceToken: cfg.ServiceToken}
-			exerciseMCP(t, root, endpoint, cfg.JWTSecret, login, target, caller)
+			exerciseMCP(t, root, endpoint, login, target, caller)
 		})
 	}
 }
 
-func exerciseMCP(t *testing.T, root, endpoint, key, login string, target device.Target, caller device.Client) {
+func exerciseMCP(t *testing.T, root, endpoint, login string, target device.Target, caller device.Client) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	started := time.Now()
@@ -137,14 +136,7 @@ func exerciseMCP(t *testing.T, root, endpoint, key, login string, target device.
 	}))
 	defer host.Close()
 	defer cancel()
-	now := time.Now().Unix()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": ticketIssuer, "aud": ticketIssuer + ":device", "sub": target.UserID,
-		"deviceId": target.DeviceID, "workspaceId": target.WorkspaceID, "iat": now, "exp": now + 60,
-	}).SignedString([]byte(key))
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := testticket.Sign(t, verify.LoopDevice, target.UserID, map[string]any{"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID})
 	script, err := filepath.Abs("testdata/mcp.mts")
 	if err != nil {
 		t.Fatal(err)

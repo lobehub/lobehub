@@ -11,12 +11,12 @@ import { checkLoopback, required } from './fixtures/loop-env';
 /**
  * Opt-in local gate. Build the CLI, select the dedicated E2E home,
  * LOBEHUB_SERVER and LOBEHUB_JWT, and set LOBEHUB_E2E_ALLOW_WRITES=1.
- * LOOP_TEST_AGENT_ID names an isolated personal go-v1 agent on a local
- * text-only model, LOOP_TEST_DEVICE_ID a registered CLI device without a
- * running device client, and LOOP_TEST_DEVICE_GATEWAY_URL the Go gateway of a
+ * AGENT_RUNTIME_TEST_AGENT_ID names an isolated personal go-v1 agent on a local
+ * text-only model, AGENT_RUNTIME_TEST_DEVICE_ID a registered CLI device without a
+ * running device client, and AGENT_RUNTIME_TEST_DEVICE_GATEWAY_URL the Go gateway of a
  * deployment without DEVICE_GATEWAY_URL.
  */
-const enabled = process.env.LOOP_COMPAT_DEVICE === '1';
+const enabled = process.env.AGENT_RUNTIME_COMPAT_DEVICE === '1';
 const execute = promisify(execFile);
 const binary = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const cli = async (...args: string[]) => {
@@ -34,8 +34,8 @@ describe.skipIf(!enabled)('A personal device on the Go gateway', () => {
     const serverUrl = required('LOBEHUB_SERVER');
     checkLoopback(serverUrl);
     const auth = { serverUrl, token: required('LOBEHUB_JWT'), tokenType: 'jwt' } as const;
-    const agentId = required('LOOP_TEST_AGENT_ID');
-    const deviceId = required('LOOP_TEST_DEVICE_ID');
+    const agentId = required('AGENT_RUNTIME_TEST_AGENT_ID');
+    const deviceId = required('AGENT_RUNTIME_TEST_DEVICE_ID');
     const { userId } = await cli('whoami');
     expect(typeof userId).toBe('string');
     // Check the full inventory. Once a fixture has 100 topics, a legitimate
@@ -62,7 +62,7 @@ describe.skipIf(!enabled)('A personal device on the Go gateway', () => {
         if (batch.length < size) return [...rows.values()];
       }
     };
-    const gatewayUrl = required('LOOP_TEST_DEVICE_GATEWAY_URL');
+    const gatewayUrl = required('AGENT_RUNTIME_TEST_DEVICE_GATEWAY_URL');
     checkLoopback(gatewayUrl);
     const previous = await topics();
     const marker = 'LOOPDEVICE' + Date.now();

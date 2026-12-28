@@ -40,11 +40,11 @@ var lifetimes = []struct {
 }
 
 // leftovers are the keys that Redis should not hold, with their time to live.
-// The other tests use the same database, unless LOOP_TEST_REDIS_ALONE is set.
+// The other tests use the same database, unless AGENT_RUNTIME_TEST_REDIS_ALONE is set.
 func (l *lobehub) leftovers(db *redis.Client) (wrong []string) {
 	l.t.Helper()
 	pattern := l.pattern()
-	if os.Getenv("LOOP_TEST_REDIS_ALONE") != "" {
+	if os.Getenv("AGENT_RUNTIME_TEST_REDIS_ALONE") != "" {
 		pattern = "*"
 	}
 	ctx, fixed := context.Background(), ledger.FixedKeys(l.config.Deployment)

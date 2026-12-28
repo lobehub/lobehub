@@ -250,10 +250,10 @@ export async function openPlayers(
     const actual = await play(scenario(), 'go-v1').catch((error) => {
       throw new Error(`${error}\n${worker.log.join('')}`);
     });
-    if (process.env.LOOP_INTEROP_DUMP)
+    if (process.env.AGENT_RUNTIME_INTEROP_DUMP)
       writeFileSync(
         path.join(
-          process.env.LOOP_INTEROP_DUMP,
+          process.env.AGENT_RUNTIME_INTEROP_DUMP,
           `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
         JSON.stringify({ actual, expected, log: worker.log.join('') }, null, 1),

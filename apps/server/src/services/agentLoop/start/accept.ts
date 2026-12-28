@@ -608,7 +608,7 @@ const write = async (
       branchId: branch.id,
       causeId: command.id,
       commandDigest: command.digest,
-      deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+      deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
       followUpSettings: followUpSettingsOf(params, !!shareGate),
       generation: branch.generation,
       historyRev: branch.historyRev,

@@ -11,10 +11,12 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 func TestRestrictedProjectionAndAdmin(t *testing.T) {
-	cfg := Config{JWTSecret: rand.Text() + rand.Text(), ServiceToken: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text()}
+	cfg := Config{Keys: testticket.Keys(), ServiceToken: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text()}
 	gw, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -25,16 +27,11 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 	s := &testServer{Server: gw, url: server.URL, init: Init{OperationID: "op1", UserID: "owner", Epoch: 1, StreamID: "worker"}}
 	p := s.publisher(t, s.init)
 	publish(t, p, "tool", event("tool_start", "private"))
-	projection := json.RawMessage(`{"operationId":"op1","type":"loop_view","data":{"scope":"read","turn":"t1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"action:x","entityVersion":1,"kind":"tool.progress","payload":{"percent":25}}}`)
+	projection := json.RawMessage(`{"operationId":"op1","type":"loop_view","data":{"scope":"workspace","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"op1","entityVersion":1,"kind":"turn.updated","payload":{"status":"running"}}}`)
 	publish(t, p, "e1", projection)
 	publish(t, p, "e1", projection)
 	subscriber := func() *websocket.Conn {
-		c := userClaims{RegisteredClaims: validClaims("reader"), Scope: "read", OperationID: "op1"}
-		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(cfg.JWTSecret))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ws, _, err := websocket.Dial(t.Context(), server.URL+browserPath+"?token="+token, nil)
+		ws, _, err := websocket.Dial(t.Context(), server.URL+browserPath+"?token="+viewTicket(t, "reader", "workspace", "op1"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,6 +74,16 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 	var token struct{ Token string }
 	if json.Unmarshal([]byte(raw), &token) != nil || token.Token == "" {
 		t.Fatal("missing observer token")
+	}
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token.Token, claims); err != nil {
+		t.Fatal(err)
+	}
+	if issuer, _ := claims.GetIssuer(); issuer != "urn:lobehub:agent-runtime" {
+		t.Error("issuer", issuer)
+	}
+	if audience, _ := claims.GetAudience(); len(audience) != 1 || audience[0] != "urn:lobehub:agent-runtime:gateway:observer" {
+		t.Error("audience", audience)
 	}
 	observer, _, err := websocket.Dial(t.Context(), server.URL+browserPath+"?token="+token.Token, nil)
 	if err != nil {

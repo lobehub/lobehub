@@ -182,7 +182,7 @@ random set is recorded and compared with
 
 ```sh
 REDIS_URL=redis://127.0.0.1:6379/9 loop/scripts/record-turns.sh /tmp/turns 101 20
-LOOP_TURNS_DIR=/tmp/turns go test -tags nodynamic -run TurnsMatch ./loop/replay
+AGENT_RUNTIME_TURNS_DIR=/tmp/turns go test -tags nodynamic -run TurnsMatch ./loop/replay
 ```
 
 for 20 conversations with the seed 101. With 0 conversations it records the list
@@ -213,7 +213,7 @@ these tests of LobeHub Server:
 
 ```sh
 DATABASE_TEST_URL=postgresql://postgres:postgres@localhost:5432/postgres \
-  LOOP_INTEROP_REDIS_URL=redis://localhost:6379/9 TEST_SERVER_DB=1 \
+  AGENT_RUNTIME_INTEROP_REDIS_URL=redis://localhost:6379/9 TEST_SERVER_DB=1 \
   npx vitest run --maxWorkers=1 apps/server/src/services/agentLoop/start/parity.integration.test.ts \
   apps/server/src/services/agentLoop/start/flow.integration.test.ts \
   apps/server/src/services/agentLoop/turn/worker.integration.test.ts

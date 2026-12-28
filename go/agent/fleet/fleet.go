@@ -46,7 +46,7 @@ var release = regexp.MustCompile(`^[a-zA-Z0-9._:/@-]{0,128}$`)
 // ValidRelease accepts an empty release, which turns the avoidance rule off.
 func ValidRelease(id string) error {
 	if !release.MatchString(id) {
-		return errors.New("invalid LOOP_RELEASE")
+		return errors.New("invalid AGENT_RUNTIME_RELEASE")
 	}
 	return nil
 }

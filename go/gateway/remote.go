@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Server) configurePeers() error {
-	secrets := []string{s.cfg.ServiceToken, s.cfg.JWTSecret, s.cfg.AdminToken, s.cfg.ReceiptToken, s.cfg.GrantToken}
+	secrets := []string{s.cfg.ServiceToken, s.cfg.AdminToken, s.cfg.ReceiptToken, s.cfg.GrantToken}
 	makePool := func(role string, cfg *bridge.Config) (*bridge.Pool, error) {
 		if cfg == nil {
 			return nil, nil

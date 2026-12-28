@@ -48,7 +48,7 @@ export const bootstrapServer = async (
   }
 
   reportLoopConfiguration(env);
-  if (env.DATABASE_URL && env.LOOP_WORKER_URL)
+  if (env.DATABASE_URL && env.AGENT_RUNTIME_WORKER_URL)
     runInBackground('scanning running agent turns', () => startTurnScan(env));
 
   // The in-process job driver forgets its running set on restart.

@@ -14,7 +14,7 @@ import (
 // conversations.
 func TestAConversationReadsAsLobeHubStoresIt(t *testing.T) {
 	path := "testdata/transcript.jsonl.gz"
-	if other := os.Getenv("LOOP_VECTORS"); other != "" {
+	if other := os.Getenv("AGENT_RUNTIME_VECTORS"); other != "" {
 		path = other
 	}
 	file, err := os.Open(path)

@@ -169,7 +169,7 @@ func (m *measuredAgentLink) Call(ctx context.Context, kind string, payload, out 
 
 func profileGatewayTransport(t *testing.T) {
 	t.Helper()
-	if os.Getenv("LOOP_LOAD_ISOLATED") != "1" {
+	if os.Getenv("AGENT_RUNTIME_LOAD_ISOLATED") != "1" {
 		t.Skip("run in the network-isolated load fixture")
 	}
 	var bytesPerRun int64

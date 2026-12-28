@@ -18,9 +18,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // loadStreams is how many turns publish at once.
@@ -82,23 +82,12 @@ func parallelLoad(t *testing.T, from, to int, f func(int) error) {
 	}
 }
 
-func clientPair(ctx context.Context, cfg Config, windowURL, deviceURL string, n int) ([2]*websocket.Conn, error) {
+func clientPair(ctx context.Context, t testing.TB, windowURL, deviceURL string, n int) ([2]*websocket.Conn, error) {
 	var pair [2]*websocket.Conn
 	id := "idle-" + strconv.Itoa(n)
+	tickets := [2]string{testticket.Browser(t, id), testticket.Device(t, id, "test")}
 	for role, base := range []string{windowURL, deviceURL} {
-		claims := validClaims(id)
-		var data jwt.Claims = claims
-		if role == 1 {
-			claims.Audience = jwt.ClaimStrings{ticketIssuer + ":device"}
-			data = struct {
-				jwt.RegisteredClaims
-				Device string `json:"deviceId"`
-			}{claims, "test"}
-		}
-		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, data).SignedString([]byte(cfg.JWTSecret))
-		if err != nil {
-			return pair, err
-		}
+		token := tickets[role]
 		path := browserPath + "?clientId=test&token=" + token
 		expected := "ready"
 		if role == 1 {
@@ -131,14 +120,14 @@ func clientPair(ctx context.Context, cfg Config, windowURL, deviceURL string, n 
 // Linux network namespace even when the driver runs on another OS.
 func loadCount(t *testing.T, mode string) int {
 	t.Helper()
-	selected := os.Getenv("LOOP_GATEWAY_LOAD_MODE")
+	selected := os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD_MODE")
 	if selected == "" {
 		selected = "idle"
 	}
-	if selected != mode || os.Getenv("LOOP_GATEWAY_LOAD") == "" {
+	if selected != mode || os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD") == "" {
 		t.Skipf("run gateway/load.sh %s", mode)
 	}
-	if runtime.GOOS != "linux" || os.Getenv("LOOP_LOAD_ISOLATED") != "1" {
+	if runtime.GOOS != "linux" || os.Getenv("AGENT_RUNTIME_LOAD_ISOLATED") != "1" {
 		t.Fatal("use gateway/load.sh in an isolated Linux container")
 	}
 	interfaces, err := net.Interfaces()
@@ -150,9 +139,9 @@ func loadCount(t *testing.T, mode string) int {
 			t.Fatal("load test requires a network namespace with only loopback enabled")
 		}
 	}
-	count, err := strconv.Atoi(os.Getenv("LOOP_GATEWAY_LOAD"))
+	count, err := strconv.Atoi(os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD"))
 	if err != nil || count < 1 || count > 10000 {
-		t.Fatal("LOOP_GATEWAY_LOAD must be between 1 and 10000")
+		t.Fatal("AGENT_RUNTIME_GATEWAY_LOAD must be between 1 and 10000")
 	}
 	return count
 }
@@ -165,7 +154,7 @@ type loadHarness struct {
 
 func newLoadHarness(t *testing.T, count, listeners int) *loadHarness {
 	t.Helper()
-	cfg := Config{ServiceToken: rand.Text() + rand.Text(), JWTSecret: rand.Text() + rand.Text(), CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), ReceiptToken: rand.Text() + rand.Text(), HostURL: "http://127.0.0.1:1"}
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), ReceiptToken: rand.Text() + rand.Text(), HostURL: "http://127.0.0.1:1"}
 	gw, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +205,7 @@ func (h *loadHarness) connect(t *testing.T, from, to, round int, subscribe bool)
 			old = [2]*websocket.Conn{}
 			h.clients[i] = old
 		}
-		pair, err := clientPair(ctx, h.gw.cfg, endpoint[0], endpoint[1], i)
+		pair, err := clientPair(ctx, t, endpoint[0], endpoint[1], i)
 		if err != nil {
 			closeLoadPair(pair)
 			return err
@@ -264,7 +253,7 @@ func TestGatewayIdleScale(t *testing.T) {
 	maxCount := loadCount(t, "idle")
 	t.Run("bridge", profileGatewayTransport)
 	cycle := 30 * time.Second
-	if raw := os.Getenv("LOOP_GATEWAY_LOAD_CYCLE"); raw != "" {
+	if raw := os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD_CYCLE"); raw != "" {
 		var err error
 		cycle, err = time.ParseDuration(raw)
 		if err != nil || cycle <= 0 || cycle > 35*time.Second {

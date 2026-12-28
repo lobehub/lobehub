@@ -71,7 +71,7 @@ func (s *Server) wireAdmin() {
 			if k == "dispatches" || k == "receipts" || k == "forwarded" || k == "tail_reads" || k == "tail_repairs" || k == "dropped_notices" || k == "rejected" || k == "slow_windows" {
 				typ, suffix = "counter", "_total"
 			}
-			fmt.Fprintf(w, "# TYPE loop_gateway_%s%s %s\nloop_gateway_%s%s %d\n", k, suffix, typ, k, suffix, values[k])
+			fmt.Fprintf(w, "# TYPE agent_runtime_gateway_%s%s %s\nagent_runtime_gateway_%s%s %d\n", k, suffix, typ, k, suffix, values[k])
 		}
 		writeBridgeMetrics(w, values)
 	})
@@ -98,7 +98,12 @@ func (s *Server) wireAdmin() {
 	})
 }
 
-const observerAudience = ticketAudience + ":observer"
+// The gateway signs the tickets of observers itself, for the operators that have
+// its admin token. No other service knows them, so they have no type there.
+const (
+	observerIssuer   = "urn:lobehub:agent-runtime"
+	observerAudience = "urn:lobehub:agent-runtime:gateway:observer"
+)
 
 func (s *Server) adminStats(ctx context.Context) (map[string]uint64, error) {
 	n := s.stats()
@@ -146,9 +151,9 @@ func (s *Server) issueObserver(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "gateway unavailable", 503)
 			return
 		}
-		// Only the browser-verification key is shared with the edge. The
-		// observer audience cannot act as a normal user or join a user hub.
-		secret = s.cfg.JWTSecret
+		// The edge checks it with the token of the bridge, which nobody else has.
+		// The observer audience cannot act as a normal user or join a user hub.
+		secret = s.cfg.AgentBridge.Token
 	} else if s.cluster != nil {
 		snap, err := s.cluster.read(r.Context(), id, "owner", 1<<53-1, nil)
 		if err != nil {
@@ -167,7 +172,7 @@ func (s *Server) issueObserver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	auth := userClaims{RegisteredClaims: jwt.RegisteredClaims{Issuer: ticketIssuer, Audience: jwt.ClaimStrings{observerAudience}, Subject: request.UserID, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(5 * time.Minute))}, OperationID: id}
+	auth := userClaims{RegisteredClaims: jwt.RegisteredClaims{Issuer: observerIssuer, Audience: jwt.ClaimStrings{observerAudience}, Subject: request.UserID, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(5 * time.Minute))}, OperationID: id}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, auth).SignedString([]byte(secret))
 	if err != nil {
 		http.Error(w, "cannot issue ticket", 500)
@@ -179,11 +184,11 @@ func (s *Server) issueObserver(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) observer(raw string) (userClaims, bool) {
 	var c userClaims
-	if len(raw) > 4096 || s.cfg.AdminToken == "" {
+	if raw == "" || len(raw) > 4096 || s.cfg.AdminToken == "" {
 		return c, false
 	}
 	_, err := jwt.ParseWithClaims(raw, &c, func(*jwt.Token) (any, error) { return []byte(s.cfg.AdminToken), nil },
-		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(ticketIssuer), jwt.WithAudience(observerAudience), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(observerIssuer), jwt.WithAudience(observerAudience), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
 	return c, err == nil && c.IssuedAt != nil && c.ExpiresAt.After(c.IssuedAt.Time) && c.ExpiresAt.Sub(c.IssuedAt.Time) <= 5*time.Minute &&
 		c.Scope == "" && validID(c.Subject) && validID(c.OperationID)
 }

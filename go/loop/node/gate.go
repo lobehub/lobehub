@@ -71,6 +71,13 @@ func (g *gate) route(ctx context.Context) (*loopv1.GatewayRoute, error) {
 	return route, nil
 }
 
+// noDevices reports that the gateway serves no devices. One that does not
+// answer may.
+func (g *gate) noDevices(ctx context.Context) bool {
+	route, err := g.route(ctx)
+	return err == nil && route.GetDeviceAuthority() == "disabled"
+}
+
 func valid(r *loopv1.GatewayRoute) bool {
 	const most = 1<<53 - 1
 	agent, device := r.GetAgentAuthority(), r.GetDeviceAuthority()

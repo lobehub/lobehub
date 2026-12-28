@@ -13,6 +13,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 func replicaConfig(t *testing.T) Config {
@@ -21,7 +23,7 @@ func replicaConfig(t *testing.T) Config {
 	if addr == "" {
 		t.Skip("run with a disposable GO_TEST_REDIS_URL for replica tests")
 	}
-	return Config{ServiceToken: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text(), JWTSecret: rand.Text() + rand.Text(),
+	return Config{ServiceToken: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text(), Keys: testticket.Keys(),
 		AllowedOrigins: []string{"https://example.test"}, Cluster: &ClusterConfig{RedisURL: addr, DeploymentID: rand.Text()}}
 }
 

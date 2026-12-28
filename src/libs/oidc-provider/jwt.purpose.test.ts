@@ -89,6 +89,25 @@ describe('validateOIDCJWT token purposes', () => {
     await expect(validateOIDCJWT(execToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
+  // The tickets are in addresses, and a visitor of a shared agent has one, too.
+  it('rejects every ticket for the gateway of the agent loop as a login', async () => {
+    const { validateOIDCJWT } = await import('./jwt');
+    const { issueToken, TOKEN_TYPES } = await import('./issueToken');
+    const types = Object.keys(TOKEN_TYPES).filter((type) => type.startsWith('agent-runtime-'));
+
+    expect(types).toHaveLength(5);
+    for (const type of types)
+      await expect(
+        validateOIDCJWT(
+          await issueToken(type as keyof typeof TOKEN_TYPES, { expires: '30s', subject: 'user-1' }),
+        ),
+      ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    // A service can know a kind before this server does.
+    await expect(
+      validateOIDCJWT(await sign({ purpose: 'agent-runtime-later' }, 'user-1')),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
   it('still accepts an OIDC access token', async () => {
     const { validateOIDCJWT } = await import('./jwt');
     const token = await sign({ client_id: 'lobehub-desktop', scope: 'openid' }, 'user-1');

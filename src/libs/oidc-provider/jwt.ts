@@ -41,6 +41,9 @@ const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
 ]);
 
+/** What the purposes of all tickets for the gateway of the agent loop start with, see `TOKEN_TYPES`. */
+const TICKET_PURPOSE = 'agent-runtime-';
+
 /**
  * Get JWKS key string from environment
  * Uses JWKS_KEY which already has fallback to OIDC_JWKS_KEY in authEnv
@@ -201,6 +204,13 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Device gateway tokens are not accepted here',
+      });
+    }
+
+    if (String(payload.purpose).startsWith(TICKET_PURPOSE)) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Tickets for the gateway of the agent loop are not accepted here',
       });
     }
 

@@ -1,13 +1,13 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { loopBrowserTimingSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { SignJWT } from 'jose';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { issueLoopDeviceTicket } from '@/server/modules/AgentLoop/tickets';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
 import {
   assertDeviceExecAllowed,
@@ -57,7 +57,7 @@ export const loopHttpApi = router({
     .mutation(async ({ ctx, input }) => {
       const recorded = await recordBrowserTiming(
         ctx.serverDB,
-        requireLoopDeployment().LOOP_DEPLOYMENT_ID,
+        requireLoopDeployment().AGENT_RUNTIME_DEPLOYMENT_ID,
         ctx,
         input.operationId,
         input.timing,
@@ -66,7 +66,7 @@ export const loopHttpApi = router({
     }),
   ticket: deviceProcedure.input(ticket).mutation(async ({ ctx, input }) => {
     const config = requireLoopDeployment();
-    if (!config.LOOP_DEVICE_GATEWAY_URL || !config.LOOP_DEVICE_RECEIPT_TOKEN)
+    if (!config.AGENT_RUNTIME_DEVICE_GATEWAY_URL || !config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN)
       throw new TRPCError({ code: 'PRECONDITION_FAILED' });
     const device = ctx.workspaceId
       ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
@@ -77,7 +77,7 @@ export const loopHttpApi = router({
     let deviceGrantRevision: string | undefined;
     if (input.kind === 'terminal') {
       const isOwn = device.userId === ctx.userId;
-      if (!isOwn && !config.LOOP_DEVICE_GRANT_TOKEN) revoked();
+      if (!isOwn && !config.AGENT_RUNTIME_DEVICE_GRANT_TOKEN) revoked();
       // Opening one runs a command, so it uses up a grant for a single command. The gateway opens
       // each terminal ID once. Following the output runs nothing.
       const { grantId, singleUse } = await assertDeviceExecAllowed(ctx, input.deviceId, {
@@ -91,20 +91,11 @@ export const loopHttpApi = router({
         deviceGrantRevision = grant.deviceGrantRevision;
       }
     }
-    const expiresAt = Math.floor(Date.now() / 1000) + 300;
-    const token = await new SignJWT({
-      deviceGrantRevision,
-      deviceId: input.deviceId,
-      workspaceId: ctx.workspaceId,
-      ...(input.kind === 'terminal' && { access: input.access, terminalId: input.terminalId }),
-    })
-      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setSubject(ctx.userId)
-      .setIssuer('urn:lobehub:loop')
-      .setAudience('urn:lobehub:loop:' + input.kind)
-      .setIssuedAt()
-      .setExpirationTime(expiresAt)
-      .sign(new TextEncoder().encode(config.LOOP_GATEWAY_JWT_SECRET));
-    return { token, gatewayUrl: config.LOOP_DEVICE_GATEWAY_URL, expiresAtMs: expiresAt * 1000 };
+    const issued = await issueLoopDeviceTicket(
+      ctx,
+      { deviceGrantRevision, deviceId: input.deviceId },
+      input.kind === 'terminal' ? input : undefined,
+    );
+    return { ...issued, gatewayUrl: config.AGENT_RUNTIME_DEVICE_GATEWAY_URL };
   }),
 });

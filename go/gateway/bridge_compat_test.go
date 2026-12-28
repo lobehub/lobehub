@@ -11,20 +11,20 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testpeer"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // Everything here runs against the real Workers, see testpeer. A device logs in
 // the way released clients do, and serves both engines on that connection.
 func TestLocalGatewayPeers(t *testing.T) {
 	testpeer.Fixtures(t)
-	users, now, ticketSecret := testpeer.NewUsers(t), time.Now(), rand.Text()+rand.Text()
-	agent := testpeer.Start(t, testpeer.Options{Role: "agent", Users: users, TicketSecret: ticketSecret})
+	users := testpeer.NewUsers(t)
+	agent := testpeer.Start(t, testpeer.Options{Role: "agent", Users: users})
 	dev := testpeer.Start(t, testpeer.Options{Role: "device", Users: users})
-	cfg := Config{ServiceToken: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text(), JWTSecret: ticketSecret, AgentBridge: &agent.Config, DeviceBridge: &dev.Config}
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), AgentBridge: &agent.Config, DeviceBridge: &dev.Config}
 	gw, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -42,20 +42,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 		t.Cleanup(func() { ws.CloseNow() })
 		return ws
 	}
-	sign := func(scope, operationID, subject string) string {
-		t.Helper()
-		auth := jwt.MapClaims{"aud": ticketAudience, "iss": ticketIssuer, "sub": subject, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()}
-		if scope != "" {
-			auth["scope"] = scope
-			auth["operationId"] = operationID
-		}
-		raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, auth).SignedString([]byte(ticketSecret))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return raw
-	}
-	browser := dial(agent.URL + "/v2/ws?clientId=test&token=" + sign("", "", "alice"))
+	browser := dial(agent.URL + "/v2/ws?clientId=test&token=" + testticket.Browser(t, "alice"))
 	read(t, browser, "ready")
 	executor := dial(dev.URL + "/ws?deviceId=laptop&userId=alice&platform=test")
 	write(t, executor, map[string]string{"type": "auth", "token": users.Token(t, "alice"), "tokenType": "jwt"})
@@ -80,7 +67,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 	publish(t, p, "delta", payload("stream_chunk"))
 	publish(t, p, "delta", payload("stream_chunk"))
 	publish(t, p, "history", json.RawMessage(`{"operationId":"op_go_peer","type":"loop_view","data":{"scope":"workspace","turn":"op_go_peer","generation":1,"epoch":1,"viewSeq":1,"eventId":"history","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
-	member := dial(agent.URL + "/v2/ws?clientId=member&token=" + sign("workspace", init.OperationID, "reader"))
+	member := dial(agent.URL + "/v2/ws?clientId=member&token=" + viewTicket(t, "reader", "workspace", init.OperationID))
 	read(t, member, "ready")
 	write(t, member, request{Type: "subscribe", OperationID: init.OperationID})
 	projected := string(encode(read(t, member, "agent_event")))
@@ -145,7 +132,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 			stats[prefix+"window_capacity_bytes"] != 0 || stats[prefix+"idle_milliseconds"] == 0 {
 			t.Fatal("invalid per-role budget", stats)
 		}
-		if !strings.Contains(metrics, `loop_gateway_peer_sent_frames_total{role="`+role+`"} `) || strings.Contains(metrics, init.OperationID) {
+		if !strings.Contains(metrics, `agent_runtime_gateway_peer_sent_frames_total{role="`+role+`"} `) || strings.Contains(metrics, init.OperationID) {
 			t.Fatal("invalid metric dimensions")
 		}
 	}

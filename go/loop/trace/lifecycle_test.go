@@ -687,9 +687,9 @@ func (f *fixture) process() *exec.Cmd {
 	f.t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerProcess$")
 	cmd.Env = append(os.Environ(), "TRACE_TEST_DEPLOYMENT="+f.dep, "GO_TEST_REDIS_URL="+testredis.URL(f.t))
-	for prefix, server := range map[string]*s3test.Server{"LOOP_TRACE_S3_": f.s3, "LOOP_TRACE_R2_": f.r2} {
+	for prefix, server := range map[string]*s3test.Server{"AGENT_RUNTIME_S3_": f.s3, "S3_": f.r2} {
 		cmd.Env = append(cmd.Env, prefix+"ENDPOINT="+server.URL, prefix+"REGION=auto", prefix+"BUCKET="+server.Bucket, prefix+"ACCESS_KEY_ID=id",
-			prefix+"SECRET_ACCESS_KEY=secret", prefix+"ENABLE_PATH_STYLE="+strconv.FormatBool(true))
+			prefix+"SECRET_ACCESS_KEY=secret", prefix+"ENABLE_PATH_STYLE=1")
 	}
 	out, err := cmd.StdoutPipe()
 	f.ok(err)

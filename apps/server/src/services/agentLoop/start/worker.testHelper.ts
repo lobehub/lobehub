@@ -1,10 +1,12 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { CURRENT_VERSION } from '@lobechat/const';
 import { HostService } from '@lobechat/proto/loop/host';
 import { createRpcHandler, rpcService } from '@lobechat/proto/server';
 import { Hono } from 'hono';
@@ -42,6 +44,37 @@ const passOn = async (request: IncomingMessage, response: ServerResponse) => {
   response.end();
 };
 
+/** A gateway that says it serves devices, whose calls all go to `deviceUrl`. */
+const withDevices = (gatewayUrl: string, deviceUrl: string) => {
+  const server = createServer(async (request, response) => {
+    if (request.url !== '/internal/v1/route') return void response.writeHead(404).end();
+    const { authorization = '' } = request.headers;
+    const route = await fetch(gatewayUrl + request.url, { headers: { authorization } }).catch(
+      () => undefined,
+    );
+    if (!route?.ok) return void response.writeHead(route?.status ?? 503).end();
+    const devices = { deviceAuthority: 'go', deviceRouteVersion: 1 };
+    response.end(JSON.stringify({ ...((await route.json()) as object), ...devices }));
+  });
+  server.on('upgrade', (request, socket, head) => {
+    const { hostname, port } = new URL(
+      request.url === '/internal/v1/device' ? deviceUrl : gatewayUrl,
+    );
+    const peer = connect(Number(port), hostname, () => {
+      const headers = [];
+      for (let i = 0; i < request.rawHeaders.length; i += 2)
+        headers.push(`${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}\r\n`);
+      peer.write(`GET ${request.url} HTTP/1.1\r\n${headers.join('')}\r\n`);
+      peer.write(head);
+      peer.pipe(socket).pipe(peer);
+    });
+    peer.on('error', () => socket.destroy());
+    socket.on('error', () => peer.destroy());
+    server.once('close', () => peer.destroy());
+  });
+  return server;
+};
+
 const go = path.resolve(import.meta.dirname, '../../../../../../go');
 
 /**
@@ -64,7 +97,15 @@ export async function openWorker({
   for (const command of ['gateway', 'loop-worker'])
     execFileSync(
       'go',
-      ['build', '-buildvcs=false', '-o', path.join(place, command), `./cmd/${command}`],
+      [
+        'build',
+        '-buildvcs=false',
+        '-ldflags',
+        `-X github.com/lobehub/lobehub/go/agent/settings.version=${CURRENT_VERSION}`,
+        '-o',
+        path.join(place, command),
+        `./cmd/${command}`,
+      ],
       {
         cwd: go,
         stdio: 'inherit',
@@ -77,25 +118,35 @@ export async function openWorker({
     await freePort(),
   ];
   const deployment = {
-    LOOP_DEPLOYMENT_ID: `parity-${Date.now()}`,
-    LOOP_GATEWAY_JWT_SECRET: 'gateway-ticket-secret-of-the-parity-test',
-    LOOP_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
-    LOOP_SERVICE_TOKEN: 'service-token-of-the-parity-test-worker',
-    LOOP_WORKER_URL: `http://127.0.0.1:${enginePort}`,
+    AGENT_RUNTIME_DEPLOYMENT_ID: `parity-${Date.now()}`,
+    AGENT_RUNTIME_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
+    AGENT_RUNTIME_SERVICE_TOKEN: 'service-token-of-the-parity-test-worker',
+    AGENT_RUNTIME_WORKER_URL: `http://127.0.0.1:${enginePort}`,
   } satisfies LoopDeployment;
 
   const hostToken = 'host-token-of-the-parity-test-worker';
+  // The caller sets its own key when it signs tokens: this process has read it by now.
+  process.env.JWKS_KEY ??= JSON.stringify({
+    keys: [
+      {
+        ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
+        alg: 'RS256',
+        kid: 'parity',
+      },
+    ],
+  });
+  const [{ alg, e, kid, kty, n }] = JSON.parse(process.env.JWKS_KEY).keys;
   // This process is the server that offers the engine.
   Object.assign(process.env, {
     ...deployment,
     INTERNAL_RPC_PORT: String(hostPort),
-    INTERNAL_RPC_TOKENS: `loop=${hostToken}`,
+    INTERNAL_RPC_TOKENS: `agent-runtime=${hostToken}`,
   });
   const answer = createRpcHandler({
-    credentials: [{ name: 'loop', token: hostToken }],
+    credentials: [{ name: 'agent-runtime', token: hostToken }],
     services: [
       rpcService(HostService, {
-        callers: ['loop'],
+        callers: ['agent-runtime'],
         implementation: hostService(db, deployment),
         options: loopHostOptions,
       }),
@@ -107,6 +158,9 @@ export async function openWorker({
   );
   await host.listen();
   const application = createServer((request, response) => {
+    // The gateway checks its tickets with the key that this server publishes.
+    if (request.url === '/oidc/jwks')
+      return void response.end(JSON.stringify({ keys: [{ alg, e, kid, kty, n, use: 'sig' }] }));
     if (!request.url!.startsWith('/internal/llm/')) return void response.writeHead(404).end();
     void passOn(request, response).catch(() => response.destroy());
   }).listen(applicationPort, '127.0.0.1');
@@ -127,37 +181,40 @@ export async function openWorker({
   };
   const gatewayToken = 'gateway-token-of-the-parity-test-worker';
   run('gateway', {
-    LOOP_CHECKPOINT_REDIS_URL: redisUrl,
-    LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
-    LOOP_GATEWAY_ADDR: `127.0.0.1:${gatewayPort}`,
-    LOOP_GATEWAY_ALLOWED_ORIGINS: 'https://lobehub.test',
-    LOOP_GATEWAY_JWT_SECRET: deployment.LOOP_GATEWAY_JWT_SECRET,
-    LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
-    LOOP_HOST_URL: `http://127.0.0.1:${applicationPort}`,
+    AGENT_RUNTIME_REDIS_URL: redisUrl,
+    AGENT_RUNTIME_DEPLOYMENT_ID: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
+    AGENT_RUNTIME_GATEWAY_ADDR: `127.0.0.1:${gatewayPort}`,
+    AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS: 'https://lobehub.test',
+    AGENT_RUNTIME_GATEWAY_JWKS_URL: `http://127.0.0.1:${applicationPort}/oidc/jwks`,
+    AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN: gatewayToken,
+    AGENT_RUNTIME_HOST_URL: `http://127.0.0.1:${applicationPort}`,
   });
+  const devices = deviceUrl && withDevices(deployment.AGENT_RUNTIME_GATEWAY_URL, deviceUrl);
+  if (devices) await new Promise<void>((resolve) => devices.listen(0, '127.0.0.1', resolve));
+  const gatewayUrl = devices
+    ? `http://127.0.0.1:${(devices.address() as AddressInfo).port}`
+    : deployment.AGENT_RUNTIME_GATEWAY_URL;
   const startEngine = () =>
     run('loop-worker', {
       KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
-      LOOP_CHECKPOINT_REDIS_URL: redisUrl,
-      LOOP_DATABASE_URL: databaseUrl,
-      LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
-      LOOP_DEVICE_GATEWAY_INTERNAL_URL: deviceUrl ?? '',
-      LOOP_GATEWAY_INTERNAL_URL: deployment.LOOP_GATEWAY_URL,
-      LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
-      LOOP_HOST_RPC_TOKEN: hostToken,
-      LOOP_HOST_RPC_URL: `http://127.0.0.1:${hostPort}`,
-      LOOP_HOST_URL: `http://127.0.0.1:${applicationPort}`,
-      LOOP_LOBEHUB_VERSION: process.env.npm_package_version ?? '0.0.0',
-      LOOP_RELEASE: 'parity',
-      LOOP_SERVICE_TOKEN: deployment.LOOP_SERVICE_TOKEN,
-      LOOP_WORKER_ADDR: `127.0.0.1:${enginePort}`,
+      AGENT_RUNTIME_REDIS_URL: redisUrl,
+      DATABASE_URL: databaseUrl,
+      AGENT_RUNTIME_DEPLOYMENT_ID: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
+      AGENT_RUNTIME_GATEWAY_INTERNAL_URL: gatewayUrl,
+      AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN: gatewayToken,
+      AGENT_RUNTIME_HOST_RPC_TOKEN: hostToken,
+      AGENT_RUNTIME_HOST_RPC_URL: `http://127.0.0.1:${hostPort}`,
+      AGENT_RUNTIME_HOST_URL: `http://127.0.0.1:${applicationPort}`,
+      AGENT_RUNTIME_RELEASE: 'parity',
+      AGENT_RUNTIME_SERVICE_TOKEN: deployment.AGENT_RUNTIME_SERVICE_TOKEN,
+      AGENT_RUNTIME_WORKER_ADDR: `127.0.0.1:${enginePort}`,
     });
   let engine = startEngine();
   return {
     close: () => {
       stopped = true;
       for (const child of children) child.kill('SIGKILL');
-      for (const server of [application, host.server]) {
+      for (const server of [application, host.server, ...(devices ? [devices] : [])]) {
         server.closeAllConnections();
         server.close();
       }

@@ -101,7 +101,7 @@ describe('a Channel', () => {
 it('ends the turn of a Channel itself once the engine is gone', async () => {
   await start({ ...run, loop: { epoch: 1 } });
   expect(runsOnGo(turnId)).toBe(true);
-  vi.stubEnv('LOOP_WORKER_URL', '');
+  vi.stubEnv('AGENT_RUNTIME_WORKER_URL', '');
   expect(runsOnGo(turnId)).toBe(false);
   expect(await inspectTurn(db, turnId, channel)).toMatchObject({ phase: 'queued' });
 

@@ -75,8 +75,8 @@ func readParked(continuation []byte) *parked {
 
 // goOn looks whether a parked command ended.
 func (c *call) goOn(ctx context.Context, p *parked, receive func(*loopv1.ExecuteToolEvent) error) error {
-	if c.Gateway == nil {
-		return connect.NewError(connect.CodeUnavailable, errors.New("this worker does not reach the device that runs the command"))
+	if c.absent(ctx) {
+		return connect.NewError(connect.CodeUnavailable, errors.New("the gateway does not reach the device that runs the command"))
 	}
 	var answer *js.Object
 	result, err := c.Gateway.Probe(ctx, c.name(p.Owner))

@@ -15,7 +15,7 @@ loop/scripts/record-contexts.sh
 loop/scripts/record-rules.sh
 loop/scripts/record-turns.sh "$turns"
 result=0
-LOOP_TURNS_DIR=$turns go test -tags nodynamic -count=1 ./loop/contextengine ./loop/offline ./loop/provider ./loop/replay ./loop/rules ./loop/upstream || result=$?
+AGENT_RUNTIME_TURNS_DIR=$turns go test -tags nodynamic -count=1 ./loop/contextengine ./loop/offline ./loop/provider ./loop/replay ./loop/rules ./loop/upstream || result=$?
 outdated=$(git diff --name-only --relative -- loop ':(exclude)loop/*/testdata/*')
 if [ -n "$outdated" ]; then
   echo "Commit these, which are built into the Go services:" >&2

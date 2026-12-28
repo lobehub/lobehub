@@ -46,7 +46,7 @@ const accept = async (ageMs = 0, loop: object = {}) => {
         _hooks: [{ id: 'hook', type: 'afterStep' }],
         loop: {
           ask: 'sealed',
-          deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+          deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
           generation: 1,
           ...loop,
         },

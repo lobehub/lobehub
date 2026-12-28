@@ -49,7 +49,7 @@ func newWorld(t *testing.T) *world {
 		}
 		w.db.Close()
 	})
-	w.own = testdb.Open(t, "../store/grants.sql", "lobehub_loop")
+	w.own = testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	w.sql = w.own.Owner
 	w.exec(`INSERT INTO users (id) VALUES ('u')`)
 	return w
@@ -396,29 +396,29 @@ func TestProbesAndMetrics(t *testing.T) {
 		return broken
 	}})
 	scan(dog)
-	token := strings.Repeat("m", 32)
-	server := httptest.NewServer(dog.Handler(token))
+	server := httptest.NewServer(dog.Handler())
 	defer server.Close()
-	get := func(path, token string) int {
-		r, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		reply, err := http.DefaultClient.Do(r)
+	get := func(path string) int {
+		reply, err := http.Get(server.URL + path)
 		w.ok(err)
 		reply.Body.Close()
 		return reply.StatusCode
 	}
-	if get("/healthz", "") != 200 || get("/readyz", "") != 200 || get("/internal/v1/metrics", "") != 401 || get("/internal/v1/metrics", token) != 200 {
+	if get("/healthz") != 200 || get("/readyz") != 200 {
 		t.Fatal("wrong probes")
 	}
+	if get("/internal/v1/metrics") != 404 || get("/metrics") != 404 {
+		t.Fatal("this port shows the metrics to everyone")
+	}
 	text := dog.metrics()
-	for _, line := range []string{"loop_watchdog_check_errors_total 1\n", "loop_watchdog_workers_ready 0\n", `loop_watchdog_alerts{check="extra"} 1`} {
+	for _, line := range []string{"agent_runtime_watchdog_check_errors_total 1\n", "agent_runtime_watchdog_workers_ready 0\n", `agent_runtime_watchdog_alerts{check="extra"} 1`} {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
 		}
 	}
 	// A check that never succeeds makes the replica unready.
 	dog.checks[len(dog.checks)-1].healthy = time.Now().Add(-2 * time.Minute)
-	if get("/readyz", "") != 503 {
+	if get("/readyz") != 503 {
 		t.Fatal("still ready")
 	}
 }

@@ -9,9 +9,9 @@ import { HOST_AREAS, type HostStore, memoryStore, redisStore } from './loopHost'
 
 /**
  * Both stores have to behave the same. The Redis half is skipped unless
- * `LOOP_HOST_REAL_REDIS_URL` points at a disposable database.
+ * `AGENT_RUNTIME_HOST_REAL_REDIS_URL` points at a disposable database.
  */
-const url = process.env.LOOP_HOST_REAL_REDIS_URL;
+const url = process.env.AGENT_RUNTIME_HOST_REAL_REDIS_URL;
 const deployment = `test-${Date.now()}`;
 const redis = url ? new Redis(url) : undefined;
 

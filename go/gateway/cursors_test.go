@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/lobehub/lobehub/go/agent/testpeer"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // A Worker can lose its local view watermark after forwarding an event. The
@@ -26,8 +27,7 @@ func TestPublisherCursors(t *testing.T) {
 	})
 	t.Run("edge", func(t *testing.T) {
 		testpeer.Fixtures(t)
-		key := rand.Text() + rand.Text()
-		cfg := Config{JWTSecret: key, ServiceToken: rand.Text() + rand.Text(), AgentBridge: &testpeer.Start(t, testpeer.Options{Role: "agent", TicketSecret: key}).Config}
+		cfg := Config{Keys: testticket.Keys(), ServiceToken: rand.Text() + rand.Text(), AgentBridge: &testpeer.Start(t, testpeer.Options{Role: "agent"}).Config}
 		testCursorHandoff(t, replica(t, cfg), replica(t, cfg))
 	})
 }

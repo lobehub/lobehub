@@ -36,6 +36,14 @@ type Expect struct {
 	// Subject and Claims are what the token must have, besides "exp".
 	Subject bool
 	Claims  []string
+	// Check refuses claims that contradict each other. It may be nil.
+	Check func(Claims) error
+	// MaxTTL is the longest time from "iat" to "exp", which the token then must
+	// have both. Not checked when zero.
+	MaxTTL time.Duration
+	// Skew is how far "iat" may be in the future, since clocks differ. It does
+	// not make a token last longer. Used with MaxTTL only.
+	Skew time.Duration
 }
 
 // Claims are those of a valid token.
@@ -80,6 +88,8 @@ const (
 	// retryAfter limits how often a token with an unknown key makes the service
 	// load them, since anyone can send one.
 	retryAfter = 15 * time.Second
+	// patience is how long a token with a known key waits for newer keys.
+	patience = time.Second
 )
 
 // Verifier keeps the keys. The tokens already issued work on while the OIDC
@@ -97,15 +107,27 @@ type Verifier struct {
 	loading chan struct{}
 }
 
-func New(fetch Fetch) *Verifier { return &Verifier{fetch: fetch, now: time.Now} }
+func New(fetch Fetch) *Verifier { return NewAt(fetch, time.Now) }
+
+// NewAt is New with a clock of its own, for tests.
+func NewAt(fetch Fetch, now func() time.Time) *Verifier { return &Verifier{fetch: fetch, now: now} }
 
 // keys returns the keys that may have made a signature.
 func (v *Verifier) keys(ctx context.Context, id string) (jose.JSONWebKeySet, error) {
-	if loading := v.refresh(ctx, id); loading != nil {
+	loading, known := v.refresh(ctx, id)
+	if loading != nil {
+		wait := ctx
+		if known {
+			var stop context.CancelFunc
+			wait, stop = context.WithTimeout(ctx, patience)
+			defer stop()
+		}
 		select {
 		case <-loading:
-		case <-ctx.Done():
-			return jose.JSONWebKeySet{}, fmt.Errorf("load the public keys: %w", ctx.Err())
+		case <-wait.Done():
+			if !known {
+				return jose.JSONWebKeySet{}, fmt.Errorf("load the public keys: %w", ctx.Err())
+			}
 		}
 	}
 	v.mu.Lock()
@@ -118,21 +140,22 @@ func (v *Verifier) keys(ctx context.Context, id string) (jose.JSONWebKeySet, err
 
 // refresh loads the keys when a token with this key needs that. It returns what
 // to wait for, or nil: a token with a known key never waits for an unknown one.
-func (v *Verifier) refresh(ctx context.Context, id string) <-chan struct{} {
+func (v *Verifier) refresh(ctx context.Context, id string) (loading <-chan struct{}, known bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	now := v.now()
 	stale := v.loaded.IsZero() || now.Sub(v.loaded) >= refreshAfter
 	unknown := id != "" && len(v.set.Key(id)) == 0
+	known = !unknown && !v.loaded.IsZero()
 	if !stale && !unknown {
-		return nil
+		return nil, known
 	}
 	if v.loading == nil && (v.tried.IsZero() || now.Sub(v.tried) >= retryAfter) {
 		v.tried, v.loading = now, make(chan struct{})
 		// The answer is for everyone who waits, not only for this request.
 		go v.load(context.WithoutCancel(ctx), now, v.loading)
 	}
-	return v.loading
+	return v.loading, known
 }
 
 func (v *Verifier) load(ctx context.Context, now time.Time, done chan struct{}) {
@@ -180,14 +203,14 @@ func Token(set jose.JSONWebKeySet, token string, now time.Time, expect ...Expect
 	}
 	err = invalid("no kind of token is expected")
 	for _, it := range expect {
-		if err = it.refuse(claims); err == nil {
+		if err = it.refuse(claims, now); err == nil {
 			return claims, nil
 		}
 	}
 	return nil, err
 }
 
-func (e Expect) refuse(claims Claims) error {
+func (e Expect) refuse(claims Claims, now time.Time) error {
 	for name, want := range map[string]string{"iss": e.Issuer, "aud": e.Audience, "purpose": e.Purpose} {
 		value, present := claims[name]
 		if list, ok := value.([]any); ok && name == "aud" && len(list) == 1 {
@@ -204,6 +227,23 @@ func (e Expect) refuse(claims Claims) error {
 	for _, name := range required {
 		if value := claims[name]; value == nil || value == "" {
 			return invalid(name + " is missing")
+		}
+	}
+	if e.MaxTTL > 0 {
+		start, ok := claims["iat"].(float64)
+		end, _ := claims["exp"].(float64)
+		switch {
+		case !ok:
+			return invalid("iat is missing")
+		case start > float64(now.Add(e.Skew).Unix()):
+			return invalid("it is from the future")
+		case end <= start || end-start > e.MaxTTL.Seconds():
+			return invalid("it lasts too long")
+		}
+	}
+	if e.Check != nil {
+		if err := e.Check(claims); err != nil {
+			return invalid(err.Error())
 		}
 	}
 	return nil

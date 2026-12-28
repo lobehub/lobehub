@@ -25,7 +25,7 @@ import { drainDeleted, noteDeleted } from './deletion';
 import { type FakeTurn, fakeTurn, turnId } from './turn.testHelper';
 
 const db = await getTestDB();
-const deploymentId = deployment.LOOP_DEPLOYMENT_ID;
+const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
 const other = 'host-other';
 const model = () => new TopicModel(db, ids.user);
 let turn: FakeTurn;

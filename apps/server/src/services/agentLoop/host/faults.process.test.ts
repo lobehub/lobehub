@@ -60,7 +60,10 @@ const databaseUrl = process.env.HOST_FAULTS_DATABASE_URL;
 const redisUrl = process.env.HOST_FAULTS_REDIS_URL;
 const hostToken = 'host-token-host-token-host-token-host';
 
-describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeout: 60_000 }, () => {
+/** Includes the start of the processes, which takes long on a busy machine. */
+const timeout = 240_000;
+
+describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeout }, () => {
   const fixture = fileURLToPath(new URL('fixtures/replica.mts', import.meta.url));
   const root = fileURLToPath(new URL('../../../../../../', import.meta.url));
   const name = databaseUrl ? new URL(databaseUrl).pathname.slice(1) : '';
@@ -173,11 +176,11 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
       DATABASE_URL: databaseUrl,
       EFFECTS: path.join(folder, 'effects'),
       INTERNAL_RPC_PORT: '3313',
-      INTERNAL_RPC_TOKENS: `loop=${hostToken}`,
-      LOOP_DEPLOYMENT_ID: deploymentId,
-      LOOP_GATEWAY_JWT_SECRET: 'gateway-secret-gateway-secret-gateway',
-      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
-      LOOP_WORKER_URL: `http://127.0.0.1:${workerPort}`,
+      INTERNAL_RPC_TOKENS: `agent-runtime=${hostToken}`,
+      JWKS_KEY: 'configured',
+      AGENT_RUNTIME_DEPLOYMENT_ID: deploymentId,
+      AGENT_RUNTIME_GATEWAY_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_WORKER_URL: `http://127.0.0.1:${workerPort}`,
       NODE_ENV: 'production',
       REDIS_URL: redisUrl,
       RELEASE: path.join(folder, 'release'),

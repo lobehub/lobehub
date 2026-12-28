@@ -45,8 +45,8 @@ func TestTypedEndpoint(t *testing.T) {
 		greet(out)
 	}))
 	defer server.Close()
-	call := func(hosted bool, env map[string]string, base string, typed bool) error {
-		u := newUpstream(t, Config{Hosted: hosted}, env)
+	call := func(env map[string]string, base string, typed bool) error {
+		u := newUpstream(t, Config{}, env)
 		u.sleep = func(context.Context, time.Duration) error { return nil }
 		fields, options := js.Obj("apiKey", "k", "baseURL", base), ""
 		if !typed {
@@ -56,22 +56,20 @@ func TestTypedEndpoint(t *testing.T) {
 		return err
 	}
 	for _, test := range []struct {
-		name   string
-		hosted bool
-		env    map[string]string
-		typed  bool
-		ok     bool
+		name  string
+		env   map[string]string
+		typed bool
+		ok    bool
 	}{
-		{"own machine", false, nil, true, true},
-		{"forbidden", false, map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0"}, true, false},
-		{"excepted", false, map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0", "SSRF_ALLOW_IP_ADDRESS_LIST": "10.0.0.1, 127.0.0.1"}, true, true},
-		{"hosted", true, map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "1"}, true, false},
-		{"set by the deployment", true, nil, false, true},
+		{"own machine", nil, true, true},
+		{"forbidden", map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0"}, true, false},
+		{"excepted", map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0", "SSRF_ALLOW_IP_ADDRESS_LIST": "10.0.0.1, 127.0.0.1"}, true, true},
+		{"set by the deployment", map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0"}, false, true},
 	} {
 		for _, host := range []string{"127.0.0.1", "localhost"} {
 			hits = 0
 			base := strings.Replace(server.URL, "127.0.0.1", host, 1)
-			err := call(test.hosted, test.env, base, test.typed)
+			err := call(test.env, base, test.typed)
 			if test.ok && test.name == "excepted" && host == "localhost" && err != nil {
 				continue // the name also has ::1 on some machines
 			}
@@ -86,8 +84,38 @@ func TestTypedEndpoint(t *testing.T) {
 			}
 		}
 	}
-	if refused := refusalOf(t, call(false, nil, "ftp://x", true)); refused.Type != "400" {
+	if refused := refusalOf(t, call(nil, "ftp://x", true)); refused.Type != "400" {
 		t.Errorf("%+v", refused)
+	}
+}
+
+// What serves strangers sets SSRF_ALLOW_PRIVATE_IP_ADDRESS=0. No address that a
+// user names leads to the network of the deployment then: neither an endpoint, to
+// any library, nor a link in a message.
+func TestADeploymentForStrangers(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	for setting, want := range map[string]map[string]bool{
+		"":  {"endpoint": true, "Azure": true, "link": false, "check of a link": false, "host": true, "vendor": true},
+		"1": {"endpoint": true, "Azure": true, "link": true, "check of a link": false, "host": true, "vendor": true},
+		"0": {"endpoint": false, "Azure": false, "link": false, "check of a link": false, "host": true, "vendor": true},
+	} {
+		w := newWeb(func(name string) (string, bool) { return setting, name == "SSRF_ALLOW_PRIVATE_IP_ADDRESS" })
+		for name, through := range map[string]http.RoundTripper{
+			"endpoint": w.user, "Azure": w.userAzure, "link": w.media, "check of a link": w.mediaHead, "host": w.host.Transport, "vendor": w.open,
+		} {
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer, err := through.RoundTrip(request)
+			if err == nil {
+				answer.Body.Close()
+			}
+			if _, blocked := blockedHost(err); (err == nil) != want[name] || err != nil && !blocked {
+				t.Errorf("%q, %s: %v", setting, name, err)
+			}
+		}
 	}
 }
 

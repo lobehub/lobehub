@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/edge"
+	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/loop/node"
 )
 
@@ -25,39 +26,38 @@ func main() {
 }
 
 func run() error {
-	slots, err := strconv.Atoi(cmp.Or(os.Getenv("LOOP_CONCURRENCY"), "8"))
+	version := settings.Version()
+	slog.Info("this is the worker of LobeHub", "version", version)
+	if version == settings.UnknownVersion {
+		slog.Warn("this build does not know its version, and providers are told that")
+	}
+	slots, err := strconv.Atoi(cmp.Or(os.Getenv("AGENT_RUNTIME_CONCURRENCY"), "8"))
 	if err != nil {
-		return errors.New("invalid LOOP_CONCURRENCY")
+		return errors.New("invalid AGENT_RUNTIME_CONCURRENCY")
 	}
 	mark, err := edge.Secret(os.Getenv(edge.Env))
 	if err != nil {
 		return err
 	}
 	n, err := node.New(node.Config{
-		RedisURL: os.Getenv("LOOP_CHECKPOINT_REDIS_URL"), Deployment: os.Getenv("LOOP_DEPLOYMENT_ID"),
-		DatabaseURL: cmp.Or(os.Getenv("LOOP_DATABASE_URL"), os.Getenv("DATABASE_URL")),
-		HostURL:     os.Getenv("LOOP_HOST_URL"), ServiceToken: os.Getenv("LOOP_SERVICE_TOKEN"),
-		RPCURL: os.Getenv("LOOP_HOST_RPC_URL"), RPCToken: os.Getenv("LOOP_HOST_RPC_TOKEN"),
-		GatewayURL: os.Getenv("LOOP_GATEWAY_INTERNAL_URL"), GatewayToken: os.Getenv("LOOP_GATEWAY_SERVICE_TOKEN"),
-		DeviceURL: os.Getenv("LOOP_DEVICE_GATEWAY_INTERNAL_URL"), RequestSecret: mark,
-		MetricsToken: os.Getenv("LOOP_WORKER_METRICS_TOKEN"), Release: os.Getenv("LOOP_RELEASE"),
-		Version: os.Getenv("LOOP_LOBEHUB_VERSION"), Hosted: os.Getenv("LOOP_HOSTED") == "1", Slots: slots, Env: os.LookupEnv,
+		RedisURL: os.Getenv("AGENT_RUNTIME_REDIS_URL"), Deployment: settings.DeploymentID(), DatabaseURL: os.Getenv("DATABASE_URL"),
+		HostURL: os.Getenv("AGENT_RUNTIME_HOST_URL"), ServiceToken: os.Getenv("AGENT_RUNTIME_SERVICE_TOKEN"),
+		RPCURL: os.Getenv("AGENT_RUNTIME_HOST_RPC_URL"), RPCToken: os.Getenv("AGENT_RUNTIME_HOST_RPC_TOKEN"),
+		GatewayURL: os.Getenv("AGENT_RUNTIME_GATEWAY_INTERNAL_URL"), GatewayToken: os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN"), RequestSecret: mark,
+		Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: version, Slots: slots, Env: os.LookupEnv,
 	})
 	if err != nil {
 		return err
 	}
-	if os.Getenv("LOOP_RELEASE") == "" {
-		slog.Warn("LOOP_RELEASE is not set: turns do not avoid the release that is being replaced")
+	if os.Getenv("AGENT_RUNTIME_RELEASE") == "" {
+		slog.Warn("AGENT_RUNTIME_RELEASE is not set: turns do not avoid the release that is being replaced")
 	}
-	if os.Getenv("LOOP_DEVICE_GATEWAY_INTERNAL_URL") == "" {
-		slog.Info("LOOP_DEVICE_GATEWAY_INTERNAL_URL is not set: LobeHub Server makes the calls of devices")
-	}
-	if os.Getenv("LOOP_TRACE_S3_BUCKET") == "" {
-		slog.Info("LOOP_TRACE_S3_BUCKET is not set: turns are not recorded")
+	if os.Getenv("AGENT_RUNTIME_S3_BUCKET") == "" {
+		slog.Info("AGENT_RUNTIME_S3_BUCKET is not set: turns are not recorded")
 	}
 	// Signals and views of long turns keep coming while this process drains.
 	server := &http.Server{
-		Addr: cmp.Or(os.Getenv("LOOP_WORKER_ADDR"), ":8080"), Handler: n.Handler(),
+		Addr: cmp.Or(os.Getenv("AGENT_RUNTIME_WORKER_ADDR"), ":8080"), Handler: n.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 32 << 10,
 	}
 	// A second signal ends the process at once.
