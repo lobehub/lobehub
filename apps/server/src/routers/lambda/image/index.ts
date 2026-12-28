@@ -31,6 +31,11 @@ import {
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import { FileService } from '@/server/services/file';
 import {
+  assertVisitorGenerationInput,
+  assertVisitorGenerationScope,
+} from '@/server/services/generation/visitor';
+import { loadVisitorGenerationModels } from '@/server/services/generation/visitorModels';
+import {
   AsyncTaskError,
   AsyncTaskErrorType,
   AsyncTaskStatus,
@@ -45,6 +50,7 @@ import { buildEnabledImageProviderModels } from './defaultModel';
 import type { DynamicImageParamAdjustment } from './utils';
 import {
   applyLookupPricingParamDefaults,
+  countReferenceImages,
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
@@ -101,6 +107,11 @@ const createImageInputSchema = z.object({
     .passthrough(),
   /** Omit to use the first enabled provider serving `model`, or the default image model. */
   provider: z.string().optional(),
+  /**
+   * The user's own request in their words, sent by the chat image tool. Only informs server-side
+   * model routing; it is neither stored on the batch nor sent to the image provider.
+   */
+  userRequest: z.string().optional(),
 });
 export type CreateImageServicePayload = z.infer<typeof createImageInputSchema>;
 
@@ -127,6 +138,16 @@ export const imageRouter = router({
       const wsId = ctx.workspaceId ?? undefined;
       const { generationTopicId, imageNum } = input;
       let params = input.params;
+      const visitor = ctx.spendOrigin?.visitorShare;
+      if (visitor) {
+        if (!ctx.generationShareScope?.topicId || ctx.generationShareScope.type !== 'image')
+          throw new TRPCError({ code: 'FORBIDDEN' });
+        assertVisitorGenerationScope(ctx.spendOrigin, input.provider ?? '', userId, wsId);
+        assertVisitorGenerationInput(params);
+      }
+      const managedModels = visitor
+        ? await loadVisitorGenerationModels(userId, 'image')
+        : undefined;
 
       log('Starting image creation process, input: %O', input);
 
@@ -148,6 +169,10 @@ export const imageRouter = router({
       let enabledProviderModelsPromise:
         Promise<ReturnType<typeof buildEnabledImageProviderModels>> | undefined;
       const getEnabledProviderModels = () => {
+        if (managedModels)
+          return Promise.resolve([
+            { children: managedModels.map(({ id }) => ({ id })), id: BRANDING_PROVIDER },
+          ]);
         if (!enabledProviderModelsPromise) {
           enabledProviderModelsPromise = getUserScopedAiProviderRuntimeState(userId, () =>
             aiInfraRepos.getAiProviderRuntimeState(),
@@ -155,18 +180,18 @@ export const imageRouter = router({
         }
         return enabledProviderModelsPromise;
       };
-      const hasReferenceImage =
-        (typeof params.imageUrl === 'string' && params.imageUrl.trim().length > 0) ||
-        (Array.isArray(params.imageUrls) &&
-          params.imageUrls.some((url) => typeof url === 'string' && url.trim().length > 0));
+      const referenceImageCount = countReferenceImages(params);
 
       const businessSelection = await resolveBusinessImageModel({
         getEnabledProviderModels,
-        hasReferenceImage,
+        hasReferenceImage: referenceImageCount > 0,
         model,
         prompt: params.prompt,
         provider,
+        referenceImageCount,
+        ...(visitor && { serverManagedOnly: true }),
         userId,
+        userRequest: input.userRequest?.trim() || undefined,
         workspaceId: wsId,
       });
 
@@ -175,6 +200,9 @@ export const imageRouter = router({
         provider = businessSelection.provider;
         routedRequestedModelId = businessSelection.requestedModelId;
         isDynamicallyRouted = true;
+        if (businessSelection.overrideParams) {
+          params = { ...params, ...businessSelection.overrideParams };
+        }
         log('Resolved business image model selection: %s/%s', provider, model);
       } else if (!model || !provider) {
         const enabledProviderModels = await getEnabledProviderModels();
@@ -214,9 +242,11 @@ export const imageRouter = router({
       // schema comes from the same merged model list the image page and image tool read, so a
       // user-customized model is validated against its own declaration. Models without a
       // declared schema (e.g. custom ids) are passed through unchanged.
-      const modelCard = (
-        await aiInfraRepos.getAiProviderModelList(provider, { type: 'image' })
-      ).find((item) => item.id === model);
+      const cards =
+        managedModels ?? (await aiInfraRepos.getAiProviderModelList(provider, { type: 'image' }));
+      const modelCard = cards.find((item) => item.id === model);
+      if (visitor && (!modelCard || provider !== BRANDING_PROVIDER))
+        throw new TRPCError({ code: 'FORBIDDEN' });
       const parametersSchema =
         modelCard && 'parameters' in modelCard ? modelCard.parameters : undefined;
       if (parametersSchema) {
@@ -429,7 +459,14 @@ export const imageRouter = router({
       }
 
       const generationTopic = await generationTopicModel.findById(generationTopicId);
-      if (!generationTopic) {
+      if (
+        !generationTopic ||
+        (visitor &&
+          (generationTopic.userId !== userId ||
+            generationTopic.workspaceId !== visitor.workspaceId ||
+            generationTopic.type !== 'image' ||
+            (wsId && generationTopic.visibility !== 'private')))
+      ) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Invalid generation topic' });
       }
 
@@ -457,8 +494,8 @@ export const imageRouter = router({
         chargeResult && 'prechargeItems' in chargeResult ? chargeResult.prechargeItems : undefined;
 
       // Step 1: Atomically create all database records in a transaction
-      const { batch: createdBatch, generationsWithTasks } = await serverDB.transaction(
-        async (tx) => {
+      const { batch: createdBatch, generationsWithTasks } = await serverDB
+        .transaction(async (tx) => {
           log('Starting database transaction for image generation');
 
           // 1. Create generationBatch
@@ -518,6 +555,7 @@ export const imageRouter = router({
               const taskMetadata = {
                 ...(prechargeItem === undefined ? {} : { precharge: prechargeItem }),
                 ...(routedRequestedModelId ? { requestedModelId: routedRequestedModelId } : {}),
+                ...(visitor && { shareTopicId: ctx.generationShareScope?.topicId }),
                 ...(ctx.spendOrigin ? { spendOrigin: ctx.spendOrigin } : {}),
               };
               const [createdAsyncTask] = await tx
@@ -549,8 +587,29 @@ export const imageRouter = router({
             batch,
             generationsWithTasks,
           };
-        },
-      );
+        })
+        .catch(async (error: unknown) => {
+          if (visitor && prechargeItems) {
+            await Promise.all(
+              prechargeItems.map((prechargeResult) =>
+                chargeAfterGenerate({
+                  isError: true,
+                  metadata: {
+                    ...ctx.spendOrigin,
+                    asyncTaskId: '',
+                    generationBatchId: '',
+                    modelId: resolvedModelId,
+                  },
+                  prechargeResult,
+                  provider,
+                  userId,
+                  workspaceId: wsId,
+                }),
+              ),
+            );
+          }
+          throw error;
+        });
 
       log('Database transaction completed successfully. Starting async task triggers directly.');
 
@@ -568,6 +627,15 @@ export const imageRouter = router({
         const message =
           'start async task error: ' + (error instanceof Error ? error.message : 'Unknown error');
 
+        // Once a worker claimed the task it owns its result and billing, even if dispatch failed.
+        if (visitor) {
+          const pending = await pMap(
+            tasks,
+            async (task) => await asyncTaskModel.claimPending(task.asyncTaskId),
+            { concurrency: FAIL_UNSTARTED_CONCURRENCY },
+          );
+          tasks = tasks.filter((_, index) => pending[index]);
+        }
         await pMap(
           tasks,
           async ({ asyncTaskId }) => {

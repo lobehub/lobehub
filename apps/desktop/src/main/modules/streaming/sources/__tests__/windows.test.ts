@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { fitWindowSize, toWindowEntries, windowResized } from '../windows';
+import { atDensity } from '../display';
+import { fitWindowSize, toWindowEntries, watchWindow, windowResized } from '../windows';
 
 describe('toWindowEntries', () => {
   it('tells the viewer only the app, the title and the id', () => {
@@ -29,6 +30,17 @@ describe('fitWindowSize', () => {
     expect(
       fitWindowSize({ height: 600, width: 800, x: 0, y: 0 }, display, { height: 600, width: 800 }),
     ).toEqual({ height: 600, width: 800 });
+    expect(fitWindowSize({ height: 600, width: 800, x: 0, y: 0 }, display, undefined, 720)).toEqual(
+      { height: 720, width: 960 },
+    );
+  });
+
+  it('captures a window at one pixel per point at 1x', () => {
+    const display = { height: 982, pixelHeight: 1964, pixelWidth: 3024, width: 1512 };
+    expect(fitWindowSize({ height: 600, width: 800, x: 0, y: 0 }, atDensity(display, 1))).toEqual({
+      height: 600,
+      width: 800,
+    });
   });
 });
 
@@ -38,4 +50,30 @@ describe('windowResized', () => {
     expect(windowResized(frame, { ...frame, width: 801, x: 40 })).toBe(false);
     expect(windowResized(frame, { ...frame, height: 640 })).toBe(true);
   });
+});
+
+it('sends only changed window titles without reopening capture and stops with the source', () => {
+  vi.useFakeTimers();
+  try {
+    const frame = { height: 600, width: 800, x: 0, y: 0 };
+    const onResize = vi.fn();
+    const onTitle = vi.fn();
+    const next = { ...frame, title: 'Docs' };
+    const stop = watchWindow({ frame, onResize, onTitle, read: () => next });
+    vi.advanceTimersByTime(2000);
+    expect(onTitle.mock.calls).toEqual([['Docs']]);
+    next.title = 'Inbox';
+    vi.advanceTimersByTime(1000);
+    expect(onTitle).toHaveBeenLastCalledWith('Inbox');
+    expect(onResize).not.toHaveBeenCalled();
+    next.width += 100;
+    vi.advanceTimersByTime(1000);
+    expect(onResize).toHaveBeenCalledOnce();
+    stop();
+    next.title = 'Other';
+    vi.advanceTimersByTime(1000);
+    expect(onTitle).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

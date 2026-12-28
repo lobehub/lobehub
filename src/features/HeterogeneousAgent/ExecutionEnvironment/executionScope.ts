@@ -46,32 +46,3 @@ export interface ScopedTarget {
   deviceId?: string;
   target: DeviceExecutionTarget;
 }
-
-export interface PanelSelection extends Partial<ScopedTarget> {
-  isSelectable: boolean;
-}
-
-export const resolvePanelSelection = (
-  view: Pick<ExecutionScopeState, 'canEditDefault' | 'canEditSelf'> & {
-    hasOverride: boolean;
-    scope?: ExecutionScope;
-    workspaceDefault: ScopedTarget;
-  },
-  effective: ScopedTarget & { isPending: boolean; isSelectable: boolean },
-): PanelSelection => {
-  if (view.scope === 'workspace')
-    return { ...view.workspaceDefault, isSelectable: view.canEditDefault && !effective.isPending };
-  if (view.scope === 'self')
-    return view.hasOverride
-      ? {
-          deviceId: effective.deviceId,
-          isSelectable: view.canEditSelf && !effective.isPending,
-          target: effective.target,
-        }
-      : { isSelectable: view.canEditSelf && !effective.isPending };
-  return {
-    deviceId: effective.deviceId,
-    isSelectable: effective.isSelectable,
-    target: effective.target,
-  };
-};

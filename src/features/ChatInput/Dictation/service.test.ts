@@ -43,8 +43,51 @@ describe('createRealtimeAsrSession', () => {
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe('/webapi/asr/realtime/session');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body)).toEqual({ platform: 'web' });
+    expect(JSON.parse(init.body)).toEqual({ platform: 'web', sessionProfile: 'extended' });
     expect(init.headers.get('X-Test-Scope')).toBe('scope-1');
+  });
+
+  it('accepts the 5 minute limits a Cloud grants for the extended profile', async () => {
+    const extended = {
+      ...responseBody,
+      limits: { ...responseBody.limits, maxFrames: 1500, maxSessionMs: 300_000 },
+    };
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify(extended), { status: 200 }));
+
+    await expect(createRealtimeAsrSession(new AbortController().signal, fetcher)).resolves.toEqual(
+      extended,
+    );
+  });
+
+  it('falls back to a v1 session when Cloud does not know the extended profile', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(responseBody), { status: 200 }));
+
+    await expect(createRealtimeAsrSession(new AbortController().signal, fetcher)).resolves.toEqual(
+      responseBody,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ platform: 'web' });
+  });
+
+  it('rejects limits that match neither the v1 nor the extended profile', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ...responseBody,
+          limits: { ...responseBody.limits, maxFrames: 1500, maxSessionMs: 120_000 },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      createRealtimeAsrSession(new AbortController().signal, fetcher),
+    ).rejects.toMatchObject({ code: 'PROTOCOL_ERROR' });
   });
 
   it('rejects a session with a non-secure WebSocket URL', async () => {

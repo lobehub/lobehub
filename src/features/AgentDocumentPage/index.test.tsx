@@ -15,8 +15,11 @@ vi.mock('@/features/FileViewer/FileDocumentPreview', () => ({
   ),
 }));
 
+const search = vi.hoisted(() => ({ current: '' }));
+
 vi.mock('react-router', () => ({
   useParams: () => ({ aid: 'agent-from-url' }),
+  useSearchParams: () => [new URLSearchParams(search.current), vi.fn()],
 }));
 
 const pageEditorProps = vi.hoisted(() => ({
@@ -32,6 +35,26 @@ vi.mock('@/features/PageEditor', () => ({
       </div>
     );
   },
+}));
+
+vi.mock('@/features/Portal/Document/SourceEditor', () => ({
+  default: ({ documentId, readOnly }: { documentId: string; readOnly?: boolean }) => (
+    <div
+      data-document-id={documentId}
+      data-read-only={String(!!readOnly)}
+      data-testid="source-editor"
+    />
+  ),
+}));
+
+vi.mock('@/features/EditorCanvas/CharLimitBanner', () => ({ default: () => null }));
+
+const chatState = vi.hoisted(() => ({
+  current: { activeAgentId: undefined, activeTopicId: undefined } as Record<string, unknown>,
+}));
+
+vi.mock('@/store/chat', () => ({
+  useChatStore: (selector: (s: unknown) => unknown) => selector(chatState.current),
 }));
 
 vi.mock('@/features/RightPanel', () => ({
@@ -139,6 +162,7 @@ describe('AgentDocumentPage', () => {
   });
 
   beforeEach(() => {
+    search.current = '';
     agentDocumentItemState.current = {
       error: undefined,
       isNotFound: false,
@@ -161,6 +185,67 @@ describe('AgentDocumentPage', () => {
   afterEach(() => {
     headerProps.current = undefined;
     panelProps.current = undefined;
+  });
+
+  it('opens a source file as code, never in the rich editor that rewrites it', () => {
+    agentDocumentItemState.current.item = {
+      fileType: 'agent/document',
+      filename: 'settings.yaml',
+      id: 'agent-document-1',
+    };
+
+    render(<AgentDocumentPage documentId="docs_yaml" />);
+
+    expect(screen.getByTestId('source-editor').dataset.documentId).toBe('docs_yaml');
+    expect(screen.queryByTestId('page-editor')).toBeNull();
+    expect(headerProps.current).toMatchObject({ sourceFile: true });
+  });
+
+  it('edits by default, and reads with a switch to editing when the address asks for it', () => {
+    const view = render(<AgentDocumentPage documentId="docs_abc" />);
+    expect(pageEditorProps.current).toMatchObject({ reading: false });
+    expect(headerProps.current?.onStartEditing).toBeUndefined();
+    view.unmount();
+
+    search.current = 'reading=1';
+    render(<AgentDocumentPage documentId="docs_abc" />);
+    expect(pageEditorProps.current).toMatchObject({ reading: true });
+    expect(headerProps.current?.onStartEditing).toBeTypeOf('function');
+  });
+
+  it('keeps a source file read-only while reading', () => {
+    search.current = 'reading=1';
+    agentDocumentItemState.current.item = {
+      fileType: 'agent/document',
+      filename: 'settings.yaml',
+      id: 'agent-document-1',
+    };
+    render(<AgentDocumentPage documentId="docs_yaml" />);
+    expect(screen.getByTestId('source-editor').dataset.readOnly).toBe('true');
+    expect(headerProps.current?.onStartEditing).toBeTypeOf('function');
+  });
+
+  it('offers no editing for an upload that is only previewed', () => {
+    search.current = 'reading=1';
+    agentDocumentItemState.current.item = {
+      fileId: 'file-original',
+      filename: 'source.unknown',
+      id: 'agent-document-1',
+    };
+    render(<AgentDocumentPage documentId="docs_uploaded" />);
+    expect(headerProps.current?.onStartEditing).toBeUndefined();
+  });
+
+  it.each([
+    ['the conversation it was opened from', 'agent-from-url', '/agent/agent-from-url/topic-1'],
+    ['the agent when another one is active', 'other-agent', '/agent/agent-from-url'],
+  ])('goes back to %s', (_, activeAgentId, path) => {
+    chatState.current = { activeAgentId, activeTopicId: 'topic-1' };
+
+    render(<AgentDocumentPage documentId="docs_abc" />);
+    (headerProps.current!.onBack as () => void)();
+
+    expect(navigateMock).toHaveBeenCalledWith(path);
   });
 
   it('renders the PageEditor wired to the supplied documentId', () => {

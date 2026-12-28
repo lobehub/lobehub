@@ -8,6 +8,7 @@ import debug from 'debug';
 import urlJoin from 'url-join';
 
 import { sanitizeVisitorError } from '@/database/models/message';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 import { shouldRecordGatewayError } from './gatewayErrorRecord';
 import { projectGatewayEventData, toMirroredEvent } from './gatewayEventProjection';
@@ -960,7 +961,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       const res = await fetch(urlJoin(this.gatewayUrl, path), {
         body: JSON.stringify(body),
         headers: {
-          'Authorization': `Bearer ${this.serviceToken}`,
+          ...gatewayRequestHeaders(this.serviceToken),
           'Content-Type': 'application/json',
         },
         method: 'POST',
@@ -1022,7 +1023,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       const res = await fetch(urlJoin(this.gatewayUrl, path), {
         body: JSON.stringify(body),
         headers: {
-          'Authorization': `Bearer ${this.serviceToken}`,
+          ...gatewayRequestHeaders(this.serviceToken),
           'Content-Type': 'application/json',
         },
         method: 'POST',

@@ -3,6 +3,7 @@ import { CloudSandboxExecutionRuntime } from '@lobechat/builtin-tool-cloud-sandb
 import debug from 'debug';
 
 import { UserModel } from '@/database/models/user';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { FileService } from '@/server/services/file';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
@@ -33,8 +34,8 @@ const SHELL_TOOL_NAMES = new Set(['execScript', 'runCommand']);
  * both expose a `runCommand` and nothing tells the model they differ — gets a
  * bare `lh: not found` for a command the platform advertises.
  *
- * `isShareVisitor` (set from `context.agentShareVisitor`, see the factory
- * below) disables the shim entirely: a share visitor's run executes under the
+ * `isShareVisitor` (from `context.agentShareVisitor` or
+ * `context.answersSomeoneElse`, see the factory below) disables the shim entirely: a share visitor's run executes under the
  * creator's identity, so the shim's `LOBEHUB_JWT=…` `lh` wrapper would
  * otherwise hand a JWT scoped to the CREATOR's own account into a shell the
  * VISITOR fully controls. `lobe-cloud-sandbox` is allowlisted for share
@@ -177,14 +178,17 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
       workspaceId,
       sandbox.claim,
     );
-    const fileService = new FileService(context.serverDB, context.userId, workspaceId);
+    const visitor = visitorFileOwner(context.agentShareVisitor);
+    const owner = visitor ?? { userId: context.userId, workspaceId };
+    const fileService = new FileService(context.serverDB, owner.userId, owner.workspaceId);
     const sandboxService = createSandboxService({
-      agentShareVisitor: context.agentShareVisitor
-        ? {
-            shareId: context.agentShareVisitor.shareId,
-            visitorUserId: context.agentShareVisitor.visitorUserId,
-          }
-        : undefined,
+      agentShareVisitor:
+        context.agentShareVisitor && !visitor
+          ? {
+              shareId: context.agentShareVisitor.shareId,
+              visitorUserId: context.agentShareVisitor.visitorUserId,
+            }
+          : undefined,
       fileService,
       marketService,
       sandboxCwd: sandbox.cwd,
@@ -196,6 +200,7 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
       serverDB: context.serverDB,
       topicId: context.topicId,
       userId: context.userId,
+      visitorFileOwner: visitor,
     });
 
     const wrapPage = pageSandboxWrapper(context, workspaceId);
@@ -208,7 +213,7 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
           topicId: context.topicId,
           workspaceId,
         }),
-      isShareVisitor: Boolean(context.agentShareVisitor),
+      isShareVisitor: Boolean(context.agentShareVisitor) || !!context.answersSomeoneElse,
       operationId: context.operationId,
       userId: context.userId,
       workspaceId: async () => workspaceId,

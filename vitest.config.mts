@@ -35,7 +35,6 @@ const alias = {
   // TODO: after refactor the errorResponse, we can remove it
   '@/utils/errorResponse': resolve(__dirname, './src/utils/errorResponse'),
   '@/utils/unzipFile': resolve(__dirname, './src/utils/unzipFile'),
-  '@/utils/server': resolve(__dirname, './src/utils/server'),
   // apps/auth sits outside the root tsconfig's include, so its files get no path
   // mapping from tsconfigPaths — pin the one server util its worker shares.
   '@/server/utils/serializeForHtml': resolve(__dirname, './apps/server/src/utils/serializeForHtml'),

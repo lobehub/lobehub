@@ -502,6 +502,29 @@ describe('docs home list replica', () => {
     });
   });
 
+  it('keeps a filtered list apart from the whole tab', async () => {
+    vi.mocked(fileService.getDocsHomeItems).mockImplementation(async (_tab, _limit, filter) => [
+      homeItem(filter?.creatorAgentId === null ? 'by-me' : (filter?.creatorAgentId ?? 'any')),
+    ]);
+
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchDocsHome)('recent');
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: 'agent-1' });
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: null });
+      },
+      { wrapper },
+    );
+
+    const { docsHome } = homeRecentSelectors;
+    await waitFor(() => {
+      const state = useHomeStore.getState();
+      expect(docsHome('recent')(state)?.[0].id).toBe('any');
+      expect(docsHome('recent', { creatorAgentId: 'agent-1' })(state)?.[0].id).toBe('agent-1');
+      expect(docsHome('recent', { creatorAgentId: null })(state)?.[0].id).toBe('by-me');
+    });
+  });
+
   it('persists slim rows with kind, location and owner', async () => {
     vi.mocked(fileService.getDocsHomeItems).mockResolvedValue([
       homeItem('p1'),
@@ -514,6 +537,7 @@ describe('docs home list replica', () => {
       expect((await storedRow(docsHomeListResource, 'recent'))?.data).toEqual([
         {
           createdAt: new Date(0),
+          creatorAgent: null,
           emoji: '📄',
           fileType: 'custom/document',
           id: 'p1',

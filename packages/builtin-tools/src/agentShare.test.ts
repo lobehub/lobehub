@@ -29,7 +29,7 @@ describe('getShareAgentEnabledToolIds', () => {
         'mcp-pinned',
         'lobe-web-browsing',
         'lobe-user-memory',
-        'lobe-calculator',
+        'builtin-calculator',
         'lobe-image-generation',
       ]),
     );
@@ -44,7 +44,7 @@ describe('getShareAgentEnabledToolIds', () => {
     ).not.toContain('mcp-auto');
     expect(
       getShareAgentEnabledToolIds({ chatConfig: { toolMode: 'chat' }, plugins }),
-    ).not.toContain('lobe-calculator');
+    ).not.toContain('builtin-calculator');
     expect(
       getShareAgentEnabledToolIds({ chatConfig: { enableAgentMode: false }, plugins }),
     ).not.toContain('mcp-auto');
@@ -56,7 +56,7 @@ describe('getShareAgentEnabledToolIds', () => {
     ).toContain('mcp-auto');
     expect(
       getShareAgentEnabledToolIds({ chatConfig: { toolMode: 'custom' }, plugins }),
-    ).not.toContain('lobe-calculator');
+    ).not.toContain('builtin-calculator');
   });
 
   it('limits extensions to the activatable list when one is given', () => {
@@ -88,14 +88,14 @@ describe('getShareAgentEnabledToolIds', () => {
     const ids = getShareAgentEnabledToolIds({
       chatConfig: { searchMode: 'off' },
       plugins: [
-        { identifier: 'lobe-calculator', mode: 'disabled' },
+        { identifier: 'builtin-calculator', mode: 'disabled' },
         'skill-pinned',
         'lobe-local-system',
       ],
       skillIds: ['skill-pinned'],
     });
 
-    expect(ids).not.toContain('lobe-calculator');
+    expect(ids).not.toContain('builtin-calculator');
     expect(ids).not.toContain('lobe-web-browsing');
     expect(ids).not.toContain('lobe-user-memory');
     expect(ids).not.toContain('skill-pinned');

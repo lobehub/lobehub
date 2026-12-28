@@ -1,6 +1,6 @@
 'use client';
 
-import { Segmented } from '@lobehub/ui';
+import { cssVar, Segmented } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -67,8 +67,15 @@ const DriveCategoryTabs = memo(() => {
   return (
     <Segmented
       options={options}
-      size={'small'}
       value={onUnlinked ? UNLINKED_TAB : category}
+      styles={{
+        indicator: { borderRadius: `calc(${cssVar.borderRadius} - 2px)` },
+        item: { borderRadius: `calc(${cssVar.borderRadius} - 2px)` },
+        root: { borderRadius: cssVar.borderRadius },
+      }}
+      size={'small'}
+      // Same corner as the cards in the explorer and detail panel, not a pill;
+      // the selected item sits inside the 2px inset, so its corner is 2px smaller.
       onChange={(value) => {
         setMode('explorer');
         navigate(

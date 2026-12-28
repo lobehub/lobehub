@@ -82,6 +82,11 @@ const ENVIRONMENT_DEVICE_CODES = [
   // The device did not answer, so whether the run started is unknown: a person
   // checks the device before anything is started again.
   'DEVICE_RESPONSE_TIMEOUT',
+  'MANAGED_DEVICE_CONCURRENCY_LIMIT',
+  'MANAGED_DEVICE_FUNDS_EXHAUSTED',
+  'MANAGED_DEVICE_RESPONSE_TIMEOUT',
+  'MANAGED_DEVICE_UNREACHABLE',
+  'MANAGED_DEVICE_WAKE_FAILED',
 ];
 const ENVIRONMENT_GATEWAY_CODES = ['DEVICE_GATEWAY_UNAUTHORIZED', 'GATEWAY_NOT_CONFIGURED'];
 

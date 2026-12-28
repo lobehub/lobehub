@@ -90,6 +90,7 @@ import { preserveSkippedIntervention } from './interventionAck';
 import { buildLocalResumeReplay } from './localResumeReplay';
 import { applyLocalModeReport, registerLocalRunControls } from './localRunControls';
 import { claimLocalRunFee, type LocalRunFeeClaim, settleLocalRunFee } from './localRunFee';
+import { trackLocalRunWaiting } from './localRunHeartbeat';
 import { type LocalSteer, startLocalSteer } from './localSteer';
 import {
   buildLocalHeterogeneousSystemContext,
@@ -169,7 +170,7 @@ export interface HeterogeneousAgentExecutionOutcome {
 
 const getTopicMetadataById = (
   store: ChatStore,
-  topicId: string | undefined,
+  topicId: string | null | undefined,
 ): ChatTopicMetadata | undefined => {
   if (!topicId) return;
 
@@ -448,16 +449,11 @@ export const executeHeterogeneousAgent = async (
     get().internal_toggleToolCallingStreaming(mainState.currentAssistantId, undefined);
     get().completeOperation(operationId);
 
+    // Queued writes (the run stamp at least) must land before the snapshot below replaces the list.
+    await messageWriteBatcher.flush('terminal-error');
     if (options?.clearContent) {
       await messageService
-        .updateMessage(
-          mainState.currentAssistantId,
-          { content: '' },
-          {
-            agentId: context.agentId,
-            topicId: context.topicId,
-          },
-        )
+        .updateMessage(mainState.currentAssistantId, { content: '' }, messageWriteCtx)
         .catch(console.error);
     }
 
@@ -807,6 +803,9 @@ export const executeHeterogeneousAgent = async (
     updateMessage: messageService.updateMessage,
     updateToolMessage: messageService.updateToolMessage,
   });
+  // The seeded reply predates the run: stamp it now, so one that fails before any output keeps its id.
+  const runStamp = { metadata: { operationId } };
+  messageWriteBatcher.enqueueUpdateMessage(assistantMessageId, runStamp, messageWriteCtx);
   /** Failed-create retry ledger + the FK-parent barrier for straight-through writes. */
   const pendingCreateLedger = createPendingCreateLedger({
     createMessage: messageService.createMessage,
@@ -1896,6 +1895,8 @@ export const executeHeterogeneousAgent = async (
         get().updateOperationMetadata?.(operationId, { streamRetry: undefined });
       }
 
+      trackLocalRunWaiting(runFee, event);
+
       // Requests, ACKs and tool/runtime completion share one state machine so a missing
       // bridge response cannot leave a completed question pending. A settled one frees steers.
       if (
@@ -2310,11 +2311,11 @@ export const executeHeterogeneousAgent = async (
       contextSelections,
       pageSelections,
       // Only a topic whose history has no native session here (a Codex edit copy, a machine
-      // move) starts with copied history; any other fresh session (cwd reset) starts without.
+      // move, a directory it never ran in) starts with copied history; a new topic starts without.
       previousConversation:
         !resumeSessionId &&
         !replayTranscript &&
-        hasHistoryElsewhere(getTopicMetadataById(get(), context.topicId ?? undefined))
+        hasHistoryElsewhere(getTopicMetadataById(get(), context.topicId), workingDirectory)
           ? buildEditedTopicPreviousConversation(replaySource, assistantMessageId)
           : undefined,
       uncommittedChanges: await readUncommitted(get(), params),

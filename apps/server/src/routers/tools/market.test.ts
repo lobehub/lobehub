@@ -35,6 +35,7 @@ const mockMarketSDK = vi.hoisted(() => ({
     authorize: vi.fn(),
     getStatus: vi.fn(),
     refresh: vi.fn(),
+    request: vi.fn(),
     revoke: vi.fn(),
   },
   skills: {
@@ -143,6 +144,10 @@ vi.mock('debug', () => ({
 }));
 
 describe('tools marketRouter', () => {
+  beforeEach(() => {
+    mockMarketSDK.connect.request.mockReset().mockResolvedValue({ connections: [] });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockMarketServiceOptions.length = 0;
@@ -731,6 +736,111 @@ describe('tools marketRouter', () => {
       await expect(viewer().connectGetStatus({ provider: 'linear' })).resolves.toMatchObject({
         connected: true,
       });
+    });
+  });
+
+  describe('several accounts of a provider', () => {
+    const caller = (ctx: Record<string, unknown> = {}) =>
+      marketRouter.createCaller({ userId: 'user_test', ...ctx } as never);
+    const answer = (multipleConnections?: boolean) =>
+      mockMarketSDK.connect.request.mockImplementation(async (url: string) =>
+        url === '/connect/providers'
+          ? { providers: [{ id: 'github', multipleConnections }] }
+          : {
+              connections: [
+                { id: 7, isDefault: true, providerId: 'github', providerUsername: 'a' },
+                { id: 12, isDefault: false, providerId: 'github', providerUsername: 'b' },
+              ],
+            },
+      );
+
+    beforeEach(() => {
+      mockMarketSDK.connect.authorize.mockReset();
+      answer(true);
+    });
+
+    it('lists one connection with every account', async () => {
+      const { connections } = await caller().connectListConnections();
+      expect(connections).toHaveLength(1);
+      expect(connections[0]).toMatchObject({
+        accounts: [
+          { id: 'lnk_market_7', name: 'a' },
+          { id: 'lnk_market_12', name: 'b' },
+        ],
+        id: 7,
+      });
+    });
+
+    it('adds an account', async () => {
+      mockMarketSDK.connect.authorize.mockResolvedValue({
+        authorization_id: 'auth',
+        authorize_url: 'https://market',
+      });
+      await expect(caller().connectAuthorizeAccount({ provider: 'github' })).resolves.toEqual({
+        authorizationId: 'auth',
+        authorizeUrl: 'https://market',
+      });
+    });
+
+    it.each([undefined, false])(
+      'never starts a sign-in on a Market that would replace the account (%s)',
+      async (flag) => {
+        answer(flag);
+        for (const accountId of [undefined, 'lnk_market_7'])
+          await expect(
+            caller().connectAuthorizeAccount({ accountId, provider: 'github' }),
+          ).rejects.toMatchObject({
+            cause: { data: { code: 'MULTIPLE_CONNECTIONS_NOT_SUPPORTED' } },
+            code: 'PRECONDITION_FAILED',
+          });
+        expect(mockMarketSDK.connect.authorize).not.toHaveBeenCalled();
+      },
+    );
+
+    it('says why Market refused', async () => {
+      mockMarketSDK.connect.authorize.mockRejectedValue(
+        new MarketAPIError(409, 'Conflict', { error: { code: 'CONNECTION_BORROWED' } } as never),
+      );
+      await expect(caller().connectAuthorizeAccount({ provider: 'github' })).rejects.toMatchObject({
+        cause: { data: { code: 'CONNECTION_BORROWED' } },
+      });
+    });
+
+    it('removes one account, also when it is gone already', async () => {
+      const remove = () =>
+        caller().connectRevokeAccount({ accountId: 'lnk_market_12', provider: 'github' });
+      await expect(remove()).resolves.toEqual({ success: true });
+      expect(mockMarketSDK.connect.request).toHaveBeenCalledWith('/connect/github/connections/12', {
+        method: 'DELETE',
+      });
+      mockMarketSDK.connect.request.mockRejectedValueOnce(
+        new MarketAPIError(404, 'Not Found', { error: { code: 'CONNECTION_NOT_FOUND' } } as never),
+      );
+      await expect(remove()).resolves.toEqual({ success: true });
+      mockMarketSDK.connect.request.mockRejectedValueOnce(new MarketAPIError(404, 'Not Found'));
+      await expect(remove()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+      expect(mockMarketSDK.connect.revoke).not.toHaveBeenCalled();
+    });
+
+    it('leaves managing accounts to workspace admins', async () => {
+      const member = caller({ testRole: 'member' });
+      await expect(member.connectAuthorizeAccount({ provider: 'github' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(
+        member.connectRevokeAccount({ accountId: 'lnk_market_7', provider: 'github' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('tells the model to select an account instead of running on one', async () => {
+      mockMarketSDK.skills.callTool.mockClear();
+      await expect(
+        caller().connectCallTool({ provider: 'github', toolName: 'run' }),
+      ).resolves.toMatchObject({
+        error: { code: 'ACCOUNT_SELECTION_REQUIRED' },
+        success: false,
+      });
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
     });
   });
 

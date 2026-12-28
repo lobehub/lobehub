@@ -1584,7 +1584,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate).toHaveBeenCalledTimes(1);
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       agentType: 'claude-code',
-      error: { message: 'image fetch failed: 404', type: 'AgentRuntimeError' },
+      error: { message: 'image fetch failed: 404', type: 'HeteroAgentRuntimeError' },
       operationId: 'op-server',
       result: 'error',
       topicId: 'topic-1',
@@ -1618,7 +1618,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         body: { code: 'working_directory_not_found' },
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });
@@ -1689,7 +1689,7 @@ describe('hetero exec command', () => {
         // Classified errors are normalized to AgentRuntimeError — the
         // transport-internal `stream_error` label must not leak into the
         // persisted error type.
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       operationId: 'op-server',
       result: 'error',
@@ -1728,7 +1728,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         body: { agentType: 'claude-code', code: 'auth_required' },
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       operationId: 'op-server',
       result: 'error',
@@ -1984,6 +1984,40 @@ describe('hetero exec command', () => {
         'xyz',
         '--operation-id',
         'op-r2',
+      ]);
+
+      expect(mockSpawnAgent).toHaveBeenCalledTimes(2);
+      expect(mockSpawnAgent.mock.calls[1][0].resumeSessionId).toBeUndefined();
+      expect(exitSpy).toHaveBeenCalledWith(0);
+    });
+
+    // ROOT CAUSE:
+    // An id that Claude Code did not issue is refused with the usage of `--resume`, which matched
+    // no retry pattern, so every later message of the topic failed the same way.
+    /** @example An id Claude Code refuses is retried without --resume. */
+    it('retries a Claude Code run whose saved id is not a valid session id', async () => {
+      mockSpawnAgent
+        .mockReturnValueOnce(
+          createFakeHandle({
+            exitCode: 1,
+            stderrChunks: [
+              'Error: --resume requires a valid session ID or session title when used with --print. Provided value "thread_1" is not a UUID and does not match any session title.\n',
+            ],
+          }),
+        )
+        .mockReturnValueOnce(createFakeHandle({ exitCode: 0 }));
+
+      await runCmd([
+        'hetero',
+        'exec',
+        '--type',
+        'claude-code',
+        '--prompt',
+        'continue',
+        '--resume',
+        'thread_1',
+        '--operation-id',
+        'op-invalid-id',
       ]);
 
       expect(mockSpawnAgent).toHaveBeenCalledTimes(2);
@@ -2488,7 +2522,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         message: 'API Error: Server is temporarily limiting requests · Rate limited',
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });
@@ -2548,7 +2582,7 @@ describe('hetero exec command', () => {
           message: overloadedMessage,
         },
         message: overloadedMessage,
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });

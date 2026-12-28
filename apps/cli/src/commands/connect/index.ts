@@ -2,16 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 import {
-  defaultGetLocalFilePreview,
-  defaultGetProjectFileIndex,
-  defaultSearchProjectFiles,
   type DeviceControlDeps,
   DeviceMetricsSampler,
   pushMetrics,
 } from '@lobechat/device-control';
 import { createTerminalDeps, TerminalSessionManager } from '@lobechat/device-control/terminal';
 import { GatewayClient } from '@lobechat/device-gateway-client';
-import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { type Command, Option } from 'commander';
 
@@ -31,7 +27,6 @@ import {
   appendLog,
   getLogPath,
   getRunningDaemonPid,
-  isProcessAlive,
   removePid,
   removeStatus,
   reportDaemonStartupReady,
@@ -41,7 +36,7 @@ import {
   writeStatus,
 } from '../../daemon/manager';
 import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
-import { listTasks } from '../../daemon/taskRegistry';
+import { createDesktopOtaHandover } from '../../daemon/otaHandover';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
 import {
@@ -55,9 +50,11 @@ import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
 import { interruptManagedRun } from '../../device/managedInterruptRun';
 import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanups';
-import { disposeDeviceMcp, listDeviceMcpTools, readDeviceMcpUiResource } from '../../device/mcp';
+import { disposeDeviceMcp } from '../../device/mcp';
 import { resolveDevicePlatform } from '../../device/platform';
 import {
+  describeRegistrationFailure,
+  isOwnDeviceLimitError,
   mintWorkspaceConnectToken,
   registerDevice,
   registerWorkspaceDevice,
@@ -85,17 +82,20 @@ import {
 } from '../../settings';
 import { closeBrowserSessions, resolveBrowserDevice } from '../../tools/browser';
 import { resolveComputerUseDevice } from '../../tools/computerUse';
-import { cleanupAllProcesses, getActiveShellCount } from '../../tools/shell';
+import { cleanupAllProcesses } from '../../tools/shell';
 import { log, setVerbose } from '../../utils/logger';
 import { loadPty } from '../../utils/pty';
 import { sweepLocalTraces } from '../../utils/traceMaintenance';
 import { restartConnector } from '../connectRestart';
 import { printConnectStatus } from '../connectStatus';
+import { createWork, isManagedDeviceBusy } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
+import { connectionlessDeviceControlDeps } from './deviceControlDeps';
 import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
+import { handleReplaced } from './replaced';
 import {
   bindWorkspaceShareAuthLifecycle,
   createMainGatewayTokenGetter,
@@ -614,18 +614,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     logger: { warn: (message) => info(message) },
   });
 
-  const countActiveTasks = () =>
-    getActiveShellCount() + listTasks().filter((task) => isProcessAlive(task.pid)).length;
+  const work = createWork({ client, shares: () => workspaceConnections.values(), terminals });
 
   const maintenance = new CliMaintenance({
-    activeTasks: countActiveTasks,
     daemon:
       !!options.daemonChild && !options.serviceChild && process.env.LOBEHUB_CONNECT_SERVICE !== '1',
     restartArgs: buildDaemonArgs(options).slice(1),
     shutdown: (exitCode) => shutdown(exitCode),
+    work,
   });
 
   const deviceControlDeps: DeviceControlDeps = {
+    ...connectionlessDeviceControlDeps,
     // Provider credentials the server installs for this device's agent runs;
     // `spawnHeteroAgentRun` applies them.
     ...createAgentCredentialDeps(),
@@ -633,37 +633,27 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     checkCliUpdate: maintenance.check,
     ...createTerminalDeps(terminals),
     getCliUpdateState: maintenance.getState,
-    getLocalFilePreview: defaultGetLocalFilePreview,
-    getProjectFileIndex: defaultGetProjectFileIndex,
-    listHeterogeneousAgentModels: (params) =>
-      listHeterogeneousAgentModels({
-        ...params,
-        env: { ...process.env, ...params.env },
-      }),
-    // A server that can't reach an MCP server itself lists its tools here
-    listMcpTools: listDeviceMcpTools,
-    // ...and reads the MCP Apps view of a result its call produced here
-    readMcpUiResource: readDeviceMcpUiResource,
     restartCli: maintenance.restart,
-    searchProjectFiles: defaultSearchProjectFiles,
   };
 
   // One native runtime probe per connection: system info is queried by tool runs and
   // agent dispatch alike, and each probe starts a Codex app-server process.
   const nativeRuntimes = createRuntimeProbeCache(probeNativeRuntimes);
 
-  // Tool calls and RPCs report themselves through `begin()`; agent runs (which
-  // outlive their dispatch), background shells and tunnels are polled.
+  // Tool calls and RPCs report themselves through `begin()`; agent runs, shells, tunnels and active terminals are polled.
   const activity = managed?.config.activityCommand
     ? new ActivityReporter({
         command: managed.config.activityCommand,
-        isBusy: () => countActiveTasks() > 0 || client.activeTunnelCount > 0,
+        isBusy: () => isManagedDeviceBusy({ client, terminals, work }),
         logger: { debug },
       })
     : undefined;
 
+  const brainOnly = process.env.LOBEHUB_BRAIN_ONLY === '1';
+
   const handlerContext: GatewayHandlerContext = {
     activity,
+    brainOnly,
     browser,
     computerUse,
     deps: deviceControlDeps,
@@ -678,6 +668,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     maintenance,
     nativeRuntimes,
     recordRequest,
+    work,
   };
 
   // Request handlers (system info / tool calls / device RPCs / agent runs) —
@@ -1082,16 +1073,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     process.exit(exitCode);
   });
 
-  // Another `lh connect` of this install (same persisted connection id) took
-  // over. The client no longer reconnects — doing so is what made the two trade
-  // the connection every second — so exit instead of sitting silently offline.
-  client.on('replaced', () => {
-    error(
-      `Another '${CLI_PRIMARY_BIN} connect' on this machine took over this device's gateway connection. Only one can be connected at a time; stopping this one.`,
-    );
-    cleanup();
-    process.exit(1);
+  // A daemon run through the desktop's OTA entry moves onto the CLI it installs, once nothing runs.
+  const onReplaced = (): void =>
+    handleReplaced({ cleanup, client, error, handover: otaHandover, info });
+  const otaHandover = createDesktopOtaHandover({
+    client,
+    log: info,
+    onKept: () => updateStatus(connectionStatus),
+    onTakenOver: onReplaced,
+    options,
+    work,
   });
+  client.on('replaced', onReplaced);
 
   // Handle errors
   client.on('error', (err) => {
@@ -1125,6 +1118,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // (bounded) before the socket closes, so the device page doesn't show the
   // final minutes as "not running".
   const shutdown = async (exitCode = 0) => {
+    otaHandover?.stop();
     await Promise.all([
       metricsSampler?.stop({ flushTimeoutMs: SHUTDOWN_METRICS_FLUSH_MS }),
       closeBrowserSessions(browser),
@@ -1156,14 +1150,12 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       else await registerDevice(auth, identity);
     } catch (err) {
       // Workspace-mode registration is AUTHORITATIVE, not best-effort: the
-      // `devices` row is what carries the (default-private) visibility marker
-      // that hides this machine from other members. Connecting without it —
-      // whether the server refused the id (another member's PRIVATE
-      // enrollment → CONFLICT) or the write simply failed transiently — would
-      // join the workspace pool as an unregistered transient that everyone
-      // can see, so abort before connecting.
-      if (workspaceId) {
-        error(`Workspace device registration failed: ${(err as Error).message}`);
+      // `devices` row carries the (default-private) visibility marker that
+      // hides this machine from other members, so connecting without it would
+      // join the pool as an unregistered transient everyone can see. A full
+      // plan stops a personal connect too: the account may not add a device.
+      if (workspaceId || isOwnDeviceLimitError(err)) {
+        error(describeRegistrationFailure(err, auth.serverUrl, workspaceId));
         cleanup();
         process.exit(getWorkspaceFailureExitCode(err));
       }

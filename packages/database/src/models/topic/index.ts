@@ -16,6 +16,7 @@ import * as taskCallback from './taskCallback';
 import * as trash from './trash';
 import * as update from './update';
 
+export type { AutoMemoryTopic } from './memoryExtractor';
 export type { OwnedWorktreeTopicRow } from './ownedWorktree';
 export { getTopicDeviceId } from './runningOperation';
 export { hasLiveTaskCallbackReservation } from './taskCallback';
@@ -139,6 +140,7 @@ export class TopicModel {
   findById = this.withContext(find.findById);
   resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
+  findReadableGuestRun = this.withContext(find.findReadableGuestRun);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
   findOwnTopicsByIds = this.withContext(find.findOwnTopicsByIds);
@@ -234,6 +236,10 @@ export class TopicModel {
   listTopicsForMemoryExtractor = this.withContext(memoryExtractor.listTopicsForMemoryExtractor);
   countTopicsForMemoryExtractor = this.withContext(memoryExtractor.countTopicsForMemoryExtractor);
   resetMemoryExtractStatus = this.withContext(memoryExtractor.resetMemoryExtractStatus);
+  listTopicsForAutoMemory = this.withContext(memoryExtractor.listTopicsForAutoMemory);
+  listAutoMemoryMessages = this.withContext(memoryExtractor.listAutoMemoryMessages);
+  claimAutoMemoryTopic = this.withContext(memoryExtractor.claimAutoMemoryTopic);
+  settleAutoMemoryTopic = this.withContext(memoryExtractor.settleAutoMemoryTopic);
 
   // **************** Scheduled run (backend cron) *************** //
 

@@ -16,6 +16,10 @@ const CLI_CREDIT_REMEDY_PATTERNS = [/\/usage-credits\b/i] as const;
 
 export const CLI_CREDIT_LIMIT_PATTERNS = [
   /you'?ve reached your .{0,40}\blimit\b/i,
+  /credit balance is too low/i,
+  /balance cannot cover this request/i,
+  /insufficient balance/i,
+  /预扣费额度失败/,
   ...CLI_CREDIT_REMEDY_PATTERNS,
 ] as const;
 

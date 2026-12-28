@@ -192,6 +192,13 @@ export interface EditorCanvasProps {
   style?: CSSProperties;
 
   /**
+   * Save nothing the editor reports, nor on the save hotkey: a surface where the document is only
+   * being read. `editable={false}` alone keeps saving, for pages that change without the user
+   * typing (documentId mode only).
+   */
+  suspendSave?: boolean;
+
+  /**
    * Extra items to add to the floating toolbar (e.g., "Ask Copilot" button)
    */
   toolbarExtraItems?: ChatInputActionsProps['items'];
@@ -206,6 +213,13 @@ export interface EditorCanvasProps {
    * Unsaved changes guard for documentId mode.
    */
   unsavedChangesGuard?: UnsavedChangesGuardOptions;
+
+  /**
+   * `@lobehub/editor` layout. `default` is the document layout, sized by the
+   * editor's own width (article from 720px, panel below); composers and
+   * comment boxes pass `chat` to keep the compact chat scale at any width.
+   */
+  variant?: EditorProps['variant'];
 }
 
 export interface EditorCanvasWithEditorProps extends EditorCanvasProps {

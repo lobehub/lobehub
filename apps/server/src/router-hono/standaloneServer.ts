@@ -19,6 +19,8 @@ export interface StandaloneOptions {
   host: string;
   keepAliveTimeoutMs: number;
   logger?: StandaloneLogger;
+  /** The last step of a shutdown, when no request or after() task is left. */
+  onDrained?: () => Promise<unknown>;
   port: number;
   /** Unset: no bound of its own, as under the Kubernetes lifecycle, whose watchdog bounds it. */
   shutdownTimeoutMs?: number;
@@ -173,13 +175,14 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
           );
         }, options.drainProgressIntervalMs ?? 30_000);
         progress.unref();
-        void drainAfterTasks().then(() => {
+        void drainAfterTasks().then(async () => {
           clearInterval(progress);
-          clearTimeout(timer);
           logger.info(
             `[after] drained ${afterTaskStats().completed - completedBefore} after() task(s) in ` +
               `${Date.now() - drainStartedAt} ms`,
           );
+          await options.onDrained?.();
+          clearTimeout(timer);
           resolve('closed');
         });
       });

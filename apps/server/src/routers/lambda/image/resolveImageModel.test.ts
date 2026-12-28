@@ -204,6 +204,105 @@ describe('imageRouter.createImage business image model resolution', () => {
     });
   });
 
+  it('passes the user request and reference count to routing and applies its override params', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'gpt-image-2.5-sunburst',
+      overrideParams: { quality: 'low' },
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'gpt-image-2.5-sunburst',
+        parameters: {
+          imageUrls: { default: [] },
+          prompt: { default: '' },
+          quality: { default: 'auto', enum: ['auto', 'low', 'high'] },
+        },
+      },
+    ]);
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: {
+        imageUrl: 'files/a.png',
+        imageUrls: ['files/a.png', 'files/b.png', ' '],
+        prompt: 'Cinematic editorial photograph merging both photos',
+        quality: 'high',
+      },
+      userRequest: '  merge these two photos ',
+    });
+
+    expect(mocks.resolveBusinessImageModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hasReferenceImage: true,
+        prompt: 'Cinematic editorial photograph merging both photos',
+        referenceImageCount: 2,
+        userRequest: 'merge these two photos',
+      }),
+    );
+    // The routed model's pinned params replace the caller's, so `quality: 'high'` cannot raise cost.
+    expect(mocks.asyncCreateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ quality: 'low' }),
+      }),
+    );
+    // The user request only informs routing and is not stored on the batch config.
+    expect(JSON.stringify(mocks.insertValues)).not.toContain('merge these two photos');
+  });
+
+  it('exposes each model reference image limit to routing', async () => {
+    mocks.getAiProviderRuntimeState.mockResolvedValue({
+      enabledAiModels: [
+        {
+          id: 'gpt-image-2.5-flare',
+          parameters: { imageUrls: { default: [], maxCount: 1 }, prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+        {
+          id: 'single-ref',
+          parameters: { imageUrl: { default: null }, prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+        {
+          id: 'text-only',
+          parameters: { prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+        {
+          id: 'multi-ref',
+          parameters: { imageUrls: { default: [] }, prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+      ],
+      enabledImageAiProviders: [{ id: 'lobehub' }],
+    });
+    mocks.resolveBusinessImageModel.mockImplementation(
+      async ({ getEnabledProviderModels }: any) => {
+        expect((await getEnabledProviderModels())[0].children).toEqual([
+          { id: 'gpt-image-2.5-flare', maxReferenceImages: 1 },
+          { id: 'single-ref', maxReferenceImages: 1 },
+          { id: 'text-only', maxReferenceImages: 0 },
+          { id: 'multi-ref' },
+        ]);
+        return { model: 'gpt-image-2.5-sunburst', provider: 'lobehub' };
+      },
+    );
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: { prompt: 'a cat' },
+    });
+
+    expect(mocks.resolveBusinessImageModel).toHaveBeenCalledOnce();
+  });
+
   it('normalizes single-image imageUrl into imageUrls when the dynamically routed model declares imageUrls', async () => {
     mocks.resolveBusinessImageModel.mockResolvedValue({
       model: 'gpt-image-2.5-sunburst',

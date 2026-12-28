@@ -4,7 +4,7 @@ import type {
   InboundWebhookError,
 } from '@lobechat/types';
 
-export const WebhookIdentifier = 'lobe-webhook';
+export const WebhookIdentifier = 'builtin-webhook';
 
 export const WebhookApiName = {
   createWebhook: 'createWebhook',

@@ -541,29 +541,30 @@ class AgentRunner {
   }
 
   async collectTopicOutput() {
-    const pageSize = 100;
+    const pageSize = 500;
     const messages = [];
-    for (let page = 1; page <= 100; page += 1) {
+    for (let from = 1, page = 0; page < 100; page += 1) {
       const result = await this.runCli([
-        'message',
-        'list',
-        '--topic-id',
+        'topic',
+        'view',
         this.topicId,
-        '--role',
-        'assistant',
+        '--from',
+        String(from),
         '--limit',
         String(pageSize),
-        '--page',
-        String(page),
         '--json',
       ]);
-      if (!Array.isArray(result))
-        throw new RunnerError('message list returned a non-array response');
-      messages.push(...result);
-      if (result.length < pageSize) break;
+      const items = result?.messages;
+      if (!Array.isArray(items))
+        throw new RunnerError('topic view returned no messages array');
+      messages.push(...items);
+      const total = result.pagination?.total ?? 0;
+      from += items.length;
+      if (items.length === 0 || from > total) break;
     }
-    for (const message of messages.reverse()) {
-      if (message?.content) {
+    // The transcript is chronological; keep only the assistant's text.
+    for (const message of messages) {
+      if (message?.role === 'assistant' && message.content) {
         fs.mkdirSync(path.dirname(this.agentLog), { recursive: true });
         fs.appendFileSync(this.agentLog, `${message.content}\n`);
         process.stdout.write(`${message.content}\n`);

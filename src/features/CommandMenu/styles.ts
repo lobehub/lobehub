@@ -106,8 +106,8 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     display: flex;
     flex-direction: column;
 
-    width: min(640px, 90vw);
-    max-height: min(500px, 70vh);
+    width: min(680px, 92vw);
+    max-height: min(560px, 76vh);
     border-radius: ${cssVar.borderRadiusLG};
 
     background: ${cssVar.colorBgElevated};
@@ -220,7 +220,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     padding-block: calc(${densityVars.sectionGap} - 4px);
     padding-inline: ${densityVars.sectionGap};
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   itemContent: css`
     display: flex;
@@ -240,6 +239,19 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorTextTertiary};
     text-overflow: ellipsis;
     white-space: nowrap;
+  `,
+  itemDescriptionMultiline: css`
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+
+    margin-block-start: 2px;
+
+    font-size: 12px;
+    line-height: 1.45;
+    color: ${cssVar.colorTextTertiary};
+    overflow-wrap: anywhere;
   `,
   itemDetails: css`
     flex: 1;
@@ -273,6 +285,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   itemType: css`
     flex-shrink: 0;
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
     color: ${cssVar.colorTextTertiary};
     text-transform: capitalize;
   `,

@@ -166,6 +166,7 @@ export const createServerAgentToolsEngine = (
     hasOversizedFiles,
     isBotConversation,
     isGroupSupervisor,
+    libraryToolsMerged: manifestContext?.libraryToolsMerged,
     // Local tools reach a machine only through an online, auto-activated
     // device on the gateway; access policy is enforced upstream by the plan.
     localExecutionReady:

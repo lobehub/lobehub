@@ -37,7 +37,6 @@ import { powerSaveBlocker } from 'electron';
 
 import { isDev } from '@/const/env';
 import { getDesktopEnv } from '@/env';
-import { getDesktopDeviceMetadata } from '@/utils/deviceMetadata';
 import { createLogger } from '@/utils/logger';
 import { getDesktopUserAgent } from '@/utils/user-agent';
 import { safeGetPath } from '@/utils/user-path';
@@ -54,6 +53,7 @@ import type {
   WorkspaceDeviceChecker,
   WorkspaceTokenProvider,
 } from './gatewayConnectionHandlers';
+import { registerBeforeConnect } from './gatewayDeviceRegistration';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
 import { runGatewayMcpCall } from './gatewayMcpCall';
@@ -593,20 +593,17 @@ export default class GatewayConnectionService extends ServiceModule {
       const identity = await this.resolveDeviceIdentity(userId);
       if (this.isStale(generation)) return CANCELLED;
       this.connectedDeviceId = identity.deviceId;
-      await this.deviceRegistrar?.(
-        {
-          architecture: os.arch(),
-          deviceId: identity.deviceId,
-          hostname: os.hostname(),
-          identitySource: identity.identitySource,
-          metadata: getDesktopDeviceMetadata(),
-          platform: process.platform,
-        },
+      const refused = await registerBeforeConnect(
+        this.deviceRegistrar,
+        identity,
         { serverUrl, token },
-      ).catch((err) => {
-        logger.warn(`Device registration failed (non-fatal): ${(err as Error).message}`);
-      });
+        logger,
+      );
       if (this.isStale(generation)) return CANCELLED;
+      if (refused) {
+        const error = { code: 'device_limit_reached', detail: refused.message } as const;
+        return this.failConnect(generation, error, refused.message);
+      }
       await this.startMetricsSampler(identity.deviceId);
     }
 

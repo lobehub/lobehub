@@ -25,7 +25,14 @@ import type { DocumentFormatFields } from './contentFormat';
 import { hasDocumentFormatFields, resolveDocumentContentFormat } from './contentFormat';
 import type { EditorContentState } from './initialState';
 import type { DocumentDispatch } from './reducer';
-import { documentReducer } from './reducer';
+import { documentReducer, isSameDocumentMap } from './reducer';
+import {
+  type DebounceTiming,
+  estimateBodyBytes,
+  estimateSyncCostMs,
+  getAutoSaveTiming,
+  getDeferredSyncTiming,
+} from './syncTiming';
 
 const n = setNamespace('document/editor');
 
@@ -75,6 +82,29 @@ export class EditorActionImpl {
   readonly #inflightSaves = new Map<string, Promise<void>>();
   /** Document whose body each editor instance was last loaded with. */
   readonly #editorDocumentIds = new WeakMap<IEditor, string>();
+  /**
+   * Editors holding edits the store has not read yet, by document. A keystroke
+   * only records this; the body is read (`#syncFromEditor`) once the user
+   * pauses, or before anything reads or replaces the stored body.
+   */
+  readonly #aheadEditors = new Map<string, IEditor>();
+  /** Deferred reads of an editor that is ahead, for pages that do not autosave it. */
+  readonly #syncTimers = new Map<string, { first: number; timer: ReturnType<typeof setTimeout> }>();
+  /** Duration of the last read of each document's editor (exports + dirty check). */
+  readonly #syncCostMs = new Map<string, number>();
+  /** How long exporting the loaded body as JSON took, for estimates before the first save. */
+  readonly #loadExportMs = new Map<string, number>();
+  /** Documents whose edits are read soon after each keystroke (`setEagerEditorSync`). */
+  readonly #eagerSync = new Set<string>();
+  /** Size and duration of the last body save of each document. */
+  readonly #saveStats = new Map<string, { bytes: number; durationMs: number }>();
+  /**
+   * The body each editor was last loaded with or read into the store. A store
+   * body that is still this object is the editor's own, so a version bump of
+   * our own save does not need to export the editor to tell it apart from a
+   * remote body.
+   */
+  readonly #editorBodies = new WeakMap<IEditor, unknown>();
 
   constructor(set: Setter, get: () => DocumentStore, _api?: unknown) {
     void _api;
@@ -105,14 +135,134 @@ export class EditorActionImpl {
     }
   };
 
+  /**
+   * Read the editor into the store when it holds edits the store has not read
+   * yet (`markEditorChanged`). Everything that reads or replaces the stored
+   * body runs this first: saves, conflict reconciliation, loading a body into
+   * the editor, a document switch or unmount, the collab hand-over and agent
+   * edits.
+   */
+  flushEditorSync = (documentId?: string, options: { triggerAutoSave?: boolean } = {}): void => {
+    const id = documentId || this.#get().activeDocumentId;
+    if (!id) return;
+
+    this.#clearSyncTimer(id);
+    const editor = this.#aheadEditors.get(id);
+    if (!editor) return;
+
+    this.#syncFromEditor(id, editor, { triggerAutoSave: options.triggerAutoSave ?? true });
+  };
+
+  /** The editor holds edits of `documentId` the store has not read yet. */
+  isEditorAhead = (documentId: string): boolean => this.#aheadEditors.has(documentId);
+
+  /**
+   * The stored body of `documentId` is the one `editor` was last loaded with
+   * or read into the store, so the editor holds it (or is ahead of it).
+   */
+  isStoreBodyFromEditor = (documentId: string, editor: IEditor): boolean => {
+    const doc = this.#get().documents[documentId];
+    return (
+      !!doc &&
+      this.#editorDocumentIds.get(editor) === documentId &&
+      this.#editorBodies.has(editor) &&
+      this.#editorBodies.get(editor) === doc.editorData
+    );
+  };
+
+  /**
+   * How long the autosave of `documentId` waits, from what its last save sent
+   * and took (or the stored Markdown length before the first one).
+   */
+  getAutoSaveTiming = (documentId: string): DebounceTiming => {
+    const stats = this.#saveStats.get(documentId);
+    if (stats) return getAutoSaveTiming(stats);
+
+    const markdownLength = this.#get().documents[documentId]?.content?.length ?? 0;
+    return getAutoSaveTiming({
+      bytes: estimateBodyBytes(markdownLength, this.#loadExportMs.get(documentId)),
+      durationMs: 0,
+    });
+  };
+
+  #clearSyncTimer = (id: string): void => {
+    const pending = this.#syncTimers.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.#syncTimers.delete(id);
+  };
+
+  #dropAhead = (id: string): void => {
+    this.#clearSyncTimer(id);
+    this.#aheadEditors.delete(id);
+  };
+
+  /**
+   * Forget the unread edits of a document whose state is being dropped without
+   * saving (a scope reset): they belong to the previous identity.
+   */
+  discardEditorSync = (documentId: string): void => {
+    this.#dropAhead(documentId);
+    for (const map of [this.#syncCostMs, this.#loadExportMs, this.#saveStats])
+      map.delete(documentId);
+    this.#eagerSync.delete(documentId);
+  };
+
+  /**
+   * Read a document's edits shortly after each keystroke instead of only when
+   * it saves: while the edit lock is degraded, the local recovery draft is
+   * written from the store and must follow the typing.
+   */
+  setEagerEditorSync = (documentId: string, eager: boolean): void => {
+    if (!eager) {
+      this.#eagerSync.delete(documentId);
+      return;
+    }
+    this.#eagerSync.add(documentId);
+    this.flushEditorSync(documentId);
+  };
+
+  #scheduleSync = (id: string): void => {
+    const markdownLength = this.#get().documents[id]?.content?.length ?? 0;
+    const { maxWait, wait } = getDeferredSyncTiming(
+      this.#syncCostMs.get(id) ?? estimateSyncCostMs(markdownLength),
+    );
+    const now = Date.now();
+    const pending = this.#syncTimers.get(id);
+    const first = pending?.first ?? now;
+    if (pending) clearTimeout(pending.timer);
+
+    const delay = Math.max(0, Math.min(wait, first + maxWait - now));
+    const timer = setTimeout(() => {
+      this.#syncTimers.delete(id);
+      this.flushEditorSync(id);
+    }, delay);
+    this.#syncTimers.set(id, { first, timer });
+  };
+
   private syncEditorContent = (
     documentId?: string,
     options: { triggerAutoSave?: boolean } = {},
   ): boolean => {
-    const { editor, activeDocumentId, documents, internal_dispatchDocument } = this.#get();
+    const { editor, activeDocumentId } = this.#get();
     const id = documentId || activeDocumentId;
+    if (!id) return false;
 
-    if (!editor || !id || id !== activeDocumentId) return false;
+    // An editor that is ahead still holds this document's body even after the
+    // store moved on to another document (a switch flushes it on the way out).
+    const ahead = this.#aheadEditors.get(id);
+    if (ahead) return this.#syncFromEditor(id, ahead, options);
+
+    if (!editor || id !== activeDocumentId) return false;
+    return this.#syncFromEditor(id, editor, options);
+  };
+
+  #syncFromEditor = (
+    id: string,
+    editor: IEditor,
+    options: { triggerAutoSave?: boolean } = {},
+  ): boolean => {
+    const { documents, internal_dispatchDocument } = this.#get();
     // A document switch moves `activeDocumentId` before the editor in the store
     // holds the new body (each canvas mount creates its own editor, and the store
     // keeps the previous one until it updates). Reading it now would write the
@@ -120,15 +270,21 @@ export class EditorActionImpl {
     const loadedDocumentId = this.#editorDocumentIds.get(editor);
     if (loadedDocumentId !== undefined && loadedDocumentId !== id) return false;
 
+    this.#clearSyncTimer(id);
+    if (this.#aheadEditors.get(id) === editor) this.#aheadEditors.delete(id);
+
     const doc = documents[id];
     if (!doc || doc.contentFormat === 'html') return false;
 
     try {
+      const startedAt = performance.now();
       const editorMarkdown = (editor.getDocument('markdown') as unknown as string) || '';
       const markdown = this.getPersistedMarkdown(id, editorMarkdown);
       const editorData = editor.getDocument('json');
+      this.#editorBodies.set(editor, editorData);
 
       if (doc.collab) {
+        this.#syncCostMs.set(id, performance.now() - startedAt);
         // The room persists the body on its own and reports only refusals, so
         // a page shortened back within the refused limit is saved again.
         const backWithinLimit = !!doc.charLimitError && markdown.length <= doc.charLimitError.limit;
@@ -161,6 +317,7 @@ export class EditorActionImpl {
         doc.loadedBody.skillFrontmatter === doc.skillFrontmatter &&
         isEqual(editorData, doc.loadedBody.editorData);
       const contentChanged = !isLoadedBody && (markdownChanged || editorDataChanged);
+      this.#syncCostMs.set(id, performance.now() - startedAt);
 
       internal_dispatchDocument(
         {
@@ -194,8 +351,44 @@ export class EditorActionImpl {
     await this.performSave(id, undefined, options);
   };
 
+  /** Read the active editor into the store now and autosave what changed. */
   handleContentChange = (): void => {
     this.syncEditorContent(undefined, { triggerAutoSave: true });
+  };
+
+  /**
+   * The active editor changed. Runs on every keystroke, so it never reads the
+   * body: exporting a long page as JSON and Markdown and comparing it with the
+   * saved one costs seconds. It only notes that the editor is ahead of the
+   * store, marks the page dirty and schedules the read: the autosave reads it
+   * first (`performSave`), and pages that do not autosave read it once the user
+   * pauses. An update that left the tree as it was is found out by that read,
+   * which clears the dirty flag again without saving.
+   */
+  markEditorChanged = (): void => {
+    const { activeDocumentId: id, documents, editor, internal_dispatchDocument } = this.#get();
+    if (!editor || !id) return;
+    // The editor still holds another document's body (see `#syncFromEditor`).
+    const loadedDocumentId = this.#editorDocumentIds.get(editor);
+    if (loadedDocumentId !== undefined && loadedDocumentId !== id) return;
+
+    const doc = documents[id];
+    if (!doc || doc.contentFormat === 'html') return;
+
+    this.#aheadEditors.set(id, editor);
+    // A room persists the body itself; its page is never dirty here.
+    if (!doc.collab && !doc.isDirty) {
+      internal_dispatchDocument(
+        { id, type: 'updateDocument', value: { isDirty: true } },
+        n('markEditorChanged'),
+      );
+    }
+
+    if (!doc.collab && doc.autoSave !== false) {
+      this.#get().triggerDebouncedSave(id);
+      if (!this.#eagerSync.has(id)) return;
+    }
+    this.#scheduleSync(id);
   };
 
   updateSkillFrontmatter = (documentId: string, frontmatter: string): boolean => {
@@ -213,6 +406,11 @@ export class EditorActionImpl {
       const editorData = isActiveDocument && editor ? editor.getDocument('json') : doc.editorData;
       const content = composeSkillMarkdown(frontmatter, body);
       const contentChanged = content !== doc.lastSavedContent;
+      // The body was just read from the editor.
+      if (isActiveDocument && editor) {
+        this.#dropAhead(documentId);
+        this.#editorBodies.set(editor, editorData);
+      }
       const editorDataChanged = !isEqual(editorData, doc.lastSavedEditorData);
 
       internal_dispatchDocument(
@@ -240,7 +438,12 @@ export class EditorActionImpl {
     const { documents } = this.#get();
     const nextDocuments = documentReducer(documents, payload);
 
-    if (isEqual(documents, nextDocuments)) return;
+    // A removed document takes its unread edits with it (a scope reset drops the
+    // previous identity's documents without saving them).
+    if (payload.type === 'deleteDocument') this.discardEditorSync(payload.id);
+    // Compares references only: a deep compare walks the whole body of every
+    // document, a multi-megabyte tree on a long page.
+    if (isSameDocumentMap(documents, nextDocuments)) return;
 
     this.#set(
       { documents: nextDocuments },
@@ -253,6 +456,8 @@ export class EditorActionImpl {
     const { documents, internal_dispatchDocument } = this.#get();
     if (!documents[documentId] || documents[documentId].collab === collab) return;
 
+    // The edits typed so far belong to the mode they were typed in.
+    this.flushEditorSync(documentId, { triggerAutoSave: !collab });
     if (collab) this.#get().cancelDebouncedSave(documentId);
     internal_dispatchDocument(
       { id: documentId, type: 'updateDocument', value: { collab, isDirty: false } },
@@ -364,6 +569,8 @@ export class EditorActionImpl {
     documentId: string,
     version: { editorData: unknown; historyId: string },
   ): Promise<void> => {
+    // The restore replaces the body: the store reads what the editor holds first.
+    this.flushEditorSync(documentId, { triggerAutoSave: false });
     const { documents, editor, markDirty, performSave } = this.#get();
 
     if (documents[documentId]?.collab) {
@@ -392,6 +599,10 @@ export class EditorActionImpl {
   };
 
   reconcileRemote = (documentId: string, row: RemoteDocumentRow): ReconcileResult => {
+    // The row is compared with, and may replace, the stored body: read the
+    // editor into it first so an unread edit is neither missed nor overwritten
+    // unseen.
+    this.flushEditorSync(documentId);
     const { documents, internal_dispatchDocument } = this.#get();
     const doc = documents[documentId];
     if (!doc) return 'unchanged';
@@ -473,15 +684,23 @@ export class EditorActionImpl {
    * not a reliable identity for the body being mounted.
    */
   onEditorInit = async (editor: IEditor, documentId: string): Promise<void> => {
-    const { documents } = this.#get();
     if (!editor) return;
 
-    const doc = documents[documentId];
+    // Loading replaces what the editor holds. Read unread edits into their own
+    // document first: the one this editor still shows (a document switch), and
+    // this one (a reload of the same page must load what the user typed, not
+    // the body from before it).
+    const heldDocumentId = this.#editorDocumentIds.get(editor);
+    if (heldDocumentId && heldDocumentId !== documentId) this.flushEditorSync(heldDocumentId);
+    this.flushEditorSync(documentId);
+
+    const doc = this.#get().documents[documentId];
 
     if (!doc || doc.contentFormat === 'html') return;
 
     this.#loadDocumentIntoEditor(editor, doc);
     this.#editorDocumentIds.set(editor, documentId);
+    this.#editorBodies.set(editor, doc.editorData);
     if (!doc.isDirty) this.#adoptLoadedBody(editor, documentId);
   };
 
@@ -503,8 +722,11 @@ export class EditorActionImpl {
    */
   #adoptLoadedBody = (editor: IEditor, documentId: string): void => {
     try {
+      const startedAt = performance.now();
       const editorData = editor.getDocument('json');
+      this.#loadExportMs.set(documentId, performance.now() - startedAt);
       if (!isValidEditorData(editorData)) return;
+      this.#editorBodies.set(editor, editorData);
 
       // An unlocked load's own change event may have queued an autosave of this body.
       this.#get().cancelDebouncedSave(documentId);
@@ -595,6 +817,21 @@ export class EditorActionImpl {
     this.#set({ editor });
   };
 
+  /**
+   * A body save sends what the editor holds. The editor is read once: not
+   * again when the store already holds its body (loaded into it, or read from
+   * it since the last edit).
+   */
+  #readEditorBeforeSave = (id: string): void => {
+    if (this.#aheadEditors.has(id)) {
+      this.flushEditorSync(id, { triggerAutoSave: false });
+      return;
+    }
+    const { activeDocumentId, editor } = this.#get();
+    if (!editor || id !== activeDocumentId || this.isStoreBodyFromEditor(id, editor)) return;
+    this.#syncFromEditor(id, editor, { triggerAutoSave: false });
+  };
+
   getPendingSave = (documentId: string): Promise<void> | undefined =>
     this.#inflightSaves.get(documentId);
 
@@ -606,7 +843,7 @@ export class EditorActionImpl {
     const id = documentId || this.#get().activeDocumentId;
     if (!id) return;
 
-    if (!options?.metadataOnly) this.syncEditorContent(id, { triggerAutoSave: false });
+    if (!options?.metadataOnly) this.#readEditorBeforeSave(id);
     const previous = this.#inflightSaves.get(id) ?? Promise.resolve();
     const run = previous.catch(() => {}).then(() => this.#runSave(id, metadata, options));
     this.#inflightSaves.set(id, run);
@@ -664,11 +901,12 @@ export class EditorActionImpl {
       // Preserve diff nodes (pending review) through the save path.
       // Normalization only happens when the user explicitly clicks Accept/Reject
       // in DiffAllToolbar, which mutates editor state before calling performSave.
+      // Serialized once: a conflict retry resends the same body.
+      const startedAt = performance.now();
+      const serializedEditorData = metadataOnly ? undefined : JSON.stringify(currentEditorData);
       const requestSave = (expectedUpdatedAt?: Date) =>
         documentService.updateDocument({
-          ...(!metadataOnly
-            ? { content: currentContent, editorData: JSON.stringify(currentEditorData) }
-            : {}),
+          ...(!metadataOnly ? { content: currentContent, editorData: serializedEditorData } : {}),
           ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
           id,
           lockOwnerId: doc.lockOwnerId,
@@ -701,6 +939,14 @@ export class EditorActionImpl {
         result = await this.retrySaveAfterReconcile(id, doc, error, requestSave, conflictRetry);
       }
 
+      if (serializedEditorData !== undefined) {
+        // The next autosave waits in proportion to what this one sent and took.
+        this.#saveStats.set(id, {
+          bytes: serializedEditorData.length + currentContent.length,
+          durationMs: performance.now() - startedAt,
+        });
+      }
+
       // Old servers omit updatedAt. Keep the known token; conflict reconciliation
       // refreshes it on the next save without trusting the history-only savedAt.
       const savedAt = result.updatedAt ? new Date(result.updatedAt) : undefined;
@@ -717,11 +963,16 @@ export class EditorActionImpl {
           // A metadata response cannot acknowledge body edits that it never sent.
           ...(!metadataOnly
             ? {
+                // Edits typed while the body was on its way may not be read yet.
                 isDirty:
+                  this.#aheadEditors.has(id) ||
                   current?.content !== currentContent ||
                   !isEqual(current?.editorData, currentEditorData),
                 lastSavedContent: currentContent,
-                lastSavedEditorData: structuredClone(currentEditorData),
+                // Stored bodies are never mutated (see the reducer), so the
+                // sent tree is the baseline as it is: cloning a long page's
+                // tree costs hundreds of milliseconds on every save.
+                lastSavedEditorData: currentEditorData,
                 // The saved body is now the editor's own serialization.
                 loadedBody: undefined,
                 // Only a saved body clears a body refused for its length.

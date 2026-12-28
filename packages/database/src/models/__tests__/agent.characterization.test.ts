@@ -84,9 +84,11 @@ const PUBLIC_METHODS = [
   'getBuiltinAgent',
   'getDeleteImpact',
   'getGroupMembershipImpact',
+  'getRunAgentAccess',
   'getSlugAndModelById',
   'getTopicShareSubject',
   'hasTrashedOwner',
+  'listAllPluginModes',
   'listMessengerBindableAgents',
   'listPluginModes',
   'lockTrashedForPurge',
@@ -192,7 +194,7 @@ describe('AgentModel - characterization', () => {
     // All four starter tools use the two-state on-demand representation; Chat mode accepts auto too.
     const expected = [
       { identifier: 'lobe-image-generation', mode: 'auto' },
-      { identifier: 'lobe-video-generation', mode: 'auto' },
+      { identifier: 'builtin-video-generation', mode: 'auto' },
       { identifier: 'lobe-agent-documents', mode: 'auto' },
       { identifier: 'lobe-agent', mode: 'auto' },
     ];

@@ -1,4 +1,11 @@
+export { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '../adapters/antigravity/launch';
 export { buildClaudeCodeEntrypointEnv } from '../adapters/claudeCode/entrypoint';
+export {
+  DEVICE_AGENT_ENV_INTERNAL_KEYS,
+  isBlockedDeviceAgentEnvKey,
+  isSecretEnvKey,
+  sanitizeDeviceAgentEnv,
+} from '../deviceAgentEnv';
 /**
  * Wire contract between hetero dispatch sites and the executing
  * `lh hetero exec` CLI. Pure and isomorphic — no fs, no process, no node-only

@@ -51,7 +51,7 @@ export const activityPrompt = [
   '> ALL MEMORY ITEMS MUST BE SELF-CONTAINED',
   '- Do not append date or time information to the `title`; keep timing in temporal fields or narrative instead.',
   '- Use concrete names/entities—avoid pronouns.',
-  '- Preserve the original language from user input—do not translate.',
+  '- Write in {{ language }}; keep names, titles and quoted terms in their original form.',
   '- Include relevant details, participants, places, timing if present, and outcomes.',
   '- Keep narratives factual; avoid speculative embellishment.',
   '\n',

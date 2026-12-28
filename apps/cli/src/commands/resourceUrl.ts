@@ -24,6 +24,8 @@ const docsFilePath = (id: string) => `/resource/file/${seg(id)}`;
 export const resourcePath = {
   acceptance: (id: Id) => (id ? `/acceptance/${seg(id)}` : undefined),
   agent: (id: Id) => (id ? `/agent/${seg(id)}` : undefined),
+  /** The databases an agent can use, on deployments that have them. */
+  agentDatabases: (id: Id) => (id ? `/agent/${seg(id)}/database` : undefined),
   /** A board's own page under Docs; it needs no project. */
   artboard: (artboard: { id?: Id }) => (artboard.id ? artboardPagePath(artboard.id) : undefined),
   dashboard: (dashboard: { id?: Id; projectId?: Id }) => {

@@ -1,3 +1,4 @@
+import { type AttachmentTab, parseAttachmentTab } from '@/features/ResourceAttachments/tabs';
 import { parseWorkGalleryKey, type WorkGalleryKey } from '@/features/WorkGallery/const';
 import { FilesTabs } from '@/types/files';
 import { getIdFromIdentifier, standardizeIdentifier } from '@/utils/identifier';
@@ -28,6 +29,10 @@ export const sandboxDrivePath = (drive?: 'personal' | 'public') =>
 export const SANDBOX_STORAGE_CLEANUP_PATH = `${SANDBOX_STORAGE_PATH}?view=cleanup`;
 export const LIBRARY_INDEX_PATH = '/resource/library';
 export const WORKS_PATH = '/resource/works';
+/** 附件与生成: files that belong to a chat, a Channel, a page, an avatar or a generation. */
+export const ATTACHMENTS_PATH = '/resource/attachments';
+export const attachmentsPath = (tab: AttachmentTab = 'all') =>
+  tab === 'all' ? ATTACHMENTS_PATH : `${ATTACHMENTS_PATH}?tab=${tab}`;
 export { ARTBOARD_LIST_PATH as ARTBOARDS_PATH } from '@lobechat/types';
 
 /** Path segment → drive category: /resource/drive/documents, /resource/drive/images, … */
@@ -65,6 +70,7 @@ export type ResourceRouteView =
   | { kind: 'home' }
   | { category: FilesTabs; kind: 'drive' }
   | { kind: 'driveUnlinked' }
+  | { kind: 'attachments'; tab: AttachmentTab }
   | { galleryKey: WorkGalleryKey; kind: 'works' }
   /** A page or file opened over the Docs home; `id` is the full row id. */
   | { id: string; kind: 'file' | 'page' }
@@ -121,6 +127,10 @@ export const resolveResourceRoute = (
     return { galleryKey: parseWorkGalleryKey(searchParams.get('works')) ?? 'all', kind: 'works' };
   }
 
+  if (section === 'attachments' && !sub) {
+    return { kind: 'attachments', tab: parseAttachmentTab(searchParams.get('tab')) };
+  }
+
   if ((section === 'page' || section === 'file') && sub && rest.length === 0) {
     const id = decodeURIComponent(sub);
     return { id: section === 'page' ? getIdFromIdentifier(id, 'docs') : id, kind: section };
@@ -136,7 +146,7 @@ export const resolveResourceRoute = (
   return { kind: 'redirect', to: RESOURCE_HOME_PATH };
 };
 
-export type DocsSection = 'artboards' | 'drive' | 'home' | 'library' | 'works';
+export type DocsSection = 'artboards' | 'attachments' | 'drive' | 'home' | 'library' | 'works';
 
 /**
  * Which top-level Docs section a pathname belongs to. Business routes under
@@ -154,6 +164,7 @@ export const resolveDocsSection = (
   if (section === 'library') return 'library';
   if (section === 'artboards') return 'artboards';
   if (section === 'works') return 'works';
+  if (section === 'attachments') return 'attachments';
   if (worksPaths.includes(`${RESOURCE_HOME_PATH}/${section}`)) return 'works';
   return null;
 };

@@ -196,7 +196,13 @@ export interface ContextEntryPayload {
   type?: string | null;
 }
 
+/**
+ * Partial update of a context memory: the layer row plus its base `user_memories` row.
+ * Only keys present in `base` / `context` are written; metadata keys are merged over the
+ * stored object instead of replacing it.
+ */
 export interface UpdateContextEntryParams {
+  base?: IdentityEntryBasePayload;
   context?: ContextEntryPayload;
   contextId: string;
 }
@@ -211,9 +217,36 @@ export interface PreferenceEntryPayload {
   type?: string | null;
 }
 
+/** Partial update of a preference memory; same semantics as {@link UpdateContextEntryParams}. */
 export interface UpdatePreferenceEntryParams {
+  base?: IdentityEntryBasePayload;
   preference?: PreferenceEntryPayload;
   preferenceId: string;
+}
+
+export interface ActivityEntryPayload {
+  associatedLocations?: Record<string, unknown>[] | null;
+  associatedObjects?: Record<string, unknown>[] | null;
+  associatedSubjects?: Record<string, unknown>[] | null;
+  endsAt?: string | Date | null;
+  feedback?: string | null;
+  feedbackVector?: number[] | null;
+  metadata?: Record<string, unknown> | null;
+  narrative?: string | null;
+  narrativeVector?: number[] | null;
+  notes?: string | null;
+  startsAt?: string | Date | null;
+  status?: string | null;
+  tags?: string[] | null;
+  timezone?: string | null;
+  type?: string | null;
+}
+
+/** Partial update of an activity memory; same semantics as {@link UpdateContextEntryParams}. */
+export interface UpdateActivityEntryParams {
+  activity?: ActivityEntryPayload;
+  activityId: string;
+  base?: IdentityEntryBasePayload;
 }
 
 export interface QueryTagsParams {

@@ -78,6 +78,8 @@ export interface FtsSearchFolderResult extends FtsSearchBaseResult {
   type: 'folder';
 }
 
+export type FtsSearchSort = 'recent' | 'relevance';
+
 export interface FtsSearchMessageResult extends FtsSearchBaseResult {
   agentId: string | null;
   content: string;
@@ -85,6 +87,7 @@ export interface FtsSearchMessageResult extends FtsSearchBaseResult {
   model: string | null;
   role: string;
   topicId: string | null;
+  topicTitle?: string | null;
   type: 'message';
 }
 
@@ -192,6 +195,8 @@ export interface FtsSearchOptions {
   limitPerType?: number;
   offset?: number;
   query: string;
+  /** Display order for topics and messages (`recent` by default). */
+  sort?: FtsSearchSort;
   /** Narrows topic, message and page results; other types ignore it. */
   timeRange?: FtsSearchTimeRange;
   type?: FtsSearchResultType;
@@ -259,6 +264,8 @@ export interface FtsSearchBackendFilters {
     roles?: string[];
     topicId?: string;
   };
+  /** Display order for topics and messages (`recent` by default). */
+  sort?: FtsSearchSort;
   /**
    * Window for topics, messages and documents; other entities ignore it. Every
    * provider applies it during retrieval so bounded pools stay in the window.

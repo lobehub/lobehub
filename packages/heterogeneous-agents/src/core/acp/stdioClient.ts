@@ -78,6 +78,32 @@ export class AcpRpcResponseError extends Error {
   }
 }
 
+/** The agent has no usable credentials, and its own sign-in did not provide them either. */
+export class AcpAuthRequiredError extends Error {
+  constructor(
+    readonly method: string,
+    cause: Error,
+  ) {
+    super(cause.message, { cause });
+    this.name = 'AcpAuthRequiredError';
+  }
+}
+
+const ACP_AUTH_REQUIRED_CODE = -32_000;
+
+/**
+ * Whether the agent refused a request because it is not signed in. ACP names -32000
+ * "Authentication required", but agents also send that code for spent quotas and sessions they
+ * could not create, so the message has to say it too.
+ */
+export const isAcpAuthRequiredError = (
+  error: unknown,
+): error is AcpAuthRequiredError | AcpRpcResponseError =>
+  error instanceof AcpAuthRequiredError ||
+  (error instanceof AcpRpcResponseError &&
+    error.rpcError.code === ACP_AUTH_REQUIRED_CODE &&
+    /\bauth(?:entication)?[ _]required\b/i.test(error.message));
+
 /**
  * Reusable ACP transport: a persistent newline-delimited JSON-RPC 2.0 client
  * over a child process's stdio. Agent-specific lifecycle and event mapping

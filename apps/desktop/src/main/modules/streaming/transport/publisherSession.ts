@@ -17,7 +17,6 @@ import nodeDataChannel, {
 import { PointerOrder } from '../input/pointerOrder';
 import { parseFeedback } from '../rtp/rtcp';
 import type { IceServerInput } from './iceServers';
-import { classifyLink } from './link';
 import {
   AUDIO_MID,
   AUDIO_SSRC,
@@ -180,11 +179,7 @@ export class PublisherSession {
 
   /** The kind of path ICE settled on, once it has. */
   get link() {
-    try {
-      return classifyLink(this.peer.pc.getSelectedCandidatePair());
-    } catch {
-      return undefined;
-    }
+    return this.peer.link();
   }
 
   /** Paces video at a new rate; the packetizers are rebuilt over the same configs. */

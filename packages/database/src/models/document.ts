@@ -1,4 +1,9 @@
-import { AGENT_ARTIFACT_SOURCE_TYPES } from '@lobechat/const';
+import {
+  AGENT_ARTIFACT_SOURCE_TYPES,
+  AUTHORED_DOCUMENT_SOURCE_TYPES,
+  EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES,
+  isCountedAuthoredDocument,
+} from '@lobechat/const';
 import type { DocumentAccessScope, FileAccessScope } from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
@@ -744,6 +749,17 @@ export class DocumentModel {
   };
 
   /**
+   * Count live authored documents inside `rootId` and its descendant tree.
+   */
+  countAuthoredDocumentsInSubtree = async (
+    rootId: string,
+    runner: LobeChatDatabase = this.db,
+  ): Promise<number> => {
+    const subtree = await this.collectSubtree(rootId, runner);
+    return subtree.filter(isCountedAuthoredDocument).length;
+  };
+
+  /**
    * Transfer a document (and its subtree) to another workspace / personal scope.
    * Files anchored to documents in the subtree are also re-homed so the
    * resource manager view stays consistent.
@@ -1049,5 +1065,27 @@ export class DocumentModel {
     }
     // Fallback: append timestamp to guarantee uniqueness
     return `${baseSlug}-${Date.now()}`;
+  };
+
+  /**
+   * Count live personal authored documents (Pages and Notebook documents),
+   * excluding folders, runtime plan/agent/verify rows, skill entries, uploaded
+   * file parses, web-crawl cache and workspace documents.
+   */
+  countPersonalAuthoredDocuments = async (): Promise<number> => {
+    const [result] = await this.db
+      .select({ count: count(documents.id) })
+      .from(documents)
+      .where(
+        and(
+          buildWorkspaceWhere({ userId: this.userId }, documents),
+          inArray(documents.sourceType, [...AUTHORED_DOCUMENT_SOURCE_TYPES]),
+          notInArray(documents.fileType, [...EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES]),
+          sql`${documents.fileType} NOT LIKE 'skills/%'`,
+          sql`${documents.fileType} NOT LIKE 'skill/%'`,
+        ),
+      );
+
+    return Number(result?.count ?? 0);
   };
 }

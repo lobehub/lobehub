@@ -187,7 +187,7 @@ describe('AgentRuntimeService sub-agent timeout', () => {
         subAgentTimeout: timeoutParams,
       } as any);
 
-      expect(interruptSpy).toHaveBeenCalledWith('child-op-1');
+      expect(interruptSpy).toHaveBeenCalledWith('child-op-1', { deferParkSettle: true });
       expect(bridgeSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           errorMessage: 'Sub-agent timed out after 30 minutes',
@@ -199,6 +199,52 @@ describe('AgentRuntimeService sub-agent timeout', () => {
         }),
       );
       expect(result.nextStepScheduled).toBe(true);
+    });
+
+    describe('child parked on its own async tool', () => {
+      let dispatchHooks: ReturnType<typeof vi.spyOn>;
+      const timeOut = () =>
+        service.executeStep({
+          operationId: 'child-op-1',
+          stepIndex: 0,
+          subAgentTimeout: timeoutParams,
+        } as any);
+
+      beforeEach(() => {
+        mockCoordinator.loadAgentStatus.mockResolvedValue('waiting_for_async_tool');
+        mockCoordinator.loadAgentState.mockResolvedValue({ status: 'waiting_for_async_tool' });
+        vi.spyOn((service as any).agentOperationModel, 'settleAsyncToolWait').mockResolvedValue(
+          true,
+        );
+        dispatchHooks = vi
+          .spyOn((service as any).completionLifecycle, 'dispatchHooks')
+          .mockResolvedValue(undefined);
+      });
+
+      it('reports the timeout before the child ends as interrupted', async () => {
+        const bridgeSpy = vi.spyOn(service, 'completeSubAgentBridge').mockResolvedValue(true);
+
+        await timeOut();
+
+        expect(dispatchHooks).toHaveBeenCalledExactlyOnceWith(
+          'child-op-1',
+          expect.objectContaining({ status: 'interrupted' }),
+          'interrupted',
+        );
+        expect(bridgeSpy.mock.invocationCallOrder[0]).toBeLessThan(
+          dispatchHooks.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('still ends the child when the report fails', async () => {
+        // The retried watchdog finds an interrupted child and does nothing, so
+        // this is the only chance to end it.
+        vi.spyOn(service, 'completeSubAgentBridge').mockRejectedValue(new Error('db down'));
+
+        await timeOut().catch(() => undefined);
+
+        expect(dispatchHooks).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('acks the watchdog when the parent placeholder is gone', async () => {

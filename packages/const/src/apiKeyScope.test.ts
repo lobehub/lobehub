@@ -304,7 +304,12 @@ describe('requiredApiKeyScopeForTrpc', () => {
       scopes: ['agent:write', 'chat:write', 'model:invoke'],
     });
     // a desktop-local run fee spends real balance, like the run entries
-    for (const path of ['aiAgent.beginLocalHeteroRunFee', 'aiAgent.finishLocalHeteroRunFee']) {
+    for (const path of [
+      'aiAgent.beginLocalHeteroRunFee',
+      'aiAgent.finishLocalHeteroRunFee',
+      'aiAgent.heartbeatLocalHeteroRun',
+      'aiAgent.measureLocalHeteroRun',
+    ]) {
       expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({
         scopes: ['agent:write', 'chat:write', 'model:invoke'],
       });
@@ -415,6 +420,27 @@ describe('requiredApiKeyScopeForTrpc', () => {
     expect(requiredApiKeyScopeForTrpc('workspaceMember.invite', 'mutation')).toEqual({
       blocked: true,
     });
+  });
+
+  it('opens the editors of files to whoever may read and write files', () => {
+    const [read, write] = (['query', 'mutation'] as const).map((type) =>
+      requiredApiKeyScopeForTrpc('fileEditor.slides.cli.edit', type),
+    );
+    expect(read).toEqual({ scopes: ['file:read'] });
+    expect(write).toEqual({ scopes: ['file:write'] });
+    // The `lh` of an Agent run.
+    expect(hasApiKeyScope([...HETERO_CALLER_SCOPES], 'file:write')).toBe(true);
+  });
+
+  it('opens the databases of an agent to its runs and to no restricted key', () => {
+    const [read, write] = (['query', 'mutation'] as const).map((type) =>
+      requiredApiKeyScopeForTrpc('agentDatabase.cli.query', type),
+    );
+    expect(read).toEqual({ scopes: ['database:read'] });
+    expect(write).toEqual({ scopes: ['database:write'] });
+    expect(hasApiKeyScope([...HETERO_CALLER_SCOPES], 'database:read')).toBe(true);
+    expect(hasApiKeyScope([...HETERO_CALLER_SCOPES], 'database:write')).toBe(true);
+    expect(isValidApiKeyScope('database:read')).toBe(false);
   });
 
   it('blocks sensitive nested sub-surfaces regardless of the parent namespace', () => {

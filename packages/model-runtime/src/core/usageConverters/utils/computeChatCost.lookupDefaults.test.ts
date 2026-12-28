@@ -46,4 +46,38 @@ describe('computeChatCost lookup defaults', () => {
     expect(result?.issues[0]?.reason).toContain('Missing lookup params: quality');
     expect(cacheWriteOf(result)?.credits).toBe(0);
   });
+
+  it('splits a mixed write between the 5-minute and the 1-hour price', () => {
+    const pricing = anthropicChatModels.find((model) => model.id === 'claude-fable-5-1')?.pricing;
+
+    const result = computeChatCost(
+      pricing,
+      { inputWriteCacheTokens: 1_000_000, inputWriteCacheTokens1h: 600_000 },
+      { lookupParams: { ttl: '1h' } },
+    );
+
+    expect(
+      result?.breakdown.map(({ credits, lookupKey, quantity }) => [lookupKey, quantity, credits]),
+    ).toEqual([
+      ['5m', 400_000, 5_000_000],
+      ['1h', 600_000, 12_000_000],
+    ]);
+  });
+
+  it.each([
+    ['fixed', { rate: 5, strategy: 'fixed' }],
+    ['tiered', { strategy: 'tiered', tiers: [{ rate: 5, upTo: 'infinity' }] }],
+  ] as const)('bills 1-hour writes at 2x input on a %s card that quotes only 5m', (_, price) => {
+    // Input is $4: 5m writes cost 1.25x ($5), 1h writes 2x ($8).
+    const pricing = {
+      units: [{ ...price, name: 'textInput_cacheWrite', unit: 'millionTokens' }],
+    } as Pricing;
+
+    const result = computeChatCost(pricing, {
+      inputWriteCacheTokens: 1_000_000,
+      inputWriteCacheTokens1h: 500_000,
+    });
+
+    expect(cacheWriteOf(result)).toMatchObject({ credits: 6_500_000, quantity: 1_000_000 });
+  });
 });

@@ -16,6 +16,7 @@ import { langfuseEnv } from '@/envs/langfuse';
 import { toolsEnv } from '@/envs/tools';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
+import { isTrustedClientEnabled } from '@/libs/trusted-client';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { isLlmRelayDeploymentReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
 import {
@@ -59,6 +60,18 @@ const resolveAgentGatewayProtocol = (): 1 | 2 => {
   if (appEnv.AGENT_GATEWAY_PROTOCOL === 1) return 1;
 
   return ENABLE_BUSINESS_FEATURES ? 2 : 1;
+};
+
+/**
+ * The client compares origins, so a base URL with a path is not exposed: an origin
+ * alone would make it build and match links the host does not serve.
+ */
+const getFileLinkOrigin = () => {
+  const fileLinkBase = appEnv.EDGE_URL || appEnv.LOBEHUB_URL;
+  if (!fileLinkBase) return undefined;
+
+  const { origin, pathname } = new URL(fileLinkBase);
+  return pathname === '/' ? { fileLinkOrigin: origin } : undefined;
 };
 
 const getAiProviderSpecificConfig = () => {
@@ -194,11 +207,9 @@ export const getServerGlobalConfig = async () => {
     enableEmailVerification: authEnv.AUTH_EMAIL_VERIFICATION,
     enableComposio: !!composioEnv.COMPOSIO_API_KEY,
     enableGatewayMode,
-    enableLobehubSkill: !!(appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID),
+    enableLobehubSkill: isTrustedClientEnabled(),
     enableMagicLink: authEnv.AUTH_ENABLE_MAGIC_LINK,
-    enableMarketTrustedClient: !!(
-      appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID
-    ),
+    enableMarketTrustedClient: isTrustedClientEnabled(),
     enablePageCollab: enableGatewayMode && isLegacyPageCollabEnabled(),
     enableUploadFileToServer: !!fileEnv.S3_SECRET_ACCESS_KEY,
     enableWorkspacePageCollab: enableGatewayMode && isWorkspacePageCollabEnabled(),
@@ -223,7 +234,7 @@ export const getServerGlobalConfig = async () => {
 
     // The host `/f/:id` links are built on (`getFileProxyUrl`), so the client
     // recognizes them as this app's files.
-    ...(appEnv.LOBEHUB_URL ? { fileLinkOrigin: new URL(appEnv.LOBEHUB_URL).origin } : undefined),
+    ...getFileLinkOrigin(),
     image: cleanObject({
       defaultImageNum: imageEnv.AI_IMAGE_DEFAULT_IMAGE_NUM,
     }),
@@ -233,6 +244,10 @@ export const getServerGlobalConfig = async () => {
     oAuthSSOProviders: getBetterAuthSSOProviders(),
     // The provider's own issuer (`libs/oidc-provider/issuer.ts`).
     ...(appEnv.APP_URL ? { oidcIssuer: oidcIssuerUrl() } : undefined),
+    // Removing OIDC_SERVICE_URL, the way back to the built-in provider, brings the clients back too.
+    ...(authEnv.OIDC_SERVICE_URL && authEnv.OIDC_PUBLIC_URL
+      ? { oidcPublicUrl: authEnv.OIDC_PUBLIC_URL }
+      : undefined),
     sandbox: getSandboxDeployment(),
     systemAgent: {
       ...parseSystemAgent(appEnv.SYSTEM_AGENT),

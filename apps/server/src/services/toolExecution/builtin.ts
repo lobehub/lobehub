@@ -5,16 +5,18 @@ import {
   type ChatToolPayload,
   isDeviceLockedPlan,
   isWorkSkillProvider,
+  normalizeBuiltinToolIdentifier,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
 import { checkToolArguments, safeParseJSON } from '@lobechat/utils';
 import { parseShellCommandSegments } from '@lobechat/utils/shellCommandParsing';
 import debug from 'debug';
 
+import { isShareBlockedBuiltinDispatch } from '@/business/server/agent-share/gate';
 import { UserModel } from '@/database/models/user';
-import { isShareBlockedBuiltinDispatch } from '@/server/services/aiAgent/shareGate';
 import { ComposioService } from '@/server/services/composio';
 import { MarketService } from '@/server/services/market';
+import { omitAccountArg } from '@/server/services/market/skillAccounts';
 
 import { getServerRuntime, hasServerRuntime } from './serverRuntimes';
 import { type IToolExecutor, type ToolExecutionContext, type ToolExecutionResult } from './types';
@@ -44,15 +46,19 @@ const needsGitHubCheckout = (command: unknown): boolean =>
   });
 
 /**
- * Market rejects a trusted-client token 5 minutes after it was minted, while one
- * executor can outlive that (the inline step loop keeps it for a whole
- * `/api/agent/run` invocation). Rebuild the MarketService — and so re-mint the
- * token — well before the deadline.
+ * One executor can live for a whole `/api/agent/run` invocation, longer than the user's own Market
+ * access token, which another request may have renewed. Rebuild the MarketService to read it again.
  */
 const MARKET_SERVICE_MAX_AGE_MS = 4 * 60 * 1000;
 
 /** Market's 401 code for a trusted-client token it refuses (expired, skewed, …). */
 const INVALID_TRUST_TOKEN = 'invalid_trust_token';
+
+/** The static manifest of a builtin tool; a call approved before a rename names the legacy id. */
+const findBuiltinManifest = (identifier: string) => {
+  const current = normalizeBuiltinToolIdentifier(identifier);
+  return builtinTools.find((tool) => tool.identifier === current)?.manifest;
+};
 
 /**
  * Declared API names for a builtin tool, read from its manifest — the
@@ -61,9 +67,7 @@ const INVALID_TRUST_TOKEN = 'invalid_trust_token';
  * manifest, not the instance, is the correct source for a recovery hint.
  */
 const getManifestApiNames = (identifier: string): string[] =>
-  (builtinTools.find((tool) => tool.identifier === identifier)?.manifest?.api ?? []).map(
-    (api) => api.name,
-  );
+  (findBuiltinManifest(identifier)?.api ?? []).map((api) => api.name);
 
 /**
  * Required parameter names declared by a builtin API. Prefers the manifest the
@@ -74,9 +78,7 @@ const getRequiredParams = (
   apiName: string,
   context: ToolExecutionContext,
 ): string[] => {
-  const manifest =
-    context.toolManifestMap?.[identifier] ??
-    builtinTools.find((tool) => tool.identifier === identifier)?.manifest;
+  const manifest = context.toolManifestMap?.[identifier] ?? findBuiltinManifest(identifier);
   const required = manifest?.api?.find((api) => api.name === apiName)?.parameters?.required;
   return Array.isArray(required) ? required : [];
 };
@@ -241,9 +243,8 @@ export class BuiltinToolsExecutor implements IToolExecutor {
       const callSkill = (marketService: MarketService) =>
         marketService.executeLobehubSkill({
           args,
-          context: {
-            topicId: context.topicId,
-          },
+          context: { isShareVisitor: !!context.agentShareVisitor, topicId: context.topicId },
+          manifest: context.toolManifestMap?.[identifier],
           provider: identifier,
           timeoutMs: context.executionTimeoutMs,
           toolName: apiName,
@@ -267,7 +268,7 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         return {
           ...result,
           workRegistration: {
-            args,
+            args: omitAccountArg(args),
             data: safeParseJSON(result.content) ?? result.content,
             provider: identifier,
             toolName: apiName,
@@ -294,6 +295,7 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         agentId: context.agentId,
         args,
         identifier,
+        isShareVisitor: !!context.agentShareVisitor,
         toolSlug: apiName,
         topicId: context.topicId,
       });

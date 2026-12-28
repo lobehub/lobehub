@@ -3,7 +3,7 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TaskDetailHeaderActions from './TaskDetailHeaderActions';
 
@@ -16,6 +16,7 @@ vi.mock('react-router', async (importOriginal) => ({
 }));
 
 interface MenuItem {
+  children?: MenuItem[];
   key?: string;
   label?: ReactNode;
   type?: string;
@@ -174,7 +175,29 @@ describe('TaskDetailHeaderActions', () => {
     mocks.isWorkspaceOwner = false;
   });
 
-  it('lists copy content right below copy link, ahead of the transfer group', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('groups copy actions into a Copy submenu ahead of the transfer group on desktop', () => {
+    render(<TaskDetailHeaderActions />);
+
+    expect(mocks.dropdownItems.slice(0, 4).map((item) => item?.key ?? item?.type)).toEqual([
+      'copy',
+      'divider',
+      'transfer-task',
+      'copy-task',
+    ]);
+    expect(mocks.dropdownItems[0]).toMatchObject({ key: 'copy', label: 'copy' });
+    expect(mocks.dropdownItems[0]?.children).toMatchObject([
+      { key: 'copyId', label: 'taskList.contextMenu.copyMenu.id' },
+      { key: 'copyLink', label: 'taskList.contextMenu.copyMenu.link' },
+      { key: 'copyContent', label: 'taskList.contextMenu.copyMenu.content' },
+    ]);
+  });
+
+  it('keeps copy actions flat with full labels on mobile', () => {
+    vi.stubGlobal('__MOBILE__', true);
     render(<TaskDetailHeaderActions />);
 
     expect(mocks.dropdownItems.slice(0, 6).map((item) => item?.key ?? item?.type)).toEqual([
@@ -184,6 +207,11 @@ describe('TaskDetailHeaderActions', () => {
       'divider',
       'transfer-task',
       'copy-task',
+    ]);
+    expect(mocks.dropdownItems.slice(0, 3)).toMatchObject([
+      { key: 'copyId', label: 'taskList.contextMenu.copyId' },
+      { key: 'copyLink', label: 'taskList.contextMenu.copyLink' },
+      { key: 'copyContent', label: 'taskList.contextMenu.copyContent' },
     ]);
   });
 

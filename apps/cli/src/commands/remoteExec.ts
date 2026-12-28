@@ -1,9 +1,9 @@
 import type { Command } from 'commander';
 
 import { resolveToken } from '../auth/resolveToken';
-import { runRemoteDeviceExec } from '../device/execRelay';
 import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import { pooledRunRemoteDeviceExec } from '../device/rbepPool';
 import { log } from '../utils/logger';
 
 export interface RemoteExecCliOptions {
@@ -96,7 +96,7 @@ export async function executeRemoteDeviceCommand(params: {
   }
 
   try {
-    const code = await runRemoteDeviceExec({
+    const code = await pooledRunRemoteDeviceExec({
       argv: params.argv,
       cwd: params.cwd,
       deviceId: params.deviceId,

@@ -12,7 +12,7 @@ export interface SelectedAgent {
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export type PageType = 'theme' | 'ask-ai' | string;
+export type PageType = 'theme' | string;
 
 export interface Context {
   name: string;

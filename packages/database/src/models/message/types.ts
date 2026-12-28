@@ -11,6 +11,7 @@ import type {
 import type { TimingSink } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
 
+import type { VisitorFileOwner } from '../../utils/visitorFile';
 import type { MessageRowCache } from './rowCache';
 
 export interface HumanApprovalResolution {
@@ -38,6 +39,8 @@ export interface QueryMessagesOptions {
    * true }`).
    */
   allowShareVisitor?: boolean;
+  /** Runtime-only: resolve just the files attached to these messages in the visitor's own space. */
+  attachmentOwner?: VisitorFileOwner;
   /**
    * Round-cursor for loading older history (see `QueryMessageParams.before`):
    * only rows strictly older than this `(createdAt, id)` tuple are fetched.

@@ -13,7 +13,8 @@ import {
   CopyIcon,
   EyeOffIcon,
   FileTextIcon,
-  LinkIcon,
+  HashIcon,
+  Link2Icon,
   MoreHorizontal,
   Trash,
   UsersIcon,
@@ -32,6 +33,7 @@ import { taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { getArchiveErrorKey } from '../features/archiveErrorKey';
 import { useTaskArchiveGate } from '../features/useTaskArchiveGate';
@@ -172,26 +174,44 @@ const TaskDetailHeaderActions = memo(() => {
   const menuItems = useMemo<DropdownItem[]>(() => {
     if (!taskId) return [];
 
-    const baseItems: DropdownItem[] = [
+    const mobile = isMobileSurface();
+    const copyItems: DropdownItem[] = [
       {
-        icon: <Icon icon={CopyIcon} />,
+        icon: <Icon icon={HashIcon} />,
         key: 'copyId',
-        label: t('taskList.contextMenu.copyId'),
+        label: mobile ? t('taskList.contextMenu.copyId') : t('taskList.contextMenu.copyMenu.id'),
         onClick: copyId,
       },
       {
-        icon: <Icon icon={LinkIcon} />,
+        icon: <Icon icon={Link2Icon} />,
         key: 'copyLink',
-        label: t('taskList.contextMenu.copyLink'),
+        label: mobile
+          ? t('taskList.contextMenu.copyLink')
+          : t('taskList.contextMenu.copyMenu.link'),
         onClick: copyLink,
       },
       {
         disabled: !hasContent,
         icon: <Icon icon={FileTextIcon} />,
         key: 'copyContent',
-        label: t('taskList.contextMenu.copyContent'),
+        label: mobile
+          ? t('taskList.contextMenu.copyContent')
+          : t('taskList.contextMenu.copyMenu.content'),
         onClick: copyContent,
       },
+    ];
+
+    const baseItems: DropdownItem[] = [
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              icon: <Icon icon={CopyIcon} />,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+            },
+          ]),
       { type: 'divider' },
       ...(favoriteMenuItem ? [favoriteMenuItem, { type: 'divider' as const }] : []),
       {

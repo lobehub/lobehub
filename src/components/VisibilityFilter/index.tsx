@@ -1,6 +1,6 @@
 'use client';
 
-import { Flexbox, Icon, Select } from '@lobehub/ui';
+import { Flexbox, Icon, Select, type SelectProps } from '@lobehub/ui';
 import { LayersIcon, LockIcon, type LucideIcon, UsersIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +17,7 @@ const ICONS: Record<VisibilityFilterValue, LucideIcon> = {
 
 interface VisibilityFilterProps {
   onChange: (value: VisibilityFilterValue) => void;
+  size?: SelectProps['size'];
   value: VisibilityFilterValue;
 }
 
@@ -31,12 +32,13 @@ interface VisibilityFilterProps {
  * minimum width stretches to the full row and pushes the actions onto lines of
  * their own.
  */
-const VisibilityFilter = memo<VisibilityFilterProps>(({ onChange, value }) => {
+const VisibilityFilter = memo<VisibilityFilterProps>(({ onChange, size, value }) => {
   const { t } = useTranslation('common');
 
   return (
     <Select
       aria-label={t('visibilityFilter.label')}
+      size={size}
       style={{ flex: 'none', width: 140 }}
       value={value}
       variant={'filled'}

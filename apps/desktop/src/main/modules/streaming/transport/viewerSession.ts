@@ -133,6 +133,11 @@ export class ViewerSession {
     return this.channels.get('control')?.isOpen() ?? false;
   }
 
+  /** The kind of path ICE settled on, once it has. */
+  get link() {
+    return this.peer.link();
+  }
+
   sendControl(message: ControlMessage) {
     const channel = this.channels.get('control');
     if (!this.closed && channel?.isOpen()) channel.sendMessage(JSON.stringify(message));

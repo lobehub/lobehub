@@ -2,6 +2,7 @@ import nodeDataChannel, { type DataChannelInitConfig, type PeerConnection } from
 
 import type { IceServerInput } from './iceServers';
 import { toRtcIceServers } from './iceServers';
+import { classifyLink } from './link';
 import type { SignalingChannel } from './signaling';
 
 export const VIDEO_MID = 'video';
@@ -45,6 +46,14 @@ export const createPeer = (
     close: () => {
       unsubscribe();
       pc.close();
+    },
+    /** The kind of path ICE settled on, once it has. */
+    link: () => {
+      try {
+        return classifyLink(pc.getSelectedCandidatePair());
+      } catch {
+        return undefined;
+      }
     },
     pc,
   };

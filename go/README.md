@@ -1,0 +1,95 @@
+# LobeHub Go services
+
+One Go module for the services of LobeHub that are written in Go. LobeHub works without them: nothing in the main server calls this code unless a deployment turns it on, and the Docker image does not contain it yet.
+
+| Path                                 | Content                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------- |
+| `cmd/oidc`                           | The open-source program. It only passes `business.Default()` to `server.Run` |
+| `server`                             | Configuration, start and stop, health checks, the internal port              |
+| `caller`                             | Which internal service sent a request, by its own token                      |
+| `business`                           | Business Slots: what a deployment may replace                                |
+| `oidc/store`                         | Queries, the generated code for them, and `grants.sql`                       |
+| `oidc/provider`                      | The OAuth and OpenID Connect endpoints                                       |
+| `oidc/tokens`                        | The kinds of internal tokens, and who may ask for them                       |
+| `verify`                             | For services that check a token: a copy of the public keys                   |
+| `oidc/apps`                          | The OAuth apps that users create                                             |
+| `oidc/rpc`, `oidc/host`              | The internal API, and the calls back to the main service                     |
+| `oidc/connector`                     | LobeHub's own metadata as a client of other services                         |
+| `oidc/clients`, `oidc/keys`          | Client metadata; signing keys, cookie signatures and stored secrets          |
+| `testdb`                             | A database for each test, built from the real migrations                     |
+| `gen`, `schema.sql`, `oidc/store/db` | Generated. Do not edit                                                       |
+
+## Generated code
+
+```bash
+bun run go:generate
+```
+
+- **Protobuf:** the definitions are in [`proto/`](../proto). `buf` writes Go code to `gen` and TypeScript code to [`packages/proto`](../packages/proto).
+- **Database:** the tables are defined only in Drizzle. `schema.sql` is an export of all of them, and sqlc checks the queries against it. `bun run db:generate` updates the export too. Go never migrates the database.
+
+`schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
+
+## Business Slots
+
+Another module replaces a slot by calling `server.Run` with its own values:
+
+```go
+func main() {
+	slots := business.Default()
+	slots.Rules = rules
+	server.Run(slots)
+}
+```
+
+Code that a deployment needs must not be in an `internal` package.
+
+## Configuration
+
+| Variable                                   | Meaning                                                                                                                                                                                                         |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OIDC_SERVICE_TOKENS`                      | Required. `name=token` pairs separated by commas, one token per caller, at least 32 characters. A name has lowercase letters, digits and hyphens. To rotate a token, list the caller twice                      |
+| `OIDC_DATABASE_URL`, else `DATABASE_URL`   | LobeHub's database. Use an account with the rights in [`grants.sql`](oidc/store/grants.sql)                                                                                                                     |
+| `OIDC_HOST_URL`, `OIDC_HOST_TOKEN`         | Required. The address of the main server's port for internal calls, and the credential for it, which is the one named `oidc` in `INTERNAL_RPC_TOKENS` there                                                     |
+| `APP_URL`, `JWKS_KEY`, `KEY_VAULTS_SECRET` | Required. The same values as in the main server, as with every other variable it reads for OIDC: `KEY_VAULTS_FALLBACK_SECRET`, `MARKET_BASE_URL`, `OIDC_ENABLE_*`, `OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL` |
+| `OIDC_PUBLIC_ADDR`, `OIDC_PUBLIC_URL`      | The port and the address of the service's own domain. Leave both out when it has none                                                                                                                           |
+| `OIDC_INTERNAL_ADDR`                       | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                                                  |
+| `OIDC_METRICS_ADDR`                        | Where Prometheus reads `/metrics`, such as `:9090`. It asks for no credential, so do not expose it. Off when empty                                                                                              |
+| `KEEP_ALIVE_TIMEOUT`                       | How long an idle connection stays open, in milliseconds, 120000 by default. Behind a load balancer it has to be longer than the idle timeout there. The main service reads the same variable                    |
+
+The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
+
+With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same as here. It tells LobeHub's desktop app and CLI in the global config (`oidcPublicUrl`), which then sign in and renew at that address without the detour through `/oidc` of the main server. That one keeps working for older versions and for everybody else.
+
+OAuth apps that users create from then on have this address as their issuer, and are refused below `/oidc` of the main server. Apps from before work at both, until their owner says on the settings page that the app has moved. `oidc_clients.issuer_migrated_at` tells which is which.
+
+The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all, and this service cannot work. Do not expose the port. What it serves, and to whom, is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts).
+
+This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`oidc/tokens/types.go`](oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.
+
+The main server gets the public keys from here too, instead of reading `JWKS_KEY`, and keeps them in memory: it goes on checking tokens when this service does not answer. A main server that has just started has no keys yet. On Kubernetes its `/readyz` returns 503 until it has fetched them, so start this service first, and expect new Pods to wait while it does not answer. The main server asks again every ten minutes, and when a token names a key it does not know. Keep `JWKS_KEY` there while you may want to go back to the provider in Node.
+
+To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for a quarter of an hour, so that whoever checks tokens has it. Without the wait, valid tokens are refused and people are signed out. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired. If it has leaked, remove it at once and restart the main server too, which otherwise accepts it until it has fetched the keys again.
+
+`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
+
+Prometheus finds under `/metrics` how long requests took and how they ended (`lobehub_oidc_http_request_duration_seconds`, by port, route and status code), what was issued (`lobehub_oidc_tokens_total`), and whether requests wait for a database connection (`lobehub_oidc_db_*`), besides the usual numbers of the Go runtime and the process.
+
+## Tests
+
+```bash
+docker run --rm -d -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test pgvector/pgvector:pg17
+export GO_TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:55432/postgres
+cd go && go vet ./... && go test -race -count=1 ./...
+```
+
+`-count=1` matters: Go caches results without noticing a changed migration. The databases are left behind when a run is killed, so use a container that can be thrown away.
+
+Tests that need the database are skipped without the variable, except in CI.
+
+The comparison sends the same requests to the provider in Node and to this service, and expects the same answers, cookies and rows:
+
+```bash
+export OIDC_PARITY_DATABASE_URL=$GO_TEST_DATABASE_URL
+bunx vitest run --project server apps/server/src/services/oidc/__tests__/parity
+```

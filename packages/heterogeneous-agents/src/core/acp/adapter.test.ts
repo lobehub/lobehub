@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { HeterogeneousAgentEvent } from '../../types';
 import { AcpSessionAdapter } from './adapter';
+import { buildAcpFailureDetails } from './agentSession';
+import { AcpRpcResponseError } from './stdioClient';
 
 const dataFor = (events: HeterogeneousAgentEvent[], type: HeterogeneousAgentEvent['type']) =>
   events.filter((event) => event.type === type).map((event) => event.data);
@@ -181,4 +183,47 @@ describe('AcpSessionAdapter step boundaries and terminal tool_call handling', ()
       }),
     ]);
   });
+});
+
+describe('AcpSessionAdapter failures', () => {
+  const failWith = (error: Error, provider = 'droid') =>
+    dataFor(
+      new AcpSessionAdapter({ provider }).adapt({
+        details: buildAcpFailureDetails(error),
+        message: error.message,
+        type: `${provider}_error`,
+      }),
+      'error',
+    )[0];
+
+  it.each(['antigravity', 'copilot', 'cursor', 'devin', 'droid', 'trae'])(
+    'turns the ACP "Authentication required" refusal of %s into its sign-in guide',
+    (provider) => {
+      const error = new AcpRpcResponseError('session/new', {
+        code: -32_000,
+        message: 'Authentication required',
+      });
+      expect(failWith(error, provider)).toMatchObject({
+        agentType: provider,
+        code: 'auth_required',
+        details: { kind: 'auth_required', method: 'session/new' },
+        message: expect.stringContaining('could not authenticate'),
+        stderr: 'ACP request failed (session/new): Authentication required',
+      });
+    },
+  );
+
+  // Agents reuse -32000 for failures that signing in does not fix.
+  it.each(['cannot create session', 'Individual quota reached. Resets in 28m39s.'])(
+    'keeps another -32000 failure as it came: %s',
+    (message) => {
+      const data = failWith(new AcpRpcResponseError('session/new', { code: -32_000, message }));
+      expect(data).toMatchObject({
+        details: { method: 'session/new' },
+        message: expect.any(String),
+      });
+      expect(data).not.toHaveProperty('code');
+      expect(data.details).not.toHaveProperty('kind');
+    },
+  );
 });

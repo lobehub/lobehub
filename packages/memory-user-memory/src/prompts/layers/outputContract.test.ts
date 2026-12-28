@@ -36,6 +36,20 @@ describe('memory layer prompt output contracts', () => {
 
   /**
    * @example
+   * With `language = 'English'`, a Chinese conversation still yields English memories.
+   */
+  it.each([
+    ['activity', activityPrompt],
+    ['context', contextPrompt],
+    ['identity', identityPrompt],
+    ['preference', preferencePrompt],
+  ])('%s prompt asks for one output language', (_layer, prompt) => {
+    expect(prompt).toContain('{{ language }}');
+    expect(prompt).not.toMatch(/preserve the original language/i);
+  });
+
+  /**
+   * @example
    * Identity actions are direct root properties.
    */
   it('matches the identity actions schema', () => {

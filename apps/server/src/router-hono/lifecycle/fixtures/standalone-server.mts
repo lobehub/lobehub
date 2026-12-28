@@ -35,7 +35,10 @@ const app = new Hono()
   })
   .all('*', (c) => c.text('ok'));
 
-const { lifecycle, server } = await startStandalone(app, {
+// Calls back like the real one: a request on the application's port needs it to finish.
+const internalApp = new Hono().all('*', (c) => c.text('internal'));
+
+const { internalServer, lifecycle, server } = await startStandalone(app, {
   env: {
     DEPLOY_PLATFORM: 'test',
     HONO_HOST: '127.0.0.1',
@@ -43,11 +46,14 @@ const { lifecycle, server } = await startStandalone(app, {
     HONO_PORT: '0',
     NODE_ENV: 'production',
   },
+  internalRpc: { app: internalApp, port: 0 },
   lifecycle: { drainDelayMs, managementHost: '127.0.0.1', managementPort: 0, timeoutMs },
 });
 lifecycle!.markStarted();
 const address = server.address();
+const internalAddress = internalServer!.address();
 process.send?.({
   applicationPort: typeof address === 'object' && address ? address.port : 0,
+  internalPort: typeof internalAddress === 'object' && internalAddress ? internalAddress.port : 0,
   managementPort: lifecycle!.managementPort,
 });

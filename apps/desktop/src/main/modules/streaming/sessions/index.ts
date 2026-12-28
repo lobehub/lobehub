@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
+import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
 import {
   app,
   BrowserWindow,
@@ -10,11 +11,13 @@ import {
   nativeImage,
   powerSaveBlocker,
   safeStorage,
+  shell,
   Tray as ElectronTray,
   type WebContents,
 } from 'electron';
 
 import type { App } from '@/core/App';
+import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
@@ -28,8 +31,10 @@ import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
+import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
+import { createSystemKeys, missingSystemKeysPermission, systemKeysSupported } from './systemKeys';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
 import { openViewerWindow } from './viewerWindow';
 
@@ -217,6 +222,7 @@ export class StreamingRuntime {
       onLocalNetworkDenied: (role) => {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
+      onPermissionNeeded: (permission) => void this.guidePermission(permission),
       onPublishingChanged: (sessions) => presence.update(sessions),
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
@@ -239,35 +245,73 @@ export class StreamingRuntime {
         }
       },
       getMenu: () => Menu.getApplicationMenu(),
+      onSystemKeys: (windowId, taken) => {
+        const state: MainBroadcastParams<'streamSystemKeysChanged'> = { taken };
+        BrowserWindow.fromId(windowId)?.webContents.send('streamSystemKeysChanged', state);
+      },
       resumeShortcuts: () => app.shortcutManager.resume(),
       setMenu: (menu) => Menu.setApplicationMenu(menu),
       suspendShortcuts: () => app.shortcutManager.suspend(),
+      takeSystemKeys: systemKeysSupported() ? createSystemKeys(logger) : undefined,
     });
 
+    const localSessions = new LocalSessions({ createHost: forkStreamHost });
     this.portalViewers = new PortalViewers({
-      closeSession: (sessionId) => this.sessions.close(sessionId, 'viewer_closed'),
+      closeSession: (sessionId) => {
+        this.sessions.close(sessionId, 'viewer_closed');
+        localSessions.close(sessionId, 'viewer_closed');
+      },
       createChannel: () => new MessageChannelMain(),
-      openSession: (deviceId) => this.sessions.openViewer(deviceId),
+      openSession: (deviceId, relayOnly) =>
+        deviceId ? this.sessions.openViewer(deviceId, { relayOnly }) : localSessions.open(),
     });
   }
 
   /** Binds streaming to the personal gateway connection `client`. */
+  /**
+   * Guides the person at this Mac to a permission streaming lacks with the onboarding's floating
+   * guide over System Settings (on macOS 27.3 control lives in System & App Protection Override,
+   * where the app has to be added by hand); where that cannot run, opens the pane alone.
+   */
+  private async guidePermission(permission: GuidedPermission) {
+    if (await this.app.permissionGuide.open(permission)) return;
+    await shell.openExternal(getSettingsPaneUrl(permission));
+  }
+
+  /**
+   * Guides this Mac's user to what a viewer window needs to take ⌘Tab and ⌘Space; `restart` when
+   * both are allowed already and only a new process picks them up.
+   */
+  async guideSystemKeysPermission(): Promise<'guided' | 'restart'> {
+    const missing = systemKeysSupported() ? missingSystemKeysPermission() : undefined;
+    if (!missing) return 'restart';
+    await this.guidePermission(missing);
+    return 'guided';
+  }
+
   serve(client: GatewayClient) {
     client.setCapabilities(streamingCapabilities());
     this.sessions.attachGateway({
+      get connected() {
+        return client.connectionStatus === 'connected';
+      },
       onStreamSignal: (listener) => client.on('stream_signal', listener),
       sendStreamSignal: (signal) => client.sendStreamSignal(signal),
     });
     // `disconnected` is final (sign-out, manual disconnect); a network drop reports `reconnecting`
     // and leaves the peer-to-peer sessions running.
     client.on('status_changed', (status) => {
+      if (status === 'connected') this.sessions.gatewayConnected();
       if (status === 'disconnected') this.sessions.stopAll('signed_out');
     });
   }
 
-  /** Streams `deviceId` into `page` (the Portal of an app window), ending its previous session. */
-  openPortalViewer(page: WebContents, deviceId: string) {
-    return this.portalViewers.open(page, deviceId);
+  /**
+   * Streams `deviceId`, or this Mac when absent, into `page` (the Portal of an app window), ending
+   * its previous session.
+   */
+  openPortalViewer(page: WebContents, deviceId?: string, relayOnly?: boolean) {
+    return this.portalViewers.open(page, deviceId, relayOnly);
   }
 
   closePortalViewer(page: WebContents, sessionId: string) {
@@ -275,9 +319,16 @@ export class StreamingRuntime {
   }
 
   /** Opens a viewer window streaming `deviceId`; `udid` picks its Simulator when listed. */
-  async openViewer(options: { deviceId: string; deviceName?: string; udid?: string }) {
+  async openViewer(options: {
+    deviceId: string;
+    deviceName?: string;
+    relayOnly?: boolean;
+    udid?: string;
+  }) {
     // The host is started once the gateway returns ICE servers, after it holds the window's port.
-    const { host, sessionId } = this.sessions.openViewer(options.deviceId);
+    const { host, sessionId } = this.sessions.openViewer(options.deviceId, {
+      relayOnly: options.relayOnly,
+    });
     openViewerWindow({
       browsers: this.app.browserManager,
       deviceId: options.deviceId,

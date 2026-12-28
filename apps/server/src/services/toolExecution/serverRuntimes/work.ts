@@ -7,6 +7,7 @@ import {
 import type { AgentWorkRunContext, WorkItem } from '@lobechat/types';
 
 import { AgentWorkError, WorkModel } from '@/database/models/work';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import {
   AgentWorkRunError,
   parseCollectionImageRef,
@@ -61,7 +62,7 @@ const summarize = (work: WorkItem, imageCount?: number): WorkSummary => ({
 });
 
 /**
- * The `lobe-work` tools: the agent registers collections and links it produced
+ * The `builtin-work` tools: the agent registers collections and links it produced
  * as Works of this run. The run (conversation, operation, tool call) comes
  * from the execution context, never from the model, and the agent can change
  * only the Works it created in this conversation (`findAgentManagedWork`).
@@ -109,6 +110,7 @@ export const createWorkToolService = (context: ToolExecutionContext): WorkToolSe
       userId,
       shareVisitor: !!agentShareVisitor,
       topicId,
+      visitorFileOwner: visitorFileOwner(agentShareVisitor),
       workspaceId,
     });
     // The cover names one of the items the same way; map it to that item's

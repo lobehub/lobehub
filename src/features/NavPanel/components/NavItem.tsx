@@ -32,6 +32,17 @@ import {
 
 const ACTION_CLASS_NAME = 'nav-item-actions';
 const CONTENT_CLASS_NAME = 'nav-item-content';
+const INTERACTIVE_EXTRA_SELECTOR =
+  'button, a, input, select, textarea, [role="button"], [role="menuitem"]';
+
+const isInteractiveExtraTarget = (target: EventTarget | null, container: Node): boolean => {
+  if (!target || typeof (target as Node).nodeType !== 'number') return false;
+  const node = target as Node;
+  const element =
+    typeof (node as Element).closest === 'function' ? (node as Element) : node.parentElement;
+  const interactive = element?.closest(INTERACTIVE_EXTRA_SELECTOR);
+  return !!interactive && container.contains(interactive);
+};
 
 const styles = createStaticStyles(({ css }) => ({
   container: css`
@@ -354,8 +365,13 @@ const NavItem = memo<NavItemProps>(
               gap={2}
               justify={'flex-end'}
               onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
+                // Only block row navigation when `extra` holds an interactive
+                // control (e.g. a button or menu trigger); passive status icons
+                // like private locks and pin badges should let clicks open the row.
+                if (isInteractiveExtraTarget(e.target, e.currentTarget)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
               }}
             >
               {extra}

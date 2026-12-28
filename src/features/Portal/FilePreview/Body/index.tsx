@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/CircleLoading';
+import CircleLoading from '@/components/Loading/CircleLoading';
 import FileNotFound from '@/features/FileNotFound';
 import FileViewer from '@/features/FileViewer';
 import ImageEditTools from '@/features/FileViewer/ImageEditTools';
@@ -33,13 +33,13 @@ const FilePreview = () => {
   const topicKey = activeTopicId ?? NO_TOPIC_KEY;
   const [tabByTopic, setTabByTopic] = useState<Record<string, FilePreviewTab>>({});
   const tab = tabByTopic[topicKey] ?? getDefaultTab(chunkText);
-  const { data, error, fromSource, isLoading, mutate } = usePreviewFileItem();
+  const { data, Editor, error, fromSource, isLoading, Loading, mutate } = usePreviewFileItem();
 
   useEffect(() => {
     setTabByTopic((prev) => ({ ...prev, [topicKey]: getDefaultTab(chunkText) }));
   }, [chunkText, previewFileId, topicKey]);
 
-  if (isLoading) return <Loading />;
+  if (isLoading) return Loading ? <Loading /> : <CircleLoading />;
   // The backend answers a deleted / access-revoked file with 404 (and a
   // resolved-nothing on some list paths) — both are terminal, not retryable.
   // Other failures offer Reload.
@@ -49,6 +49,17 @@ const FilePreview = () => {
   if (error || !data) return <FileNotFound />;
 
   const showChunk = tab === FilePreviewTab.Chunk && !!chunkText;
+  const viewer = (
+    // Image editing and chunk highlights act on the viewer's own library file.
+    <FileViewer
+      {...data}
+      imageTools={fromSource ? undefined : <ImageEditTools />}
+      showChunkHighlights={!fromSource}
+    />
+  );
+  // An editor has its own toolbar and scrolling, so it takes the whole panel.
+  if (Editor && !chunkText) return <Editor fallback={viewer} />;
+
   return (
     <Flexbox
       height={'100%'}
@@ -85,12 +96,7 @@ const FilePreview = () => {
         <Markdown style={{ overflow: 'scroll', paddingInline: 8 }}>{chunkText}</Markdown>
       ) : (
         <Flexbox flex={1} paddingBlock={8} style={{ overflow: 'scroll' }}>
-          {/* Image editing and chunk highlights act on the viewer's own library file. */}
-          <FileViewer
-            {...data}
-            imageTools={fromSource ? undefined : <ImageEditTools />}
-            showChunkHighlights={!fromSource}
-          />
+          {viewer}
         </Flexbox>
       )}
     </Flexbox>

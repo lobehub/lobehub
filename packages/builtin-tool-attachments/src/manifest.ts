@@ -5,7 +5,7 @@ import { AttachmentsApiName, AttachmentsIdentifier } from './types';
 
 /**
  * Read-only paging over the parsed text of a file the user attached (or an agent file) that was
- * sent to the model as a preview. Deliberately separate from `lobe-knowledge-base`: enabling that
+ * sent to the model as a preview. Deliberately separate from `builtin-knowledge-base`: enabling that
  * whole tool for one oversized attachment also exposed knowledge-base search and write/delete APIs.
  */
 export const AttachmentsManifest: BuiltinToolManifest = {

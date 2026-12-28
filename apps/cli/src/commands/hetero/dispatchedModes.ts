@@ -16,6 +16,7 @@ export const dispatchedModeSpawnOptions = (
     ResolvedPrompt,
     | 'collaborationMode'
     | 'denyToolPermissions'
+    | 'handTools'
     | 'permissionMode'
     | 'runtimePrompt'
     | 'systemPrompt'
@@ -31,5 +32,5 @@ export const dispatchedModeSpawnOptions = (
     resolved.systemPrompt && { systemPrompt: resolved.systemPrompt }),
   ...(agentType === 'codex' &&
     resolved.collaborationMode && { collaborationMode: resolved.collaborationMode }),
-  ...(resolved.runtimePrompt === 'none' && { lobeHubCli: false }),
+  ...((resolved.runtimePrompt === 'none' || !!resolved.handTools) && { lobeHubCli: false }),
 });

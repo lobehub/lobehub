@@ -15,18 +15,12 @@ export type LabStage = 'alpha' | 'beta';
  */
 type LabFeatureI18nKey =
   | 'agentGraphConfig'
-  | 'agentIdentity'
-  | 'artifactDeployment'
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
   | 'deviceStreaming'
-  | 'deviceTunnel'
-  | 'evalCapture'
   | 'imessage'
-  | 'oauthApps'
   | 'pageCollab'
-  | 'projects'
   | 'selfLearning'
   | 'topicBugReport';
 
@@ -65,12 +59,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableAgentIdentity',
-    i18nKey: 'agentIdentity',
-    searchKeywords: ['agent identity', 'agent mail', 'inbox', 'address'],
-    stage: 'alpha',
-  },
-  {
     flag: 'enableSelfLearning',
     i18nKey: 'selfLearning',
     noteI18nKey: 'selfLearning',
@@ -86,41 +74,11 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableEvalCapture',
-    i18nKey: 'evalCapture',
-    searchKeywords: ['eval', 'test case', 'capture', 'regression', 'benchmark'],
-    stage: 'alpha',
-  },
-  {
     businessOnly: true,
     flag: 'enableTopicBugReport',
     i18nKey: 'topicBugReport',
     searchKeywords: ['bug', 'report', 'feedback', 'issue', 'support'],
     stage: 'alpha',
-  },
-  {
-    flag: 'enableDeviceTunnel',
-    i18nKey: 'deviceTunnel',
-    searchKeywords: ['tunnel', 'port forwarding', 'dev server', 'localhost'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableProjects',
-    i18nKey: 'projects',
-    searchKeywords: ['project', 'workspace'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableOAuthApps',
-    i18nKey: 'oauthApps',
-    searchKeywords: ['oauth', 'oauth apps'],
-    stage: 'beta',
-  },
-  {
-    flag: 'enableArtifactDeployment',
-    i18nKey: 'artifactDeployment',
-    searchKeywords: ['artifact', 'deploy', 'publish'],
-    stage: 'beta',
   },
   {
     businessOnly: true,

@@ -13,7 +13,7 @@ describe('toDirectMentionMessageError', () => {
       new Error('{"error":"DEVICE_OFFLINE","success":false}'),
     );
 
-    expect(error).toEqual({ type: ChatErrorType.DeviceGatewayNotConfigured });
+    expect(error).toEqual({ type: ChatErrorType.DeviceOffline });
   });
 
   it('keeps unexpected failures on the generic agent-runtime error path', () => {

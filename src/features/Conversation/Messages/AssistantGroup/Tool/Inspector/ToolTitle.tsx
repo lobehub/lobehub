@@ -1,7 +1,6 @@
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
 import { Icon } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { ChevronRight } from 'lucide-react';
 import { memo, useMemo } from 'react';
@@ -9,56 +8,9 @@ import { useTranslation } from 'react-i18next';
 
 import { pluginHelpers, useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
-import { shinyTextStyles } from '@/styles';
-import { useDensity } from '@/styles/density';
-import { sx } from '@/styles/sx';
 
-import { getToolDisplayName } from '../../toolDisplayNames';
-import { extractToolKeyword, getShellCommandTitle } from './extractToolKeyword';
-
-export const styles = stylex.create({
-  aborted: { color: cssVar.colorTextQuaternary },
-  keyword: {
-    overflow: 'hidden',
-    flexGrow: 0,
-    flexShrink: 1,
-    flexBasis: 'auto',
-    minWidth: '0',
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: '12px',
-    color: cssVar.colorTextTertiary,
-    textOverflow: 'ellipsis',
-  },
-  root: {
-    overflow: 'hidden',
-    display: 'flex',
-    gap: '6px',
-    alignItems: 'center',
-    minWidth: '0',
-    paddingBlock: '1px',
-    color: cssVar.colorTextDescription,
-    whiteSpace: 'nowrap',
-  },
-  label: { flex: 'none' },
-  labelCompact: { fontWeight: 500, color: cssVar.colorText },
-  keywordCompact: {
-    paddingBlock: '1px',
-    paddingInline: '5px',
-    borderRadius: '4px',
-    fontSize: '11px',
-    lineHeight: '16px',
-    color: cssVar.colorTextSecondary,
-    backgroundColor: cssVar.colorFillTertiary,
-  },
-  standalone: {
-    overflow: 'hidden',
-    flexGrow: 0,
-    flexShrink: 1,
-    flexBasis: 'auto',
-    minWidth: '0',
-    textOverflow: 'ellipsis',
-  },
-});
+import { getBuiltinApiLabel, getToolDisplayName } from '../../toolDisplayNames';
+import { extractToolKeyword, getShellCommandTitle, isCommandKeyword } from './extractToolKeyword';
 
 interface ToolTitleProps {
   apiName: string;
@@ -66,6 +18,8 @@ interface ToolTitleProps {
   identifier: string;
   isAborted?: boolean;
   isLoading?: boolean;
+  /** Waits for approval, or was declined: neither running nor done. */
+  isNotRun?: boolean;
   partialArgs?: Record<string, unknown>;
   /** The settled tool result, so a failed goal command is not titled as done. */
   result?: { error?: unknown; state?: any };
@@ -74,18 +28,13 @@ interface ToolTitleProps {
 const isCJK = (value: string) => /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(value);
 
 /**
- * Collapsed tool row title. When a command has a step description it stands
- * alone — the action label ("执行代码") adds nothing next to "恢复登录态", and
- * showing both at different sizes reads as a glitch, so the description takes
- * the label's typography. Command-like keywords (program name, file basename)
- * keep the "<label> <keyword>" shape in the smaller code font.
+ * Collapsed tool row title, in the same row as every expanded Inspector so that
+ * opening a call never restyles its title. A command with a step description
+ * shows that alone: the action ("执行代码") adds nothing next to "恢复登录态".
  */
 const ToolTitle = memo<ToolTitleProps>(
-  ({ identifier, apiName, args, partialArgs, isLoading, isAborted, result }) => {
+  ({ identifier, apiName, args, partialArgs, isLoading, isAborted, isNotRun, result }) => {
     const { t } = useTranslation('plugin');
-    const { compact } = useDensity();
-    const labelCompact = compact && !isAborted && styles.labelCompact;
-    const keywordStyles = stylex.props(styles.keyword, compact && styles.keywordCompact);
 
     const pluginMeta = useToolStore(toolSelectors.getMetaById(identifier), isEqual);
     const pluginTitle = pluginHelpers.getPluginTitle(pluginMeta);
@@ -94,7 +43,12 @@ const ToolTitle = memo<ToolTitleProps>(
     // `builtins.<identifier>.apiName.<apiName>`; everything else falls back to
     // the workflow-summary display name (MCP short labels / title-cased
     // apiName), prefixed with the plugin title when we actually know it.
-    const actionLabel = t(`builtins.${identifier}.apiName.${apiName}`, { defaultValue: '' });
+    const actionLabel = getBuiltinApiLabel(
+      (key) => t(key as any, { defaultValue: '' }) as string,
+      identifier,
+      apiName,
+      isLoading ? 'running' : isNotRun || isAborted ? 'notRun' : 'settled',
+    );
 
     const effectiveArgs = args ?? partialArgs;
     const keyword = useMemo(() => extractToolKeyword(effectiveArgs), [effectiveArgs]);
@@ -128,62 +82,51 @@ const ToolTitle = memo<ToolTitleProps>(
       const failed = !isLoading && isGoalCommandFailed(result);
       const status = isLoading ? 'loading' : failed ? 'failed' : 'completed';
       return (
-        <div {...stylex.props(styles.root, isAborted && styles.aborted)}>
-          <span
-            {...sx(styles.label, labelCompact, isLoading ? shinyTextStyles.shinyText : undefined)}
-          >
-            {t(`builtins.goalCommand.${goalCommand.kind}.${status}`)}
-          </span>
-          {goalTitle && <span {...stylex.props(styles.standalone)}>{goalTitle}</span>}
-        </div>
+        <InspectorRow
+          active={isLoading}
+          muted={isAborted}
+          subject={goalTitle}
+          title={t(`builtins.goalCommand.${goalCommand.kind}.${status}`)}
+        />
       );
     }
 
     // An undescribed shell command reads as what it does ("读取 app.ts"); the
     // exact command line stays one click away in the expanded row.
     if (commandTitle) {
-      const { action, isProse, subject } = commandTitle;
       return (
-        <div {...stylex.props(styles.root, isAborted && styles.aborted)}>
-          <span
-            {...sx(styles.label, labelCompact, isLoading ? shinyTextStyles.shinyText : undefined)}
-          >
-            {t(`builtins.shellCommand.${action}`)}
-          </span>
-          {subject && (
-            <span {...(isProse ? stylex.props(styles.standalone) : keywordStyles)}>{subject}</span>
-          )}
-        </div>
+        <InspectorRow
+          active={isLoading}
+          muted={isAborted}
+          subject={commandTitle.subject}
+          title={t(`builtins.shellCommand.${commandTitle.action}`)}
+        />
       );
     }
 
+    if (isStandaloneDescription)
+      return <InspectorRow active={isLoading} muted={isAborted} subject={keyword} />;
+
     return (
-      <div {...stylex.props(styles.root, isAborted && styles.aborted)}>
-        {isStandaloneDescription ? (
-          <span {...sx(styles.standalone, isLoading ? shinyTextStyles.shinyText : undefined)}>
-            {keyword}
-          </span>
-        ) : (
-          <>
-            <span
-              {...sx(styles.label, labelCompact, isLoading ? shinyTextStyles.shinyText : undefined)}
-            >
-              {actionLabel || (
+      <InspectorRow
+        active={isLoading}
+        code={isCommandKeyword(effectiveArgs)}
+        muted={isAborted}
+        subject={keyword}
+        title={
+          actionLabel || (
+            <>
+              {pluginTitle && (
                 <>
-                  {pluginTitle && (
-                    <>
-                      <span>{pluginTitle}</span>
-                      <Icon icon={ChevronRight} />
-                    </>
-                  )}
-                  <span>{getToolDisplayName(apiName)}</span>
+                  <span>{pluginTitle}</span>
+                  <Icon icon={ChevronRight} />
                 </>
               )}
-            </span>
-            {keyword && <span {...keywordStyles}>{keyword}</span>}
-          </>
-        )}
-      </div>
+              <span>{getToolDisplayName(apiName, { identifier, isRunning: isLoading })}</span>
+            </>
+          )
+        }
+      />
     );
   },
 );

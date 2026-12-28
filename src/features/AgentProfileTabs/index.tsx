@@ -57,7 +57,10 @@ const MobileAgentProfileTabs = memo<AgentProfileTabsProps>(({ active, agentId })
       // Picking the page already shown does nothing: on `/channel/:platform` Channels stays
       // selected, and going back to the platform list is the breadcrumb's job.
       onChange={(value) => {
-        if (value !== active) navigate(buildAgentProfileTabPath(agentId, value as AgentProfileTab));
+        if (value === active) return;
+        const onOpen = options.find((option) => option.value === value)?.onOpen;
+        if (onOpen) onOpen();
+        else navigate(buildAgentProfileTabPath(agentId, value as AgentProfileTab));
       }}
     />
   );

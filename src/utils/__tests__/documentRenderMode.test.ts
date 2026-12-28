@@ -2,6 +2,7 @@ import {
   AGENT_DOCUMENT_CATEGORY,
   AGENT_DOCUMENT_FILE_TYPE,
   AGENT_DOCUMENT_SOURCE_TYPE,
+  CUSTOM_DOCUMENT_FILE_TYPE,
 } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
@@ -45,6 +46,66 @@ describe('getDocumentRenderMode', () => {
         title: 'workflow-note',
       }),
     ).toEqual({ mode: 'editor' });
+  });
+
+  it('opens a page in the editor when its title contains a dot', () => {
+    /** @example A page has no filename of its own: the server fills it with the title. */
+    for (const filename of [
+      'PPT 引擎能力清单（BetterOffice 0.7.1）',
+      'Release 0.7.1',
+      '迁移到 Node.js',
+      'package.json',
+    ]) {
+      expect(
+        getDocumentRenderMode({
+          fileType: CUSTOM_DOCUMENT_FILE_TYPE,
+          filename,
+          sourceType: 'api',
+          title: filename,
+        }),
+      ).toEqual({ mode: 'editor' });
+    }
+  });
+
+  it('opens a knowledge-base page in the editor, not as its placeholder mirror file', () => {
+    expect(
+      getDocumentRenderMode({
+        fileId: 'kb-mirror',
+        fileType: CUSTOM_DOCUMENT_FILE_TYPE,
+        filename: 'Release 0.7.1',
+        sourceType: 'api',
+      }),
+    ).toEqual({ mode: 'editor' });
+  });
+
+  it('keeps the parsed text of an upload in the file view', () => {
+    /** @example Parsing `report.pdf` stores a `custom/document` row bound to the original file. */
+    const parsed = {
+      fileType: CUSTOM_DOCUMENT_FILE_TYPE,
+      filename: 'report',
+      sourceType: 'file',
+    };
+
+    expect(getDocumentRenderMode({ ...parsed, fileId: 'file-1' })).toEqual({ mode: 'file' });
+    expect(getDocumentRenderMode({ ...parsed, fileId: null })).toEqual({ mode: 'file' });
+  });
+
+  it('does not read a version number or a sentence in an agent document name as an extension', () => {
+    for (const filename of [
+      'PPT 引擎能力清单（BetterOffice 0.7.1）',
+      'Release 0.7.1',
+      'v2.0 rollout plan',
+      'Findings. Next steps',
+    ]) {
+      expect(
+        getDocumentRenderMode({
+          fileType: AGENT_DOCUMENT_FILE_TYPE,
+          filename,
+          sourceType: AGENT_DOCUMENT_SOURCE_TYPE,
+          title: filename,
+        }),
+      ).toEqual({ mode: 'editor' });
+    }
   });
 
   it('returns editor for derived document category', () => {

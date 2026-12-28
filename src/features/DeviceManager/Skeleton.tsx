@@ -8,12 +8,11 @@ import SkeletonBar from '@/components/Skeleton/Bar';
 import { densityVars } from '@/styles/densityVars';
 
 import DeviceGrid from './DeviceGrid';
-import { UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
 
 const styles = createStaticStyles(({ css }) => ({
   // Same frame and sections as `DeviceCard`.
   body: css`
-    padding-block: 20px 16px;
+    padding-block: 16px;
     padding-inline: 20px;
   `,
   // Same frame as `DetailCard` in `DeviceOverview`.
@@ -61,23 +60,13 @@ const styles = createStaticStyles(({ css }) => ({
     background: ${cssVar.colorBgContainer};
   `,
   footer: css`
+    min-height: 40px;
     margin-block-start: auto;
-    padding-block: ${densityVars.contentGap};
+    padding-block: 10px;
     padding-inline: 20px;
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
 
     background: ${cssVar.colorFillQuaternary};
-  `,
-  infoGrid: css`
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: ${densityVars.sectionGap};
-  `,
-  meterGroup: css`
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr) 36px;
-    gap: 8px 12px;
-    align-items: center;
   `,
   // Always two rows of cards, whatever the column count the grid steps to.
   twoRows: css`
@@ -130,26 +119,14 @@ const Line = ({
 
 const CardSkeleton = () => (
   <div className={styles.card}>
-    <Flexbox className={styles.body} gap={20}>
-      <Flexbox horizontal align={'flex-start'} gap={16}>
+    <Flexbox className={styles.body}>
+      <Flexbox horizontal align={'center'} gap={16}>
         <SkeletonBar height={48} radius={12} width={48} />
         <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
           <Line barHeight={16} height={24} width={'60%'} />
           <Line barHeight={12} height={20} width={'36%'} />
         </Flexbox>
       </Flexbox>
-      <div className={styles.infoGrid}>
-        {Array.from({ length: 2 }, (_, index) => (
-          <Flexbox gap={4} key={index} style={{ minWidth: 0 }}>
-            <Line barHeight={12} height={20} width={'56%'} />
-            <Line barHeight={12} height={20} width={'72%'} />
-          </Flexbox>
-        ))}
-      </div>
-      <div className={styles.meterGroup}>
-        <UsageMeterSkeleton />
-        <UsageMeterSkeleton />
-      </div>
     </Flexbox>
     <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
       <SkeletonBar height={8} radius={'50%'} width={8} />

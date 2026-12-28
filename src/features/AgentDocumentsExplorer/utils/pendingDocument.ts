@@ -1,3 +1,4 @@
+import { PolicyLoad } from '@lobechat/agent-templates';
 import {
   AGENT_DOCUMENT_CATEGORY,
   AGENT_DOCUMENT_SOURCE_TYPE,
@@ -24,6 +25,7 @@ export const makePendingDocument = ({
   const id = `${PENDING_ID_PREFIX}${nanoid(10)}`;
   const now = new Date();
   return {
+    audience: 'all',
     category: AGENT_DOCUMENT_CATEGORY,
     createdAt: now,
     description: null,
@@ -36,7 +38,9 @@ export const makePendingDocument = ({
     isSkillBundle: false,
     isSkillIndex: false,
     loadPosition: undefined,
+    maxTokens: undefined,
     parentId,
+    policyLoad: PolicyLoad.PROGRESSIVE,
     sourceType: AGENT_DOCUMENT_SOURCE_TYPE,
     templateId: null,
     title,

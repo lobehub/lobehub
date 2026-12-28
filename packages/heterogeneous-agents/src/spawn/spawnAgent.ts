@@ -473,6 +473,7 @@ const spawnCliAgent = async (
               : []),
           ]
         : undefined,
+    cwd,
     extraArgs: options.extraArgs ?? [],
     includePartialMessages: options.includePartialMessages ?? false,
     inputArgs: inputPlan.args,

@@ -1,9 +1,11 @@
+import { builtinToolIdentifierCandidates } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
 import type { ConnectorMetadata } from '@/database/schemas';
 import { ConnectorStatus } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { holdsComposioAccount } from '@/database/utils/composioAccounts';
 import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermission';
 
 import { isWorkspaceNonOwner } from './assertWorkspaceRowManageable';
@@ -62,14 +64,16 @@ export async function upsertConnectorEntry(
         });
 
   const accountId = params.composio?.connectedAccountId;
-  const row = await ctx.connectorModel.findManageableByIdentifier(
-    params.identifier,
-    undefined,
-    accountId,
-  );
+  // A renamed builtin tool keeps its row, and the permissions on it, under the
+  // old id; a second row would reset them.
+  let row: Awaited<ReturnType<ConnectorModel['findManageableByIdentifier']>> = null;
+  for (const identifier of builtinToolIdentifierCandidates(params.identifier)) {
+    row = await ctx.connectorModel.findManageableByIdentifier(identifier, undefined, accountId);
+    if (row) break;
+  }
   const accountIsTeammatePrivate =
     !!accountId &&
-    row?.metadata?.composio?.connectedAccountId !== accountId &&
+    !holdsComposioAccount(row?.metadata?.composio, accountId) &&
     (await ctx.connectorModel.isComposioAccountPrivateToTeammate(accountId));
   // The projection is workspace-wide, so it is no source of truth for a
   // private row's account: copying its block (with the linker it attributes

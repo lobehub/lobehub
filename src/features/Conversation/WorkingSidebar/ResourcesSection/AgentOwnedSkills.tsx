@@ -1,8 +1,11 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
 import type React from 'react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
+import {
+  type AgentOwnedSkillRef,
+  useAgentOwnedSkillMenu,
+} from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { type SkillListItem, SkillRowActions } from '@/features/SkillsList';
 import type { AgentOwnedSkillListItem } from '@/services/skill';
@@ -13,6 +16,9 @@ import {
 } from '@/store/agentOwnedSkill';
 
 import { useSelectSkill } from './useSelectSkill';
+
+/** How long the pointer rests on a row before its skill is read ahead of the click. */
+const SKILL_HOVER_PREFETCH_DELAY = 100;
 
 /**
  * The skills this agent owns in the skill registry: not part of the user's
@@ -47,21 +53,28 @@ interface AgentOwnedSkillRowsOptions {
   agentId: string;
   /** Offer "Promote to library" and "Delete" (edit access to the agent). */
   canManage: boolean;
+  /** Runs once a skill has left the agent, deleted or promoted. */
+  onRemoved?: (skill: AgentOwnedSkillRef) => void;
 }
 
 /**
  * Row behaviour for the agent's own registry skills when they share one list
  * with its document skills: click selects into the composer by the registry
- * identifier, the name carries the version, the trailing slot a preview button and a menu, and the menu or
- * a right-click opens the detail or promotes the skill. `isOwned` tells the
- * host which rows these handlers are for.
+ * identifier, the name carries the version, the trailing slot a preview button
+ * and a menu, and the menu or a right-click promotes or deletes the skill.
+ * `isOwned` tells the host which rows these handlers are for.
  */
-export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRowsOptions) => {
+export const useAgentOwnedSkillRows = ({
+  agentId,
+  canManage,
+  onRemoved,
+}: AgentOwnedSkillRowsOptions) => {
   const list = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillList(agentId));
   const byId = useMemo(() => new Map((list ?? []).map((skill) => [skill.id, skill])), [list]);
   const { buildMenuItems, openDetail, showSkillContextMenu } = useAgentOwnedSkillMenu(
     agentId,
     canManage,
+    onRemoved,
   );
 
   const isOwned = useCallback((item: SkillListItem) => byId.has(item.id), [byId]);
@@ -78,6 +91,21 @@ export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRo
     [getIdentifier],
   );
 
+  // Warms the skill the pointer rests on; sweeping across the list reads nothing.
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
+  const prefetchOnHover = useCallback(
+    (item: SkillListItem) => {
+      clearTimeout(hoverTimer.current);
+      if (!byId.has(item.id)) return;
+      hoverTimer.current = setTimeout(
+        () => void agentOwnedSkillActions.prefetchSkillDetail({ agentId, skillId: item.id }),
+        SKILL_HOVER_PREFETCH_DELAY,
+      );
+    },
+    [agentId, byId],
+  );
+
   const renderExtra = useCallback(
     (item: SkillListItem) => (
       <SkillRowActions menuItems={buildMenuItems(item)} onPreview={() => openDetail(item)} />
@@ -90,6 +118,7 @@ export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRo
     handleDragStart,
     isOwned,
     openDetail,
+    prefetchOnHover,
     renderExtra,
     selectSkill,
   };

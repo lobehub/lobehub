@@ -1,42 +1,37 @@
 'use client';
 
-import { Block, Flexbox, Skeleton } from '@lobehub/ui';
+import { Flexbox, Skeleton } from '@lobehub/ui';
 import { memo } from 'react';
 
-import AuthCard from '@/features/AuthCard';
-
+/** Placeholder in the consent page's shape: app tiles, title, account row, permissions, buttons. */
 const InteractionDetailsSkeleton = memo(() => (
-  <Flexbox gap={16} width={'min(100%,400px)'}>
-    <Flexbox horizontal align={'center'} justify={'center'} width={'100%'}>
-      <Skeleton.Avatar shape={'square'} size={72} />
-    </Flexbox>
-    <AuthCard
-      title={<Skeleton height={40} />}
-      footer={
-        <Flexbox gap={12} width={'100%'}>
-          <Skeleton height={36} />
-          <Skeleton height={36} />
-        </Flexbox>
-      }
-      subtitle={
-        <Flexbox gap={8} width={'100%'}>
-          <Skeleton height={22} />
-          <Skeleton height={22} width={'72%'} />
-        </Flexbox>
-      }
-    >
-      <Flexbox gap={12} width={'100%'}>
-        <Skeleton height={22} width={'54%'} />
-        <Flexbox gap={8} width={'100%'}>
-          <Block padding={16} variant={'filled'}>
-            <Skeleton height={36} />
-          </Block>
-          <Block padding={16} variant={'filled'}>
-            <Skeleton width={'68%'} />
-          </Block>
-        </Flexbox>
+  <Flexbox gap={20} style={{ paddingBlockStart: 8 }} width={'min(100%,400px)'}>
+    <Flexbox align={'center'} gap={16}>
+      <Flexbox horizontal align={'center'} gap={38}>
+        <Skeleton.Avatar shape={'square'} size={48} />
+        <Skeleton.Avatar shape={'square'} size={48} />
       </Flexbox>
-    </AuthCard>
+      <Flexbox align={'center'} gap={8} width={'100%'}>
+        <Skeleton height={24} width={260} />
+        <Skeleton height={14} width={96} />
+      </Flexbox>
+    </Flexbox>
+    <Flexbox gap={16}>
+      <Flexbox horizontal align={'center'} gap={12} style={{ padding: '12px 14px' }}>
+        <Skeleton.Avatar size={32} />
+        <Skeleton.Text rows={2} style={{ flex: 1 }} width={['40%', '60%']} />
+      </Flexbox>
+      {[0, 1, 2].map((row) => (
+        <Flexbox horizontal gap={12} key={row} style={{ paddingBlock: 12 }}>
+          <Skeleton.Avatar shape={'square'} size={32} />
+          <Skeleton.Text rows={2} style={{ flex: 1 }} width={['55%', '75%']} />
+        </Flexbox>
+      ))}
+    </Flexbox>
+    <Flexbox gap={8} style={{ paddingBlock: 8 }}>
+      <Skeleton height={40} radius={8} width={'100%'} />
+      <Skeleton height={40} radius={8} width={'100%'} />
+    </Flexbox>
   </Flexbox>
 ));
 

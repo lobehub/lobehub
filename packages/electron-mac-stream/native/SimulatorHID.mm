@@ -1,5 +1,6 @@
 #import "SimulatorHID.h"
 
+#include <IOKit/IOCFSerialize.h>
 #include <dlfcn.h>
 #include <mach/mach.h>
 #import <xpc/xpc.h>
@@ -149,7 +150,7 @@ void SimulatorHID::Send(NSString *messageType, xpc_object_t payload) {
   xpc_connection_send_message(connection_, Envelope(messageType, payload, false));
 }
 
-void SimulatorHID::Touch(TouchPhase phase, std::vector<TouchPoint> points) {
+void SimulatorHID::Touch(TouchPhase phase, std::vector<TouchPoint> points, uint32_t screenId) {
   if (points.empty()) return;
   dispatch_async(queue_, ^{
     xpc_object_t payload = xpc_dictionary_create(nullptr, nullptr, 0);
@@ -159,8 +160,29 @@ void SimulatorHID::Touch(TouchPhase phase, std::vector<TouchPoint> points) {
     uint64_t eventType = phase == TouchPhase::Down ? 0 : phase == TouchPhase::Move ? 1 : 2;
     xpc_dictionary_set_uint64(payload, "eventType", eventType);
     xpc_dictionary_set_uint64(payload, "edge", 0);
-    xpc_dictionary_set_uint64(payload, "target", 0);
+    xpc_dictionary_set_uint64(payload, "target", screenId);
     Send(@"IndigoDigitizerEvent", payload);
+  });
+}
+
+// The event Xcode's Device Hub sends for its hinge slider (Xcode 27.2): the guest ignores one whose
+// provider or source differ.
+void SimulatorHID::Hinge(double degrees) {
+  dispatch_async(queue_, ^{
+    NSDictionary *event = @{
+      @"provider" : @"com.apple.Virtualization.VirtualMachines",
+      @"source" : @"hinge-slider-control",
+      @"type" : @"range",
+      @"value" : @(degrees),
+    };
+    NSData *data = CFBridgingRelease(IOCFSerialize((__bridge CFTypeRef)event, kIOCFSerializeToBinary));
+    if (!data) return;
+    xpc_object_t payload = xpc_dictionary_create(nullptr, nullptr, 0);
+    xpc_dictionary_set_uint64(payload, "usagePage", 0xff61);
+    xpc_dictionary_set_uint64(payload, "usage", 0x5b);
+    xpc_dictionary_set_uint64(payload, "version", 0);
+    xpc_dictionary_set_data(payload, "data", data.bytes, data.length);
+    Send(@"IndigoVendorDefinedEvent", payload);
   });
 }
 

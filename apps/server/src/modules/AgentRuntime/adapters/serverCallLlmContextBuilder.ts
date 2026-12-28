@@ -6,6 +6,7 @@ import {
   selectExpertise,
 } from '@lobechat/agent-runtime';
 import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
+import { ChannelIdentifier } from '@lobechat/const';
 import {
   cacheEconomicsForProvider,
   contextReplayMessageIds,
@@ -31,6 +32,7 @@ import {
   type UIChatMessage,
 } from '@lobechat/types';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
 import {
   createServerContextFactProviders,
@@ -38,6 +40,7 @@ import {
 } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
   loadContextReplays,
@@ -50,6 +53,7 @@ import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRun
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
+import { channelProgressReminder } from './channelProgressReminder';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -129,8 +133,11 @@ const resolveAdditionalContexts = async (
 
 const withTail = (
   contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
-  tail: RuntimeAdditionalContextFragment | undefined,
-) => (tail ? [...(contexts ?? []), tail] : contexts);
+  ...tail: (RuntimeAdditionalContextFragment | undefined)[]
+) => {
+  const present = tail.filter((fragment) => fragment !== undefined);
+  return present.length > 0 ? [...(contexts ?? []), ...present] : contexts;
+};
 
 export const buildServerCallLlmContext = async ({
   contextReplay,
@@ -178,6 +185,8 @@ export const buildServerCallLlmContext = async ({
   } = contextHints;
 
   const agentId = state.origin?.agentId;
+  const isolatedVisitorUserId = state.principal?.actor?.isolatedVisitorUserId;
+  const replayContext = isolatedVisitorUserId ? undefined : contextReplay;
   // `<current_group_context>` must describe the group the builder tools will
   // write to — after a `createGroup` that is the new group, not the pinned one.
   const editingGroupId =
@@ -240,9 +249,18 @@ export const buildServerCallLlmContext = async ({
         topicId,
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
-      sandboxContext.wrap(factProviders),
+      // The providers otherwise read live owner documents, account details,
+      // references and credentials on every step, outside the agent snapshot.
+      isolatedVisitorUserId
+        ? {
+            getUserInfo: async () => {
+              const info = await factProviders.getUserInfo?.(isolatedVisitorUserId);
+              return { language: info?.language };
+            },
+          }
+        : sandboxContext.wrap(factProviders),
     ),
-    enableAgentMode !== false
+    !isolatedVisitorUserId && enableAgentMode !== false
       ? resolveServerSkillIndex({
           agentId,
           ctx,
@@ -267,7 +285,7 @@ export const buildServerCallLlmContext = async ({
     invalidatedBy,
     snapshots,
     storeFailed: contextReplayStoreFailed,
-  } = contextReplay
+  } = replayContext
     ? await time('loadContextReplays', () =>
         loadContextReplays(
           {
@@ -278,33 +296,58 @@ export const buildServerCallLlmContext = async ({
             shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
             topicId,
           },
-          [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+          [...contextReplayMessageIds(messagesForContext), replayContext.invocationId],
         ),
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
   const runTopicLoader =
-    !ctx.agentShareVisitor && !!topicId && topicId === (state.origin?.topicId ?? ctx.topicId)
+    !isolatedVisitorUserId &&
+    !ctx.agentShareVisitor &&
+    !!topicId &&
+    topicId === (state.origin?.topicId ?? ctx.topicId)
       ? factProviders.readRunTopic
       : undefined;
+  const replayExecutionBinding = replayContext
+    ? (snapshots[replayContext.invocationId]?.executionBinding ??
+      replayContext.committedSnapshot?.executionBinding ??
+      state.binding?.executionBinding)
+    : undefined;
   const executionBinding =
-    contextReplay &&
-    (snapshots[contextReplay.invocationId]?.executionBinding ??
-      contextReplay.committedSnapshot?.executionBinding ??
-      state.binding?.executionBinding ??
+    (contextReplay || isolatedVisitorUserId) &&
+    (replayExecutionBinding ??
       (await getCurrentExecutionBinding({
         db: ctx.serverDB,
         userId: ctx.userId!,
         workspaceId: ctx.workspaceId,
         agentId: agentId!,
         topicId,
-        includeShareVisitor: !!ctx.agentShareVisitor,
+        includeShareVisitor: true,
+        isolatedVisitorUserId,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
+  // A file attached to the agent goes in whole, so it follows the rule of its document as well.
+  const attachedFileIds = (agentConfig.files ?? []).flatMap((file: { id?: string | null }) =>
+    file.id ? [file.id] : [],
+  );
+  const hiddenFileIds = new Set(
+    attachedFileIds.length > 0
+      ? await new AgentDocumentModel(
+          ctx.serverDB,
+          ctx.userId!,
+          ctx.workspaceId,
+          resolveConversationDocumentScope({
+            agentShareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+            botContext: ctx.botContext ?? state.principal?.actor?.bot,
+            topicId,
+          }),
+        ).listHiddenDocumentIds(attachedFileIds, agentId)
+      : [],
+  );
   const contextEngineInput = {
-    ...(contextReplay && {
+    ...(replayContext && {
       contextReplay: {
-        ...contextReplay,
+        ...replayContext,
         actorId: agentId,
         executionBinding: executionBinding || undefined,
 
@@ -326,7 +369,7 @@ export const buildServerCallLlmContext = async ({
             },
             ids,
           ),
-        committedSnapshot: snapshots[contextReplay.invocationId],
+        committedSnapshot: snapshots[replayContext.invocationId],
         onHistoryReset: (reset: ContextReplayHistoryReset) =>
           logContextLoss({
             agentId,
@@ -355,6 +398,13 @@ export const buildServerCallLlmContext = async ({
     additionalContexts: withTail(
       await resolveAdditionalContexts(operationId, state, llmPayload),
       sandboxOutcome.tail,
+      state.origin?.trigger === 'channel' && !state.origin.lineage?.isSubAgent && !state.forceFinish
+        ? channelProgressReminder({
+            manifest: resolved.promptManifestMap[ChannelIdentifier],
+            messages: messagesForContext,
+            startedAt: state.createdAt,
+          })
+        : undefined,
     ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     agentDocumentChanges: facts.agentDocumentChanges,
@@ -362,7 +412,11 @@ export const buildServerCallLlmContext = async ({
     revokedDocumentReads: facts.revokedDocumentReads,
     // Identity lives on the agent row, not in the prompt text — inject it so
     // the model introduces itself by the user-given name.
-    agentIdentity: { name: agentConfig.name ?? undefined, title: agentConfig.title ?? undefined },
+    agentIdentity: {
+      name: agentConfig.name ?? undefined,
+      speakingStyle: agentConfig.chatConfig?.speakingStyle,
+      title: agentConfig.title ?? undefined,
+    },
     // The agent's own accounts + inbox, as first-class state. This is what
     // replaces a resident mailbox tool: the model is told who it is and what
     // arrived instead of having to ask.
@@ -407,7 +461,7 @@ export const buildServerCallLlmContext = async ({
       fileContents: agentConfig.files
         ?.filter(
           (file: { enabled?: boolean | null; id?: string | null }) =>
-            file.enabled === true && !!file.id,
+            file.enabled === true && !!file.id && !hiddenFileIds.has(file.id),
         )
         .map(
           (file: {
@@ -432,7 +486,7 @@ export const buildServerCallLlmContext = async ({
           name: knowledgeBase.name ?? '',
         })),
     },
-    messages: contextReplay
+    messages: replayContext
       ? withContextReplays(messagesForContext, snapshots)
       : messagesForContext,
     model,
@@ -530,7 +584,7 @@ export const buildServerCallLlmContext = async ({
   );
 
   return {
-    contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
+    ...(!isolatedVisitorUserId && { contextReplaySnapshot: ceMetadata.contextReplaySnapshot }),
     ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,

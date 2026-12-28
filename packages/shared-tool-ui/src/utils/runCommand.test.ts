@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getRunCommandDisplayCommand, getRunCommandStdout } from './runCommand';
+import { getRunCommandDisplayCommand, getRunCommandStdout, isCommandFinished } from './runCommand';
 
 describe('getRunCommandDisplayCommand', () => {
   it('keeps plain commands unchanged', () => {
@@ -47,14 +47,21 @@ describe('getRunCommandStdout', () => {
 
   it('keeps the exit-code diagnostics of a stderr-only failure', () => {
     // Sandbox backends report `output` as stdout, so both are empty here.
+    // The stderr has its own block, whatever its trailing newline, so it goes.
     const body = 'Command failed with exit code 2\nStderr:\nboom';
-    expect(getRunCommandStdout({ output: '', stderr: 'boom\n', stdout: '' }, body)).toBe(body);
+    const header = 'Command failed with exit code 2';
+    expect(getRunCommandStdout({ output: '', stderr: 'boom\n', stdout: '' }, body)).toBe(header);
     // New local rows drop the derived `output`, so the body is the fallback.
-    expect(getRunCommandStdout({ stderr: 'boom\n', stdout: '' }, body)).toBe(body);
+    expect(getRunCommandStdout({ stderr: 'boom\n', stdout: '' }, body)).toBe(header);
     // Legacy local rows stored `output = stdout + stderr`, i.e. just the stderr.
     expect(getRunCommandStdout({ output: 'boom\n', stderr: 'boom\n', stdout: '' }, body)).toBe(
-      body,
+      header,
     );
+  });
+
+  it('shows a failure once when the body is nothing but the stderr', () => {
+    expect(getRunCommandStdout({ stderr: 'boom\n', stdout: '' }, 'boom')).toBe('');
+    expect(getRunCommandStdout({ output: 'boom', stderr: 'boom\n' }, 'boom')).toBe('');
   });
 
   it('keeps a legacy output that differs from the empty stdout', () => {
@@ -93,5 +100,14 @@ describe('getRunCommandStdout', () => {
     );
     expect(getRunCommandStdout(undefined, 'body')).toBe('body');
     expect(getRunCommandStdout(undefined)).toBe('');
+  });
+});
+
+describe('isCommandFinished', () => {
+  it('is false while a command runs, in the background, or without a state', () => {
+    expect(isCommandFinished({ running: true })).toBe(false);
+    expect(isCommandFinished({ isBackground: true })).toBe(false);
+    expect(isCommandFinished(undefined)).toBe(false);
+    expect(isCommandFinished({})).toBe(true);
   });
 });

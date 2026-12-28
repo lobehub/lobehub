@@ -157,7 +157,11 @@ export class AgentDocumentRepository {
   /**
    * Duplicates a live agent document under a new filename for the same agent.
    */
-  async copy(documentId: string, newTitle?: string): Promise<AgentDocument | undefined> {
+  async copy(
+    documentId: string,
+    newTitle?: string,
+    options?: Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
+  ): Promise<AgentDocument | undefined> {
     const existing = await findById(this.ctx, documentId);
     if (!existing) return undefined;
 
@@ -169,12 +173,10 @@ export class AgentDocumentRepository {
     // Empty-parse shells must not be duplicated as another shell (the clone
     // reads as Lexical error #38 and blocks cleanup); see `copyDocument.ts`
     // for the shell detection and raw-text downgrade.
-    return this.create(
-      existing.agentId,
-      filename,
-      existing.content,
-      buildCopyParams(existing, title),
-    );
+    return this.create(existing.agentId, filename, existing.content, {
+      ...buildCopyParams(existing, title),
+      ...options,
+    });
   }
 
   /**

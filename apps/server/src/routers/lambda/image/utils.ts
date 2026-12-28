@@ -101,6 +101,20 @@ export const NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS = new Set([
 ]);
 
 /**
+ * Distinct non-empty reference image URLs across `imageUrl` and `imageUrls`, counted the way
+ * `normalizeDynamicImageReferenceParams` merges them for a routed model.
+ */
+export const countReferenceImages = (params: Record<string, unknown>): number => {
+  const urls = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value.trim()) urls.add(value.trim());
+  };
+  add(params.imageUrl);
+  if (Array.isArray(params.imageUrls)) params.imageUrls.forEach(add);
+  return urls.size;
+};
+
+/**
  * Losslessly adapts single-image vs multi-image reference fields to match the routed model's
  * declared parameter schema (`imageUrl` <-> `imageUrls`) before unsupported-param validation.
  *

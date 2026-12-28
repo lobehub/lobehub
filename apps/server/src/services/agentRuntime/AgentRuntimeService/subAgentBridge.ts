@@ -13,6 +13,7 @@ import {
   type SubAgentBridgeParams,
   type SubAgentTimeoutParams,
 } from '../types';
+import { settleInterruptedPark } from './operationControl';
 import { scheduleRunWatchdog } from './runWatchdog';
 import { SubAgentBridgeUndeliverableError } from './subAgentBridgeError';
 import type { AgentRuntimeServiceContext } from './types';
@@ -23,8 +24,10 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type SubAgentBridgeDeps = Pick<
   AgentRuntimeServiceContext,
+  | 'agentOperationModel'
   | 'baseURL'
   | 'completeSubAgentBridge'
+  | 'completionLifecycle'
   | 'controlCompletedToolResult'
   | 'coordinator'
   | 'delegate'
@@ -542,7 +545,7 @@ export async function handleSubAgentTimeout(
     SUB_AGENT_TIMEOUT_GRACE_MS,
     params.parentOperationId,
   );
-  await deps.interruptOperation(params.operationId);
+  await deps.interruptOperation(params.operationId, { deferParkSettle: true });
 
   let resumed: boolean;
   try {
@@ -563,6 +566,11 @@ export async function handleSubAgentTimeout(
       `[sub-agent-timeout] not delivered (operationId=${params.operationId}, parentOperationId=${params.parentOperationId}, toolMessageId=${params.toolMessageId}, reason=${error.reason})`,
     );
     resumed = false;
+  } finally {
+    // A parked child has no step boundary to end it. Only now, so the parent
+    // reads the timeout and not the child's own `interrupted` completion.
+    if (state.status === 'waiting_for_async_tool')
+      await settleInterruptedPark(deps, params.operationId, state);
   }
 
   return { nextStepScheduled: resumed, state: {}, success: true };

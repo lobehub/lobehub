@@ -19,6 +19,7 @@ import {
   createConversationViewFilter,
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { assertCreatorTopicTargets } from '@/server/routers/lambda/_helpers/shareVisitorTargetGuard';
+import { redactTopicMetadata } from '@/server/routers/lambda/_helpers/topicMetadataAccess';
 import {
   assertCanManageTopicShare,
   recordTopicShareAudit,
@@ -404,9 +405,8 @@ export class TopicBranchService extends BaseService {
 
       // The model ranks every match at once; the page is cut from that ranking.
       const window = resolvePagination({ cursor, limit });
-      const items = eligible
-        .slice(window.offset, window.offset + window.limit)
-        .map(projectPublicTopic);
+      const page = eligible.slice(window.offset, window.offset + window.limit);
+      const items = (await redactTopicMetadata(this.guardCtx, page)).map(projectPublicTopic);
       return {
         items,
         total: eligible.length,

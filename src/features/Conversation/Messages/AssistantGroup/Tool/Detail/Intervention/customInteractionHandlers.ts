@@ -5,6 +5,7 @@ import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 const COPILOT_IDENTIFIER = 'copilot';
 const CURSOR_IDENTIFIER = 'cursor';
@@ -31,9 +32,11 @@ type CustomInteractionSubmitHandler = (
 const isLobeAgentAskUserQuestion = (identifier: string, apiName?: string) =>
   identifier === LobeAgentIdentifier && apiName === LobeAgentApiName.askUserQuestion;
 
+const isUserInteractionTool = (identifier: string) =>
+  normalizeBuiltinToolIdentifier(identifier) === UserInteractionIdentifier;
+
 const isAskUserQuestionCall = (identifier: string, apiName?: string) =>
-  (identifier === UserInteractionIdentifier &&
-    apiName === UserInteractionApiName.askUserQuestion) ||
+  (isUserInteractionTool(identifier) && apiName === UserInteractionApiName.askUserQuestion) ||
   isLobeAgentAskUserQuestion(identifier, apiName);
 
 const customInteractionSubmitHandlers: Array<{
@@ -111,7 +114,7 @@ export const toApprovalDecision = (
  * approve/reject UI — so only its `askUserQuestion` API is a custom interaction.
  */
 export const isCustomInteractionIdentifier = (identifier: string, apiName?: string) =>
-  identifier === UserInteractionIdentifier ||
+  isUserInteractionTool(identifier) ||
   isLobeAgentAskUserQuestion(identifier, apiName) ||
   isHeteroInteractionIdentifier(identifier) ||
   isApprovalBackedInteraction(identifier, apiName) ||

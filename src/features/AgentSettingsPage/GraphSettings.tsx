@@ -15,7 +15,7 @@ const GraphSettings = () => {
 
   // The Labs switch reads as off until the user state lands.
   if (!isUserStateInit) return <SurfaceSkeleton header={false} variant={'form'} />;
-  if (!supported) return <Navigate replace relative={'path'} to={'../opening'} />;
+  if (!supported) return <Navigate replace relative={'path'} to={'../character'} />;
 
   return <AgentGraphRuntime />;
 };

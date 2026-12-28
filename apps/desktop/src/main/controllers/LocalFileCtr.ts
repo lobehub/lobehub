@@ -332,7 +332,9 @@ export default class LocalFileCtr extends ControllerModule {
 
     try {
       if (isDirectory) {
-        await shell.openPath(resolvedTarget);
+        // Resolves with a message, instead of rejecting, when the folder is gone.
+        const error = await shell.openPath(resolvedTarget);
+        if (error) throw new Error(error);
       } else {
         shell.showItemInFolder(resolvedTarget);
       }

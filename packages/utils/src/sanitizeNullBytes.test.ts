@@ -107,4 +107,11 @@ describe('sanitizeNullBytes', () => {
 
     expect(Object.keys(sanitizeNullBytes(obj))).toEqual(['ab']);
   });
+
+  it('should replace lone surrogates and keep complete pairs', () => {
+    const cut = '好😀'.slice(0, 2);
+    const state = { items: [cut, `${'😀'.slice(1)}b`], ok: '😀👨‍👩‍👧' };
+
+    expect(sanitizeNullBytes(state)).toEqual({ items: ['好\uFFFD', '\uFFFDb'], ok: '😀👨‍👩‍👧' });
+  });
 });

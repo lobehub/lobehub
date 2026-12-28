@@ -21,7 +21,7 @@ import ReviewerApprovalBar from './Comments/ReviewerApprovalBar';
 import AcceptanceOriginTopic from './Conversation/AcceptanceOriginTopic';
 import DeferredFallback from './DeferredFallback';
 import AcceptanceResources from './Evidence/AcceptanceResources';
-import { collectResources } from './Evidence/resources';
+import { collectResources, filterResources } from './Evidence/resources';
 import { getFlowNodeCount, resolveAcceptanceTab } from './Flow/flowNavigation';
 import AcceptanceEnterFocus from './Focus/AcceptanceEnterFocus';
 import AcceptanceGoal from './Header/AcceptanceGoal';
@@ -92,7 +92,10 @@ export const AcceptanceOverview = ({
   // A Goal decision gate reviews its own frozen dossier, not a checklist.
   const gateDossier =
     data?.subject.type === 'goal_gate' ? rounds.at(-1)?.run.metadata?.releaseGate : undefined;
-  const resourceCount = collectResources(data?.checks ?? []).length;
+  const resourceCount = filterResources(collectResources(data?.checks ?? []), {
+    kind: 'all',
+    round: turn,
+  }).length;
   const bodyMaxWidth = tab === 'flow' ? 1500 : getAcceptanceBodyMaxWidth(tab);
   const decisionDocked = tab === 'flow' || (tab === 'checks' && !gateDossier);
 
