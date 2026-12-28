@@ -20,6 +20,24 @@ const has = (name) => !!binding && typeof binding[name] === 'function';
 
 const raiseTimerResolution = () => (binding ? binding.raiseTimerResolution() : false);
 
+const parseEvents = (listener) => (json) => {
+  let event;
+  try {
+    event = JSON.parse(json);
+  } catch {
+    return;
+  }
+  listener?.(event);
+};
+
+// H.264 from the primary display; `onAudio` is ignored (no sound capture on Windows yet).
+const openDisplayStream = (options, handlers) =>
+  new (requireBinding().VideoStream)(
+    { ...options, kind: 'display' },
+    handlers.onFrame,
+    parseEvents(handlers.onEvent),
+  );
+
 const openDisplayInput = () => new (requireBinding().DisplayInput)();
 
 const mainDisplay = () => requireBinding().mainDisplay();
@@ -44,6 +62,7 @@ module.exports = {
   isSupported,
   mainDisplay,
   openDisplayInput,
+  openDisplayStream,
   raiseTimerResolution,
   requestDisplayPermissions,
   screenLocked,

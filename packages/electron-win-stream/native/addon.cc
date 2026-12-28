@@ -9,6 +9,7 @@
 
 #include "Display.h"
 #include "DisplayInput.h"
+#include "VideoStreamWrap.h"
 #endif
 
 namespace {
@@ -128,6 +129,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("raiseTimerResolution", Napi::Function::New(env, RaiseTimerResolution));
 #ifdef _WIN32
   DisplayInputWrap::Register(env, exports);
+  lobe::RegisterVideoStream(env, exports);
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("screenLocked", Napi::Function::New(env, ScreenLocked));
   exports.Set("declareUserActivity", Napi::Function::New(env, DeclareUserActivity));

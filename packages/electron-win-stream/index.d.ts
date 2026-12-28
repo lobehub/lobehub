@@ -10,6 +10,63 @@ export function has(name: string): boolean;
  */
 export function raiseTimerResolution(): boolean;
 
+export interface DisplayStreamOptions {
+  /** Target bitrate in bits per second. Defaults to 8 Mbps. */
+  bitrate?: number;
+  /** Only H.264 on Windows; anything else throws. */
+  codec?: 'h264' | 'hevc';
+  frameRate?: number;
+  /** Output size in pixels (even); the display is scaled to it. */
+  height: number;
+  width: number;
+}
+
+export interface EncodedVideoFrame {
+  /** QueryPerformanceCounter clock in microseconds when the frame was captured. */
+  captureUs: number;
+  /** AVCC access unit: each NAL unit is prefixed by its 4-byte big-endian length. */
+  data: Buffer;
+  encodedUs: number;
+  height: number;
+  key: boolean;
+  /** Raw SPS/PPS NAL units; present on keyframes. */
+  paramSets?: Buffer[];
+  width: number;
+}
+
+export type VideoStreamEvent =
+  /** Capture ended on its own: the display went away, or no encoder could continue. */
+  | { message: string; type: 'stopped' }
+  /** A hardware encoder produced nothing and the next one (at last the software one) took over. */
+  | { from: string; type: 'encoder-fallback' };
+
+export interface VideoStream {
+  close: () => void;
+  requestKeyframe: () => void;
+  setBitrate: (bitsPerSecond: number) => void;
+  stats: () => {
+    /** The Media Foundation encoder in use. */
+    encoder: string;
+    encoderDropped: number;
+    hardwareEncoder: boolean;
+    queueDropped: number;
+  };
+}
+
+/**
+ * The primary display through Windows.Graphics.Capture (cursor included, idle frames skipped),
+ * scaled to width × height and encoded to H.264 by the first hardware Media Foundation encoder that
+ * produces output, else Microsoft's software encoder. Throws when capture cannot start.
+ */
+export function openDisplayStream(
+  options: DisplayStreamOptions,
+  handlers: {
+    onAudio?: unknown;
+    onEvent?: (event: VideoStreamEvent) => void;
+    onFrame: (frame: EncodedVideoFrame) => void;
+  },
+): VideoStream;
+
 export type MouseButton = 'left' | 'middle' | 'right';
 export type PressPhase = 'down' | 'up';
 
