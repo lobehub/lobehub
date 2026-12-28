@@ -949,4 +949,38 @@ describe('beforeToolCall control pipeline', () => {
     );
     expect(result.events).toContainEqual(expect.objectContaining({ type: 'tool_result' }));
   });
+
+  it.each(['server', 'client'] as const)(
+    'runs an approved %s call as part of the assistant message that made it',
+    async (executor) => {
+      const fixture = setup([control()]);
+      const { findToolMessageIdByToolCallId, getToolMessage } = fixture.host.transports.messages;
+      vi.mocked(getToolMessage).mockResolvedValue({
+        content: '',
+        id: 'pending-tool-row',
+        parentId: 'assistant',
+        pluginIntervention: { status: 'approved' },
+        role: 'tool',
+        tool_call_id: call().id,
+      });
+      await fixture.runtime.step(fixture.state, {
+        phase: 'human_approved_tool',
+        payload: {
+          approvedToolCall: { ...call(), executor },
+          parentMessageId: 'pending-tool-row',
+          skipCreateToolMessage: true,
+        },
+      });
+
+      expect(executor === 'client' ? dispatchClient : fixture.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ id: call().id }),
+        expect.objectContaining({ assistantMessageId: 'assistant' }),
+      );
+      expect(JSON.parse(fetchHook.mock.calls[0][1].body)).toMatchObject({
+        assistantMessageId: 'assistant',
+      });
+      expect(findToolMessageIdByToolCallId).not.toHaveBeenCalled();
+      expect(fixture.rows).toHaveLength(0);
+    },
+  );
 });
