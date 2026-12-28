@@ -204,6 +204,27 @@ export default {
   'streaming.fold.angle': 'Fold angle',
   'streaming.fold.close': 'Fold',
   'streaming.fold.open': 'Unfold',
+  'streaming.hostPermissions.accessibility.detail':
+    'Required · lets clicks and typing from your other Macs reach this one',
+  'streaming.hostPermissions.accessibility.title': 'Accessibility',
+  'streaming.hostPermissions.allow': 'Allow…',
+  'streaming.hostPermissions.allowed': 'Allowed',
+  'streaming.hostPermissions.check': 'Check Permissions…',
+  'streaming.hostPermissions.done': 'Done',
+  'streaming.hostPermissions.inputMonitoring.detail':
+    'Optional · when you view another Mac from this one, ⌘Tab and ⌘Space go to it',
+  'streaming.hostPermissions.inputMonitoring.title': 'Input Monitoring',
+  'streaming.hostPermissions.later': 'Later',
+  'streaming.hostPermissions.localNetwork.detail':
+    'Optional · connects directly, and faster, on the same network',
+  'streaming.hostPermissions.localNetwork.title': 'Local Network',
+  'streaming.hostPermissions.noProblem': 'No problems so far',
+  'streaming.hostPermissions.screen.detail': 'Required · lets your other Macs see this screen',
+  'streaming.hostPermissions.screen.title': 'Screen Recording',
+  'streaming.hostPermissions.subtitle':
+    'Allow each one once. It shows as Allowed here as soon as you do; LobeHub does not need to restart.',
+  'streaming.hostPermissions.title': 'Streaming between your Macs',
+  'streaming.hostPermissions.unavailable': 'Native streaming is not running on this Mac.',
   'streaming.keys.appSwitch': 'Recent apps',
   'streaming.keys.back': 'Back',
   'streaming.keys.home': 'Home',

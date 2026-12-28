@@ -54,12 +54,14 @@ public enum AppToHelper: Codable, Equatable, Sendable {
   case endSession(String)
   /// Make (or refresh) the viewer app of another Mac and open it.
   case openViewer(deviceId: String, name: String, relayOnly: Bool?, udid: String? = nil)
+  /// Show the permissions window, in LobeHub's language.
+  case showPermissions(locale: String?)
   case keep
   case stop
   case retire
 
   private enum Keys: String, CodingKey {
-    case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly, udid, credentials
+    case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly, udid, credentials, locale
   }
 
   public init(from decoder: Decoder) throws {
@@ -76,6 +78,7 @@ public enum AppToHelper: Codable, Equatable, Sendable {
     case "open-viewer":
       self = .openViewer(deviceId: try c.decode(String.self, forKey: .deviceId), name: try c.decode(String.self, forKey: .name),
                          relayOnly: try c.decodeIfPresent(Bool.self, forKey: .relayOnly), udid: try c.decodeIfPresent(String.self, forKey: .udid))
+    case "show-permissions": self = .showPermissions(locale: try c.decodeIfPresent(String.self, forKey: .locale))
     case "keep": self = .keep
     case "stop": self = .stop
     case "retire": self = .retire
@@ -98,6 +101,7 @@ public enum AppToHelper: Codable, Equatable, Sendable {
     case let .openViewer(deviceId, name, relayOnly, udid):
       try c.encode("open-viewer", forKey: .type); try c.encode(deviceId, forKey: .deviceId); try c.encode(name, forKey: .name)
       try c.encodeIfPresent(relayOnly, forKey: .relayOnly); try c.encodeIfPresent(udid, forKey: .udid)
+    case let .showPermissions(locale): try c.encode("show-permissions", forKey: .type); try c.encodeIfPresent(locale, forKey: .locale)
     case .keep: try c.encode("keep", forKey: .type)
     case .stop: try c.encode("stop", forKey: .type)
     case .retire: try c.encode("retire", forKey: .type)
@@ -111,7 +115,7 @@ public enum HelperToApp: Codable, Equatable, Sendable {
   case consentRequest(requestId: Int, viewerDeviceId: String, viewerName: String, credential: String?)
   case publishing([PublishingSession])
   case localNetworkDenied
-  /// `accessibility`, `inputMonitoring` or `screen`: the app guides the person at this Mac there.
+  /// `accessibility`, `inputMonitoring`, `screen` or `localNetwork`: the app guides the person at this Mac there.
   case permissionNeeded(String)
   /// Another Mac issued this device a credential for unattended access: the app keeps it.
   case viewerCredential(deviceId: String, credential: String)

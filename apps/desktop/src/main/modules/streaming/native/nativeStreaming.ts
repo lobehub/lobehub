@@ -5,7 +5,7 @@ import type { DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
 import { connectJson, helperSocketPath, viewerSocketPath } from './jsonSocket';
-import type { AppToHelper, HelperToApp } from './protocol';
+import type { AppToHelper, HelperPermission, HelperToApp } from './protocol';
 import { followSignIn, type SignInSource } from './signInFollower';
 import { nativeHelperPath, nativeViewerAppPath, nativeViewerOpenArgs } from './spawnHelper';
 import { NativeHelperSupervisor } from './supervisor';
@@ -44,7 +44,7 @@ export interface NativeStreamingDeps {
   env?: NodeJS.ProcessEnv;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
-  onPermissionNeeded: (permission: 'accessibility' | 'inputMonitoring' | 'screen') => void;
+  onPermissionNeeded: (permission: HelperPermission) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** Runs `open` with these arguments. */
   openApp: (args: string[]) => void;

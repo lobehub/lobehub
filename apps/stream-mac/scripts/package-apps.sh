@@ -69,8 +69,8 @@ $5
 </dict>
 </plist>
 PLIST
-  # The viewer says what the Electron viewer says, in LobeHub's languages (ViewerStrings).
-  if [ "$1" = "LobeHub Remote" ]; then
+  # The viewer and the helper's permissions window say what LobeHub says, in its languages (ViewerStrings).
+  if [ "$1" = "LobeHub Remote" ] || [ "$1" = "LobeHub Stream" ]; then
     mkdir -p "$app/Contents/Resources/locales"
     for dir in "$ROOT/../../locales"/*/; do
       [ -f "$dir/device.json" ] && cp "$dir/device.json" "$app/Contents/Resources/locales/$(basename "$dir").json"

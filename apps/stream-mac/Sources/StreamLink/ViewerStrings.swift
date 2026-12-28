@@ -1,6 +1,6 @@
 import Foundation
 
-/// The viewer's copy, read from the same `device.json` the Electron viewer uses (bundled into the
+/// The viewer's and the helper's copy, read from the same `device.json` the Electron viewer uses (bundled into the
 /// app by package-apps.sh), so both say the same thing in every language LobeHub ships. The
 /// language is LobeHub's (`--locale` from the app), else the first of the Mac's that LobeHub has.
 public final class ViewerStrings: @unchecked Sendable {
@@ -13,7 +13,7 @@ public final class ViewerStrings: @unchecked Sendable {
 
   private let folder: URL?
 
-  init(folder: URL? = Bundle.main.resourceURL?.appendingPathComponent("locales")) { self.folder = folder }
+  public init(folder: URL? = Bundle.main.resourceURL?.appendingPathComponent("locales")) { self.folder = folder }
 
   /// The locale LobeHub uses (`zh-CN`, `en-US`…); kept for apps the Dock or Spotlight open later.
   public func use(locale: String?) {
@@ -68,5 +68,3 @@ public final class ViewerStrings: @unchecked Sendable {
   }
 }
 
-/// Shorthand for `ViewerStrings.shared.t`.
-func T(_ key: String, _ values: [String: String] = [:]) -> String { ViewerStrings.shared.t(key, values) }

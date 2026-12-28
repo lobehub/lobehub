@@ -103,6 +103,33 @@ describe('NativeHelperSupervisor', () => {
     expect(onPermissionNeeded).toHaveBeenCalledWith('inputMonitoring');
   });
 
+  it('guides to Local Network from the permissions window', async () => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const supervisor = make();
+    supervisor.start();
+    await flush();
+    link.say({
+      helperVersion: 'core-2',
+      pid: 7,
+      protocol: NATIVE_HELPER_PROTOCOL,
+      type: 'welcome',
+    });
+    link.say({ permission: 'localNetwork', type: 'permission-needed' });
+    expect(onPermissionNeeded).toHaveBeenCalledWith('localNetwork');
+  });
+
+  it("asks the helper for the permissions window in LobeHub's language, only while one is there", async () => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const supervisor = make();
+    expect(supervisor.showPermissions('zh-CN')).toBe(false);
+    supervisor.start();
+    await flush();
+    expect(supervisor.showPermissions('zh-CN')).toBe(true);
+    expect(link.sent.at(-1)).toEqual({ locale: 'zh-CN', type: 'show-permissions' });
+  });
+
   it('gives the helper what other Macs issued this device, and keeps what one issues', async () => {
     const link = fakeLink();
     connect.mockResolvedValueOnce(link);

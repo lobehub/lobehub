@@ -5,6 +5,7 @@ import type { JsonLink } from './jsonSocket';
 import {
   type AppToHelper,
   type HelperGatewayConfig,
+  type HelperPermission,
   type HelperToApp,
   NATIVE_HELPER_PROTOCOL,
   parseHelperMessage,
@@ -23,7 +24,7 @@ export interface NativeHelperSupervisorDeps {
   connect: () => Promise<HelperLink | undefined>;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
-  onPermissionNeeded: (permission: 'accessibility' | 'inputMonitoring' | 'screen') => void;
+  onPermissionNeeded: (permission: HelperPermission) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** Another Mac allowed this device from now on: keep the credential it issued. */
   onViewerCredential: (deviceId: string, credential: string) => void;
@@ -97,6 +98,13 @@ export class NativeHelperSupervisor {
   openViewer(params: { deviceId: string; name: string; relayOnly?: boolean; udid?: string }) {
     if (!this.link) return false;
     this.link.send({ ...params, type: 'open-viewer' });
+    return true;
+  }
+
+  /** Shows the helper's permissions window in `locale`; false while there is no helper to ask. */
+  showPermissions(locale?: string) {
+    if (!this.link) return false;
+    this.link.send({ locale, type: 'show-permissions' });
     return true;
   }
 

@@ -54,6 +54,8 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
     /** One of its Simulators to show first. */
     udid: z.string().min(1).max(64).optional(),
   }),
+  /** Show the permissions window, in LobeHub's language (`zh-CN`, `en-US`…). */
+  z.object({ locale: z.string().max(35).optional(), type: z.literal('show-permissions') }),
   /** The app is restarting (update, relaunch): keep the sessions until it is back. */
   z.object({ type: z.literal('keep') }),
   /** The user quit the app: end every session and exit. */
@@ -100,11 +102,11 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('local-network-denied') }),
   /**
-   * Publishing lacks a permission, or a viewer window asked for the system shortcuts without one:
-   * guide the person at this Mac to it.
+   * Publishing lacks a permission, a viewer window asked for the system shortcuts without one, or
+   * the permissions window's "Allow…" was pressed: guide the person at this Mac to it.
    */
   z.object({
-    permission: z.enum(['accessibility', 'inputMonitoring', 'screen']),
+    permission: z.enum(['accessibility', 'inputMonitoring', 'localNetwork', 'screen']),
     type: z.literal('permission-needed'),
   }),
   /** Another Mac allowed this device from now on: keep the credential it issued. */
@@ -115,6 +117,8 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type HelperToApp = z.infer<typeof helperToAppSchema>;
+/** What the helper can ask the app to guide the person at this Mac to. */
+export type HelperPermission = Extract<HelperToApp, { type: 'permission-needed' }>['permission'];
 
 export const parseHelperMessage = (value: unknown): HelperToApp | undefined => {
   const result = helperToAppSchema.safeParse(value);

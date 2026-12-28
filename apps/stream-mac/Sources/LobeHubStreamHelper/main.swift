@@ -21,6 +21,7 @@ func log(_ line: String) { FileHandle.standardError.write(Data("[stream-helper] 
 if let target = argument("--key-tap").flatMap(Int32.init) { ChildKeyTap.runChild(target: target) }
 if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
 if CommandLine.arguments.contains("--check-screen") { ScreenGrantWatcher.answerCheck() }
+if CommandLine.arguments.contains("--check-permissions") { HostPermissions.answerCheck() }
 
 guard let socket = argument("--socket"), let version = argument("--version") else {
   FileHandle.standardError.write(Data("usage: LobeHubStreamHelper --socket <path> --version <app version>\n".utf8))
@@ -59,8 +60,15 @@ gateway.onDisconnected = {
   sessions.endAll(reason: "signed_out")
   viewers.endAll(reason: "signed_out")
 }
-sessions.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
-viewers.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
+// The permissions window LobeHub's device settings open; its states come from a new process each time.
+let checklist = HostChecklistWindow(check: { HostPermissions.fresh(executable: Bundle.main.executableURL!) })
+checklist.allow = { box.runtime?.reportPermissionNeeded($0) }
+let localNetworkDenied: @Sendable () -> Void = {
+  DispatchQueue.main.async { checklist.localNetworkDenied = true }
+  box.runtime?.reportLocalNetworkDenied()
+}
+sessions.onLocalNetworkDenied = localNetworkDenied
+viewers.onLocalNetworkDenied = localNetworkDenied
 viewers.onAllowSystemKeys = { box.runtime?.reportPermissionNeeded($0) }
 // Warnings and up: libjuice reports a send macOS refused (Local Network privacy) only there.
 PublisherSession.log(level: 3, onLine: {
@@ -102,6 +110,7 @@ viewers.credential = { runtime.viewerCredential(for: $0) }
 viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: $1) }
 // After an update, the viewer apps not open now get the new viewer (an open one on its next open).
 DispatchQueue.global(qos: .utility).async { proxies.refreshStale() }
+runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.show(locale: locale) } }
 runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
   DispatchQueue.main.async {
     do {

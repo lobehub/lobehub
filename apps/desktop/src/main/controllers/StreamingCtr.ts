@@ -63,8 +63,11 @@ export default class StreamingCtr extends ControllerModule {
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
       // The helper picks up a new grant in a new helper process: LobeHub need not restart.
+      // Local Network has no guide: macOS lists LobeHub there already, so its pane is enough.
       onPermissionNeeded: (permission) =>
-        void this.streaming.guidePermission(permission, { relaunch: false }),
+        void (permission === 'localNetwork'
+          ? openLocalNetworkSettings()
+          : this.streaming.guidePermission(permission, { relaunch: false })),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
       openApp: (args) => openNativeViewer(args, (message) => logger.warn(message)),
       resourcesPath: process.resourcesPath,
@@ -142,6 +145,15 @@ export default class StreamingCtr extends ControllerModule {
   @IpcMethod()
   async restartApp() {
     relaunchApp(this.app, { restartStreamHost: true });
+  }
+
+  /**
+   * Opens the native helper's window of what streaming needs on this Mac, in the calling page's
+   * language; false where no native helper runs (the Electron path guides permission by permission).
+   */
+  @IpcMethod()
+  async openStreamHostPermissions(params: { locale?: string }): Promise<boolean> {
+    return this.native?.supervisor.showPermissions(params.locale) ?? false;
   }
 
   @IpcMethod()

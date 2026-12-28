@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import StreamViewerApp
+import StreamLink
 
 private func folder(_ files: [String: [String: String]]) throws -> URL {
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lh-strings-\(UUID().uuidString.prefix(6))")

@@ -86,6 +86,8 @@ public final class HelperRuntime: @unchecked Sendable {
   private var idle: Bool { sessions.publishing.isEmpty && !isViewing() }
 
   /// The app asked to show another Mac (open-viewer).
+  /// The app asked for the permissions window (in its language); called on the runtime's queue.
+  public var onShowPermissions: (@Sendable (_ locale: String?) -> Void)?
   public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool, _ udid: String?) -> Void)?
 
   public init(socketPath: String, helperVersion: String, gateway: GatewayConnector, sessions: SessionHost,
@@ -221,6 +223,7 @@ public final class HelperRuntime: @unchecked Sendable {
       pending.removeValue(forKey: id)?.resume(returning: .init(granted: granted, credential: credential))
     case let .endSession(id): sessions.end(sessionId: id)
     case let .openViewer(deviceId, name, relayOnly, udid): onOpenViewer?(deviceId, name, relayOnly ?? false, udid)
+    case let .showPermissions(locale): onShowPermissions?(locale)
     case .keep: break // The app is restarting; the grace period covers its absence.
     case .stop:
       sessions.endAll(reason: "app_quit")
