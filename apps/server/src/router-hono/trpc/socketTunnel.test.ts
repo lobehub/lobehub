@@ -1,9 +1,12 @@
 // @vitest-environment node
+import { createServer } from 'node:http';
+
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { createStandaloneServer } from '../standaloneServer';
+import { attachSocketTunnel } from './socketTunnel';
 
 const cleanups: Array<() => unknown> = [];
 
@@ -87,16 +90,17 @@ describe('socketTunnel', () => {
   });
 
   it.each(['/api/secret', '/trpc/lambda/../../api/secret', 'http://example.com/trpc/lambda/x'])(
-    'does not reach %s',
+    'closes the connection instead of reaching %s',
     async (url) => {
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       const handler = vi.fn((c: any) => c.json('secret'));
       const { host } = await start(new Hono().all('*', handler));
-      const { frames, send } = await open(host);
+      const { send, socket } = await open(host);
 
       send({ id: 1, url });
 
-      await vi.waitFor(() => expect(frames).toEqual([{ id: 1 }]));
+      await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
+      expect(log).not.toHaveBeenCalled();
       expect(handler).not.toHaveBeenCalled();
     },
   );
@@ -107,6 +111,23 @@ describe('socketTunnel', () => {
     await expect(open(host, { origin: 'https://evil.example' })).rejects.toThrow('403');
     await expect(open(host, { origin: 'null' })).rejects.toThrow('403');
     await expect(open(host, {}, '/trpc/other')).rejects.toThrow('404');
+  });
+
+  it('refuses connections over the limit and accepts again once one closes', async () => {
+    const server = createServer();
+    attachSocketTunnel(server, new Hono(), {
+      maxConnections: 1,
+      toRequest: (request) => new Request(`http://${request.headers.host}/`),
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => server.close());
+    const host = `127.0.0.1:${(server.address() as { port: number }).port}`;
+
+    const { socket } = await open(host);
+    await expect(open(host)).rejects.toThrow('503');
+
+    socket.close();
+    await vi.waitFor(async () => expect((await open(host)).socket.readyState).toBe(WebSocket.OPEN));
   });
 
   it('aborts a call the browser cancelled', async () => {
