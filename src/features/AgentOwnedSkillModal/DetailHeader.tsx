@@ -14,6 +14,8 @@ export interface AgentOwnedSkillDetailHeaderProps {
   agentId: string;
   /** The skill's name as the opener already knows it, shown until the detail loads. */
   fallbackTitle: string;
+  /** The readable title, for a library skill: it has no detail to load here. */
+  knownTitle?: string;
   skillId: string;
   viewStore: AgentOwnedSkillDetailViewStore;
 }
@@ -26,7 +28,7 @@ const stopPropagation = (event: PointerEvent) => event.stopPropagation();
  * hint, and the version history toggle on the right.
  */
 const AgentOwnedSkillDetailHeader = memo<AgentOwnedSkillDetailHeaderProps>(
-  ({ agentId, fallbackTitle, skillId, viewStore }) => {
+  ({ agentId, fallbackTitle, knownTitle, skillId, viewStore }) => {
     const { t } = useTranslation('chat');
     const params = { agentId, skillId };
     // The body fetches the detail; the header only reads what it loaded.
@@ -34,7 +36,7 @@ const AgentOwnedSkillDetailHeader = memo<AgentOwnedSkillDetailHeaderProps>(
     const view = useStore(viewStore, (s) => s.view);
 
     const slug = skill?.name || fallbackTitle;
-    const title = skill?.title || slug;
+    const title = skill?.title || knownTitle || slug;
     const showingVersions = view === 'versions';
 
     return (
