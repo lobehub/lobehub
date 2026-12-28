@@ -171,8 +171,14 @@ describe('ParkedInterventionExpiry (real database)', () => {
     expect(after.operation.completedAt).toBeInstanceOf(Date);
     expect(after.topic.status).toBe('active');
     expect(after.v2.status).toBe('session_ended');
-    // Its time is closed too, or the run would look open for good.
-    expect(endRunMeter).toHaveBeenCalledWith({ operationId, reason: 'interrupted', userId });
+    // Its time is closed as lost at its last signal so an un-transitioned
+    // working meter never bills the 24h parked TTL as working hours.
+    expect(endRunMeter).toHaveBeenCalledWith({
+      lost: true,
+      operationId,
+      reason: 'interrupted',
+      userId,
+    });
   });
 
   it('clears the topic running-operation marker that names the run', async () => {

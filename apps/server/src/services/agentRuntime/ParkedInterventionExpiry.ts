@@ -250,7 +250,9 @@ export class ParkedInterventionExpiry {
 
     if (claimed.length === 0) return 'answered';
     // A run the user answered went on in its continuation, which this leaves alone.
-    await endRunMeter({ operationId, reason: 'interrupted', userId });
+    // Close as `lost` so the meter ends at its last signal and never bills the
+    // 24h parked TTL as working time even if an earlier `waiting` signal failed.
+    await endRunMeter({ lost: true, operationId, reason: 'interrupted', userId });
     log('[%s] expired parked run on topic %s', operationId, topicId);
     return 'expired';
   }
