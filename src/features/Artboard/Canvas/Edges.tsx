@@ -94,7 +94,7 @@ const Edges = ({ k }: { k: number }) => {
             <g key={edge.id}>
               <path
                 {...line}
-                d={edgeCurve(edge.points, head)}
+                d={edgeCurve(edge.points)}
                 strokeDasharray={tone.dash
                   ?.split(' ')
                   .map((v) => Number(v) * width)
