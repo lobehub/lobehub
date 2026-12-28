@@ -1,4 +1,9 @@
-import type { ConversationContext, SendMessageParams } from '@lobechat/types';
+import type {
+  ChatTopicMetadata,
+  ConversationContext,
+  SendMessageParams,
+  SendMessageServerResponse,
+} from '@lobechat/types';
 
 import type { ChatInputEditor } from '@/features/ChatInput';
 
@@ -48,4 +53,17 @@ export interface SendMessageResult {
   createdTopicId?: string;
   /** The created user message ID */
   userMessageId: string;
+}
+
+export type SendMessageServerResponseMeta = SendMessageServerResponse & {
+  __isPartialMessages?: boolean;
+};
+
+export interface OptimisticTopicPlaceholder {
+  id: string;
+  metadata?: ChatTopicMetadata;
+  /** Pinned model snapshot — top-level `topics.model` column, not metadata. */
+  model?: string;
+  provider?: string;
+  title: string;
 }

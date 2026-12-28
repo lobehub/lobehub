@@ -4,7 +4,7 @@ import type {
   AgentStreamSessionCompletion,
   ConnectionStatus,
 } from '@lobechat/agent-gateway-client';
-import type { AgentHarness } from '@lobechat/types';
+import type { AgentHarness, ConversationContext } from '@lobechat/types';
 
 import type { LoopSubscription } from './loopSubscription';
 
@@ -132,4 +132,38 @@ export interface ConnectGatewayParams {
    * `auth_expired`. Every Gateway op has a topic, so this is required.
    */
   topicId: string;
+}
+
+export interface ReconnectToGatewayOperationParams extends Pick<
+  ConversationContext,
+  'workspaceSlug'
+> {
+  /**
+   * Agent that owns the rendered conversation. Callers outside the agent route
+   * (task detail / home run drawer) MUST pass it: `activeAgentId` is whatever
+   * the last agent page left behind — `undefined` on the home surface — and the
+   * streamed messages would land in a `main_undefined_<topicId>` bucket nobody
+   * renders, leaving a connected-but-frozen panel.
+   */
+  agentId?: string;
+  /**
+   * Present on the agent-share visitor surface. Routes the token refresh and
+   * cancellation through the share-authorized `shareChat` procedures instead
+   * of the owner-scoped ones: a visitor has no owner-scoped access to the
+   * creator's topic/operation rows, and the Gateway channel is registered
+   * under the VISITOR's id, so only a visitor-signed token can reconnect it
+   * — see `shareChat.refreshGatewayToken`'s JSDoc.
+   */
+  agentShareId?: string;
+  assistantMessageId: string;
+  engine?: AgentHarness;
+  generation?: number;
+  heteroType?: string | null;
+  operationId: string;
+  scope?: string;
+  /** Server start time, retained on reconnect before the messages load. */
+  startedAt?: string;
+  threadId?: string | null;
+  topicId: string;
+  turnId?: string;
 }
