@@ -9,6 +9,7 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorWarningBgHover,
     borderRadius: 2,
     color: cssVar.colorText,
+    paddingInline: 2,
   },
 });
 

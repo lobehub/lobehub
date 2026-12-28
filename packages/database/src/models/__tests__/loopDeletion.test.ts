@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { eq, inArray } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { AgentDeletionRepository } from '../../repositories/agentDeletion';
@@ -16,6 +16,7 @@ import {
   workspaces,
 } from '../../schemas';
 import {
+  deleteLoopSource,
   type DeletionScope,
   prepareLoopDeletion,
   registerLoopDeletion,
@@ -258,4 +259,16 @@ it('bounds a multi-account deletion and preserves the single-user contract', asy
     { userIds: userIds.slice(256) },
     { userId },
   ]);
+});
+
+it('deletes in one statement, without a transaction, on a server without the engine', async () => {
+  registerLoopDeletion();
+  const transaction = vi.spyOn(db, 'transaction');
+  const where = eq(topics.id, 'any');
+  const remove = vi.fn(async () => 'deleted');
+
+  await expect(deleteLoopSource(db, topics, where, remove)).resolves.toBe('deleted');
+  expect(remove).toHaveBeenCalledExactlyOnceWith(db, where);
+  expect(transaction).not.toHaveBeenCalled();
+  transaction.mockRestore();
 });

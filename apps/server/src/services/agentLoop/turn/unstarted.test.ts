@@ -58,7 +58,7 @@ afterAll(() => clean(db));
 
 describe('endUnstarted with a failure', () => {
   it('shows why on the answer, keeps the question and frees the conversation', async () => {
-    expect(await endUnstarted(db, turnId, report, failure)).toBe(true);
+    expect(await endUnstarted(db, turnId, report, { failure })).toBe(true);
     const error = {
       body: { detail: failure.message },
       message: failure.message,
@@ -103,7 +103,7 @@ describe('endUnstarted with a failure', () => {
       .update(agentOperations)
       .set({ threadId: 'unstarted-thread' })
       .where(eq(agentOperations.id, turnId));
-    await endUnstarted(db, turnId, report, failure);
+    await endUnstarted(db, turnId, report, { failure });
     const [thread] = await db.select().from(threads).where(eq(threads.id, 'unstarted-thread'));
     expect(thread).toMatchObject({
       metadata: { error: failure.message, loopBranch: { activeTurnId: null, historyRev: 2 } },
@@ -113,14 +113,14 @@ describe('endUnstarted with a failure', () => {
 
   it('does nothing once Go has taken the turn', async () => {
     await accept({ metadata: { loop: { epoch: 1, generation: 1 } } as never });
-    expect(await endUnstarted(db, turnId, report, failure)).toBe(false);
+    expect(await endUnstarted(db, turnId, report, { failure })).toBe(false);
     expect((await operation()).status).toBe('running');
     expect(report).not.toHaveBeenCalled();
   });
 
   it('does not touch a turn that ended in another way', async () => {
     await accept({ completedAt: new Date(), completionReason: 'done', status: 'done' });
-    expect(await endUnstarted(db, turnId, report, failure)).toBe(true);
+    expect(await endUnstarted(db, turnId, report, { failure })).toBe(true);
     expect(await operation()).toMatchObject({ error: null, status: 'done' });
     expect(report).not.toHaveBeenCalled();
   });
@@ -129,7 +129,7 @@ describe('endUnstarted with a failure', () => {
 describe('reportUnstarted', () => {
   it('finds a lost report by its mark and repeats exactly the same', async () => {
     report.mockRejectedValueOnce(new Error('lost'));
-    await expect(endUnstarted(db, turnId, report, failure)).rejects.toThrow('lost');
+    await expect(endUnstarted(db, turnId, report, { failure })).rejects.toThrow('lost');
     // Stored by the transaction that ended the turn, so a crash cannot lose it.
     expect(await loop()).toMatchObject({ commitId: 'unstarted', unreported: true });
 

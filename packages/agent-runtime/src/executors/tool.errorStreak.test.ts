@@ -1,6 +1,6 @@
 import type { ChatToolPayload } from '@lobechat/types';
-import type { Mock } from 'vitest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AgentRuntimeHost, LLMAttemptOutput } from '../transport';
 import type { AgentState } from '../types';

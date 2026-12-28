@@ -72,7 +72,27 @@ export interface AgentRunChatGPTTokensSecret {
   type: 'chatgpt-auth-tokens';
 }
 
-export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthSecret;
+/**
+ * A Claude Code OAuth token kept in `lh connect`'s memory only and injected by
+ * an ephemeral per-run `127.0.0.1` loopback proxy. The spawned CLI receives a
+ * random per-run bearer token (`ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL`)
+ * and never sees the real OAuth token in its environment or on disk, while
+ * upstream traffic still leaves directly from the device's own egress IP.
+ *
+ * Only a client advertising `HETERO_BRAIN_LOCAL_PROXY_RUNTIME` may receive
+ * this secret; an older client rejects it as an unknown secret type.
+ */
+export interface AgentRunClaudeOAuthLocalProxySecret {
+  /** ISO date; once it passes the device refuses the run and stops proxying. */
+  expiresAt: string;
+  token: string;
+  type: 'claude-oauth-local-proxy';
+  /** Optional Anthropic API origin override (defaults to `https://api.anthropic.com`). */
+  upstreamBaseUrl?: string;
+}
+
+export type AgentRunCredentialSecret =
+  AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthLocalProxySecret | AgentRunClaudeOAuthSecret;
 
 /**
  * An OpenAI Responses-compatible relay for one Codex run: the CLI sends its

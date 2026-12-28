@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from '../host/host.testHelper';
@@ -40,6 +41,7 @@ const topic = async () => (await db.select().from(topics).where(eq(topics.id, id
 const stop = () => stopTurn(services, turnId, { actorId: ids.user });
 const unknown = () => services.signal.mockResolvedValue(undefined);
 
+useGoDeployment();
 beforeEach(async () => {
   go.services = services = fakeTurn(db);
   await accept();

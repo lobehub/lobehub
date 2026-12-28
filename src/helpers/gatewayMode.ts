@@ -15,8 +15,6 @@ export const resolveGatewayModeEnabled = (): boolean => {
 
 type GatewayConfig = Pick<GlobalServerConfig, 'agentGatewayUrl' | 'goAgentGatewayUrl'>;
 
-export { routesThroughGo } from './topicHarness';
-
 /** A live operation keeps its accepted owner across topic upgrades. */
 export const operationGatewayUrl = (
   config: GatewayConfig | undefined,

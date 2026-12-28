@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../../core/getTestDB';
 import { TopicModel } from '../../../models/topic';
 import { agents, chatGroups, messages, topics, users, workspaces } from '../../../schemas';
+import { registerGoEngine } from '../../../utils/agentEngine';
 import { HeteroSessionImporterRepo } from '../../heteroSessionImporter';
 import { TopicImporterRepo } from '../../topicImporter';
 import { TopicRepository } from '../index';
@@ -22,6 +23,7 @@ const topicMetadata = async (id: string) =>
 
 describe('Creation-time topic harness', () => {
   beforeEach(async () => {
+    registerGoEngine(() => true);
     await db.insert(users).values([{ id: userId }, { id: member }]);
     await db.insert(agents).values([
       { id: agentId, chatConfig: go, userId },
@@ -29,6 +31,7 @@ describe('Creation-time topic harness', () => {
     ]);
   });
   afterEach(async () => {
+    registerGoEngine();
     await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
     await db.delete(users);
   });
@@ -82,6 +85,34 @@ describe('Creation-time topic harness', () => {
     expect(chosen.metadata?.harness).toBe('go-v1');
     // A copy of a bound topic is bound, whoever makes it.
     expect((await repo.duplicate(chosen.id)).topic.metadata?.harness).toBe('go-v1');
+  });
+
+  // A preference can outlive the deployment, or be written where there never was one.
+  it('leaves every new topic to the previous engine where the Go engine is not deployed', async () => {
+    registerGoEngine();
+    const model = new TopicModel(db, userId);
+    const item = await model.create({ agentId, followAgentEngine: true, title: 'Plain' });
+    const placed = await model.create({
+      agentId,
+      followAgentEngine: true,
+      metadata: { workingDirectory: '/project' },
+      title: 'Placed',
+    });
+    const repository = new TopicRepository(db, userId);
+    const [batched] = await repository.batchCreate([
+      { agentId, followAgentEngine: true, title: 'Batch' },
+    ]);
+    const { topic: copy } = await repository.duplicate(item.id, undefined, {
+      followAgentEngine: true,
+    });
+    expect(await topicMetadata(item.id)).toBeNull();
+    expect(await topicMetadata(placed.id)).toEqual({ workingDirectory: '/project' });
+    expect(await topicMetadata(batched.id)).toBeNull();
+    expect((await topicMetadata(copy.id))?.harness).toBeUndefined();
+
+    // A conversation of the Go engine stays one, and so does its copy.
+    const bound = await model.create({ agentId, metadata: { harness: 'go-v1' }, title: 'Bound' });
+    expect((await repository.duplicate(bound.id)).topic.metadata?.harness).toBe('go-v1');
   });
 
   it('leaves the topics of an external agent on the previous engine', async () => {

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { hasGoEngine } from '@/helpers/topicHarness';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { useServerConfigStore } from '@/store/serverConfig';
@@ -18,11 +19,11 @@ import { useUserStore } from '@/store/user';
 export const useGatewayMuxWarmup = (): void => {
   const isReady = useUserStore((s) => s.isUserStateInit && !!s.isSignedIn);
   const enabled = useServerConfigStore((s) => s.serverConfig.agentGatewayProtocol === 2);
-  const offersGo = useServerConfigStore((s) => !!s.serverConfig.goAgentGatewayUrl);
+  const deployed = useServerConfigStore((s) => hasGoEngine(s.serverConfig));
   const hasGoAgent = useAgentStore((s) =>
     Object.values(s.agentMap).some((agent) => agent?.chatConfig?.newTopicHarness === 'go-v1'),
   );
-  const usesGo = offersGo && hasGoAgent;
+  const usesGo = deployed && hasGoAgent;
   const warmupGatewayMux = useChatStore((s) => s.warmupGatewayMux);
 
   useEffect(() => {

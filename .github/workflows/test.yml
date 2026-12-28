@@ -163,6 +163,7 @@ jobs:
             .github/scripts/bundle-size-gate.test.cjs \
             .github/scripts/size-gate-comment.test.cjs \
             .github/scripts/pr-admission-check.test.cjs \
+            .github/scripts/go-engine-changes.test.mjs \
             .github/scripts/mergeAllowBuilds.test.mjs \
             .github/scripts/resolveOverlayRef.test.mjs \
             .github/scripts/testCheckout.test.mjs \
@@ -805,7 +806,16 @@ jobs:
     name: Test CI Gate
     if: always()
     needs:
-      [scope, lint, test-packages, test-app, test-windows-shell, test-desktop, test-server, test-databsae]
+      [
+        scope,
+        lint,
+        test-packages,
+        test-app,
+        test-windows-shell,
+        test-desktop,
+        test-server,
+        test-databsae,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Check the needed jobs

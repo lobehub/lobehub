@@ -33,8 +33,10 @@ export async function appendBoundFollowUp(
   };
   if (isTurn(operationId)) {
     const { turnFollowUps } = await import('@/server/services/agentLoop/turn/followUps');
-    const outcome =
-      (await turnFollowUps(ctx.db)?.queue(operationId, entry, scope)) ?? 'unavailable';
+    const followUps = turnFollowUps(ctx.db);
+    // Without the Go engine nobody runs the turn any more.
+    if (!followUps) return 'ended';
+    const outcome = (await followUps.queue(operationId, entry, scope)) ?? 'unavailable';
     // It may have come to the queue after the turn let go of it.
     return outcome === 'queued'
       ? takeOutAfter(async () => !(await isRunAlive(ctx, ctx.userId, operationId)))

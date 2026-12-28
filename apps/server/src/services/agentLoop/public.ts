@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { type HostOperation, isEnded } from './host/operation';
 import { findTurn, turnNotFound, visitorOf } from './turn/access';
@@ -10,6 +11,8 @@ import {
   decideForVisitor as decideTurnForVisitor,
   type VisitorDecisionParams,
 } from './turn/decide';
+import { isTurn } from './turn/identity';
+import { endLeftTurn } from './turn/leftTurn';
 import { turnServices } from './turn/services';
 import { stopForVisitor, stopTurn as stop } from './turn/stop';
 
@@ -26,6 +29,9 @@ export { unsupportedRequest } from './start/support';
 export { issueVisitorTicket } from './visitor';
 export { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
 export { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+
+/** Whether the Go engine runs this operation, and this server reaches it. */
+export const runsOnGo = (operationId: string) => isTurn(operationId) && !!readLoopDeployment();
 
 export const decideForVisitor = (db: LobeChatDatabase, params: VisitorDecisionParams) =>
   decideTurnForVisitor(turnServices(db), params);
@@ -53,10 +59,12 @@ export async function stopTurn(db: LobeChatDatabase, turnId: string, caller: Sto
   const { channelId, holdsWriter, jobId } = caller;
   if (!matchesReservation(await findTurn(db, turnId), caller) || !(await holdsWriter(db)))
     throw turnNotFound();
-  await stop(turnServices(db), turnId, {
-    actorId: `channel:${channelId}`,
-    signalId: `channel-stop:${jobId}:${turnId}`,
-  });
+  if (readLoopDeployment())
+    await stop(turnServices(db), turnId, {
+      actorId: `channel:${channelId}`,
+      signalId: `channel-stop:${jobId}:${turnId}`,
+    });
+  else await endLeftTurn(db, turnId);
   return { operationId: turnId, success: true };
 }
 
@@ -95,7 +103,9 @@ export async function inspectTurn(
       stopRequested: false,
       unknownDeviceOperation: await hasUnconfirmedDevice(db, operation),
     };
-  const { found, phase } = await turnServices(db).view({ turnId, visibility: 'owner' });
+  const { found, phase } = readLoopDeployment()
+    ? await turnServices(db).view({ turnId, visibility: 'owner' })
+    : { found: false, phase: '' };
   return {
     phase: found ? (phases[phase] ?? phase) : 'queued',
     stopRequested: false,

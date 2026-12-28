@@ -128,7 +128,7 @@ describe('device completion credentials on the shared callback', () => {
   });
 
   it('checks the legacy secret even when Go is disabled', async () => {
-    vi.stubEnv('LOOP_DEPLOYMENT_ID', undefined);
+    vi.stubEnv('LOOP_WORKER_URL', undefined);
     expect((await post(go)).status).toBe(401);
     vi.stubEnv('DEVICE_GATEWAY_SERVICE_TOKEN', undefined);
     expect((await post(legacy)).status).toBe(503);

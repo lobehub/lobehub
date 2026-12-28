@@ -248,8 +248,10 @@ export const completeMarketConnect = async (request: Request): Promise<Response>
       .catch(() => ({}));
 
     const back = result.redirectUrl ? new URL(result.redirectUrl) : undefined;
-    // The success page only knows how to announce a success, on a self-hosted app too.
-    const hasOwnFailurePage = back && back.pathname !== SUCCESS_PATH;
+    // The success page only knows how to announce a success, on a self-hosted app too,
+    // unless it was asked to end adding an account: that one tells the waiting page.
+    const hasOwnFailurePage =
+      back && (back.pathname !== SUCCESS_PATH || back.searchParams.get('flow') === 'account');
     if (!result.success && !hasOwnFailurePage) {
       log('complete refused: provider=%s status=%d', provider, response.status);
       return finish(
@@ -257,7 +259,11 @@ export const completeMarketConnect = async (request: Request): Promise<Response>
       );
     }
 
-    if (back) return finish(continueTo(back.href));
+    if (back) {
+      if (!result.success && back.pathname === SUCCESS_PATH)
+        back.searchParams.set('reason', 'market_connect_failed' satisfies FailureReason);
+      return finish(continueTo(back.href));
+    }
 
     return finish(redirect(`${SUCCESS_PATH}?${new URLSearchParams({ provider })}`));
   } catch (error) {

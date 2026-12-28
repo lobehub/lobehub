@@ -162,14 +162,17 @@ func TestWorker(t *testing.T) {
 	l := w.login("cli", "cli", nil)
 
 	t.Run("both engines send the same frames", func(t *testing.T) {
+		desktop := w.login("desktop", "desktop", nil)
+		defer desktop.ws.CloseNow()
 		for _, c := range []struct{ id, identifier, api, args, legacy string }{
 			{"file", localSystem, "readFile", `{"path":"a.txt"}`, `"toolCall":{"apiName":"readFile","identifier":"lobe-local-system","type":"tool"}`},
 			{"command", localSystem, "runCommand", `{"command":"echo \"<é>\" && ls"}`, `"completion":{"callbackUrl":"http://127.0.0.1:1/","toolCallId":"command","ttlMs":60000},"toolCall":{"apiName":"runCommand","identifier":"lobe-local-system","type":"tool"}`},
 			{"mcp", "files", "list", `{"dir":"/"}`, ""},
 		} {
 			call := numbered(request(c.identifier, c.api, c.args), c.id)
+			l := l
 			if c.legacy == "" {
-				call.Source = "mcp"
+				call.Source, l = "mcp", desktop
 			}
 			done := w.start(t.Context(), call)
 			fresh, f := l.raw(t)
@@ -182,7 +185,7 @@ func TestWorker(t *testing.T) {
 
 			var old map[string]any
 			if c.legacy == "" {
-				old = map[string]any{"toolCall": map[string]any{"apiName": "list", "arguments": `{"dir":"/"}`, "identifier": "files", "type": "mcp", "params": map[string]any{"type": "stdio", "name": "files", "command": "npx", "args": []string{"-y", "files"}}}}
+				old = map[string]any{"toolCall": map[string]any{"apiName": "list", "arguments": `{"dir":"/"}`, "identifier": "files", "type": "mcp", "params": map[string]any{"type": "stdio", "name": "files", "command": "npx", "args": []string{"-y", "files"}}}, "clientKinds": []string{"desktop"}}
 			} else if err := json.Unmarshal([]byte("{"+c.legacy+"}"), &old); err != nil {
 				t.Fatal(err)
 			} else {
@@ -287,6 +290,9 @@ func TestWorker(t *testing.T) {
 		done := w.start(t.Context(), numbered(request(localSystem, "readFile", `{"path":"a"}`), "both"))
 		l.answer(l.next("tool_call_request").RequestID, `{"content":"from the CLI","success":true}`)
 		expect(t, <-done, "from the CLI", true, "")
+		done = w.start(t.Context(), numbered(request(browser, "listTabs", `{}`), "tabs"))
+		desktop.answer(desktop.next("tool_call_request").RequestID, `{"content":"no tabs","success":true}`)
+		expect(t, <-done, "no tabs", true, "")
 		l.ws.CloseNow()
 		time.Sleep(300 * time.Millisecond)
 		done = w.start(t.Context(), numbered(request(localSystem, "readFile", `{"path":"a"}`), "alone"))
@@ -407,8 +413,8 @@ type moving struct {
 	once sync.Once
 }
 
-func (m *moving) Lookup(ctx context.Context, target device.Target) (device.Info, error) {
-	info, err := m.Client.Lookup(ctx, target)
+func (m *moving) Lookup(ctx context.Context, target device.Target, kinds ...string) (device.Info, error) {
+	info, err := m.Client.Lookup(ctx, target, kinds...)
 	m.once.Do(m.move)
 	return info, err
 }

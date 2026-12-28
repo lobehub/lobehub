@@ -17,6 +17,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { DeletedResourceSchema } from '../types/common.type';
 import { TopicListSchema, TopicSchema, TopicThreadListSchema } from '../types/topic.type';
@@ -34,11 +35,6 @@ vi.mock('@/database/models/rbac', () => ({
 }));
 vi.mock('../middleware/auth', () => ({
   requireAuth: async (_c: any, next: any) => next(),
-}));
-const loop = vi.hoisted(() => ({ deployment: undefined as object | undefined }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
-  ...(await original<object>()),
-  readLoopDeployment: () => loop.deployment,
 }));
 
 const { default: TopicRoutes } = await import('./topics.route');
@@ -129,8 +125,8 @@ describe('topic routes answer their documented payloads', () => {
       return row.metadata?.harness;
     };
     expect(await engineOfNewTopic()).toBeUndefined();
-    loop.deployment = {};
-    expect(await engineOfNewTopic().finally(() => (loop.deployment = undefined))).toBe('go-v1');
+    deployGo();
+    expect(await engineOfNewTopic().finally(() => vi.unstubAllEnvs())).toBe('go-v1');
   });
 
   it('PATCH /:id replaces the metadata a caller may set, and keeps the engine and the live turn', async () => {

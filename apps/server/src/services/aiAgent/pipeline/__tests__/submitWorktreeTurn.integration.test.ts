@@ -11,6 +11,7 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { agents, messages, topics, users } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
 import { submitWorktreeTurn } from '../submitWorktreeTurn';
@@ -23,10 +24,6 @@ vi.mock('@/business/server/execAgentExtensions', () => ({
 }));
 
 const mockAgent = vi.hoisted(() => ({ chatConfig: {} as object }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
-  ...(await original<object>()),
-  readLoopDeployment: () => ({}),
-}));
 vi.mock('../precreatedTopic', () => ({
   resolvePrecreatedTopicSnapshot: async () => ({
     agentConfig: {
@@ -99,6 +96,7 @@ describe('submitWorktreeTurn', () => {
   });
 
   it('reserves a turn of the Go engine for an agent that uses it', async () => {
+    deployGo();
     const input = request();
     const useEngine = (chatConfig: object) => {
       mockAgent.chatConfig = chatConfig;
@@ -113,7 +111,10 @@ describe('submitWorktreeTurn', () => {
     const { topic } = await submitWorktreeTurn(deps, {
       ...input,
       clientCapabilities: ['go-v1'],
-    }).finally(() => useEngine({}));
+    }).finally(async () => {
+      vi.unstubAllEnvs();
+      await useEngine({});
+    });
     expect(topic.metadata!.harness).toBe('go-v1');
     const run = topic.metadata!.scheduledRun as { operationId: string };
     // The engine accepts no other form.

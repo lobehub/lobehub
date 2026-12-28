@@ -23,6 +23,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
+import { registerGoEngine } from '@/database/utils/agentEngine';
 import { branchHead } from '@/database/utils/loopBranch';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -52,6 +53,7 @@ const { deployment } = vi.hoisted(() => {
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
   ...(await original<object>()),
   readLoopDeployment: () => deployment,
+  requireLoopDeployment: () => deployment,
 }));
 vi.mock('@/business/server/agent-share/runtime', async () =>
   (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
@@ -134,6 +136,7 @@ const nothingWritten = async () => {
     );
 };
 
+registerGoEngine(() => true);
 beforeEach(async () => {
   vi.clearAllMocks();
   await db.insert(users).values([{ id: userId }, { id: otherId }]);

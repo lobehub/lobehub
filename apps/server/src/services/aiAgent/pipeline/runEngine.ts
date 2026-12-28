@@ -1,6 +1,8 @@
 import { runsExternalAgent } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 
+import { opensOnGo } from '@/database/utils/agentEngine';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { directCommandId } from '@/server/services/agentLoop/identity';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
 import { startsOnGo, unsupportedRequest } from '@/server/services/agentLoop/start/support';
@@ -46,7 +48,8 @@ const opensConversation = (params: InternalExecAgentParams) =>
 /**
  * Resolve the agent of a run and the engine that executes it.
  *
- * An existing topic names its engine, a new one takes the agent's default. An
+ * An existing topic names its engine, a new one takes the agent's default. A
+ * server without the Go engine runs all of them on the previous one. An
  * external agent (Claude Code, Codex, …) decides its own steps, so there is no
  * loop to run for it: it always takes the previous engine's path, also on a
  * topic bound to the Go engine, whose binding stays for the agents that need it.
@@ -70,7 +73,7 @@ export const resolveRunEngine = async (
     return { agent, engine: 'legacy', replayOnly: false };
 
   // Read an existing topic from the same user-scoped facts as its model pin.
-  // A bound topic stays bound even if its deployment goes offline.
+  // Without the Go engine, a topic that is bound to it goes on with the previous one.
   const { model, provider, topic } = await resolveRunStartingModel(deps, {
     agentConfig,
     modelOverride: params.model,
@@ -80,7 +83,7 @@ export const resolveRunEngine = async (
     topicId,
   });
   const external = runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model });
-  const bound = topic?.metadata?.harness === 'go-v1';
+  const bound = topic?.metadata?.harness === 'go-v1' && !!readLoopDeployment();
   const opens = opensConversation(params);
 
   // A child has the engine of its parent, and was looked up before it got here.
@@ -112,9 +115,12 @@ export const resolveRunEngine = async (
 
   // A lost reply must not turn the original Go command into a second send, also
   // after the default or the agent's kind changed. This check applies without
-  // client-provided topic ids. A topic of the previous engine never ran one.
+  // client-provided topic ids. A topic of the previous engine never ran one, and
+  // neither did a server without the Go engine.
   const retryKey =
-    opens && (bound || !topic) ? directCommandId(params, resolvedAgentId, shareGate) : undefined;
+    opens && (bound || !topic) && readLoopDeployment()
+      ? directCommandId(params, resolvedAgentId, shareGate)
+      : undefined;
   const replayOnly = retryKey ? await wasAccepted(owner, retryKey) : false;
   return { agent, engine: replayOnly ? 'go-v1' : 'legacy', replayOnly };
 };

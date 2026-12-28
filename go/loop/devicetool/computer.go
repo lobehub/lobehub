@@ -77,7 +77,7 @@ func (c *call) computerHelp(ctx context.Context, owner Enrollment) *js.Object {
 	request.Identifier, request.ToolName, request.Arguments = store.FormerComputerUse, "runCommand", js.Stringify(js.Obj("argv", []any{"invoke", "--help"}))
 	request.DeadlineMS, request.TimeoutMS = c.until.UnixMilli(), int64(c.allowed)
 	ask := func() (device.Result, error) {
-		info, err := c.Gateway.Lookup(ctx, request.Target)
+		info, err := c.Gateway.Lookup(ctx, request.Target, c.programs()...)
 		if err != nil || !info.Online {
 			return device.Result{Status: "offline"}, err
 		}

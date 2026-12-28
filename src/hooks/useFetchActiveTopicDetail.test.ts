@@ -24,6 +24,7 @@ const config = vi.hoisted(() => ({
   },
 }));
 vi.mock('@/store/serverConfig', () => ({
+  getServerConfigStoreState: () => config,
   useServerConfigStore: (selector: (state: typeof config) => unknown) => selector(config),
 }));
 
@@ -321,6 +322,7 @@ describe('background runs in the active topic', () => {
   );
 
   it('rechecks a visible Go topic and clears its cached details and transcript on access loss', async () => {
+    config.serverConfig = { goAgentGatewayUrl: 'wss://go.test' };
     const row = { ...topic, metadata: { harness: 'go-v1' as const } };
     useChatStore.setState({ topicDataMap: {}, topicDetailMap: { [topic.id]: row } });
     vi.mocked(scmService.hasWakeTarget).mockResolvedValue(false);
@@ -343,6 +345,24 @@ describe('background runs in the active topic', () => {
     expect(evict.mock.calls[0][0]?.(context)).toBe(true);
     expect(evict.mock.calls[0][0]?.({ ...context, topicId: 'other' })).toBe(false);
     unmount();
+  });
+
+  it('treats a marked topic like any other where Go is not deployed', async () => {
+    const row = { ...topic, metadata: { harness: 'go-v1' as const } };
+    useChatStore.setState({ topicDataMap: {}, topicDetailMap: { [topic.id]: row } });
+    vi.mocked(scmService.hasWakeTarget).mockResolvedValue(false);
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(null);
+    renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const reads = vi.mocked(topicService.getTopicDetail).mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(topicService.getTopicDetail).toHaveBeenCalledTimes(reads);
+    expect(topicSelectors.getTopicById(topic.id)(useChatStore.getState())).toEqual(row);
   });
 
   it.each([

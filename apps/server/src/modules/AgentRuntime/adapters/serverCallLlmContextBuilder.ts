@@ -37,6 +37,7 @@ import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngi
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { mayHaveRunContext, readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
+  heldAgentDocuments,
   loadContextReplays,
   logContextLoss,
   type ReadContextSnapshots,
@@ -302,6 +303,14 @@ export const buildServerCallLlmContext = async ({
     (agentConfig.files ?? []).flatMap((file: { id?: string | null }) => (file.id ? [file.id] : [])),
     agentId,
   );
+  const documentAccess = {
+    agentId: documentAgentId,
+    db: ctx.serverDB,
+    shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+    topicId,
+    userId: ctx.userId!,
+    workspaceId: ctx.workspaceId,
+  };
   const contextEngineInput = {
     ...(replayContext && {
       contextReplay: {
@@ -315,18 +324,8 @@ export const buildServerCallLlmContext = async ({
             : [],
           TaskManagerContextInjector: state.origin?.taskId ? [`task:${state.origin.taskId}`] : [],
         },
-        validateSources: (ids: string[]) =>
-          revokedContextSources(
-            {
-              db: ctx.serverDB,
-              userId: ctx.userId!,
-              workspaceId: ctx.workspaceId,
-              agentId: documentAgentId,
-              shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
-              topicId,
-            },
-            ids,
-          ),
+        findHeldDocuments: (ids: string[]) => heldAgentDocuments(documentAccess, ids),
+        validateSources: (ids: string[]) => revokedContextSources(documentAccess, ids),
         committedSnapshot: snapshots[replayContext.invocationId],
         onHistoryReset: (reset: ContextReplayHistoryReset) =>
           logContextLoss({

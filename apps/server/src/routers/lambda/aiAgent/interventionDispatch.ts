@@ -21,6 +21,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionStateTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { dispatchTurnResolution } from '@/server/services/agentLoop/turn/decide';
@@ -474,7 +475,7 @@ export const dispatchClaimedAgentIntervention = async (
   } = {},
 ): Promise<{ execution?: ExecAgentResult; status: AgentInterventionReviewStatus }> => {
   const { runtimeAction } = resolution;
-  if (isTurn(runtimeAction.operationId))
+  if (isTurn(runtimeAction.operationId) && readLoopDeployment())
     return dispatchTurnResolution(turnServices(ctx.serverDB), resolution, {
       accepts: options,
       actorId: ctx.userId,

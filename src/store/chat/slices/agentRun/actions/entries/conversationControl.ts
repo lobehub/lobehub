@@ -26,8 +26,7 @@ import { type AgentRuntimeType } from '@/store/chat/slices/agentRun/actions/disp
 import { discardStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { type OptimisticUpdateContext } from '@/store/chat/slices/message/actions/optimisticUpdate';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
-import type { Operation } from '@/store/chat/slices/operation/types';
-import { AI_RUNTIME_OPERATION_TYPES } from '@/store/chat/slices/operation/types';
+import { AI_RUNTIME_OPERATION_TYPES, type Operation } from '@/store/chat/slices/operation/types';
 import { type ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type StoreSetter } from '@/store/types';
@@ -37,6 +36,7 @@ import { buildRunLifecycle } from '../lifecycle/buildRunLifecycle';
 import { type RunScope } from '../lifecycle/types';
 import { readClientRunInputs } from './ensureFullHistoryForClientRun';
 import {
+  canAnswerRun,
   shouldUseConfiguredGatewayResume as resolveConfiguredGatewayResume,
   shouldUseGatewayResume as resolveGatewayResume,
 } from './gatewayResume';
@@ -152,7 +152,7 @@ export class ConversationControlActionImpl {
     const first = targets[0];
     if (
       !first?.batchId ||
-      !first.operationId ||
+      !canAnswerRun(first.operationId) ||
       targets.some(
         (target) =>
           !target.toolCallId ||

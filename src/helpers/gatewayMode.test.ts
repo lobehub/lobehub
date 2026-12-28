@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as serverConfigStore from '@/store/serverConfig';
 
-import { operationGatewayUrl, resolveGatewayModeEnabled, routesThroughGo } from './gatewayMode';
+import { operationGatewayUrl, resolveGatewayModeEnabled } from './gatewayMode';
 
 const mockServerConfig = (serverConfig?: {
   agentGatewayUrl?: string;
@@ -30,24 +30,11 @@ describe('resolveGatewayModeEnabled', () => {
   });
 });
 
-describe('Go execution routing', () => {
+describe('operationGatewayUrl', () => {
   const config = {
     agentGatewayUrl: 'https://legacy.example',
     goAgentGatewayUrl: 'https://go.example',
   };
-
-  it('uses the agent default only for new topics', () => {
-    expect(routesThroughGo(config, null, undefined, undefined)).toBe(false);
-    expect(routesThroughGo(config, null, undefined, 'go-v1')).toBe(true);
-    expect(routesThroughGo(undefined, null, undefined, 'go-v1')).toBe(false);
-    expect(routesThroughGo(config, 'old', undefined, 'go-v1')).toBe(false);
-    expect(routesThroughGo(config, 'old', 'legacy', 'go-v1')).toBe(false);
-  });
-
-  it('a topic binding survives rollout changes and endpoint removal', () => {
-    expect(routesThroughGo(undefined, 'bound', 'go-v1', 'legacy')).toBe(true);
-    expect(routesThroughGo(undefined, 'bound', 'go-v1', undefined)).toBe(true);
-  });
 
   it('never falls back to a different gateway', () => {
     expect(operationGatewayUrl(config)).toBe(config.agentGatewayUrl);

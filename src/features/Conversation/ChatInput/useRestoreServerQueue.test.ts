@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { useChatStore } from '@/store/chat';
 
 import { useRestoreServerQueue } from './useRestoreServerQueue';
@@ -47,6 +48,9 @@ describe('useRestoreServerQueue', () => {
   });
 
   it('reads the queue of a thread in a Go topic', () => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'https://go.example',
+    } as never);
     useChatStore.setState({
       topicDetailMap: { 'tpc-go': { id: 'tpc-go', metadata: { harness: 'go-v1' } } as any },
     });

@@ -11,6 +11,7 @@ import { useEffectiveAgencyConfig } from './useEffectiveAgencyConfig';
 const constState = vi.hoisted(() => ({
   deviceGateway: true,
   gatewayMode: true,
+  goGatewayUrl: undefined as string | undefined,
   isDesktop: false,
   sandbox: 'unconfigured' as 'market' | 'onlyboxes' | 'unconfigured',
   trustedClient: true,
@@ -25,6 +26,7 @@ vi.mock('@/helpers/gatewayMode', () => ({
   getGatewayServerConfig: () => ({
     deviceGatewayConfigured: constState.deviceGateway,
     enableMarketTrustedClient: constState.trustedClient,
+    goAgentGatewayUrl: constState.goGatewayUrl,
     sandbox: constState.sandbox,
   }),
   useIsGatewayModeEnabled: () => constState.gatewayMode,
@@ -133,6 +135,7 @@ describe('useEffectiveAgencyConfig', () => {
     managementAccess.canManageAgent = false;
     managementAccess.isAccessLoading = false;
     constState.gatewayMode = true;
+    constState.goGatewayUrl = undefined;
     constState.isDesktop = false;
     constState.sandbox = 'unconfigured';
     constState.deviceGateway = true;
@@ -503,15 +506,18 @@ describe('useEffectiveAgencyConfig', () => {
       });
     });
 
-    it('binds the only online own device of a Go topic with Gateway Mode off', () => {
+    it('binds the only online own device of a Go topic with Gateway Mode off, where Go is deployed', () => {
       constState.gatewayMode = false;
       setupStores({ agencyConfig: {} });
       setDevices([device('laptop')]);
       topicState.topic = { metadata: { harness: 'go-v1' } };
+      const bound = () =>
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+          ?.boundDeviceId;
 
-      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
-
-      expect(result.current.agencyConfig?.boundDeviceId).toBe('laptop');
+      expect(bound()).toBeUndefined();
+      constState.goGatewayUrl = 'https://go.example';
+      expect(bound()).toBe('laptop');
     });
 
     it('leaves the target unset when no own device is online', () => {

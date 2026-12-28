@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { createGroupAgentTopic, resolvePrecreatedTopicSnapshot } from '../pipeline/precreatedTopic';
 
 const { getInfoForAIGeneration, getPreference, isResourceAuthorOrAdmin } = vi.hoisted(() => ({
@@ -71,6 +73,7 @@ describe('createGroupAgentTopic', () => {
   });
 
   it('creates the topic of a group on the previous engine, whatever its supervisor is set to', async () => {
+    deployGo();
     const create = vi.fn().mockResolvedValue({ id: 'topic-new' });
     await expect(
       createGroupAgentTopic(

@@ -23,7 +23,6 @@ import {
   type ExecAgentResult,
   isAgentOperationSettled,
 } from '@lobechat/types';
-import { nanoid } from 'nanoid';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { usesGoHarness } from '@/helpers/agentHarness';
@@ -33,6 +32,7 @@ import {
   resolveGatewayModeEnabled,
 } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
+import { goCommand, hasGoEngine } from '@/helpers/topicHarness';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 import { followRuns } from '@/libs/realtime';
 import { RUN_SETTLE_DELAY_MS } from '@/libs/realtime/hub';
@@ -835,7 +835,7 @@ export class GatewayActionImpl {
     } = params;
 
     const config = getGatewayServerConfig();
-    if (!executionContext.agentShareId && !config?.agentGatewayUrl && !config?.goAgentGatewayUrl) {
+    if (!executionContext.agentShareId && !config?.agentGatewayUrl && !hasGoEngine(config)) {
       throw new Error('[Gateway] Cannot execute agent: serverConfig.agentGatewayUrl is missing');
     }
 
@@ -878,8 +878,7 @@ export class GatewayActionImpl {
       ? undefined
       : agentShareId
         ? shareChatService.execAgentTask({
-            clientCapabilities: ['go-v1'],
-            commandId: clientIds?.userMessageId ?? nanoid(),
+            ...goCommand(config, clientIds?.userMessageId),
             clientIds,
             fileIds,
             parentMessageId,
@@ -1513,7 +1512,7 @@ export class GatewayActionImpl {
       params;
 
     let agentGatewayUrl = operationGatewayUrl(getGatewayServerConfig(), params.engine);
-    if (!agentGatewayUrl && !(agentShareId && params.engine === 'go-v1')) return;
+    if (!agentGatewayUrl) return;
 
     // Skip reconnect if the gateway action already established (or is establishing)
     // a fresh connection for this operation. This prevents a race on new-topic creation
@@ -1621,7 +1620,6 @@ export class GatewayActionImpl {
       observer = ticket.observer;
       token = ticket.token;
       agentGatewayUrl = ticket.visitorGateway ?? agentGatewayUrl;
-      if (!agentGatewayUrl) throw new Error('Missing gateway for this operation');
     } catch (error) {
       // A replacement may have taken ownership while this request failed.
       // Its live marker must not be cleared by the discarded reconnect.

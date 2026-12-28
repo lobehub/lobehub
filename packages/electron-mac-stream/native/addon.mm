@@ -10,6 +10,7 @@
 #import "Cursor.h"
 #import "DisplayInput.h"
 #import "DisplaySource.h"
+#import "KeyCapture.h"
 #import "WindowList.h"
 #import "OpusEncoder.h"
 #import "Pasteboard.h"
@@ -446,6 +447,41 @@ class AudioTap : public Napi::ObjectWrap<AudioTap> {
   bool closed_ = false;
 };
 
+// new KeyCapture(): takes every key from macOS for this app until close(); throws without permission.
+class KeyCaptureWrap : public Napi::ObjectWrap<KeyCaptureWrap> {
+ public:
+  static void Init(Napi::Env env, Napi::Object exports) {
+    Napi::Function fn = DefineClass(env, "KeyCapture", {InstanceMethod("close", &KeyCaptureWrap::Close)});
+    exports.Set("KeyCapture", fn);
+  }
+
+  KeyCaptureWrap(const Napi::CallbackInfo &info) : Napi::ObjectWrap<KeyCaptureWrap>(info) {
+    std::string error;
+    if (!capture_.Start(&error)) Napi::Error::New(info.Env(), error).ThrowAsJavaScriptException();
+  }
+
+ private:
+  Napi::Value Close(const Napi::CallbackInfo &info) {
+    capture_.Stop();
+    return info.Env().Undefined();
+  }
+
+  KeyCapture capture_;
+};
+
+// keyCapturePermissions(): what taking the keyboard needs, checked without prompting.
+Napi::Value KeyCapturePermissionsJs(const Napi::CallbackInfo &info) {
+  Napi::Object out = Napi::Object::New(info.Env());
+  out.Set("inputMonitoring", KeyCapture::HasListenAccess());
+  out.Set("accessibility", KeyCapture::HasPostAccess());
+  return out;
+}
+
+Napi::Value RequestKeyCapturePermissionsJs(const Napi::CallbackInfo &info) {
+  KeyCapture::RequestAccess();
+  return KeyCapturePermissionsJs(info);
+}
+
 // new DisplayInput(); every method runs on the JS thread.
 class DisplayInputWrap : public Napi::ObjectWrap<DisplayInputWrap> {
  public:
@@ -695,6 +731,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   SimulatorInput::Init(env, exports);
   DisplayInputWrap::Init(env, exports);
   AudioTap::Init(env, exports);
+  KeyCaptureWrap::Init(env, exports);
+  exports.Set("keyCapturePermissions", Napi::Function::New(env, KeyCapturePermissionsJs));
+  exports.Set("requestKeyCapturePermissions", Napi::Function::New(env, RequestKeyCapturePermissionsJs));
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("listWindows", Napi::Function::New(env, ListWindowsJs));
   exports.Set("windowFrame", Napi::Function::New(env, WindowFrameJs));

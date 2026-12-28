@@ -1,5 +1,4 @@
 import type {
-  ChatTopicMetadata,
   HeteroSessionImportMessage,
   HeteroSessionImportPayload,
   HeteroSessionImportResult,
@@ -14,14 +13,8 @@ import { agents, messagePlugins, messages, threads, topics } from '../../schemas
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
 import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
+import { withoutEngine } from '../../utils/loopBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
-
-/** Topic metadata of a source without the binding to a turn of the Go engine. */
-const withoutEngine = (metadata: Record<string, any> = {}): ChatTopicMetadata => {
-  const { harness: _harness, harnessUpgrade: _upgrade, loopBranch: _branch, ...rest } = metadata;
-  if (String(rest.runningOperation?.operationId).startsWith('op_go_')) delete rest.runningOperation;
-  return rest;
-};
 
 /** topic clientId convention of an imported session: `<source>-session-<sessionId>` */
 const IMPORT_CLIENT_ID_PREFIXES = ['claude-code-session-', 'codex-session-'];

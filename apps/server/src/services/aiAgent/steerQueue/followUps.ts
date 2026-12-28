@@ -65,7 +65,10 @@ async function queueBehindTurn(
   entry: QueuedFollowUp,
 ): Promise<QueueFollowUpResult> {
   const { behindOperationId, scope } = params;
-  const outcome = await turnFollowUps(ctx.db)?.queue(turnId, entry, scope);
+  const followUps = turnFollowUps(ctx.db);
+  // Nobody runs that turn any more. The message starts the next run, which ends it.
+  if (!followUps) return { queued: false, reason: 'idle' };
+  const outcome = await followUps.queue(turnId, entry, scope);
   if (outcome === 'unknown')
     throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Queue unavailable' });
   if (outcome === 'ended') {
@@ -74,7 +77,7 @@ async function queueBehindTurn(
     if (newest && newest !== turnId) return storeFollowUp(ctx, params, newest, entry);
     return { queued: false, reason: 'idle' };
   }
-  if (outcome !== 'queued') return { queued: false, reason: outcome ?? 'unavailable' };
+  if (outcome !== 'queued') return { queued: false, reason: outcome };
 
   // The turn may have finished just before the message came into the queue.
   if (

@@ -176,7 +176,7 @@ func (h *Hub) handle(ctx context.Context, p packet) response {
 		}
 		epoch = rec.SessionEpoch
 	}
-	route, err := c.resolve(ctx, p.Request.Target, epoch)
+	route, err := c.resolve(ctx, p.Request.Target, epoch, p.Request.ClientKinds...)
 	if err != nil {
 		return response{Error: "route_unavailable"}
 	}

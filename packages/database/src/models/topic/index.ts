@@ -141,6 +141,7 @@ export class TopicModel {
   resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
   findReadableGuestRun = this.withContext(find.findReadableGuestRun);
+  findGuardedTopics = this.withContext(find.findGuardedTopics);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
   findOwnTopicsByIds = this.withContext(find.findOwnTopicsByIds);
@@ -231,6 +232,7 @@ export class TopicModel {
 
   cancelRateLimitContinuation = this.withContext(scheduledRun.cancelRateLimitContinuation);
   armScheduledRun = this.withContext(scheduledRun.armScheduledRun);
+  renameWorktreeStart = this.withContext(scheduledRun.renameWorktreeStart);
   retryWorktreeStart = this.withContext(scheduledRun.retryWorktreeStart);
 
   // **************** Memory extraction *************** //

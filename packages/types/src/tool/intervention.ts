@@ -207,6 +207,11 @@ export const classifyToolInterventionPresentation = (
     return { interactionKind: 'tool_approval', surface: 'form' };
   }
 
+  // The user signs in from the card; approving without it would report a sign-in nobody made.
+  if (identifier === 'lobe-browser' && apiName === 'signIn') {
+    return { interactionKind: 'tool_approval', surface: 'form' };
+  }
+
   // Claude Code / Cursor ACP / Devin ACP / Droid ACP / Qoder expose provider-specific intervention
   // forms (permission, plan, bespoke prompts). They are intentionally kept
   // non-binary even when a newly added API name is not yet known to Web.

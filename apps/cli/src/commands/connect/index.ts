@@ -45,6 +45,7 @@ import {
   rememberGatewayOverride,
   resolveCliDeviceGateway,
 } from '../../device/gatewayEndpoint';
+import { closeAllLocalCredentialProxies } from '../../device/localCredentialProxy';
 import { createLoginReporters } from '../../device/loginReporters';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
@@ -1097,6 +1098,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     managed?.session.stop();
     activity?.stop();
     cleanupAllProcesses();
+    void closeAllLocalCredentialProxies();
     void disposeDeviceMcp();
     // Kill every remote-terminal shell this daemon started, so a stopping
     // `lh connect` does not leave orphaned PTYs behind on the machine.
@@ -1121,6 +1123,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     await Promise.all([
       metricsSampler?.stop({ flushTimeoutMs: SHUTDOWN_METRICS_FLUSH_MS }),
       closeBrowserSessions(browser),
+      closeAllLocalCredentialProxies(),
       disposeDeviceMcp(),
     ]);
     cleanup();

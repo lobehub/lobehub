@@ -1,6 +1,10 @@
 import type { AgentHarness } from '@lobechat/types';
 
-import { getGatewayServerConfig, resolveGatewayModeEnabled } from '@/helpers/gatewayMode';
+import {
+  getGatewayServerConfig,
+  operationGatewayUrl,
+  resolveGatewayModeEnabled,
+} from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 
 import { type GatewayMuxIdentity, isGatewayMuxUnavailable } from './muxRegistry';
@@ -16,8 +20,10 @@ import { type GatewayMuxIdentity, isGatewayMuxUnavailable } from './muxRegistry'
  */
 export const warmupIdentity = (engine?: AgentHarness): GatewayMuxIdentity | undefined => {
   const config = getGatewayServerConfig();
-  if (engine === 'go-v1')
-    return config?.goAgentGatewayUrl ? { engine, gatewayUrl: config.goAgentGatewayUrl } : undefined;
+  if (engine === 'go-v1') {
+    const gatewayUrl = operationGatewayUrl(config, engine);
+    return gatewayUrl ? { engine, gatewayUrl } : undefined;
+  }
 
   if (!config?.agentGatewayUrl || !resolveGatewayModeEnabled() || !canUseGatewayProtocolV2())
     return;

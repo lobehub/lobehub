@@ -1,6 +1,9 @@
 package device
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // link says which program of a device opened a connection. Several can be
 // connected at once, such as `lh connect` next to the desktop app.
@@ -23,6 +26,12 @@ func (l link) of(t Target) link {
 // channels are in order of preference. The desktop app can restart during a
 // turn, for example to update itself.
 var channels = []string{"cli", "cli-dev", "desktop", "desktop-dev"}
+
+// serves tells whether a program of one of the kinds opened the channel. LobeHub
+// Server and the Worker know the same kinds: `cli` and `desktop`.
+func serves(channel string, kinds []string) bool {
+	return len(kinds) == 0 || slices.Contains(channels, channel) && slices.Contains(kinds, strings.TrimSuffix(channel, "-dev"))
+}
 
 func rank(channel string) int {
 	if i := slices.Index(channels, channel); i >= 0 {
@@ -70,9 +79,13 @@ func (c connections) full(t Target) bool {
 	return own >= maxUserSessions || c.count() >= maxSessions
 }
 
-// best is the connection that gets the next call of a device.
-func (c connections) best(t Target) (best *session) {
+// best is the connection that gets the next call of a device. Without kinds any
+// program can run the call.
+func (c connections) best(t Target, kinds ...string) (best *session) {
 	for _, s := range c[t] {
+		if !serves(s.link.Channel, kinds) {
+			continue
+		}
 		if best == nil || rank(s.link.Channel) < rank(best.link.Channel) ||
 			rank(s.link.Channel) == rank(best.link.Channel) && s.SessionEpoch > best.SessionEpoch {
 			best = s

@@ -102,6 +102,30 @@ export const findShareVisitorTopicIds = async (
   return rows.map((row) => row.id);
 };
 
+/**
+ * The topics among `ids` that a creator may not append a message to as the
+ * previous engine does: a visitor's, and one that belongs to the Go engine. One
+ * read for both, as this comes before every message a client writes. Like
+ * {@link findShareVisitorTopicIds}, it says nothing of an id without a row.
+ */
+export const findGuardedTopics = async (ctx: TopicModelContext, ids: string[]) => {
+  if (ids.length === 0) return [];
+  return ctx.db
+    .select({
+      agentId: topics.agentId,
+      id: topics.id,
+      visitor: sql<boolean>`${topics.senderId} is not null`,
+    })
+    .from(topics)
+    .where(
+      and(
+        inArray(topics.id, ids),
+        ctx.workspaceScope(),
+        or(isNotNull(topics.senderId), sql`${topics.metadata}->>'harness' = 'go-v1'`),
+      ),
+    );
+};
+
 export const findByIds = async (ctx: TopicModelContext, ids: string[]): Promise<TopicItem[]> => {
   if (ids.length === 0) return [];
   return ctx.db.query.topics.findMany({

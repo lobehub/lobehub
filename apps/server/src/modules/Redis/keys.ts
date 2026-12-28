@@ -384,6 +384,11 @@ export const RedisKeys = {
      */
     connectorOAuthCompletion: (flowId: string): string => `connector_oauth_completion:v1:${flowId}`,
     /**
+     * A Composio account authorization in progress.
+     * Full key: integrations:composio_account_flow:v1:{flowId}
+     */
+    composioAccountFlow: (flowId: string): string => `composio_account_flow:v1:${flowId}`,
+    /**
      * The commit a public GitHub ref pointed at when it was last resolved.
      * Full key: integrations:github_ref_commit:v1:{owner}/{repo}:{ref}
      */

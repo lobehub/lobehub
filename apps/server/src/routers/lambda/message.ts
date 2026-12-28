@@ -42,7 +42,7 @@ import {
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
 import { guestRunMessageModel, guestRunMessages } from './_helpers/guestRunReader';
-import { assertLegacyMessageTargets } from './_helpers/legacyTurnGuard';
+import { assertLegacyMessageTargets, readGoTopics } from './_helpers/legacyTurnGuard';
 import {
   assertCanViewMessageFilters,
   filterViewableMessageRows,
@@ -222,10 +222,6 @@ export const messageRouter = router({
       // Creates carry no message id, but they DO name a topic: refuse to
       // append creator rows into a visitor transcript (the workspace guard
       // above is a no-op in personal mode, where every share lives).
-      const createdTopicIds = operations.flatMap((op) =>
-        op.type === 'createMessage' && op.message.topicId ? [op.message.topicId] : [],
-      );
-      await assertCreatorTopicTargets(guardCtx(ctx), createdTopicIds);
       await assertLegacyMessageTargets(
         guardCtx(ctx),
         operations.flatMap((op) =>
@@ -339,14 +335,14 @@ export const messageRouter = router({
       await assertCanUseTopicTargets(guardCtx(ctx), [topicId]);
       // Same visitor guard as `addFilesToMessage` above, plus the message ids
       // themselves — compression reads and rewrites their content.
-      await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
+      const [goTopic] = await readGoTopics(guardCtx(ctx), [topicId]);
       await assertCreatorMessageTargets(guardCtx(ctx), messageIds);
 
       try {
         return await ctx.messageService.createCompressionGroup(topicId, messageIds, {
           agentId,
           groupId,
-          requireIdleBranch: true,
+          requireIdleBranch: !!goTopic,
           sourceGroupIds,
           threadId,
           topicId,
@@ -376,7 +372,6 @@ export const messageRouter = router({
         await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
         // Visitor topics carry the creator's userId, so ownership alone would
         // let the creator write into a visitor's private transcript.
-        await assertCreatorTopicTargets(guardCtx(ctx), [input.topicId]);
         await assertLegacyMessageTargets(guardCtx(ctx), [
           { agentId: resolved.agentId, topicId: input.topicId },
         ]);

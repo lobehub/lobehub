@@ -8,6 +8,7 @@ import { messagePlugins, messages, topics } from '../../schemas';
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { markCopiedMessageMetadata } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
+import { copiedTopicMetadata } from '../../utils/loopBranch';
 import { buildWorkspacePayload } from '../../utils/workspace';
 import { readCopySource } from './copyScope';
 import { duplicateIntoGoTopic } from './duplicateIntoGo';
@@ -55,7 +56,7 @@ export const duplicateTopic = async (
             ...originalTopic,
             ...COPIED_TOPIC_USAGE_RESET,
             // Credential cards and the keys allowed on them belong to the source conversation.
-            metadata: withoutTopicCredentials(originalTopic.metadata),
+            metadata: withoutTopicCredentials(copiedTopicMetadata(originalTopic.metadata)),
             clientId: null,
             createdAt: copiedAt,
             id: idGenerator('topics'),

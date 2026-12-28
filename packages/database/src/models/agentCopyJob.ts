@@ -246,13 +246,10 @@ export class AgentCopyJobModel {
         ? !!sourceTopicId
         : !!(newAgentId && sourceAgentId && sourceTopicId);
       if (hasCoordinates) {
-        const sourceTopicExists = await AgentCopyJobModel.sourceTopicExists(
-          trx,
-          source,
-          sourceTopicId!,
-        );
+        const sourceTopic = await AgentCopyJobModel.readSourceTopic(trx, source, sourceTopicId!);
 
-        if (sourceTopicExists) {
+        if (sourceTopic) {
+          const { onGo } = sourceTopic;
           await (group
             ? AgentCopyJobModel.copyGroupTopicContents(trx, {
                 agentIdPairs: (job.payload?.agents ?? []).map((pair): IdPair => [
@@ -261,6 +258,7 @@ export class AgentCopyJobModel {
                 ]),
                 newGroupId: group.newGroupId,
                 newTopicId: next.topicId,
+                onGo,
                 source,
                 sourceTopicId: sourceTopicId!,
                 target,
@@ -268,6 +266,7 @@ export class AgentCopyJobModel {
             : AgentCopyJobModel.copyTopicContents(trx, {
                 newAgentId: newAgentId!,
                 newTopicId: next.topicId,
+                onGo,
                 source,
                 sourceAgentId: sourceAgentId!,
                 sourceTopicId: sourceTopicId!,
@@ -300,14 +299,16 @@ export class AgentCopyJobModel {
     });
   };
 
-  /** Is the queued source topic still there, in the job's source scope? */
-  private static sourceTopicExists = async (
+  /** The queued source topic, when it is still there in the job's source scope. */
+  private static readSourceTopic = async (
     trx: Transaction,
     source: AgentTransferTargetScope,
     sourceTopicId: string,
-  ): Promise<boolean> => {
+  ): Promise<{ onGo: boolean } | undefined> => {
     const [row] = await trx
-      .select({ id: topics.id })
+      .select({
+        onGo: sql<boolean>`coalesce(${topics.metadata}->>'harness' = 'go-v1', false)`,
+      })
       .from(topics)
       .where(
         and(
@@ -319,7 +320,7 @@ export class AgentCopyJobModel {
         ),
       )
       .limit(1);
-    return !!row;
+    return row;
   };
 
   /**
@@ -378,6 +379,8 @@ export class AgentCopyJobModel {
     unit: {
       newAgentId: string;
       newTopicId: string;
+      /** Both the source and its copy belong to the Go engine. */
+      onGo: boolean;
       source: AgentTransferTargetScope;
       sourceAgentId: string;
       sourceTopicId: string;
@@ -445,6 +448,7 @@ export class AgentCopyJobModel {
     await copyMessagesInDatabase({
       agentIdExpr: sql`case when ${messages.agentId} is null or ${messages.agentId} = ${unit.sourceAgentId} then ${unit.newAgentId} else ${messages.agentId} end`,
       executor: trx,
+      goTopicIds: unit.onGo ? [unit.sourceTopicId] : undefined,
       groupId: null,
       messageIdPairs,
       childScope: (table) => buildWorkspaceWhere(sourceCtx, table),
@@ -474,6 +478,8 @@ export class AgentCopyJobModel {
       agentIdPairs: IdPair[];
       newGroupId: string;
       newTopicId: string;
+      /** Both the source and its copy belong to the Go engine. */
+      onGo: boolean;
       source: AgentTransferTargetScope;
       sourceTopicId: string;
       target: AgentTransferTargetScope;
@@ -540,6 +546,7 @@ export class AgentCopyJobModel {
       agentIdExpr: sql`_amap.new_id`,
       agentIdPairs: unit.agentIdPairs,
       executor: trx,
+      goTopicIds: unit.onGo ? [unit.sourceTopicId] : undefined,
       groupId: unit.newGroupId,
       messageIdPairs,
       childScope: (table) => buildWorkspaceWhere(sourceCtx, table),

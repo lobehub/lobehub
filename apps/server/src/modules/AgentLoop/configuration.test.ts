@@ -2,6 +2,7 @@ import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
+import { lacksGo, servesGo } from '@/database/utils/agentEngine';
 
 import { admitsNewTopics, followsAgentEngine } from './admission';
 import {
@@ -9,6 +10,7 @@ import {
   goServesDevices,
   issueLoopGatewayTicket,
   readLoopDeployment,
+  reportLoopConfiguration,
   requireLoopDeployment,
   traceReadService,
 } from './configuration';
@@ -112,6 +114,45 @@ describe('Go deployment policy', () => {
     expect(await answers()).toEqual([false, false, false, false]);
   });
 
+  it('stays off without a worker, whatever else is set, and says nothing', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const url of [undefined, '', ' ']) {
+      const settings = { ...env, LOOP_WORKER_URL: url };
+      expect(readLoopDeployment(settings)).toBeUndefined();
+      reportLoopConfiguration(settings);
+    }
+    reportLoopConfiguration({});
+    reportLoopConfiguration(env);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('names what an incomplete deployment lacks, and never a value', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    reportLoopConfiguration({
+      ...env,
+      INTERNAL_RPC_PORT: undefined,
+      LOOP_DEPLOYMENT_ID: undefined,
+      LOOP_GATEWAY_JWT_SECRET: 'too short',
+    });
+    expect(log).toHaveBeenCalledOnce();
+    expect(log.mock.calls[0]).toEqual([
+      '[AgentLoop] LOOP_WORKER_URL is set, but the Go engine stays off. Missing or invalid: INTERNAL_RPC_PORT, LOOP_DEPLOYMENT_ID, LOOP_GATEWAY_JWT_SECRET',
+    ]);
+    log.mockRestore();
+  });
+
+  it('decides which engine takes a conversation', () => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    expect([servesGo(), lacksGo()]).toEqual([true, false]);
+    vi.stubEnv('LOOP_WORKER_URL', '');
+    expect([servesGo(), lacksGo()]).toEqual([false, true]);
+  });
+
+  it('works on any address, since only the settings count', () => {
+    expect(readLoopDeployment({ ...env, APP_URL: 'https://chat.example.com' })).toBeDefined();
+  });
+
   it('issues only an actor-bound, short-lived gateway ticket', async () => {
     const deployment = readLoopDeployment(env)!;
     expect(deployment.LOOP_GATEWAY_URL).toBe('http://localhost:8001');
@@ -119,6 +160,7 @@ describe('Go deployment policy', () => {
       goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
     });
     expect(getLoopClientConfig(undefined, deployment)).toEqual({});
+    expect(getLoopClientConfig('bob', undefined)).toEqual({});
     const ticket = await issueLoopGatewayTicket('alice', deployment);
     const { payload } = await jwtVerify(
       ticket,

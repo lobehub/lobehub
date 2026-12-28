@@ -236,7 +236,10 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
-  /** Where to follow turns of the Go engine. Set on a server that has it. */
+  /**
+   * Where to follow turns of the Go engine. Sent only by a deployment that has it;
+   * without it the client runs everything on the previous engine (`hasGoEngine`).
+   */
   goAgentGatewayUrl?: string;
   image?: PartialDeep<UserImageConfig>;
   /**

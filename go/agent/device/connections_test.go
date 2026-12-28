@@ -70,6 +70,28 @@ func TestProgramsOfOneDeviceStayConnected(t *testing.T) {
 	}
 }
 
+// A call that only some programs can run goes to one of them, and to no other.
+func TestACallIsForSomePrograms(t *testing.T) {
+	f := start(t, setup(t, nil))
+	asked := func(want uint64, kinds ...string) {
+		t.Helper()
+		if info, err := f.Lookup(f.ctx, owner, kinds...); err != nil || info.Online != (want > 0) || info.SessionEpoch != want {
+			t.Errorf("%v: %+v, want %d: %v", kinds, info, want, err)
+		}
+	}
+	_, unnamed := f.connect(t, "something", "one")
+	asked(unnamed)
+	asked(0, "desktop")
+	_, cli := f.connect(t, "cli", "two")
+	asked(cli)
+	asked(0, "desktop")
+	_, desktop := f.connect(t, "desktop-dev", "three")
+	asked(cli)
+	asked(cli, "desktop", "cli")
+	asked(desktop, "desktop")
+	asked(0, "phone")
+}
+
 func TestTheLatestOfEqualProgramsIsChosen(t *testing.T) {
 	f := start(t, setup(t, nil))
 	first, _ := f.connect(t, "cli", "one")

@@ -1,19 +1,14 @@
 'use client';
 
-import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
-import { stopPropagation } from '@lobehub/ui';
+import { cx, stopPropagation } from '@lobehub/ui';
 import { Command, defaultFilter } from 'cmdk';
-import { CornerDownLeft, MessageSquare } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CornerDownLeft } from 'lucide-react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import { ICON_SIZE } from '@/const/iconSize';
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
-import { useChatStore } from '@/store/chat';
-import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 
 import { buildSearchQueryKey, useCommandMenuAnalytics } from './analytics';
@@ -21,18 +16,23 @@ import AskAgentCommands from './AskAgentCommands';
 import { CommandMenuProvider, useCommandMenuContext } from './CommandMenuContext';
 import CommandFooter from './components/CommandFooter';
 import CommandInput from './components/CommandInput';
-import CommandItem from './components/CommandItem';
 import FilterBar from './components/FilterBar';
+import TopicPreviewPane from './components/TopicPreviewPane';
+import { useIsPreviewViewportWide } from './hooks/useWidePreviewViewport';
 import MainMenu from './MainMenu';
 import SearchResults from './SearchResults';
 import { styles } from './styles';
 import ThemeMenu from './ThemeMenu';
+import type { TopicPreviewTarget } from './types';
 import { useCommandMenu } from './useCommandMenu';
-import { formatSearchResultDate } from './utils/messageSnippet';
 import { cycleTypeFilter, scoreCommandItem } from './utils/searchFilters';
+import {
+  type CommandSelectionState,
+  lookupPreviewTarget,
+  reconcilePreviewSelection,
+} from './utils/topicPreviewTarget';
 
 const CLOSE_ANIMATION_DURATION = 150;
-const RECENT_TOPICS_LIMIT = 6;
 
 interface CommandMenuContentProps {
   isClosing: boolean;
@@ -49,7 +49,6 @@ interface VisibleSearchResults {
  */
 const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }) => {
   const { t } = useTranslation('common');
-  const navigate = useWorkspaceAwareNavigate();
   const {
     handleBack,
     handleSendToSelectedAgent,
@@ -78,7 +77,6 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     setPages,
     setSearch,
     setSelectedAgent,
-    setTimeRangePreset,
     setTypeFilter,
     sortMode,
     timeRangePreset,
@@ -90,17 +88,11 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const showMainMenu =
     isRootView &&
     (isCommandPrefix || (launchMode !== 'search' && !typeFilter && timeRangePreset === 'all'));
-  const showRecentTopicsEmpty =
-    isRootView && launchMode === 'search' && !hasSearch && !isCommandPrefix;
-
-  const recentTopics = useChatStore((s) =>
-    showRecentTopicsEmpty && activeAgentId ? topicSelectors.currentTopics(s) : undefined,
-  );
-  const topRecentTopics = useMemo(
-    // Channel runs may be other people's, and often have no title to show here.
-    () => (recentTopics ?? []).filter((topic) => !topic.channelRun).slice(0, RECENT_TOPICS_LIMIT),
-    [recentTopics],
-  );
+  const isPreviewViewportWide = useIsPreviewViewportWide();
+  const isTopicPreviewMode =
+    isRootView && !isCommandPrefix && (typeFilter === 'topic' || typeFilter === 'message');
+  const showTopicPreviewPane = isTopicPreviewMode && isPreviewViewportWide;
+  const showEmptySearchHint = isRootView && !hasSearch && !isCommandPrefix && !showMainMenu;
 
   const analyticsResultKey = buildSearchQueryKey(
     searchQuery,
@@ -138,8 +130,36 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const dialogContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  // State for controlled selection value (undefined lets cmdk auto-select first item)
-  const [value, setValue] = useState<string | undefined>();
+  const isClosingRef = useRef(isClosing);
+  isClosingRef.current = isClosing;
+  const previewMapRef = useRef<Map<string, TopicPreviewTarget | undefined> | null>(null);
+  // Keep cmdk selection value and preview target atomic so Enter and the preview pane never diverge
+  const [selection, setSelection] = useState<CommandSelectionState>({
+    previewTarget: undefined,
+    value: '',
+  });
+
+  const handlePreviewItemMapChange = useCallback(
+    (
+      map: Map<string, TopicPreviewTarget | undefined>,
+      firstTarget: TopicPreviewTarget | undefined,
+      firstKey: string | undefined,
+    ) => {
+      if (!isTopicPreviewMode) return;
+      previewMapRef.current = map;
+      setSelection((current) => reconcilePreviewSelection(current, map, firstKey, firstTarget));
+    },
+    [isTopicPreviewMode],
+  );
+
+  useEffect(() => {
+    if (!isTopicPreviewMode || !hasSearch) {
+      previewMapRef.current = null;
+      setSelection((current) =>
+        current.previewTarget === undefined ? current : { ...current, previewTarget: undefined },
+      );
+    }
+  }, [hasSearch, isTopicPreviewMode]);
 
   // Explicitly focus the command input on mount because HTML autoFocus inside
   // a dynamically portaled overlay can miss focus after button clicks or hotkeys.
@@ -154,8 +174,17 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   }, []);
 
   const restoreInputFocus = useCallback(() => {
-    requestAnimationFrame(() => inputRef.current?.focus());
+    requestAnimationFrame(() => {
+      if (isClosingRef.current) return;
+      if (dialogContainerRef.current?.querySelector('[role="menu"]')) return;
+      inputRef.current?.focus();
+    });
   }, []);
+
+  const getDropdownFinalFocus = useCallback(
+    () => (isClosingRef.current ? false : (inputRef.current ?? false)),
+    [],
+  );
 
   const handleClearFilters = useCallback(() => {
     searchAnalytics.trackFilterChange();
@@ -178,7 +207,12 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     if (listRef.current) {
       listRef.current.scrollTop = 0;
     }
-    setValue(undefined);
+    const firstEnabled =
+      listRef.current
+        ?.querySelector('[cmdk-item]:not([aria-disabled="true"])')
+        ?.getAttribute('data-value') ?? '';
+    const mapped = lookupPreviewTarget(previewMapRef.current, firstEnabled);
+    setSelection({ previewTarget: mapped, value: firstEnabled });
   }, [search, page, selectedAgent, typeFilter, timeRangePreset, sortMode, activeAgentId]);
 
   // Clear search input when entering a submenu page
@@ -200,16 +234,27 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     [isCommandPrefix],
   );
 
+  const isSearchEmptyOrError =
+    hasSearch &&
+    !isCommandPrefix &&
+    (Boolean(searchError) || (hasVisibleResultCount && (visibleSearchResults?.count ?? 0) === 0));
+  const previewEmptyMode = !hasSearch
+    ? 'search-empty'
+    : isSearchEmptyOrError
+      ? 'no-results'
+      : 'select-topic';
+  const hasActionableItems = !showEmptySearchHint && !isSearchEmptyOrError;
+
   return (
     <div className={styles.overlay} data-closing={isClosing} onClick={onClose}>
       <div ref={dialogContainerRef} onClick={stopPropagation}>
         <Command
           className={styles.commandRoot}
           data-closing={isClosing}
+          data-wide={showTopicPreviewPane || undefined}
           filter={commandFilter}
           shouldFilter={!selectedAgent && !isMentionMode}
-          value={value}
-          onValueChange={setValue}
+          value={selection.value}
           onKeyDown={(e) => {
             // Portaled FilterBar dropdowns bubble React key events here; let menus
             // consume Escape/Tab/arrows without closing the palette or cycling chips.
@@ -242,7 +287,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                 onClose();
               }
             }
-            // Backspace clears active scope/filter chips right-to-left when search is empty
+            // Backspace clears @mention or pops subpages; filter/agent scope stays explicit
             if (e.key === 'Backspace' && !search) {
               if (selectedAgent) {
                 e.preventDefault();
@@ -250,20 +295,16 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
               } else if (pages.length > 0) {
                 e.preventDefault();
                 setPages((prev) => prev.slice(0, -1));
-              } else if (typeFilter) {
-                e.preventDefault();
-                searchAnalytics.trackFilterChange();
-                setTypeFilter(undefined);
-              } else if (timeRangePreset !== 'all') {
-                e.preventDefault();
-                searchAnalytics.trackFilterChange();
-                setTimeRangePreset('all');
-              } else if (activeAgentId) {
-                e.preventDefault();
-                searchAnalytics.trackFilterChange();
-                clearAgentScope();
               }
             }
+          }}
+          onValueChange={(next) => {
+            const mapped = lookupPreviewTarget(previewMapRef.current, next);
+            setSelection((current) =>
+              current.value === next && current.previewTarget === mapped
+                ? current
+                : { previewTarget: mapped, value: next },
+            );
           }}
         >
           <CommandInput
@@ -271,112 +312,96 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             isValidating={isSearchValidating && hasSearch}
             onBack={handleBack}
             onInputChange={searchAnalytics.trackInputChange}
-            onTypeFilterChange={searchAnalytics.trackFilterChange}
           />
 
           {showFilterBar && (
             <FilterBar
+              finalFocusTarget={getDropdownFinalFocus}
               portalContainer={dialogContainerRef}
               onFilterChange={searchAnalytics.trackFilterChange}
               onRestoreFocus={restoreInputFocus}
             />
           )}
 
-          <Command.List ref={listRef}>
-            {/* SearchResults owns all 4 states whenever search is active */}
-            {!(hasSearch && !isCommandPrefix) && !showRecentTopicsEmpty && (
-              <Command.Empty>{t('cmdk.noResults')}</Command.Empty>
-            )}
+          <div className={cx(styles.splitBody, showTopicPreviewPane && styles.splitBodyWide)}>
+            <Command.List ref={listRef}>
+              {/* SearchResults owns all 4 states whenever search is active */}
+              {!(hasSearch && !isCommandPrefix) && !showEmptySearchHint && (
+                <Command.Empty>{t('cmdk.noResults')}</Command.Empty>
+              )}
 
-            {/* Show send command when agent is selected */}
-            {selectedAgent && (
-              <Command.Group>
-                <Command.Item
-                  disabled={!search.trim()}
-                  value="send-to-agent"
-                  onSelect={handleSendToSelectedAgent}
-                >
-                  <AgentAvatar
-                    agentId={selectedAgent.id}
-                    avatar={selectedAgent.avatar}
-                    name={selectedAgent.title}
-                    shape="square"
-                    size={20}
-                  />
-                  <div className={styles.itemContent}>
-                    <div className={styles.itemLabel}>
-                      {t('cmdk.sendToAgent', { agent: selectedAgent.title } as any)}
+              {/* Show send command when agent is selected */}
+              {selectedAgent && (
+                <Command.Group>
+                  <Command.Item
+                    disabled={!search.trim()}
+                    value="send-to-agent"
+                    onSelect={handleSendToSelectedAgent}
+                  >
+                    <AgentAvatar
+                      agentId={selectedAgent.id}
+                      avatar={selectedAgent.avatar}
+                      name={selectedAgent.title}
+                      shape="square"
+                      size={20}
+                    />
+                    <div className={styles.itemContent}>
+                      <div className={styles.itemLabel}>
+                        {t('cmdk.sendToAgent', { agent: selectedAgent.title } as any)}
+                      </div>
                     </div>
-                  </div>
-                  <CornerDownLeft className={styles.icon} />
-                </Command.Item>
-              </Command.Group>
-            )}
+                    <CornerDownLeft className={styles.icon} />
+                  </Command.Item>
+                </Command.Group>
+              )}
 
-            {/* @ mention agent commands */}
-            {!page && !selectedAgent && <AskAgentCommands />}
+              {/* @ mention agent commands */}
+              {!page && !selectedAgent && <AskAgentCommands />}
 
-            {/* Render server search results ABOVE built-in commands */}
-            {isRootView && hasSearch && !isCommandPrefix && (
-              <SearchResults
-                isLoading={isSearching}
+              {/* Render server search results ABOVE built-in commands */}
+              {isRootView && hasSearch && !isCommandPrefix && (
+                <SearchResults
+                  isLoading={isSearching}
+                  isRefreshing={isSearchRefreshing}
+                  results={searchResults}
+                  searchError={searchError}
+                  searchQuery={searchQuery}
+                  typeFilter={typeFilter}
+                  onClearFilters={handleClearFilters}
+                  onClose={onClose}
+                  onPreviewItemMapChange={handlePreviewItemMapChange}
+                  onResultClick={searchAnalytics.trackResultClick}
+                  onRetry={handleRetrySearch}
+                  onSearchAllScope={handleSearchAllScope}
+                  onSetTypeFilter={setTypeFilter}
+                  onTypeFilterChange={searchAnalytics.trackFilterChange}
+                  onVisibleResultCountChange={handleVisibleResultCountChange}
+                />
+              )}
+
+              {/* Empty search view: concise prompt only, no recent-topics list */}
+              {showEmptySearchHint && (
+                <div className={styles.emptyHint}>
+                  {activeAgentId ? t('cmdk.search.emptyHintInAgent') : t('cmdk.search.emptyHint')}
+                </div>
+              )}
+
+              {/* Built-in commands */}
+              {showMainMenu && <MainMenu />}
+
+              {page === 'theme' && <ThemeMenu />}
+            </Command.List>
+
+            {showTopicPreviewPane && (
+              <TopicPreviewPane
+                emptyMode={previewEmptyMode}
                 isRefreshing={isSearchRefreshing}
-                results={searchResults}
-                searchError={searchError}
-                searchQuery={searchQuery}
-                typeFilter={typeFilter}
-                onClearFilters={handleClearFilters}
-                onClose={onClose}
-                onResultClick={searchAnalytics.trackResultClick}
-                onRetry={handleRetrySearch}
-                onSearchAllScope={handleSearchAllScope}
-                onSetTypeFilter={setTypeFilter}
-                onTypeFilterChange={searchAnalytics.trackFilterChange}
-                onVisibleResultCountChange={handleVisibleResultCountChange}
+                target={hasSearch ? selection.previewTarget : undefined}
               />
             )}
+          </div>
 
-            {/* Empty search-mode view: show recent topics in the scoped agent, or a concise hint */}
-            {showRecentTopicsEmpty &&
-              (activeAgentId && topRecentTopics.length > 0 ? (
-                <Command.Group forceMount heading={t('cmdk.search.recentTopics')}>
-                  {topRecentTopics.map((topic) => (
-                    <CommandItem
-                      forceMount
-                      icon={<MessageSquare size={ICON_SIZE.sm} />}
-                      key={topic.id}
-                      title={topic.title || t('cmdk.search.untitledTopic')}
-                      trailingLabel={formatSearchResultDate(topic.updatedAt)}
-                      value={`recent-topic ${topic.id} ${topic.title || ''}`}
-                      variant="detailed"
-                      onSelect={() => {
-                        navigate(AGENT_CHAT_TOPIC_URL(activeAgentId, topic.id));
-                        onClose();
-                      }}
-                    />
-                  ))}
-                </Command.Group>
-              ) : (
-                <div
-                  style={{
-                    fontSize: 13,
-                    opacity: 0.6,
-                    paddingBlock: 36,
-                    paddingInline: 24,
-                    textAlign: 'center',
-                  }}
-                >
-                  {t('cmdk.search.emptyHint')}
-                </div>
-              ))}
-
-            {/* Built-in commands */}
-            {showMainMenu && <MainMenu />}
-
-            {page === 'theme' && <ThemeMenu />}
-          </Command.List>
-
-          <CommandFooter />
+          <CommandFooter hasActionableItems={hasActionableItems} />
         </Command>
       </div>
     </div>

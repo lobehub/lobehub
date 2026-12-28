@@ -2,6 +2,7 @@ import type { DeviceListItem, DeviceScope } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
 import { useState } from 'react';
 
+import type { ManagedDeviceCountQuota } from '@/business/client/hooks/useManagedDeviceQuota';
 import {
   matchesVisibilityFilter,
   type VisibilityFilterValue,
@@ -80,6 +81,35 @@ export const resolveDeviceTabs = ({
     hasTabs && pickedTab && availableTabs.includes(pickedTab) ? pickedTab : defaultTab;
 
   return { activeTab, availableTabs, hasTabs };
+};
+
+export interface ManagedQuotaPill {
+  full: boolean;
+  hasLimit: boolean;
+  label: number | string;
+}
+
+/**
+ * Derive the Cloud tab's count pill and full-quota indicator.
+ * A `0/0` quota (a plan without included cloud machines, with only separately
+ * provisioned devices in the list) falls back to the plain count instead of
+ * rendering `0/0` as quota-exhausted.
+ */
+export const resolveManagedQuotaPill = ({
+  filteredCount,
+  isFiltering,
+  quota,
+}: {
+  filteredCount: number;
+  isFiltering: boolean;
+  quota?: ManagedDeviceCountQuota;
+}): ManagedQuotaPill => {
+  const hasLimit =
+    quota?.limit !== null && quota?.limit !== undefined && (quota.limit > 0 || quota.count > 0);
+  const full = !isFiltering && hasLimit && quota.count >= quota.limit!;
+  const label = !isFiltering && hasLimit ? `${quota.count}/${quota.limit}` : filteredCount;
+
+  return { full, hasLimit, label };
 };
 
 /**

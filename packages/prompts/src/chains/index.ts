@@ -1,5 +1,6 @@
 export * from './abstractChunk';
 export * from './agentCharacterCard';
+export * from './agentCoverPlace';
 export * from './agentSignal/analyzeIntent';
 export * from './agentSignal/selfEvolution';
 export * from './agentSpeakingLines';

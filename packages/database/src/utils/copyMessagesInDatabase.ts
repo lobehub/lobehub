@@ -14,7 +14,6 @@ import {
   messagesFiles,
   messageTranslates,
   messageTTS,
-  topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { loopFieldNames } from './loopMessageMetadata';
@@ -78,6 +77,8 @@ export interface CopyMessagesInDatabaseParams {
   /** Ownership scope applied to each child-table copy (plugins, translates, TTS, file/RAG links) */
   childScope?: (table: ScopedMessageChildTable) => SQL | undefined;
   executor: Pick<LobeChatDatabase, 'execute'>;
+  /** The source topics whose copies belong to the Go engine. */
+  goTopicIds?: string[];
   /** Value for the copied rows' `group_id` */
   groupId: null | string;
   /** Every message to copy; rows outside this map are untouched */
@@ -87,8 +88,6 @@ export interface CopyMessagesInDatabaseParams {
   targetUserId: string;
   targetWorkspaceId: null | string;
   threadIdPairs: IdPair[];
-  /** The copy is a topic of the Go engine whatever its source is. */
-  toGo?: boolean;
   /** New sidebar activity time for a direct copy in the same session. */
   topicCopy?: { copiedAt: Date; sessionId: string | null };
   topicIdPairs: IdPair[];
@@ -159,6 +158,7 @@ export const copyMessagesInDatabase = async ({
   agentIdPairs,
   childScope,
   executor,
+  goTopicIds,
   groupId,
   messageIdPairs,
   targetIdExpr,
@@ -166,7 +166,6 @@ export const copyMessagesInDatabase = async ({
   targetWorkspaceId,
   threadIdPairs,
   topicIdPairs,
-  toGo,
   topicCopy,
 }: CopyMessagesInDatabaseParams) => {
   if (messageIdPairs.length === 0) return;
@@ -178,14 +177,8 @@ export const copyMessagesInDatabase = async ({
 
   // The Go engine keeps the identity of a call across a chain of results, and a
   // copy of its history cannot refer to a run or an approval of the source.
-  await executor.execute(sql`drop table if exists _copy_go_topic`);
-  await executor.execute(sql`
-    create temp table _copy_go_topic on commit drop as
-    select ${topics.id} as id from ${topics}
-    join _copy_topic_id_map on _copy_topic_id_map.source_id = ${topics.id}
-    where ${toGo ? sql`true` : sql`${topics.metadata} ->> 'harness' = 'go-v1'`}
-  `);
-  const inGoTopic = (topicId: SQL) => sql`${topicId} in (select id from _copy_go_topic)`;
+  const inGoTopic = (topicId: SQL) =>
+    goTopicIds?.length ? sql`${topicId} = any(${sql.param(goTopicIds)}::text[])` : sql`false`;
   const isGo = inGoTopic(sql`${messages.topicId}`);
 
   const newMessageId = sql.raw('_copy_msg_id_map.new_id');

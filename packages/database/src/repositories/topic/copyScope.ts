@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { agents, messageGroups, messagePlugins, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { bindsToGo } from '../../utils/agentEngine';
+import { bindsToGo, lacksGo, servesGo } from '../../utils/agentEngine';
 import { selectInlineToolResults } from '../../utils/inlineToolResults';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { messageOwnership, topicOwnership, type TopicRepositoryScope } from './scope';
@@ -51,8 +51,8 @@ export async function readCopySource(
       topic.metadata?.[key],
     ]),
   ) as ChatTopicMetadata;
-  if (topic.metadata?.harness === 'go-v1' || (followAgentEngine && !topic.groupId && row.bindsToGo))
-    metadata.harness = 'go-v1';
+  const follows = servesGo() && followAgentEngine && !topic.groupId && row.bindsToGo;
+  if (!lacksGo() && (topic.metadata?.harness === 'go-v1' || follows)) metadata.harness = 'go-v1';
   // Only a copy for the Go engine knows whether its device was picked by hand.
   else delete metadata.deviceBindingPinned;
   return { metadata, topic };

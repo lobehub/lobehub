@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
+import { wasAccepted } from '@/server/services/agentLoop/start/command';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -12,10 +13,10 @@ import { resolveRunAgent } from './runInit';
 import { resolveRunStartingModel } from './topicModelPin';
 
 vi.mock('@/business/server/agent-run/loopAccess', () => ({ isLoopOpenForNewTopics: vi.fn() }));
-vi.mock('@/server/modules/AgentLoop/configuration', () => ({ readLoopDeployment: vi.fn() }));
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
   resolveProviderRelay: vi.fn(),
 }));
+vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted: vi.fn() }));
 vi.mock('./runInit', () => ({ resolveRunAgent: vi.fn() }));
 vi.mock('./topicModelPin', () => ({ resolveRunStartingModel: vi.fn() }));
 
@@ -39,11 +40,11 @@ const engineOf = async (params: Partial<InternalExecAgentParams>) => {
 };
 
 describe('resolveRunEngine', () => {
+  useGoDeployment();
   beforeEach(() => {
     vi.clearAllMocks();
     releaseUnusedHarness.mockResolvedValue([]);
     vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(true);
-    vi.mocked(readLoopDeployment).mockReturnValue({} as never);
     vi.mocked(resolveProviderRelay).mockResolvedValue(undefined);
     vi.mocked(resolveRunAgent).mockResolvedValue({
       agentConfig: { chatConfig: { newTopicHarness: 'go-v1' } },
@@ -147,14 +148,13 @@ describe('resolveRunEngine', () => {
       vi.mocked(resolveProviderRelay).mockResolvedValue({} as never);
       expect(await engineOf(fresh)).toBe('legacy');
       vi.mocked(resolveProviderRelay).mockResolvedValue(undefined);
-      vi.mocked(readLoopDeployment).mockReturnValue(undefined);
+      vi.unstubAllEnvs();
       expect(await engineOf(fresh)).toBe('legacy');
     });
 
     it('asks nothing about Go for an agent that is not set to it', async () => {
       agent({ chatConfig: {} });
       expect(await engineOf(fresh)).toBe('legacy');
-      expect(readLoopDeployment).not.toHaveBeenCalled();
       expect(isLoopOpenForNewTopics).not.toHaveBeenCalled();
       expect(resolveProviderRelay).not.toHaveBeenCalled();
     });
@@ -162,7 +162,6 @@ describe('resolveRunEngine', () => {
 
   it('keeps a bound topic on Go while no new topics start there', async () => {
     vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
-    vi.mocked(readLoopDeployment).mockReturnValue(undefined);
     expect(await engineOf({})).toBe('go-v1');
     expect(releaseUnusedHarness).not.toHaveBeenCalled();
   });
@@ -175,5 +174,40 @@ describe('resolveRunEngine', () => {
     expect(await engineOf(old)).toBe('legacy');
     expect(releaseUnusedHarness).toHaveBeenLastCalledWith('tpc');
     expect(invalidateTopic).toHaveBeenCalledWith('tpc');
+  });
+
+  it('asks whether the Go engine took the command of a new conversation', async () => {
+    vi.mocked(resolveRunAgent).mockResolvedValue({
+      agentConfig: {},
+      resolvedAgentId: 'agt',
+    } as never);
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({ model: 'gpt-4o' } as never);
+    const run = { appContext: undefined, commandId: 'command', trigger: 'chat' };
+    vi.mocked(wasAccepted).mockResolvedValue(true);
+    expect(await engineOf(run)).toBe('go-v1');
+    expect(wasAccepted).toHaveBeenCalledOnce();
+  });
+
+  describe('where the Go engine is not deployed', () => {
+    beforeEach(() => {
+      vi.unstubAllEnvs();
+      vi.mocked(wasAccepted).mockClear();
+    });
+
+    // The preference may be left from a deployment, copied or written by a tool.
+    it('starts every conversation on the previous engine, without a look at older commands', async () => {
+      vi.mocked(resolveRunStartingModel).mockResolvedValue({ model: 'gpt-4o' } as never);
+      const run = { appContext: undefined, commandId: 'command', trigger: 'chat' };
+      expect(await engineOf(run)).toBe('legacy');
+      expect(wasAccepted).not.toHaveBeenCalled();
+    });
+
+    // Clients that know the Go engine keep sending what only it reads.
+    it('goes on with a conversation of the Go engine on the previous one', async () => {
+      const run = { clientCapabilities: ['go-v1' as const], commandId: 'command', trigger: 'cli' };
+      expect(await engineOf(run)).toBe('legacy');
+      expect(await engineOf({})).toBe('legacy');
+      expect(wasAccepted).not.toHaveBeenCalled();
+    });
   });
 });

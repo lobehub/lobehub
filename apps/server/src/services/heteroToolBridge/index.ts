@@ -891,7 +891,9 @@ export class HeteroToolBridge {
         accessToken: (settings?.market as { accessToken?: string } | undefined)?.accessToken,
         userInfo: { userId: this.run.userId },
       });
-      return await market.getLobehubSkillManifests();
+      return await market.getLobehubSkillManifests({
+        isShareVisitor: !!this.run.agentShareVisitor,
+      });
     } catch (error) {
       log('lobehub skill manifests failed: %O', error);
       return [];

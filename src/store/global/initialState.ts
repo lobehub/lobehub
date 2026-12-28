@@ -30,12 +30,10 @@ export enum SidebarTabKey {
 }
 
 export enum ChatSettingsTabs {
-  Connector = 'connector',
   Graph = 'graph',
   Opening = 'opening',
   Plugin = 'plugin',
   Prompt = 'prompt',
-  Speaking = 'speaking',
 }
 
 export enum GroupSettingsTabs {

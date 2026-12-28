@@ -26,6 +26,17 @@ const visit = (
   );
 };
 
+/** Visits every message and tool call, nested ones included. */
+export const visitReplayNodes = (
+  messages: unknown,
+  onNode: (node: Record<string, unknown>) => void,
+) => {
+  visit(messages, (node) => {
+    onNode(node);
+    return node;
+  });
+};
+
 export const contextReplayMessageIds = (messages: UIChatMessage[]): string[] => {
   const ids = new Set<string>();
   visit(messages, (node) => {

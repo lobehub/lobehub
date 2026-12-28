@@ -64,7 +64,9 @@ type Info struct {
 
 type Request struct {
 	Target
-	CandidateIDs []string        `json:"candidateIds,omitempty"`
+	CandidateIDs []string `json:"candidateIds,omitempty"`
+	// ClientKinds are the programs that a lookup is for, or empty for any.
+	ClientKinds  []string        `json:"clientKinds,omitempty"`
 	Authority    string          `json:"authority,omitempty"`
 	RouteVersion uint64          `json:"routeVersion,omitempty"`
 	SessionEpoch uint64          `json:"sessionEpoch"`
@@ -106,8 +108,15 @@ type Client struct {
 	RequestSecret string
 }
 
-func (c Client) Lookup(ctx context.Context, t Target) (Info, error) {
-	resp, err := c.call(ctx, "lookup", Request{Target: t})
+// Lookup finds the connection that gets a call which only programs of the given
+// kinds can run. Without kinds any program can. The device is offline when none
+// of them is connected.
+func (c Client) Lookup(ctx context.Context, t Target, kinds ...string) (Info, error) {
+	resp, err := c.call(ctx, "lookup", Request{Target: t, ClientKinds: kinds})
+	if err == nil && resp.Info.Authority == "edge" && !serves(resp.Info.Channel, kinds) {
+		// A Worker from before it knew of kinds names the first of all programs.
+		return Info{Target: t}, nil
+	}
 	return resp.Info, err
 }
 

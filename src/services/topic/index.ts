@@ -278,8 +278,8 @@ export class TopicService {
   /** Trashing topics cleans up the worktrees the app created for them. */
   private retiring = async <T>(request: Promise<T>): Promise<T> => {
     const result = await request;
-    notifyTopicRetirement();
     afterTopicsRetired();
+    notifyTopicRetirement();
     return result;
   };
 

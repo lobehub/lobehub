@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { assertLegacyNewTopic, assertLegacyTopic, legacyRunsAgent } from './legacyTurnGuard';
 
 describe('legacy send guard before persistence', () => {
+  useGoDeployment();
   const ids = { agentId: 'a', topicId: 't', userMessageId: 'm' };
   const refused = {
     code: 'PRECONDITION_FAILED',
@@ -39,6 +42,13 @@ describe('legacy send guard before persistence', () => {
     });
     getAgentToolPolicy.mockResolvedValue({});
     await expect(assertLegacyNewTopic({ getAgentToolPolicy }, 'a', ids)).resolves.toBeUndefined();
+  });
+
+  it('reads no agent where the Go engine is not deployed', async () => {
+    vi.unstubAllEnvs();
+    const getAgentToolPolicy = vi.fn();
+    await expect(assertLegacyNewTopic({ getAgentToolPolicy }, 'a', ids)).resolves.toBeUndefined();
+    expect(getAgentToolPolicy).not.toHaveBeenCalled();
   });
 
   it('lets an external agent write, whatever its default and its topic say', async () => {

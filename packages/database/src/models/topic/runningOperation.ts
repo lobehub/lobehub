@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { agentOperations, type TopicItem, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { lacksGo } from '../../utils/agentEngine';
 import type { TopicModelContext } from './context';
 import type {
   RunningOperation,
@@ -453,7 +454,12 @@ export const isRunningOperationAlive = async (
   if (!LIVE_OPERATION_STATUSES.has(operation.status)) return false;
   // The Go turn has a durable lease, a separate parked deadline, and a
   // deployment-local watchdog. The wall age of the op is not its liveness.
-  if (runningOperation.engine === 'go-v1' && runningOperation.operationId.startsWith('op_go_'))
+  // Without that engine nobody keeps the lease, so its turns age like any run.
+  if (
+    runningOperation.engine === 'go-v1' &&
+    runningOperation.operationId.startsWith('op_go_') &&
+    !lacksGo()
+  )
     return true;
   if (UNBOUNDED_OPERATION_STATUSES.has(operation.status)) return true;
 

@@ -21,6 +21,7 @@ import {
   userConnectors,
   users,
 } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { execAgent as hostExecAgent } from '@/server/router-hono/agent/handlers/execAgent';
 import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
 import { createDigestRunStarter } from '@/server/services/agentIdentity/wake/digest';
@@ -38,17 +39,10 @@ import { TaskRunnerService } from '@/server/services/taskRunner';
  * Every case goes through the code of its entry and a real database. Only the two engines are
  * stubbed: what they are handed is where this decision ends.
  */
-const { deployment, gate, vault } = vi.hoisted(() => {
+const { gate, vault } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   return {
-    deployment: {
-      LOOP_DEPLOYMENT_ID: 'test',
-      LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
-      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://127.0.0.1:9',
-    },
-    gate: { deployed: true, open: true },
+    gate: { open: true },
     vault: {
       decrypt: async (text: string) => ({ plaintext: text.slice(7), wasAuthentic: true }),
       encrypt: async (text: string) => 'sealed:' + text,
@@ -71,10 +65,6 @@ vi.mock('@/database/core/db-adaptor', async () => {
   const { getTestDB: open } = await import('@/database/core/getTestDB');
   return { getServerDB: open };
 });
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
-  ...(await original<object>()),
-  readLoopDeployment: () => (gate.deployed ? deployment : undefined),
-}));
 vi.mock('@/business/server/agent-run/loopAccess', () => ({
   isLoopOpenForNewTopics: async () => gate.open,
 }));
@@ -371,7 +361,8 @@ const startedOn = async (start: () => Promise<Started>) => {
 };
 
 beforeEach(async () => {
-  Object.assign(gate, { deployed: true, open: true });
+  deployGo();
+  gate.open = true;
   vi.spyOn(AgentRuntimeService.prototype, 'createOperation').mockImplementation(
     async ({ operationId }) => ({ autoStarted: true, operationId, success: true }),
   );
@@ -385,6 +376,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   attachCreatorOperation.mockClear();
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
@@ -406,7 +398,7 @@ describe('while no new topic may start there', () => {
 
 describe('on a server without the Go engine', () => {
   it.each(cases)('$name → legacy', async ({ start }) => {
-    gate.deployed = false;
+    vi.unstubAllEnvs();
     expect(await startedOn(start)).toBe('legacy');
   });
 });
