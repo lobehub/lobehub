@@ -9,7 +9,6 @@ import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
-import PageMetaBar from '@/features/PageEditor/PageMetaBar';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useRegisterFilesHotkeys } from '@/hooks/useHotkeys';
 import { usePermission } from '@/hooks/usePermission';
@@ -37,6 +36,8 @@ import LockedAlert from './LockedAlert';
 import LockStatusBanner from './LockStatusBanner';
 import { PageAgentProvider } from './PageAgentProvider';
 import { PageEditorProvider } from './PageEditorProvider';
+import { PageFindContext, usePageFindBar } from './PageFind';
+import PageMetaBar from './PageMetaBar';
 import { PageScrollContainerContext } from './pageScrollContainer';
 import RightPanel from './RightPanel';
 import { usePageAgentPanelControl } from './RightPanel/OverrideContext';
@@ -80,6 +81,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
     paddingBlock: 24,
     paddingInline: 24,
+  },
+  bodyViewport: {
+    minHeight: 0,
+    overflow: 'hidden',
+    position: 'relative',
   },
   contentWrapper: {
     containerType: 'inline-size',
@@ -186,6 +192,16 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   const editorPaneRef = useRef<HTMLDivElement>(null);
   const contentWrapperRef = useRef<HTMLDivElement>(null);
   const editorContentRef = useRef<HTMLDivElement>(null);
+  const {
+    bar: findBar,
+    bodyRootRef,
+    openFind,
+  } = usePageFindBar({
+    disabled: isHtmlPage,
+    documentId,
+    hostRef: editorPaneRef,
+    scrollContainerRef: contentWrapperRef,
+  });
   const contentTypography = usePageContentTypography();
   const editorContentStyle = useMemo(
     () => ({
@@ -402,64 +418,69 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
       }}
     >
       {!fullWidthHeader && headerSlot}
-      <Flexbox
-        horizontal
-        height={'100%'}
-        ref={contentWrapperRef}
-        style={styles.contentWrapper}
-        width={'100%'}
-        onScroll={handleEditorScroll}
-      >
-        {isHtmlPage ? (
-          // An artifact is a finished, self-styled page: it gets the pane's full
-          // width instead of the reading column, and no editable title above it
-          // (the header carries the title; the HTML has its own heading).
-          <Flexbox flex={1} gap={24} ref={editorContentRef} style={styles.artifactContent}>
-            <HtmlPageBody />
-            <WideScreenContainer>
-              {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
-              <DocumentComments />
-            </WideScreenContainer>
-          </Flexbox>
-        ) : (
-          <WideScreenContainer
-            minWidth={PAGE_COLUMN_WIDTH}
-            wrapperStyle={{ cursor: editable ? 'text' : 'default' }}
-            onChange={notifyEditorLayoutChange}
-            onClick={handleBlankAreaClick}
-          >
-            <Flexbox
-              flex={1}
-              lang={contentTypography.lang}
-              ref={editorContentRef}
-              style={editorContentStyle}
-              {...{ [GUTTER_COLUMN_ATTRIBUTE]: true }}
-            >
-              <TitleSection />
-              <PageMetaBar />
-              {/* Surfaces local heartbeat health (unstable/lost) for the holder.
-                  Suppressed when LockedAlert is showing — see LockStatusBanner. */}
-              <LockStatusBanner />
-              {/* Prominent in-body notice when another member holds the lock; the
-                  compact status badge lives in the Header (EditingIndicator). */}
-              <LockedAlert />
-              {/* Plan page-size limit past the limit (below it the header shows usage),
-                  stacked over the room's notice. A block box, so the banners'
-                  margins collapse as they did side by side. */}
-              <div style={styles.stickyNotices}>
-                <RoomSizeLimitBanner documentId={documentId} />
-                <CollabBlockedBanner />
-              </div>
-              <EditorCanvas askCopilotTarget={askCopilotTarget} />
-              {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}
-              {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
-              <DocumentComments />
+      <Flexbox flex={1} style={styles.bodyViewport} width={'100%'}>
+        <Flexbox
+          horizontal
+          height={'100%'}
+          ref={contentWrapperRef}
+          style={styles.contentWrapper}
+          width={'100%'}
+          onScroll={handleEditorScroll}
+        >
+          {isHtmlPage ? (
+            // An artifact is a finished, self-styled page: it gets the pane's full
+            // width instead of the reading column, and no editable title above it
+            // (the header carries the title; the HTML has its own heading).
+            <Flexbox flex={1} gap={24} ref={editorContentRef} style={styles.artifactContent}>
+              <HtmlPageBody />
+              <WideScreenContainer>
+                {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
+                <DocumentComments />
+              </WideScreenContainer>
             </Flexbox>
-          </WideScreenContainer>
-        )}
+          ) : (
+            <WideScreenContainer
+              minWidth={PAGE_COLUMN_WIDTH}
+              wrapperStyle={{ cursor: editable ? 'text' : 'default' }}
+              onChange={notifyEditorLayoutChange}
+              onClick={handleBlankAreaClick}
+            >
+              <Flexbox
+                flex={1}
+                lang={contentTypography.lang}
+                ref={editorContentRef}
+                style={editorContentStyle}
+                {...{ [GUTTER_COLUMN_ATTRIBUTE]: true }}
+              >
+                <TitleSection />
+                <PageMetaBar />
+                {/* Surfaces local heartbeat health (unstable/lost) for the holder.
+                    Suppressed when LockedAlert is showing — see LockStatusBanner. */}
+                <LockStatusBanner />
+                {/* Prominent in-body notice when another member holds the lock; the
+                    compact status badge lives in the Header (EditingIndicator). */}
+                <LockedAlert />
+                {/* Plan page-size limit past the limit (below it the header shows usage),
+                    stacked over the room's notice. A block box, so the banners'
+                    margins collapse as they did side by side. */}
+                <div style={styles.stickyNotices}>
+                  <RoomSizeLimitBanner documentId={documentId} />
+                  <CollabBlockedBanner />
+                </div>
+                <div ref={bodyRootRef} style={{ display: 'contents' }}>
+                  <EditorCanvas askCopilotTarget={askCopilotTarget} />
+                </div>
+                {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}
+                {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
+                <DocumentComments />
+              </Flexbox>
+            </WideScreenContainer>
+          )}
+        </Flexbox>
+        {findBar}
+        {!isHtmlPage && <TableOfContents editor={editor} scrollRef={contentWrapperRef} />}
+        {documentId && <DiffAllToolbar documentId={documentId} editor={editor} />}
       </Flexbox>
-      {!isHtmlPage && <TableOfContents editor={editor} scrollRef={contentWrapperRef} />}
-      {documentId && <DiffAllToolbar documentId={documentId} editor={editor} />}
     </Flexbox>
   );
 
@@ -467,15 +488,17 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   // toggle, the list below the body and the panel beside it share one set of
   // caches, and the panel's cards follow the body pane's scroll.
   const withComments = (node: ReactNode) => (
-    <PageScrollContainerContext value={contentWrapperRef}>
-      <DocumentCommentsProvider
-        documentId={documentId}
-        paneRef={contentWrapperRef}
-        panelAvailable={showRightPanel}
-      >
-        {node}
-      </DocumentCommentsProvider>
-    </PageScrollContainerContext>
+    <PageFindContext value={isHtmlPage ? null : openFind}>
+      <PageScrollContainerContext value={contentWrapperRef}>
+        <DocumentCommentsProvider
+          documentId={documentId}
+          paneRef={contentWrapperRef}
+          panelAvailable={showRightPanel}
+        >
+          {node}
+        </DocumentCommentsProvider>
+      </PageScrollContainerContext>
+    </PageFindContext>
   );
 
   if (fullWidthHeader) {
