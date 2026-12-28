@@ -18,9 +18,9 @@ const { fork, pushUpdate, state } = vi.hoisted(() => ({
   state: { update: new Uint8Array() },
 }));
 
+// A 10-byte limit: a body over 11 bytes that grows is refused.
 vi.mock('@/business/server/document/writeLimit', () => ({
-  checkDocumentCharLimit: async ({ charCount }: { charCount: number }) =>
-    charCount > 10 ? { allowed: false, limit: 10, plan: 'free' } : { allowed: true },
+  checkDocumentSizeLimit: async () => ({ limit: 10, plan: 'free' }),
 }));
 
 vi.mock('@/server/services/document', () => ({
@@ -54,21 +54,24 @@ const writerOf = (writeSource: PageWriter['writeSource']): PageWriter => ({
   writeSource,
 });
 
-/** Opens a session whose page is `before` long, then edits it to `after`. */
+/**
+ * Opens a session whose body serializes to `before` + 2 bytes (a JSON string of
+ * that many characters), then edits it to `after` + 2.
+ */
 const commitWith = async (
   writeSource: PageWriter['writeSource'],
   before: number,
   after: number,
 ) => {
-  fork.editor.export.mockReturnValueOnce({ markdown: 'x'.repeat(before) });
+  fork.editor.export.mockReturnValueOnce({ editorData: 'x'.repeat(before), markdown: '' });
   const session = await new RoomPageSessions({} as any, writerOf(writeSource)).openLiveSession(
     'doc_1',
   );
-  fork.editor.export.mockReturnValue({ markdown: 'x'.repeat(after) });
+  fork.editor.export.mockReturnValue({ editorData: 'x'.repeat(after), markdown: '' });
   return session!.commit();
 };
 
-describe('RoomPageSessions character limit', () => {
+describe('RoomPageSessions size limit', () => {
   beforeEach(() => {
     pushUpdate.mockReset();
     fork.editor.export.mockReset();
@@ -85,6 +88,11 @@ describe('RoomPageSessions character limit', () => {
     expect(pushUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it('allows a commit that grows the page into the grace band', async () => {
+    await expect(commitWith('agent', 5, 9)).resolves.toBe(true);
+    expect(pushUpdate).toHaveBeenCalledTimes(1);
+  });
+
   it('allows a commit under the limit', async () => {
     await expect(commitWith('user', 2, 8)).resolves.toBe(true);
     expect(pushUpdate).toHaveBeenCalledTimes(1);
@@ -97,15 +105,15 @@ describe('RoomPageSessions character limit', () => {
   });
 });
 
-describe('RoomPageSessions.persistAs character limit', () => {
+describe('RoomPageSessions.persistAs size limit', () => {
   const openSession = async () => {
-    fork.editor.export.mockReturnValue({ markdown: 'x' });
+    fork.editor.export.mockReturnValue({ editorData: 'x', markdown: 'x' });
     return (await new RoomPageSessions({} as any, writerOf('user')).openLiveSession('doc_1'))!;
   };
 
   it('reports a version refused for its length instead of a saved one', async () => {
     const refusal = new TRPCError({
-      cause: { data: { actual: 20, code: 'DocumentCharLimitExceeded', limit: 10 } },
+      cause: { data: { bodyBytes: 20, code: 'DocumentSizeLimitExceeded', limit: 10 } },
       code: 'BAD_REQUEST',
     });
     vi.mocked(persistPageState).mockRejectedValue(refusal);

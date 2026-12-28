@@ -352,6 +352,22 @@ describe('PageCollabProvider on a Loro room', () => {
     expect(onStatus).not.toHaveBeenCalledWith('error');
   });
 
+  // A room full on join holds the page and maybe edits it has not stored: the page
+  // is in it, so it leaves the way a member who filled it up does (the room drop).
+  it('reports a room full on join after it synced', () => {
+    const order: string[] = [];
+    const { deliver, provider, ready } = open({
+      onBlocked: () => order.push('blocked'),
+      onStatus: (status: string) => order.push(status),
+    });
+
+    provider.connect();
+    ready();
+    deliver(synced({ capacity: 'full' }));
+
+    expect(order.filter((event) => event !== 'connecting')).toEqual(['synced', 'blocked']);
+  });
+
   it('reports a deleted page as blocked instead of a sync failure', () => {
     const onBlocked = vi.fn();
     const onFailure = vi.fn();

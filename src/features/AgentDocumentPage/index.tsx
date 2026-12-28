@@ -8,7 +8,7 @@ import { useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { type ComposerTarget, createComposerTarget } from '@/features/Conversation/types';
-import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
+import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
 import FloatingChatPanel from '@/features/FloatingChatPanel';
 import { useDocumentChatTopic } from '@/features/FloatingChatPanel/useDocumentChatTopic';
@@ -188,7 +188,7 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
           <EditorProvider>
             {header}
             <Flexbox paddingInline={16}>
-              <CharLimitBanner documentId={documentId} />
+              <SizeLimitBanner documentId={documentId} />
             </Flexbox>
             <Flexbox flex={1} style={{ minHeight: 0 }}>
               <SourceEditor documentId={documentId} key={documentId} readOnly={reading} />

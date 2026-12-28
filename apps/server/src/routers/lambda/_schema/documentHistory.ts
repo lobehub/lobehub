@@ -1,3 +1,4 @@
+import type { DocumentSizeInfo } from '@lobechat/types';
 import { z } from 'zod';
 
 /**
@@ -114,6 +115,8 @@ export interface UpdateDocumentOutput {
   historyAppended: boolean;
   id: string;
   savedAt?: string;
+  /** The stored body's size against its per-document limit; absent from older servers. */
+  size?: DocumentSizeInfo;
   updatedAt: string;
 }
 

@@ -2,6 +2,7 @@ import { shouldVirtualize } from '@lobehub/editor';
 import { useMemo, useState } from 'react';
 
 import { useDocumentStore } from '@/store/document';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { usePageEditorStore } from '../store';
 
@@ -23,15 +24,18 @@ interface Decision {
  * page moves to the virtualized surface once: the body is being replaced by that
  * row anyway. Never after the page was edited here, where a remount would drop
  * the caret, and never back to the standard surface.
+ *
+ * Long pages virtualize only behind the `large_document` flag.
  */
 export const usePageVirtualization = (documentId: string | undefined): boolean => {
+  const enabled = useServerConfigStore(serverConfigSelectors.enableLargeDocument);
   const [decided, setDecided] = useState<Decision>();
   const current = decided?.documentId === documentId ? decided : undefined;
   const open = !!current && !current.settled && !!documentId;
 
   // Read only until decided: the selector then stops walking the body on every change.
   const loaded = useDocumentStore((s) => {
-    if (current || !documentId) return;
+    if (!enabled || current || !documentId) return;
     const doc = s.documents[documentId];
     if (!doc) return;
     return shouldVirtualize(doc.editorData);
@@ -51,6 +55,7 @@ export const usePageVirtualization = (documentId: string | undefined): boolean =
     [serverBody],
   );
 
+  if (!enabled) return false;
   if (current) {
     if (!open) return current.value;
     if (dirty || editedInRoom) {
