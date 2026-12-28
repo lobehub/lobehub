@@ -8,9 +8,13 @@ import {
   isNotNull,
   isNull,
   like,
+  lt,
   lte,
   ne,
+  notExists,
+  notInArray,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 
@@ -30,6 +34,7 @@ import { buildWorkspaceWhere } from '../../../utils/workspace';
 import { deriveAgentDocumentFields } from '../deriveFields';
 import { canReadDocument, parseLoadRules, resolveDocumentAudience } from '../policy';
 import {
+  AgentAccess,
   type AgentDocument,
   type AgentDocumentContextQueryOptions,
   type AgentDocumentContextRow,
@@ -178,6 +183,38 @@ export async function findContextByAgent(
   agentId: string,
   options?: AgentDocumentContextQueryOptions,
 ): Promise<AgentDocumentContextRow[]> {
+  if (!options?.excludeProgressive) return selectContextRows(ctx, agentId);
+
+  // The load policy is filtered on the binding, where an index covers it. Asking for
+  // "always, or a folder" in one query has to join every document of the agent to learn
+  // its type, only to drop nearly all of them.
+  const rows = await selectContextRows(
+    ctx,
+    agentId,
+    eq(agentDocuments.policyLoad, PolicyLoad.ALWAYS),
+  );
+  const known = new Set(rows.map((row) => row.documentId));
+  const parentIds = [
+    ...new Set(rows.flatMap(({ parentId }) => (parentId && !known.has(parentId) ? parentId : []))),
+  ];
+  if (parentIds.length === 0) return rows;
+
+  const folders = await selectContextRows(
+    ctx,
+    agentId,
+    and(
+      inArray(agentDocuments.documentId, parentIds),
+      eq(documents.fileType, DOCUMENT_FOLDER_TYPE),
+    ),
+  );
+  return [...rows, ...folders];
+}
+
+async function selectContextRows(
+  ctx: AgentDocumentContext,
+  agentId: string,
+  filter?: SQL,
+): Promise<AgentDocumentContextRow[]> {
   const results = await ctx.db
     .select({
       doc: {
@@ -230,14 +267,7 @@ export async function findContextByAgent(
         agentDocOwnership(ctx),
         eq(agentDocuments.agentId, agentId),
         isNull(agentDocuments.deletedAt),
-        ...(options?.excludeProgressive
-          ? [
-              or(
-                eq(agentDocuments.policyLoad, PolicyLoad.ALWAYS),
-                eq(documents.fileType, DOCUMENT_FOLDER_TYPE),
-              ),
-            ]
-          : []),
+        filter,
       ),
     )
     .orderBy(desc(agentDocuments.updatedAt));
@@ -359,6 +389,120 @@ export async function listBindingStatesByRefs(
       ? { ...row, accessSelf: 0 }
       : row,
   );
+}
+
+/** `refs` as rows of `ref(value)`: one JSON parameter, so the statement never grows with them. */
+const refRows = (refs: string[]) =>
+  sql`json_array_elements_text(${JSON.stringify(refs)}::json) AS ref(value)`;
+
+const isReadableBinding = () => sql`(${agentDocuments.accessSelf} & ${AgentAccess.READ}) <> 0`;
+
+/**
+ * Which of `refs` this conversation has no readable binding of `agentId` for.
+ *
+ * Use when:
+ * - Checking references that are expected to be fine on every model call.
+ *   {@link listBindingStatesByRefs} returns a row per reference; this returns only the ones
+ *   that lost access.
+ *
+ * Expects:
+ * - `refs` mixes `documents.id` values and `agent_documents.id` UUIDs.
+ *
+ * Returns:
+ * - The refs, as given, whose binding is gone, lost READ access, is outside the caller's
+ *   scope, or is `private` in a conversation other people can see. A soft-deleted binding that
+ *   is still readable is not one of them: deleting a document is not losing permission to it.
+ */
+export async function listUnreadableRefs(
+  ctx: AgentDocumentContext,
+  agentId: string,
+  refs: string[],
+): Promise<string[]> {
+  const unreadable = async (ids: string[], matchesRef: SQL) => {
+    if (ids.length === 0) return [];
+    // A scalar subquery and not NOT EXISTS: the planner turns the latter into a hash anti join
+    // that reads every document of the agent, however few refs are asked about.
+    const readableBinding = ctx.db
+      .select({ id: agentDocuments.id })
+      .from(agentDocuments)
+      .where(
+        and(
+          matchesRef,
+          agentDocOwnership(ctx),
+          eq(agentDocuments.agentId, agentId),
+          isReadableBinding(),
+        ),
+      )
+      .limit(1);
+    const rows = await ctx.db
+      .select({ ref: sql<string>`ref.value` })
+      .from(refRows(ids))
+      .where(isNull(sql`(${readableBinding})`));
+    return rows.map((row) => row.ref);
+  };
+
+  const unique = [...new Set(refs)];
+  const [bindingIds, documentIds] = await Promise.all([
+    unreadable(
+      unique.filter((ref) => isUuid(ref)),
+      sql`${agentDocuments.id} = ref.value::uuid`,
+    ),
+    unreadable(
+      unique.filter((ref) => !isUuid(ref)),
+      sql`${agentDocuments.documentId} = ref.value`,
+    ),
+  ]);
+  return [...bindingIds, ...documentIds];
+}
+
+/**
+ * Which of these bindings an earlier prompt may have shown, given what it is known to have listed.
+ *
+ * Use when:
+ * - Reducing a recorded list of every document an agent had to what its prompts could contain.
+ *   A document that stayed progressive only ever appears as an index row; its body is read
+ *   through a tool, which records its own source.
+ *
+ * Expects:
+ * - `agentIds` are the agents whose documents the list may hold.
+ * - `listedDocumentIds` are `documents.id` values the prompts name, such as a folder row.
+ * - `unchangedSince` is no later than the first of those prompts.
+ *
+ * Returns:
+ * - Every id that is not provably unseen: `always` or disabled now, changed since
+ *   `unchangedSince` (the load policy may be what changed), backing a listed document, no
+ *   longer readable, or gone.
+ */
+export async function listPossiblyInjectedBindingIds(
+  ctx: AgentDocumentContext,
+  bindingIds: string[],
+  options: { agentIds: string[]; listedDocumentIds: string[]; unchangedSince: Date },
+): Promise<string[]> {
+  const ids = [...new Set(bindingIds)];
+  if (ids.length === 0 || options.agentIds.length === 0) return ids;
+
+  const unseen = ctx.db
+    .select({ id: agentDocuments.id })
+    .from(agentDocuments)
+    .where(
+      and(
+        sql`${agentDocuments.id} = ref.value::uuid`,
+        agentDocOwnership(ctx),
+        inArray(agentDocuments.agentId, options.agentIds),
+        eq(agentDocuments.policyLoad, PolicyLoad.PROGRESSIVE),
+        lt(agentDocuments.updatedAt, options.unchangedSince),
+        isReadableBinding(),
+        options.listedDocumentIds.length > 0
+          ? notInArray(agentDocuments.documentId, options.listedDocumentIds)
+          : undefined,
+      ),
+    );
+  // The list holds most of the agent's documents, so reading them as one set is right here.
+  const rows = await ctx.db
+    .select({ ref: sql<string>`ref.value` })
+    .from(refRows(ids))
+    .where(notExists(unseen));
+  return rows.map((row) => row.ref);
 }
 
 /**

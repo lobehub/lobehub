@@ -28,6 +28,11 @@ export interface ContextReplaySnapshot {
   createdBy?: string;
   executionBinding?: ContextReplayExecutionBinding;
   historyStartId?: string;
+  /**
+   * Its sources, inherited ones included, name only what a prompt showed. Absent on snapshots
+   * that may still list every document of the agent.
+   */
+  injectedSourcesOnly?: boolean;
   invalidated?: boolean;
   invocationId: string;
   parentSnapshotId?: string;
@@ -57,6 +62,13 @@ export interface ContextReplayInput {
   committedSnapshot?: ContextReplaySnapshot;
   executionBinding?: ContextReplayExecutionBinding;
   historyStartId?: string;
+  /**
+   * Agent document and folder ids this build checked and may inject. Set by the engine, never
+   * by the host; the document injectors render nothing outside it.
+   */
+  injectableDocumentRefs?: ReadonlySet<string>;
+  /** Whether every earlier snapshot this build inherits from is `injectedSourcesOnly` too. */
+  injectedSourcesOnly?: boolean;
   invocationId: string;
   /**
    * Called once when this build drops the history before the latest user turn. The request
@@ -100,6 +112,7 @@ export const ContextReplaySnapshotSchema = z.object({
     })
     .optional(),
   historyStartId: z.string().optional(),
+  injectedSourcesOnly: z.boolean().optional(),
   invalidated: z.boolean().optional(),
   changes: z.array(
     z.object({

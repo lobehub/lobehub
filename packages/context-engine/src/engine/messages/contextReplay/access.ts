@@ -2,6 +2,12 @@ import type { UIChatMessage } from '@lobechat/types';
 
 import { collectDocumentReads } from '../../../processors/RevokedDocumentResultFilter';
 import {
+  type AgentDocumentInjectionPosition,
+  collectInjectedDocumentRefs,
+  currentUserMessageOf,
+  listedChanges,
+} from '../../../providers/AgentDocumentInjector/shared';
+import {
   contextReplayFileIds,
   contextReplayMessageIds,
   contextReplaySnapshots,
@@ -23,6 +29,38 @@ const withholdableSourceTypes = new Set([
 export const isWithholdableContextSource = (source: string) =>
   withholdableSourceTypes.has(source.split(':')[0]);
 
+/**
+ * The agent documents each injector puts into this prompt. Documents the prompt does not show
+ * (past the index caps, inside a collapsed folder, at a manual position) are not sources: there
+ * is nothing of them to withhold, and a read of one is tracked by its own `document-read:`.
+ */
+const agentDocumentSources = (params: MessagesEngineParams, messages: UIChatMessage[]) => {
+  const documents = params.agentDocuments ?? [];
+  // Chat mode injects no agent document.
+  const enabled = params.enableAgentMode !== false;
+  const context = { currentUserMessage: currentUserMessageOf(messages) };
+  const at = (...positions: AgentDocumentInjectionPosition[]) =>
+    enabled
+      ? collectInjectedDocumentRefs(documents, positions, context).map((ref) => `document:${ref}`)
+      : [];
+
+  // A change note names documents the index may no longer list.
+  const known = new Set(documents.map((doc) => doc.id));
+  const noted = enabled
+    ? messages
+        .flatMap((message) => listedChanges(params.agentDocumentChanges?.[message.id] ?? []))
+        .filter((change) => known.has(change.id))
+        .map((change) => `document:${change.id}`)
+    : [];
+
+  return {
+    AgentDocumentChangesInjector: [...new Set(noted)],
+    AgentDocumentContextInjector: at('before-first-user'),
+    AgentDocumentMessageInjector: at('after-first-user', 'context-end'),
+    SystemDocumentSources: at('before-system', 'system-append', 'system-replace'),
+  };
+};
+
 /** Coarse dependencies deliberately include the entire visible input ancestry. */
 export const prepareContextReplay = async (
   params: MessagesEngineParams,
@@ -37,9 +75,7 @@ export const prepareContextReplay = async (
     ? params.messages.findIndex((message) => contextReplayMessageIds([message]).includes(boundary))
     : -1;
   const visibleMessages = start >= 0 ? params.messages.slice(start) : params.messages;
-  const documents = (params.agentDocuments ?? []).flatMap((doc) =>
-    doc.id ? [`document:${doc.id}`] : [],
-  );
+  const documents = agentDocumentSources(params, visibleMessages);
   const knowledge = [
     ...(params.knowledge?.fileContents ?? []).map((file) => `file:${file.fileId}`),
     ...(params.knowledge?.knowledgeBases ?? []).map((kb) => `knowledgeBase:${kb.id}`),
@@ -50,9 +86,7 @@ export const prepareContextReplay = async (
     HistoricalDocumentReads: collectDocumentReads(visibleMessages).map(
       (read) => `document-read:${read.documentId}`,
     ),
-    SystemDocumentSources: documents,
-    AgentDocumentContextInjector: documents,
-    AgentDocumentMessageInjector: documents,
+    ...documents,
     ActiveTopicDocumentContextInjector: initial?.activeTopicDocument
       ? [
           `document:${initial.activeTopicDocument.agentDocumentId ?? initial.activeTopicDocument.documentId}`,
@@ -81,7 +115,7 @@ export const prepareContextReplay = async (
   const sourceIds = [
     ...new Set([
       ...Object.values(sources).flat(),
-      ...documents,
+      ...Object.values(documents).flat(),
       ...collectDocumentReads(visibleMessages).map((read) => `document-read:${read.documentId}`),
       ...historical.flatMap((snapshot) => snapshot.sourceIds),
       ...(replay.committedSnapshot?.sourceIds ?? []),
@@ -358,6 +392,13 @@ export const prepareContextReplay = async (
     },
     contextReplay: {
       ...replay,
+      injectableDocumentRefs: new Set(
+        Object.values(documents)
+          .flat()
+          .filter(allowedProviderSource)
+          .map((source) => source.slice('document:'.length)),
+      ),
+      injectedSourcesOnly: historical.every((snapshot) => snapshot.injectedSourcesOnly),
       historyStartId: reset ? latestUser?.id : boundary,
       withheldSourceIds: [...denied].filter(isWithholdableContextSource),
       sourceIdsByProvider: Object.fromEntries(
