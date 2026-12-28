@@ -1,7 +1,7 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isCodingPlanDevice, isManagedCloudDevice } from '@lobechat/types';
 import { deviceClientKinds } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
@@ -53,6 +53,7 @@ import { formatLoadReadings } from './DeviceLoadMeter';
 import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
 import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
+import { CodingPlanDeviceBadge } from './ManagedDeviceBadge';
 import { formatManagedDeviceSpec } from './managedDeviceSpec';
 import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
 import { openShareDeviceModal } from './ShareDeviceModal';
@@ -418,6 +419,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
               <Text ellipsis fontSize={16} weight={600}>
                 {displayName}
               </Text>
+              {isCodingPlanDevice(device) && <CodingPlanDeviceBadge />}
               {device.scope === 'workspace' && device.visibility === 'private' && (
                 <PrivateLockIcon />
               )}
