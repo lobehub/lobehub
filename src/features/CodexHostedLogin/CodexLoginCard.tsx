@@ -26,7 +26,7 @@ interface CodexLoginCardProps {
 const CodexLoginCard = ({ actions, description, title }: CodexLoginCardProps) => (
   <Surface padded={false} style={solid}>
     <Flexbox horizontal align={'center'} gap={12} {...stylex.props(styles.row)}>
-      <Codex.Avatar size={ICON_DISPLAY_SIZE.sm} />
+      <Codex.Avatar size={ICON_DISPLAY_SIZE.md} />
       <Flexbox gap={2} {...stylex.props(styles.text)}>
         <Text weight={500}>{title}</Text>
         <Text fontSize={13} type={'secondary'}>
