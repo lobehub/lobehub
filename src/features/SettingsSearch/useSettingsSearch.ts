@@ -142,6 +142,7 @@ export const useSettingsSearch = (
     serverConfigSelectors.enableNextMessageSuggestion,
   );
   const disableEmailPassword = useServerConfigStore(serverConfigSelectors.disableEmailPassword);
+  const hasGoEngine = useServerConfigStore(serverConfigSelectors.hasGoEngine);
   const isLogin = useUserStore(authSelectors.isLogin);
   const hasEmail = useUserStore((s) => !!userProfileSelectors.userProfile(s)?.email);
   const [pinyin, setPinyin] = useState<{ settled: boolean; texts: PinyinTexts | null }>({
@@ -159,6 +160,7 @@ export const useSettingsSearch = (
       enableComposio: !!enableComposio,
       enableNextMessageSuggestion,
       hasEmail,
+      hasGoEngine,
       hideDocs: !!hideDocs,
       isDesktop,
       isLogin: !!isLogin,
@@ -313,6 +315,7 @@ export const useSettingsSearch = (
     enableComposio,
     enableNextMessageSuggestion,
     hasEmail,
+    hasGoEngine,
     hideDocs,
     isLogin,
     showAiImage,

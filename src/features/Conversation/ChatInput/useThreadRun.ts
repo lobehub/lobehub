@@ -16,16 +16,19 @@ import { loopForTopic } from './loopRun';
  */
 export const useThreadRun = ({ agentId, agentShareId, threadId, topicId }: ConversationContext) => {
   const go = useLoopBinding(agentId, topicId);
+  const follows = go && !!topicId && !!threadId && !agentShareId;
   const workspaceId = useActiveWorkspaceId();
   const connected = useChatStore((s) => !!loopForTopic(s, topicId, threadId));
   const changedAt = useChatStore((s) =>
-    Object.values(gatewayFeedSelectors.gatewayFeed(s)).reduce(
-      (latest, { at, meta }) => (meta?.topicId === topicId ? Math.max(latest, at) : latest),
-      0,
-    ),
+    follows
+      ? Object.values(gatewayFeedSelectors.gatewayFeed(s)).reduce(
+          (latest, { at, meta }) => (meta?.topicId === topicId ? Math.max(latest, at) : latest),
+          0,
+        )
+      : 0,
   );
   const { data } = threadRuns.useReplica(
-    go && topicId && threadId && !agentShareId && !connected
+    follows && !connected
       ? { changedAt, threadId, topicId, workspaceId }
       : null,
     { revalidateOnFocus: false },

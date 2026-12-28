@@ -15,6 +15,7 @@ export interface SettingsSearchContext {
   enableChannels: boolean;
   enableComposio: boolean;
   enableNextMessageSuggestion: boolean;
+  hasGoEngine: boolean;
   /** Whether the signed-in user has an email on their profile */
   hasEmail: boolean;
   hideDocs: boolean;
@@ -593,7 +594,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   // lab flag becomes searchable without a second registration. Anchors use
   // `labs-${flag}`, matching the SettingsSearchAnchor wrap on each toggle.
   ...LAB_FEATURES.map(
-    ({ desktopOnly, flag, i18nKey, searchKeywords, workspaceOnly }): SettingsSearchItem => ({
+    ({
+      desktopOnly,
+      engineOnly,
+      flag,
+      i18nKey,
+      searchKeywords,
+      workspaceOnly,
+    }): SettingsSearchItem => ({
       anchor: `labs-${flag}`,
       descKey: `features.${i18nKey}.desc`,
       keywords: searchKeywords,
@@ -601,6 +609,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
       ns: 'labs',
       tab: SettingsTabs.Labs,
       ...(desktopOnly ? { visible: (ctx: SettingsSearchContext) => ctx.isDesktop } : {}),
+      ...(engineOnly ? { visible: (ctx: SettingsSearchContext) => ctx.hasGoEngine } : {}),
       ...(workspaceOnly
         ? { visible: (ctx: SettingsSearchContext) => ctx.enableBusinessFeatures }
         : {}),

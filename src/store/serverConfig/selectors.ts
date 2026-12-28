@@ -36,6 +36,8 @@ export const serverConfigSelectors = {
   enableMultimodalUnderstanding: (s: ServerConfigStore) =>
     s.serverConfig.enableMultimodalUnderstanding || false,
   enabledTelemetryChat: (s: ServerConfigStore) => s.serverConfig.telemetry.langfuse || false,
+  /** Whether the deployment has the new agent engine; an older server does not say. */
+  hasGoEngine: (s: ServerConfigStore) => !!s.serverConfig.goAgentGatewayUrl,
   isMobile: (s: ServerConfigStore) => s.isMobile || false,
   oAuthSSOProviders: (s: ServerConfigStore) => s.serverConfig.oAuthSSOProviders,
   oidcIssuer: (s: ServerConfigStore) => s.serverConfig.oidcIssuer,
