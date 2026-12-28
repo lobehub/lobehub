@@ -23,7 +23,10 @@ final class WindowTracker: @unchecked Sendable {
 
   /// What changed between two looks at the followed apps' windows (`current` front to back).
   /// Windows already streamed are not news; a window above the normal layer belongs to the streamed
-  /// window of its app it overlaps most, else to that app's frontmost streamed window.
+  /// window of its app it overlaps most, or is just beside (a submenu, a tooltip); a panel far from all
+  /// of them to the app's frontmost streamed window. A menu far from all of them (one of the menu bar,
+  /// while the app's windows are on the virtual display) is not news: the desktop's picture has it,
+  /// and a popped-out app has its menu bar here.
   /// `buttons`: where streamed windows' traffic lights are (global points); the screen-sharing badge
   /// macOS puts over them is a small window of the app there, and is not news.
   static func diff(previous: [UInt32: Seen], current: [Seen], streamed: [UInt32: CGRect], buttons: [UInt32: CGRect] = [:]) -> [Event] {
@@ -32,8 +35,11 @@ final class WindowTracker: @unchecked Sendable {
     for id in previous.keys.sorted() where !now.contains(id) { events.append(.closed(id)) }
     for window in current where previous[window.id] == nil && streamed[window.id] == nil {
       if isSharingBadge(window, in: current, buttons: buttons) { continue }
-      events.append(.opened(window, parent: window.layer == 0 ? host(of: window, in: current, streamed: streamed)
-                                                              : parent(of: window, in: current, streamed: streamed)))
+      if window.layer == 0 {
+        events.append(.opened(window, parent: host(of: window, in: current, streamed: streamed)))
+      } else if let parent = parent(of: window, in: current, streamed: streamed) {
+        events.append(.opened(window, parent: parent))
+      }
     }
     return events
   }
@@ -42,7 +48,42 @@ final class WindowTracker: @unchecked Sendable {
     let siblings = current.filter { $0.pid == window.pid && streamed[$0.id] != nil }
     let overlapping = siblings.map { ($0.id, area(window.frame.intersection(streamed[$0.id]!))) }.filter { $0.1 > 0 }
     if let best = overlapping.max(by: { $0.1 < $1.1 }) { return best.0 }
-    return siblings.first?.id
+    if let beside = siblings.first(where: { window.frame.intersects(streamed[$0.id]!.insetBy(dx: -besideMargin, dy: -besideMargin)) }) {
+      return beside.id
+    }
+    // A panel goes with the app's frontmost window; a menu or tooltip far from all of them does not.
+    return window.layer < popUpLayer ? siblings.first?.id : nil
+  }
+
+  /// CGWindowLevelForKey(.popUpMenuWindow): menus, and tooltips above them.
+  static let popUpLayer = 101
+
+  /// How far from a streamed window a submenu or tooltip of it may open.
+  static let besideMargin: CGFloat = 16
+
+  /// The part of a menu's window that is the menu: macOS 27 draws a menu in a window larger all
+  /// round, room for its shadow, and keeps the menu itself as a window of the same app and layer,
+  /// off screen, as far from each side. nil when there is none (most windows).
+  static func content(of window: Seen, among all: [Seen]) -> CGRect? {
+    all.first { other in
+      guard other.id != window.id, other.pid == window.pid, other.layer == window.layer,
+            window.frame.contains(other.frame) else { return false }
+      let left = other.frame.minX - window.frame.minX, right = window.frame.maxX - other.frame.maxX
+      let top = other.frame.minY - window.frame.minY, bottom = window.frame.maxY - other.frame.maxY
+      return left >= 8 && [right, top, bottom].allSatisfy { abs($0 - left) <= 1 }
+    }?.frame
+  }
+
+  /// Every window of `pid`, on screen or not, as the window server lists them.
+  static func allWindows(of pid: pid_t) -> [Seen] {
+    let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { info in
+      guard (info[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == pid,
+            let id = info[kCGWindowNumber as String] as? Int, let layer = info[kCGWindowLayer as String] as? Int,
+            let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+            let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+      return Seen(id: UInt32(id), pid: pid, layer: layer, frame: frame)
+    }
   }
 
   /// A normal-layer window entirely inside a streamed window of its app is attached to it (a badge,

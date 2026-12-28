@@ -69,6 +69,9 @@ public final class RemoteView: NSView {
   private var frameLayout: DeviceFrameLayout?
 
   private let display = AVSampleBufferDisplayLayer()
+  /// Room around the window in its picture (a menu's, for its shadow): drawn outside the view, so
+  /// only the window shows.
+  public var pictureInsets = NSEdgeInsets() { didSet { needsLayout = true } }
   private let builder = SampleBuilder()
   private var pictureSize = CGSize(width: 16, height: 10)
   private var pressedModifiers: Set<UInt16> = []
@@ -109,7 +112,7 @@ public final class RemoteView: NSView {
     } else {
       frameLayout = nil
       bezel.isHidden = true
-      display.frame = bounds
+      display.frame = pictureFrame
       display.cornerRadius = 0
       display.masksToBounds = false
       display.videoGravity = windowId == nil ? .resizeAspect : .resize
@@ -150,8 +153,15 @@ public final class RemoteView: NSView {
 
   // MARK: - Input
 
-  private var mapper: InputMapper {
-    InputMapper(picture: windowId == nil ? pictureSize : bounds.size, view: bounds.size, screen: frameLayout?.screen)
+  var mapper: InputMapper {
+    InputMapper(picture: windowId == nil ? pictureSize : pictureFrame.size, view: bounds.size,
+                screen: frameLayout?.screen ?? (pictureFrame == bounds ? nil : pictureFrame))
+  }
+
+  /// Where the whole picture goes: the view, and the room around the window beyond it.
+  private var pictureFrame: CGRect {
+    CGRect(x: -pictureInsets.left, y: -pictureInsets.bottom, width: bounds.width + pictureInsets.left + pictureInsets.right,
+           height: bounds.height + pictureInsets.top + pictureInsets.bottom)
   }
 
   private func point(_ event: NSEvent) -> CGPoint? { mapper.normalized(convert(event.locationInWindow, from: nil)) }

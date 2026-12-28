@@ -237,8 +237,11 @@ final class WindowStreams: @unchecked Sendable {
     let app = NSRunningApplication(processIdentifier: window.pid)
     let entry = DesktopPublisher.entry(app: app?.localizedName ?? "", id: Int(window.id), title: (title as String?) ?? "",
                                        bundleId: app?.bundleIdentifier)
+    // A menu's window has room for its shadow around the menu: the viewer leaves it out.
+    let content = parent == nil ? nil : WindowTracker.content(of: window, among: WindowTracker.allWindows(of: window.pid))
     session.sendControl(.windowOpened(.init(window: entry, frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
-                                            parentId: parent.map(Int.init))))
+                                            parentId: parent.map(Int.init),
+                                            content: content.map { .init(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) })))
   }
 
   enum Failure: Error { case gone, ssrc, tooMany }

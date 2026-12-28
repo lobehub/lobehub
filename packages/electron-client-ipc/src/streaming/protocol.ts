@@ -129,6 +129,8 @@ const windowingSchemas = [
   }),
   /** A new window of a followed app; `parentId`: it belongs to that window (a menu, popover, panel). */
   z.object({
+    /** The part of `frame` that is the window (a menu); the rest of its picture is room for a shadow. */
+    content: windowFrame.optional(),
     frame: windowFrame,
     parentId: windowId.optional(),
     type: z.literal('window-opened'),

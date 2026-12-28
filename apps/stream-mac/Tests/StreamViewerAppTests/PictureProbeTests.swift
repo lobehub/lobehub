@@ -15,6 +15,14 @@ private func rounded(radius: Double, scale: Double) -> (Int, Int) -> PictureProb
   }
 }
 
+@Test func aMenusCornerIsReadWhereTheMenuStartsInItsPicture() throws {
+  // The picture has 75 points of black room around the menu (macOS 27's room for its shadow).
+  let menu = rounded(radius: 13, scale: 2)
+  let shifted = { (x: Int, y: Int) in x < 150 || y < 150 ? black : menu(x - 150, y - 150) }
+  let read = try #require(PictureProbe.cornerRadius(size: (742, 844), pixelsPerPoint: 2, from: (150, 150), pixel: shifted))
+  #expect(abs(read - 13) <= 1.5)
+}
+
 @Test func theCornerRadiusIsReadOffThePicturesBlackCorner() throws {
   for (radius, scale) in [(26.0, 2.0), (16.0, 2.0), (10.0, 1.0)] {
     let read = try #require(PictureProbe.cornerRadius(size: (400, 300), pixelsPerPoint: scale, pixel: rounded(radius: radius, scale: scale)))

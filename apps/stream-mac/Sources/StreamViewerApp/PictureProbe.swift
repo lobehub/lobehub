@@ -47,12 +47,14 @@ enum PictureProbe {
 
   /// Points of corner radius: along the top left corner's diagonal the picture is black until the
   /// window starts d points in, and a circle of radius r leaves d = r (1 − 1/√2) there. nil when the
-  /// corner is not black (a square window) or the picture is too small to tell.
-  static func cornerRadius(size: (width: Int, height: Int), pixelsPerPoint: Double, pixel: (Int, Int) -> Color) -> Double? {
-    let limit = min(size.width, size.height, Int(40 * pixelsPerPoint))
+  /// corner is not black (a square window) or the picture is too small to tell. `from`: where the
+  /// window's top left is in the picture, in pixels (a menu has room around it).
+  static func cornerRadius(size: (width: Int, height: Int), pixelsPerPoint: Double, from origin: (x: Int, y: Int) = (0, 0),
+                           pixel: (Int, Int) -> Color) -> Double? {
+    let limit = min(size.width - origin.x, size.height - origin.y, Int(40 * pixelsPerPoint))
     func lit(_ c: Color) -> Bool { max(c.red, c.green, c.blue) > 0.06 }
-    guard limit > 2, !lit(pixel(0, 0)) else { return nil }
-    for d in 1..<limit where lit(pixel(d, d)) {
+    guard limit > 2, !lit(pixel(origin.x, origin.y)) else { return nil }
+    for d in 1..<limit where lit(pixel(origin.x + d, origin.y + d)) {
       return (Double(d) / pixelsPerPoint) / (1 - 1 / 2.0.squareRoot())
     }
     return nil
@@ -67,7 +69,7 @@ enum PictureProbe {
   static func clipRadius(_ measured: Double) -> Double { (measured + 1).rounded(.up) }
 
   /// What `buffer` (the whole remote window, `window` points wide) shows around `buttons`.
-  static func read(_ buffer: CVPixelBuffer, windowWidth: CGFloat, buttons: CGRect?) -> Reading {
+  static func read(_ buffer: CVPixelBuffer, windowWidth: CGFloat, buttons: CGRect?, inset: CGPoint = .zero) -> Reading {
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddress(buffer) else { return Reading() }
@@ -80,7 +82,8 @@ enum PictureProbe {
       return Color(red: Double(bytes[at + 2]) / 255, green: Double(bytes[at + 1]) / 255, blue: Double(bytes[at]) / 255)
     }
     let scale = Double(width) / max(1, Double(windowWidth))
-    var reading = Reading(cornerRadius: cornerRadius(size: (width, height), pixelsPerPoint: scale, pixel: pixel))
+    let origin = (x: Int((inset.x * scale).rounded()), y: Int((inset.y * scale).rounded()))
+    var reading = Reading(cornerRadius: cornerRadius(size: (width, height), pixelsPerPoint: scale, from: origin, pixel: pixel))
     if let attachments = CVBufferCopyAttachments(buffer, .shouldPropagate) {
       reading.colorSpace = CVImageBufferCreateColorSpaceFromAttachments(attachments)?.takeRetainedValue()
     }

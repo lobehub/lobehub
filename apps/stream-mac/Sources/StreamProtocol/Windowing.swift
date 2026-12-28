@@ -64,7 +64,11 @@ extension ControlMessage {
     /// It belongs to this window (a menu, popover, panel).
     public var parentId: Int?
     public var window: WindowEntry
-    public init(window: WindowEntry, frame: WindowFrame, parentId: Int? = nil) { self.window = window; self.frame = frame; self.parentId = parentId }
+    /// The part of `frame` that is the window (a menu); the rest of its picture is room for a shadow.
+    public var content: WindowFrame?
+    public init(window: WindowEntry, frame: WindowFrame, parentId: Int? = nil, content: WindowFrame? = nil) {
+      self.window = window; self.frame = frame; self.parentId = parentId; self.content = content
+    }
   }
   /// publisher → viewer: where streamed windows are. `virtual`: on a display of their own, side by side;
   /// `in-place`: where they were (no virtual display), so hovering and scrolling may reach a window
@@ -134,7 +138,7 @@ extension ControlMessage {
     case let .appIconData(p): return bundleId(p.bundleId) && p.png.within(524_288)
     case let .windowStream(p):
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
-    case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true)
+    case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true) && (p.content?.isValid ?? true)
     case let .windowFrame(p):
       return windowId(p.windowId) && p.frame.isValid && (p.buttons?.isValid ?? true) && (p.badge?.isValid ?? true)
         && (p.buttonsBackground.map { $0.wholeMatch(of: /#[0-9a-f]{6}/) != nil } ?? true)

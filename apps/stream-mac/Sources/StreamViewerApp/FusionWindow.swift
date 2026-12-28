@@ -227,12 +227,13 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private func probe(_ sample: CMSampleBuffer) {
     guard !probing, let remoteFrame else { return }
     probing = true
-    let width = CGFloat(remoteFrame.width), buttons = parent == nil ? remoteBadge ?? remoteButtons : nil
+    let width = CGFloat(remoteFrame.width + pictureInsets.left + pictureInsets.right), buttons = parent == nil ? remoteBadge ?? remoteButtons : nil
+    let inset = CGPoint(x: pictureInsets.left, y: pictureInsets.top)
     nonisolated(unsafe) let sample = sample
     DispatchQueue.global(qos: .utility).async {
       PictureProbe.decode(sample) { buffer in
         nonisolated(unsafe) let buffer = buffer
-        let reading = buffer.map { PictureProbe.read($0, windowWidth: width, buttons: buttons) }
+        let reading = buffer.map { PictureProbe.read($0, windowWidth: width, buttons: buttons, inset: inset) }
         DispatchQueue.main.async { [weak self] in self?.apply(reading, buttons: buttons) }
       }
     }
@@ -309,7 +310,26 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     }
   }
 
+  /// Room around the window in its picture (a menu's, for its shadow), left out here.
+  public var pictureInsets = NSEdgeInsets() { didSet { view.pictureInsets = pictureInsets } }
+
+  /// The room around `content` in `frame`; none without one, or for one not inside it.
+  static func contentInsets(frame: WindowFrame, content: WindowFrame?) -> NSEdgeInsets {
+    guard let content else { return NSEdgeInsets() }
+    let outer = CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+    let inner = CGRect(x: content.x, y: content.y, width: content.width, height: content.height)
+    guard outer.contains(inner), inner.width > 0, inner.height > 0 else { return NSEdgeInsets() }
+    return NSEdgeInsets(top: inner.minY - outer.minY, left: inner.minX - outer.minX, bottom: outer.maxY - inner.maxY, right: outer.maxX - inner.maxX)
+  }
+
+  /// `frame` without the room around the window.
+  static func inner(_ frame: WindowFrame, _ insets: NSEdgeInsets) -> WindowFrame {
+    WindowFrame(x: frame.x + insets.left, y: frame.y + insets.top, width: frame.width - insets.left - insets.right,
+                height: frame.height - insets.top - insets.bottom)
+  }
+
   public func follow(_ frame: WindowFrame) {
+    let frame = Self.inner(frame, pictureInsets)
     defer { remoteFrame = frame; placeLights() }
     guard let previous = remoteFrame else {
       place(frame)

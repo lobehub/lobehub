@@ -15,6 +15,28 @@ import Testing
   #expect(frame == CGRect(x: 928, y: 0, width: 800, height: 600))
 }
 
+@Test func aMenuIsShownWithoutTheRoomAroundIt() {
+  let shown = WindowFrame(x: 1954, y: -44, width: 371, height: 422)
+  let insets = FusionWindow.contentInsets(frame: shown, content: WindowFrame(x: 2029, y: 31, width: 221, height: 272))
+  #expect(insets.top == 75 && insets.left == 75 && insets.bottom == 75 && insets.right == 75)
+  #expect(FusionWindow.inner(shown, insets) == WindowFrame(x: 2029, y: 31, width: 221, height: 272))
+  // No content, or one not inside the window: all of it.
+  let none = FusionWindow.contentInsets(frame: shown, content: nil)
+  #expect(FusionWindow.inner(shown, none) == shown)
+  let outside = FusionWindow.contentInsets(frame: shown, content: WindowFrame(x: 0, y: 0, width: 50, height: 50))
+  #expect(FusionWindow.inner(shown, outside) == shown)
+}
+
+@MainActor @Test func aClickOnAMenuLandsWhereItIsInTheWholePicture() throws {
+  let view = RemoteView(frame: NSRect(x: 0, y: 0, width: 221, height: 272))
+  view.windowId = 9
+  view.pictureInsets = NSEdgeInsets(top: 75, left: 75, bottom: 75, right: 75)
+  view.layout()
+  // The menu's top left corner (AppKit: bottom-left origin) is 75 points into the 371×422 picture.
+  let corner = try #require(view.mapper.normalized(CGPoint(x: 0, y: 272)))
+  #expect(abs(corner.x - 75.0 / 371) < 0.001 && abs(corner.y - 75.0 / 422) < 0.001)
+}
+
 @Test func theClipRadiusHidesTheBlackFringeOfAMeasuredCorner() {
   // 16-point corners read about 15.4 off an encoded picture.
   #expect(PictureProbe.clipRadius(15.36) == 17)

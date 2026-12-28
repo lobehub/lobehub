@@ -34,10 +34,36 @@ private let other = CGRect(x: 1000, y: 100, width: 400, height: 300)
   let menu = seen(9, layer: 101, CGRect(x: 950, y: 150, width: 200, height: 300)) // mostly over "other"
   let events = WindowTracker.diff(previous: [:], current: [menu, seen(1, main), seen(3, other)], streamed: [1: main, 3: other])
   #expect(events == [.opened(menu, parent: 3)])
-  // Over none of them: the app's frontmost streamed window.
-  let tooltip = seen(10, layer: 3, CGRect(x: 0, y: 900, width: 50, height: 20))
+  // Just beside one (a submenu, a tooltip under the pointer): that one.
+  let tooltip = seen(10, layer: 101, CGRect(x: 1000, y: 405, width: 50, height: 20))
   #expect(WindowTracker.diff(previous: [:], current: [tooltip, seen(3, other), seen(1, main)], streamed: [1: main, 3: other])
     == [.opened(tooltip, parent: 3)])
+  // A panel over none of them: the app's frontmost streamed window.
+  let panel = seen(11, layer: 3, CGRect(x: 0, y: 900, width: 50, height: 20))
+  #expect(WindowTracker.diff(previous: [:], current: [panel, seen(3, other), seen(1, main)], streamed: [1: main, 3: other])
+    == [.opened(panel, parent: 3)])
+}
+
+@Test func aMenuOverNoneOfItsAppsStreamedWindowsIsNotNews() {
+  // Opened from the menu bar of the whole screen, while the app's window is on the virtual display:
+  // the desktop's picture has it, and the popped-out app has the menu bar here.
+  let menuBarMenu = seen(9, layer: 101, CGRect(x: 60, y: 24, width: 221, height: 272))
+  let onVirtual = CGRect(x: 1944, y: 30, width: 1080, height: 826)
+  #expect(WindowTracker.diff(previous: [:], current: [menuBarMenu, seen(1, onVirtual)], streamed: [1: onVirtual]).isEmpty)
+}
+
+@Test func aMenusRoomForItsShadowIsLeftOut() {
+  // macOS 27 draws a menu in a window 75 points larger all round; the menu itself is a window of
+  // the same layer, off screen, inside it.
+  let shown = seen(6790, layer: 101, CGRect(x: 1954, y: -44, width: 371, height: 422))
+  let menu = seen(6789, layer: 101, CGRect(x: 2029, y: 31, width: 221, height: 272))
+  #expect(WindowTracker.content(of: shown, among: [shown, menu, seen(1, main)]) == menu.frame)
+  // A window that only happens to be inside it, not as far from each side, is not its content.
+  let offCentre = seen(6791, layer: 101, CGRect(x: 2000, y: 31, width: 221, height: 272))
+  #expect(WindowTracker.content(of: shown, among: [shown, offCentre]) == nil)
+  // Nor one of another layer or app.
+  #expect(WindowTracker.content(of: shown, among: [shown, seen(6789, layer: 0, menu.frame)]) == nil)
+  #expect(WindowTracker.content(of: shown, among: [shown, seen(6789, pid: 8, layer: 101, menu.frame)]) == nil)
 }
 
 @Test func streamedAndAlreadyKnownWindowsAreNotNewsAndGoneOnesAre() {

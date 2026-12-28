@@ -124,6 +124,7 @@ public final class ProxyAppController: NSObject {
       if let parentId = opened.parentId {
         guard let parent = fusion[parentId] else { return }
         open(opened.window.id, title: opened.window.title, parent: parent)
+        fusion[opened.window.id]?.pictureInsets = FusionWindow.contentInsets(frame: opened.frame, content: opened.content)
       } else {
         open(opened.window.id, title: opened.window.title)
       }
