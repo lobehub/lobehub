@@ -475,7 +475,9 @@ export class InterventionController {
         status: 'interrupted',
       });
     }
-    await endRunMeter({ operationId, reason: 'interrupted', userId: operation.userId });
+    // Close as `lost` at the last signal so stopping a long-parked approval
+    // card never bills its parked wait if an earlier `waiting` signal failed.
+    await endRunMeter({ lost: true, operationId, reason: 'interrupted', userId: operation.userId });
 
     // A group member stopped on its approval never reaches its own completion,
     // so its bridge never fires and the supervisor stays parked on the member

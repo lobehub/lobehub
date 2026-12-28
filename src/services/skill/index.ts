@@ -98,7 +98,9 @@ class AgentSkillService {
     return lambdaClient.agentSkills.getById.query({ id });
   }
 
-  async getZipUrl(id: string): Promise<{ name: string; url: string | null }> {
+  async getZipUrl(
+    id: string,
+  ): Promise<{ name: string; url: string | null; zipHash?: string | null }> {
     return lambdaClient.agentSkills.getByIdWithZipUrl.query({ id });
   }
 

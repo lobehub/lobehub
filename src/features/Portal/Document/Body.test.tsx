@@ -115,7 +115,7 @@ vi.mock('./TodoList', () => ({
 const mockTocProps = vi.hoisted(() => ({
   current: undefined as
     | {
-        contentRef: { current: HTMLElement | null };
+        editor: unknown;
         scrollRef: { current: HTMLElement | null };
       }
     | undefined,
@@ -281,7 +281,7 @@ describe('DocumentBody', () => {
     expect(screen.getByTestId('char-limit-banner').dataset.documentId).toBe('document-1');
     expect(screen.getByTestId('table-of-contents')).toBeDefined();
     const canvas = screen.getByTestId('editor-canvas');
-    expect(mockTocProps.current?.contentRef.current).toContainElement(canvas);
+    expect(mockTocProps.current?.editor).toBe(mockEditors.body);
     expect(mockTocProps.current?.scrollRef.current).toContainElement(canvas);
   });
 

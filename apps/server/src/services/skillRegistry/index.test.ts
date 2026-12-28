@@ -100,7 +100,9 @@ describe('SkillRegistryService', () => {
       'references/rules.md',
       'scripts/dedupe.py',
     ]);
-    expect(objects.has(`skills/zip/${skill.zipFileHash}.zip`)).toBe(true);
+    // Zips are materialized lazily on execution/download, not eagerly on write.
+    expect(skill.zipFileHash).toBeNull();
+    expect(skillRegistryStorage.storeZip).not.toHaveBeenCalled();
 
     // A run of this agent can load it; the library cannot see it.
     const forAgent = new AgentSkillModel(serverDB, userId, undefined, agentId);
@@ -170,7 +172,7 @@ describe('SkillRegistryService', () => {
     ]);
   });
 
-  it('updates a skill of many files from its zip, storing only what changed', async () => {
+  it('updates a skill of many files incrementally without re-reading unchanged files or zipping', async () => {
     const files = Array.from({ length: 40 }, (_, i) => ({
       content: `# Note ${i}`,
       path: `learnings/${i}.md`,
@@ -183,6 +185,8 @@ describe('SkillRegistryService', () => {
       name: 'notes',
     });
     vi.mocked(skillRegistryStorage.readByHash).mockClear();
+    vi.mocked(skillRegistryStorage.storeFiles).mockClear();
+    vi.mocked(skillRegistryStorage.storeZip).mockClear();
 
     const v2 = await service().updateAgentSkill({
       agentId,
@@ -193,22 +197,50 @@ describe('SkillRegistryService', () => {
       target: { id: v1.id },
     });
 
-    expect(skillRegistryStorage.readByHash).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
-      v1.zipFileHash,
-    );
-    // What the new package keeps is recognised from the version it replaces.
+    // Incremental write: zero storage reads for unchanged files, only the 1 changed file stored, no zip built.
+    expect(skillRegistryStorage.readByHash).not.toHaveBeenCalled();
+    expect(skillRegistryStorage.storeZip).not.toHaveBeenCalled();
+    expect(v2.zipFileHash).toBeNull();
+    const storedMap = vi.mocked(skillRegistryStorage.storeFiles).mock.lastCall?.[2];
+    expect([...(storedMap?.keys() ?? [])]).toEqual(['learnings/1.md']);
     expect(vi.mocked(skillRegistryStorage.storeFiles).mock.lastCall?.[3]).toEqual(v1.resources);
 
-    vi.mocked(skillRegistryStorage.readByHash).mockClear();
     const detail = await service().getAgentSkill(agentId, { id: v1.id }, { includeFiles: true });
-    expect(skillRegistryStorage.readByHash).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
-      v2.zipFileHash,
-    );
     expect(detail.files).toHaveLength(39);
     expect(detail.files).toContainEqual({ content: '# Note 1, again', path: 'learnings/1.md' });
     expect(detail.files).toContainEqual({ content: '# Note 39', path: 'learnings/39.md' });
+  });
+
+  it('short-circuits a no-op update without publishing a duplicate version', async () => {
+    const v1 = await createBom();
+    vi.mocked(skillRegistryStorage.storeFiles).mockClear();
+
+    const same = await service().updateAgentSkill({
+      agentId,
+      body: v1.content ?? '',
+      description: v1.description,
+      files: { upsert: [{ content: '# Rules', path: 'references/rules.md' }] },
+      note: 'no actual change',
+      target: { id: v1.id },
+    });
+
+    expect(same.latestVersion).toBe(1);
+    const detail = await service().getAgentSkill(agentId, { id: v1.id }, { includeVersions: true });
+    expect(detail.versions?.map((v) => v.version)).toEqual([1]);
+  });
+
+  it('caps version history when versionLimit is specified', async () => {
+    const v1 = await createBom();
+    await service().updateAgentSkill({ agentId, body: 'v2', target: { id: v1.id } });
+    await service().updateAgentSkill({ agentId, body: 'v3', target: { id: v1.id } });
+
+    const detail = await service().getAgentSkill(
+      agentId,
+      { id: v1.id },
+      { includeVersions: true, versionLimit: 2 },
+    );
+
+    expect(detail.versions?.map((v) => v.version)).toEqual([3, 2]);
   });
 
   it('refuses an update built on an older version', async () => {
@@ -446,6 +478,22 @@ describe('SkillRegistryService', () => {
       }),
     ).rejects.toBeInstanceOf(SkillRegistryError);
     await expect(
+      service().createAgentSkill({
+        agentId,
+        body: 'x',
+        description: 'd',
+        files: [{ content: 'x', path: 'scripts/constructor/run.py' }],
+        name: 'other-proto',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(
+      service().updateAgentSkill({
+        agentId,
+        files: { upsert: [{ content: 'x', path: 'scripts/__proto__/run.py' }] },
+        target: { name: 'bom-dedupe' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(
       service().createAgentSkill({ agentId, body: 'x', description: 'd', name: 'Bad Name' }),
     ).rejects.toMatchObject({ code: 'INVALID' });
     await expect(
@@ -641,7 +689,22 @@ describe('SkillRegistryService', () => {
   it('releases the packages of the versions an update and a rollback drop', async () => {
     const release = vi.spyOn(skillRegistryStorage, 'releaseZips').mockResolvedValue();
     const v1 = await createBom();
-    // 99 more versions, each sharing the current package.
+    const materializedZip = 'materialized-v1-zip-hash';
+    await serverDB
+      .insert(globalFiles)
+      .values({
+        creator: userId,
+        fileType: 'application/zip',
+        hashId: materializedZip,
+        size: 128,
+        url: `skills/zip/${materializedZip}.zip`,
+      })
+      .onConflictDoNothing();
+    await serverDB
+      .update(agentSkillVersions)
+      .set({ zipFileHash: materializedZip })
+      .where(eq(agentSkillVersions.skillId, v1.id));
+    // 99 more versions, each sharing the materialized package.
     await serverDB.insert(agentSkillVersions).values(
       Array.from({ length: 99 }, (_, index) => ({
         content: v1.content ?? '',
@@ -650,13 +713,18 @@ describe('SkillRegistryService', () => {
         skillId: v1.id,
         userId,
         version: index + 2,
-        zipFileHash: v1.zipFileHash,
+        zipFileHash: materializedZip,
       })),
     );
-    await serverDB.update(agentSkills).set({ latestVersion: 100 }).where(eq(agentSkills.id, v1.id));
+    await serverDB
+      .update(agentSkills)
+      .set({ latestVersion: 100, zipFileHash: materializedZip })
+      .where(eq(agentSkills.id, v1.id));
 
     await service().updateAgentSkill({ agentId, body: 'v101', target: { id: v1.id } });
-    expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ userId }), [v1.zipFileHash]);
+    expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ userId }), [
+      materializedZip,
+    ]);
 
     release.mockClear();
     await service().rollbackAgentSkill({
@@ -665,7 +733,7 @@ describe('SkillRegistryService', () => {
       skillId: v1.id,
       toVersion: 50,
     });
-    expect(release).toHaveBeenCalledExactlyOnceWith(expect.anything(), [v1.zipFileHash]);
+    expect(release).toHaveBeenCalledExactlyOnceWith(expect.anything(), [materializedZip]);
   });
 
   describe('in a workspace', () => {
