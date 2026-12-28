@@ -7,6 +7,7 @@ import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useHeteroSandboxPlanCoverage } from '@/business/client/heteroQuota/useHeteroSandboxPlanCoverage';
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
 import { type ActionKeys } from '@/features/ChatInput';
@@ -374,6 +375,14 @@ const HeterogeneousChatInput = memo(() => {
       </Flexbox>
     );
 
+  const coveredBySandboxCodingPlan = useHeteroSandboxPlanCoverage({
+    agentId,
+    enabled: !isDeviceExecution && !isApiAuth && providerType === 'claude-code',
+    executionTarget,
+    providerType,
+  });
+  const effectiveConfigured = isConfigured || coveredBySandboxCodingPlan;
+
   const renderCloudConfigGuard = () => {
     // Until the override loads, `isDeviceExecution` may be a false negative —
     // don't flash the cloud-config prompt for what turns out to be a device run.
@@ -382,7 +391,7 @@ const HeterogeneousChatInput = memo(() => {
       isPreferenceLoading ||
       deviceSelectionRequired ||
       isDeviceExecution ||
-      isConfigured
+      effectiveConfigured
     ) {
       return null;
     }
@@ -468,7 +477,7 @@ const HeterogeneousChatInput = memo(() => {
     apiModeBindingBlocked ||
     isPreferenceLoading ||
     deviceSelectionRequired ||
-    (!isConfigured && !isDeviceExecution) ||
+    (!effectiveConfigured && !isDeviceExecution) ||
     deviceBlocked ||
     deviceWaking ||
     deviceWakeStalled ||
@@ -481,7 +490,7 @@ const HeterogeneousChatInput = memo(() => {
     deviceBlocked ||
     deviceWakeStalled ||
     !!codexNotice ||
-    (!isConfigured && !isDeviceExecution);
+    (!effectiveConfigured && !isDeviceExecution);
 
   // The guards go through `notices` rather than as siblings above `ChatInput`:
   // the running-status / queue trays float above this column, so a sibling

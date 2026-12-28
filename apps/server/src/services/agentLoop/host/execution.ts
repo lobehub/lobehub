@@ -26,6 +26,13 @@ export const wait = (ms: number, signal?: AbortSignal) =>
 const replyKey = (id: string, index: number): HostKey => `tool:reply:${id}:${index}`;
 const answerKey = (id: string, index: number): HostKey => `tool:answer:${id}:${index}`;
 
+/**
+ * What stays of an answer that reached its call. A request sent again hears by it that the call
+ * goes on. An answer without it was not taken yet, however often it was sent.
+ */
+const taken = 'taken';
+const takenTtlMs = 24 * 60 * 60_000;
+
 /** An answer on its way to the process that holds the connection. */
 export interface OpenAnswer {
   /** Undefined when the user never answered. */
@@ -136,11 +143,17 @@ export class ToolExecution {
   /** Waits for the answer to a question asked over the open connection. */
   async answer(index: number, signal: AbortSignal): Promise<OpenAnswer | undefined> {
     const key = answerKey(this.id, index);
+    let answer: string | null = null;
     while (!signal.aborted) {
-      const answer = await this.store.get(key);
-      if (answer !== null) {
-        await this.store.delete(key);
-        return JSON.parse(answer) as OpenAnswer;
+      // The user may take hours, and Redis may fail for a moment meanwhile.
+      try {
+        answer ??= await this.store.get(key);
+        if (answer !== null) {
+          await this.store.set(key, taken, takenTtlMs);
+          return JSON.parse(answer) as OpenAnswer;
+        }
+      } catch (error) {
+        console.error('[AgentLoop] Cannot read the answer of a user yet', error);
       }
       await wait(pollMs, signal);
     }
@@ -165,7 +178,7 @@ export async function readReply(store: HostStore, id: string, index: number) {
     : fromBinary(ExecuteToolEventSchema, Buffer.from(reply, 'base64'));
 }
 
-/** False when no process took the answer in time. */
+/** False when no process took the answer in time. Doing it again changes nothing. */
 export async function handAnswer(
   store: HostStore,
   id: string,
@@ -174,9 +187,9 @@ export async function handAnswer(
   waitMs = 10_000,
 ): Promise<boolean> {
   const key = answerKey(id, index);
-  await store.set(key, JSON.stringify(answer), replyTtlMs);
+  await store.setNew(key, JSON.stringify(answer), replyTtlMs);
   for (const until = Date.now() + waitMs; Date.now() < until; await wait(pollMs))
-    if ((await store.get(key)) === null) return true;
+    if ((await store.get(key)) === taken) return true;
   await store.delete(key);
   return false;
 }

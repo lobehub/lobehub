@@ -58,7 +58,7 @@ A ticket says who somebody is and how much they may see. Whether a run belongs t
 
 The gateway finds the key by `kid`. It loads the keys at the start, every ten minutes, and for a key it does not know, at most every 15 seconds. When they cannot be loaded, the keys it has stay good. Without any, it starts and carries what the workers publish, and turns clients and devices away with 1013 or 503, so that they try again. It refuses a bad ticket with 4401, `auth_failed` or 401. To change a key, follow [the steps for `JWKS_KEY`](../README.md). The clock of the issuer may be up to ten seconds ahead.
 
-One user has at most 512 windows on a gateway, and one ticket for a single run opens at most 512 as well. A window over the limit is closed with 1013, and the client connects again later.
+One user has at most 512 windows on a gateway, those of tickets for a single run included. A window over the limit is closed with 1013, and the client connects again later.
 
 ### Publisher handoff and replay
 

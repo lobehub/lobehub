@@ -1,5 +1,6 @@
 'use client';
 
+import type { DocumentSizeInfo } from '@lobechat/types';
 import type { IEditor } from '@lobehub/editor';
 import type { EditorState as LobehubEditorState } from '@lobehub/editor/react';
 import { toast } from '@lobehub/ui';
@@ -16,16 +17,12 @@ import { setNamespace } from '@/utils/storeDebug';
 import { PAGE_SYNC_WAIT_MS, waitForPageSynced } from '../../collabRegistry';
 import type { DocumentStore } from '../../store';
 import { documentDetailResource } from '../document/projection';
-import {
-  type DocumentCharLimitRefusal,
-  getCharLimitRefusal,
-  notifyCharLimitRefused,
-} from './charLimit';
 import type { DocumentFormatFields } from './contentFormat';
 import { hasDocumentFormatFields, resolveDocumentContentFormat } from './contentFormat';
 import type { EditorContentState } from './initialState';
 import type { DocumentDispatch } from './reducer';
 import { documentReducer, isSameDocumentMap } from './reducer';
+import { type DocumentSizeRefusal, getSizeLimitRefusal, notifySizeLimitRefused } from './sizeLimit';
 import {
   type DebounceTiming,
   estimateBodyBytes,
@@ -54,6 +51,8 @@ export interface SaveExecutionOptions {
 export interface RemoteDocumentRow extends DocumentFormatFields {
   content?: string | null;
   editorData?: unknown;
+  /** The stored body's size, as the server measured it for this read. */
+  size?: DocumentSizeInfo;
   updatedAt: Date | string;
 }
 
@@ -287,9 +286,8 @@ export class EditorActionImpl {
 
       if (doc.collab) {
         this.#syncCostMs.set(id, performance.now() - startedAt);
-        // The room persists the body on its own and reports only refusals, so
-        // a page shortened back within the refused limit is saved again.
-        const backWithinLimit = !!doc.charLimitError && markdown.length <= doc.charLimitError.limit;
+        // The room persists the body on its own and reports its size, so a
+        // refusal stays until the server says the page is stored again.
         internal_dispatchDocument(
           {
             id,
@@ -300,9 +298,6 @@ export class EditorActionImpl {
               isDirty: false,
               lastSavedContent: markdown,
               lastSavedEditorData: editorData,
-              ...(backWithinLimit
-                ? { charLimitError: undefined, saveStatus: 'idle' as const }
-                : {}),
             },
           },
           'handleContentChange/collab',
@@ -516,49 +511,58 @@ export class EditorActionImpl {
     try {
       await documentService.snapshotPageVersion(documentId, 'manual');
       // The version stored the room's page, which may still be over the limit when it did not grow.
-      this.#get().clearCharLimitRefusal(documentId);
+      this.#get().clearSizeLimitRefusal(documentId);
     } catch (error) {
-      const refusal = getCharLimitRefusal(
-        error,
-        (this.#get().documents[documentId]?.content ?? '').length,
-      );
+      const refusal = getSizeLimitRefusal(error);
       if (!refusal) throw error;
-      this.#get().setCharLimitRefusal(documentId, refusal);
-      notifyCharLimitRefused(refusal);
+      this.#get().setSizeLimitRefusal(documentId, refusal);
+      notifySizeLimitRefused(refusal);
     }
   };
 
   /**
-   * The server stored a room page it had refused for its length. A page already
-   * over the limit is stored once it does not grow, so the client cannot tell
-   * this from the length alone.
+   * Records the body's size the server reported outside a save: a room relays
+   * the size of its page's last projection.
    */
-  clearCharLimitRefusal = (documentId: string): void => {
-    if (!this.#get().documents[documentId]?.charLimitError) return;
+  setDocumentSize = (documentId: string, size: DocumentSizeInfo): void => {
+    if (!this.#get().documents[documentId]) return;
     this.#get().internal_dispatchDocument(
-      {
-        id: documentId,
-        type: 'updateDocument',
-        value: { charLimitError: undefined, saveStatus: 'saved' },
-      },
-      n('clearCharLimitRefusal'),
+      { id: documentId, type: 'updateDocument', value: { size } },
+      n('setDocumentSize'),
     );
   };
 
   /**
-   * Marks a room page as refused for the plan's per-page character limit: its
-   * room keeps the edits, but the stored page stays at its last accepted
-   * version until the page is shortened.
+   * The server stored a room page it had refused for its size. A page already
+   * over the limit is stored once it does not grow, so only the server can
+   * tell.
    */
-  setCharLimitRefusal = (documentId: string, refusal: DocumentCharLimitRefusal): void => {
+  clearSizeLimitRefusal = (documentId: string): void => {
+    if (!this.#get().documents[documentId]?.sizeLimitError) return;
+    this.#get().internal_dispatchDocument(
+      {
+        id: documentId,
+        type: 'updateDocument',
+        value: { saveStatus: 'saved', sizeLimitError: undefined },
+      },
+      n('clearSizeLimitRefusal'),
+    );
+  };
+
+  /**
+   * Marks a room page as refused for the plan's per-page size limit: the
+   * stored page stays at its last accepted version until the page is
+   * shortened.
+   */
+  setSizeLimitRefusal = (documentId: string, refusal: DocumentSizeRefusal): void => {
     if (!this.#get().documents[documentId]) return;
     this.#get().internal_dispatchDocument(
       {
         id: documentId,
         type: 'updateDocument',
-        value: { charLimitError: refusal, saveStatus: 'failed' },
+        value: { saveStatus: 'failed', sizeLimitError: refusal },
       },
-      n('setCharLimitRefusal'),
+      n('setSizeLimitRefusal'),
     );
   };
 
@@ -638,6 +642,8 @@ export class EditorActionImpl {
       contentFormat === 'skillMarkdown'
         ? parseSkillMarkdownFrontmatter(content).frontmatter
         : undefined;
+    // Another writer's save: the size notice follows what the server measured.
+    const size = row.size ? { size: row.size } : {};
 
     if (sameBody) {
       internal_dispatchDocument(
@@ -646,6 +652,7 @@ export class EditorActionImpl {
           type: 'updateDocument',
           value: {
             lastUpdatedTime: updatedAt,
+            ...size,
             ...(formatChanged ? { contentFormat, skillFrontmatter } : {}),
           },
         },
@@ -670,7 +677,9 @@ export class EditorActionImpl {
           lastUpdatedTime: updatedAt,
           // The editor reloads the adopted body and records it again.
           loadedBody: undefined,
-          charLimitError: undefined,
+          ...size,
+          // The refused body was replaced by the remote one.
+          sizeLimitError: undefined,
           saveBlockedByLock: false,
           saveStatus: 'saved',
         },
@@ -978,14 +987,16 @@ export class EditorActionImpl {
                 lastSavedEditorData: currentEditorData,
                 // The saved body is now the editor's own serialization.
                 loadedBody: undefined,
-                // Only a saved body clears a body refused for its length.
-                charLimitError: undefined,
+                // Only a saved body clears a body refused for its size.
+                sizeLimitError: undefined,
               }
             : {}),
           ...(savedAt ? { lastUpdatedTime: savedAt } : {}),
+          // Old servers omit it; the size notice then keeps what it knew.
+          ...(result.size ? { size: result.size } : {}),
           saveBlockedByLock: false,
-          // A title save does not save a body still refused for its length.
-          saveStatus: metadataOnly && current?.charLimitError ? 'failed' : 'saved',
+          // A title save does not save a body still refused for its size.
+          saveStatus: metadataOnly && current?.sizeLimitError ? 'failed' : 'saved',
         },
       });
 
@@ -1024,18 +1035,18 @@ export class EditorActionImpl {
         this.#get().triggerDebouncedSave(id);
       }
     } catch (error) {
-      // The plan's per-document character limit refused this body. Keep it dirty
+      // The plan's per-document size limit refused this body. Keep it dirty
       // and surface a persistent banner instead of a toast on every autosave; no
       // debounced retry, since the same body would be refused again until the
       // user shortens it (the next edit schedules the next attempt).
-      const charLimitError = getCharLimitRefusal(error, (doc.content ?? '').length);
-      if (charLimitError) {
+      const sizeLimitError = getSizeLimitRefusal(error);
+      if (sizeLimitError) {
         internal_dispatchDocument({
           id,
           type: 'updateDocument',
-          value: { charLimitError, saveStatus: 'failed' },
+          value: { saveStatus: 'failed', sizeLimitError },
         });
-        if (options?.saveSource === 'manual') notifyCharLimitRefused(charLimitError);
+        if (options?.saveSource === 'manual') notifySizeLimitRefused(sizeLimitError);
         if (hasMetadataChanges) throw error;
         return;
       }

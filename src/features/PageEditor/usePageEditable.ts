@@ -53,6 +53,8 @@ export const usePageEditable = (): boolean => {
       canEditResource &&
       collab.access === 'edit' &&
       !collab.blocked &&
+      !collab.sizeBlocked &&
+      !collab.leavingRoom &&
       !isLockedByOther &&
       !isLockPending &&
       (collab.status === 'synced' || collab.status === 'offline')

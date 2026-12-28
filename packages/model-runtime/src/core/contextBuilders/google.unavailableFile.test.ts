@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserMessageContentPart } from '../../types';
 import { imageUrlToBase64 } from '../../utils/imageToBase64';
 import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
-import { buildGooglePart, GEMINI_MAGIC_THOUGHT_SIGNATURE } from './google';
+import { buildGooglePart } from './google';
 
 vi.mock('../../utils/imageToBase64', () => ({ imageUrlToBase64: vi.fn() }));
 
@@ -25,7 +25,6 @@ describe('buildGooglePart with a file that cannot be downloaded', () => {
 
     expect(await buildGooglePart(part)).toEqual({
       text: `[${kind} omitted: the ${kind} could not be downloaded]`,
-      thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
     });
   });
 

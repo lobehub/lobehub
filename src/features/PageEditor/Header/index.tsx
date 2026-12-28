@@ -30,6 +30,7 @@ import StartEditingButton from '../StartEditingButton';
 import { selectors, usePageEditorStore } from '../store';
 import Breadcrumb from './Breadcrumb';
 import PresenceStack from './PresenceStack';
+import SizeUsage from './SizeUsage';
 import { useMenu } from './useMenu';
 
 const styles = stylex.create({
@@ -122,6 +123,7 @@ const Header = memo(() => {
             !reading &&
             documentId && <AutoSaveHint documentId={documentId} style={{ marginLeft: 6 }} />
           )}
+          {!isHtmlPage && !mobile && documentId && <SizeUsage documentId={documentId} />}
         </>
       }
       right={

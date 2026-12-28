@@ -14,16 +14,7 @@ const { flags, objects } = vi.hoisted(() => ({
   objects: new Map<string, Uint8Array>(),
 }));
 
-vi.mock('@/envs/file', async (importOriginal) => {
-  const actual = await importOriginal<{ fileEnv: Record<string, unknown> }>();
-  return {
-    ...actual,
-    fileEnv: new Proxy(actual.fileEnv, {
-      get: (target, key) =>
-        key === 'DOCUMENT_BODY_S3_ENABLED' ? flags.writes : Reflect.get(target, key),
-    }),
-  };
-});
+vi.mock('../largeDocumentGate', () => ({ isLargeDocumentEnabled: async () => flags.writes }));
 
 vi.mock('@/server/modules/S3', () => ({
   FileS3: class {
@@ -96,7 +87,7 @@ afterEach(async () => {
   await serverDB.delete(users);
 });
 
-describe('DOCUMENT_BODY_S3_ENABLED', () => {
+describe('large_document flag', () => {
   it('keeps large bodies inline while writes are off', async () => {
     flags.writes = false;
 

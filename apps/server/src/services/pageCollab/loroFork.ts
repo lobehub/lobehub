@@ -1,5 +1,5 @@
 import type { HeadlessEditor } from '@lobehub/editor/headless';
-import { LoroDoc, type TreeID, VersionVector } from 'loro-crdt';
+import { decodeImportBlobMeta, LoroDoc, type TreeID, VersionVector } from 'loro-crdt';
 
 import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/headlessEditor';
 
@@ -151,6 +151,13 @@ const hasErasedBody = (state: Uint8Array) => {
     doc.free();
   }
 };
+
+/**
+ * The version (encoded version vector) a room state ends at, read from its header
+ * without importing it: no document is built, whatever the size of the state.
+ */
+export const readLoroStateVersion = (state: Uint8Array) =>
+  decodeImportBlobMeta(state, false).partialEndVersionVector.encode();
 
 /** Whether two encoded version vectors name the same version; false for anything else. */
 export const sameLoroVersion = (recorded: Uint8Array, read: Uint8Array) => {

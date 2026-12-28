@@ -47,18 +47,24 @@ func TestOneUserCannotTakeEveryWindow(t *testing.T) {
 	s.dial(t, "owner")
 	refused(testticket.Browser(t, "owner"))
 
-	// Visitors of a shared run have a limit of their own.
-	scoped := viewTicket(t, "owner", "visitor", "op1")
-	for range 2 {
-		ws, _, err := websocket.Dial(t.Context(), s.url+browserPath+"?token="+scoped, nil)
+	// A ticket for one run names the person who asked for it as well, so
+	// asking for tickets of many runs opens no more windows.
+	refused(viewTicket(t, "owner", "visitor", "op1"))
+	refused(viewTicket(t, "owner", "workspace", "op2"))
+	scoped := func(id string) {
+		t.Helper()
+		ws, _, err := websocket.Dial(t.Context(), s.url+browserPath+"?token="+viewTicket(t, "guest", "visitor", id), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = ws.CloseNow() })
 		read(t, ws, "ready")
 	}
-	refused(scoped)
-	if s.stats()["rejected"] != 3 {
+	scoped("op1")
+	scoped("op2")
+	refused(viewTicket(t, "guest", "visitor", "op3"))
+	refused(testticket.Browser(t, "guest"))
+	if s.stats()["rejected"] != 6 {
 		t.Fatal(s.stats())
 	}
 }
