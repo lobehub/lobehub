@@ -134,9 +134,22 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
   const look = (id: string) => ({ args: {}, id, name: 'builtin-skills____listSkills' });
   const headless = { userInterventionConfig: { approvalMode: 'headless' as const } };
   const asking = {
-    userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const },
+    userInterventionConfig: {
+      allowList: ['lobe-activator/activateTools'],
+      approvalMode: 'allow-list' as const,
+    },
   };
   const waiting = ['waiting_for_human'];
+  /** The first answer of a model that wants the connector. It needs no approval here. */
+  const activate = {
+    calls: [
+      {
+        args: { identifiers: ['notes'] },
+        id: 'call_0',
+        name: 'lobe-activator____activateTools',
+      },
+    ],
+  };
   const say = ({ send }: Stage, prompt: string) =>
     send({ clientIds: players.newIds(), prompt, ...headless });
 
@@ -164,7 +177,6 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     });
   };
   const withConnector = (permission: 'auto' | 'needs_approval'): Partial<Scenario> => ({
-    agent: { plugins: [{ identifier: 'notes', mode: 'pinned' }] as never },
     prepare: (db) => connect(db, permission),
   });
   const find = (id: string) => ({ args: {}, id, name: 'notes____find' });
@@ -195,6 +207,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             expect((await engines()).map(([engine]) => engine)).toEqual(['go', 'ts', 'go']);
         },
         replies: [
+          activate,
           { calls: [look('call_1'), find('call_2')], text: 'Let me look.' },
           { text: 'I can write.' },
           { calls: [find('call_3')] },
@@ -269,6 +282,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             act: async (stage) => {
               const { engine, send, until, waitingCalls } = stage;
               await until(...waiting);
+              await stage.hourLater();
               loseGo(stage);
               const [{ messageId, toolCallId }] = await waitingCalls();
               await send({
@@ -278,7 +292,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
               });
               if (engine === 'go-v1') expect((await engines())[0]).toEqual(['go', 'done']);
             },
-            replies: [{ calls: [call('call_1')], text: 'Let me look.' }, { text: 'I can write.' }],
+            replies: [
+              ...(more === 'connector' ? [activate] : []),
+              { calls: [call('call_1')], text: 'Let me look.' },
+              { text: 'I can write.' },
+            ],
             send: asking,
           }));
         });
@@ -288,6 +306,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
         act: async (stage) => {
           const { send, until, waitingCalls } = stage;
           await until(...waiting);
+          await stage.hourLater();
           loseGo(stage);
           const calls = await waitingCalls();
           await send({
@@ -310,6 +329,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
         act: async (stage) => {
           const { operationId, service, until, waitingCalls } = stage;
           await until(...waiting);
+          await stage.hourLater();
           loseGo(stage);
           const calls = await waitingCalls();
           await service.stopPendingApproval({
