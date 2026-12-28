@@ -357,9 +357,12 @@ class ChatService {
     const deploymentName = providersWithDeploymentName.has(provider)
       ? findDeploymentName(model, provider)
       : undefined;
+    // Volcengine picks its protocol and reasoning params from the logical id, which a
+    // deployment name such as `ep-…` hides.
     const shouldUseDeploymentField =
       (provider === ModelProvider.Azure && isResponsesAPIModel(model)) ||
-      provider === ModelProvider.Spark;
+      provider === ModelProvider.Spark ||
+      provider === ModelProvider.Volcengine;
 
     if (!shouldUseDeploymentField && deploymentName) {
       model = deploymentName;
@@ -368,11 +371,17 @@ class ChatService {
     // When user explicitly disables Responses API, set apiMode to 'chatCompletion'
     // This ensures the user's preference takes priority over provider's useResponseModels config
     // When user enables Responses API, set to 'responses' to force use Responses API
-    const apiMode: 'responses' | 'chatCompletion' = aiProviderSelectors.isProviderEnableResponseApi(
-      provider,
-    )(getAiInfraStoreState())
-      ? 'responses'
-      : 'chatCompletion';
+    // Volcengine picks the protocol per model while the switch is untouched, as a server run does
+    const aiInfraState = getAiInfraStoreState();
+    const isApiModeUnset =
+      provider === ModelProvider.Volcengine &&
+      typeof aiProviderSelectors.providerConfigById(provider)(aiInfraState)?.config
+        ?.enableResponseApi !== 'boolean';
+    const apiMode: 'responses' | 'chatCompletion' | undefined = isApiModeUnset
+      ? undefined
+      : aiProviderSelectors.isProviderEnableResponseApi(provider)(aiInfraState)
+        ? 'responses'
+        : 'chatCompletion';
 
     // Get the chat config to check streaming preference
     const chatConfig = agentChatConfigSelectors.currentChatConfig(getAgentStoreState());

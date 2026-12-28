@@ -1,7 +1,8 @@
 import { ModelProvider } from 'model-bank';
 
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
-import type { ChatResponseFormat, ChatStreamPayload } from '../../types';
+import { mapResponseFormatToResponsesText } from '../../core/protocols/openaiResponses/responseFormat';
+import type { ChatStreamPayload } from '../../types';
 
 /**
  * Meta Model API serves the same models over three wire formats, but only the Responses API
@@ -18,29 +19,6 @@ const handleMetaChatCompletionPayload = (payload: ChatStreamPayload) =>
     stream: payload.stream ?? true,
   }) as any;
 
-/**
- * Meta's Responses API takes structured output under `text.format` and rejects the Chat
- * Completions `response_format` shape with HTTP 400, while callers still send the latter.
- */
-const mapResponseFormatToResponsesText = (
-  responseFormat?: ChatResponseFormat,
-  text?: ChatStreamPayload['text'],
-) => {
-  if (!responseFormat) return text;
-
-  if (responseFormat.type === 'json_schema') {
-    return {
-      ...text,
-      format: { type: 'json_schema', ...responseFormat.json_schema },
-    };
-  }
-
-  return {
-    ...text,
-    format: { type: responseFormat.type },
-  };
-};
-
 export const handleMetaResponsesPayload = (payload: ChatStreamPayload) => {
   const { enabledSearch, response_format, text, tools, ...rest } = payload;
 
@@ -53,6 +31,7 @@ export const handleMetaResponsesPayload = (payload: ChatStreamPayload) => {
      * not be combined with `previous_response_id` (HTTP 400), which the factory never sends.
      */
     include: ['reasoning.encrypted_content'],
+    // Meta rejects the Chat Completions `response_format` shape with HTTP 400.
     text: mapResponseFormatToResponsesText(response_format, text),
     tools: enabledSearch ? [...(tools || []), { type: 'web_search' }] : tools,
   } as any;
