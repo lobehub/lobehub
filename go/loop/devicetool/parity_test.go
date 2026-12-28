@@ -220,9 +220,9 @@ func compared(t *testing.T, in, want *js.Object) (got, wanted any) {
 }
 
 // TestParity compares with calls that loop/scripts/record-device.mts made with the
-// TypeScript engine. LOOP_DEVICE_CALLS names a bigger file.
+// TypeScript engine. AGENT_RUNTIME_DEVICE_CALLS names a bigger file.
 func TestParity(t *testing.T) {
-	name := os.Getenv("LOOP_DEVICE_CALLS")
+	name := os.Getenv("AGENT_RUNTIME_DEVICE_CALLS")
 	if name == "" {
 		name = "testdata/calls.jsonl.gz"
 	}

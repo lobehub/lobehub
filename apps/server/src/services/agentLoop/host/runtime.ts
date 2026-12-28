@@ -221,7 +221,7 @@ export const withoutConnection = <T extends object>(manifest: T): Omit<T, 'mcpPa
 
 const context = (deployment: LoopDeployment, turnId: string) => [
   'tool-run',
-  deployment.LOOP_DEPLOYMENT_ID,
+  deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
   turnId,
 ];
 

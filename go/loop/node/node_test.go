@@ -121,12 +121,12 @@ func newLobehub(t *testing.T) *lobehub {
 	t.Helper()
 	t.Parallel()
 	l := &lobehub{t: t}
-	db := testdb.Open(t, "../store/grants.sql", "lobehub_loop")
+	db := testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	l.sql, l.account = db.Owner, db.Service(t)
 	env := map[string]string{"KEY_VAULTS_SECRET": secret}
 	l.config = Config{
 		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(), RPCToken: rand.Text() + rand.Text(),
-		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", MetricsToken: rand.Text() + rand.Text(), Version: "2.1.0", Slots: 4,
+		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0", Slots: 4,
 		Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
 	}
@@ -410,13 +410,14 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	if status, _ := first.get(t, "/readyz", ""); status != http.StatusOK {
 		t.Fatal(status)
 	}
-	if status, _ := first.get(t, "/internal/v1/metrics", l.config.ServiceToken); status != http.StatusUnauthorized {
-		t.Fatal(status)
+	for _, path := range []string{"/internal/v1/metrics", "/metrics"} {
+		if status, _ := first.get(t, path, l.config.ServiceToken); status != http.StatusNotFound {
+			t.Fatal(path, "shows the metrics on this port", status)
+		}
 	}
 	first.Drain()
-	status, text := first.get(t, "/internal/v1/metrics", l.config.MetricsToken)
-	if status != http.StatusOK || !strings.Contains(text, "loop_worker_active_turns 1\n") || !strings.Contains(text, "loop_worker_draining 1\n") {
-		t.Fatal(status, text)
+	if text := first.metrics(); !strings.Contains(text, "agent_runtime_worker_active_turns 1\n") || !strings.Contains(text, "agent_runtime_worker_draining 1\n") {
+		t.Fatal(text)
 	}
 	if status, _ := first.get(t, "/readyz", ""); status != http.StatusServiceUnavailable {
 		t.Fatal(status)
@@ -455,17 +456,16 @@ func TestConfig(t *testing.T) {
 	}
 	ok(t, good.check())
 	for name, change := range map[string]func(*Config){
-		"no host":        func(c *Config) { c.HostURL = "" },
-		"no RPC port":    func(c *Config) { c.RPCURL = "" },
-		"no RPC token":   func(c *Config) { c.RPCToken = "" },
-		"one RPC token":  func(c *Config) { c.RPCToken = c.ServiceToken },
-		"a password":     func(c *Config) { c.GatewayURL = "https://u:p@gate" },
-		"short token":    func(c *Config) { c.ServiceToken = "a" },
-		"one token":      func(c *Config) { c.GatewayToken = c.ServiceToken },
-		"shared metrics": func(c *Config) { c.MetricsToken = c.ServiceToken },
-		"device gateway": func(c *Config) { c.DeviceURL = "wss://gate" },
-		"no slots":       func(c *Config) { c.Slots = 0 },
-		"release":        func(c *Config) { c.Release = "a|b" },
+		"no host":       func(c *Config) { c.HostURL = "" },
+		"no RPC port":   func(c *Config) { c.RPCURL = "" },
+		"no RPC token":  func(c *Config) { c.RPCToken = "" },
+		"one RPC token": func(c *Config) { c.RPCToken = c.ServiceToken },
+		"a password":    func(c *Config) { c.GatewayURL = "https://u:p@gate" },
+		"short token":   func(c *Config) { c.ServiceToken = "a" },
+		"one token":     func(c *Config) { c.GatewayToken = c.ServiceToken },
+		"a WebSocket":   func(c *Config) { c.GatewayURL = "wss://gate" },
+		"no slots":      func(c *Config) { c.Slots = 0 },
+		"release":       func(c *Config) { c.Release = "a|b" },
 	} {
 		c := good
 		change(&c)
@@ -506,5 +506,13 @@ func TestGate(t *testing.T) {
 		if c.want == 0 && (err != nil || route.GetEngine() != "go-v1") || c.want != 0 && connect.CodeOf(err) != c.want {
 			t.Errorf("%d %s: %v %v", c.status, c.answer, route, err)
 		}
+		// A gateway that does not answer may still have the device.
+		if got, want := g.noDevices(t.Context()), c.want == 0 && strings.Contains(c.answer, "disabled"); got != want {
+			t.Errorf("%d %s: no devices: %t", c.status, c.answer, got)
+		}
+	}
+	server.Close()
+	if g.noDevices(t.Context()) {
+		t.Error("a gateway that is away serves no devices")
 	}
 }

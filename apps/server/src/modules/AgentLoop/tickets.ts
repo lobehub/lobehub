@@ -38,7 +38,7 @@ export const issueLoopGatewayTicket = (
   userId: string,
   run?: { operationId: string; scope: 'visitor' | 'workspace' },
 ) =>
-  issueToken('loop-gateway-browser', {
+  issueToken('agent-runtime-browser', {
     claims: { operation_id: run?.operationId, view: run?.scope ?? 'owner' },
     expires: CONNECT,
     subject: userId,
@@ -50,7 +50,7 @@ export const issueLoopDeviceTicket = async (
   target: Omit<Target, 'deviceOwnerId'>,
   terminal?: { access: 'read' | 'write'; terminalId: string },
 ) => {
-  const token = await issueToken(terminal ? 'loop-gateway-terminal' : 'loop-gateway-device', {
+  const token = await issueToken(terminal ? 'agent-runtime-terminal' : 'agent-runtime-device', {
     claims: {
       ...deviceClaims(actor, target),
       ...(terminal && { access: terminal.access, terminal_id: terminal.terminalId }),
@@ -66,7 +66,7 @@ export const issueLoopDeviceTicket = async (
  * caller, even when a workspace grant opens the device of somebody else.
  */
 export const issueLoopRequestTicket = (actor: Actor, target: Target, body: string) =>
-  issueToken('loop-gateway-terminal-rpc', {
+  issueToken('agent-runtime-terminal-rpc', {
     claims: {
       ...deviceClaims(actor, target),
       body_digest: createHash('sha256').update(body).digest('hex'),

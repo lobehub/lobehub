@@ -19,7 +19,7 @@ import (
 )
 
 // The files hold requests LobeHub's own code built. loop/scripts/record-contexts.sh
-// writes them. LOOP_CONTEXTS names a larger set to compare instead.
+// writes them. AGENT_RUNTIME_CONTEXTS names a larger set to compare instead.
 
 func records(t *testing.T, name, variable string) func(func(object)) {
 	t.Helper()
@@ -100,7 +100,7 @@ func recordedEnv(record object, asked, named *[]any) Env {
 
 func TestBuildMatchesLobeHub(t *testing.T) {
 	count, failed := 0, 0
-	records(t, "contexts", "LOOP_CONTEXTS")(func(record object) {
+	records(t, "contexts", "AGENT_RUNTIME_CONTEXTS")(func(record object) {
 		if record.Has("helper") {
 			return
 		}
@@ -192,7 +192,7 @@ func compareBuild(t *testing.T, record object) {
 // The vectors of agent/js have the decision of LobeHub's load rules.
 func TestLoadRulesMatchLobeHub(t *testing.T) {
 	path := "../../agent/js/testdata/js.jsonl"
-	if other := os.Getenv("LOOP_JS_VECTORS"); other != "" {
+	if other := os.Getenv("AGENT_RUNTIME_JS_VECTORS"); other != "" {
 		path = other
 	}
 	data, err := os.ReadFile(path)
@@ -267,7 +267,7 @@ func TestBuildReportsFailures(t *testing.T) {
 
 func TestHelpersMatchLobeHub(t *testing.T) {
 	counts, failed := map[string]int{}, 0
-	records(t, "contexts", "LOOP_CONTEXTS")(func(record object) {
+	records(t, "contexts", "AGENT_RUNTIME_CONTEXTS")(func(record object) {
 		if !record.Has("helper") {
 			return
 		}

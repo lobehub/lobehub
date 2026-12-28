@@ -160,16 +160,16 @@ describe('Go terminal relay', () => {
     for (const [key, value] of Object.entries({
       APP_URL: 'http://localhost:5000',
       DEVICE_GATEWAY_URL: '',
-      LOOP_DEVICE_GATEWAY_URL: origin,
-      LOOP_GATEWAY_URL: origin,
-      LOOP_WORKER_URL: origin,
+      AGENT_RUNTIME_DEVICE_GATEWAY_URL: origin,
+      AGENT_RUNTIME_GATEWAY_URL: origin,
+      AGENT_RUNTIME_WORKER_URL: origin,
       INTERNAL_RPC_PORT: '3313',
-      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
+      INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
       JWKS_KEY: 'configured',
-      LOOP_DEPLOYMENT_ID: 'test',
-      LOOP_SERVICE_TOKEN: randomBytes(32).toString('hex'),
-      LOOP_DEVICE_RECEIPT_TOKEN: randomBytes(32).toString('hex'),
-      LOOP_DEVICE_GRANT_TOKEN: randomBytes(32).toString('hex'),
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
+      AGENT_RUNTIME_SERVICE_TOKEN: randomBytes(32).toString('hex'),
+      AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: randomBytes(32).toString('hex'),
+      AGENT_RUNTIME_DEVICE_GRANT_TOKEN: randomBytes(32).toString('hex'),
     }))
       vi.stubEnv(key, value);
     mocks.personal.mockResolvedValue({ deviceId, userId: 'user-1', workspaceId: null });
@@ -188,7 +188,7 @@ describe('Go terminal relay', () => {
     const { token, path, body } = records[index];
     expect(path).toBe('/loop/v1/terminal-rpc');
     expect(token).toMatch(/^Bearer /);
-    const payload = await readTicket(token!.slice(7), 'loop-gateway-terminal-rpc');
+    const payload = await readTicket(token!.slice(7), 'agent-runtime-terminal-rpc');
     expect(payload.exp! - payload.iat!).toBe(30);
     expect(payload).toMatchObject({
       sub: 'user-1',
@@ -230,8 +230,8 @@ describe('Go terminal relay', () => {
     expect(mocks.createTerminalSession).not.toHaveBeenCalled();
   });
   it('sends operations to the private address when devices use another one', async () => {
-    vi.stubEnv('LOOP_DEVICE_GATEWAY_URL', 'https://devices.invalid');
-    vi.stubEnv('LOOP_DEVICE_GATEWAY_INTERNAL_URL', origin);
+    vi.stubEnv('AGENT_RUNTIME_DEVICE_GATEWAY_URL', 'https://devices.invalid');
+    vi.stubEnv('AGENT_RUNTIME_DEVICE_GATEWAY_INTERNAL_URL', origin);
     await expect(caller().readTerminal({ ...session, cursor: 0 })).resolves.toEqual(message);
     expect(records).toHaveLength(1);
   });

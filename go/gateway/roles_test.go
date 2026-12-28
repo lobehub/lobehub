@@ -36,7 +36,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 			t.Fatal("unexpected local authority")
 		}
 	}
-	cfg := Config{Mode: "hybrid", Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret(), AgentBridge: agent,
+	cfg := Config{Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret(), AgentBridge: agent,
 		CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: "http://127.0.0.1:1", ReceiptToken: secret()}
 	s := replica(t, cfg)
 	ensureDisabled(t, s.url+browserPath)
@@ -83,7 +83,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 	}
 	read(t, observer, "resume_complete")
 
-	other := Config{Mode: "hybrid", Keys: testticket.Keys(), ServiceToken: secret(), DeviceBridge: devicePeer,
+	other := Config{Keys: testticket.Keys(), ServiceToken: secret(), DeviceBridge: devicePeer,
 		AllowedOrigins: []string{"https://example.test"}}
 	d := replica(t, other)
 	ensureDisabled(t, d.url+endpoint)
@@ -149,7 +149,7 @@ func TestReplicaAdminSources(t *testing.T) {
 			t.Fatal(data)
 		}
 		raw := string(adminRead(t, b, "/metrics", "", 200))
-		if !strings.Contains(raw, fmt.Sprintf("loop_gateway_running %d\n", running)) || !strings.Contains(raw, fmt.Sprintf("loop_gateway_retained %d\n", retained)) {
+		if !strings.Contains(raw, fmt.Sprintf("agent_runtime_gateway_running %d\n", running)) || !strings.Contains(raw, fmt.Sprintf("agent_runtime_gateway_retained %d\n", retained)) {
 			t.Fatal(raw)
 		}
 	}

@@ -322,18 +322,21 @@ func TestUnreachable(t *testing.T) {
 	w.away(t, request(localSystem, "readFile", `{"path":"a"}`))
 }
 
-func TestWithoutAGateway(t *testing.T) {
+// absent is the answer of a gateway that serves no devices.
+func absent(context.Context) bool { return true }
+
+func TestGatewayWithoutDevices(t *testing.T) {
 	w := newWorld(t)
 	w.fromHost()
 	call := request(localSystem, "readFile", `{"path":"a"}`)
 	run := func() (got reply) {
 		r := w.runner()
-		r.Gateway = nil
+		r.Absent = absent
 		got.err = r.ExecuteTool(t.Context(), call, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
 		return got
 	}
 	expect(t, run(), "from the host", true, "")
-	// A worker that has one goes the same way.
+	// It stays with the host once the gateway serves devices.
 	w.connect()
 	w.away(t, call)
 	// The host must not repeat what a device got.
@@ -893,9 +896,9 @@ func TestLongCommand(t *testing.T) {
 	next := request(localSystem, "runCommand", `{"command":"make","description":"Build it"}`)
 	next.Continuation = parked.GetContinuation()
 	r := w.runner()
-	r.Gateway = nil
+	r.Absent = absent
 	if err := r.ExecuteTool(t.Context(), next, nil); connect.CodeOf(err) != connect.CodeUnavailable {
-		t.Error("a worker without a gateway looked after the command", err)
+		t.Error("a gateway without devices looked after the command", err)
 	}
 	still := w.run(next).deferred()
 	if still == nil || still.GetRequestJson() != "" {

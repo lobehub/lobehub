@@ -20,7 +20,7 @@ import (
 // database once a summary took the place of messages.
 func TestASummarizedConversationReadsAsLobeHubStoresIt(t *testing.T) {
 	path := "testdata/summaries.jsonl.gz"
-	if other := os.Getenv("LOOP_SUMMARIES"); other != "" {
+	if other := os.Getenv("AGENT_RUNTIME_SUMMARIES"); other != "" {
 		path = other
 	}
 	file, err := os.Open(path)

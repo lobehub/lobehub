@@ -28,12 +28,12 @@ describe('the model gateway endpoint', () => {
     for (const [key, value] of Object.entries({
       APP_URL: 'http://localhost:3010',
       INTERNAL_RPC_PORT: '3313',
-      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
+      INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
       JWKS_KEY: 'configured',
-      LOOP_DEPLOYMENT_ID: 'local',
-      LOOP_GATEWAY_URL: 'http://localhost:8001/',
-      LOOP_SERVICE_TOKEN: token,
-      LOOP_WORKER_URL: 'http://localhost:8002/',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+      AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:8001/',
+      AGENT_RUNTIME_SERVICE_TOKEN: token,
+      AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002/',
     }))
       vi.stubEnv(key, value);
   });
@@ -49,11 +49,11 @@ describe('the model gateway endpoint', () => {
   );
 
   it('is not there where the deployment does not run the engine or pays for no models', async () => {
-    vi.stubEnv('LOOP_WORKER_URL', undefined);
+    vi.stubEnv('AGENT_RUNTIME_WORKER_URL', undefined);
     expect((await post(`Bearer ${token}`)).status).toBe(404);
     expect(forward).not.toHaveBeenCalled();
 
-    vi.stubEnv('LOOP_WORKER_URL', 'http://localhost:8002/');
+    vi.stubEnv('AGENT_RUNTIME_WORKER_URL', 'http://localhost:8002/');
     expect((await post(`Bearer ${token}`)).status).toBe(404);
     expect(forward).toHaveBeenCalledOnce();
   });

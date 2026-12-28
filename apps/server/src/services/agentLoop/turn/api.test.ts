@@ -120,8 +120,8 @@ describe('the ticket of a visitor', () => {
   };
   const loop = { agentShare: { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' } };
   const deployment = {
-    LOOP_DEPLOYMENT_ID: 'test',
-    LOOP_GATEWAY_URL: 'https://gateway.test',
+    AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
+    AGENT_RUNTIME_GATEWAY_URL: 'https://gateway.test',
   } as ReturnType<typeof requireLoopDeployment>;
   const issue = (changes: object = {}) =>
     issueVisitorTicket(db, { ...request, ...changes }, deployment);
@@ -130,7 +130,7 @@ describe('the ticket of a visitor', () => {
     await seed({ metadata: { loop } as never });
     const issued = await issue();
     expect(issued).toMatchObject({ engine: 'go-v1' });
-    const claims = await readTicket(issued.token, 'loop-gateway-browser');
+    const claims = await readTicket(issued.token, 'agent-runtime-browser');
     expect(claims).toMatchObject({ operation_id: turnId, sub: 'visitor', view: 'visitor' });
     // Neither says whose agent it is.
     expect(JSON.stringify([issued, claims])).not.toContain(userId);

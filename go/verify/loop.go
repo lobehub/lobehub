@@ -32,7 +32,7 @@ const LoopSkew = 10 * time.Second
 
 func loopTicket(name, audience string, ttl time.Duration, check func(Claims) error, claims ...string) Expect {
 	return Expect{
-		Issuer: InternalIssuer, Audience: "urn:lobehub:loop:" + audience, Purpose: "loop-gateway-" + name,
+		Issuer: InternalIssuer, Audience: "urn:lobehub:agent-runtime:" + audience, Purpose: "agent-runtime-" + name,
 		Subject: true, Claims: claims, Check: check, MaxTTL: ttl, Skew: LoopSkew,
 	}
 }

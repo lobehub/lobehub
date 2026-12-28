@@ -13,17 +13,28 @@ const endpoint = z
 
 const secret = z.string().refine((s) => Buffer.byteLength(s) >= 32 && s.trim() === s);
 
+/**
+ * The services in Go have the same default, in `go/agent/settings`. It is stored with every turn, so
+ * it can never change.
+ */
+export const DEFAULT_DEPLOYMENT_ID = 'lobehub';
+
 const deploymentSchema = z.object({
-  LOOP_ADMIN_TOKEN: secret.optional(),
+  AGENT_RUNTIME_ADMIN_TOKEN: secret.optional(),
+  /** Only set where several deployments share a Redis or a database. */
+  AGENT_RUNTIME_DEPLOYMENT_ID: z
+    .string()
+    .regex(/^[\w-]{0,80}$/)
+    .default('')
+    .transform((id) => id || DEFAULT_DEPLOYMENT_ID),
   /** Where this server reaches the device gateway, when that is not where devices do. */
-  LOOP_DEVICE_GATEWAY_INTERNAL_URL: endpoint.optional(),
-  LOOP_DEVICE_GATEWAY_URL: endpoint.optional(),
-  LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
-  LOOP_DEVICE_GRANT_TOKEN: secret.optional(),
-  LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
-  LOOP_GATEWAY_URL: endpoint,
-  LOOP_SERVICE_TOKEN: secret,
-  LOOP_WORKER_URL: endpoint,
+  AGENT_RUNTIME_DEVICE_GATEWAY_INTERNAL_URL: endpoint.optional(),
+  AGENT_RUNTIME_DEVICE_GATEWAY_URL: endpoint.optional(),
+  AGENT_RUNTIME_DEVICE_GRANT_TOKEN: secret.optional(),
+  AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: secret.optional(),
+  AGENT_RUNTIME_GATEWAY_URL: endpoint,
+  AGENT_RUNTIME_SERVICE_TOKEN: secret,
+  AGENT_RUNTIME_WORKER_URL: endpoint,
 });
 
 /** Who may call this server's port for internal calls, by token. */
@@ -38,18 +49,20 @@ const internalCallers = ({ INTERNAL_RPC_TOKENS = '' }: Record<string, string | u
 // Read access can be provisioned before Go admission. Never make the DC
 // credential a substitute for an execution, administrative or device grant.
 export function traceReadService(env: Record<string, string | undefined> = process.env) {
-  const token = secret.safeParse(env.LOOP_TRACE_READ_TOKEN);
-  const deploymentId = deploymentSchema.shape.LOOP_DEPLOYMENT_ID.safeParse(env.LOOP_DEPLOYMENT_ID);
+  const token = secret.safeParse(env.AGENT_RUNTIME_TRACE_READ_TOKEN);
+  const deploymentId = deploymentSchema.shape.AGENT_RUNTIME_DEPLOYMENT_ID.safeParse(
+    env.AGENT_RUNTIME_DEPLOYMENT_ID,
+  );
   if (
     !token.success ||
     !deploymentId.success ||
     [
-      env.LOOP_ADMIN_TOKEN,
-      env.LOOP_SERVICE_TOKEN,
-      env.LOOP_DEVICE_RECEIPT_TOKEN,
-      env.LOOP_DEVICE_GRANT_TOKEN,
+      env.AGENT_RUNTIME_ADMIN_TOKEN,
+      env.AGENT_RUNTIME_SERVICE_TOKEN,
+      env.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN,
+      env.AGENT_RUNTIME_DEVICE_GRANT_TOKEN,
       env.DEVICE_GATEWAY_SERVICE_TOKEN,
-      env.LOOP_GATEWAY_ADMIN_TOKEN,
+      env.AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN,
       env.AGENT_GATEWAY_SERVICE_TOKEN,
       ...internalCallers(env).keys(),
     ].includes(token.data)
@@ -61,10 +74,10 @@ export function traceReadService(env: Record<string, string | undefined> = proce
 export type LoopDeployment = z.infer<typeof deploymentSchema>;
 
 const separateSecrets = [
-  'LOOP_SERVICE_TOKEN',
-  'LOOP_DEVICE_RECEIPT_TOKEN',
-  'LOOP_DEVICE_GRANT_TOKEN',
-  'LOOP_ADMIN_TOKEN',
+  'AGENT_RUNTIME_SERVICE_TOKEN',
+  'AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN',
+  'AGENT_RUNTIME_DEVICE_GRANT_TOKEN',
+  'AGENT_RUNTIME_ADMIN_TOKEN',
 ] as const;
 
 /**
@@ -87,10 +100,10 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
   // A shared callback cannot tell a legacy sender from the Go gateway
   // if both have been provisioned with the same secret.
   if (
-    env.LOOP_DEVICE_RECEIPT_TOKEN &&
-    env.LOOP_DEVICE_RECEIPT_TOKEN === env.DEVICE_GATEWAY_SERVICE_TOKEN
+    env.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN &&
+    env.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN === env.DEVICE_GATEWAY_SERVICE_TOKEN
   )
-    problems.add('LOOP_DEVICE_RECEIPT_TOKEN');
+    problems.add('AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN');
 
   // Nobody could connect to the gateway: the OIDC service signs its tickets, or this server.
   if (!env.OIDC_SERVICE_URL?.trim() && !env.JWKS_KEY?.trim()) problems.add('JWKS_KEY');
@@ -99,9 +112,9 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
   // them.
   if (!env.INTERNAL_RPC_PORT?.trim()) problems.add('INTERNAL_RPC_PORT');
   const callers = internalCallers(env);
-  if (![...callers.values()].includes('loop')) problems.add('INTERNAL_RPC_TOKENS');
-  if (env.LOOP_SERVICE_TOKEN && callers.has(env.LOOP_SERVICE_TOKEN))
-    problems.add('LOOP_SERVICE_TOKEN');
+  if (![...callers.values()].includes('agent-runtime')) problems.add('INTERNAL_RPC_TOKENS');
+  if (env.AGENT_RUNTIME_SERVICE_TOKEN && callers.has(env.AGENT_RUNTIME_SERVICE_TOKEN))
+    problems.add('AGENT_RUNTIME_SERVICE_TOKEN');
   return {
     deployment: problems.size ? undefined : result.data,
     problems: [...problems].sort(),
@@ -109,19 +122,19 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
 }
 
 /**
- * The Go engine this server uses. `LOOP_WORKER_URL` turns it on. Without it, and with settings that
- * are not complete, every conversation runs on the previous engine.
+ * The Go engine this server uses. `AGENT_RUNTIME_WORKER_URL` turns it on. Without it, and with
+ * settings that are not complete, every conversation runs on the previous engine.
  */
 export const readLoopDeployment = (env: Record<string, string | undefined> = process.env) =>
-  env.LOOP_WORKER_URL?.trim() ? checkLoopDeployment(env).deployment : undefined;
+  env.AGENT_RUNTIME_WORKER_URL?.trim() ? checkLoopDeployment(env).deployment : undefined;
 
 /** Says at the start why a server that names a worker does not use it. */
 export function reportLoopConfiguration(env: Record<string, string | undefined> = process.env) {
-  if (!env.LOOP_WORKER_URL?.trim()) return;
+  if (!env.AGENT_RUNTIME_WORKER_URL?.trim()) return;
   const { problems } = checkLoopDeployment(env);
   if (problems.length)
     console.error(
-      `[AgentLoop] LOOP_WORKER_URL is set, but the Go engine stays off. Missing or invalid: ${problems.join(', ')}`,
+      `[AgentLoop] AGENT_RUNTIME_WORKER_URL is set, but the Go engine stays off. Missing or invalid: ${problems.join(', ')}`,
     );
 }
 
@@ -135,8 +148,8 @@ registerGoEngine(() => !!readLoopDeployment());
 export function goServesDevices(env: Record<string, string | undefined> = process.env) {
   if (env.DEVICE_GATEWAY_URL?.trim()) return;
   const deployment = readLoopDeployment(env);
-  if (!deployment?.LOOP_DEVICE_RECEIPT_TOKEN) return;
-  return deployment.LOOP_DEVICE_GATEWAY_URL;
+  if (!deployment?.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN) return;
+  return deployment.AGENT_RUNTIME_DEVICE_GATEWAY_URL;
 }
 
 /** For what only the Go engine does. */
@@ -147,4 +160,4 @@ export function requireLoopDeployment(deployment = readLoopDeployment()) {
 
 /** What the browser is told. Never send the deployment object itself. */
 export const getLoopClientConfig = (userId?: string, deployment = readLoopDeployment()) =>
-  userId && deployment ? { goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL } : {};
+  userId && deployment ? { goAgentGatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL } : {};

@@ -34,17 +34,17 @@ type message struct {
 	ToolCall                             struct{ APIName, Arguments string }
 }
 
-// laptop starts a gateway for devices and connects one.
+// laptop starts a gateway that serves devices as well, and connects one.
 func (l *lobehub) laptop() *laptop {
 	l.t.Helper()
 	gate, err := gateway.New(gateway.Config{
-		ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), ReceiptToken: secret + "receipts", HostURL: l.config.HostURL,
+		ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), ReceiptToken: secret + "receipts", HostURL: l.config.HostURL, AllowedOrigins: []string{"https://lobehub.test"},
 		CheckpointRedisURL: l.config.RedisURL, DeploymentID: l.config.Deployment,
 	})
 	ok(l.t, err)
 	server := httptest.NewServer(l.marked(gate))
 	l.t.Cleanup(func() { _ = gate.Close(); server.Close() })
-	l.config.DeviceURL = server.URL
+	l.gate, l.config.GatewayURL = server.URL, server.URL
 	l.exec(`INSERT INTO devices (user_id, device_id, identity_source) VALUES ('u', 'laptop', 'machine-id')`)
 
 	ws, _, err := websocket.Dial(l.t.Context(), server.URL+"/ws?userId=u&deviceId=laptop&platform=test", nil)
@@ -252,7 +252,7 @@ func TestDeviceCallOutlivesItsWorker(t *testing.T) {
 	d.alone()
 }
 
-// Without a gateway for devices the host makes the calls.
+// The host makes the calls when no device can connect to the gateway.
 func TestDeviceCallAtTheHost(t *testing.T) {
 	l := newLobehub(t)
 	r := l.deviceRequest()

@@ -238,7 +238,7 @@ export async function restart(
   if (!waitsForGo(operation)) return;
   const turn = acceptedTurn(operation);
   const age = Date.now() - operation.createdAt.getTime();
-  if (turn?.deploymentId !== deployment.LOOP_DEPLOYMENT_ID || age < restartAfterMs) return;
+  if (turn?.deploymentId !== deployment.AGENT_RUNTIME_DEPLOYMENT_ID || age < restartAfterMs) return;
 
   const client = turnClient(deployment);
   const knows = async () => (await client.getView({ turnId, visibility: 'owner' })).found;

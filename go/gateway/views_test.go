@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/coder/websocket"
+	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/testticket"
 )
@@ -73,6 +74,16 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 	var token struct{ Token string }
 	if json.Unmarshal([]byte(raw), &token) != nil || token.Token == "" {
 		t.Fatal("missing observer token")
+	}
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token.Token, claims); err != nil {
+		t.Fatal(err)
+	}
+	if issuer, _ := claims.GetIssuer(); issuer != "urn:lobehub:agent-runtime" {
+		t.Error("issuer", issuer)
+	}
+	if audience, _ := claims.GetAudience(); len(audience) != 1 || audience[0] != "urn:lobehub:agent-runtime:gateway:observer" {
+		t.Error("audience", audience)
 	}
 	observer, _, err := websocket.Dial(t.Context(), server.URL+browserPath+"?token="+token.Token, nil)
 	if err != nil {

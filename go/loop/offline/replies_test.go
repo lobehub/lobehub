@@ -284,7 +284,7 @@ func readReply(t *testing.T, line, wantLine string) string {
 // loop/scripts/record-parity.sh writes the files.
 func TestRepliesMatchTypeScript(t *testing.T) {
 	dir := "testdata"
-	if other := os.Getenv("LOOP_PARITY_DIR"); other != "" {
+	if other := os.Getenv("AGENT_RUNTIME_PARITY_DIR"); other != "" {
 		dir = other
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.replies.jsonl"))

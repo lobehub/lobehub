@@ -132,7 +132,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 			stats[prefix+"window_capacity_bytes"] != 0 || stats[prefix+"idle_milliseconds"] == 0 {
 			t.Fatal("invalid per-role budget", stats)
 		}
-		if !strings.Contains(metrics, `loop_gateway_peer_sent_frames_total{role="`+role+`"} `) || strings.Contains(metrics, init.OperationID) {
+		if !strings.Contains(metrics, `agent_runtime_gateway_peer_sent_frames_total{role="`+role+`"} `) || strings.Contains(metrics, init.OperationID) {
 			t.Fatal("invalid metric dimensions")
 		}
 	}

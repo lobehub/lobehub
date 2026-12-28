@@ -79,7 +79,7 @@ func TestEachEntranceTakesItsOwnTickets(t *testing.T) {
 	// The id of a key is not a secret.
 	forger := testticket.NewKey(t, "test")
 	shared, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": "urn:lobehub:loop", "aud": verify.LoopBrowser.Audience, "sub": "owner", "deviceId": "laptop",
+		"iss": "urn:lobehub:agent-runtime", "aud": verify.LoopBrowser.Audience, "sub": "owner", "deviceId": "laptop",
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(),
 	}).SignedString([]byte(s.cfg.ServiceToken))
 	if err != nil {

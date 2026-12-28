@@ -81,12 +81,12 @@ const scenarios: Record<string, Scenario> = {
     const request = { ...shared, body_digest: 'a'.repeat(64), device_owner_id: 'user_b' };
     const terminal = { ...shared, access: 'write', terminal_id: 'terminal-1' };
     for (const [type, expires, claims] of [
-      ['loop-gateway-browser', '5m', { view: 'owner' }],
-      ['loop-gateway-browser', '5m', { operation_id: 'op_1', view: 'visitor' }],
-      ['loop-gateway-device', '5m', device],
-      ['loop-gateway-terminal', '5m', terminal],
-      ['loop-gateway-terminal-rpc', '30s', request],
-      ['loop-gateway-file-version', '30s', request],
+      ['agent-runtime-browser', '5m', { view: 'owner' }],
+      ['agent-runtime-browser', '5m', { operation_id: 'op_1', view: 'visitor' }],
+      ['agent-runtime-device', '5m', device],
+      ['agent-runtime-terminal', '5m', terminal],
+      ['agent-runtime-terminal-rpc', '30s', request],
+      ['agent-runtime-file-version', '30s', request],
     ] as const) {
       const token = await call(type, ({ issueToken }) =>
         issueToken(type, { claims, expires, subject: 'user_a' }),

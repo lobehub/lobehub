@@ -19,8 +19,8 @@ func (l *lobehub) buckets() (recordings, finished *s3test.Server) {
 	recordings, finished = s3test.New(l.t, "recordings"), s3test.New(l.t, "files")
 	finished.R2 = true
 	env, rest := map[string]string{}, l.config.Env
-	for prefix, bucket := range map[string]*s3test.Server{"LOOP_TRACE_S3_": recordings, "LOOP_TRACE_R2_": finished} {
-		env[prefix+"ENDPOINT"], env[prefix+"REGION"], env[prefix+"BUCKET"], env[prefix+"ENABLE_PATH_STYLE"] = bucket.URL, "auto", bucket.Bucket, "true"
+	for prefix, bucket := range map[string]*s3test.Server{"AGENT_RUNTIME_S3_": recordings, "S3_": finished} {
+		env[prefix+"ENDPOINT"], env[prefix+"REGION"], env[prefix+"BUCKET"], env[prefix+"ENABLE_PATH_STYLE"] = bucket.URL, "auto", bucket.Bucket, "1"
 		env[prefix+"ACCESS_KEY_ID"], env[prefix+"SECRET_ACCESS_KEY"] = "id", "key"
 	}
 	l.config.Env = func(name string) (string, bool) {
@@ -82,7 +82,7 @@ func TestTheTraceOfATurn(t *testing.T) {
 
 func TestATraceNeedsBothBuckets(t *testing.T) {
 	l := newLobehub(t)
-	l.config.Env = func(name string) (string, bool) { return "x", name == "LOOP_TRACE_S3_BUCKET" }
+	l.config.Env = func(name string) (string, bool) { return "x", name == "AGENT_RUNTIME_S3_BUCKET" }
 	if _, err := New(l.config); err == nil {
 		t.Fatal("half a configuration was accepted")
 	}

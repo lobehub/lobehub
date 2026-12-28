@@ -44,8 +44,6 @@ const (
 )
 
 type Config struct {
-	// Empty infers standalone or hybrid from explicitly configured bridges.
-	Mode                                  string
 	AgentRouteVersion, DeviceRouteVersion uint64
 	MaxWindows, MaxPublishers             int
 	// How many windows one user may have open here, by default maxUserWindows.
@@ -90,10 +88,6 @@ type Server struct {
 }
 
 func New(cfg Config) (*Server, error) {
-	hybrid := cfg.AgentBridge != nil || cfg.DeviceBridge != nil
-	if cfg.Mode != "" && (cfg.Mode != "standalone" && cfg.Mode != "hybrid" || (cfg.Mode == "hybrid") != hybrid) {
-		return nil, errors.New("go-v1 requires a standalone Go Gateway or an explicit hybrid bridge")
-	}
 	for target, bridgeConfig := range map[*uint64]*bridge.Config{&cfg.AgentRouteVersion: cfg.AgentBridge, &cfg.DeviceRouteVersion: cfg.DeviceBridge} {
 		if *target == 0 {
 			*target = 1

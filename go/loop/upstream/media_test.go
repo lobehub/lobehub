@@ -347,12 +347,14 @@ func TestFilesThatDoNotCome(t *testing.T) {
 	// Private addresses are refused for links, even where a user may name one as an endpoint.
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the file was asked for") }))
 	defer server.Close()
-	u = newUpstream(t, Config{}, nil)
-	if err := u.media.file(t.Context(), server.URL+"/a?signature=1", provider.Need{Limit: 100}).Err; err == nil || !strings.HasPrefix(err.Error(), "SSRF blocked: 127.0.0.1 is not allowed") {
-		t.Error(err)
-	}
-	if head := u.media.head(t.Context(), server.URL); head.OK {
-		t.Error("a private link was checked")
+	for _, env := range []map[string]string{nil, {"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0"}} {
+		u = newUpstream(t, Config{}, env)
+		if err := u.media.file(t.Context(), server.URL+"/a?signature=1", provider.Need{Limit: 100}).Err; err == nil || !strings.HasPrefix(err.Error(), "SSRF blocked: 127.0.0.1 is not allowed") {
+			t.Error(env, err)
+		}
+		if head := u.media.head(t.Context(), server.URL); head.OK {
+			t.Error(env, "a private link was checked")
+		}
 	}
 }
 

@@ -25,7 +25,7 @@ vi.mock('../../agentRuntime/runMeterReport', async (original) => ({
 
 const db = await getTestDB();
 const minute = 60_000;
-const deploymentId = deployment.LOOP_DEPLOYMENT_ID;
+const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
 
 type Row = Partial<typeof agentOperations.$inferInsert>;
 const add = (name: string, ageMinutes: number, loop: object, values: Row = {}) =>

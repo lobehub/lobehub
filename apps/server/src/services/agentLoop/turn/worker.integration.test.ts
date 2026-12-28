@@ -75,7 +75,7 @@ const { database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
-  process.env.REDIS_URL = process.env.LOOP_INTEROP_REDIS_URL;
+  process.env.REDIS_URL = process.env.AGENT_RUNTIME_INTEROP_REDIS_URL;
   process.env.REDIS_PREFIX = `turn-${process.pid}`;
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
@@ -87,7 +87,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 const userId = 'user_turn_worker';
 const agentId = 'agt_turn_worker';
 const topicId = 'tpc_turn_worker';
@@ -975,7 +975,10 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
     const { promise, resolve } = Promise.withResolvers<void>();
     const { store } = services();
     registerLoopDeletion(async (tx, deleted) => {
-      await noteDeleted(tx, deleted, { deploymentId: worker.deployment.LOOP_DEPLOYMENT_ID, store });
+      await noteDeleted(tx, deleted, {
+        deploymentId: worker.deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
+        store,
+      });
     });
     vendor.plan([{ calls: [listSkills], hold: promise }, { text: 'I can write.' }]);
     const turnId = await send('What can you do?');

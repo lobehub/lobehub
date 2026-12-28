@@ -14,12 +14,12 @@ type answer func(input *js.Object) (any, error)
 
 func messagesOf(in *js.Object) []any { return array(in.Get("messages")) }
 
-// compare checks a file written by loop/scripts/record-rules.sh. LOOP_RULES_DIR
+// compare checks a file written by loop/scripts/record-rules.sh. AGENT_RUNTIME_RULES_DIR
 // names a directory with a bigger set.
 func compare(t *testing.T, area string, answers map[string]answer) {
 	t.Helper()
 	t.Parallel()
-	directory := os.Getenv("LOOP_RULES_DIR")
+	directory := os.Getenv("AGENT_RUNTIME_RULES_DIR")
 	if directory == "" {
 		directory = "testdata"
 	}

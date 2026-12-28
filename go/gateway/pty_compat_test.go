@@ -25,7 +25,7 @@ import (
 // authorized directory marker needs the explicit opt-in of the connection.
 func TestDirectoryAndTerminalTransports(t *testing.T) {
 	secret := func() string { return rand.Text() + rand.Text() }
-	cfg := Config{Mode: "standalone", Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret()}
+	cfg := Config{Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret()}
 	cfg.CheckpointRedisURL, cfg.DeploymentID = testredis.URL(t), rand.Text()
 	cfg.HostURL = "http://127.0.0.1:1"
 	cfg.ReceiptToken = secret()

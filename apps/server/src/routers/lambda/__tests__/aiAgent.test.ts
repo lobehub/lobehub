@@ -691,12 +691,12 @@ describe('AI Agent Router Integration Tests', () => {
     it('returns the selected Go gateway with the user ticket and never falls back to legacy', async () => {
       const config = {
         INTERNAL_RPC_PORT: '3313',
-        INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
+        INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
         JWKS_KEY: 'configured',
-        LOOP_DEPLOYMENT_ID: 'local',
-        LOOP_GATEWAY_URL: 'https://loop.example.test/',
-        LOOP_SERVICE_TOKEN: 'w'.repeat(32),
-        LOOP_WORKER_URL: 'https://worker.example.test/',
+        AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+        AGENT_RUNTIME_GATEWAY_URL: 'https://loop.example.test/',
+        AGENT_RUNTIME_SERVICE_TOKEN: 'w'.repeat(32),
+        AGENT_RUNTIME_WORKER_URL: 'https://worker.example.test/',
       };
       try {
         for (const [key, value] of Object.entries(config)) vi.stubEnv(key, value);
@@ -706,7 +706,7 @@ describe('AI Agent Router Integration Tests', () => {
           gatewayUrl: 'https://loop.example.test',
           token: expect.any(String),
         });
-        vi.stubEnv('LOOP_GATEWAY_URL', '');
+        vi.stubEnv('AGENT_RUNTIME_GATEWAY_URL', '');
         await expect(caller.issueGatewayUserToken({ engine: 'go-v1' })).rejects.toMatchObject({
           code: 'PRECONDITION_FAILED',
         });

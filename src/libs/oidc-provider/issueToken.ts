@@ -44,35 +44,35 @@ export const TOKEN_TYPES = {
   },
   'lobe-internal-call': { purpose: 'lobe-internal-call' },
   // Tickets for the gateway of the agent loop, each good for one use (`go/verify/loop.go`).
-  'loop-gateway-browser': {
-    audience: 'urn:lobehub:loop:gateway',
+  'agent-runtime-browser': {
+    audience: 'urn:lobehub:agent-runtime:gateway',
     id: true,
     issuer: 'urn:lobehub:internal',
-    purpose: 'loop-gateway-browser',
+    purpose: 'agent-runtime-browser',
   },
-  'loop-gateway-device': {
-    audience: 'urn:lobehub:loop:device',
+  'agent-runtime-device': {
+    audience: 'urn:lobehub:agent-runtime:device',
     id: true,
     issuer: 'urn:lobehub:internal',
-    purpose: 'loop-gateway-device',
+    purpose: 'agent-runtime-device',
   },
-  'loop-gateway-file-version': {
-    audience: 'urn:lobehub:loop:file-version',
+  'agent-runtime-file-version': {
+    audience: 'urn:lobehub:agent-runtime:file-version',
     id: true,
     issuer: 'urn:lobehub:internal',
-    purpose: 'loop-gateway-file-version',
+    purpose: 'agent-runtime-file-version',
   },
-  'loop-gateway-terminal': {
-    audience: 'urn:lobehub:loop:terminal',
+  'agent-runtime-terminal': {
+    audience: 'urn:lobehub:agent-runtime:terminal',
     id: true,
     issuer: 'urn:lobehub:internal',
-    purpose: 'loop-gateway-terminal',
+    purpose: 'agent-runtime-terminal',
   },
-  'loop-gateway-terminal-rpc': {
-    audience: 'urn:lobehub:loop:terminal-rpc',
+  'agent-runtime-terminal-rpc': {
+    audience: 'urn:lobehub:agent-runtime:terminal-rpc',
     id: true,
     issuer: 'urn:lobehub:internal',
-    purpose: 'loop-gateway-terminal-rpc',
+    purpose: 'agent-runtime-terminal-rpc',
   },
   'managed-device': { purpose: MANAGED_DEVICE_JWT_PURPOSE },
   'mcp-device-callback': {

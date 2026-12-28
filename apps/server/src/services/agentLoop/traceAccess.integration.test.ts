@@ -38,9 +38,9 @@ const read = async (request: object, secret = token) => {
 beforeEach(async () => {
   vi.mocked(loopTraceStores).mockReturnValue(stores);
   // Nothing else is configured: reading needs neither a gateway nor a worker.
-  vi.stubEnv('LOOP_DEPLOYMENT_ID', 'test');
-  vi.stubEnv('LOOP_TRACE_READ_TOKEN', token);
-  vi.stubEnv('LOOP_SERVICE_TOKEN', 's'.repeat(32));
+  vi.stubEnv('AGENT_RUNTIME_DEPLOYMENT_ID', 'test');
+  vi.stubEnv('AGENT_RUNTIME_TRACE_READ_TOKEN', token);
+  vi.stubEnv('AGENT_RUNTIME_SERVICE_TOKEN', 's'.repeat(32));
   await db.insert(users).values({ id: userId });
   await db.insert(topics).values({ id: topicId, userId });
   await db.insert(op).values([
@@ -75,7 +75,7 @@ describe('steps of a running turn for DC', () => {
     const index = { id };
     expect((await read({ index }, 's'.repeat(32))).status).toBe(403);
     expect((await read({ deploymentId: 'elsewhere', index })).status).toBe(403);
-    vi.stubEnv('LOOP_TRACE_READ_TOKEN', 's'.repeat(32));
+    vi.stubEnv('AGENT_RUNTIME_TRACE_READ_TOKEN', 's'.repeat(32));
     expect((await read({ index }, 's'.repeat(32))).status).toBe(403);
   });
 

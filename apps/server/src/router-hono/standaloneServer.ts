@@ -42,7 +42,7 @@ export const resolveStandaloneOptions = (
   port: parseInteger(env.HONO_PORT ?? env.PORT, DEFAULT_PORT),
   shutdownTimeoutMs: parseInteger(
     env.HONO_SHUTDOWN_TIMEOUT_MS,
-    env.LOOP_WORKER_URL ? GO_SHUTDOWN_TIMEOUT_MS : 10_000,
+    env.AGENT_RUNTIME_WORKER_URL ? GO_SHUTDOWN_TIMEOUT_MS : 10_000,
   ),
 });
 

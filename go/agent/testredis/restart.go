@@ -31,8 +31,8 @@ func docker(t testing.TB, args ...string) string {
 
 func StartRestartable(t testing.TB) *Restartable {
 	t.Helper()
-	if os.Getenv("LOOP_TEST_REDIS_RESTART") != "1" {
-		t.Skip("set LOOP_TEST_REDIS_RESTART=1 to run the disposable Docker AOF crash test")
+	if os.Getenv("AGENT_RUNTIME_TEST_REDIS_RESTART") != "1" {
+		t.Skip("set AGENT_RUNTIME_TEST_REDIS_RESTART=1 to run the disposable Docker AOF crash test")
 	}
 	if endpoint := os.Getenv("DOCKER_HOST"); endpoint != "" && !strings.HasPrefix(endpoint, "unix://") {
 		t.Fatal("Docker must be local")
@@ -40,7 +40,7 @@ func StartRestartable(t testing.TB) *Restartable {
 	if !strings.HasPrefix(docker(t, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"), "unix://") {
 		t.Fatal("Docker must use a local socket")
 	}
-	image := os.Getenv("LOOP_TEST_REDIS_IMAGE")
+	image := os.Getenv("AGENT_RUNTIME_TEST_REDIS_IMAGE")
 	if image == "" {
 		image = "redis:7-alpine"
 	}

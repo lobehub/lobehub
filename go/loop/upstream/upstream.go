@@ -26,9 +26,6 @@ type Config struct {
 	Version string
 	// Catalog is the model list, nil for the one built in.
 	Catalog *provider.Catalog
-	// Hosted marks a deployment for strangers. Their endpoints may never be in a
-	// private network, whatever the environment says.
-	Hosted bool
 	// HostURL is LobeHub Server with the model gateway, and ServiceToken the key
 	// for it. Without them a billed route is refused.
 	HostURL, ServiceToken string
@@ -91,7 +88,7 @@ func New(c Config) (*Upstream, error) {
 		return nil, err
 	}
 	u := &Upstream{
-		Config: c, vault: vault, web: newWeb(c.Env, c.Hosted), sleep: pause, random: rand.Float64,
+		Config: c, vault: vault, web: newWeb(c.Env), sleep: pause, random: rand.Float64,
 		copilots: newLRU[*provider.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
 		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*loopv1.ModelRoute](accounts),
 		googleClient: &http.Client{Timeout: 30 * time.Second},

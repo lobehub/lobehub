@@ -11,9 +11,9 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
  */
 export const turnClient = (deployment: LoopDeployment) =>
   createGoClient(TurnService, {
-    baseUrl: deployment.LOOP_WORKER_URL,
+    baseUrl: deployment.AGENT_RUNTIME_WORKER_URL,
     timeoutMs: 15_000,
-    token: deployment.LOOP_SERVICE_TOKEN,
+    token: deployment.AGENT_RUNTIME_SERVICE_TOKEN,
   });
 
 const passing = new Set([

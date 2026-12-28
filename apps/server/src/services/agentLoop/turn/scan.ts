@@ -167,7 +167,7 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
   const db = await getServerDB();
   const services = turnServices(db, deployment);
   const { report, store } = services;
-  const deploymentId = deployment.LOOP_DEPLOYMENT_ID;
+  const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
   const purgeDeleted = () => drainDeleted(services);
   const purgeFailed = () => console.error('[AgentLoop] Deleted turns could not be purged');
   registerLoopDeletion(async (tx, scope) => {

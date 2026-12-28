@@ -3,17 +3,20 @@ package gateway
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testpeer"
 	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
-// Use the same local object storage across three independent peer starts.
+// Use the same local object storage across three independent peer starts. The
+// Workers of the cutover are copies with the next route version in their code.
 // No bridge, Go in-memory state or previous device session survives a restart.
 func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 	testpeer.Fixtures(t)
@@ -30,7 +33,10 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 		if !t.Run([]string{"before", "cutover", "rollback"}[step], func(t *testing.T) {
 			agent := testpeer.Start(t, testpeer.Options{Role: "agent", Dir: agentState, Version: revision})
 			dev := testpeer.Start(t, testpeer.Options{Role: "device", Users: users, Dir: deviceState, Version: revision})
-			s := replica(t, Config{Mode: "hybrid", ServiceToken: secret(), Keys: testticket.Keys(), AgentBridge: &agent.Config, DeviceBridge: &dev.Config})
+			if step < 2 {
+				refuseAnotherVersion(t, agent.Config, dev.Config, origin, target)
+			}
+			s := replica(t, Config{ServiceToken: secret(), Keys: testticket.Keys(), AgentBridge: &agent.Config, DeviceBridge: &dev.Config})
 			client := device.Client{BaseURL: s.url, ServiceToken: s.cfg.ServiceToken}
 			route := s.routeDescriptor()
 			if route.AgentRouteVersion != revision || route.DeviceRouteVersion != revision {
@@ -124,5 +130,32 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 		}) {
 			break
 		}
+	}
+}
+
+// Both peers are up, and turn away a gateway with another version. The gateway
+// says so instead of taking over.
+func refuseAnotherVersion(t *testing.T, agent, dev bridge.Config, origin Init, target device.Target) {
+	t.Helper()
+	agent.Version++
+	dev.Version++
+	s := replica(t, Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), AgentBridge: &agent, DeviceBridge: &dev})
+	origin.OperationID, origin.RouteVersion = "op_go_mismatch", agent.Version
+	if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", origin); err == nil {
+		_ = pub.Close()
+		t.Fatal("published to a peer with another version")
+	}
+	if _, err := (device.Client{BaseURL: s.url, ServiceToken: s.cfg.ServiceToken}).Lookup(t.Context(), target); err == nil {
+		t.Fatal("looked a device up at a peer with another version")
+	}
+	for to, pool := range map[string]*bridge.Pool{origin.OperationID: s.agentPeer, "user:" + target.UserID: s.devicePeer} {
+		stream, err := pool.Acquire(to, target.UserID, rand.Text(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = stream.Call(t.Context(), "lookup", nil, nil); !errors.Is(err, bridge.ErrProtocol) {
+			t.Errorf("the peer of %s did not refuse the version: %v", to, err)
+		}
+		stream.Close()
 	}
 }

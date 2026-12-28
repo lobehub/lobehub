@@ -37,9 +37,9 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
 }));
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => {
   const deployment = {
-    LOOP_DEVICE_GRANT_TOKEN: 'd'.repeat(32),
-    LOOP_DEVICE_GATEWAY_URL: 'https://devices.test',
-    LOOP_DEVICE_RECEIPT_TOKEN: 'r'.repeat(32),
+    AGENT_RUNTIME_DEVICE_GRANT_TOKEN: 'd'.repeat(32),
+    AGENT_RUNTIME_DEVICE_GATEWAY_URL: 'https://devices.test',
+    AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'r'.repeat(32),
   };
   return {
     ...(await original<object>()),

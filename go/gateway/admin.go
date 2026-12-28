@@ -71,7 +71,7 @@ func (s *Server) wireAdmin() {
 			if k == "dispatches" || k == "receipts" || k == "forwarded" || k == "tail_reads" || k == "tail_repairs" || k == "dropped_notices" || k == "rejected" || k == "slow_windows" {
 				typ, suffix = "counter", "_total"
 			}
-			fmt.Fprintf(w, "# TYPE loop_gateway_%s%s %s\nloop_gateway_%s%s %d\n", k, suffix, typ, k, suffix, values[k])
+			fmt.Fprintf(w, "# TYPE agent_runtime_gateway_%s%s %s\nagent_runtime_gateway_%s%s %d\n", k, suffix, typ, k, suffix, values[k])
 		}
 		writeBridgeMetrics(w, values)
 	})
@@ -101,8 +101,8 @@ func (s *Server) wireAdmin() {
 // The gateway signs the tickets of observers itself, for the operators that have
 // its admin token. No other service knows them, so they have no type there.
 const (
-	observerIssuer   = "urn:lobehub:loop"
-	observerAudience = "urn:lobehub:loop:gateway:observer"
+	observerIssuer   = "urn:lobehub:agent-runtime"
+	observerAudience = "urn:lobehub:agent-runtime:gateway:observer"
 )
 
 func (s *Server) adminStats(ctx context.Context) (map[string]uint64, error) {

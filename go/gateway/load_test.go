@@ -120,14 +120,14 @@ func clientPair(ctx context.Context, t testing.TB, windowURL, deviceURL string, 
 // Linux network namespace even when the driver runs on another OS.
 func loadCount(t *testing.T, mode string) int {
 	t.Helper()
-	selected := os.Getenv("LOOP_GATEWAY_LOAD_MODE")
+	selected := os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD_MODE")
 	if selected == "" {
 		selected = "idle"
 	}
-	if selected != mode || os.Getenv("LOOP_GATEWAY_LOAD") == "" {
+	if selected != mode || os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD") == "" {
 		t.Skipf("run gateway/load.sh %s", mode)
 	}
-	if runtime.GOOS != "linux" || os.Getenv("LOOP_LOAD_ISOLATED") != "1" {
+	if runtime.GOOS != "linux" || os.Getenv("AGENT_RUNTIME_LOAD_ISOLATED") != "1" {
 		t.Fatal("use gateway/load.sh in an isolated Linux container")
 	}
 	interfaces, err := net.Interfaces()
@@ -139,9 +139,9 @@ func loadCount(t *testing.T, mode string) int {
 			t.Fatal("load test requires a network namespace with only loopback enabled")
 		}
 	}
-	count, err := strconv.Atoi(os.Getenv("LOOP_GATEWAY_LOAD"))
+	count, err := strconv.Atoi(os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD"))
 	if err != nil || count < 1 || count > 10000 {
-		t.Fatal("LOOP_GATEWAY_LOAD must be between 1 and 10000")
+		t.Fatal("AGENT_RUNTIME_GATEWAY_LOAD must be between 1 and 10000")
 	}
 	return count
 }
@@ -253,7 +253,7 @@ func TestGatewayIdleScale(t *testing.T) {
 	maxCount := loadCount(t, "idle")
 	t.Run("bridge", profileGatewayTransport)
 	cycle := 30 * time.Second
-	if raw := os.Getenv("LOOP_GATEWAY_LOAD_CYCLE"); raw != "" {
+	if raw := os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD_CYCLE"); raw != "" {
 		var err error
 		cycle, err = time.ParseDuration(raw)
 		if err != nil || cycle <= 0 || cycle > 35*time.Second {

@@ -78,7 +78,7 @@ export const gatewayRelayRouter = router({
       }
       return {
         engine: 'go-v1' as const,
-        gatewayUrl: deployment.LOOP_GATEWAY_URL,
+        gatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL,
         token: await issueLoopGatewayTicket(ctx.userId, projection),
       };
     }),

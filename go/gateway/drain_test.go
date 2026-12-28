@@ -57,18 +57,8 @@ func TestDrainRejectsNewWorkAndFinishesAcceptedStreams(t *testing.T) {
 	receiveKind(t, browser, "heartbeat_ack")
 }
 
-func TestRoutingRejectsPureDOAndWrongRevision(t *testing.T) {
-	cfg := Config{Mode: "do", ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys()}
-	if gw, err := New(cfg); err == nil {
-		gw.Close()
-		t.Fatal("go-v1 pure DO accepted")
-	}
-	cfg.Mode = "hybrid"
-	if gw, err := New(cfg); err == nil {
-		gw.Close()
-		t.Fatal("hybrid without a peer")
-	}
-	cfg.Mode = "standalone"
+func TestRoutingRejectsAWrongRevision(t *testing.T) {
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys()}
 	cfg.AgentRouteVersion = 2
 	s := replica(t, cfg)
 	if _, err := Open(t.Context(), s.url, cfg.ServiceToken, "", s.init); err == nil {
@@ -79,11 +69,6 @@ func TestRoutingRejectsPureDOAndWrongRevision(t *testing.T) {
 	p := s.publisher(t, next)
 	publish(t, p, "start", event("stream_start", ""))
 	cfg.AgentBridge = &bridge.Config{URL: "ws://127.0.0.1:1", Version: 2, Role: "agent", Token: rand.Text() + rand.Text()}
-	if gw, err := New(cfg); err == nil {
-		gw.Close()
-		t.Fatal("DO bridge enabled in standalone mode")
-	}
-	cfg.Mode = "hybrid"
 	hybrid := replica(t, cfg)
 	if _, err := Open(t.Context(), hybrid.url, cfg.ServiceToken, "", next); err == nil {
 		t.Fatal("failed bridge fell back to local")

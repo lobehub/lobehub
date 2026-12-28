@@ -37,7 +37,7 @@ export async function issueVisitorTicket(
     throw turnNotFound();
   return {
     engine: 'go-v1' as const,
-    gatewayUrl: deployment.LOOP_GATEWAY_URL,
+    gatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL,
     operationId,
     scope: 'visitor' as const,
     token: await issueLoopGatewayTicket(visitorUserId, { operationId, scope: 'visitor' }),

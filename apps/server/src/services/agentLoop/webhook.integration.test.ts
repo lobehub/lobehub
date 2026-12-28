@@ -37,10 +37,10 @@ const topicId = 'tpc_loop_event';
 const agentId = 'agt_loop_event';
 const connectorId = '747d64de-7b2f-411c-97cd-3b6cbfa3d0c2';
 const deployment = {
-  LOOP_DEPLOYMENT_ID: 'test',
-  LOOP_GATEWAY_URL: 'http://localhost:10001',
-  LOOP_SERVICE_TOKEN: 's'.repeat(32),
-  LOOP_WORKER_URL: 'http://localhost:10002',
+  AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
+  AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:10001',
+  AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+  AGENT_RUNTIME_WORKER_URL: 'http://localhost:10002',
 };
 const vault = vi.hoisted(() => ({
   decrypt: async (v: string) => ({ plaintext: v.slice(7), wasAuthentic: true }),
@@ -366,7 +366,9 @@ describe('MCP event admission', () => {
       });
       for (const [work] of vi.mocked(afterUnscoped).mock.calls.splice(0)) await work();
       const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-      expect(asked.filter((url) => url.startsWith(deployment.LOOP_WORKER_URL))).toEqual([]);
+      expect(asked.filter((url) => url.startsWith(deployment.AGENT_RUNTIME_WORKER_URL))).toEqual(
+        [],
+      );
       expect(await operations()).toMatchObject([{ status: 'error' }]);
       expect(await lastError()).toBe('channel_unavailable');
     });

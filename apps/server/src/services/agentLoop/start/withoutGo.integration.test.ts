@@ -41,7 +41,7 @@ const { atWork, database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-ins for the vendors listen on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
-  process.env.REDIS_URL = process.env.LOOP_INTEROP_REDIS_URL;
+  process.env.REDIS_URL = process.env.AGENT_RUNTIME_INTEROP_REDIS_URL;
   process.env.REDIS_PREFIX = `without-go-${process.pid}`;
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
@@ -75,7 +75,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 /** An MCP server with one tool. */
 const openConnector = () =>
@@ -109,11 +109,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     connector = await openConnector();
     players = await openPlayers(database, redisUrl!, new Redis(redisUrl!));
     db = players.db;
-    workerUrl = process.env.LOOP_WORKER_URL!;
+    workerUrl = process.env.AGENT_RUNTIME_WORKER_URL!;
   }, 300_000);
 
   afterEach(() => {
-    process.env.LOOP_WORKER_URL = workerUrl;
+    process.env.AGENT_RUNTIME_WORKER_URL = workerUrl;
     atWork.current = undefined;
   });
   afterAll(() => {
@@ -122,7 +122,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
   });
 
   const loseGo = ({ engine }: Pick<Stage, 'engine'>) => {
-    if (engine === 'go-v1') delete process.env.LOOP_WORKER_URL;
+    if (engine === 'go-v1') delete process.env.AGENT_RUNTIME_WORKER_URL;
   };
   const engines = async () =>
     (await operationsOf(db)).map(({ id, status }) => [
@@ -216,7 +216,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             expect(left.harness).toBe('go-v1');
             expect(left).not.toHaveProperty('loopBranch');
           }
-          process.env.LOOP_WORKER_URL = workerUrl;
+          process.env.AGENT_RUNTIME_WORKER_URL = workerUrl;
           await say(stage, 'And then?');
           await stage.until('done');
           if (stage.engine === 'go-v1')

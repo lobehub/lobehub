@@ -142,11 +142,11 @@ func loopTickets() map[string]struct {
 		expect verify.Expect
 		claims map[string]any
 	}{
-		"loop-gateway-browser":      {verify.LoopBrowser, map[string]any{"view": "visitor", "operation_id": "op_1"}},
-		"loop-gateway-device":       {verify.LoopDevice, map[string]any{"device_id": "device-1"}},
-		"loop-gateway-terminal":     {verify.LoopTerminal, map[string]any{"device_id": "device-1", "terminal_id": "t", "access": "read"}},
-		"loop-gateway-terminal-rpc": {verify.LoopTerminalRPC, map[string]any{"device_id": "device-1", "body_digest": digest}},
-		"loop-gateway-file-version": {verify.LoopFileVersion, map[string]any{"device_id": "device-1", "body_digest": digest}},
+		"agent-runtime-browser":      {verify.LoopBrowser, map[string]any{"view": "visitor", "operation_id": "op_1"}},
+		"agent-runtime-device":       {verify.LoopDevice, map[string]any{"device_id": "device-1"}},
+		"agent-runtime-terminal":     {verify.LoopTerminal, map[string]any{"device_id": "device-1", "terminal_id": "t", "access": "read"}},
+		"agent-runtime-terminal-rpc": {verify.LoopTerminalRPC, map[string]any{"device_id": "device-1", "body_digest": digest}},
+		"agent-runtime-file-version": {verify.LoopFileVersion, map[string]any{"device_id": "device-1", "body_digest": digest}},
 	}
 }
 
@@ -195,17 +195,17 @@ func TestTicketsOfTheLoopRefuseContradictions(t *testing.T) {
 		claims map[string]any
 		ok     bool
 	}{
-		{"loop-gateway-browser", map[string]any{"view": "owner"}, true},
-		{"loop-gateway-browser", map[string]any{"view": "owner", "operation_id": "op_1"}, true},
-		{"loop-gateway-browser", map[string]any{"view": "workspace", "operation_id": "op_1"}, true},
+		{"agent-runtime-browser", map[string]any{"view": "owner"}, true},
+		{"agent-runtime-browser", map[string]any{"view": "owner", "operation_id": "op_1"}, true},
+		{"agent-runtime-browser", map[string]any{"view": "workspace", "operation_id": "op_1"}, true},
 		// A visitor sees one run and never the rest of an account.
-		{"loop-gateway-browser", map[string]any{"view": "visitor"}, false},
-		{"loop-gateway-browser", map[string]any{"view": "workspace"}, false},
-		{"loop-gateway-browser", map[string]any{"view": "everyone", "operation_id": "op_1"}, false},
-		{"loop-gateway-browser", map[string]any{"view": "owner", "operation_id": 1}, false},
-		{"loop-gateway-browser", map[string]any{"operation_id": "op_1"}, false},
-		{"loop-gateway-browser", map[string]any{"view": "visitor", "operation_id": "op_1", "owner_id": "user_b"}, false},
-		{"loop-gateway-terminal", map[string]any{"device_id": "d", "terminal_id": "t", "access": "admin"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "visitor"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "workspace"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "everyone", "operation_id": "op_1"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "owner", "operation_id": 1}, false},
+		{"agent-runtime-browser", map[string]any{"operation_id": "op_1"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "visitor", "operation_id": "op_1", "owner_id": "user_b"}, false},
+		{"agent-runtime-terminal", map[string]any{"device_id": "d", "terminal_id": "t", "access": "admin"}, false},
 	} {
 		if _, _, err := r.Issue(tokens.Request{Caller: "lobehub", Type: it.name, Subject: "user_a", Claims: it.claims}); (err == nil) != it.ok {
 			t.Errorf("%s with %v: %v", it.name, it.claims, err)

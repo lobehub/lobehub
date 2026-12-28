@@ -74,7 +74,7 @@ export async function relayLoopTerminal<M extends Method>(
   if (!params.success || (method === 'createTerminalSession' && input.client))
     throw new TRPCError({ code: 'BAD_REQUEST' });
   const config = requireLoopDeployment();
-  if (!config.LOOP_DEVICE_GATEWAY_URL || !config.LOOP_DEVICE_RECEIPT_TOKEN)
+  if (!config.AGENT_RUNTIME_DEVICE_GATEWAY_URL || !config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN)
     throw terminalError(412);
 
   const { deviceId } = input;
@@ -91,7 +91,7 @@ export async function relayLoopTerminal<M extends Method>(
   if (singleUse) throw new DeviceExecNeedsApproval();
   let grant;
   if (ctx.userId !== checked.userId) {
-    if (!ctx.workspaceId || !config.LOOP_DEVICE_GRANT_TOKEN) throw terminalError(403);
+    if (!ctx.workspaceId || !config.AGENT_RUNTIME_DEVICE_GRANT_TOKEN) throw terminalError(403);
     grant = await workspaceDeviceGrant(ctx.serverDB, ctx, deviceId, grantId);
     if (!grant || grant.deviceOwnerId !== checked.userId) throw terminalError(403);
   }
@@ -102,7 +102,8 @@ export async function relayLoopTerminal<M extends Method>(
   try {
     // Deployment URLs are validated HTTP(S) service roots, never caller input.
     // The address that devices use does not serve this when the two are separate.
-    const url = config.LOOP_DEVICE_GATEWAY_INTERNAL_URL ?? config.LOOP_DEVICE_GATEWAY_URL;
+    const url =
+      config.AGENT_RUNTIME_DEVICE_GATEWAY_INTERNAL_URL ?? config.AGENT_RUNTIME_DEVICE_GATEWAY_URL;
     const response = await fetch(url + '/loop/v1/terminal-rpc', {
       method: 'POST',
       headers: { ...gatewayRequestHeaders(token), 'Content-Type': 'application/json' },

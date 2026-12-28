@@ -42,7 +42,7 @@ const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
 ]);
 
 /** What the purposes of all tickets for the gateway of the agent loop start with, see `TOKEN_TYPES`. */
-const LOOP_GATEWAY_PURPOSE = 'loop-gateway-';
+const TICKET_PURPOSE = 'agent-runtime-';
 
 /**
  * Get JWKS key string from environment
@@ -207,7 +207,7 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       });
     }
 
-    if (String(payload.purpose).startsWith(LOOP_GATEWAY_PURPOSE)) {
+    if (String(payload.purpose).startsWith(TICKET_PURPOSE)) {
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Tickets for the gateway of the agent loop are not accepted here',

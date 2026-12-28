@@ -34,12 +34,11 @@ func TestProductMCPCancellation(t *testing.T) {
 	for _, mode := range []string{"standalone", "edge"} {
 		t.Run(mode, func(t *testing.T) {
 			secret := func() string { return rand.Text() + rand.Text() }
-			cfg := Config{Mode: "standalone", Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret()}
+			cfg := Config{Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret()}
 			endpoint, login := "", ""
 			target := device.Target{UserID: "owner", DeviceID: "test", WorkspaceID: "team"}
 			if mode == "edge" {
 				testpeer.Fixtures(t)
-				cfg.Mode = "hybrid"
 				users := testpeer.NewUsers(t)
 				cfg.DeviceBridge = &testpeer.Start(t, testpeer.Options{Role: "device", Users: users}).Config
 				// People log in to the Worker, and use no workspace here: only

@@ -25,7 +25,7 @@ export const signsTickets = (actual: typeof AuthEnv) => ({
 /** What a ticket of this kind says. Rejects any other kind. */
 export const readTicket = async (
   token: string,
-  type: Extract<keyof typeof TOKEN_TYPES, `loop-gateway-${string}`>,
+  type: Extract<keyof typeof TOKEN_TYPES, `agent-runtime-${string}`>,
 ) => {
   // It reads the environment that `signsTickets` stands in for.
   const { TOKEN_TYPES } = await import('@/libs/oidc-provider/issueToken');

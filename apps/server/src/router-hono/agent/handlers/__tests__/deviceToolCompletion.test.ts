@@ -90,7 +90,7 @@ describe('deviceToolCompletion', () => {
   );
 
   it('has the device stop sending what a Go turn waited for once the engine is gone', async () => {
-    vi.stubEnv('LOOP_WORKER_URL', '');
+    vi.stubEnv('AGENT_RUNTIME_WORKER_URL', '');
     const body = { ...completion, operationId: 'op_go_1' };
 
     // 4xx → the gateway answers `rejected`; a 5xx would have it sent for ever.

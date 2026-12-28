@@ -19,6 +19,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/edge"
+	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/gateway"
 	"github.com/lobehub/lobehub/go/verify"
 )
@@ -34,12 +35,12 @@ func main() {
 // ticketKeys are what the tickets are checked with. The OIDC service signs them,
 // or LobeHub Server in a deployment without it.
 func ticketKeys() (*verify.Verifier, error) {
-	service, token, published := os.Getenv("OIDC_SERVICE_URL"), os.Getenv("OIDC_SERVICE_TOKEN"), os.Getenv("LOOP_GATEWAY_JWKS_URL")
+	service, token, published := os.Getenv("OIDC_SERVICE_URL"), os.Getenv("OIDC_SERVICE_TOKEN"), os.Getenv("AGENT_RUNTIME_GATEWAY_JWKS_URL")
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var fetch verify.Fetch
 	switch {
 	case (service == "") == (published == ""):
-		return nil, errors.New("set either OIDC_SERVICE_URL, or LOOP_GATEWAY_JWKS_URL without the OIDC service")
+		return nil, errors.New("set either OIDC_SERVICE_URL, or AGENT_RUNTIME_GATEWAY_JWKS_URL without the OIDC service")
 	case service != "" && token == "":
 		return nil, errors.New("OIDC_SERVICE_TOKEN is missing")
 	case service != "":
@@ -47,7 +48,7 @@ func ticketKeys() (*verify.Verifier, error) {
 	default:
 		var err error
 		if fetch, err = verify.PublishedKeys(client, published); err != nil {
-			return nil, fmt.Errorf("LOOP_GATEWAY_JWKS_URL: %w", err)
+			return nil, fmt.Errorf("AGENT_RUNTIME_GATEWAY_JWKS_URL: %w", err)
 		}
 	}
 	return verify.New(func(ctx context.Context) (jose.JSONWebKeySet, error) {
@@ -73,15 +74,14 @@ func run(ctx context.Context) error {
 	}
 	cfg := gateway.Config{
 		Keys:               keys,
-		Mode:               os.Getenv("LOOP_GATEWAY_MODE"),
-		ServiceToken:       os.Getenv("LOOP_GATEWAY_SERVICE_TOKEN"),
-		AdminToken:         os.Getenv("LOOP_GATEWAY_ADMIN_TOKEN"),
-		CheckpointRedisURL: os.Getenv("LOOP_CHECKPOINT_REDIS_URL"), DeploymentID: os.Getenv("LOOP_DEPLOYMENT_ID"),
-		ReceiptToken: os.Getenv("LOOP_DEVICE_RECEIPT_TOKEN"),
-		GrantToken:   os.Getenv("LOOP_DEVICE_GRANT_TOKEN"),
-		HostURL:      os.Getenv("LOOP_HOST_URL"),
+		ServiceToken:       os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN"),
+		AdminToken:         os.Getenv("AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN"),
+		CheckpointRedisURL: os.Getenv("AGENT_RUNTIME_REDIS_URL"), DeploymentID: settings.DeploymentID(),
+		ReceiptToken: os.Getenv("AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN"),
+		GrantToken:   os.Getenv("AGENT_RUNTIME_DEVICE_GRANT_TOKEN"),
+		HostURL:      os.Getenv("AGENT_RUNTIME_HOST_URL"),
 	}
-	for name, target := range map[string]*uint64{"LOOP_AGENT_ROUTE_VERSION": &cfg.AgentRouteVersion, "LOOP_DEVICE_ROUTE_VERSION": &cfg.DeviceRouteVersion} {
+	for name, target := range map[string]*uint64{"AGENT_RUNTIME_AGENT_ROUTE_VERSION": &cfg.AgentRouteVersion, "AGENT_RUNTIME_DEVICE_ROUTE_VERSION": &cfg.DeviceRouteVersion} {
 		if raw := os.Getenv(name); raw != "" {
 			n, err := strconv.ParseUint(raw, 10, 53)
 			if err != nil || n == 0 {
@@ -90,7 +90,7 @@ func run(ctx context.Context) error {
 			*target = n
 		}
 	}
-	for name, target := range map[string]*int{"LOOP_GATEWAY_MAX_WINDOWS": &cfg.MaxWindows, "LOOP_GATEWAY_MAX_PUBLISHERS": &cfg.MaxPublishers} {
+	for name, target := range map[string]*int{"AGENT_RUNTIME_GATEWAY_MAX_WINDOWS": &cfg.MaxWindows, "AGENT_RUNTIME_GATEWAY_MAX_PUBLISHERS": &cfg.MaxPublishers} {
 		if raw := os.Getenv(name); raw != "" {
 			n, err := strconv.Atoi(raw)
 			if err != nil || n < 1 {
@@ -99,15 +99,15 @@ func run(ctx context.Context) error {
 			*target = n
 		}
 	}
-	if origins := os.Getenv("LOOP_GATEWAY_ALLOWED_ORIGINS"); origins != "" {
+	if origins := os.Getenv("AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS"); origins != "" {
 		cfg.AllowedOrigins = strings.Split(origins, ",")
 	}
-	redisURL, peers := os.Getenv("LOOP_GATEWAY_REDIS_URL"), os.Getenv("LOOP_GATEWAY_PEERS")
-	instanceID, peerToken := os.Getenv("LOOP_GATEWAY_INSTANCE_ID"), os.Getenv("LOOP_GATEWAY_PEER_TOKEN")
+	redisURL, peers := os.Getenv("AGENT_RUNTIME_GATEWAY_REDIS_URL"), os.Getenv("AGENT_RUNTIME_GATEWAY_PEERS")
+	instanceID, peerToken := os.Getenv("AGENT_RUNTIME_GATEWAY_INSTANCE_ID"), os.Getenv("AGENT_RUNTIME_GATEWAY_PEER_TOKEN")
 	if redisURL != "" || peers != "" || instanceID != "" || peerToken != "" {
-		cfg.Cluster = &gateway.ClusterConfig{RedisURL: redisURL, DeploymentID: os.Getenv("LOOP_DEPLOYMENT_ID"), InstanceID: instanceID, PeerToken: peerToken}
+		cfg.Cluster = &gateway.ClusterConfig{RedisURL: redisURL, DeploymentID: cfg.DeploymentID, InstanceID: instanceID, PeerToken: peerToken}
 		if peers != "" && json.Unmarshal([]byte(peers), &cfg.Cluster.Peers) != nil {
-			return errors.New("LOOP_GATEWAY_PEERS must map instance IDs to internal origins")
+			return errors.New("AGENT_RUNTIME_GATEWAY_PEERS must map instance IDs to internal origins")
 		}
 	}
 	mark, err := edge.Secret(os.Getenv(edge.Env))
@@ -115,26 +115,18 @@ func run(ctx context.Context) error {
 		return err
 	}
 	for role, target := range map[string]**bridge.Config{"agent": &cfg.AgentBridge, "device": &cfg.DeviceBridge} {
-		prefix := "LOOP_" + strings.ToUpper(role) + "_BRIDGE_"
-		url, token, version := os.Getenv(prefix+"URL"), os.Getenv(prefix+"TOKEN"), os.Getenv(prefix+"VERSION")
-		if url == "" && token == "" && version == "" {
-			continue
+		prefix := "AGENT_RUNTIME_" + strings.ToUpper(role) + "_BRIDGE_"
+		url, token := os.Getenv(prefix+"URL"), os.Getenv(prefix+"TOKEN")
+		if url != "" || token != "" {
+			*target = &bridge.Config{Role: role, URL: url, Token: token, Version: bridge.RouteVersion, RequestSecret: mark}
 		}
-		if version == "" {
-			version = "1"
-		}
-		n, err := strconv.ParseUint(version, 10, 53)
-		if err != nil {
-			return errors.New("invalid bridge route version")
-		}
-		*target = &bridge.Config{Role: role, URL: url, Token: token, Version: n, RequestSecret: mark}
 	}
 	gw, err := gateway.New(cfg)
 	if err != nil {
 		return err
 	}
 	defer gw.Close()
-	addr := os.Getenv("LOOP_GATEWAY_ADDR")
+	addr := os.Getenv("AGENT_RUNTIME_GATEWAY_ADDR")
 	if addr == "" {
 		addr = ":8081"
 	}
@@ -143,7 +135,7 @@ func run(ctx context.Context) error {
 	go func() { _ = keys.Load(ctx) }()
 	servers := []*http.Server{listen(addr, gw)}
 	log.Printf("Standalone gateway on %s, for LobeHub's services", addr)
-	if public := os.Getenv("LOOP_GATEWAY_PUBLIC_ADDR"); public != "" {
+	if public := os.Getenv("AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR"); public != "" {
 		servers = append(servers, listen(public, gw.Public()))
 		log.Printf("Clients and devices connect on %s", public)
 	}

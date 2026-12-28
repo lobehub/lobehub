@@ -70,10 +70,10 @@ const { deployment, onlineDevices, start } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   return {
     deployment: {
-      LOOP_DEPLOYMENT_ID: 'request',
-      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'request',
+      AGENT_RUNTIME_GATEWAY_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://127.0.0.1:9',
     },
     onlineDevices: [] as unknown[],
     start: vi.fn(),

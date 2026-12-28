@@ -101,11 +101,11 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 		}),
 		// What clients and devices show the gateway of the agent loop. The last two
 		// are for single requests of the main service.
-		"loop-gateway-browser":      ticket(verify.LoopBrowser, "operation_id"),
-		"loop-gateway-device":       ticket(verify.LoopDevice, "device_workspace_id"),
-		"loop-gateway-terminal":     ticket(verify.LoopTerminal, "device_workspace_id", "device_grant_revision"),
-		"loop-gateway-terminal-rpc": ticket(verify.LoopTerminalRPC, "device_workspace_id", "device_grant_revision", "device_owner_id"),
-		"loop-gateway-file-version": ticket(verify.LoopFileVersion, "device_workspace_id", "device_grant_revision", "device_owner_id"),
+		"agent-runtime-browser":      ticket(verify.LoopBrowser, "operation_id"),
+		"agent-runtime-device":       ticket(verify.LoopDevice, "device_workspace_id"),
+		"agent-runtime-terminal":     ticket(verify.LoopTerminal, "device_workspace_id", "device_grant_revision"),
+		"agent-runtime-terminal-rpc": ticket(verify.LoopTerminalRPC, "device_workspace_id", "device_grant_revision", "device_owner_id"),
+		"agent-runtime-file-version": ticket(verify.LoopFileVersion, "device_workspace_id", "device_grant_revision", "device_owner_id"),
 		// What the browser extension for acceptances gets for its own token. It is
 		// the same as the one a reviewer signs in for.
 		"acceptance-review": signed(business.TokenType{

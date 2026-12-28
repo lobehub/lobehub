@@ -93,7 +93,7 @@ describe('validateOIDCJWT token purposes', () => {
   it('rejects every ticket for the gateway of the agent loop as a login', async () => {
     const { validateOIDCJWT } = await import('./jwt');
     const { issueToken, TOKEN_TYPES } = await import('./issueToken');
-    const types = Object.keys(TOKEN_TYPES).filter((type) => type.startsWith('loop-gateway-'));
+    const types = Object.keys(TOKEN_TYPES).filter((type) => type.startsWith('agent-runtime-'));
 
     expect(types).toHaveLength(5);
     for (const type of types)
@@ -104,7 +104,7 @@ describe('validateOIDCJWT token purposes', () => {
       ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     // A service can know a kind before this server does.
     await expect(
-      validateOIDCJWT(await sign({ purpose: 'loop-gateway-later' }, 'user-1')),
+      validateOIDCJWT(await sign({ purpose: 'agent-runtime-later' }, 'user-1')),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 

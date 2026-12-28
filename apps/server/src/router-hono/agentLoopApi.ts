@@ -101,7 +101,7 @@ export function deviceReceiptAuth(): MiddlewareHandler {
   const authenticateLegacy = deviceGatewayServiceAuth();
   return async (c, next) => {
     const config = readLoopDeployment();
-    if (!config || !authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN))
+    if (!config || !authenticated(c, config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN))
       return authenticateLegacy(c, next);
     try {
       const { operationId } = deviceResult.parse(await c.req.json());
@@ -153,7 +153,10 @@ app.use('*', async (c, next) => (readLoopDeployment() ? next() : c.notFound()));
 
 app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
   const config = readLoopDeployment();
-  if (!config?.LOOP_DEVICE_GATEWAY_URL || !authenticated(c, config.LOOP_DEVICE_GRANT_TOKEN))
+  if (
+    !config?.AGENT_RUNTIME_DEVICE_GATEWAY_URL ||
+    !authenticated(c, config.AGENT_RUNTIME_DEVICE_GRANT_TOKEN)
+  )
     return c.json({ error: 'Forbidden' }, 403);
   const input = terminalGrantInput.parse(await c.req.json());
   return c.json(await resolveTerminalGrant(await getServerDB(), input));
@@ -161,10 +164,10 @@ app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
 
 app.post('/admin/turns/:turnId/stop', async (c) => {
   const config = readLoopDeployment();
-  if (!config || !authenticated(c, config.LOOP_ADMIN_TOKEN))
+  if (!config || !authenticated(c, config.AGENT_RUNTIME_ADMIN_TOKEN))
     return c.json({ error: 'Forbidden' }, 403);
   const input = adminInput.parse(await c.req.json());
-  if (input.deploymentId !== config.LOOP_DEPLOYMENT_ID) revoked();
+  if (input.deploymentId !== config.AGENT_RUNTIME_DEPLOYMENT_ID) revoked();
   const db = await getServerDB();
   const turnId = c.req.param('turnId');
   await stopTurn(turnServices(db, config), turnId, {
