@@ -14,26 +14,43 @@ import (
 // documentsAt renders the agent documents placed at one position, "" without
 // any.
 func (e *engine) documentsAt(position string, messages []any) string {
-	if !e.isAgentMode {
-		return ""
-	}
-	docs := filter(e.params.documents, func(d object) bool {
-		return d.Get("policyLoad") != "disabled" && or(d.Get("loadPosition"), "before-first-user") == position && e.matchesLoadRules(obj(d.Get("loadRules")))
-	})
+	docs := e.documentsPlaced(position)
 	if len(docs) == 0 {
 		return ""
 	}
+	started := math.NaN()
+	if at := lastIndexOfRole(messages, "user"); at >= 0 {
+		started = toMillis(obj(messages[at]).Get("createdAt"))
+	}
+	return combineDocuments(docs, started, e.injectable)
+}
+
+// documentsPlaced are the documents of one position whose rules match, by
+// priority.
+func (e *engine) documentsPlaced(position string) []any {
+	if !e.isAgentMode {
+		return nil
+	}
+	docs := filter(e.params.documents, func(d object) bool {
+		return d.Get("policyLoad") != "disabled" && or(d.Get("loadPosition"), "before-first-user") == position &&
+			// The index leaves out rows itself, for it counts them.
+			(d.Get("policyLoad") != "always" || e.injectable.allows(d.Get("id"))) && e.matchesLoadRules(obj(d.Get("loadRules")))
+	})
 	priority := func(item any) float64 {
 		n, _ := number(first(obj(obj(item).Get("loadRules")).Get("priority"), 999.0))
 		return n
 	}
 	slices.SortStableFunc(docs, func(a, b any) int { return cmp.Compare(priority(a), priority(b)) })
-	started := math.NaN()
-	if at := lastIndexOfRole(messages, "user"); at >= 0 {
-		started = toMillis(obj(messages[at]).Get("createdAt"))
-	}
-	return combineDocuments(docs, started)
+	return docs
 }
+
+func isProgressive(d object) bool { return first(d.Get("policyLoad"), "progressive") == "progressive" }
+
+// injectable are the documents whose access was checked for this request, nil
+// without replay. No other gets into the prompt.
+type injectable map[string]bool
+
+func (refs injectable) allows(id any) bool { return refs == nil || !js.Truthy(id) || refs[text(id)] }
 
 func (e *engine) documentsMessage(content, id string) object {
 	return e.injected(content, id, "system")
@@ -81,12 +98,7 @@ func (e *engine) documentsInMessages(s *state) *state {
 	return s
 }
 
-func (e *engine) hasDocumentsAt(position string) bool {
-	return e.isAgentMode && slices.ContainsFunc(e.params.documents, func(item any) bool {
-		d := obj(item)
-		return d.Get("policyLoad") != "disabled" && or(d.Get("loadPosition"), "before-first-user") == position && e.matchesLoadRules(obj(d.Get("loadRules")))
-	})
-}
+func (e *engine) hasDocumentsAt(position string) bool { return len(e.documentsPlaced(position)) > 0 }
 
 func (e *engine) matchesLoadRules(rules object) bool {
 	switch rules.Get("rule") {
@@ -265,6 +277,22 @@ func partitionFolders(docs []any) (flat []any, folders []*folder) {
 	return flat, folders
 }
 
+// indexRows is what the index lists of the documents, and how many it does not.
+type indexRows struct {
+	own, flat                   []any
+	folders                     []*folder
+	omittedDocs, omittedFolders int
+}
+
+func selectIndexRows(indexed []any, refs injectable) indexRows {
+	own := filter(indexed, func(d object) bool { return d.Get("sourceType") != "web" })
+	all, groups := partitionFolders(own)
+	flat := filter(all, func(d object) bool { return refs.allows(d.Get("id")) })
+	folders := slices.DeleteFunc(slices.Clone(groups), func(f *folder) bool { return f.kind != "folder" && !refs.allows(f.id) })
+	flat, folders = flat[:min(len(flat), mostIndexRows)], folders[:min(len(folders), mostIndexFolders)]
+	return indexRows{own, flat, folders, len(all) - len(flat), len(groups) - len(folders)}
+}
+
 func indexTable(docs []any, started float64) string {
 	rows := [][]string{{"TITLE", "ID", "SIZE", "UPDATED"}}
 	for _, item := range docs {
@@ -317,23 +345,23 @@ func folderTable(folders []*folder, started float64) string {
 	return table(rows)
 }
 
-func combineDocuments(docs []any, started float64) string {
+func combineDocuments(docs []any, started float64, refs injectable) string {
 	var parts []string
 	if full := filter(docs, func(d object) bool { return d.Get("policyLoad") == "always" }); len(full) > 0 {
 		parts = append(parts, mapText(full, "\n\n", formatDocument))
 	}
-	indexed := filter(docs, func(d object) bool { return first(d.Get("policyLoad"), "progressive") == "progressive" })
+	indexed := filter(docs, isProgressive)
 	if len(indexed) == 0 {
 		return strings.Join(parts, "\n\n")
 	}
-	own := filter(indexed, func(d object) bool { return d.Get("sourceType") != "web" })
-	flat, folders := partitionFolders(own)
+	rows := selectIndexRows(indexed, refs)
+	own, flat, folders := rows.own, rows.flat, rows.folders
 	var omitted []string
-	if older := len(flat) - mostIndexRows; older > 0 {
-		flat, omitted = flat[:mostIndexRows], append(omitted, fmt.Sprintf("%d older docs", older))
+	if rows.omittedDocs > 0 {
+		omitted = append(omitted, fmt.Sprintf("%d older docs", rows.omittedDocs))
 	}
-	if older := len(folders) - mostIndexFolders; older > 0 {
-		folders, omitted = folders[:mostIndexFolders], append(omitted, fmt.Sprintf("%d older groups", older))
+	if rows.omittedFolders > 0 {
+		omitted = append(omitted, fmt.Sprintf("%d older groups", rows.omittedFolders))
 	}
 	lines := []string{"User-created docs, when present, are listed below — use readDocument(id) for full content."}
 	if len(indexed) > len(own) {
@@ -388,14 +416,7 @@ func documentChanges(changes []any) string {
 	}
 	if omitted := len(changes) - mostChanges; omitted > 0 {
 		head += fmt.Sprintf(" %d more changed and are not listed here; call listDocuments for the current list.", omitted)
-		order := []any{"deleted", "edited", "created"}
-		changes = slices.Clone(changes)
-		slices.SortStableFunc(changes, func(a, b any) int {
-			left, right := obj(a), obj(b)
-			return cmp.Or(cmp.Compare(slices.Index(order, left.Get("kind")), slices.Index(order, right.Get("kind"))),
-				cmp.Compare(js.AsString(right.Get("updatedAt")), js.AsString(left.Get("updatedAt"))))
-		})
-		changes = changes[:mostChanges]
+		changes = listedChanges(changes)
 	}
 	rows := [][]string{{"CHANGE", "TITLE", "ID", "SIZE", "UPDATED"}}
 	for _, item := range changes {

@@ -33,6 +33,10 @@ type Env struct {
 	// ValidateSources returns the ids of the sources the agent may no longer
 	// use. Only replay needs it.
 	ValidateSources func(ctx context.Context, sourceIDs []string) ([]string, error)
+	// FindHeldDocuments returns which of the ids that tools named are documents
+	// of the agent, each with the ids of its bindings. Without it, tool results
+	// name no sources.
+	FindHeldDocuments func(ctx context.Context, ids []string) (*js.Object, error)
 	// ToolNameMaxLength is the length from which tool names are hashed. Zero
 	// means no limit.
 	ToolNameMaxLength int
@@ -63,6 +67,7 @@ type engine struct {
 	canActivateSkill, skillStore        bool
 	canReadAttachment, canReadDocuments bool
 	currentUserMessage                  string
+	injectable                          injectable
 }
 
 // params is the input after the rules of buildMessagesEngineParams.
@@ -250,6 +255,17 @@ func pinDates(manifests []any, date string) []any {
 	return next
 }
 
+// currentUserMessage is the text load rules match against.
+func currentUserMessage(messages []any) string {
+	for _, item := range slices.Backward(messages) {
+		message := obj(item)
+		if content, ok := isString(message.Get("content")); ok && role(message) == "user" {
+			return content
+		}
+	}
+	return ""
+}
+
 func (e *engine) availableTools() []any { return e.params.discoverable }
 
 func (e *engine) canUseTool(id string) bool {
@@ -262,13 +278,7 @@ func (e *engine) stages() ([]stage, error) {
 	if !e.isAgentMode {
 		p.documents, p.agentManagement = nil, nil
 	}
-	for i := len(p.messages) - 1; i >= 0; i-- {
-		message := obj(p.messages[i])
-		if content, ok := isString(message.Get("content")); ok && role(message) == "user" {
-			e.currentUserMessage = content
-			break
-		}
-	}
+	e.currentUserMessage = currentUserMessage(p.messages)
 	if e.replay != nil {
 		// The model still sees what earlier messages referred to.
 		content := ""

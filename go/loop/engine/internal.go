@@ -77,10 +77,25 @@ func (t *turn) place(ctx context.Context) (string, error) {
 	if t.trial != nil {
 		return t.head(), nil
 	}
-	var state object
+	state, err := t.askNewer(ctx, "anchor_user_message", js.Obj())
+	if err != nil {
+		return "", err
+	}
+	return orElse(str(state.Get("parentId")), t.head()), nil
+}
+
+// heldDocuments returns which ids that tools named are documents of the agent,
+// each with the ids of its bindings.
+func (t *turn) heldDocuments(ctx context.Context, ids []string) (object, error) {
+	state, err := t.askNewer(ctx, "find_held_documents", js.Obj("ids", anys(ids)))
+	return obj(state.Get("held")), err
+}
+
+// askNewer asks what not every host in use knows. The answer is nil then.
+func (t *turn) askNewer(ctx context.Context, api string, arguments object) (state object, err error) {
 	var refused *internalError
-	err := t.insist(ctx, func(ctx context.Context) (err error) {
-		state, err = t.askHost(ctx, "anchor_user_message", js.Obj(), 25*time.Second)
+	err = t.insist(ctx, func(ctx context.Context) (err error) {
+		state, err = t.askHost(ctx, api, arguments, 25*time.Second)
 		if errors.As(err, &refused) {
 			// Only a host from before this question answers it like a tool.
 			return nil
@@ -88,12 +103,13 @@ func (t *turn) place(ctx context.Context) (string, error) {
 		return err
 	})
 	if err != nil && !refusedForGood(err) {
-		return "", err
+		return nil, err
 	}
 	if err != nil || refused != nil {
-		t.log.Warn("the host does not say where a message belongs, it follows the turn", "error", cmp.Or(err, error(refused)))
+		t.log.Warn("the host does not know a question", "api", api, "error", cmp.Or(err, error(refused)))
+		return nil, nil
 	}
-	return orElse(str(state.Get("parentId")), t.head()), nil
+	return state, nil
 }
 
 var dataImage = regexp.MustCompile(`^data:([^;,]*)[^,]*,`)

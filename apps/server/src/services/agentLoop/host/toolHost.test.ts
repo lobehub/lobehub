@@ -1048,6 +1048,26 @@ describe('calls Go makes for itself', () => {
     expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
   });
 
+  it('says which documents of the agent a tool named, each time anew', async () => {
+    const find = vi.spyOn(replay, 'heldAgentDocuments');
+    const held = { docs_plan: ['binding', 'other'] };
+    find.mockResolvedValueOnce({}).mockResolvedValueOnce(held);
+    const host = new ToolHost(services(db));
+    const message = await internal('find_held_documents', { ids: ['docs_plan', 'docs_none'] });
+    const states = [await executeResult(host, message), await executeResult(host, message)].map(
+      ({ stateJson }) => parse(stateJson),
+    );
+    expect(states).toEqual([{ held: {} }, { held }]);
+    expect(find).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: ids.agent, topicId: ids.topic, userId: ids.user }),
+      ['docs_plan', 'docs_none'],
+    );
+
+    // Without an answer nothing may be sent to a model.
+    find.mockRejectedValueOnce(new Error('database'));
+    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
+  });
+
   it('merges the changes of a batch each time, and says when it never can', async () => {
     const mergeMaterials = vi
       .fn<NonNullable<HostServices['mergeMaterials']>>()

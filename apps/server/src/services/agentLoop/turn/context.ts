@@ -31,7 +31,7 @@ import { openAsk, type TurnAsk, turnDeps } from '../start/ask';
 import { buildRunState, collectContext, type RunSource } from '../start/collect';
 import { acceptedTurn } from '../start/launch';
 import { buildEstimateRequest } from '../start/request';
-import { snapshotReader } from '../start/snapshots';
+import { snapshotStore } from '../start/snapshots';
 import { toolCatalog } from '../toolCatalog';
 import { openTurn, type TurnCaller, turnNotFound } from './access';
 import type { TurnServices } from './services';
@@ -240,8 +240,8 @@ export async function previewContext(
   const { db } = services;
   const { deps, ...source } = await nextTurn(db, deployment, caller, query);
   const state = await buildRunState({ ...source, deps });
-  const { previous, read } = snapshotReader({ getView: services.view });
-  const run = await collectContext(deps, state, read);
+  const { previous, store } = snapshotStore({ getView: services.view });
+  const run = await collectContext(deps, state, store);
   const { topicId, threadId } = query;
   const branch = topicId ? await branchHead(db, caller, topicId, threadId) : undefined;
   const request = await buildEstimateRequest({
