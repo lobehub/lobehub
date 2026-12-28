@@ -134,7 +134,7 @@ export interface UpdateAgentParams {
   meta?: Partial<MetaData>;
   /**
    * Character card (角色卡) to write. Replaces the whole profile — send every
-   * field you want to keep; omitted fields are cleared.
+   * field you want to keep; omitted fields are cleared, and `{}` clears the card.
    */
   profile?: AgentProfile;
 }

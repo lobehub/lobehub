@@ -2,7 +2,7 @@ const content = `# Agent character card (角色卡)
 
 Every agent has a character card stored in its \`profile\`: who it is, how it looks, and the artwork that depicts it. The character card page reads it. Read it with \`getAgentDetail\` (hosted agents) or \`lh agent view <agentId> --json\` (lh CLI); write it with \`updateAgent\` as \`profile\` (hosted agents) or \`lh agent edit <agentId> --config-file <file>\` with a JSON file containing \`"profile": {...}\`.
 
-\`profile\` is authored as a whole: send the complete card — fields you leave out are cleared.
+\`profile\` is authored as a whole: send the complete card — fields you leave out are cleared, and an empty object (\`{}\`) clears the whole card.
 
 ## Fields
 

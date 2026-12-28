@@ -168,7 +168,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           },
           profile: {
             description:
-              'Character card (角色卡) of the agent. Replaces the whole profile: include every field you want to keep — omitted fields are cleared. To design the card and generate its artwork, read the character-card reference in the lobehub skill (references/character-card).',
+              'Character card (角色卡) of the agent. Replaces the whole profile: include every field you want to keep — omitted fields are cleared, and an empty object clears the whole card. Leave `profile` out when the card should not change. To design the card and generate its artwork, read the character-card reference in the lobehub skill (references/character-card).',
             properties: {
               artworkDirection: {
                 description: 'Free-text appearance direction the character artwork follows',

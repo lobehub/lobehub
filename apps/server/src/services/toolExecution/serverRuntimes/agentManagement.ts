@@ -18,6 +18,7 @@ import { agentIdentityLines, searchAgentsResultsPrompt } from '@lobechat/prompts
 import {
   agentDisplayName,
   type HeterogeneousProviderConfig,
+  parseAgentProfileArgument,
   parsePluginEntry,
   setBuiltinPluginMode,
   upsertConnectorEnabled,
@@ -547,8 +548,10 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
 
       updateAgent: async (params: UpdateAgentParams): Promise<ToolExecutionResult> => {
         try {
-          const { agentId, profile } = params;
+          const { agentId } = params;
           let { config, meta } = params;
+          // Rejects a malformed card before anything is written
+          const profile = parseAgentProfileArgument(params.profile);
 
           // Existence guard: a Drizzle UPDATE on a missing/foreign agent row is a
           // silent 0-row no-op, so writes would "succeed" without persisting
@@ -594,10 +597,11 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
 
           // The character card is authored as a whole: send every field to keep,
           // and write it through the same config path as the profile studio so
-          // artwork files are bound and the write lock is respected.
-          if (profile && Object.keys(profile).length > 0) {
+          // artwork files are bound and the write lock is respected. An empty card
+          // is a real write: it clears the stored one.
+          if (profile) {
             await agentService.updateAgentConfig(agentId, { profile });
-            updatedParts.push('profile');
+            updatedParts.push(Object.keys(profile).length > 0 ? 'profile' : 'profile (cleared)');
           }
 
           if (updatedParts.length === 0) {

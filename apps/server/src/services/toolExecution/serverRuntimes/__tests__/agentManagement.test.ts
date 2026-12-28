@@ -261,6 +261,37 @@ describe('agentManagementRuntime', () => {
       expect(mockServiceUpdateConfig).toHaveBeenCalledWith('agent-1', { profile });
     });
 
+    it('updateAgent clears the character card when the profile is empty', async () => {
+      const result = await createRuntime().updateAgent({ agentId: 'agent-1', profile: {} });
+
+      expect(result.content).toContain('profile (cleared)');
+      expect(mockServiceUpdateConfig).toHaveBeenCalledWith('agent-1', { profile: {} });
+    });
+
+    it('updateAgent leaves the character card alone when no profile is sent', async () => {
+      await createRuntime().updateAgent({ agentId: 'agent-1', meta: { title: 'Renamed' } });
+
+      expect(mockServiceUpdateConfig).not.toHaveBeenCalled();
+    });
+
+    it('updateAgent reads a double-encoded profile and writes nothing for a malformed one', async () => {
+      const runtime = createRuntime();
+
+      await runtime.updateAgent({ agentId: 'agent-1', profile: '{"mbti":"INTJ"}' as any });
+      expect(mockServiceUpdateConfig).toHaveBeenCalledExactlyOnceWith('agent-1', {
+        profile: { mbti: 'INTJ' },
+      });
+
+      const result = await runtime.updateAgent({
+        agentId: 'agent-1',
+        meta: { title: 'Renamed' },
+        profile: 'INTJ' as any,
+      });
+      expect(result.success).toBe(false);
+      expect(mockServiceUpdateConfig).toHaveBeenCalledOnce();
+      expect(mockUpdateAgent).not.toHaveBeenCalled();
+    });
+
     it('updatePrompt fails loudly for an agent that does not exist', async () => {
       mockExistsById.mockResolvedValue(false);
 

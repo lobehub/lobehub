@@ -1,4 +1,5 @@
 import type {
+  AgentProfile,
   AssistantMarketSource,
   DiscoverAssistantDetail,
   HeterogeneousProviderConfig,
@@ -117,6 +118,8 @@ export interface CreateAgentState {
 export interface UpdateAgentConfigParams {
   config?: PartialDeep<LobeAgentConfig>;
   meta?: Partial<MetaData>;
+  /** Character card; replaces the stored one as a whole, and `{}` clears it. */
+  profile?: AgentProfile;
   togglePlugin?: {
     enabled?: boolean;
     pluginId: string;
@@ -133,6 +136,10 @@ export interface UpdateAgentConfigState {
     newValues: Partial<MetaData>;
     previousValues: Partial<MetaData>;
     updatedFields: string[];
+  };
+  profile?: {
+    newValue: AgentProfile;
+    previousValue?: AgentProfile;
   };
   success: boolean;
   togglePlugin?: {
