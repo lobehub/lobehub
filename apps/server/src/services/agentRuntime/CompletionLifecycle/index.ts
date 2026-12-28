@@ -498,7 +498,7 @@ export class CompletionLifecycle {
       // persistence ensures a retryable `waiting_for_human` Review failure
       // cannot leave the meter stuck in `working` for the entire 24h TTL.
       await reportRunMeterEnd(operationId, state, reason, {
-        lost: options?.settledAsAbandoned,
+        lost: options?.settledAsAbandoned || options?.meterLost,
         userId: runOrigin.userId || this.userId,
       });
 

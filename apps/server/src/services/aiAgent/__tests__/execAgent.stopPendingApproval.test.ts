@@ -340,7 +340,11 @@ describe('AiAgentService.stopPendingApproval', () => {
       expect.objectContaining({ completionReason: 'interrupted', status: 'interrupted' }),
     );
     expect(meter.finishAgentRunMeter).toHaveBeenCalledWith(
-      expect.objectContaining({ operationId: 'op-parked-1', reason: 'interrupted' }),
+      expect.objectContaining({
+        lost: true,
+        operationId: 'op-parked-1',
+        reason: 'interrupted',
+      }),
     );
     expect(result.settledToolMessageIds).toEqual(['tool-msg-1', 'tool-msg-2']);
   });
