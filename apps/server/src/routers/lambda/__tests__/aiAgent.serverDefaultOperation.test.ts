@@ -224,6 +224,39 @@ describe('server-default heterogeneous operation control', () => {
     expect(signOperationToken).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    {
+      error: { message: 'You’ve hit your usage limit. Upgrade to Pro to continue.' },
+      name: 'the reason the desktop app reports',
+      stored: {
+        errorRef: 'H2001',
+        message: 'You’ve hit your usage limit. Upgrade to Pro to continue.',
+      },
+    },
+    {
+      error: undefined,
+      name: 'that an older desktop app reported no reason',
+      stored: { errorRef: 'H9002', message: 'The CLI run failed without reporting a reason' },
+    },
+  ])('stores $name on a failed run', async ({ error, stored }) => {
+    const operationId = `desktop-operation-failed-${stored.errorRef}`;
+    await caller().beginServerDefaultHeterogeneousOperation(operationInput(operationId));
+    await caller().finishServerDefaultHeterogeneousOperation({
+      error,
+      operationId,
+      result: 'error',
+    });
+
+    const [operation] = await testDB
+      .select({ error: agentOperations.error, status: agentOperations.status })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, operationId));
+    expect(operation).toMatchObject({
+      error: { ...stored, type: 'HeteroAgentRuntimeError' },
+      status: 'error',
+    });
+  });
+
   it('returns the durable official-relay attestation on repeated finish calls', async () => {
     const operationId = 'desktop-operation-attested';
     const relayInvocation = {

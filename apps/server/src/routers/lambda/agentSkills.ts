@@ -7,6 +7,10 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filename';
 import { AgentSkillModel } from '@/database/models/agentSkill';
+import {
+  AgentSkillRegistryModel,
+  type SkillVersionSummary,
+} from '@/database/models/agentSkillRegistry';
 import { FileModel } from '@/database/models/file';
 import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
 import { router } from '@/libs/trpc/lambda';
@@ -237,6 +241,15 @@ const agentOwnedSkillWriteProcedure = agentOwnedSkillProcedure.use(
   withScopedPermission('agent:update'),
 );
 
+const toVersionView = ({ createdAt, id, note, origin, summary, version }: SkillVersionSummary) => ({
+  createdAt,
+  id,
+  // What people read: clients show `note`, so the summary takes its place.
+  note: summary || toReadableVersionNote(note),
+  origin,
+  version,
+});
+
 /**
  * A library skill the caller may take out of the library: in a workspace, one
  * they added or, for an owner, any — the rule for deleting it.
@@ -363,14 +376,7 @@ export const agentSkillsRouter = router({
           // `name` stays the slug the agent calls the skill by.
           title: extractMarkdownH1Title(skill.content ?? '').title ?? null,
           updatedAt: skill.updatedAt,
-          versions: (skill.versions ?? []).map((version) => ({
-            createdAt: version.createdAt,
-            id: version.id,
-            // What people read: clients show `note`, so the summary takes its place.
-            note: version.summary || toReadableVersionNote(version.note),
-            origin: version.origin,
-            version: version.version,
-          })),
+          versions: (skill.versions ?? []).map(toVersionView),
         };
       } catch (error) {
         return handleSkillRegistryError(error);
@@ -488,6 +494,20 @@ export const agentSkillsRouter = router({
 
   getById: skillProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
     return ctx.skillModel.findById(input.id);
+  }),
+
+  /** The versions a library skill keeps, newest first; none for one written before they existed. */
+  listVersions: skillProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
+    // The library's own read decides who may see it: an agent's own skill is not one of its rows.
+    const skill = await ctx.skillModel.findById(input.id);
+    if (!skill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
+
+    const registry = new AgentSkillRegistryModel(
+      ctx.serverDB,
+      ctx.userId,
+      ctx.workspaceId ?? undefined,
+    );
+    return (await registry.listVersions(skill.id)).map(toVersionView);
   }),
 
   getByIdWithZipUrl: skillProcedure

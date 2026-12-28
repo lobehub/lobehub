@@ -52,6 +52,7 @@ import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { taskRunSettleReason } from '@/server/services/agentRuntime/completionReason';
+import { briefSurfaceMetadata, findRunBriefSurface } from '@/server/services/brief/surface';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { getLLMGenerationTracingService } from '@/server/services/llmGenerationTracing';
 import { SystemAgentService } from '@/server/services/systemAgent';
@@ -64,23 +65,12 @@ import { resolveAutomationPauseCause } from './pauseCause';
 import { RUN_REPORT_LOOKBACK, selectEarlierRunReport } from './runReport';
 import { scheduleCapReached } from './scheduleCap';
 import {
+  getBriefMode,
   isTrivialAssistantContent,
   selectBriefPriority,
   selectBriefType,
   shouldEmitTopicBrief,
 } from './synthesize';
-
-/**
- * Read the brief generation mode from `task.config.brief.mode`.
- *
- * Defaults to `'auto'` — programmatic synthesis in `synthesizeTopicBrief`
- * is the standard path. `'agent'` is an explicit escape hatch that re-enables
- * the legacy agent-driven `createBrief` tool flow.
- */
-const getBriefMode = (task: TaskItem | null): 'agent' | 'auto' => {
-  const mode = (task?.config as { brief?: { mode?: string } } | null)?.brief?.mode;
-  return mode === 'agent' ? 'agent' : 'auto';
-};
 
 const log = debug('task-lifecycle');
 
@@ -276,6 +266,7 @@ export class TaskLifecycleService {
           lastAssistantContent!,
           reason,
           currentTask!,
+          { operationId: params.operationId },
         );
       }
 
@@ -470,7 +461,10 @@ export class TaskLifecycleService {
           lastAssistantContent!,
           reason,
           currentTask!,
-          { reachedChannel: channelPost === 'posted' || channelPost === 'silent' },
+          {
+            operationId: params.operationId,
+            reachedChannel: channelPost === 'posted' || channelPost === 'silent',
+          },
         );
     } else if (reason === 'error') {
       if (
@@ -1043,7 +1037,7 @@ export class TaskLifecycleService {
     lastAssistantContent: string,
     reason: string,
     currentTask: TaskItem,
-    { reachedChannel = false }: { reachedChannel?: boolean } = {},
+    { operationId, reachedChannel = false }: { operationId: string; reachedChannel?: boolean },
   ): Promise<void> {
     try {
       const reviewConfig = this.taskModel.getReviewConfig(currentTask);
@@ -1140,7 +1134,6 @@ export class TaskLifecycleService {
       }
 
       const briefType = selectBriefType(decisionInput);
-      const priority = selectBriefPriority(decisionInput);
 
       const payload = chainGenerateBrief({
         artifacts,
@@ -1185,7 +1178,7 @@ export class TaskLifecycleService {
         },
       );
 
-      const generated = result as { summary?: string; title?: string };
+      const generated = result as { noChange?: boolean; summary?: string; title?: string };
       if (!generated.title || !generated.summary) {
         log(
           'synthesize: LLM returned empty title/summary task=%s topic=%s',
@@ -1199,12 +1192,19 @@ export class TaskLifecycleService {
       // default actions — see DEFAULT_BRIEF_ACTIONS comment.
       const actions = briefType === 'result' ? null : (DEFAULT_BRIEF_ACTIONS[briefType] ?? null);
 
+      const noChange = generated.noChange === true;
+      const run = { operationId, topicId };
+      const surface = noChange ? undefined : await findRunBriefSurface(this.messageModel, run);
+
       await this.briefModel.create({
         actions,
         agentId: currentTask.assigneeAgentId || undefined,
         artifacts,
-        metadata: briefTracingId ? { tracingId: briefTracingId } : undefined,
-        priority,
+        metadata: {
+          ...briefSurfaceMetadata(noChange, surface),
+          ...(briefTracingId && { tracingId: briefTracingId }),
+        },
+        priority: selectBriefPriority(decisionInput, noChange),
         summary: generated.summary,
         taskId,
         title: generated.title,

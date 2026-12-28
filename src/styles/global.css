@@ -78,6 +78,14 @@ html.mobile:not([data-theme='dark']) {
   --lobe-color-bg-container-secondary: var(--lobe-color-bg-container);
 }
 
+/* iOS zooms in when a field below 16px gets the focus, and stays zoomed. Only iOS knows
+   -webkit-touch-callout. A field that sets its own size inline (a title) keeps it. */
+@supports (-webkit-touch-callout: none) {
+  html.mobile input:not([style*='font-size']) {
+    font-size: 16px !important;
+  }
+}
+
 html.desktop[data-theme='dark'] body {
   background-color: color-mix(in srgb, var(--lobe-color-bg-layout) 50%, transparent);
 }

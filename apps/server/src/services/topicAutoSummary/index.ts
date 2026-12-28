@@ -8,7 +8,7 @@ import {
 import type { SystemAgentItem, UserSystemAgentConfig } from '@lobechat/types';
 import { AgentRuntimeErrorType, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { hasBudgetForModelCall } from '@/business/server/modelBudget';
 import { analyzeTopic, isTopicAnalysisEnabled } from '@/business/server/topicAnalysis';
@@ -44,7 +44,8 @@ export interface TopicAutoSummaryResult {
     | 'insufficient-budget'
     | 'invalid-output'
     | 'no-executor'
-    | 'provider-rejected';
+    | 'provider-rejected'
+    | 'up-to-date';
   summarized: boolean;
 }
 
@@ -57,6 +58,8 @@ interface TopicContext {
   config: Partial<SystemAgentItem> | undefined;
   historySummary: string | null;
   latest: { id: string; updatedAt: string };
+  /** `updatedAt` of the message the stored summary, or settled failure, already covers. */
+  summarizedUpTo: string | null;
   transcript: string;
 }
 
@@ -122,7 +125,11 @@ export class TopicAutoSummaryService {
   ): Promise<TopicAutoSummaryResult> => {
     const loaded = await this.loadContext(topicId, options.force);
     if ('reason' in loaded) return { reason: loaded.reason, summarized: false };
-    const { config, historySummary, latest, transcript } = loaded.context;
+    const { config, historySummary, latest, summarizedUpTo, transcript } = loaded.context;
+    // A user's queue runs two topics at a time, so a large batch can outlast the hour and be queued
+    // again by the next dispatch. Without this the second job would pay for the same summary.
+    if (!options.force && summarizedUpTo === latest.updatedAt)
+      return { reason: 'up-to-date', summarized: false };
 
     const { model, provider } = await this.resolveModel(config);
     const failureContext = this.failureContext('summarize', topicId, model, provider);
@@ -339,7 +346,13 @@ export class TopicAutoSummaryService {
       ? eq(topics.workspaceId, this.workspaceId)
       : eq(topics.userId, this.userId);
     const [topic] = await this.db
-      .select({ historySummary: topics.historySummary, senderId: topics.senderId })
+      .select({
+        historySummary: topics.historySummary,
+        senderId: topics.senderId,
+        summarizedUpTo: sql<
+          string | null
+        >`${topics.metadata}->'autoSummary'->>'lastMessageUpdatedAt'`,
+      })
       .from(topics)
       .where(and(eq(topics.id, topicId), topicOwnership, notTrashed(topics.isDeleted)))
       .limit(1);
@@ -386,7 +399,13 @@ export class TopicAutoSummaryService {
       .slice(-MAX_TRANSCRIPT_CHARS);
 
     return {
-      context: { config, historySummary: topic.historySummary ?? null, latest, transcript },
+      context: {
+        config,
+        historySummary: topic.historySummary ?? null,
+        latest,
+        summarizedUpTo: topic.summarizedUpTo,
+        transcript,
+      },
     };
   };
 }

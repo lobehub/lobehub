@@ -1,13 +1,12 @@
 // Disable the auto sort key eslint rule to make the code more logic and readable
 import { createCallAgentManifest } from '@lobechat/builtin-tool-agent-management';
 import { GoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
-import { isDesktop, isHeterogeneousAgentModelId, LOADING_FLAT } from '@lobechat/const';
+import { isDesktop, LOADING_FLAT } from '@lobechat/const';
 import { collectHeteroAttachedFiles } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopicMetadata,
   ConversationContext,
   MessageMetadata,
-  SendMessageParams,
   SendMessageServerResponse,
 } from '@lobechat/types';
 import {
@@ -21,7 +20,6 @@ import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { type ChatInputEditor } from '@/features/ChatInput';
 import { saveDraft } from '@/features/ChatInput/draftStorage';
 import {
   ensureAgentManagementAccess,
@@ -59,7 +57,6 @@ import {
   topicSelectors,
 } from '@/store/chat/selectors';
 import { leaveBlankConversationBucket } from '@/store/chat/slices/agentRun/actions/clearBlankBucket';
-import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 import {
   executeDirectMention,
   toDirectMentionThreadTitle,
@@ -100,6 +97,7 @@ import {
 import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { renderedTail } from '@/store/chat/utils/renderedTail';
 import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getElectronStoreState } from '@/store/electron';
@@ -132,60 +130,19 @@ import { pageConversationNeedsGateway, preparePageConversation } from '../pageCo
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
+import { resolveComposerRuntime } from './composerRuntime';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
 import { mergeTopicMetadata } from './mergeTopicMetadata';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
 import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
-import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
+import { resolveSendProjectRun, resolveSendRunCwd } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
+import type { SendMessageResult, SendMessageWithContextParams } from './types';
 
-/**
- * Extended params for sendMessage with context
- */
-export interface SendMessageWithContextParams extends SendMessageParams {
-  /**
-   * Conversation context (required for cross-store usage)
-   * Contains sessionId, topicId, and threadId
-   */
-  context: ConversationContext;
-  /**
-   * Editor owned by the calling ConversationProvider. Embedded conversations
-   * must not fall back to ChatStore's global editor, which may belong to a
-   * sibling panel. Pass `null` when the send is not backed by a composer editor
-   * at all, so a failed send is not written into the global one.
-   */
-  inputEditor?: ChatInputEditor | null;
-  /** Restore composer-owned context when sending fails before a message owns it. */
-  onPreflightFailure?: () => void;
-  /**
-   * Called as soon as the backend reports a newly created topic id, so callers
-   * with an isolated topic scope (e.g. Task Manager) can switch their UI to the
-   * new topic while the AI response is still streaming.
-   *
-   * Only invoked when `context.isolatedTopic` is true; otherwise the store's
-   * own `switchTopic` handles the transition on the global chat store.
-   */
-  onTopicCreated?: (topicId: string) => void | Promise<void>;
-  /** Topic a new topic continues (a handoff): only its cwd carries over, never its CLI session. */
-  sourceTopic?: SourceTopicDirectory;
-}
-
-/**
- * Result returned from sendMessage
- */
-export interface SendMessageResult {
-  /** The created assistant message ID */
-  assistantMessageId: string;
-  /** The created thread ID (if a new thread was created) */
-  createdThreadId?: string;
-  /** The created topic ID (if a new topic was created in this call) */
-  createdTopicId?: string;
-  /** The created user message ID */
-  userMessageId: string;
-}
+export type { SendMessageResult, SendMessageWithContextParams } from './types';
 
 type SendMessageServerResponseMeta = SendMessageServerResponse & {
   __isPartialMessages?: boolean;
@@ -418,65 +375,75 @@ export class ConversationLifecycleActionImpl {
           { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
         )
       : undefined;
-    // Runtime selection uses the switcher's per-user device override (a private
-    // workspace-local pick is safe to run in-process on this member's desktop);
-    // an existing conversation then stays on the machine it already ran on.
-    const topicBinding = applyTopicDeviceBinding(
-      {
-        agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        }),
-        workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
-      },
-      getTopicBoundDeviceId(
-        context.topicId ? topicSelectors.getTopicById(context.topicId)(this.#get()) : undefined,
-        agentId,
-      ),
-      getElectronStoreState().gatewayDeviceInfo?.deviceId,
-    );
-    const { workspaceScoped } = topicBinding;
-    let { agencyConfig } = topicBinding;
-    const isGatewayMode =
-      this.#get().isGatewayModeEnabled(agentId) || pageConversationNeedsGateway(context);
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
-    const projectRun = await resolveSendProjectRun({
+    /** Where this send runs, and in which directory. Nothing when its device refused it. */
+    const resolveRun = async (context: ConversationContext) => {
+      const boundTopic = context.topicId
+        ? topicSelectors.getTopicById(context.topicId)(this.#get())
+        : undefined;
+      // Runtime selection uses the switcher's per-user device override (a private
+      // workspace-local pick is safe to run in-process on this member's desktop);
+      // an existing conversation then stays on the machine it already ran on.
+      const { agencyConfig: boundConfig, workspaceScoped } = applyTopicDeviceBinding(
+        {
+          agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
+            canManage,
+            visibility: agent?.visibility,
+            workspaceId: agent?.workspaceId,
+          }),
+          workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
+        },
+        getTopicBoundDeviceId(boundTopic, agentId),
+        getElectronStoreState().gatewayDeviceInfo?.deviceId,
+      );
+      const isGatewayMode =
+        this.#get().isGatewayModeEnabled(agentId) || pageConversationNeedsGateway(context);
+      const projectRun = await resolveSendProjectRun({
+        agencyConfig: boundConfig,
+        boundTopic,
+        context,
+        directMentionRoute:
+          !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
+        isGatewayMode,
+        ownerAgentId,
+        pendingDirectory,
+        sourceTopic,
+      });
+      if (!projectRun) return;
+      const { agencyConfig, inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } =
+        projectRun;
+      if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
+      return {
+        ...resolveComposerRuntime({
+          agencyConfig,
+          forceRuntime,
+          isGatewayMode,
+          isWorkspaceAgent: !!agent?.workspaceId,
+          model: agentConfig?.model,
+          workspaceScoped,
+        }),
+        agencyConfig,
+        inheritedTopic,
+        isGatewayMode,
+        newTopicProject,
+        stagedDirectory,
+        stagedProjectId,
+        workspaceScoped,
+      };
+    };
+    const run = await resolveRun(context);
+    if (!run) return void onPreflightFailure?.(); // own device refused it (toasted)
+    const {
       agencyConfig,
-      boundTopic: topicSelectors.getTopicById(context.topicId ?? '')(this.#get()), // none: no id
-      context,
-      directMentionRoute: !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
-      isGatewayMode,
-      ownerAgentId,
-      pendingDirectory,
-      sourceTopic,
-    });
-    if (!projectRun) return void onPreflightFailure?.(); // own device refused it (toasted)
-    ({ agencyConfig } = projectRun);
-    const { inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } = projectRun;
-    if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
-
-    // Legacy agents may only carry `model: '<cli-type>'`. Keep gateway routing
-    // unchanged when it is available. Recover the provider when gateway mode is
-    // off so desktop can still spawn locally and non-desktop (Android/web) still
-    // routes through Gateway instead of the Provider API.
-    const heterogeneousProvider =
-      agencyConfig?.heterogeneousProvider ??
-      (!isGatewayMode && isHeterogeneousAgentModelId(agentConfig?.model)
-        ? { type: agentConfig.model }
-        : undefined);
-    const runtimeType = selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
       heterogeneousProvider,
+      inheritedTopic,
       isGatewayMode,
-      isWorkspaceAgent: !!agent?.workspaceId,
-      // Callers that need to pin the runtime (e.g. task topics that were
-      // started server-side via runTask) pass `forceRuntime` to override
-      // the agent's local/cloud preference.
-      parentRuntime: forceRuntime,
+      newTopicProject,
+      runtimeType,
+      stagedDirectory,
+      stagedProjectId,
       workspaceScoped,
-    });
+    } = run;
 
     // ── Command Bus: extract and process built-in commands from editorData ──
     const commandOverrides: CommandSendOverrides = processCommands({
@@ -773,13 +740,7 @@ export class ConversationLifecycleActionImpl {
         : (inputMessages ??
           displayMessageSelectors.getDisplayMessagesByKey(contextKey)(this.#get()))
     ).filter((item) => !isLocalOnlyMessage(item));
-    // Historical callback/tool sibling forks are rendered with the recovered
-    // taskCallback card as supplemental history. It is not the active
-    // conversational tail: using it here lets findLastMessageId descend into
-    // the callback's inactive assistant branch, so the next user message is
-    // persisted there and disappears from the main flow after reconciliation.
-    const lastMessage =
-      messages.findLast((message) => message.role !== 'taskCallback') ?? messages.at(-1);
+    const lastMessage = renderedTail(messages) ?? messages.at(-1);
 
     useUserMemoryStore.getState().setActiveMemoryContext({
       agent: agentSelectors.getAgentMetaById(agentId)(getAgentStoreState()),
@@ -1583,7 +1544,7 @@ export class ConversationLifecycleActionImpl {
     }
 
     // ── Gateway mode: skip sendMessageInServer, let execAgentTask handle everything ──
-    if (runtimeType === 'gateway' && !directMentionRoute) {
+    const sendViaGateway = async () => {
       try {
         // Pass `sendMessage` as `parentOperationId`: executeGatewayAgent completes it once
         // phase-1 init finishes, so the send button doesn't flicker back during the
@@ -1732,7 +1693,8 @@ export class ConversationLifecycleActionImpl {
         restoreUnacceptedVoiceMessageContext();
         return;
       }
-    }
+    };
+    if (runtimeType === 'gateway' && !directMentionRoute) return sendViaGateway();
 
     // ── Client mode: send via server API then run agent locally ──
     let data: SendMessageServerResponse | undefined;
@@ -2146,7 +2108,7 @@ export class ConversationLifecycleActionImpl {
    * @returns Whether the history was replaced by a summary.
    */
   executeCompression = async (
-    context: Record<string, any>,
+    context: ConversationContext,
     parentOperationId: string,
     options?: ContextCompressionOptions,
   ): Promise<boolean> =>
