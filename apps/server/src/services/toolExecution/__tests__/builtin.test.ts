@@ -389,7 +389,7 @@ describe('BuiltinToolsExecutor truncated arguments', () => {
     expect(result.success).toBe(true);
     expect(mocks.executeLobehubSkill).toHaveBeenCalledWith({
       args: { id: 'LINEAR-10966', state: 'In Progress' },
-      context: { topicId: 'topic-1' },
+      context: { isShareVisitor: false, topicId: 'topic-1' },
       provider: 'linear',
       timeoutMs: 45_000,
       toolName: 'save_issue',
