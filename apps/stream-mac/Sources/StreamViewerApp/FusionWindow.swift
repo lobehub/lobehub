@@ -242,6 +242,10 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     probing = false
     guard let reading else { return }
     if let background = reading.backgroundColor, buttons == remoteBadge ?? remoteButtons { cover.color = NSColor(cgColor: background) }
+    // The title bar's own appearance, so the buttons are drawn as the remote window's are.
+    if let background = reading.background, parent == nil {
+      window.appearance = NSAppearance(named: PictureProbe.isDark(background) ? .darkAqua : .aqua)
+    }
     // The other Mac cannot measure while it records the window; the picture can.
     if let radius = reading.cornerRadius, remoteRadius != PictureProbe.clipRadius(radius) {
       Self.log.notice("fusion: corners \(radius) from the picture")

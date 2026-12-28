@@ -38,6 +38,12 @@ private func rounded(radius: Double, scale: Double) -> (Int, Int) -> PictureProb
   #expect(strip.minX >= PictureProbe.cover(buttons: buttons).maxX)
 }
 
+@Test func aDarkTitleBarMakesADarkWindow() {
+  // Ghostty with Catppuccin Mocha, and a light window's title bar.
+  #expect(PictureProbe.isDark(PictureProbe.Color(red: 0.12, green: 0.12, blue: 0.18)))
+  #expect(!PictureProbe.isDark(PictureProbe.Color(red: 0.95, green: 0.95, blue: 0.95)))
+}
+
 @Test func theAverageIsOfThePixelsInTheRect() {
   let color = PictureProbe.average(CGRect(x: 0, y: 0, width: 4, height: 2)) { x, _ in x < 2 ? black : PictureProbe.Color(red: 1, green: 1, blue: 1) }
   #expect(color == PictureProbe.Color(red: 0.5, green: 0.5, blue: 0.5))

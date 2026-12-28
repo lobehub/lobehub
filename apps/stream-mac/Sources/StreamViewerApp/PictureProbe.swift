@@ -58,6 +58,10 @@ enum PictureProbe {
     return nil
   }
 
+  /// Whether a title bar this colour is a dark window's: the buttons are drawn for that appearance
+  /// (Ghostty sets its window's from its theme).
+  static func isDark(_ color: Color) -> Bool { 0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue < 0.5 }
+
   /// The radius to clip at for a measured one: the encoded picture blends the window's edge into the
   /// black around it, which reads a little short; a point more hides that fringe.
   static func clipRadius(_ measured: Double) -> Double { (measured + 1).rounded(.up) }
