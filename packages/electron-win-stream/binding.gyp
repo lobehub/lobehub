@@ -18,12 +18,20 @@
         [
           "OS=='win'",
           {
+            "sources": [
+              "native/Display.cc",
+              "native/DisplayInput.cc"
+            ],
             "defines": [
               "WIN32_LEAN_AND_MEAN",
-              "NOMINMAX"
+              "NOMINMAX",
+              "UNICODE",
+              "_UNICODE"
             ],
             "libraries": [
-              "winmm.lib"
+              "winmm.lib",
+              "user32.lib",
+              "shcore.lib"
             ]
           }
         ]
