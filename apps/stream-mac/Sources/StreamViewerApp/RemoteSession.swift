@@ -60,6 +60,45 @@ public final class RemoteSession {
     }
   }
 
+  /// The clipboard menu's Send: this Mac's clipboard onto the other's. `done` (main thread) gets
+  /// what to tell the person.
+  public func sendClipboard(done: @escaping (String) -> Void) {
+    queue.async {
+      let content: ClipboardContent?
+      do { content = try MacPasteboard().read() } catch {
+        DispatchQueue.main.async { done(T("streaming.clipboard.readFailed", ["detail": "\(error)"])) }
+        return
+      }
+      guard let content else { DispatchQueue.main.async { done(T("streaming.clipboard.localEmpty")) }; return }
+      self.clipboard.put(content) { error in
+        DispatchQueue.main.async {
+          done(error.map { T("streaming.clipboard.failed", ["detail": "\($0)"]) } ?? T("streaming.clipboard.sent"))
+        }
+      }
+    }
+  }
+
+  /// The clipboard menu's Fetch: the other Mac's clipboard onto this one.
+  public func fetchClipboard(done: @escaping (String) -> Void) {
+    queue.async {
+      self.clipboard.get { result in
+        let text: String
+        switch result {
+        case let .failure(error): text = T("streaming.clipboard.failed", ["detail": "\(error)"])
+        case .success(nil): text = T("streaming.clipboard.empty")
+        case let .success(content?):
+          do {
+            try MacPasteboard().write(content)
+            text = T(content.mime == .png ? "streaming.clipboard.fetchedImage" : "streaming.clipboard.fetchedText")
+          } catch {
+            text = T("streaming.clipboard.writeFailed", ["detail": "\(error)"])
+          }
+        }
+        DispatchQueue.main.async { done(text) }
+      }
+    }
+  }
+
   public func setSound(_ on: Bool) {
     queue.async {
       self.soundOn = on

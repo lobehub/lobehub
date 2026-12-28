@@ -14,7 +14,16 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public let session: RemoteSession
   private let status = NSTextField(labelWithString: "")
   private let toast = NSTextField(labelWithString: "")
-  private let controls = RemoteControls()
+  let toolbar: ViewerToolbar
+  /// What the title bar shows; `refreshToolbar()` after changing it.
+  var bar = ViewerToolbarState()
+  let qualityStore: QualityPreference
+  /// The picture's size in pixels, what Fit to screen sizes the window for.
+  var sourcePixels: CGSize?
+  let statsLabel = NSTextField(labelWithString: "")
+  var framesThisSecond = 0
+  var statsTimer: Timer?
+  var encoder: ControlMessage.EncoderReport?
   /// The system shortcuts: whether this window has asked the helper for them, what it still lacks,
   /// and whether the person dismissed the notice for this window.
   private var keysWanted = false
@@ -23,8 +32,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var keysNotice: SystemKeysNotice?
   private let cursors = RemoteCursors()
   private var lastCursor: ControlMessage.Cursor?
-  private let link: ViewerLinkClient
-  private let deviceId: String
+  let link: ViewerLinkClient
+  let deviceId: String
   private let relayOnly: Bool
   private var framesShown = 0
   private var keyUpMonitor: Any?
@@ -34,9 +43,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private let outline = OutlineOverlay()
   static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
   private var outlineAsked = false
-  private var showing: StreamSource = .display
+  var showing: StreamSource = .display
   /// Device bodies by udid: one may come before its picture is selected.
-  private var bodies: [String: DeviceBody] = [:]
+  var bodies: [String: DeviceBody] = [:]
   public private(set) var state = "opening"
   public var onEnded: ((String?) -> Void)?
 
@@ -49,6 +58,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     self.deviceId = deviceId
     self.relayOnly = relayOnly
     session = RemoteSession(link: link)
+    toolbar = ViewerToolbar(deviceName: name)
+    qualityStore = QualityPreference(deviceId: deviceId)
     view = RemoteView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
     window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     super.init()
@@ -56,7 +67,10 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     window.contentView = view
     window.delegate = self
     window.contentAspectRatio = NSSize(width: 16, height: 10)
-    window.addTitlebarAccessoryViewController(controls.accessory)
+    // The title bar as the Electron viewer's: a 38-point row of its controls, no title text.
+    window.toolbar = toolbar.toolbar
+    window.toolbarStyle = .unifiedCompact
+    window.titleVisibility = .hidden
     window.center()
     for (label, size, anchor) in [(status, 15.0, view.centerYAnchor), (toast, 13.0, view.bottomAnchor)] {
       label.textColor = .white
@@ -113,59 +127,54 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         guard let self else { return }
         self.view.show(unit)
         self.framesShown += 1
+        self.framesThisSecond += 1
         if self.framesShown == 1 { self.setStatus(nil); self.reopen.connected() }
       }
     }
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
     link.onSystemKeys = { [weak self] taken, missing in DispatchQueue.main.async { self?.systemKeysAnswered(taken, missing) } }
-    controls.onSelect = { [weak self] source in self?.send(["type": "select", "source": Self.json(source)]) }
-    controls.onListWindows = { [weak self] in self?.send(["type": "list-windows"]) }
-    controls.onButton = { [weak self] name in
-      for phase in ["down", "up"] { self?.session.input(InputMessage.button(.init(name: name, phase: PressPhase(rawValue: phase)!))) }
-    }
-    controls.onFold = { [weak self] angle in self?.send(["type": "hinge", "angle": angle]) }
-    controls.onPopOut = { [weak self] entry in
-      guard let self, let bundleId = entry.bundleId else { return }
-      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title)
-    }
-    controls.onQuality = { [weak self] quality in self?.send(["type": "quality"].merging(Self.json(quality)) { a, _ in a }) }
-    controls.onSound = { [weak self] on in
-      self?.session.setSound(on)
-      self?.send(["type": "audio", "enabled": on])
-    }
+    wireToolbar()
     session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
     session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
     session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other Mac in time, so nothing was pasted.")) }
   }
 
-  private func send(_ json: [String: Any]) {
+  func send(_ json: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: json), let message = StreamProtocol.parseControl(data) else { return }
     link.send(message)
   }
 
   private func hello() {
-    let size = window.contentView?.bounds.size ?? .zero
+    // As the Electron viewer: the screen's size, what the picture may at most fill.
+    let screen = (window.screen ?? NSScreen.main)?.frame.size ?? NSSize(width: 1440, height: 900)
     let scale = window.backingScaleFactor
     send([
       "type": "hello", "protocol": 1, "viewerName": Host.current().localizedName ?? "Mac",
       "decoders": ["h264": true, "hevc": true], "windows": true, "android": true,
-      "viewport": ["width": Int(size.width * scale), "height": Int(size.height * scale)],
+      "viewport": ["width": Int(screen.width * scale), "height": Int(screen.height * scale)],
     ])
+    let quality = qualityStore.read()
+    bar.quality = quality
+    if quality != StreamQuality() { send(["type": "quality"].merging(Self.json(quality)) { a, _ in a }) }
   }
 
   private func control(_ message: ControlMessage) {
     switch message {
     case let .sources(sources):
-      controls.show(simulators: sources.simulators, phones: sources.android ?? [])
+      toolbar.show(sources: sources)
+      bar.sources = .init(quality: sources.quality, scale: sources.scale)
+      refreshToolbar()
       // Another app of this session (a proxy) said hello too: what is shown here stays.
       guard !selectedOnce else { return }
       selectedOnce = true
       send(["type": "select", "source": Self.json(first)])
     case let .selected(selected):
+      bar.source = selected.source
       if selected.width > 0, selected.height > 0 {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
+        sourcePixels = CGSize(width: selected.width, height: selected.height)
       }
-      controls.show(selected: selected.source)
+      toolbar.show(title: Self.title(of: selected.source, name: window.title))
       if selected.source != showing {
         view.deviceBody = nil
         view.releaseKeys()
@@ -181,22 +190,28 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       default:
         view.touchMode = false
         view.deviceBody = nil
-        window.titleVisibility = .visible
-        controls.show(foldable: false, unfolded: false)
+        bar.foldable = false
+        bar.unfolded = false
+        // The window takes the picture's shape at its own size, as the Electron viewer's does.
+        fitToScreen()
       }
       if case let .simulator(udid) = selected.source, let body = bodies[udid] { view.deviceBody = body }
       showCursor()
-      if let body = view.deviceBody { showBody(body, picture: CGSize(width: selected.width, height: selected.height)) }
+      if bar.bodyShown, let body = view.deviceBody { showBody(body, picture: CGSize(width: selected.width, height: selected.height)) }
+      toolbar.selectCurrent()
+      refreshToolbar()
     case let .windows(list):
-      controls.show(windows: list.windows)
+      toolbar.show(windows: list.windows)
       if outlineAsked { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
       if outlineAsked, let display = list.display {
         outlineAsked = false
         let mapper = InputMapper(picture: view.picture, view: view.bounds.size)
         outline.show(list.windows, display: display, picture: mapper.pictureRect)
       }
-    case let .windowTitle(title): window.subtitle = title.window.title.isEmpty ? title.window.app : title.window.title
+    case let .windowTitle(title): toolbar.show(title: title.window.title.isEmpty ? title.window.app : title.window.title)
     case let .consent(consent):
+      bar.consentPending = consent.state == .pending
+      refreshToolbar()
       if consent.state == .pending { setStatus(String(localized: "Waiting for the person at the other Mac to allow it…")) }
       if consent.state == .denied { setStatus(String(localized: "The other Mac did not allow it.")) }
     case let .screenLock(lock): if lock.locked { askToUnlock() }
@@ -209,7 +224,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case let .error(error): setStatus(error.message)
     case let .deviceBody(message):
       bodies[message.udid] = message.body
-      guard case let .simulator(udid) = showing, udid == message.udid else { return }
+      guard case let .simulator(udid) = showing, udid == message.udid, bar.bodyShown else { return }
       view.deviceBody = message.body
       showBody(message.body, picture: view.picture)
     case let .bootProgress(progress):
@@ -223,6 +238,11 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       showCursor()
     case let .peerActivity(activity):
       if activity.active { showToast(String(localized: "Someone is using that Mac right now.")) }
+    case let .audio(audio):
+      bar.sound = audio.enabled
+      session.setSound(audio.enabled)
+      refreshToolbar()
+    case let .encoder(report): encoder = report
     default: break
     }
   }
@@ -235,15 +255,13 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
 
   /// The window takes the device's shape (open or closed), the fold button its state.
-  private func showBody(_ body: DeviceBody, picture: CGSize) {
+  func showBody(_ body: DeviceBody, picture: CGSize) {
     let unfolded = DeviceFrameLayout.unfolded(body, picture: picture)
     let size = unfolded ? CGSize(width: body.fold!.width, height: body.fold!.height) : CGSize(width: body.width, height: body.height)
     let aspect = NSSize(width: size.width + 30, height: size.height + 30)
     // The window takes the device's shape now, at the height it has, as wide as its title bar needs.
     let content = window.contentRect(forFrameRect: window.frame)
-    // The device's name is in the source menu: the title would only crowd a narrow title bar.
-    window.titleVisibility = .hidden
-    let narrowest = controls.width + Self.trafficLights
+    let narrowest = toolbar.minimumWidth
     let fitted = Self.fitted(content.size, aspect: aspect, narrowest: narrowest)
     if fitted.width > narrowest {
       window.contentAspectRatio = aspect
@@ -251,7 +269,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       window.contentResizeIncrements = NSSize(width: 1, height: 1)  // no fixed shape: the body sits in the middle
     }
     window.setContentSize(fitted)
-    controls.show(foldable: body.fold != nil, unfolded: unfolded)
+    bar.foldable = body.fold != nil
+    bar.unfolded = unfolded
+    refreshToolbar()
   }
 
   #if LOBEHUB_TEST_HOOKS
@@ -267,9 +287,6 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     }
   }
   #endif
-
-  /// The title bar's close, minimise and zoom buttons with their margins.
-  static let trafficLights: CGFloat = 90
 
   /// A content size of `aspect`'s shape and `current`'s height, never narrower than `narrowest`
   /// (what the title bar needs).
@@ -319,17 +336,6 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     }
   }
 
-  static func describeFile(_ reason: String, _ message: String?) -> String {
-    switch reason {
-    case "folder": String(localized: "Folders cannot be sent yet.")
-    case "not_allowed": String(localized: "The other Mac does not take files right now.")
-    case "downloads_denied": String(localized: "LobeHub may not write to Downloads on the other Mac.")
-    case "too_large_for_relay": String(localized: "That file is too large to send over a relayed connection.")
-    case "cancelled", "ended": String(localized: "The file was not sent.")
-    default: message.map { String(localized: "The file could not be sent: \($0)") } ?? String(localized: "The file could not be sent.")
-    }
-  }
-
   private func clipboardFailed(_ reason: ClipboardSyncFailure, _ message: String?) {
     switch reason {
     case .tooLarge: showToast(String(localized: "What was copied is over 10 MB, so it stayed on its Mac."))
@@ -341,12 +347,20 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private func stateChanged(_ next: String, _ reason: String?) {
     state = next
     updateSystemKeys()
+    bar.connection = switch next {
+    case "connected": .connected
+    case "ended": reopen.until == nil ? .ended : .reconnecting
+    default: .connecting
+    }
+    refreshToolbar()
     switch next {
     case "connecting": if framesShown == 0 { setStatus(String(localized: "Connecting…")) }
     case "ended":
       if reopen.shouldReopen(after: reason) {
         // The other Mac's helper made way for a new one: open again and show what was shown.
-        setStatus(String(localized: "Reconnecting…"))
+        setStatus(T("streaming.status.reconnecting"))
+        bar.connection = .reconnecting
+        refreshToolbar()
         framesShown = 0
         selectedOnce = false
         first = showing
@@ -363,26 +377,13 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     }
   }
 
-  static func describe(_ reason: String?) -> String {
-    switch reason {
-    case "busy": String(localized: "Someone else is viewing that Mac.")
-    case "target_offline": String(localized: "That Mac is offline.")
-    case "connect_timeout", "connection_failed": String(localized: "Could not connect to that Mac.")
-    case "connection_lost": String(localized: "The connection was lost.")
-    case "peer_closed": String(localized: "The other Mac ended the session.")
-    case "peer_local_network_denied": String(localized: "macOS keeps LobeHub off the local network on the other Mac.")
-    case "local_network_denied": String(localized: "macOS keeps LobeHub off the local network on this Mac. Allow it in System Settings › Privacy & Security › Local Network.")
-    default: String(localized: "The session ended.")
-    }
-  }
-
-  private func setStatus(_ text: String?) {
+  func setStatus(_ text: String?) {
     status.stringValue = text ?? ""
     status.isHidden = text == nil
   }
 
   private var toastGeneration = 0
-  private func showToast(_ text: String, hideAfter seconds: Double? = 4) {
+  func showToast(_ text: String, hideAfter seconds: Double? = 4) {
     toast.stringValue = text
     toast.isHidden = false
     toastGeneration += 1
@@ -393,25 +394,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     }
   }
 
-  static func json(_ source: StreamSource) -> [String: Any] {
-    switch source {
-    case .display: ["kind": "display"]
-    case let .window(windowId): ["kind": "window", "windowId": windowId]
-    case let .simulator(udid): ["kind": "simulator", "udid": udid]
-    case let .android(serial): ["kind": "android", "serial": serial]
-    }
-  }
-
-  static func json(_ quality: StreamQuality) -> [String: Any] {
-    var out: [String: Any] = [:]
-    if let v = quality.maxBitrate { out["maxBitrate"] = v }
-    if let v = quality.maxShortSide { out["maxShortSide"] = v }
-    if let v = quality.scale { out["scale"] = v }
-    return out
-  }
-
   public func windowDidBecomeKey(_ notification: Notification) {
-    session.setInStream(true)
+    // What is copied crosses over only when sync is on for this Mac (the Electron viewer's choice).
+    session.setInStream(clipboardSyncOn)
     updateSystemKeys()
   }
 
@@ -460,6 +445,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public func windowWillClose(_ notification: Notification) {
     if keysWanted { link.wantSystemKeys(false) }
     if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }
+    statsTimer?.invalidate()
     session.close()
     link.close()
   }

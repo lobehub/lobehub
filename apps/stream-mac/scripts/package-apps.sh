@@ -62,6 +62,13 @@ $5
 </dict>
 </plist>
 PLIST
+  # The viewer says what the Electron viewer says, in LobeHub's languages (ViewerStrings).
+  if [ "$1" = "LobeHub Remote" ]; then
+    mkdir -p "$app/Contents/Resources/locales"
+    for dir in "$ROOT/../../locales"/*/; do
+      [ -f "$dir/device.json" ] && cp "$dir/device.json" "$app/Contents/Resources/locales/$(basename "$dir").json"
+    done
+  fi
   if [ "$IDENTITY" = "-" ]; then
     codesign --force --sign - "$app" >/dev/null 2>&1
   else

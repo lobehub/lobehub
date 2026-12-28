@@ -72,8 +72,3 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSE
   #expect(RemoteWindow.fitted(NSSize(width: 1280, height: 800), aspect: NSSize(width: 468, height: 940), narrowest: 500) == NSSize(width: 500, height: 800))
 }
 
-@Test func aPhoneHasBackAndRecentAppsASimulatorDoesNot() {
-  #expect(RemoteControls.buttons(for: .android(serial: "x")).map(\.1) == [.back, .home, .appSwitch, .lock, .volumeUp, .volumeDown])
-  #expect(RemoteControls.buttons(for: .simulator(udid: "x")).map(\.1) == [.home, .lock, .volumeUp, .volumeDown])
-  #expect(RemoteControls.buttons(for: .display).isEmpty)
-}

@@ -1,0 +1,83 @@
+import StreamProtocol
+import Testing
+@testable import StreamViewerApp
+
+private func state(_ source: StreamSource?, connection: ViewerToolbarState.Connection = .connected, sync: Bool? = false) -> ViewerToolbarState {
+  var state = ViewerToolbarState()
+  state.source = source
+  state.connection = connection
+  state.clipboardSync = sync
+  state.sources = .init(quality: true, scale: true)
+  return state
+}
+
+@Test func theDesktopShowsTheElectronActionsInOrder() {
+  let items = state(.display).items.map(\.action)
+  #expect(items == [.fit, .sound, .clipboard, .quality, .stats])
+  #expect(state(.display).windowPicker == .shown(active: false))
+  #expect(state(.window(windowId: 3)).windowPicker == .shown(active: true))
+}
+
+@Test func aPhoneHasItsButtonsInTheTitleBarAndAMenuForTheRest() {
+  let items = state(.android(serial: "p")).items.map(\.action)
+  #expect(items == [.fit, .sound, .clipboard, .back, .home, .recents, .deviceButtons, .quality, .stats])
+  #expect(state(.android(serial: "p")).deviceButtons == [.lock, .volumeUp, .volumeDown])
+  #expect(state(.android(serial: "p")).windowPicker == .hidden)
+}
+
+@Test func aSimulatorOffersItsFrameFoldAndButtons() {
+  var simulator = state(.simulator(udid: "s"))
+  simulator.foldable = true
+  #expect(simulator.items.map(\.action) == [.fit, .sound, .clipboard, .deviceFrame, .fold, .deviceButtons, .quality, .stats])
+  #expect(simulator.deviceButtons == [.home, .lock, .volumeUp, .volumeDown])
+  // A device's picture is its own size: only the bitrate is offered.
+  #expect(simulator.qualityGroups.map(\.kind) == [.maxBitrate])
+  #expect(state(.display).qualityGroups.map(\.kind) == [.maxShortSide, .scale, .maxBitrate])
+}
+
+@Test func nothingActsBeforeThePictureIsLive() {
+  // As in the Electron viewer: live once the host says what it streams, until the session ends.
+  let connecting = state(nil, connection: .connecting)
+  #expect(!state(.display, connection: .ended).item(.sound)!.enabled)
+  for action in [ViewerToolbarState.Action.fit, .sound, .clipboard, .quality] {
+    #expect(connecting.item(action)?.enabled == false)
+  }
+  #expect(connecting.item(.stats)?.enabled == true)
+  var pending = state(.display)
+  pending.consentPending = true
+  #expect(pending.item(.quality)?.enabled == false)
+}
+
+@Test func syncIsOfferedForTheDesktopOnlyAndLightsTheButton() {
+  #expect(state(.display, sync: true).item(.clipboard)?.active == true)
+  #expect(state(.display, sync: true).syncOffered)
+  #expect(!state(.simulator(udid: "s"), sync: true).syncOffered)
+  #expect(state(.simulator(udid: "s"), sync: true).item(.clipboard)?.active == false)
+}
+
+@Test func anOlderHostCannotChangeTheQualityAndTheTooltipSaysWhy() {
+  var old = state(.display)
+  old.sources = .init(quality: false, scale: false)
+  #expect(old.item(.quality)?.enabled == false)
+  #expect(old.qualityOutdated)
+  // Pixel density only where the host follows it.
+  old.sources = .init(quality: true, scale: false)
+  #expect(old.qualityGroups.map(\.kind) == [.maxShortSide, .maxBitrate])
+}
+
+@Test func aLimitLightsTheQualityButton() {
+  var limited = state(.display)
+  #expect(limited.item(.quality)?.active == false)
+  limited.quality = StreamQuality(maxBitrate: 10_000_000)
+  #expect(limited.item(.quality)?.active == true)
+}
+
+@Test func theQualityChoicesAreRememberedPerMac() {
+  let store = QualityPreference(defaults: .init(suiteName: "lh-quality-\(UInt32.random(in: 0...UInt32.max))")!, deviceId: "air")
+  #expect(store.read() == StreamQuality())
+  store.write(StreamQuality(maxBitrate: 25_000_000, maxShortSide: 1080))
+  #expect(store.read() == StreamQuality(maxBitrate: 25_000_000, maxShortSide: 1080))
+  // A value the menu no longer offers reads as automatic.
+  store.write(StreamQuality(maxBitrate: 7))
+  #expect(store.read() == StreamQuality())
+}
