@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -278,28 +279,115 @@ func TestAnotherWorkerAsksAgain(t *testing.T) {
 	w.is(`"hello"`, `SELECT content FROM messages WHERE id = 'a1'`)
 }
 
-// The host can go away in the middle of a call, as often as it is replaced.
+// away leaves a call without its outcome, as a host does that is replaced.
+func away(gone error, events ...*loopv1.RelayModelCallEvent) relayed {
+	return func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+		_ = device(events...)(ctx, r, receive)
+		return gone
+	}
+}
+
+var errGone = connect.NewError(connect.CodeUnavailable, errors.New("gone"))
+
+func (w *world) attempts() (out []uint32) {
+	for _, r := range w.relays {
+		out = append(out, r.GetAttempt())
+	}
+	return out
+}
+
+// The host can go away as often as it is replaced. A call that says nothing but
+// that it goes on has cost the device nothing yet.
 func TestTheHostGoesAway(t *testing.T) {
-	for name, gone := range map[string]error{"broken": connect.NewError(connect.CodeUnavailable, errors.New("gone")), "cut short": nil} {
+	for name, one := range map[string]struct {
+		times int
+		away  relayed
+	}{
+		"broken":            {5, away(errGone, chunks("text", `"half"`))},
+		"cut short":         {5, away(nil, chunks("text", `"half"`))},
+		"before it answers": {20, away(errGone, chunks())},
+		"not there":         {20, away(errGone)},
+	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.quick = true
-			away := func(_ context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
-				_ = receive(chunks("text", `"half"`))
-				return gone
-			}
-			for range 7 {
-				w.devices = append(w.devices, away)
-			}
-			w.devices = append(w.devices, deviceSays("hello"))
+			w.devices = append(slices.Repeat([]relayed{one.away}, one.times), deviceSays("hello"))
 			w.start(w.relaying())
 			w.engine()
 			w.finished("done", "done")
-			w.equal(w.relays[7].GetPreviousCallId(), w.relays[6].GetCallId())
-			w.equal(w.relays[7].GetAttempt(), 1)
+			w.equal(w.relays[one.times].GetPreviousCallId(), w.relays[one.times-1].GetCallId())
+			w.equal(w.attempts(), slices.Repeat([]uint32{1}, one.times+1))
 			w.is(`"hello"`, `SELECT content FROM messages WHERE id = 'a1'`)
 		})
 	}
+}
+
+// A device that starts over again and again is not asked forever, whichever
+// worker counts.
+func TestTheHostKeepsBreakingOff(t *testing.T) {
+	for _, moves := range []bool{false, true} {
+		t.Run(fmt.Sprintf("another worker %t", moves), func(t *testing.T) {
+			w := newWorld(t)
+			w.quick = true
+			half := away(errGone, chunks("text", `"half"`))
+			want := []uint32{1, 1, 1, 1, 1, 1, 2, 3, 4, 5, 6}
+			w.devices = []relayed{half}
+			reached := make(chan struct{})
+			if moves {
+				// The call of a worker that dies does not count.
+				want = append([]uint32{1}, want...)
+				w.devices = []relayed{half, half, half, func(ctx context.Context, _ *loopv1.RelayModelCallRequest, _ func(*loopv1.RelayModelCallEvent) error) error {
+					close(reached)
+					<-ctx.Done()
+					return ctx.Err()
+				}, half}
+			}
+			w.start(w.relaying())
+			_, kill := w.engine()
+			if moves {
+				<-reached
+				kill()
+				w.engine()
+			}
+			w.finished("error", "error")
+			w.equal(w.attempts(), want)
+			w.is(`{"body":{"name":"Error"},"message":"The connection to the device that runs the model broke off","type":500}`, `SELECT error FROM messages WHERE id = 'a1'`)
+		})
+	}
+}
+
+func TestAnAnswerForgivesAHost(t *testing.T) {
+	w := newWorld(t)
+	w.quick = true
+	w.tools["read"] = gives("x")
+	half := slices.Repeat([]relayed{away(errGone, chunks("text", `"half"`))}, 5)
+	w.devices = slices.Concat(half, []relayed{
+		device(chunks("tool_calls", `[{"id":"c1","index":0,"type":"function","function":{"name":"files____read____builtin","arguments":"{}"}}]`), relayEnd(false)),
+	}, half, []relayed{deviceSays("done")})
+	w.start(w.relaying())
+	w.engine()
+	w.finished("done", "done")
+	w.equal(w.attempts(), slices.Repeat([]uint32{1}, 12))
+}
+
+// A summary that keeps breaking off is given up like one that failed.
+func TestASummaryKeepsBreakingOff(t *testing.T) {
+	w := newWorld(t)
+	w.quick = true
+	r := w.long(says("unused"))
+	r.Route.Relay = &loopv1.Relay{RuntimeProvider: "ollama"}
+	r.Compression.SummaryRoute.Relay = r.Route.Relay
+	w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+		if r.GetSummary() {
+			return away(errGone, chunks("text", `"half"`))(ctx, r, receive)
+		}
+		return deviceSays("hello")(ctx, r, receive)
+	}}
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	last := len(w.relays) - 1
+	w.equal([]bool{last > 5, w.relays[last-1].GetSummary(), w.relays[last].GetSummary()}, []bool{true, true, false})
 }
 
 func TestStoppingARelayedCall(t *testing.T) {

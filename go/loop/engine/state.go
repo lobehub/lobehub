@@ -74,6 +74,9 @@ type state struct {
 	// Call is the model request in flight, Failed the attempts it took so far.
 	Call   *llmCall `json:"call,omitempty"`
 	Failed int      `json:"failed,omitempty"`
+	// BrokenOff counts the calls that the host left while a device answered,
+	// since the last answer.
+	BrokenOff int `json:"brokenOff,omitempty"`
 
 	Round *round `json:"round,omitempty"`
 	End   *end   `json:"end,omitempty"`

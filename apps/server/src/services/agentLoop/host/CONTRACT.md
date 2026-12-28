@@ -361,7 +361,8 @@ A route with `relay` set asks for it.
   the call goes on. One comes at least every 15 seconds, and after a minute
   without any the engine takes this server for lost. `end` or `failed` is always last. A stream that ends without
   either lost its host: send the request again under a new `call_id`, and do not
-  count an attempt.
+  count an attempt. After five of them in a row that had begun to answer, the next
+  ones are attempts of the model that failed.
 - `failed.error_json` is what the previous engine threw. With `failed.wait`, park
   the turn as `waiting_for_client` until `expires_at_ms`, show `notice_json` on the
   answer, and end the turn with `expired_error_json` after that. The parked step

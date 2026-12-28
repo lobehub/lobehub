@@ -71,10 +71,13 @@ func (t *turn) compress(ctx context.Context) error {
 		way := attempts[s.Tried]
 		completion, err := t.summarize(ctx, plan, way, messages)
 		if gone := (*hostGoneError)(nil); errors.As(err, &gone) {
-			if err = t.hostAway(ctx, &away, gone); err != nil {
-				return err
+			if t.goesAgain(gone) {
+				if err = t.hostAway(ctx, &away, gone); err != nil {
+					return err
+				}
+				continue
 			}
-			continue
+			err = gone.failed()
 		}
 		if withoutText(completion, err) {
 			err = &failure{thrown("Error", rules.EmptySummaryText)}
@@ -295,6 +298,7 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 		t.Usage, t.Cost = next.Usage, next.Cost
 		t.countProgress()
 	}
+	t.BrokenOff = 0
 	took := t.countCompression(s)
 	_, others, err := t.unsummarized(ctx)
 	if err != nil {

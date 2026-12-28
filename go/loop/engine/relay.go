@@ -30,13 +30,38 @@ type clientWait struct {
 
 // hostGoneError says that the host left a relayed call without an outcome. The
 // model did not fail, so this is no attempt.
-type hostGoneError struct{ err error }
+type hostGoneError struct {
+	err error
+	// answering is set when a device had begun to answer.
+	answering bool
+}
 
 func (e *hostGoneError) Error() string {
 	if e.err == nil {
 		return "the host ended a relayed call without its outcome"
 	}
 	return "the host left a relayed call: " + e.err.Error()
+}
+
+// mostBrokenOff is how many answers in a row the host may break off. The device
+// starts over each time, so what follows counts as an attempt of the model.
+const mostBrokenOff = 5
+
+// goesAgain reports whether a call that the host left goes out again as if it
+// had never been made. A host that is not there is waited for, however long.
+func (t *turn) goesAgain(gone *hostGoneError) bool {
+	if gone.answering {
+		if t.BrokenOff >= mostBrokenOff {
+			return false
+		}
+		t.BrokenOff++
+	}
+	return true
+}
+
+// failed is what it is as an error of the model.
+func (e *hostGoneError) failed() error {
+	return &provider.Failure{Name: "Error", Message: "The connection to the device that runs the model broke off"}
 }
 
 // noClientError is a call that nobody took, but somebody still can.
@@ -86,11 +111,12 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.Rela
 		StartedAt: request.StartedAt, Provider: relayed.GetProvider(), Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: t.Now,
 	})
 	var outcome error
-	over := false
+	over, answering := false, false
 	err := t.Host.RelayModelCall(ctx, relayed, func(event *loopv1.RelayModelCallEvent) error {
 		switch kind := event.GetKind().(type) {
 		case *loopv1.RelayModelCallEvent_Chunks:
 			for _, chunk := range kind.Chunks.GetChunks() {
+				answering = true
 				data, err := js.Parse(chunk.GetDataJson())
 				if err != nil {
 					return fmt.Errorf("a relayed chunk: %w", err)
@@ -125,7 +151,7 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.Rela
 	case err != nil && refusedForGood(err):
 		return nil, &failure{thrown("Error", "LobeHub refused the model call: "+err.Error())}
 	}
-	return reply.Completion(), &hostGoneError{err}
+	return reply.Completion(), &hostGoneError{err, answering}
 }
 
 // relayFailure is what the host says went wrong. The second error is about the

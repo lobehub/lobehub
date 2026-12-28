@@ -356,11 +356,14 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 		}
 		var gone *hostGoneError
 		if errors.As(err, &gone) {
-			t.asked("unknown", completion, nil)
-			if err = t.hostAway(ctx, &away, gone); err != nil {
-				return nil, err
+			if t.goesAgain(gone) {
+				t.asked("unknown", completion, nil)
+				if err = t.hostAway(ctx, &away, gone); err != nil {
+					return nil, err
+				}
+				continue
 			}
-			continue
+			err = gone.failed()
 		}
 		if relays(t.plan.route) && completion != nil && completion.Content+completion.Thinking != "" {
 			t.partial = completion
@@ -672,7 +675,7 @@ func (t *turn) answered(ctx context.Context, p *prompt, completion *provider.Com
 		Answer: t.Answer, Sent: js.Array(out.ToolCalls), Calls: js.Array(out.Calls), Refused: refused, Offered: p.offer.Names(),
 	}
 	t.Parent, t.Answer, t.Call, t.Failed, t.Next, t.Begun, t.Summarized = t.Answer, "", nil, 0, acting, false, false
-	t.Fresh, t.WaitUntil = false, 0
+	t.Fresh, t.WaitUntil, t.BrokenOff = false, 0, 0
 	t.change.Progress = true
 	return nil
 }
