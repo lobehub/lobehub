@@ -33,6 +33,7 @@ import {
 } from './utils/topicPreviewTarget';
 
 const CLOSE_ANIMATION_DURATION = 150;
+const CMDK_DROPDOWN_SELECTOR = '[role="menu"], [data-cmdk-dropdown]';
 
 interface CommandMenuContentProps {
   isClosing: boolean;
@@ -176,7 +177,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const restoreInputFocus = useCallback(() => {
     requestAnimationFrame(() => {
       if (isClosingRef.current) return;
-      if (dialogContainerRef.current?.querySelector('[role="menu"]')) return;
+      if (dialogContainerRef.current?.querySelector(CMDK_DROPDOWN_SELECTOR)) return;
       inputRef.current?.focus();
     });
   }, []);
@@ -258,7 +259,10 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
           onKeyDown={(e) => {
             // Portaled FilterBar dropdowns bubble React key events here; let menus
             // consume Escape/Tab/arrows without closing the palette or cycling chips.
-            if (e.defaultPrevented || (e.target as Element | null)?.closest('[role="menu"]')) {
+            if (
+              e.defaultPrevented ||
+              (e.target as Element | null)?.closest(CMDK_DROPDOWN_SELECTOR)
+            ) {
               return;
             }
             // Enter key to send message to selected agent
