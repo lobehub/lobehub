@@ -478,6 +478,22 @@ describe('SkillRegistryService', () => {
       }),
     ).rejects.toBeInstanceOf(SkillRegistryError);
     await expect(
+      service().createAgentSkill({
+        agentId,
+        body: 'x',
+        description: 'd',
+        files: [{ content: 'x', path: 'scripts/constructor/run.py' }],
+        name: 'other-proto',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(
+      service().updateAgentSkill({
+        agentId,
+        files: { upsert: [{ content: 'x', path: 'scripts/__proto__/run.py' }] },
+        target: { name: 'bom-dedupe' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(
       service().createAgentSkill({ agentId, body: 'x', description: 'd', name: 'Bad Name' }),
     ).rejects.toMatchObject({ code: 'INVALID' });
     await expect(

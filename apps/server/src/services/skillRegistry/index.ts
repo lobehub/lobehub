@@ -22,6 +22,7 @@ import { appEnv } from '@/envs/app';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
+import { namesObjectBuiltIn } from '../skill/packageFiles';
 import { createPackageReader, PACKAGE_READ_CONCURRENCY } from '../skill/packageReader';
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
 import { mergeText } from './mergeText';
@@ -124,6 +125,11 @@ const assertFiles = (files: SkillFileInput[]) => {
       throw new SkillRegistryError(
         'INVALID',
         `Invalid skill file path "${file.path}": use a relative path such as scripts/run.py (SKILL.md itself is the body).`,
+      );
+    if (namesObjectBuiltIn(file.path))
+      throw new SkillRegistryError(
+        'INVALID',
+        `Invalid skill file path "${file.path}": path segments cannot be __proto__, constructor or prototype.`,
       );
     if (seen.has(file.path))
       throw new SkillRegistryError('INVALID', `Skill file "${file.path}" is listed twice.`);
