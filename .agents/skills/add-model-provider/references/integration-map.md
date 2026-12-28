@@ -38,6 +38,13 @@ Read these as evidence of different integration shapes, not as code to copy whol
 
 **Protocol selection:** `chatCompletion.useResponse` does not prove `generateObject` selects Responses. Test the actual structured-generation call and whether an explicit caller mode can select an unsupported API. Append hosted search tools without losing existing function tools; map response formats without dropping unrelated fields.
 
+**Provider traits in shared code:** check `AiProviderSettings` (`packages/model-bank/src/types/aiProvider.ts`) for an existing field before adding one. Two that affect requests:
+
+- `responsesApiModels`: model ID prefixes that use Responses while the user has not touched the provider's switch. The runtime must also pass it to the factory as `chatCompletion.defaultResponseModels`; the card alone does not change routing. Use `useResponseModels` instead when an explicit "on" must stay limited to the listed models.
+- `acceptDeploymentName`: the adapter reads `payload.deploymentName` next to the logical model ID. Set it only when the adapter consumes the field, otherwise it goes upstream as an unknown parameter.
+
+For a new trait, add the field to both the type and `AiProviderSettingsSchema`, expose a lookup by provider ID from `packages/model-bank/src/modelProviders/index.ts`, and have browser and server paths use that lookup. Name the field after the capability, not the provider. [PR lobehub#26043](https://github.com/lobehub/lobehub/pull/26043) (Volcengine) is the precedent: its first version spread Volcengine checks over the chat service and the server transport.
+
 **State across turns:** when a provider requires encrypted reasoning or other opaque state, verify preservation across streaming, non-streaming, persistence and subsequent requests. Follow the provider's replay rules, including cross-provider boundaries. Do not request reasoning state for unrelated providers by default.
 
 **Brand collisions:** a model containing `Spark` can match another provider's generic Spark rule. Verify the intended match against the installed icon release and the rendered model row; a correct provider icon alone is insufficient.

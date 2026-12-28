@@ -35,6 +35,8 @@ Use [Integration map and precedents](references/integration-map.md) while tracin
 5. Add authentication/configuration plumbing appropriate to the provider. For API-key providers, check both environment schema and runtime bindings, then the generic server configuration and runtime initialization. OAuth providers need their authorization, refresh, disconnect, and account-metadata paths instead of invented API-key variables.
 6. For a new user-facing parameter, trace the model-card type, stored chat configuration, controls, request resolver, and translations. Prefer existing parameter definitions when their semantics match. If reasoning state must survive multiple turns, test serialization and replay through the real stream/non-stream paths rather than only the initial request.
 
+When shared code has to act on a provider trait, declare the trait in the provider card's `settings` and read it there, instead of branching on the provider ID. This also applies when changing an existing provider. See [Provider traits in shared code](references/integration-map.md#focused-regression-lessons) for the existing fields and how to add one.
+
 Keep changes to shared factories or error handlers conditional on an observed gap. The checklist is not a mandate to modify every listed file.
 
 ## Branding, Ordering, and Documentation
