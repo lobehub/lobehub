@@ -264,7 +264,7 @@ export class ServerToolTransport implements ToolTransport {
         const dispatchResult = await dispatchClientTool(chatToolPayload, {
           userId,
           agentId: context.state.origin?.agentId,
-          assistantMessageId: context.parentMessageId,
+          assistantMessageId: context.assistantMessageId,
           documentId: context.state.origin?.documentId,
           groupId: context.state.origin?.groupId,
           operationId,
@@ -288,7 +288,7 @@ export class ServerToolTransport implements ToolTransport {
           dispatchResult.toolMessageId =
             (await this.ctx.messageModel.findToolMessageIdByToolCallId(
               chatToolPayload.id,
-              context.parentMessageId,
+              context.assistantMessageId,
             )) ?? undefined;
         }
         execution = { attempts: 1, result: dispatchResult };
@@ -343,7 +343,7 @@ export class ServerToolTransport implements ToolTransport {
               ...(agentVisibility !== undefined && { agentVisibility }),
               ...(answersSomeoneElse && { answersSomeoneElse }),
               // Assistant message owning this tool call (≠ source user message).
-              assistantMessageId: context.parentMessageId,
+              assistantMessageId: context.assistantMessageId,
               // Who in the IM conversation asked for this run; tools that act for the owner
               // (changing a bot's settings) refuse anyone else.
               botContext: context.state.principal?.actor?.bot,

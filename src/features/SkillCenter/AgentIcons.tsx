@@ -10,14 +10,17 @@ import type { SkillCardData } from './skillCards';
 import type { Assistant } from './useAssistants';
 import { localAgentName } from './useSkillCenter';
 
-const MAX_ASSISTANTS = 2;
-
 /** Who has a skill, as icons; the names are in the tooltip. */
 const AgentIcons = ({
   agents,
   assistantIds,
   assistants,
-}: Pick<SkillCardData, 'agents' | 'assistantIds'> & { assistants: Assistant[] }) => {
+  max = 2,
+}: Pick<SkillCardData, 'agents' | 'assistantIds'> & {
+  assistants: Assistant[];
+  /** How many assistants are shown before the rest become a number. */
+  max?: number;
+}) => {
   const { t } = useTranslation('setting');
   const local = agents.filter(({ on }) => on);
   const helped = assistants.filter(({ id }) => assistantIds.includes(id));
@@ -42,7 +45,7 @@ const AgentIcons = ({
       {local.map(({ id }) => (
         <LocalAgentIcon id={id} key={id} />
       ))}
-      {helped.slice(0, MAX_ASSISTANTS).map(({ avatar, backgroundColor, id, name }) => (
+      {helped.slice(0, max).map(({ avatar, backgroundColor, id, name }) => (
         <AgentAvatar
           agentId={id}
           avatar={avatar}
@@ -53,9 +56,9 @@ const AgentIcons = ({
           size={18}
         />
       ))}
-      {helped.length > MAX_ASSISTANTS && (
+      {helped.length > max && (
         <Text fontSize={11} type={'secondary'}>
-          +{helped.length - MAX_ASSISTANTS}
+          +{helped.length - max}
         </Text>
       )}
     </Flexbox>

@@ -17,11 +17,47 @@ export interface AgentOwnedSkillDetailHeaderProps {
   /** The readable title, for a library skill: it has no detail to load here. */
   knownTitle?: string;
   skillId: string;
-  viewStore: AgentOwnedSkillDetailViewStore;
+  /** Switches the body to the version history; left out where that is a tab of the body. */
+  viewStore?: AgentOwnedSkillDetailViewStore;
 }
 
 // The modal header is its drag handle; keep a press on the button from starting a drag.
 const stopPropagation = (event: PointerEvent) => event.stopPropagation();
+
+interface VersionsToggleProps {
+  agentId: string;
+  skillId: string;
+  viewStore: AgentOwnedSkillDetailViewStore;
+}
+
+/** Switches the body between `SKILL.md` and the version history; nothing until the detail loads. */
+const AgentOwnedSkillVersionsToggle = memo<VersionsToggleProps>(
+  ({ agentId, skillId, viewStore }) => {
+    const { t } = useTranslation('chat');
+    // The body fetches the detail; this only reads what it loaded.
+    const skill = useAgentOwnedSkillStore(
+      agentOwnedSkillSelectors.getSkillDetail({ agentId, skillId }),
+    );
+    const showingVersions = useStore(viewStore, (s) => s.view) === 'versions';
+    if (!skill) return null;
+
+    return (
+      <Button
+        icon={HistoryIcon}
+        size={'small'}
+        type={showingVersions ? 'default' : 'text'}
+        onClick={() => viewStore.setState({ view: showingVersions ? 'content' : 'versions' })}
+        onPointerDown={stopPropagation}
+      >
+        {showingVersions
+          ? t('agentOwnedSkill.detail.backToContent')
+          : t('agentOwnedSkill.detail.tab.versions', { count: skill.versions.length })}
+      </Button>
+    );
+  },
+);
+
+AgentOwnedSkillVersionsToggle.displayName = 'AgentOwnedSkillVersionsToggle';
 
 /**
  * The detail modal's title row: the skill's readable title with its slug as a
@@ -29,15 +65,12 @@ const stopPropagation = (event: PointerEvent) => event.stopPropagation();
  */
 const AgentOwnedSkillDetailHeader = memo<AgentOwnedSkillDetailHeaderProps>(
   ({ agentId, fallbackTitle, knownTitle, skillId, viewStore }) => {
-    const { t } = useTranslation('chat');
     const params = { agentId, skillId };
     // The body fetches the detail; the header only reads what it loaded.
     const skill = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillDetail(params));
-    const view = useStore(viewStore, (s) => s.view);
 
     const slug = skill?.name || fallbackTitle;
     const title = skill?.title || knownTitle || slug;
-    const showingVersions = view === 'versions';
 
     return (
       <Flexbox horizontal align={'center'} gap={12} style={{ minWidth: 0 }}>
@@ -51,18 +84,12 @@ const AgentOwnedSkillDetailHeader = memo<AgentOwnedSkillDetailHeaderProps>(
             </Text>
           )}
         </Flexbox>
-        {skill && (
-          <Button
-            icon={HistoryIcon}
-            size={'small'}
-            type={showingVersions ? 'default' : 'text'}
-            onClick={() => viewStore.setState({ view: showingVersions ? 'content' : 'versions' })}
-            onPointerDown={stopPropagation}
-          >
-            {showingVersions
-              ? t('agentOwnedSkill.detail.backToContent')
-              : t('agentOwnedSkill.detail.tab.versions', { count: skill.versions.length })}
-          </Button>
+        {viewStore && (
+          <AgentOwnedSkillVersionsToggle
+            agentId={agentId}
+            skillId={skillId}
+            viewStore={viewStore}
+          />
         )}
       </Flexbox>
     );
