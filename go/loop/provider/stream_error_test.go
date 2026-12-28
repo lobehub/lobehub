@@ -1,6 +1,10 @@
 package provider
 
 import (
+	"net"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -24,5 +28,13 @@ func TestAStreamErrorKeepsItsClassification(t *testing.T) {
 		if got := string(js.Stringify(streamExecutionError(value).Detail)); got != want {
 			t.Errorf("%s: got %s", data, got)
 		}
+	}
+}
+
+func TestALostConnectionDoesNotNameItsAddresses(t *testing.T) {
+	at := func(port int) net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: port} }
+	lost := lostConnection(&net.OpError{Op: "read", Net: "tcp", Source: at(1), Addr: at(2), Err: os.NewSyscallError("read", syscall.ETIMEDOUT)})
+	if said := js.AsString(lost.behind().Get("message")); strings.Contains(said, "192.0.2.1") || !strings.HasPrefix(said, "read ") {
+		t.Fatal(said)
 	}
 }

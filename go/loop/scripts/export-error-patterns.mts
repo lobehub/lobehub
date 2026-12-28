@@ -12,10 +12,11 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const { ERROR_PATTERNS } = load(path.join(root, 'packages/model-runtime/src/errors/patterns.ts'));
 const { AgentRuntimeErrorType, ChatErrorType } = load(path.join(root, 'packages/types/src/index.ts'));
 
-const patterns = ERROR_PATTERNS.map(({ code, errorType, match, provider }: any) => {
+const patterns = ERROR_PATTERNS.map(({ code, errorType, exceptProvider, match, provider }: any) => {
   const row: any = { code };
   if (errorType) row.errorType = errorType;
   if (provider) row.provider = [provider].flat();
+  if (exceptProvider) row.exceptProvider = exceptProvider;
   if (match.kind === 'substring') {
     row.text = match.value;
     if (match.caseInsensitive) row.anyCase = true;

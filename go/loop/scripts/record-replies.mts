@@ -121,7 +121,13 @@ const plain = (error: any): any =>
   JSON.parse(
     JSON.stringify(error, (key, value) => (key === 'stack' ? undefined : value)) ?? 'null',
   );
+/** The error behind one of the runtime's own, which JSON leaves out. */
+const behind = (error: any) =>
+  error instanceof Error && error.cause instanceof Error && !Object.prototype.propertyIsEnumerable.call(error, 'cause')
+    ? { cause: { code: (error.cause as any).code, message: error.cause.message, name: error.cause.name } }
+    : {};
 const describe = (error: any) => ({
+  ...behind(error),
   ...(error instanceof Error && { message: withoutStack(error.message), name: error.name }),
   ...plain(error),
 });
