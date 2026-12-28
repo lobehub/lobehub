@@ -2,6 +2,7 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { SUB_AGENT_TIMEOUT_GRACE_MS } from '@lobechat/builtin-tool-lobe-agent';
+import { isGoOperation } from '@lobechat/const/operationId';
 import {
   type SignalRequest,
   SignalResponseSchema,
@@ -34,8 +35,10 @@ const userId = 'user_children';
 const [agentId, memberId, externalId] = ['agt_children', 'agt_member', 'agt_external'];
 const topicId = 'tpc_children';
 const groupId = 'cg_children';
-const parentId = `op_go_${'a'.repeat(32)}`;
-const turnId = `op_go_${'b'.repeat(32)}`;
+const parentId = `op_1798459200000_agt_a_tpc_b_go_${'a'.repeat(32)}`;
+const key = 'b'.repeat(32);
+/** The child the last call started, whose ID nobody knows before. */
+let turnId = '';
 const [answerId, callId] = ['msg_parent_answer', 'msg_parent_call'];
 // Redis remembers what a call handed over, also between two runs of this file.
 const dispatchId = `dispatch-${crypto.randomUUID()}`;
@@ -45,11 +48,10 @@ const { deployment, dispatchHeteroAgent, signal, watchdog } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   return {
     deployment: {
-      LOOP_DEPLOYMENT_ID: 'children',
-      LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
-      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'children',
+      AGENT_RUNTIME_GATEWAY_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://127.0.0.1:9',
     },
     dispatchHeteroAgent: vi.fn(),
     signal: vi.fn(),
@@ -101,7 +103,7 @@ const subAgent = {
   sourceToolCallId: 'call_1',
   title: 'Lookup',
   topicId,
-  turnId,
+  key,
 };
 const member = {
   agentId: memberId,
@@ -115,13 +117,20 @@ const member = {
   parentOperationId: parentId,
   supervisorMessageId: answerId,
   topicId,
-  turnId,
+  key,
 };
 const start = async (
   extra: Partial<typeof subAgent> & { threadId?: string; timeout?: number } = {},
-) => children.startSubAgent({ ...subAgent, ...extra }, await parentOf());
-const join = async (extra: Partial<Record<keyof typeof member | 'timeout', unknown>> = {}) =>
-  children.startMember({ ...member, ...extra } as never, await parentOf());
+) => {
+  const started = await children.startSubAgent({ ...subAgent, ...extra }, await parentOf());
+  turnId = started.operationId || turnId;
+  return started;
+};
+const join = async (extra: Partial<Record<keyof typeof member | 'timeout', unknown>> = {}) => {
+  const joined = await children.startMember({ ...member, ...extra } as never, await parentOf());
+  turnId = joined.operationId || turnId;
+  return joined;
+};
 
 /** What the previous engine leaves behind when it dispatched an external agent. */
 const dispatchExternal = async (_deps: unknown, context: any, input: any) => {
@@ -142,6 +151,7 @@ const dispatchExternal = async (_deps: unknown, context: any, input: any) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  turnId = '';
   dispatchHeteroAgent.mockImplementation(dispatchExternal);
   signal.mockImplementation(async () =>
     create(SignalResponseSchema, { status: SignalStatus.ACCEPTED }),
@@ -219,6 +229,12 @@ describe('a sub-agent', () => {
     const before = Date.now();
     const started = await start({ timeout: 60_000 });
     expect(started).toMatchObject({ operationId: turnId, success: true });
+    // Named after itself: its own start, agent and topic, not those of its parent.
+    expect(isGoOperation(turnId)).toBe(true);
+    const [, at] = turnId.split('_');
+    expect(turnId).toBe(`op_${at}_${agentId}_${topicId}_go_${key}`);
+    expect(Number(at)).toBeGreaterThanOrEqual(before);
+    expect(Number(at)).toBeLessThanOrEqual(Date.now());
 
     const child = await operationOf(turnId);
     expect(child).toMatchObject({
@@ -273,25 +289,25 @@ describe('a sub-agent', () => {
     const { threadId } = await start();
     await db.delete(agentOperations).where(eq(agentOperations.id, turnId));
     await db.delete(messages).where(eq(messages.threadId, threadId));
-    expect(await start()).toMatchObject({ operationId: turnId, success: true, threadId });
+    expect(await start()).toMatchObject({ success: true, threadId });
+    expect(await childrenOfParent()).toMatchObject([{ id: turnId, threadId }]);
   });
 
   it('goes on in its thread with another turn once it ended', async () => {
     const { threadId } = await start();
     await db.update(agentOperations).set({ status: 'done' }).where(eq(agentOperations.id, turnId));
     await db.update(threads).set({ status: 'completed' }).where(eq(threads.id, threadId));
-    const next = `op_go_${'c'.repeat(32)}`;
-    expect(await start({ threadId, turnId: next })).toMatchObject({
-      operationId: next,
-      success: true,
-      threadId,
-    });
+    const first = turnId;
+    const next = { key: 'c'.repeat(32), threadId };
+    expect(await start(next)).toMatchObject({ success: true, threadId });
+    const second = turnId;
+    expect(second).not.toBe(first);
     expect((await threadOf(threadId)).metadata).toMatchObject({
-      operationId: next,
+      operationId: second,
       sourceToolCallId: 'call_1',
     });
     // The run found in the thread is its own, not one to hand the instruction to.
-    expect(await start({ threadId, turnId: next })).toMatchObject({ operationId: next, threadId });
+    expect(await start(next)).toMatchObject({ operationId: second, threadId });
     expect(signal).not.toHaveBeenCalled();
   });
 
@@ -303,7 +319,7 @@ describe('a sub-agent', () => {
         .update(agentOperations)
         .set({ metadata: { ...(await operationOf(turnId)).metadata, loop: { epoch: 1 } } })
         .where(eq(agentOperations.id, turnId));
-      const again = { instruction: 'Hurry', threadId, turnId: `op_go_${'d'.repeat(32)}` };
+      const again = { instruction: 'Hurry', threadId, key: 'd'.repeat(32) };
       expect(await start(again)).toMatchObject({ steered: true, success: true, threadId });
       // The first answer was lost, and the sub-agent ended with the message meanwhile.
       await db
@@ -453,7 +469,6 @@ describe('an external agent', () => {
         operationId: 'op_external_1',
       }),
     );
-    expect(await operationOf(turnId)).toBeUndefined();
 
     expect(await start({ agentId: externalId })).toMatchObject({
       operationId: 'op_external_1',
@@ -533,9 +548,8 @@ describe('stopping the call that started them', () => {
 
   it('stops the sub-agent of this call and no other, however often it is told', async () => {
     await start();
-    const other = `op_go_${'c'.repeat(32)}`;
     await children.startSubAgent(
-      { ...subAgent, title: 'Other', turnId: other },
+      { ...subAgent, title: 'Other', key: 'c'.repeat(32) },
       { ...(await parentOf()), dispatchId: `${dispatchId}-other` },
     );
     await stop();
@@ -550,15 +564,14 @@ describe('stopping the call that started them', () => {
   });
 
   it('stops every member of a group action', async () => {
-    const second = `op_go_${'d'.repeat(32)}`;
-    await join();
-    await join({ agentId, turnId: second });
+    const { operationId: first } = await join();
+    const { operationId: second } = await join({ agentId, key: 'd'.repeat(32) });
     await stop();
     expect(
       stopped()
         .map(([, id]) => id)
         .sort(),
-    ).toEqual([turnId, second].sort());
+    ).toEqual([first, second].sort());
   });
 
   it('is told again while Go cannot be reached', async () => {

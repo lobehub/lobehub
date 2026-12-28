@@ -24,7 +24,7 @@ const db = await getTestDB();
 const [userId, workspaceId] = ['user_start_route', 'ws_start_route'];
 const secret = 'sk-test-this-must-never-be-readable';
 const metadata = {
-  operationId: 'op_go_1',
+  operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
   topicId: 'tpc_1',
   trigger: 'chat',
   userAgent: 'browser',
@@ -73,7 +73,7 @@ describe('a model the deployment pays for', () => {
     expect(resolveBilledRoute).toHaveBeenCalledWith({
       metadata,
       model: 'served',
-      operationId: 'op_go_1',
+      operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
       provider: BRANDING_PROVIDER,
       requestedModel: 'auto',
       topicId: 'tpc_1',

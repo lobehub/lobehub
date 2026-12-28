@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { goOperationId, isGoOperation } from '@lobechat/const/operationId';
 import { channelRunMetadata, RequestTrigger, ThreadType } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -7,7 +8,11 @@ import {
   acquireAgentRunSlot,
   releaseAgentRunSlot,
 } from '@/business/server/agent-run/runConcurrency';
-import { holdAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
+import {
+  holdAgentRunFee,
+  rebindAgentRunFee,
+  releaseAgentRunFee,
+} from '@/business/server/agent-run/runFee';
 import { finishAgentRunMeter, startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { getTestDB } from '@/database/core/getTestDB';
 import { TaskModel } from '@/database/models/task';
@@ -30,8 +35,12 @@ import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { createHostStore } from '@/server/services/redis/loopHost';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import { childKey, commandKey } from '../identity';
+import { endUnstarted } from '../turn/unstarted';
+import { wasAccepted } from './command';
 import { launch } from './launch';
 
 const userId = 'user_start_accept';
@@ -42,11 +51,10 @@ const { deployment } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   return {
     deployment: {
-      LOOP_DEPLOYMENT_ID: 'test',
-      LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
-      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
+      AGENT_RUNTIME_GATEWAY_URL: 'http://127.0.0.1:9',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://127.0.0.1:9',
     },
   };
 });
@@ -384,6 +392,91 @@ describe('an accepted turn', () => {
   });
 });
 
+describe('the ID of a turn', () => {
+  const store = createHostStore('test');
+  const key = commandKey({ userId }, base.commandId);
+  const name = `turn:name:${key}` as const;
+  const at = Date.now() - 60_000;
+
+  it('says when it was accepted, for which agent and in which topic', async () => {
+    for (const extra of [{}, { clientIds: { topicId: 'tpc_start_own' }, commandId: 'command-2' }]) {
+      const { operationId, topicId: opened } = await send(extra);
+      const [, time] = operationId.split('_');
+      expect(operationId).toMatch(new RegExp(`^op_\\d{13}_${agentId}_${opened}_go_[\\da-f]{32}$`));
+      const { createdAt } = await operationOf(operationId);
+      expect(Math.abs(createdAt.getTime() - Number(time))).toBeLessThan(30_000);
+    }
+    expect(await topicOf('tpc_start_own')).toBeDefined();
+  });
+
+  it('stays the same for a request that is repeated after the turn ended', async () => {
+    const first = await send();
+    await settle();
+    await finish(first.operationId);
+    expect(await store.get(name)).toBeNull();
+    expect(await wasAccepted({ db, userId }, base.commandId)).toBe(true);
+    expect(await wasAccepted({ db, userId: otherId }, base.commandId)).toBe(false);
+    vi.setSystemTime(Date.now() + 86_400_000);
+    try {
+      expect(await send()).toEqual(first);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await operations()).toHaveLength(1);
+    expect(holdAgentRunFee).toHaveBeenCalledOnce();
+  });
+
+  // The process died between naming the turn and storing it.
+  it('is taken over from a request that never came to an end', async () => {
+    await store.setNew(name, JSON.stringify({ at, topicId: 'tpc_start_kept' }), 60_000);
+    const { operationId, topicId: opened } = await send();
+    expect([operationId, opened]).toEqual([
+      goOperationId({ agentId, at, digest: key, topicId: 'tpc_start_kept' }),
+      'tpc_start_kept',
+    ]);
+    expect(vi.mocked(rebindAgentRunFee).mock.calls[0]).toContain(operationId);
+    expect(await store.get(name)).toBeNull();
+  });
+
+  it('is a new one after a request that failed', async () => {
+    await expect(send({ fileIds: ['file_unknown'] })).rejects.toBeTruthy();
+    expect(await store.get(name)).toBeNull();
+  });
+
+  it('is left to the request that chose it when another one fails', async () => {
+    const chosen = JSON.stringify({ at, topicId: 'tpc_start_kept' });
+    await store.setNew(name, chosen, 60_000);
+    await expect(send({ fileIds: ['file_unknown'] })).rejects.toBeTruthy();
+    expect(await store.get(name)).toBe(chosen);
+    await store.delete(name);
+  });
+
+  it('stays the same after a turn the engine never got has failed', async () => {
+    const first = await send();
+    await endUnstarted(db, first.operationId, async () => {}, { failure: { message: 'away' } });
+    expect(await operationOf(first.operationId)).toMatchObject({ status: 'error' });
+    expect((await send()).operationId).toBe(first.operationId);
+    expect(await operations()).toHaveLength(1);
+  });
+
+  it('does not need the store, and neither does starting one turn', async () => {
+    const failed = new Error('Redis is away');
+    for (const method of ['delete', 'get', 'setNew'] as const)
+      vi.spyOn(store, method).mockRejectedValue(failed);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const first = await send();
+      expect(await send()).toEqual(first);
+      expect(await operations()).toHaveLength(1);
+      expect(logged).toHaveBeenCalledWith(expect.any(String), failed);
+    } finally {
+      for (const method of ['delete', 'get', 'setNew'] as const)
+        vi.mocked(store[method]).mockRestore();
+      logged.mockRestore();
+    }
+  });
+});
+
 describe('a refused turn', () => {
   it('leaves nothing behind, and the same command may be sent again', async () => {
     await expect(send({ fileIds: ['file_unknown'] })).rejects.toBeTruthy();
@@ -448,14 +541,14 @@ describe('a refused turn', () => {
 
     it('runs in a conversation of Go, and knows the client that calls it', async () => {
       const { operationId } = await send({ ...inTopic, llmExecutor });
-      expect(operationId).toMatch(/^op_go_/);
+      expect(isGoOperation(operationId)).toBe(true);
       expect(await executorOf(operationId)).toEqual(llmExecutor);
     });
 
     // The turn waits for a client then.
     it('is accepted while no client is there', async () => {
       const { operationId } = await send(inTopic);
-      expect(operationId).toMatch(/^op_go_/);
+      expect(isGoOperation(operationId)).toBe(true);
       expect(await executorOf(operationId)).toBeUndefined();
     });
 
@@ -480,13 +573,18 @@ describe('a refused turn', () => {
         .set({
           metadata: {
             loop: {
-              followUpSettings: { llmExecutor: { ...inherited, channelOperationId: 'op_go_top' } },
+              followUpSettings: {
+                llmExecutor: {
+                  ...inherited,
+                  channelOperationId: 'op_1798459200000_agt_a_tpc_top_go_0123456789abcdef',
+                },
+              },
             },
           } as never,
         })
         .where(eq(agentOperations.id, parent));
       expect(await service.resolveLlmExecutor(undefined, parent)).toMatchObject({
-        channelOperationId: 'op_go_top',
+        channelOperationId: 'op_1798459200000_agt_a_tpc_top_go_0123456789abcdef',
       });
     });
   });
@@ -720,7 +818,7 @@ describe('a conversation that is busy', () => {
 });
 
 describe('a turn whose operation was written before', () => {
-  const operationId = `op_go_${'a'.repeat(32)}`;
+  const operationId = `op_1798459200000_agt_a_tpc_b_go_${'a'.repeat(32)}`;
   const reserved = {
     ...inTopic,
     commandId: `channel:${operationId}`,
@@ -803,7 +901,6 @@ describe('a turn whose operation was written before', () => {
     // What it starts speaks for the same sender, and so does what that starts.
     let parentOperationId = operationId;
     for (const dispatchId of ['dsp_1', 'dsp_2']) {
-      const turnId = `op_go_${dispatchId}`;
       const threadId = `thd_${dispatchId}`;
       await db.insert(threads).values({ id: threadId, topicId, type: 'isolation', userId });
       const loopSource = {
@@ -811,9 +908,9 @@ describe('a turn whose operation was written before', () => {
         kind: 'child' as const,
         parentTurn: parentOperationId,
         sourceId: dispatchId,
-        turnId,
+        key: childKey(dispatchId),
       };
-      await send(
+      ({ operationId: parentOperationId } = await send(
         {
           appContext: { isolationThread: true, isSubAgent: true, threadId, topicId },
           commandId: undefined,
@@ -823,8 +920,7 @@ describe('a turn whose operation was written before', () => {
           trigger: 'channel',
         },
         forSender,
-      );
-      parentOperationId = turnId;
+      ));
       expect((await operationOf(parentOperationId)).appContext).toMatchObject({ channelBinding });
     }
   });

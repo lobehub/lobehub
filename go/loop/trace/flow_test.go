@@ -27,7 +27,7 @@ func TestATurnIsRecordedWhileItRunsAndWrittenWhenItEnds(t *testing.T) {
 	go func() { s.Run(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
 
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	p.use("found")
 	// Nothing hurries while it runs.
@@ -82,7 +82,7 @@ func TestATurnIsRecordedWhileItRunsAndWrittenWhenItEnds(t *testing.T) {
 func TestOnlyWhatTheHostAsksForIsRecorded(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	start := startOf("op_go_1")
+	start := startOf("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	start.Trace.Record = false
 	if s.Open(start) != nil {
 		t.Fatal("recorded against the policy")
@@ -92,19 +92,19 @@ func TestOnlyWhatTheHostAsksForIsRecorded(t *testing.T) {
 		t.Fatal("recorded without a policy")
 	}
 	for name, change := range map[string]func(){
-		"another turn":     func() { start.Trace.Prefix = rootOf("op_go_2") },
+		"another turn":     func() { start.Trace.Prefix = rootOf("op_1798459200000_agt_a_tpc_2_go_0123456789abcdef") },
 		"no prefix":        func() { start.Trace.Prefix = "" },
 		"a legacy path":    func() { start.Trace.Prefix = "agent-traces/agt/tpc/" },
 		"a strange agent":  func() { start.Scope.AgentId = "../files" },
 		"its own partials": func() { start.Scope.AgentId = "_partial" },
 	} {
-		start = startOf("op_go_1")
+		start = startOf("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		change()
 		if s.Open(start) != nil {
 			t.Errorf("%s: recorded", name)
 		}
 	}
-	if s.Open(startOf("op_go_1")).Path() != "agent-traces/agt/tpc/op_go_1.json.zst" {
+	if s.Open(startOf("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")).Path() != "agent-traces/agt/tpc/op_1798459200000_agt_a_tpc_1_go_0123456789abcdef.json.zst" {
 		t.Fatal("another path than the previous engine")
 	}
 }
@@ -112,7 +112,7 @@ func TestOnlyWhatTheHostAsksForIsRecorded(t *testing.T) {
 func TestABatchHoldsWholeSteps(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	for i := range 70 {
 		p.use(strings.Repeat("x", i))
 	}
@@ -144,7 +144,7 @@ func TestABatchHoldsWholeSteps(t *testing.T) {
 func TestALongTurnIsLinked(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	for i := range 140 {
 		if i%7 == 6 {
 			p.use("found")
@@ -181,7 +181,7 @@ func TestALongTurnIsLinked(t *testing.T) {
 func TestAnotherWorkerGoesOn(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	// The worker dies with a half step that was not saved.
 	p.record.Add(partOf(p.step, "lost"))
@@ -203,7 +203,7 @@ func TestAnotherWorkerGoesOn(t *testing.T) {
 func TestNoRoomLeavesAGap(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	stats := f.keys(p.id)[2]
 	used := f.db.HGet(f.ctx, stats, "bytes").Val()
@@ -232,7 +232,7 @@ func TestNoRoomLeavesAGap(t *testing.T) {
 func TestADamagedStepCostsOnlyItself(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.use("one")
 	p.use("two")
 	p.use("three")
@@ -251,7 +251,7 @@ func TestADamagedStepCostsOnlyItself(t *testing.T) {
 func TestTheRecordingBucketIsEmptiedWhileTheTurnRuns(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	p.use("found")
 	f.upload(s, p.id)
@@ -274,7 +274,7 @@ func TestTheRecordingBucketIsEmptiedWhileTheTurnRuns(t *testing.T) {
 func TestTheEndWaitsForTheCommit(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	p.seal()
 	f.upload(s, p.id)
@@ -293,7 +293,7 @@ func TestTheEndWaitsForTheCommit(t *testing.T) {
 func TestSignalsSurroundEachStep(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	start := startOf(p.id)
 	start.Trace.CaptureSignals = true
 	p.record = s.Open(start)
@@ -312,7 +312,7 @@ func TestSignalsSurroundEachStep(t *testing.T) {
 func TestDrainEndsAfterTheWorkUnderWay(t *testing.T) {
 	f := setup(t)
 	s := f.service()
-	p := f.play(s, "op_go_1")
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
 	p.finish()
 	arrived, release := f.hold(f.s3, "Put", 0)
@@ -342,7 +342,7 @@ func TestDrainEndsAfterTheWorkUnderWay(t *testing.T) {
 	eventually(t, "the snapshot", func() bool { return len(f.r2.Keys("")) == 1 })
 
 	// Work that hangs is given up in time.
-	p = f.play(next, "op_go_2")
+	p = f.play(next, "op_1798459200000_agt_a_tpc_2_go_0123456789abcdef")
 	p.ask("one")
 	p.finish()
 	arrived, release = f.hold(f.r2, "Put", 0)

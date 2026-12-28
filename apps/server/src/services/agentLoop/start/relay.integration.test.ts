@@ -49,7 +49,7 @@ const { database, ports } = await vi.hoisted(async () => {
     FEATURE_FLAGS: '+agent_llm_relay',
     KEY_VAULTS_SECRET: 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=',
     REDIS_PREFIX: `relay-${process.pid}-${Date.now()}`,
-    REDIS_URL: process.env.LOOP_INTEROP_REDIS_URL ?? '',
+    REDIS_URL: process.env.AGENT_RUNTIME_INTEROP_REDIS_URL ?? '',
     S3_ACCESS_KEY_ID: 'relay',
     S3_BUCKET: 'lobehub',
     S3_ENABLE_PATH_STYLE: '1',
@@ -73,7 +73,7 @@ vi.mock('@/envs/app', async (original) => {
     appEnv: new Proxy(appEnv, {
       get: (env, name) => {
         if (name === 'AGENT_GATEWAY_INTERNAL_URL') return `http://127.0.0.1:${ports.gateway}`;
-        if (name === 'AGENT_GATEWAY_URL') return process.env.LOOP_GATEWAY_URL;
+        if (name === 'AGENT_GATEWAY_URL') return process.env.AGENT_RUNTIME_GATEWAY_URL;
         if (name === 'AGENT_GATEWAY_SERVICE_TOKEN') return 'service-token-of-the-gateway';
         return Reflect.get(env, name);
       },
@@ -81,21 +81,22 @@ vi.mock('@/envs/app', async (original) => {
   };
 });
 
-const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 interface Talk {
   messages: Record<string, unknown>[];
   runs: Record<string, unknown>[];
 }
 
-const bucket = (name: string, bucketName: string) => ({
-  [`LOOP_TRACE_${name}_ACCESS_KEY_ID`]: 'relay',
-  [`LOOP_TRACE_${name}_BUCKET`]: bucketName,
-  [`LOOP_TRACE_${name}_ENABLE_PATH_STYLE`]: '1',
-  [`LOOP_TRACE_${name}_ENDPOINT`]: `http://127.0.0.1:${ports.store}`,
-  [`LOOP_TRACE_${name}_REGION`]: 'auto',
-  [`LOOP_TRACE_${name}_SECRET_ACCESS_KEY`]: 'relay',
-});
+/** The rest of the traces goes to the bucket of this process. */
+const recordings = {
+  AGENT_RUNTIME_S3_ACCESS_KEY_ID: 'relay',
+  AGENT_RUNTIME_S3_BUCKET: 'recordings',
+  AGENT_RUNTIME_S3_ENABLE_PATH_STYLE: '1',
+  AGENT_RUNTIME_S3_ENDPOINT: `http://127.0.0.1:${ports.store}`,
+  AGENT_RUNTIME_S3_REGION: 'auto',
+  AGENT_RUNTIME_S3_SECRET_ACCESS_KEY: 'relay',
+};
 
 describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () => {
   let db: LobeChatDatabase;
@@ -106,10 +107,7 @@ describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () 
   beforeAll(async () => {
     store = await openStore(ports.store);
     device = await openDevice(() => players.vendor.url, ports.gateway);
-    players = await openPlayers(database, redisUrl!, new Redis(redisUrl!), {
-      ...bucket('S3', 'recordings'),
-      ...bucket('R2', 'lobehub'),
-    });
+    players = await openPlayers(database, redisUrl!, new Redis(redisUrl!), recordings);
     db = players.db;
   }, 300_000);
 

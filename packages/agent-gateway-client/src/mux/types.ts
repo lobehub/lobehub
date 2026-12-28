@@ -46,6 +46,8 @@ export interface MuxUserInputMessage {
 
 export type MuxDocClientMessage =
   | { documentId: string; epoch?: string; stateVector?: string; type: 'doc_subscribe' }
+  /** A page's Loro room: `version` is the client doc's encoded version vector. */
+  | { crdt: 'loro'; documentId: string; epoch?: string; type: 'doc_subscribe'; version?: string }
   | { documentId: string; type: 'doc_unsubscribe' }
   | { bootstrap?: true; documentId: string; seq: number; type: 'doc_update'; update: string }
   | {
@@ -53,7 +55,9 @@ export type MuxDocClientMessage =
       documentId: string;
       state: Record<string, unknown> | null;
       type: 'doc_awareness';
-    };
+    }
+  /** Loro presence: an EphemeralStore update, base64. */
+  | { documentId: string; state: string; type: 'doc_awareness' };
 
 export interface MuxDocAwarenessEntry {
   clientID: number;
@@ -67,6 +71,8 @@ export type MuxDocServerMessage =
   | {
       access: 'edit' | 'view';
       awareness?: MuxDocAwarenessEntry[];
+      /** Set by a Loro room, whose `update` is a Loro snapshot or update. */
+      crdt?: 'loro';
       bootstrap: boolean;
       bootstrapped: boolean;
       /** Absent from gateways that predate the size cap. */
@@ -83,6 +89,8 @@ export type MuxDocServerMessage =
   /** The room's page is stored again after a `char_limit_exceeded` refusal. */
   | { documentId: string; type: 'doc_char_limit_cleared' }
   | ({ documentId: string; type: 'doc_awareness' } & MuxDocAwarenessEntry)
+  /** Presence in a Loro room: an EphemeralStore update, base64. */
+  | { documentId: string; state: string; type: 'doc_awareness' }
   | {
       /**
        * Length the room's page would have, with `code: 'char_limit_exceeded'`:

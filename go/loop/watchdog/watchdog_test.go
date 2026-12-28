@@ -49,7 +49,7 @@ func newWorld(t *testing.T) *world {
 		}
 		w.db.Close()
 	})
-	w.own = testdb.Open(t, "../store/grants.sql", "lobehub_loop")
+	w.own = testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	w.sql = w.own.Owner
 	w.exec(`INSERT INTO users (id) VALUES ('u')`)
 	return w
@@ -171,11 +171,11 @@ func (w *world) end(id string) *loopv1.TurnEvent {
 // not before a live lease ends.
 func TestLostEntriesReturnToTheQueue(t *testing.T) {
 	w := newWorld(t)
-	for _, id := range []string{"op_go_queued", "op_go_held"} {
+	for _, id := range []string{"op_1798459200000_agt_a_tpc_queued_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef"} {
 		w.start(id)
 	}
-	held := w.claim("op_go_held")
-	for _, id := range []string{"op_go_queued", "op_go_held"} {
+	held := w.claim("op_1798459200000_agt_a_tpc_held_go_0123456789abcdef")
+	for _, id := range []string{"op_1798459200000_agt_a_tpc_queued_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef"} {
 		w.ok(w.db.ZRem(w.ctx, durable.Prefix(w.dep, durable.Partition(id))+"run:due", id).Err())
 	}
 	a, b := w.watchdog(), w.watchdog()
@@ -184,40 +184,40 @@ func TestLostEntriesReturnToTheQueue(t *testing.T) {
 	if a.counters["requeued_turns_total"] != 2 || b.counters["requeued_turns_total"] != 0 {
 		t.Fatal(a.counters, b.counters)
 	}
-	score, err := w.db.ZScore(w.ctx, w.key("op_go_held", "due"), "op_go_held").Result()
+	score, err := w.db.ZScore(w.ctx, w.key("op_1798459200000_agt_a_tpc_held_go_0123456789abcdef", "due"), "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef").Result()
 	w.ok(err)
 	if left := time.Until(time.UnixMilli(int64(score))); left < ledger.Lease-5*time.Second || left > ledger.Lease {
 		t.Fatal("the lease was not respected", left)
 	}
 	w.ok(held.Release(w.ctx, 0, false))
-	w.claim("op_go_queued")
-	w.claim("op_go_held")
+	w.claim("op_1798459200000_agt_a_tpc_queued_go_0123456789abcdef")
+	w.claim("op_1798459200000_agt_a_tpc_held_go_0123456789abcdef")
 }
 
 func TestATurnThatKeepsLosingItsWorkerEnds(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog()
-	w.turn("op_go_1", "running", `{"generation":1}`, true)
+	w.turn("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "running", `{"generation":1}`, true)
 	for range 2 {
-		w.claim("op_go_1")
-		w.die("op_go_1")
+		w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
+		w.die("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		if alerts := scan(dog); strings.Contains(alerts, "crash-loop") {
 			t.Fatal(alerts)
 		}
 	}
-	w.claim("op_go_1")
+	w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	// The third worker still lives.
 	if alerts := scan(dog); strings.Contains(alerts, "crash-loop") || w.read(`SELECT status FROM agent_operations`) != "running" {
 		t.Fatal(alerts)
 	}
-	w.die("op_go_1")
-	if alerts := scan(dog); !strings.Contains(alerts, "crash-loop:op_go_1") {
+	w.die("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
+	if alerts := scan(dog); !strings.Contains(alerts, "crash-loop:op_1798459200000_agt_a_tpc_1_go_0123456789abcdef") {
 		t.Fatal(alerts)
 	}
 	if got := w.read(`SELECT status || ' ' || completion_reason || ' ' || (error ->> 'type') FROM agent_operations`); got != "abandoned lease_expired OperationInactivityTimeout" {
 		t.Fatal(got)
 	}
-	if f := w.finished("op_go_1"); f.GetStatus() != "abandoned" || f.GetReason() != "lease_expired" {
+	if f := w.finished("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"); f.GetStatus() != "abandoned" || f.GetReason() != "lease_expired" {
 		t.Fatal(f)
 	}
 	if dog.counters["abandoned_turns_total"] != 1 {
@@ -234,34 +234,34 @@ func TestATurnWithoutStateEnds(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			w := newWorld(t)
 			dog := w.watchdog()
-			w.turn("op_go_lost", status, `{"generation":1,"epoch":3}`, false)
-			w.turn("op_go_new", "running", `{"generation":1}`, false)
-			w.turn("op_go_runs", "running", `{"generation":1}`, true)
-			w.turn("op_go_done", "done", `{"generation":1,"epoch":2}`, false)
+			w.turn("op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef", status, `{"generation":1,"epoch":3}`, false)
+			w.turn("op_1798459200000_agt_a_tpc_new_go_0123456789abcdef", "running", `{"generation":1}`, false)
+			w.turn("op_1798459200000_agt_a_tpc_runs_go_0123456789abcdef", "running", `{"generation":1}`, true)
+			w.turn("op_1798459200000_agt_a_tpc_done_go_0123456789abcdef", "done", `{"generation":1,"epoch":2}`, false)
 			w.turn("op_other", "running", `{"epoch":2}`, false)
-			w.exec(`UPDATE topics SET metadata = metadata || '{"loopBranch":{"id":"b","activeTurnId":"op_go_lost","generation":1,"historyRev":4,"tailMessageId":"a1"}}' WHERE id = 'tpc_op_go_lost'`)
+			w.exec(`UPDATE topics SET metadata = metadata || '{"loopBranch":{"id":"b","activeTurnId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef","generation":1,"historyRev":4,"tailMessageId":"a1"}}' WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`)
 			w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, metadata, created_at) VALUES
-				('a1', 'assistant', 'one', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost"}', now() - interval '3 minutes'),
-				('a2', 'assistant', 'two', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost"}', now() - interval '2 minutes'),
-				('other', 'assistant', 'x', 'u', 'tpc_op_go_lost', '{"operationId":"op_before"}', now()),
-				('card', 'tool', '', 'u', 'tpc_op_go_lost', '{}', now()),
-				('ran', 'tool', '', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost","toolExecutionTimeMs":5}', now()),
-				('open', 'tool', '...', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost"}', now()),
-				('before', 'tool', '', 'u', 'tpc_op_go_lost', '{"operationId":"op_before"}', now())`)
+				('a1', 'assistant', 'one', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef"}', now() - interval '3 minutes'),
+				('a2', 'assistant', 'two', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef"}', now() - interval '2 minutes'),
+				('other', 'assistant', 'x', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_before"}', now()),
+				('card', 'tool', '', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{}', now()),
+				('ran', 'tool', '', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef","toolExecutionTimeMs":5}', now()),
+				('open', 'tool', '...', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef"}', now()),
+				('before', 'tool', '', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_before"}', now())`)
 			w.exec(`INSERT INTO message_plugins (id, user_id, tool_call_id, intervention) VALUES
-				('card', 'u', 'c1', '{"status":"pending","operationId":"op_go_lost","batchId":"b"}'), ('ran', 'u', 'c2', NULL), ('open', 'u', 'c3', NULL), ('before', 'u', 'c4', NULL)`)
+				('card', 'u', 'c1', '{"status":"pending","operationId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef","batchId":"b"}'), ('ran', 'u', 'c2', NULL), ('open', 'u', 'c3', NULL), ('before', 'u', 'c4', NULL)`)
 			alerts := scan(dog)
-			if !strings.Contains(alerts, "lost:op_go_lost") || !strings.Contains(alerts, "unstarted") || strings.Count(alerts, "lost:") != 1 {
+			if !strings.Contains(alerts, "lost:op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef") || !strings.Contains(alerts, "unstarted") || strings.Count(alerts, "lost:") != 1 {
 				t.Fatal(alerts)
 			}
 			if dog.gauges["unstarted_turns_running"] != 1 || dog.counters["lost_turns_total"] != 1 {
 				t.Fatal(dog.gauges, dog.counters)
 			}
-			if got := w.read(`SELECT string_agg(id || ' ' || status, ', ' ORDER BY id) FROM agent_operations`); got != "op_go_done done, op_go_lost abandoned, op_go_new running, op_go_runs running, op_other running" {
+			if got := w.read(`SELECT string_agg(id || ' ' || status, ', ' ORDER BY id) FROM agent_operations`); got != "op_1798459200000_agt_a_tpc_done_go_0123456789abcdef done, op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef abandoned, op_1798459200000_agt_a_tpc_new_go_0123456789abcdef running, op_1798459200000_agt_a_tpc_runs_go_0123456789abcdef running, op_other running" {
 				t.Fatal(got)
 			}
 			// What it did before is still known.
-			if got := w.read(`SELECT step_count || ' ' || llm_calls || ' ' || total_cost::float8 || ' ' || usage::text || ' ' || (metadata #>> '{loop,epoch}') FROM agent_operations WHERE id = 'op_go_lost'`); got != `4 2 0.5 {"llm": {"apiCalls": 2}} 4` {
+			if got := w.read(`SELECT step_count || ' ' || llm_calls || ' ' || total_cost::float8 || ' ' || usage::text || ' ' || (metadata #>> '{loop,epoch}') FROM agent_operations WHERE id = 'op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != `4 2 0.5 {"llm": {"apiCalls": 2}} 4` {
 				t.Fatal(got)
 			}
 			if got := w.read(`SELECT string_agg(m.id || ' ' || (p.intervention ->> 'status') || ' ' || m.content, ', ' ORDER BY m.id) FROM messages m JOIN message_plugins p ON p.id = m.id WHERE p.intervention IS NOT NULL`); got != "card aborted Tool execution was aborted by user., open aborted Tool execution was aborted by user." {
@@ -270,13 +270,13 @@ func TestATurnWithoutStateEnds(t *testing.T) {
 			if got := w.read(`SELECT string_agg(id || content || coalesce(error ->> 'type', ''), ', ' ORDER BY id) FROM messages WHERE role = 'assistant'`); got != "a1one, a2twoOperationInactivityTimeout, otherx" {
 				t.Fatal(got)
 			}
-			if got := w.read(`SELECT coalesce(metadata ->> 'runningOperation', 'free') || ' ' || status FROM topics WHERE id = 'tpc_op_go_lost'`); got != "free active" {
+			if got := w.read(`SELECT coalesce(metadata ->> 'runningOperation', 'free') || ' ' || status FROM topics WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != "free active" {
 				t.Fatal(got)
 			}
-			if got := w.read(`SELECT metadata #>> '{loopBranch,tailMessageId}' FROM topics WHERE id = 'tpc_op_go_lost'`); got != "a2" {
+			if got := w.read(`SELECT metadata #>> '{loopBranch,tailMessageId}' FROM topics WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != "a2" {
 				t.Fatal(got)
 			}
-			f := w.finished("op_go_lost")
+			f := w.finished("op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef")
 			if f.GetStatus() != "abandoned" || f.GetFinalMessageId() != "a2" {
 				t.Fatal(f)
 			}
@@ -290,14 +290,14 @@ func TestATurnWithoutStateEnds(t *testing.T) {
 // Its state is in another Redis, or under other keys of this one.
 func TestATurnOfAnotherDeploymentIsNotLost(t *testing.T) {
 	w := newWorld(t)
-	w.turn("op_go_other", "running", `{"epoch":3,"deploymentId":"other"}`, false)
-	w.turn("op_go_asks", "waiting_for_human", `{"epoch":3,"deploymentId":"other"}`, false)
-	w.turn("op_go_new", "running", `{"deploymentId":"other"}`, false)
-	w.turn("op_go_nobody", "running", `{"epoch":3,"deploymentId":null}`, false)
+	w.turn("op_1798459200000_agt_a_tpc_other_go_0123456789abcdef", "running", `{"epoch":3,"deploymentId":"other"}`, false)
+	w.turn("op_1798459200000_agt_a_tpc_asks_go_0123456789abcdef", "waiting_for_human", `{"epoch":3,"deploymentId":"other"}`, false)
+	w.turn("op_1798459200000_agt_a_tpc_new_go_0123456789abcdef", "running", `{"deploymentId":"other"}`, false)
+	w.turn("op_1798459200000_agt_a_tpc_nobody_go_0123456789abcdef", "running", `{"epoch":3,"deploymentId":null}`, false)
 	if alerts := scan(w.watchdog()); alerts != "" {
 		t.Fatal(alerts)
 	}
-	if got := w.read(`SELECT string_agg(status || (metadata #>> '{loop,epoch}'), ' ' ORDER BY id) FROM agent_operations WHERE id <> 'op_go_new'`); got != "waiting_for_human3 running3 running3" {
+	if got := w.read(`SELECT string_agg(status || (metadata #>> '{loop,epoch}'), ' ' ORDER BY id) FROM agent_operations WHERE id <> 'op_1798459200000_agt_a_tpc_new_go_0123456789abcdef'`); got != "waiting_for_human3 running3 running3" {
 		t.Fatal(got)
 	}
 }
@@ -305,10 +305,10 @@ func TestATurnOfAnotherDeploymentIsNotLost(t *testing.T) {
 // The host tells the parent of a child, and looks at the share of a visitor.
 func TestALostTurnStillKnowsWhoWaitsForIt(t *testing.T) {
 	w := newWorld(t)
-	w.turn("op_go_child", "running", `{"epoch":3,"parentDispatchId":"call","agentShare":{"shareId":"share","canUseDevice":true}}`, false)
-	w.exec(`UPDATE topics SET sender_id = 'visitor' WHERE id = 'tpc_op_go_child'`)
+	w.turn("op_1798459200000_agt_a_tpc_child_go_0123456789abcdef", "running", `{"epoch":3,"parentDispatchId":"call","agentShare":{"shareId":"share","canUseDevice":true}}`, false)
+	w.exec(`UPDATE topics SET sender_id = 'visitor' WHERE id = 'tpc_op_1798459200000_agt_a_tpc_child_go_0123456789abcdef'`)
 	scan(w.watchdog())
-	scope := w.end("op_go_child").GetScope()
+	scope := w.end("op_1798459200000_agt_a_tpc_child_go_0123456789abcdef").GetScope()
 	if scope.GetParentDispatchId() != "call" || scope.GetVisitor().GetUserId() != "visitor" || scope.GetVisitor().GetShareId() != "share" {
 		t.Fatal(scope)
 	}
@@ -317,43 +317,43 @@ func TestALostTurnStillKnowsWhoWaitsForIt(t *testing.T) {
 // The watchdog may stop at any point between finding a lost turn and ending it.
 func TestALostTurnEndsWithoutTheWatchdogThatFoundIt(t *testing.T) {
 	w := newWorld(t)
-	w.turn("op_go_1", "running", `{"epoch":7}`, false)
+	w.turn("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "running", `{"epoch":7}`, false)
 	dog := w.watchdog()
-	lost, err := dog.Engine.Lost(w.ctx, "op_go_1")
+	lost, err := dog.Engine.Lost(w.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	w.ok(err)
 	if !lost {
 		t.Fatal("not found")
 	}
-	if lost, err = dog.Engine.Lost(w.ctx, "op_go_1"); lost || err != nil {
+	if lost, err = dog.Engine.Lost(w.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"); lost || err != nil {
 		t.Fatal("restored twice", err)
 	}
 	scan(w.watchdog())
 	if got := w.read(`SELECT status || (metadata #>> '{loop,epoch}') FROM agent_operations`); got != "abandoned8" {
 		t.Fatal(got)
 	}
-	if w.finished("op_go_1") == nil {
+	if w.finished("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef") == nil {
 		t.Fatal("the host does not learn about it")
 	}
 	// Now Redis has nothing about it anymore.
-	if lost, err = dog.Engine.Lost(w.ctx, "op_go_1"); lost || err != nil {
+	if lost, err = dog.Engine.Lost(w.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"); lost || err != nil {
 		t.Fatal("an ended turn was restored", err)
 	}
-	w.turn("op_go_2", "running", `{"generation":1}`, false)
-	if lost, err = dog.Engine.Lost(w.ctx, "op_go_2"); lost || err != nil {
+	w.turn("op_1798459200000_agt_a_tpc_2_go_0123456789abcdef", "running", `{"generation":1}`, false)
+	if lost, err = dog.Engine.Lost(w.ctx, "op_1798459200000_agt_a_tpc_2_go_0123456789abcdef"); lost || err != nil {
 		t.Fatal("a turn that never started was ended", err)
 	}
 	// A turn that is fine goes on at once.
-	w.start("op_go_2")
-	if ended, err := dog.Engine.Abandon(w.ctx, "op_go_2"); ended || err != nil {
+	w.start("op_1798459200000_agt_a_tpc_2_go_0123456789abcdef")
+	if ended, err := dog.Engine.Abandon(w.ctx, "op_1798459200000_agt_a_tpc_2_go_0123456789abcdef"); ended || err != nil {
 		t.Fatal("a healthy turn was ended", err)
 	}
-	w.claim("op_go_2")
+	w.claim("op_1798459200000_agt_a_tpc_2_go_0123456789abcdef")
 }
 
 func TestWaitingIsReportedAfterAWhile(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog()
-	w.start("op_go_1")
+	w.start("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	if alerts := scan(dog); alerts != "" {
 		t.Fatal("reported at once", alerts)
 	}
@@ -362,7 +362,7 @@ func TestWaitingIsReportedAfterAWhile(t *testing.T) {
 	if !strings.Contains(alerts, "no-worker") || !strings.Contains(alerts, "unclaimed") || dog.gauges["unclaimed_turns"] != 1 {
 		t.Fatal(alerts, dog.gauges)
 	}
-	w.claim("op_go_1")
+	w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	w.ok(w.ledger("worker").Report(w.ctx, fleet.Ready, 3))
 	w.ok(w.ledger("leaving").Report(w.ctx, fleet.Draining, 5))
 	if alerts = scan(dog); alerts != "" || dog.gauges["slots_free"] != 3 || dog.gauges["workers_draining"] != 1 {
@@ -373,7 +373,7 @@ func TestWaitingIsReportedAfterAWhile(t *testing.T) {
 func TestEventsThatNobodyTakes(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog()
-	w.turn("op_go_1", "running", `{"epoch":1}`, false)
+	w.turn("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "running", `{"epoch":1}`, false)
 	scan(dog)
 	for i := range mostTries {
 		if alerts := scan(dog); strings.Contains(alerts, "undelivered") {
@@ -396,29 +396,29 @@ func TestProbesAndMetrics(t *testing.T) {
 		return broken
 	}})
 	scan(dog)
-	token := strings.Repeat("m", 32)
-	server := httptest.NewServer(dog.Handler(token))
+	server := httptest.NewServer(dog.Handler())
 	defer server.Close()
-	get := func(path, token string) int {
-		r, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		reply, err := http.DefaultClient.Do(r)
+	get := func(path string) int {
+		reply, err := http.Get(server.URL + path)
 		w.ok(err)
 		reply.Body.Close()
 		return reply.StatusCode
 	}
-	if get("/healthz", "") != 200 || get("/readyz", "") != 200 || get("/internal/v1/metrics", "") != 401 || get("/internal/v1/metrics", token) != 200 {
+	if get("/healthz") != 200 || get("/readyz") != 200 {
 		t.Fatal("wrong probes")
 	}
+	if get("/internal/v1/metrics") != 404 || get("/metrics") != 404 {
+		t.Fatal("this port shows the metrics to everyone")
+	}
 	text := dog.metrics()
-	for _, line := range []string{"loop_watchdog_check_errors_total 1\n", "loop_watchdog_workers_ready 0\n", `loop_watchdog_alerts{check="extra"} 1`} {
+	for _, line := range []string{"agent_runtime_watchdog_check_errors_total 1\n", "agent_runtime_watchdog_workers_ready 0\n", `agent_runtime_watchdog_alerts{check="extra"} 1`} {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
 		}
 	}
 	// A check that never succeeds makes the replica unready.
 	dog.checks[len(dog.checks)-1].healthy = time.Now().Add(-2 * time.Minute)
-	if get("/readyz", "") != 503 {
+	if get("/readyz") != 503 {
 		t.Fatal("still ready")
 	}
 }
@@ -426,9 +426,9 @@ func TestProbesAndMetrics(t *testing.T) {
 func TestTracesThatNobodyWrites(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog(Traces(w.db, w.dep))
-	set := ledger.TraceIndex(w.dep, durable.Partition("op_go_1"))[4]
+	set := ledger.TraceIndex(w.dep, durable.Partition("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))[4]
 	ended := func(ago time.Duration) {
-		w.ok(w.db.ZAdd(w.ctx, set, redis.Z{Member: "op_go_1", Score: float64(time.Now().Add(-ago).UnixMilli())}).Err())
+		w.ok(w.db.ZAdd(w.ctx, set, redis.Z{Member: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Score: float64(time.Now().Add(-ago).UnixMilli())}).Err())
 	}
 	ended(time.Minute)
 	if alerts := scan(dog); strings.Contains(alerts, "overdue") || dog.gauges["traces_waiting"] != 1 || dog.counters["traces_requeued_total"] != 1 {
@@ -453,21 +453,21 @@ func (w *world) wait(id string) {
 func TestATurnWhoseOperationIsOverIsNotLeftWaiting(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog()
-	all := []string{"op_go_waits", "op_go_ended", "op_go_deleted", "op_go_topic", "op_go_held", "op_go_early"}
+	all := []string{"op_1798459200000_agt_a_tpc_waits_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_ended_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_deleted_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_topic_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_early_go_0123456789abcdef"}
 	for _, id := range all {
 		w.turn(id, "waiting_for_human", `{"generation":1,"epoch":1}`, true)
-		if id != "op_go_early" {
+		if id != "op_1798459200000_agt_a_tpc_early_go_0123456789abcdef" {
 			w.wait(id)
 		}
 	}
-	w.exec(`UPDATE agent_operations SET status = 'done' WHERE id = 'op_go_ended'`)
-	w.exec(`DELETE FROM agent_operations WHERE id IN ('op_go_deleted', 'op_go_early')`)
-	w.exec(`DELETE FROM topics WHERE id = 'tpc_op_go_topic'`)
+	w.exec(`UPDATE agent_operations SET status = 'done' WHERE id = 'op_1798459200000_agt_a_tpc_ended_go_0123456789abcdef'`)
+	w.exec(`DELETE FROM agent_operations WHERE id IN ('op_1798459200000_agt_a_tpc_deleted_go_0123456789abcdef', 'op_1798459200000_agt_a_tpc_early_go_0123456789abcdef')`)
+	w.exec(`DELETE FROM topics WHERE id = 'tpc_op_1798459200000_agt_a_tpc_topic_go_0123456789abcdef'`)
 	// A worker has this one, and finds out by itself.
-	_, err := w.ledger("host").Signal(w.ctx, ledger.Signal{Turn: "op_go_held", ID: "d", Kind: ledger.Decision, Subject: "a", Body: []byte("d")})
+	_, err := w.ledger("host").Signal(w.ctx, ledger.Signal{Turn: "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef", ID: "d", Kind: ledger.Decision, Subject: "a", Body: []byte("d")})
 	w.ok(err)
-	held := w.claim("op_go_held")
-	w.exec(`DELETE FROM agent_operations WHERE id = 'op_go_held'`)
+	held := w.claim("op_1798459200000_agt_a_tpc_held_go_0123456789abcdef")
+	w.exec(`DELETE FROM agent_operations WHERE id = 'op_1798459200000_agt_a_tpc_held_go_0123456789abcdef'`)
 	rows := `SELECT string_agg(to_jsonb(o)::text, ',' ORDER BY id) FROM agent_operations o`
 	before := w.read(rows)
 	for range 2 {
@@ -483,7 +483,7 @@ func TestATurnWhoseOperationIsOverIsNotLeftWaiting(t *testing.T) {
 	for _, id := range all {
 		c, err := w.ledger("worker").Take(w.ctx, id)
 		w.ok(err)
-		if (c == nil) != (id == "op_go_waits") {
+		if (c == nil) != (id == "op_1798459200000_agt_a_tpc_waits_go_0123456789abcdef") {
 			t.Fatal(id, c)
 		}
 	}
@@ -494,7 +494,7 @@ func TestCatalogsStayWithTheirTurns(t *testing.T) {
 	dog, l := w.watchdog(), w.ledger("host")
 	w.ok(l.SaveCatalog(w.ctx, "used", []byte("{}")))
 	w.ok(l.SaveCatalog(w.ctx, "unused", []byte("{}")))
-	keys, err := w.db.Keys(w.ctx, "loop:catalog:*:*used").Result()
+	keys, err := w.db.Keys(w.ctx, "agent:catalog:*:*used").Result()
 	w.ok(err)
 	key := func(hash string) string {
 		for _, key := range keys {
@@ -506,11 +506,11 @@ func TestCatalogsStayWithTheirTurns(t *testing.T) {
 		return ""
 	}
 	t.Cleanup(func() { w.db.Del(w.ctx, key("used"), key("unused")) })
-	_, err = l.Start(w.ctx, "op_go_1", "topic", "u", "used", []byte("start"))
+	_, err = l.Start(w.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "topic", "u", "used", []byte("start"))
 	w.ok(err)
 	w.exec(`INSERT INTO topics (id, user_id) VALUES ('tpc', 'u')`)
-	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status) VALUES ('op_go_1', 'u', 'tpc', 'waiting_for_human')`)
-	w.wait("op_go_1")
+	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status) VALUES ('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'u', 'tpc', 'waiting_for_human')`)
+	w.wait("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	for _, hash := range []string{"used", "unused"} {
 		w.ok(w.db.Expire(w.ctx, key(hash), time.Minute).Err())
 	}

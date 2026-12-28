@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { readChannelRun } from '@lobechat/types';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -17,7 +18,7 @@ export async function findCredentialRun(
   workspaceId: string | undefined,
   operationId: string,
 ) {
-  if (!operationId.startsWith('op_go_'))
+  if (!isGoOperation(operationId))
     return new AgentOperationModel(db, userId, workspaceId).findOwnOperationById(operationId);
   const [row] = await db
     .select({

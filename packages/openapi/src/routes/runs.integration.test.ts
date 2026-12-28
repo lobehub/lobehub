@@ -273,7 +273,7 @@ describe('run protocol negotiation', () => {
       });
       expect(result.status).toBe(202);
       const fresh = await json(result);
-      expect(fresh.id).toMatch(/^op_go_/);
+      expect(fresh.id).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       expect(await harnessOf(fresh.topicId)).toBe('go-v1');
       expect(modelCall).not.toHaveBeenCalled();
       const legacyResult = await request('/', {
@@ -289,7 +289,7 @@ describe('run protocol negotiation', () => {
       expect(legacyResult.status).toBe(202);
       const run = await json(legacyResult);
       expect(run.topicId).toBe(oldTopic);
-      expect(run.id).not.toMatch(/^op_go_/);
+      expect(run.id).not.toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       expect((await waitForStop(run.id)).status).toBe('waiting_for_human');
     },
     TIMEOUT,
@@ -311,7 +311,7 @@ describe('run protocol negotiation', () => {
       });
       expect(result.status).toBe(202);
       const run = await json(result);
-      expect(run.id).not.toMatch(/^op_go_/);
+      expect(run.id).not.toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       expect(await harnessOf(run.topicId)).toBeUndefined();
       expect((await waitForStop(run.id)).status).toBe('waiting_for_human');
     },
@@ -353,7 +353,7 @@ describe('run protocol negotiation', () => {
 
   it('keeps an authorized Go operation readable but refuses legacy interventions and stream', async () => {
     const topicId = 'tpc_bound_operation';
-    const id = 'op_go_860b5642e5a04b7e9c117516831b81d3';
+    const id = 'op_1798459200000_agt_a_tpc_b_go_860b5642e5a04b7e9c117516831b81d3';
     await db.delete(agentOperations).where(eq(agentOperations.id, id));
     await db
       .insert(topics)

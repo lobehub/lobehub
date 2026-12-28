@@ -5,10 +5,10 @@ import { router } from '@/libs/trpc/lambda';
 import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import {
-  issueLoopGatewayTicket,
   readLoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
+import { issueLoopGatewayTicket } from '@/server/modules/AgentLoop/tickets';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
 import { openTurn } from '@/server/services/agentLoop/turn/access';
 import { threadTurn } from '@/server/services/agentLoop/turn/view';
@@ -85,8 +85,8 @@ export const gatewayRelayRouter = router({
       }
       return {
         engine: 'go-v1' as const,
-        gatewayUrl: deployment.LOOP_GATEWAY_URL,
-        token: await issueLoopGatewayTicket(ctx.userId, deployment, projection),
+        gatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL,
+        token: await issueLoopGatewayTicket(ctx.userId, projection),
       };
     }),
   /**
@@ -140,7 +140,7 @@ export const gatewayRelayRouter = router({
       }
 
       if (runningOperation.engine === 'go-v1') {
-        const deployment = requireLoopDeployment();
+        requireLoopDeployment();
         const operationId = runningOperation.operationId;
         const scope = thread?.scope ?? (await openTurn(ctx.serverDB, operationId, ctx)).scope;
         return {
@@ -149,7 +149,6 @@ export const gatewayRelayRouter = router({
           scope,
           token: await issueLoopGatewayTicket(
             ctx.userId,
-            deployment,
             scope === 'workspace' ? { operationId, scope } : undefined,
           ),
         };

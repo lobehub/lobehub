@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // Set LOBEHUB_CHECKOUT to a trusted product checkout with dependencies
@@ -30,7 +32,7 @@ func TestProductMux(t *testing.T) {
 	cmd.Dir = root
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
-		"GATEWAY_URL=" + s.url, "TEST_SECRET=" + s.cfg.JWTSecret,
+		"GATEWAY_URL=" + s.url, "JWKS_KEY=" + testticket.Default.JWKS,
 	}
 	input, err := cmd.StdinPipe()
 	if err != nil {

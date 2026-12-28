@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { isGoOperation } from '@lobechat/const/operationId';
 import { ImRestService } from '@lobechat/openapi/src/services/im.service';
 import { ResponsesService } from '@lobechat/openapi/src/services/responses.service';
 import { RunRestService } from '@lobechat/openapi/src/services/run.service';
@@ -356,7 +357,7 @@ const startedOn = async (start: () => Promise<Started>) => {
     (await operationOf(topic!.id));
   const engine = topic!.metadata?.harness ?? 'legacy';
   // A turn for later has no operation yet.
-  if (id) expect(id.startsWith('op_go_')).toBe(engine === 'go-v1');
+  if (id) expect(isGoOperation(id)).toBe(engine === 'go-v1');
   return engine;
 };
 
@@ -444,7 +445,7 @@ describe('a topic that exists', () => {
   ] as const)('stays on $engine when $name', async ({ engine, harness, wake }) => {
     await openTopic(harness);
     gate.open = false;
-    expect((await wake())!.startsWith('op_go_')).toBe(engine === 'go-v1');
+    expect(isGoOperation(await wake())).toBe(engine === 'go-v1');
   });
 
   it('tells a released client what to do in a topic of the Go engine, and writes nothing', async () => {

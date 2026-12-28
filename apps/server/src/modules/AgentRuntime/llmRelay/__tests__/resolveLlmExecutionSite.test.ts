@@ -91,7 +91,7 @@ describe('resolveLlmExecutionSite', () => {
       const inherited = executor(['ollama']);
       Object.assign(inherited.host.llmExecutor, {
         capabilities,
-        channelOperationId: 'op_go_parent',
+        channelOperationId: 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef',
       });
       expect(await resolve('ollama', inherited)).toMatchObject({ site });
     },

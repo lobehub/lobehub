@@ -52,6 +52,7 @@ export const startMainService = async (
   const { OIDCService } = await import('@/server/services/oidc');
   const { oauthAppStore } = await import('@/server/services/oidc/apps');
   const internalTokens = await import('@/libs/trpc/utils/internalJwt');
+  const { issueToken } = await import('@/libs/oidc-provider/issueToken');
   const loginTokens = await import('@/libs/oidc-provider/jwt');
   const { revokeOIDCArtifactsByUserId } = await import('@/libs/oidc-provider/access-control');
   const { clearMismatchedOIDCSession } = await import('@/libs/oidc-provider/session-cleanup');
@@ -100,6 +101,7 @@ export const startMainService = async (
     /** Where the OIDC service reaches this one. */
     internalOrigin: internal?.origin ?? '',
     internalTokens,
+    issueToken,
     loginTokens,
     /** What happens when a user is banned or signs out everywhere. */
     revokeUser: (userId: string) => revokeOIDCArtifactsByUserId(db, userId),

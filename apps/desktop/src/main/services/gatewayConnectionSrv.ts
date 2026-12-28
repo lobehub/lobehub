@@ -54,7 +54,7 @@ import type {
 } from './gatewayConnectionHandlers';
 import { registerBeforeConnect } from './gatewayDeviceRegistration';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
-import { discoverDeviceGateway } from './gatewayDiscovery';
+import { describeResolutionFailure, discoverDeviceGateway } from './gatewayDiscovery';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
@@ -93,21 +93,6 @@ interface GatewaySession {
 const CANCELLED: GatewayConnectResult = {
   error: 'Connection attempt was superseded',
   success: false,
-};
-
-const describeResolutionFailure = (
-  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
-): GatewayConnectionError => {
-  switch (resolution.reason) {
-    case 'discovery_failed': {
-      return { code: 'config_unavailable', detail: resolution.detail };
-    }
-    case 'invalid_advertised_url':
-    case 'invalid_manual':
-    case 'invalid_override': {
-      return { code: 'invalid_gateway_url', detail: resolution.detail };
-    }
-  }
 };
 
 /**

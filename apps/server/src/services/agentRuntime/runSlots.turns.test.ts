@@ -48,16 +48,24 @@ describe('a send while every slot is taken', () => {
   it.each(['done', 'error', 'interrupted', 'waiting_for_human'] as const)(
     'starts when the Go turn that holds the slot is %s, before its end was handled',
     async (status) => {
-      await holding('op_go_1', status);
+      await holding('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', status);
       expect(await send()).toEqual({ acquired: true });
       expect([...held]).toEqual(['next']);
     },
   );
 
   it.each([
-    ['a turn at work', 'op_go_1', 'running'],
-    ['a turn that waits for a sub-agent', 'op_go_1', 'waiting_for_async_tool'],
-    ['a turn whose row is not stored yet', 'op_go_1', undefined],
+    ['a turn at work', 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'running'],
+    [
+      'a turn that waits for a sub-agent',
+      'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      'waiting_for_async_tool',
+    ],
+    [
+      'a turn whose row is not stored yet',
+      'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      undefined,
+    ],
     ['a run of the previous engine, which frees its own slot', 'op_1', 'done'],
   ] as const)('is refused by %s', async (_, id, status) => {
     await holding(id, status);
@@ -67,7 +75,7 @@ describe('a send while every slot is taken', () => {
 
   it('is refused when the check fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await holding('op_go_1', 'done');
+    await holding('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'done');
     holders.mockRejectedValueOnce(new Error('redis'));
     expect(await send()).toEqual({ acquired: false });
   });
@@ -80,7 +88,7 @@ it('asks nobody while a slot is free', async () => {
 
 it('asks nobody where the Go engine is not deployed', async () => {
   vi.unstubAllEnvs();
-  await holding('op_go_1', 'done');
+  await holding('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'done');
   expect(await send()).toEqual({ acquired: false });
   expect(holders).not.toHaveBeenCalled();
 });

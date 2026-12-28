@@ -17,5 +17,8 @@ export const isLlmRelayDeploymentReady = (): boolean =>
  * that Agent Gateway. One that follows them at the Go gateway hears of nothing
  * that is sent here.
  */
-export const isGoLlmRelayReady = ({ LOOP_GATEWAY_URL }: Pick<LoopDeployment, 'LOOP_GATEWAY_URL'>) =>
-  isLlmRelayDeploymentReady() && appEnv.AGENT_GATEWAY_URL?.replace(/\/+$/, '') === LOOP_GATEWAY_URL;
+export const isGoLlmRelayReady = ({
+  AGENT_RUNTIME_GATEWAY_URL,
+}: Pick<LoopDeployment, 'AGENT_RUNTIME_GATEWAY_URL'>) =>
+  isLlmRelayDeploymentReady() &&
+  appEnv.AGENT_GATEWAY_URL?.replace(/\/+$/, '') === AGENT_RUNTIME_GATEWAY_URL;

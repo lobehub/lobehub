@@ -1,7 +1,7 @@
 'use client';
 
 import { type SkillItem } from '@lobechat/types';
-import { CopyButton, createStaticStyles, Highlighter, Markdown } from '@lobehub/ui';
+import { CopyButton, createStaticStyles, cx, Highlighter, Markdown } from '@lobehub/ui';
 import { memo } from 'react';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -38,6 +38,13 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       color: ${cssVar.colorTextQuaternary};
       text-align: end;
     }
+  `,
+  // The surface around it scrolls, so there is no room to scroll past the end.
+  codeFitContent: css`
+    padding-block-end: 16px;
+  `,
+  docFitContent: css`
+    padding-inline: 16px;
   `,
   docWrapper: css`
     max-width: 798px;
@@ -165,13 +172,15 @@ const parseFrontmatter = (content?: string): { body: string; frontmatter?: strin
 
 interface ContentViewerProps {
   contentMap: Record<string, string>;
+  /** As high as the file, for a surface that scrolls the viewer along with what is around it. */
+  fitContent?: boolean;
   liveContent?: string;
   selectedFile: string;
   skillDetail?: SkillItem;
 }
 
 const ContentViewer = memo<ContentViewerProps>(
-  ({ skillDetail, selectedFile, contentMap, liveContent }) => {
+  ({ skillDetail, selectedFile, contentMap, fitContent, liveContent }) => {
     if (selectedFile === 'SKILL.md') {
       const displayContent = liveContent ?? skillDetail?.content;
       if (!displayContent) {
@@ -199,7 +208,7 @@ const ContentViewer = memo<ContentViewerProps>(
     if (isMarkdownFile(selectedFile)) {
       const { frontmatter, body } = parseFrontmatter(content);
       return (
-        <div className={styles.docWrapper}>
+        <div className={cx(styles.docWrapper, fitContent && styles.docFitContent)}>
           {frontmatter && (
             <Highlighter fullFeatured language={'yaml'} variant={'outlined'}>
               {frontmatter}
@@ -211,7 +220,7 @@ const ContentViewer = memo<ContentViewerProps>(
     }
 
     return (
-      <div className={styles.codeWrapper}>
+      <div className={cx(styles.codeWrapper, fitContent && styles.codeFitContent)}>
         <CopyButton
           content={content}
           style={{ position: 'absolute', right: 8, top: 0, zIndex: 1 }}

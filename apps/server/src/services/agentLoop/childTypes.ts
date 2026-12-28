@@ -12,6 +12,6 @@ export type ChildSource = {
   rootAgentId?: string;
   /** When a child that still runs is stopped, as epoch milliseconds. */
   stopAtMs?: number;
-  /** Fixed by the call that starts the child, however often it is sent. */
-  turnId: string;
+  /** Ends the ID of the child. Fixed by the call that starts it, however often it is sent. */
+  key: string;
 };

@@ -153,17 +153,18 @@ const isTeamMember = (pr) =>
   TEAM_ASSOCIATIONS.has(pr.author_association) || MAINTAINERS.has(pr.user?.login?.toLowerCase());
 
 /**
- * PRs the check skips: drafts, bots, team members, and PRs from the release flow — weekly
+ * PRs nobody writes a description for: those of bots, and those of the release flow — weekly
  * releases and main→canary syncs (`🚀 release:` titles), and hotfix or migration-forward
  * branches (`hotfix/*`, `release/*`).
  */
-const isExempt = (pr) =>
-  pr.draft ||
+const isAutomated = (pr) =>
   pr.user?.type === 'Bot' ||
   EXEMPT_LOGINS.has(pr.user?.login) ||
-  isTeamMember(pr) ||
   /^🚀\s*release:/u.test(pr.title ?? '') ||
   /^(?:hotfix|release)\//.test(pr.head?.ref ?? '');
+
+/** PRs the check skips: also drafts and those of team members. */
+const isExempt = (pr) => pr.draft || isTeamMember(pr) || isAutomated(pr);
 
 const buildComment = (problems) => `${MARKER}
 👋 Thanks for the PR! Before review, the description needs what the merge standard relies on (CI passing + Codex review approval + acceptance evidence):
@@ -277,6 +278,7 @@ module.exports = {
   MARKER,
   closeIncomplete,
   findProblems,
+  isAutomated,
   isExempt,
   run,
   stripComments,

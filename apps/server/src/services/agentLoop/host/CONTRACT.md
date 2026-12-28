@@ -429,7 +429,7 @@ turn ID, and stores those with a webhook in `metadata._hooks`.
 
 ### What the events read
 
-The turn ID starts with `op_go_`. These have to be stored by the first commit or
+The turn ID is one that `isGoOperation` recognizes. These have to be stored by the first commit or
 kept up to date by Go:
 
 | Place                            | Key                                                                                                                                                                                                                     |

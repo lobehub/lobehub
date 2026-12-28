@@ -23,11 +23,12 @@ const call: ChatToolPayload = {
 };
 
 const createContext = (): ToolRunContext => ({
+  assistantMessageId: 'assistant-1',
   callIndex: 7,
   effectiveManifestMap: {},
   mode: 'single',
   operationId: 'op-1',
-  parentMessageId: 'assistant-1',
+  parentMessageId: 'resumed-tool-message',
   parsedArgs: { query: 'effective' },
   state: AgentRuntime.createInitialState({ operationId: 'op-1', status: 'running', stepCount: 1 }),
   stepIndex: 1,

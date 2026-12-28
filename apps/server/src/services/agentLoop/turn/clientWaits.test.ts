@@ -12,7 +12,7 @@ import { type ClientWaitNote, listWaitingTurns, resumeWaitingTurn } from './clie
 import { type FakeTurn, fakeTurn, signals } from './turn.testHelper';
 
 const db = await getTestDB();
-const operationId = 'op_go_waits';
+const operationId = 'op_1798459200000_agt_a_tpc_waits_go_0123456789abcdef';
 const caller = { userId: ids.user };
 const llmExecutor: AgentRunLlmExecutor = {
   capabilities: ['llm_relay@1', 'llm_client_wait@1', 'go_llm_relay@1'],

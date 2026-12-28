@@ -117,7 +117,7 @@ describe('a visitor of a shared agent decides on a run of the Go engine', () => 
     let going!: string;
     let paused!: string;
     act(() => {
-      going = start('op_go_1');
+      going = start('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef');
       paused = start('op_1');
     });
 

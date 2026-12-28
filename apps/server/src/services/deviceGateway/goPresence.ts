@@ -38,9 +38,9 @@ export async function readGoDevices(
 ): Promise<DeviceAttachment[]> {
   const deployment = readLoopDeployment();
   const publicUrl = goServesDevices();
-  const token = deployment?.LOOP_DEVICE_RECEIPT_TOKEN;
+  const token = deployment?.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN;
   if (!token || !publicUrl) return [];
-  const url = deployment.LOOP_DEVICE_GATEWAY_INTERNAL_URL ?? publicUrl;
+  const url = deployment.AGENT_RUNTIME_DEVICE_GATEWAY_INTERNAL_URL ?? publicUrl;
 
   const model = new DeviceModel(await getServerDB(), userId, workspaceId);
   const rows = await (workspaceId ? model.queryWorkspaceDevices() : model.queryPersonal());

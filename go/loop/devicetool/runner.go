@@ -71,11 +71,13 @@ type Host interface {
 }
 
 type Config struct {
-	// Gateway may be nil: the host then makes all calls.
 	Gateway Gateway
-	Access  Access
-	Host    Host
-	Routes  Routes
+	// Absent reports that no device can connect to the gateway: the host then
+	// makes all calls. Any gateway serves devices when it is nil.
+	Absent func(ctx context.Context) bool
+	Access Access
+	Host   Host
+	Routes Routes
 	// MCPKey signs the calls of MCP servers on a device. The host runs them
 	// when it is empty. Leave it empty until Changed and Disabled know the
 	// names of such servers, and until the model gets structured results as
@@ -217,6 +219,8 @@ func (r *Runner) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 	return receive(event)
 }
 
+func (c *call) absent(ctx context.Context) bool { return c.Absent != nil && c.Absent(ctx) }
+
 // toHost has LobeHub Server run the whole call.
 func (c *call) toHost(ctx context.Context, receive func(*loopv1.ExecuteToolEvent) error) error {
 	request := c.request
@@ -237,10 +241,10 @@ func (c *call) execute(ctx context.Context, receive func(*loopv1.ExecuteToolEven
 	switch {
 	case err != nil:
 		return nil, err
-	case way.Host || c.way == "" && c.Gateway == nil:
+	case way.Host || c.way == "" && c.absent(ctx):
 		return nil, errAway
-	case c.Gateway == nil:
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("this worker does not reach the device that got the call"))
+	case c.way != "" && c.absent(ctx):
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the gateway does not reach the device that got the call"))
 	case c.way != "":
 		// What the device did counts, whoever may use it now.
 		c.inherited = true

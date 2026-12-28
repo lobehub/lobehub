@@ -5,7 +5,6 @@ package node
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,21 +45,17 @@ type Config struct {
 	// worker does from the server.
 	HostURL, ServiceToken string
 	// RPCURL is the port of LobeHub Server for internal calls, and RPCToken the
-	// credential that is named "loop" there.
-	RPCURL, RPCToken         string
+	// credential that is named "agent-runtime" there.
+	RPCURL, RPCToken string
+	// GatewayURL is where views go and devices are called. The host makes the
+	// calls of devices when that gateway serves none.
 	GatewayURL, GatewayToken string
 	// RequestSecret is for the proxy in front of the gateways, see edge.Headers.
 	RequestSecret string
-	// DeviceURL is the gateway of the devices, which takes the same token. The
-	// host makes the calls of devices when it is empty.
-	DeviceURL    string
-	MetricsToken string
 	// Release is equal for all workers of one rollout.
 	Release string
 	// Version is that of LobeHub Server. Providers see it.
 	Version string
-	// Hosted marks a deployment for strangers.
-	Hosted bool
 	// Slots is how many turns run at once.
 	Slots int
 	Log   *slog.Logger
@@ -72,9 +67,6 @@ type Config struct {
 
 func (c *Config) check() error {
 	urls := map[string]string{"host": c.HostURL, "host RPC": c.RPCURL, "gateway": c.GatewayURL}
-	if c.DeviceURL != "" {
-		urls["device gateway"] = c.DeviceURL
-	}
 	for name, raw := range urls {
 		u, err := url.Parse(raw)
 		if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -87,9 +79,6 @@ func (c *Config) check() error {
 		if !good(token) || slices.Contains(secrets[:i], token) {
 			return errors.New("distinct service, host and gateway tokens of at least 32 bytes required")
 		}
-	}
-	if c.MetricsToken != "" && (!good(c.MetricsToken) || slices.Contains(secrets, c.MetricsToken)) {
-		return errors.New("metrics requires a separate read-only token of at least 32 bytes")
 	}
 	if c.Slots < 1 || c.Slots > 4096 {
 		return errors.New("invalid number of slots")
@@ -132,7 +121,7 @@ func New(c Config) (*Node, error) {
 	}
 	db := store.New(pool)
 	models, err := upstream.New(upstream.Config{
-		Version: c.Version, Hosted: c.Hosted, HostURL: c.HostURL, ServiceToken: c.ServiceToken, Vaults: db, Log: c.Log, Env: c.Env,
+		Version: c.Version, HostURL: c.HostURL, ServiceToken: c.ServiceToken, Vaults: db, Log: c.Log, Env: c.Env,
 	})
 	if err != nil {
 		pool.Close()
@@ -160,9 +149,9 @@ func New(c Config) (*Node, error) {
 	server := host.New(c.RPCURL, c.RPCToken)
 	snapshots := service.NewSnapshots(shared, c.Deployment)
 	peers := service.NewPeers(shared, c.Deployment, worker, views, c.Log)
-	devices := devicetool.Config{Access: db, Host: server, Routes: devicetool.SharedRoutes{Redis: shared, Deployment: c.Deployment}}
-	if c.DeviceURL != "" {
-		devices.Gateway = device.Client{BaseURL: c.DeviceURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret}
+	devices := devicetool.Config{
+		Access: db, Host: server, Routes: devicetool.SharedRoutes{Redis: shared, Deployment: c.Deployment},
+		Gateway: device.Client{BaseURL: c.GatewayURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret}, Absent: gate.noDevices,
 	}
 	runs := engine.Config{
 		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log,
@@ -253,24 +242,14 @@ func (n *Node) Handler() http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	if n.cfg.MetricsToken != "" {
-		want := []byte("Bearer " + n.cfg.MetricsToken)
-		mux.HandleFunc("GET /internal/v1/metrics", func(w http.ResponseWriter, r *http.Request) {
-			if subtle.ConstantTimeCompare(want, []byte(r.Header.Get("Authorization"))) != 1 {
-				http.Error(w, "unauthenticated", http.StatusUnauthorized)
-				return
-			}
-			w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-			_, _ = w.Write([]byte(n.metrics()))
-		})
-	}
 	return mux
 }
 
+// metrics are for the port of their own that they get. This one has none.
 func (n *Node) metrics() string {
 	var b strings.Builder
 	gauge := func(name string, value any) {
-		fmt.Fprintf(&b, "# TYPE loop_worker_%s gauge\nloop_worker_%s %v\n", name, name, value)
+		fmt.Fprintf(&b, "# TYPE agent_runtime_worker_%s gauge\nagent_runtime_worker_%s %v\n", name, name, value)
 	}
 	draining := 0
 	if n.draining.Load() {

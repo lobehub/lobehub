@@ -12,6 +12,7 @@ import {
   supportsCloudHeterogeneousSandbox,
 } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
+import { issueCodexSandboxLogin } from './codexHostedLogin';
 import type { PreparedHeteroRun } from './prepare';
 import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
@@ -140,6 +141,7 @@ export const spawnInCloudSandbox = async (
     /** The sender may not use the agent's device, which is why this run landed here. */
     deviceAccessDenied?: boolean;
     disabledCredentialKeys?: string[];
+    heterogeneousProvider?: HeteroDispatchInput['heterogeneousProvider'];
     heteroType: HeteroDispatchInput['heteroType'];
     prepared: PreparedHeteroRun;
   },
@@ -170,6 +172,18 @@ export const spawnInCloudSandbox = async (
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
   }
 
+  const codexLogin =
+    heteroType === 'codex'
+      ? await issueCodexSandboxLogin(deps, {
+          heterogeneousProvider: params.heterogeneousProvider,
+          resume: Boolean(prepared.resumeSessionId),
+        })
+      : undefined;
+  if (codexLogin && 'error' in codexLogin) {
+    const message = codexLogin.error;
+    return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
+  }
+
   // Cloud sandbox path — only for sandbox-provisioned local CLI agents.
   // Remote agents (openclaw / hermes) always require a bound device.
   // The entitlement rides on the trust token; without it the execution
@@ -195,6 +209,7 @@ export const spawnInCloudSandbox = async (
     ...heteroParams,
     agentType: heteroType as 'claude-code' | 'codex',
     args: heteroExecArgs,
+    ...(codexLogin && { codexLogin: codexLogin.secret }),
     jwt: sandboxJwt,
     marketService,
     sandbox: sandbox && {
@@ -245,7 +260,15 @@ export const spawnInCloudSandbox = async (
       topicId,
     }).catch((finalizeErr) => log('execAgent: sandbox-failure finalize failed: %O', finalizeErr));
   });
-  await recordRunAccount(deps, operationId, buildRunAccountRecord({ sandbox: true, scheduledAt }));
+  await recordRunAccount(
+    deps,
+    operationId,
+    buildRunAccountRecord({
+      ...(codexLogin && { hostedAccountId: codexLogin.accountId }),
+      sandbox: true,
+      scheduledAt,
+    }),
+  );
 
   return undefined;
 };

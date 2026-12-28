@@ -16,7 +16,7 @@ import { requestScope } from '@/server/utils/requestScope';
 const services = [
   rpcService(OIDCHostService, { callers: ['oidc'], implementation: oidcHost }),
   rpcService(LoopHostService, {
-    callers: ['loop'],
+    callers: ['agent-runtime'],
     implementation: loopHost,
     options: loopHostOptions,
   }),

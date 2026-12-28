@@ -26,7 +26,7 @@ export function createHostService(
     mergeMaterials,
     refreshMaterials,
   }: HostDependencies = hostDependencies(db),
-  store: HostStore = createHostStore(deployment.LOOP_DEPLOYMENT_ID),
+  store: HostStore = createHostStore(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
 ): ServiceImpl<typeof HostService> {
   const { attachTrace, signal } = turnClient(deployment);
   const common = {
@@ -68,7 +68,7 @@ export function reportExternalChildOf(
     deployment,
     refreshMaterials: hostDependencies(db).refreshMaterials,
     signal: (request) => signal(request),
-    store: createHostStore(deployment.LOOP_DEPLOYMENT_ID),
+    store: createHostStore(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
   };
   return reportExternalChild(services, child);
 }

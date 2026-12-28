@@ -376,3 +376,31 @@ describe.each(['single', 'batch'] as const)('%s tool step redelivery', (mode) =>
       expect(f.tools.run).toHaveBeenCalledTimes(1);
     });
 });
+
+// Approving one call resumes from the tool row, not from the assistant message.
+it('names the assistant message that made an approved call, not its row', async () => {
+  const f = fixture([{ pluginIntervention: { status: 'approved' } }]);
+  await callTool(f.host)(
+    {
+      payload: { parentMessageId: 'tool-existing', skipCreateToolMessage: true, toolCalling: call },
+      type: 'call_tool',
+    } as AgentInstruction,
+    f.state,
+  );
+
+  const context = expect.objectContaining({
+    assistantMessageId: 'assistant-1',
+    parentMessageId: 'tool-existing',
+    reuseExistingMessage: true,
+    toolMessageId: 'tool-existing',
+  });
+  expect(f.tools.beforeToolCall).toHaveBeenCalledWith(call, context);
+  expect(f.tools.run).toHaveBeenCalledWith(call, context);
+  expect(f.messages.createToolMessage).not.toHaveBeenCalled();
+  expect(f.stored).toHaveLength(1);
+  expect(f.stored[0]).toMatchObject({
+    content: 'Created document docs-one',
+    id: 'tool-existing',
+    parentId: 'assistant-1',
+  });
+});

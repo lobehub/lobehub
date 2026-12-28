@@ -8,8 +8,10 @@ import {
   DOCUMENT_HISTORY_QUERY_LIST_LIMIT,
   DOCUMENT_HISTORY_SOURCE_LIMITS,
 } from '@/const/documentHistory';
+import type { LobeChatDatabase } from '@/database/type';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 
+import { releaseDocumentBodyKeys, resolveDocumentBody, toStoredDocumentBody } from './bodyStorage';
 import type {
   CompareDocumentHistoryItemsParams,
   CompareDocumentHistoryItemsResult,
@@ -40,11 +42,31 @@ export class DocumentHistoryService {
   private readonly userId: string;
   private readonly workspaceId?: string;
 
-  constructor(db: DatabaseLike, userId: string, workspaceId?: string) {
+  /**
+   * Receives the stored bodies a write stopped referencing. Pass it when the
+   * service runs inside a caller's transaction, and release them after it
+   * commits; without it they are released right after each write.
+   */
+  private readonly onSupersededBodyKeys?: (keys: string[]) => void;
+
+  constructor(
+    db: DatabaseLike,
+    userId: string,
+    workspaceId?: string,
+    onSupersededBodyKeys?: (keys: string[]) => void,
+  ) {
     this.db = db;
     this.userId = userId;
     this.workspaceId = workspaceId;
+    this.onSupersededBodyKeys = onSupersededBodyKeys;
   }
+
+  private supersede = async (keys: (string | null | undefined)[]) => {
+    const released = keys.filter((key): key is string => !!key);
+    if (released.length === 0) return;
+    if (this.onSupersededBodyKeys) this.onSupersededBodyKeys(released);
+    else await releaseDocumentBodyKeys(this.db as LobeChatDatabase, released);
+  };
 
   private documentsOwnership = () =>
     buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents);
@@ -72,6 +94,8 @@ export class DocumentHistoryService {
     }
 
     const editorIds = mergeEditorIds(params.editorIds);
+    // Resolved only when a version is written: a joined llm_call run writes none.
+    const storedBody = () => toStoredDocumentBody(params.documentId, params.editorData);
 
     // One agent run keeps one version: the state before its first edit. Later
     // edits of the same run only join their editors to it.
@@ -112,16 +136,18 @@ export class DocumentHistoryService {
           Math.floor(params.savedAt.getTime() / DOCUMENT_HISTORY_AUTOSAVE_WINDOW_MS);
 
       if (withinWindow) {
+        const body = await storedBody();
         await this.db
           .update(documentHistories)
           .set({
-            editorData: params.editorData,
+            ...body,
             editorIds: editorIds
               ? mergeEditorIds(latest.editorIds ?? [latest.userId], editorIds)
               : latest.editorIds,
             savedAt: params.savedAt,
           })
           .where(and(eq(documentHistories.id, latest.id), this.historiesOwnership()));
+        if (latest.bodyKey !== body.bodyKey) await this.supersede([latest.bodyKey]);
 
         return { id: latest.id, savedAt: params.savedAt };
       }
@@ -132,7 +158,7 @@ export class DocumentHistoryService {
       .values({
         agentId: params.agentId ?? null,
         documentId: params.documentId,
-        editorData: params.editorData,
+        ...(await storedBody()),
         editorIds,
         operationId: params.operationId ?? null,
         saveSource: params.saveSource,
@@ -142,7 +168,7 @@ export class DocumentHistoryService {
       })
       .returning({ id: documentHistories.id });
 
-    await this.trimHistoryBySource(params.documentId, params.saveSource);
+    await this.supersede(await this.trimHistoryBySource(params.documentId, params.saveSource));
 
     return { id: history!.id, savedAt: params.savedAt };
   };
@@ -178,7 +204,7 @@ export class DocumentHistoryService {
     // Treat 'head' as a special historyId representing the current document state
     if (params.historyId === 'head') {
       return {
-        editorData: getDocumentEditorData(headDocument),
+        editorData: getDocumentEditorData(await resolveDocumentBody(headDocument)),
         id: 'head',
         isCurrent: true,
         saveSource: 'system',
@@ -199,8 +225,9 @@ export class DocumentHistoryService {
       throw new Error(`Document history item not found: ${params.documentId}@${params.historyId}`);
     }
 
+    const { editorData } = await resolveDocumentBody(historyRow);
     return {
-      editorData: historyRow.editorData as Record<string, any>,
+      editorData: editorData as Record<string, any>,
       id: historyRow.id,
       isCurrent: false,
       saveSource: historyRow.saveSource as DocumentHistorySaveSource,
@@ -304,15 +331,16 @@ export class DocumentHistoryService {
     });
   };
 
+  /** Drops versions past the source's limit; resolves to the body keys they held. */
   private trimHistoryBySource = async (
     documentId: string,
     saveSource: DocumentHistorySaveSource,
-  ) => {
+  ): Promise<(string | null)[]> => {
     const limit = DOCUMENT_HISTORY_SOURCE_LIMITS[saveSource];
     const BATCH_SIZE = 100;
 
     const rowsToDelete = await this.db
-      .select({ id: documentHistories.id })
+      .select({ bodyKey: documentHistories.bodyKey, id: documentHistories.id })
       .from(documentHistories)
       .where(
         and(
@@ -325,7 +353,7 @@ export class DocumentHistoryService {
       .offset(limit)
       .limit(BATCH_SIZE);
 
-    if (rowsToDelete.length === 0) return;
+    if (rowsToDelete.length === 0) return [];
 
     await this.db.delete(documentHistories).where(
       and(
@@ -338,5 +366,6 @@ export class DocumentHistoryService {
         ),
       ),
     );
+    return rowsToDelete.map((row) => row.bodyKey);
   };
 }

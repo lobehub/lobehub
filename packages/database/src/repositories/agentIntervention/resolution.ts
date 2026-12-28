@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentInterventionSource } from '@lobechat/types';
 import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 
@@ -145,7 +146,7 @@ export const retireResolvedRuntimeOperation = async (
     return;
   }
   // No other operation continues this one: the Go engine goes on with it.
-  if (resolution.operationId.startsWith('op_go_')) return;
+  if (isGoOperation(resolution.operationId)) return;
   const completedOperation = await tx
     .update(agentOperations)
     .set({ completedAt: at, completionReason: 'done', status: 'done' })

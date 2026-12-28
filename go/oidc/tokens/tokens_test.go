@@ -132,6 +132,87 @@ func TestReviewTokensAreForOneAcceptance(t *testing.T) {
 	}
 }
 
+// loopTickets are one valid request for each ticket of the agent loop's gateway.
+func loopTickets() map[string]struct {
+	expect verify.Expect
+	claims map[string]any
+} {
+	digest := strings.Repeat("a", 64)
+	return map[string]struct {
+		expect verify.Expect
+		claims map[string]any
+	}{
+		"agent-runtime-browser":      {verify.LoopBrowser, map[string]any{"view": "visitor", "operation_id": "op_1"}},
+		"agent-runtime-device":       {verify.LoopDevice, map[string]any{"device_id": "device-1"}},
+		"agent-runtime-terminal":     {verify.LoopTerminal, map[string]any{"device_id": "device-1", "terminal_id": "t", "access": "read"}},
+		"agent-runtime-terminal-rpc": {verify.LoopTerminalRPC, map[string]any{"device_id": "device-1", "body_digest": digest}},
+		"agent-runtime-file-version": {verify.LoopFileVersion, map[string]any{"device_id": "device-1", "body_digest": digest}},
+	}
+}
+
+// The gateway uses the same definitions, so no ticket is good for another one.
+func TestATicketOfTheLoopIsForOneUse(t *testing.T) {
+	set := newKeys(t, "main")
+	r, err := tokens.New(business.Deployment{Keys: set}, func(business.Deployment, map[string]business.TokenType) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, it := range loopTickets() {
+		token, expires, err := r.Issue(tokens.Request{Caller: "lobehub", Type: name, Subject: "user_a", Claims: it.claims})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if left := time.Until(expires); left > it.expect.MaxTTL || left < it.expect.MaxTTL-5*time.Second {
+			t.Errorf("%s expires in %s", name, left)
+		}
+		for other, that := range loopTickets() {
+			claims, err := verify.Token(set.Public(), token, time.Now(), that.expect)
+			if (err == nil) != (name == other) {
+				t.Errorf("%s as %s: %v", name, other, err)
+			}
+			if err == nil && (claims.String("iss") != tokens.InternalIssuer || claims.String("sub") != "user_a" || claims.String("jti") == "") {
+				t.Errorf("%s says %v", name, claims)
+			}
+		}
+		long := it.expect.MaxTTL + time.Second
+		if _, _, err := r.Issue(tokens.Request{Caller: "lobehub", Type: name, Subject: "user_a", Claims: it.claims, TTL: &long}); err == nil {
+			t.Errorf("%s lasts longer than %s", name, it.expect.MaxTTL)
+		}
+		if _, _, err := r.Issue(tokens.Request{Caller: "lobehub", Type: name, Claims: it.claims}); err == nil {
+			t.Errorf("%s is for nobody", name)
+		}
+	}
+}
+
+func TestTicketsOfTheLoopRefuseContradictions(t *testing.T) {
+	r, err := registry(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []struct {
+		name   string
+		claims map[string]any
+		ok     bool
+	}{
+		{"agent-runtime-browser", map[string]any{"view": "owner"}, true},
+		{"agent-runtime-browser", map[string]any{"view": "owner", "operation_id": "op_1"}, true},
+		{"agent-runtime-browser", map[string]any{"view": "workspace", "operation_id": "op_1"}, true},
+		// A visitor sees one run and never the rest of an account.
+		{"agent-runtime-browser", map[string]any{"view": "visitor"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "workspace"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "everyone", "operation_id": "op_1"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "owner", "operation_id": 1}, false},
+		{"agent-runtime-browser", map[string]any{"operation_id": "op_1"}, false},
+		{"agent-runtime-browser", map[string]any{"view": "visitor", "operation_id": "op_1", "owner_id": "user_b"}, false},
+		{"agent-runtime-terminal", map[string]any{"device_id": "d", "terminal_id": "t", "access": "admin"}, false},
+	} {
+		if _, _, err := r.Issue(tokens.Request{Caller: "lobehub", Type: it.name, Subject: "user_a", Claims: it.claims}); (err == nil) != it.ok {
+			t.Errorf("%s with %v: %v", it.name, it.claims, err)
+		}
+	}
+}
+
 func TestADeploymentMovesATypeToItsOwnKey(t *testing.T) {
 	internal := newKeys(t, "internal")
 	r, err := registry(t, func(all types) {

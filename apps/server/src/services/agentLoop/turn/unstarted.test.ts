@@ -11,7 +11,7 @@ import { endUnstarted, reportUnstarted } from './unstarted';
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
 const db = await getTestDB();
-const turnId = 'op_go_0123456789abcdef0123456789abcdef';
+const turnId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
 const failure = { message: 'The conversation is too large' };
 const report = vi.fn(async (_event: unknown) => {});
 const operation = async () =>

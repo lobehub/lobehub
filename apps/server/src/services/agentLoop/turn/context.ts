@@ -108,7 +108,7 @@ async function lastAsk(
         eq(agentOperations.userId, userId),
         isNull(agentOperations.parentOperationId),
         withoutLoopShare(),
-        sql`${agentOperations.metadata} #>> '{loop,deploymentId}' = ${deployment.LOOP_DEPLOYMENT_ID}`,
+        sql`${agentOperations.metadata} #>> '{loop,deploymentId}' = ${deployment.AGENT_RUNTIME_DEPLOYMENT_ID}`,
       ),
     )
     .orderBy(desc(agentOperations.createdAt))

@@ -316,14 +316,14 @@ describe('getServerGlobalConfig', () => {
       DEVICE_GATEWAY_PUBLIC_URL: 'https://public-gateway.example.com',
       DEVICE_GATEWAY_URL: 'https://internal-gateway.example.com',
       INTERNAL_RPC_PORT: '3313',
-      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
-      LOOP_DEPLOYMENT_ID: 'local',
-      LOOP_DEVICE_GATEWAY_URL: 'https://go.example.com',
-      LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
-      LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
-      LOOP_GATEWAY_URL: 'http://localhost:8001',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://localhost:8002',
+      INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
+      JWKS_KEY: 'configured',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+      AGENT_RUNTIME_DEVICE_GATEWAY_URL: 'https://go.example.com',
+      AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
+      AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:8001',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002',
     }))
       vi.stubEnv(key, value);
     const both = await loadServerConfig(false);

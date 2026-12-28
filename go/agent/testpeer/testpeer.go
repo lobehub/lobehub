@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
-	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -19,9 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // Fixtures is the directory that holds the checkouts `agent-gateway` and
@@ -29,9 +30,9 @@ import (
 // skipped.
 func Fixtures(t *testing.T) string {
 	t.Helper()
-	root := os.Getenv("LOOP_GATEWAY_FIXTURES")
+	root := os.Getenv("AGENT_RUNTIME_GATEWAY_FIXTURES")
 	if root == "" {
-		t.Skip("set LOOP_GATEWAY_FIXTURES to a directory of trusted, installed gateway checkouts")
+		t.Skip("set AGENT_RUNTIME_GATEWAY_FIXTURES to a directory of trusted, installed gateway checkouts")
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -39,6 +40,8 @@ func Fixtures(t *testing.T) string {
 	}
 	return root
 }
+
+const userKey = "users"
 
 // Users signs the tokens that people log in with.
 type Users struct{ key *rsa.PrivateKey }
@@ -56,33 +59,35 @@ func NewUsers(t *testing.T) Users {
 func (u Users) Token(t *testing.T, user string) string {
 	t.Helper()
 	now := time.Now()
-	token, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+	login := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
 		"sub": user, "aud": "urn:lobehub:chat", "client_id": "lobehub-desktop", "scope": "openid profile",
 		"iat": now.Unix(), "exp": now.Add(10 * time.Minute).Unix(),
-	}).SignedString(u.key)
+	})
+	login.Header["kid"] = userKey
+	token, err := login.SignedString(u.key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return token
 }
 
+// keys are the ones of LobeHub: they sign logins, and the tickets of testticket.
 func (u Users) keys() string {
-	if u.key == nil {
-		return `{"keys":[]}`
+	set := testticket.Default.Public()
+	if u.key != nil {
+		set.Keys = append(set.Keys, jose.JSONWebKey{Key: &u.key.PublicKey, KeyID: userKey, Algorithm: "RS256", Use: "sig"})
 	}
-	raw, _ := json.Marshal(map[string]any{"keys": []map[string]string{{
-		"alg": "RS256", "kty": "RSA", "e": "AQAB", "n": base64.RawURLEncoding.EncodeToString(u.key.N.Bytes()),
-	}}})
+	raw, _ := json.Marshal(set)
 	return string(raw)
 }
 
 type Options struct {
 	Role  string // agent or device
 	Users Users
-	// TicketSecret signs the tickets of the agent gateway.
-	TicketSecret string
 	// Dir keeps the storage between two starts.
-	Dir     string
+	Dir string
+	// Version is that of its route. The Worker has it in its code, so another one
+	// than bridge.RouteVersion runs a changed copy.
 	Version uint64
 	// LobeHub is where the device gateway sends late results.
 	LobeHub string
@@ -102,6 +107,34 @@ type Peer struct {
 
 func secret() string { return rand.Text() + rand.Text() }
 
+// withVersion copies the source of a Worker and changes the version of its route.
+func withVersion(t *testing.T, dir string, version uint64) string {
+	t.Helper()
+	root := t.TempDir()
+	source := filepath.Join(root, "src")
+	if err := os.CopyFS(source, os.DirFS(filepath.Join(dir, "src"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "node_modules"), filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(source, "loopBridge.ts")
+	code, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration := "export const ROUTE_VERSION = "
+	old := declaration + strconv.Itoa(bridge.RouteVersion) + ";"
+	if strings.Count(string(code), old) != 1 {
+		t.Fatalf("the Worker at %s does not declare route version %d", dir, bridge.RouteVersion)
+	}
+	changed := strings.Replace(string(code), old, declaration+strconv.FormatUint(version, 10)+";", 1)
+	if err = os.WriteFile(file, []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return source
+}
+
 // Start runs the gateway until the test ends.
 func Start(t *testing.T, o Options) *Peer {
 	t.Helper()
@@ -112,9 +145,6 @@ func Start(t *testing.T, o Options) *Peer {
 	if o.LobeHub == "" {
 		o.LobeHub = "http://127.0.0.1:1"
 	}
-	if o.TicketSecret == "" {
-		o.TicketSecret = secret()
-	}
 	if o.Addr == "" {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -122,6 +152,13 @@ func Start(t *testing.T, o Options) *Peer {
 		}
 		o.Addr = listener.Addr().String()
 		listener.Close()
+	}
+	source := filepath.Join(dir, "src")
+	if o.Version == 0 {
+		o.Version = bridge.RouteVersion
+	}
+	if o.Version != bridge.RouteVersion {
+		source = withVersion(t, dir, o.Version)
 	}
 	config, err := os.ReadFile(filepath.Join(dir, "test", "loop-fixture.json"))
 	if err != nil {
@@ -136,17 +173,16 @@ func Start(t *testing.T, o Options) *Peer {
 		t.Fatal(err)
 	}
 	peer := &Peer{
-		Config:       bridge.Config{URL: "ws://" + o.Addr, Role: o.Role, Token: secret(), Version: max(1, o.Version), Idle: 250 * time.Millisecond},
+		Config:       bridge.Config{URL: "ws://" + o.Addr, Role: o.Role, Token: secret(), Version: o.Version, Idle: 250 * time.Millisecond},
 		ServiceToken: secret(), ReceiptToken: secret(), Addr: o.Addr,
 	}
-	role := "LOOP_" + strings.ToUpper(o.Role)
 	raw, err := json.Marshal(map[string]any{
-		"name": "loop-test-" + o.Role, "main": filepath.Join(dir, "src", "index.ts"),
+		"name": "loop-test-" + o.Role, "main": filepath.Join(source, "index.ts"),
 		"compatibility_date": fixture.Date, "durable_objects": fixture.Objects, "migrations": fixture.Migrations,
 		"vars": map[string]string{
-			role + "_BRIDGE_TOKEN": peer.Token, role + "_BRIDGE_VERSION": strconv.FormatUint(peer.Version, 10),
-			"SERVICE_TOKEN": peer.ServiceToken, "ADMIN_TOKEN": secret(), "LOOP_GATEWAY_JWT_SECRET": o.TicketSecret,
-			"LOOP_DEVICE_RECEIPT_TOKEN": peer.ReceiptToken, "LOOP_DEVICE_RECEIPT_URL": o.LobeHub + "/api/agent/device-tool-completion",
+			"AGENT_RUNTIME_" + strings.ToUpper(o.Role) + "_BRIDGE_TOKEN": peer.Token,
+			"SERVICE_TOKEN": peer.ServiceToken, "ADMIN_TOKEN": secret(),
+			"AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN": peer.ReceiptToken, "AGENT_RUNTIME_DEVICE_RECEIPT_URL": o.LobeHub + "/api/agent/device-tool-completion",
 			"LOBE_API_BASE_URL": "http://127.0.0.1:1", "JWKS_PUBLIC_KEY": o.Users.keys(),
 		},
 	})
@@ -165,7 +201,8 @@ func Start(t *testing.T, o Options) *Peer {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+	var exit error // of the process, set once it is done
+	go func() { exit = cmd.Wait(); close(done) }()
 	peer.Stop = func() {
 		_ = cmd.Process.Signal(os.Interrupt)
 		select {
@@ -193,7 +230,7 @@ func Start(t *testing.T, o Options) *Peer {
 		case <-ctx.Done():
 			t.Fatalf("the %s gateway did not become ready", o.Role)
 		case <-done:
-			t.Fatalf("the %s gateway stopped", o.Role)
+			t.Fatalf("the %s gateway stopped: %v", o.Role, exit)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

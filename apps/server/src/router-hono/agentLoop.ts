@@ -10,13 +10,13 @@ export const loopModelGateway: Handler = async (c) => {
   if (!deployment) return c.notFound();
   // Before the runtime is loaded or anything of the request is read.
   const token = Buffer.from(c.req.header('authorization') ?? '');
-  const expected = Buffer.from('Bearer ' + deployment.LOOP_SERVICE_TOKEN);
+  const expected = Buffer.from('Bearer ' + deployment.AGENT_RUNTIME_SERVICE_TOKEN);
   if (token.length !== expected.length || !timingSafeEqual(token, expected))
     return c.json({ code: 'unauthenticated', message: 'Unauthorized' }, 401);
 
   const { forwardLoopModelRequest } = await import('@/business/server/agent-run/loopModelGateway');
   const answer = await forwardLoopModelRequest(c.req.raw, {
-    deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+    deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
     protocol: c.req.param('protocol')!,
   });
   if (!answer) return c.notFound();

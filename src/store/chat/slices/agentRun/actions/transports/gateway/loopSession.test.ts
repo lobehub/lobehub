@@ -8,7 +8,7 @@ import { createLoopSession } from './loopSession';
 
 vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => ({ timing: vi.fn() }) }));
 
-const operationId = 'op_go_1';
+const operationId = 'op_1798459200000_agt_a_tpc_a_go_0123456789abcdef';
 const emit = vi.fn<(event: AgentStreamEvent) => void>();
 const session = (extra: Partial<ConnectGatewayParams> = {}) =>
   createLoopSession(

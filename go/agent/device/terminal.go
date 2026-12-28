@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/lobehub/lobehub/go/verify"
 )
 
 // maxScreen bounds a frame of a terminal, and the output that is kept.
@@ -56,8 +58,12 @@ func (h *Hub) endTerminal(t *terminal) {
 }
 
 func (h *Hub) openTerminal(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.terminalClaims(r.Context(), bearer(r))
-	if !ok || c.Access != "write" || !validID(c.TerminalID) || strings.ContainsAny(c.TerminalID, "/?#%") || c.TerminalID == "." || c.TerminalID == ".." {
+	c, err := h.terminalClaims(r.Context(), bearer(r))
+	if err != nil {
+		refuse(w, r, err)
+		return
+	}
+	if c.Access != "write" || !validID(c.TerminalID) || strings.ContainsAny(c.TerminalID, "/?#%") || c.TerminalID == "." || c.TerminalID == ".." {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
@@ -222,14 +228,17 @@ func (h *Hub) attachTerminal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) readTerminal(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.verify(bearer(r), terminalAudience)
-	if !ok || c.Access != "read" || c.TerminalID != r.PathValue("id") {
+	c, err := h.verify(r.Context(), bearer(r), verify.LoopTerminal)
+	if err != nil {
+		refuse(w, r, err)
+		return
+	}
+	if c.Access != "read" || c.TerminalID != r.PathValue("id") {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
 	var after uint64
 	if value := r.URL.Query().Get("after"); value != "" {
-		var err error
 		after, err = strconv.ParseUint(value, 10, 53)
 		if err != nil {
 			http.Error(w, "invalid cursor", 400)
@@ -252,8 +261,8 @@ func (h *Hub) readTerminal(w http.ResponseWriter, r *http.Request) {
 	t.readers++
 	h.mu.Unlock()
 	defer func() { h.mu.Lock(); t.readers--; h.mu.Unlock() }()
-	if c, ok = h.terminalClaims(r.Context(), bearer(r)); !ok {
-		http.Error(w, "unauthorized", 401)
+	if c, err = h.terminalClaims(r.Context(), bearer(r)); err != nil {
+		refuse(w, r, err)
 		return
 	}
 	h.mu.Lock()

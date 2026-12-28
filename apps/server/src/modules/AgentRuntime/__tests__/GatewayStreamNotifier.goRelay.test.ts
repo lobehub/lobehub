@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayStreamNotifier } from '../GatewayStreamNotifier';
 
-const turn = 'op_go_1';
+const turn = 'op_1798459200000_agt_a_tpc_a_go_0123456789abcdef';
 const execute = (operationId: string) => ({
   attempt: 0,
   callId: `${operationId}:2:0`,

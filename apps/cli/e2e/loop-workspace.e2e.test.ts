@@ -9,23 +9,23 @@ import { checkLoopback, required } from './fixtures/loop-env';
 /**
  * Run only against a disposable local deployment with a text-only model fixture.
  * Build the CLI and configure the dedicated E2E home, LOBEHUB_SERVER and
- * LOBEHUB_E2E_ALLOW_WRITES=1. In LOOP_TEST_WORKSPACE_ID use three short-lived
- * test JWTs (owner LOBEHUB_JWT, LOOP_TEST_MEMBER_JWT, LOOP_TEST_VIEWER_JWT).
- * LOOP_TEST_WORKSPACE_AGENT_ID names a shared agent whose owner can configure
+ * LOBEHUB_E2E_ALLOW_WRITES=1. In AGENT_RUNTIME_TEST_WORKSPACE_ID use three short-lived
+ * test JWTs (owner LOBEHUB_JWT, AGENT_RUNTIME_TEST_MEMBER_JWT, AGENT_RUNTIME_TEST_VIEWER_JWT).
+ * AGENT_RUNTIME_TEST_WORKSPACE_AGENT_ID names a shared agent whose owner can configure
  * the harness. Its default and the owner's Lab preference are restored.
  * The test leaves its topics in the fixture for inspection.
  */
-describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', () => {
+describe.skipIf(!process.env.AGENT_RUNTIME_TEST_WORKSPACE_ID)('Shared harness binding', () => {
   it('persists an irreversible topic choice across Lab changes, members and retries', async () => {
     const serverUrl = required('LOBEHUB_SERVER');
     checkLoopback(serverUrl);
-    const workspaceId = required('LOOP_TEST_WORKSPACE_ID');
-    const agentId = required('LOOP_TEST_WORKSPACE_AGENT_ID');
+    const workspaceId = required('AGENT_RUNTIME_TEST_WORKSPACE_ID');
+    const agentId = required('AGENT_RUNTIME_TEST_WORKSPACE_AGENT_ID');
     const actor = (key: string) =>
       createLambdaClient({ serverUrl, token: required(key), tokenType: 'jwt' }, workspaceId);
     const owner = actor('LOBEHUB_JWT');
-    const member = actor('LOOP_TEST_MEMBER_JWT');
-    const viewer = actor('LOOP_TEST_VIEWER_JWT');
+    const member = actor('AGENT_RUNTIME_TEST_MEMBER_JWT');
+    const viewer = actor('AGENT_RUNTIME_TEST_VIEWER_JWT');
     const checkContext = async (
       operationId: string,
       caller: string,
@@ -83,7 +83,7 @@ describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', (
       client.topic.updateTopicMetadata.mutate({ id, metadata: { harness: 'go-v1' } });
     const marker = 'LOOPTEST' + randomUUID();
     const verifyTurn = async (id: string, operationId: string | undefined, prompt: string) => {
-      expect(operationId).toMatch(/^op_go_/);
+      expect(operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       await vi.waitFor(
         async () => {
           const topic = await member.topic.getTopicDetail.query({ id });
@@ -176,11 +176,11 @@ describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', (
       // An agent owner is not the owner of a member's model request.
       await Promise.all([
         checkContext(turn.operationId, 'LOBEHUB_JWT', 'owner'),
-        checkContext(turn.operationId, 'LOOP_TEST_MEMBER_JWT', 'workspace'),
-        checkContext(turn.operationId, 'LOOP_TEST_VIEWER_JWT', 'denied'),
+        checkContext(turn.operationId, 'AGENT_RUNTIME_TEST_MEMBER_JWT', 'workspace'),
+        checkContext(turn.operationId, 'AGENT_RUNTIME_TEST_VIEWER_JWT', 'denied'),
         checkContext(first.operationId, 'LOBEHUB_JWT', 'workspace'),
-        checkContext(first.operationId, 'LOOP_TEST_MEMBER_JWT', 'owner'),
-        checkContext(first.operationId, 'LOOP_TEST_VIEWER_JWT', 'denied'),
+        checkContext(first.operationId, 'AGENT_RUNTIME_TEST_MEMBER_JWT', 'owner'),
+        checkContext(first.operationId, 'AGENT_RUNTIME_TEST_VIEWER_JWT', 'denied'),
       ]);
       expect(await harness(turn.topicId!)).toBe('go-v1');
       expect(await harness(c)).toBe('go-v1');

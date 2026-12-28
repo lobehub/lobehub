@@ -36,9 +36,9 @@ describe('isLlmRelayDeploymentReady', () => {
 
   it('serves the Go engine where its clients follow it through that gateway', () => {
     env.app.AGENT_GATEWAY_URL = 'https://gw/';
-    expect(isGoLlmRelayReady({ LOOP_GATEWAY_URL: 'https://gw' })).toBe(true);
-    expect(isGoLlmRelayReady({ LOOP_GATEWAY_URL: 'https://go-gateway' })).toBe(false);
+    expect(isGoLlmRelayReady({ AGENT_RUNTIME_GATEWAY_URL: 'https://gw' })).toBe(true);
+    expect(isGoLlmRelayReady({ AGENT_RUNTIME_GATEWAY_URL: 'https://go-gateway' })).toBe(false);
     env.app.AGENT_GATEWAY_SERVICE_TOKEN = undefined;
-    expect(isGoLlmRelayReady({ LOOP_GATEWAY_URL: 'https://gw' })).toBe(false);
+    expect(isGoLlmRelayReady({ AGENT_RUNTIME_GATEWAY_URL: 'https://gw' })).toBe(false);
   });
 });

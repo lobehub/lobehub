@@ -11,7 +11,7 @@ import { useDocumentStore } from '@/store/document';
 import { documentDetailResource } from '@/store/document/slices/document/projection';
 import { editorSelectors } from '@/store/document/slices/editor';
 
-import { isRoomLockOwner, ROOM_LOCK_OWNER_PREFIX } from './collab/roomLock';
+import { ROOM_LOCK_OWNER_PREFIX } from './collab/roomLock';
 import { usePageEditorStore } from './store';
 import { usePageLockedByOther } from './usePageLockedByOther';
 
@@ -122,9 +122,11 @@ export const useDocumentLock = () => {
     setLockPending(lock.pending);
   }, [lock.pending, setLockPending]);
 
-  // Another room member holding the lock is the room holding it, not a lost lease.
-  const health =
-    inRoom && lock.lockedByOther && isRoomLockOwner(lock.ownerId) ? 'healthy' : lock.health;
+  // In a room the lease only keeps editors outside the room out; the room syncs the
+  // edits and its own status says when the page is offline or behind. A lease that
+  // missed heartbeats (offline) or that another room member holds is not "lost" to
+  // this member, so the lock-lost banner and local drafts never come from it.
+  const health = inRoom ? 'healthy' : lock.health;
   useEffect(() => {
     setLockHealth(health);
   }, [health, setLockHealth]);

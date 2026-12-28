@@ -1,10 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
 import { useLocateSkill } from '@/features/AgentOwnedSkillModal/useLocateSkill';
-import {
-  type AgentOwnedSkillDetailViewStore,
-  createDetailViewStore,
-} from '@/features/AgentOwnedSkillModal/viewStore';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
 export interface PortalSkillState {
@@ -20,12 +16,10 @@ export interface PortalSkillState {
   skillId: string;
   /** The readable title of a library skill, when it has one. */
   title?: string;
-  viewStore: AgentOwnedSkillDetailViewStore;
 }
 
 /** One skill shown in the portal: where it lives, looked up when the link did not name its owner. */
 export const usePortalSkillState = (skillId: string, linkedAgentId?: string): PortalSkillState => {
-  const [viewStore] = useState(createDetailViewStore);
   const { data, error, mutate } = useLocateSkill(linkedAgentId ? null : skillId);
   const agentId = linkedAgentId ?? data?.agentId;
   const failure =
@@ -48,8 +42,7 @@ export const usePortalSkillState = (skillId: string, linkedAgentId?: string): Po
       retry: () => void mutate(),
       skillId,
       title,
-      viewStore,
     }),
-    [agentId, failure, inLibrary, mutate, name, skillId, title, viewStore],
+    [agentId, failure, inLibrary, mutate, name, skillId, title],
   );
 };

@@ -59,11 +59,11 @@ func writeBridgeMetrics(w io.Writer, values map[string]uint64) {
 			suffix, kind = "_total", "counter"
 		}
 		key := metric.key + suffix
-		fmt.Fprintf(w, "# TYPE loop_gateway_bridge_%s %s\nloop_gateway_bridge_%s %d\n", key, kind, key, values["bridge_"+metric.key])
-		fmt.Fprintf(w, "# TYPE loop_gateway_peer_%s %s\n", key, kind)
+		fmt.Fprintf(w, "# TYPE agent_runtime_gateway_bridge_%s %s\nagent_runtime_gateway_bridge_%s %d\n", key, kind, key, values["bridge_"+metric.key])
+		fmt.Fprintf(w, "# TYPE agent_runtime_gateway_peer_%s %s\n", key, kind)
 		for _, role := range []string{"agent", "device"} {
 			if n, enabled := values["bridge_"+role+"_"+metric.key]; enabled {
-				fmt.Fprintf(w, "loop_gateway_peer_%s{role=%q} %d\n", key, role, n)
+				fmt.Fprintf(w, "agent_runtime_gateway_peer_%s{role=%q} %d\n", key, role, n)
 			}
 		}
 	}

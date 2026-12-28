@@ -150,7 +150,7 @@ describe('agentTraceRouter', () => {
         hasTrace: true,
         id,
         legacyTraceId: expect.stringMatching(
-          /^op_go_\d{32}_agt_a_tpc_b_v1766500000000_[\da-f]{24}$/,
+          /^op_\d{13}_agt_fixture_tpc_fixture_go_\d{32}_v1766500000000_[\da-f]{24}$/,
         ),
         stepCount: 3,
       });
@@ -191,7 +191,7 @@ describe('agentTraceRouter', () => {
         code: 'NOT_FOUND',
       });
       await expect(
-        router.getSnapshotUrl({ operationId: legacyTraceId.replace('agt_a', 'agt_b') }),
+        router.getSnapshotUrl({ operationId: legacyTraceId.replace('agt_fixture', 'agt_other') }),
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 

@@ -30,9 +30,9 @@ vi.mock('@/envs/app', () => ({ appEnv: env.app }));
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => redis }));
 
 const db = await getTestDB();
-const ids = { ...rows, turn: 'op_go_host' };
+const ids = { ...rows, turn: 'op_1798459200000_agt_a_tpc_host_go_0123456789abcdef' };
 const gateway = 'https://gateway.test';
-const deployment = { ...base, LOOP_GATEWAY_URL: gateway };
+const deployment = { ...base, AGENT_RUNTIME_GATEWAY_URL: gateway };
 const device = {
   capabilities: [LLM_RELAY_CAPABILITY, CLIENT_LLM_WAIT_CAPABILITY, GO_LLM_RELAY_CAPABILITY],
   clientId: 'tab',
@@ -186,10 +186,16 @@ describe('a call that a device runs', () => {
   });
 
   it('goes over the channel of the parent when that is where the client listens', async () => {
-    const executor = { ...device, channelOperationId: 'op_go_parent' };
+    const executor = {
+      ...device,
+      channelOperationId: 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef',
+    };
     const { done } = relay(request({ llmExecutorJson: JSON.stringify(executor) }));
     const call = await asked();
-    expect(channel.sendLlmExecute).toHaveBeenCalledWith('op_go_parent', call);
+    expect(channel.sendLlmExecute).toHaveBeenCalledWith(
+      'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef',
+      call,
+    );
     expect(call.operationId).toBe(ids.turn);
     await upload(call, 1, [text('x')], { reason: 'done' });
     await done;

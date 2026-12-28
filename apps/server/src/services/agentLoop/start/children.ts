@@ -4,6 +4,7 @@ import { and, eq, notInArray, or, sql } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { endsWithGoDigest } from '@/database/utils/operationSource';
 import { subAgentSteerId, type TurnChild } from '@/server/services/aiAgent/subAgentRuns';
 
 import type { ChildLauncher, ChildParent } from '../host/children';
@@ -25,7 +26,7 @@ const serviceOf = async (db: LobeChatDatabase, operation: HostOperation) => {
 };
 
 /** The run an earlier try of the call started, on either engine. */
-async function startedRun(db: LobeChatDatabase, { operation }: ChildParent, turnId: string) {
+async function startedRun(db: LobeChatDatabase, { operation }: ChildParent, key: string) {
   const [run] = await db
     .select()
     .from(agentOperations)
@@ -33,10 +34,10 @@ async function startedRun(db: LobeChatDatabase, { operation }: ChildParent, turn
       and(
         eq(agentOperations.parentOperationId, operation.id),
         or(
-          eq(agentOperations.id, turnId),
+          endsWithGoDigest(key),
           // An external agent has an ID of its own. Its bridge names the call.
           sql`${agentOperations.metadata} -> '_hooks' @> ${JSON.stringify([
-            { webhook: { body: { childTurnId: turnId } } },
+            { webhook: { body: { childKey: key } } },
           ])}::jsonb`,
         ),
       ),
@@ -79,7 +80,7 @@ async function stopChild(db: LobeChatDatabase, operation: HostOperation) {
 
 function childOf(
   { dispatchId, operation, run }: ChildParent,
-  turnId: string,
+  key: string,
   isMember = false,
 ): TurnChild {
   const accepts = acceptedTurn(operation)?.followUpSettings;
@@ -93,6 +94,7 @@ function childOf(
         imageToolErrorCardAccepted: accepts?.acceptsImageToolErrorCard === true,
       },
     }),
+    key,
     kind: 'child',
     parentTurn: operation.id,
     rootAgentId: resolveRunRootAgentId({
@@ -100,7 +102,6 @@ function childOf(
       lineage: { ...run.lineage, parentOperationId: operation.parentOperationId ?? undefined },
     }),
     sourceId: dispatchId,
-    turnId,
   };
 }
 
@@ -112,20 +113,20 @@ export const childLauncher = (db: LobeChatDatabase): ChildLauncher => ({
   cancelSubAgent: async (params, parent) =>
     (await serviceOf(db, parent.operation)).cancelVirtualSubAgent(params),
 
-  startMember: async ({ turnId, ...params }, parent) => {
-    const earlier = await startedRun(db, parent, turnId);
+  startMember: async ({ key, ...params }, parent) => {
+    const earlier = await startedRun(db, parent, key);
     if (earlier)
       return { operationId: earlier.id, started: true, threadId: earlier.threadId ?? undefined };
     return (await serviceOf(db, parent.operation)).execGroupMember(
       params,
-      childOf(parent, turnId, true),
+      childOf(parent, key, true),
     );
   },
 
-  startSubAgent: async ({ turnId, ...params }, parent): Promise<ExecSubAgentResult> => {
+  startSubAgent: async ({ key, ...params }, parent): Promise<ExecSubAgentResult> => {
     const { dispatchId, operation } = parent;
     const { threadId, topicId } = params;
-    const earlier = await startedRun(db, parent, turnId);
+    const earlier = await startedRun(db, parent, key);
     if (earlier)
       return {
         assistantMessageId: acceptedTurn(earlier)?.assistantMessageId ?? '',
@@ -146,7 +147,7 @@ export const childLauncher = (db: LobeChatDatabase): ChildLauncher => ({
 
     return (await serviceOf(db, parent.operation)).execVirtualSubAgent(
       params,
-      childOf(parent, turnId),
+      childOf(parent, key),
     );
   },
 

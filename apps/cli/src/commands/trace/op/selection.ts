@@ -1,4 +1,5 @@
-import { InspectError, isOperationId, type StepSnapshot } from '@lobechat/agent-tracing';
+import { InspectError, type StepSnapshot } from '@lobechat/agent-tracing';
+import { isGoOperation } from '@lobechat/const/operationId';
 
 import { getTrpcClient, type TrpcClient } from '../../../api/client';
 
@@ -73,7 +74,7 @@ export async function loadTraceSelection(
   target: string | undefined,
   query: { stepIndex: number; compareTo?: number } | undefined,
 ): Promise<StepSnapshot[] | undefined> {
-  if (!target?.startsWith('op_go_') || !isOperationId(target) || !query) return;
+  if (!isGoOperation(target) || !query) return;
   for (const index of [query.stepIndex, query.compareTo])
     if (index !== undefined && !(Number.isSafeInteger(index) && index >= 0))
       throw new InspectError('Expected a non-negative step index.');

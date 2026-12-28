@@ -15,7 +15,7 @@ import { ABANDONED_OPERATION_TTL_MS } from '../topic/runningOperation';
 const userId = 'lost_go_user';
 const agentId = 'lost_go_agent';
 const topicId = 'lost_go_topic';
-const turnId = 'op_go_lost';
+const turnId = 'op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef';
 const db: LobeChatDatabase = await getTestDB();
 const model = new TopicModel(db, userId);
 

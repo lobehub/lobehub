@@ -85,7 +85,12 @@ describe('muxRegistry', () => {
       return new URL(InertWebSocket.dial.mock.lastCall![0]).searchParams.get('capabilities');
     };
     expect(await said({ engine: 'go-v1' })).toBe('go_llm_relay@1');
-    expect(await said({ engine: 'go-v1', observedOperationId: 'op_go_1' })).toBeNull();
+    expect(
+      await said({
+        engine: 'go-v1',
+        observedOperationId: 'op_1798459200000_agt_a_tpc_a_go_0123456789abcdef',
+      }),
+    ).toBeNull();
     // The previous engine asks every tab.
     expect(await said({})).toBeNull();
   });

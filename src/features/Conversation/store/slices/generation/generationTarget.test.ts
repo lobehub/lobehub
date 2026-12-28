@@ -61,7 +61,7 @@ describe('an existing topic keeps its engine across retry and approval entry poi
           () =>
             ({ pluginIntervention: { batchId: 'b', operationId, runtimeType: 'server' } }) as any,
         );
-    card('op_go_1');
+    card('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef');
     expect(await shouldUseGatewayResume(context, ['tool'], useChatStore.getState)).toBe(true);
     vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(undefined);
     expect(await shouldUseGatewayResume(context, ['tool'], useChatStore.getState)).toBe(false);

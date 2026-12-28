@@ -10,7 +10,7 @@ import { operationTiming } from './operationTiming';
 
 const db = await getTestDB();
 const owner = { userId: 'browser-timing-owner' };
-const id = 'op_go_718195b17155573cd9aab18342bc58be';
+const id = 'op_1798459200000_agt_a_tpc_b_go_718195b17155573cd9aab18342bc58be';
 const timing = { requestMs: 4, responseMs: 15, terminalMs: 800, appliedMs: 818 };
 const add = async (overrides: Record<string, unknown> = {}, status = 'done') => {
   await db.insert(users).values({ id: owner.userId });

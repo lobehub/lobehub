@@ -33,7 +33,7 @@ const { database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
-  process.env.REDIS_URL = process.env.LOOP_INTEROP_REDIS_URL;
+  process.env.REDIS_URL = process.env.AGENT_RUNTIME_INTEROP_REDIS_URL;
   process.env.REDIS_PREFIX = `sources-${process.pid}`;
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
@@ -45,7 +45,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 /** More than the prompt lists, and more than a list from before may have. */
 const many = 260;
@@ -59,7 +59,7 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
   beforeAll(async () => {
     redis = new Redis(redisUrl!);
     // Answers have the same IDs in every run of this file.
-    const left = await redis.keys(`loop:context:*:${userId}:*`);
+    const left = await redis.keys(`agent:context:*:${userId}:*`);
     if (left.length > 0) await redis.del(...left);
     players = await openPlayers(database, redisUrl!, redis);
   }, 300_000);
@@ -131,7 +131,7 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
   const kept = async (db: LobeChatDatabase) => {
     const ids = (await rowsOf(db)).map(({ id }) => id);
     const { snapshots } = await redisService.contextReplay.getMany(userId, ids);
-    const keys = await redis.keys(`loop:context:*:${userId}:*`);
+    const keys = await redis.keys(`agent:context:*:${userId}:*`);
     const found = new Map<string, ContextReplaySnapshot>(
       Object.values(snapshots).map((snapshot) => [snapshot.invocationId, snapshot]),
     );

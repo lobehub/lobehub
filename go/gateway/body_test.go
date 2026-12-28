@@ -11,12 +11,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // Nobody holds a connection with a body that does not come, whether the request
 // is refused, unknown or from one of our services.
 func TestABodyHasToArriveInTime(t *testing.T) {
-	cfg := Config{ServiceToken: rand.Text() + rand.Text(), JWTSecret: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text()}
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), AdminToken: rand.Text() + rand.Text()}
 	s := replica(t, cfg)
 	for name, c := range map[string]struct{ line, token string }{
 		"a revocation":           {"POST /internal/v1/revoke", cfg.ServiceToken},

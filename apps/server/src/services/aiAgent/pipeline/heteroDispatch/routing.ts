@@ -159,11 +159,15 @@ export const resolveHeteroRouting = async (
     // A share visitor's run never falls back to the cloud sandbox: it would
     // hold the creator's credentials in a box the visitor's prompt controls.
     // Nor does a run with caller tools: the sandbox runner cannot mount them.
+    // Codex there runs on the ChatGPT login kept for `deps.userId`, whose token
+    // works outside of LobeHub too, so a sender who may not use their devices
+    // (e.g. a stranger writing to the bot) does not get to prompt it either.
     sandboxExecutionAvailable:
       !shareGate &&
       !input.callerTools?.length &&
       input.builtinTools !== 'none' &&
-      supportsCloudHeterogeneousSandbox(heteroType),
+      supportsCloudHeterogeneousSandbox(heteroType) &&
+      (heteroType !== 'codex' || canUseDevice),
     trigger: requestTrigger,
     wakeableDeviceIds: wakeableCliDevices.map((device) => device.deviceId),
   };

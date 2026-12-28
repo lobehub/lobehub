@@ -25,7 +25,7 @@ afterEach(async () => {
 function fixture() {
   const request: ToolCallRequestMessage = {
     requestId: 'internal-gateway-id',
-    operationId: 'op_go_mcp',
+    operationId: 'op_1798459200000_agt_a_tpc_mcp_go_0123456789abcdef',
     timeout: 10000,
     completion: { toolCallId: 'call' },
     type: 'tool_call_request',
@@ -62,7 +62,7 @@ describe('authorized device MCP dispatch', () => {
           req.headers['x-workspace-id'] !== 'workspace' ||
           body.dispatchId !== 'dispatch' ||
           body.expiresAtMs !== 1_800_000_000_000 ||
-          body.turnId !== 'op_go_mcp' ||
+          body.turnId !== 'op_1798459200000_agt_a_tpc_mcp_go_0123456789abcdef' ||
           body.deviceId !== 'device' ||
           body.toolCallId !== 'call' ||
           ++claims > 1

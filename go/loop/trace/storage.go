@@ -7,11 +7,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,8 @@ const (
 	latestLimit = 64 << 10
 	// objectLimit is more than one partition of Redis holds for the uploader.
 	objectLimit = 80 << 20
+	// defaultRegion is that of LobeHub Server, see modules/S3.
+	defaultRegion = "us-east-1"
 )
 
 var (
@@ -60,12 +64,37 @@ func (b Bucket) valid() bool {
 		}
 	}
 	u, err := url.Parse(b.Endpoint)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Trim(u.EscapedPath(), "/") != "" {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Scheme != "https" && u.Scheme != "http" {
 		return false
 	}
-	local := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
-	return (u.Scheme == "https" || u.Scheme == "http" && local) && bucketName.MatchString(b.Name) && net.ParseIP(b.Name) == nil &&
+	return bucketName.MatchString(b.Name) && net.ParseIP(b.Name) == nil &&
 		!strings.Contains(b.Name, "..") && !strings.Contains(b.Name, ".-") && !strings.Contains(b.Name, "-.") && regionName.MatchString(b.Region)
+}
+
+// private is what the bucket of recordings needs beyond that. LobeHub's own files
+// go wherever it sends them.
+func (b Bucket) private() bool {
+	u, err := url.Parse(b.Endpoint)
+	if err != nil || strings.Trim(u.EscapedPath(), "/") != "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
+}
+
+// store is the same for all addresses of a service. A name is unique in AWS.
+func (b Bucket) store() string {
+	u, err := url.Parse(strings.ToLower(b.Endpoint))
+	if err != nil {
+		return ""
+	}
+	if strings.HasSuffix(u.Hostname(), ".amazonaws.com") {
+		return "aws"
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return u.Hostname() + ":" + port + strings.TrimRight(u.Path, "/")
 }
 
 func (b Bucket) open() *s3.Client {
@@ -326,35 +355,47 @@ func (s *segments) deletePage(ctx context.Context, root string, input *s3.ListOb
 	return aws.String(aws.ToString(page.NextContinuationToken)), nil
 }
 
-// FromEnv reads both buckets. Without any variable nothing is recorded.
+// FromEnv reads the bucket of recordings, and with it the one of LobeHub's files,
+// where finished traces go. Without the first nothing is recorded, and nobody
+// looks at the second. That one has the names and defaults of LobeHub Server, see
+// packages/env/src/file.ts.
 func FromEnv(env func(string) string) (recordings, snapshots *Bucket, err error) {
-	read := func(prefix string) (*Bucket, error) {
-		b, empty := &Bucket{}, true
-		for name, into := range map[string]*string{
-			"ENDPOINT": &b.Endpoint, "REGION": &b.Region, "BUCKET": &b.Name, "ACCESS_KEY_ID": &b.AccessKeyID, "SECRET_ACCESS_KEY": &b.SecretAccessKey,
-		} {
-			*into = env(prefix + name)
-			empty = empty && *into == ""
-		}
-		style := env(prefix + "ENABLE_PATH_STYLE")
-		if empty && style == "" {
-			return nil, nil
-		}
-		if style != "" {
-			if b.PathStyle, err = strconv.ParseBool(style); err != nil {
-				return nil, errors.New(prefix + "ENABLE_PATH_STYLE is not a boolean")
+	read := func(prefix string) (b *Bucket, missing []string) {
+		b = &Bucket{}
+		for _, one := range []struct {
+			name string
+			into *string
+		}{{"ENDPOINT", &b.Endpoint}, {"REGION", &b.Region}, {"BUCKET", &b.Name}, {"ACCESS_KEY_ID", &b.AccessKeyID}, {"SECRET_ACCESS_KEY", &b.SecretAccessKey}} {
+			if *one.into = env(prefix + one.name); *one.into == "" {
+				missing = append(missing, prefix+one.name)
 			}
 		}
-		if !b.valid() {
-			return nil, errors.New("invalid or incomplete " + prefix + "* configuration")
+		return b, missing
+	}
+	recordings, missing := read("AGENT_RUNTIME_S3_")
+	if *recordings == (Bucket{}) {
+		return nil, nil, nil
+	}
+	snapshots, others := read("S3_")
+	if snapshots.Region == "" {
+		snapshots.Region = defaultRegion
+		others = slices.DeleteFunc(others, func(name string) bool { return name == "S3_REGION" })
+	}
+	if missing = append(missing, others...); len(missing) > 0 {
+		return nil, nil, fmt.Errorf("recording traces needs the buckets of AGENT_RUNTIME_S3_* and S3_*, and these are missing: %s", strings.Join(missing, ", "))
+	}
+	if style := env("AGENT_RUNTIME_S3_ENABLE_PATH_STYLE"); style != "" {
+		if recordings.PathStyle, err = strconv.ParseBool(style); err != nil {
+			return nil, nil, errors.New("AGENT_RUNTIME_S3_ENABLE_PATH_STYLE is not a boolean")
 		}
-		return b, nil
 	}
-	if recordings, err = read("LOOP_TRACE_S3_"); err != nil {
+	snapshots.PathStyle = env("S3_ENABLE_PATH_STYLE") == "1"
+	if err := checkPair(recordings, snapshots); err != nil {
 		return nil, nil, err
 	}
-	if snapshots, err = read("LOOP_TRACE_R2_"); err != nil {
-		return nil, nil, err
+	// Services reach the store through this one, and browsers through the other.
+	if inside := env("S3_INTERNAL_ENDPOINT"); inside != "" {
+		snapshots.Endpoint = inside
 	}
 	return recordings, snapshots, checkPair(recordings, snapshots)
 }
@@ -362,17 +403,13 @@ func FromEnv(env func(string) string) (recordings, snapshots *Bucket, err error)
 // checkPair refuses a pair that would lose traces: recordings are deleted, the
 // snapshots must stay.
 func checkPair(recordings, snapshots *Bucket) error {
-	if (recordings == nil) != (snapshots == nil) {
-		return errors.New("LOOP_TRACE_S3_* and LOOP_TRACE_R2_* must be configured together")
-	}
-	if recordings == nil {
-		return nil
-	}
-	if !recordings.valid() || !snapshots.valid() {
-		return errors.New("invalid or incomplete trace bucket")
-	}
-	if recordings.Name == snapshots.Name && strings.EqualFold(strings.TrimSuffix(recordings.Endpoint, "/"), strings.TrimSuffix(snapshots.Endpoint, "/")) {
-		return errors.New("LOOP_TRACE_S3_* and LOOP_TRACE_R2_* must name different buckets")
+	switch {
+	case !recordings.valid() || !recordings.private():
+		return errors.New("invalid AGENT_RUNTIME_S3_* configuration")
+	case !snapshots.valid():
+		return errors.New("invalid S3_* configuration")
+	case recordings.Name == snapshots.Name && recordings.store() == snapshots.store():
+		return errors.New("AGENT_RUNTIME_S3_* and S3_* must name different buckets")
 	}
 	return nil
 }

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
+import { isGoOperation } from '@lobechat/const/operationId';
+
 import type { ExecutionSnapshot } from '../types';
 
 /**
@@ -54,7 +56,7 @@ export function parseOperationId(opId: string): {
 
 export function isOperationId(input: string): boolean {
   return (
-    /^op_go_[0-9a-f]{32}$/.test(input) ||
+    isGoOperation(input) ||
     (input.startsWith('op_') && input.includes('_agt_') && input.includes('_tpc_'))
   );
 }
@@ -105,7 +107,7 @@ export class RemoteSnapshotStore {
 
   async getCached(operationId: string): Promise<ExecutionSnapshot | null> {
     // An older CLI may have written a private export into a shared cwd.
-    if (operationId.startsWith('op_go_')) return null;
+    if (isGoOperation(operationId)) return null;
     try {
       const filePath = path.join(this.cacheDir, `${operationId}.json`);
       const content = await fs.readFile(filePath, 'utf8');
@@ -125,7 +127,12 @@ export class RemoteSnapshotStore {
       const entries = await fs.readdir(this.cacheDir);
       const suffix = '.json';
       return entries
-        .filter((f) => f.endsWith(suffix) && f.startsWith(prefix) && !f.startsWith('op_go_'))
+        .filter(
+          (f) =>
+            f.endsWith(suffix) &&
+            f.startsWith(prefix) &&
+            !isGoOperation(f.slice(0, -suffix.length)),
+        )
         .map((f) => f.slice(0, -suffix.length))
         .sort();
     } catch {
@@ -145,7 +152,7 @@ export class RemoteSnapshotStore {
     // before the rollout remain at the legacy `.json` key, so try the primary
     // URL first and fall back to the legacy sibling on any non-OK response.
     // A Go download is a signed URL for the caller's own session.
-    const isGo = operationId.startsWith('op_go_');
+    const isGo = isGoOperation(operationId);
     console.error(`↓ Downloading: ${isGo ? operationId : url}`);
     let res = await fetch(url);
     if (!res.ok && !isGo && url.endsWith(ZSTD_SUFFIX)) {

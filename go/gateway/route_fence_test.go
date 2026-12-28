@@ -7,11 +7,12 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 func TestRouteAdmissionFencesOldRoles(t *testing.T) {
 	key := func() string { return rand.Text() + rand.Text() }
-	cfg := Config{AgentRouteVersion: 9, DeviceRouteVersion: 4, JWTSecret: key(), ServiceToken: key(), HostURL: "http://127.0.0.1:1", ReceiptToken: key(), CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text()}
+	cfg := Config{AgentRouteVersion: 9, DeviceRouteVersion: 4, Keys: testticket.Keys(), ServiceToken: key(), HostURL: "http://127.0.0.1:1", ReceiptToken: key(), CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text()}
 	s := replica(t, cfg)
 	r := s.routeDescriptor()
 	if r.AgentAuthority != "go" || r.DeviceAuthority != "go" || r.AgentRouteVersion != 9 || r.DeviceRouteVersion != 4 {

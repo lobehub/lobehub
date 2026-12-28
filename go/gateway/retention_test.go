@@ -12,10 +12,11 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/lobehub/lobehub/go/agent/testpeer"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 func TestPublisherReplacementReleasesSilentWriter(t *testing.T) {
-	cfg := Config{ServiceToken: rand.Text() + rand.Text(), JWTSecret: rand.Text() + rand.Text(), MaxPublishers: 1}
+	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), MaxPublishers: 1}
 	for _, newEpoch := range []bool{false, true} {
 		t.Run(fmt.Sprintf("standalone/new-epoch=%t", newEpoch), func(t *testing.T) {
 			s := replica(t, cfg)
@@ -28,7 +29,7 @@ func TestPublisherReplacementReleasesSilentWriter(t *testing.T) {
 	})
 	t.Run("edge", func(t *testing.T) {
 		testpeer.Fixtures(t)
-		cfg.AgentBridge = &testpeer.Start(t, testpeer.Options{Role: "agent", TicketSecret: cfg.JWTSecret}).Config
+		cfg.AgentBridge = &testpeer.Start(t, testpeer.Options{Role: "agent"}).Config
 		s := replica(t, cfg)
 		testSilentWriter(t, s, s, true)
 	})
@@ -38,7 +39,7 @@ func testSilentWriter(t *testing.T, first, next *testServer, newEpoch bool) {
 	t.Helper()
 	ctx := t.Context()
 	init := first.init
-	init.OperationID = "op_go_reconnect"
+	init.OperationID = "op_1798459200000_agt_a_tpc_reconnect_go_0123456789abcdef"
 	init.Scope = "owner"
 	original := first.publisher(t, init)
 	invalid := init

@@ -10,6 +10,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 func TestInternalGatewayRoute(t *testing.T) {
@@ -27,7 +28,7 @@ func TestInternalGatewayRoute(t *testing.T) {
 		{link("agent", 2), link("device", 3), Route{"go-v1", "hybrid", "edge", "edge", 2, 3}},
 	} {
 		t.Run(tc.want.AgentAuthority+"-"+tc.want.DeviceAuthority, func(t *testing.T) {
-			cfg := Config{ServiceToken: key(), JWTSecret: key(), AdminToken: key(), AgentBridge: tc.agent, DeviceBridge: tc.device}
+			cfg := Config{ServiceToken: key(), Keys: testticket.Keys(), AdminToken: key(), AgentBridge: tc.agent, DeviceBridge: tc.device}
 			if tc.want.DeviceAuthority == "go" {
 				cfg.CheckpointRedisURL, cfg.DeploymentID = testredis.URL(t), rand.Text()
 				cfg.ReceiptToken = key()
@@ -63,7 +64,7 @@ func TestInternalGatewayRoute(t *testing.T) {
 			}
 			probe("", "", 401)
 			probe(cfg.AdminToken, "", 401)
-			probe(cfg.JWTSecret, "", 401)
+			probe(testticket.Browser(t, "owner"), "", 401)
 			probe(cfg.ServiceToken, "https://browser.invalid", 401)
 			probe(cfg.ServiceToken, "", 200)
 			if s.stats()["bridges"] != 0 {

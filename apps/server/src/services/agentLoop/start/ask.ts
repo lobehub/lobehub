@@ -139,7 +139,7 @@ export function askOf({ agent, deps, inherited, params, rootAgentId, turn }: Run
 
 const context = (deployment: LoopDeployment, turnId: string) => [
   'turn-ask',
-  deployment.LOOP_DEPLOYMENT_ID,
+  deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
   turnId,
 ];
 

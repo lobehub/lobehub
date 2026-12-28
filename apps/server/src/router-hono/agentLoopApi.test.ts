@@ -38,7 +38,7 @@ const receipt = {
   deviceId: 'device',
   dispatchId: 'dispatch',
   engine: 'go-v1',
-  operationId: 'op_go_local',
+  operationId: 'op_1798459200000_agt_a_tpc_local_go_0123456789abcdef',
   result: { success: true },
   toolCallId: 'call',
   userId: 'owner',
@@ -62,22 +62,22 @@ describe('device completion credentials on the shared callback', () => {
       APP_URL: 'http://localhost:3010',
       DEVICE_GATEWAY_SERVICE_TOKEN: legacy,
       INTERNAL_RPC_PORT: '3313',
-      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
-      LOOP_DEPLOYMENT_ID: 'local',
-      LOOP_DEVICE_RECEIPT_TOKEN: go,
-      LOOP_GATEWAY_JWT_SECRET: 'j'.repeat(32),
-      LOOP_GATEWAY_URL: 'http://localhost:8001/',
-      LOOP_SERVICE_TOKEN: 's'.repeat(32),
-      LOOP_WORKER_URL: 'http://localhost:8002/',
+      INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
+      JWKS_KEY: 'configured',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+      AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: go,
+      AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:8001/',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002/',
     }))
       vi.stubEnv(key, value);
     stored.turns = [];
   });
 
   it.each([
-    ['GET', '/views/op_go_local'],
-    ['POST', '/turns/op_go_local/commands'],
-    ['POST', '/turns/op_go_local/steer'],
+    ['GET', '/views/op_1798459200000_agt_a_tpc_local_go_0123456789abcdef'],
+    ['POST', '/turns/op_1798459200000_agt_a_tpc_local_go_0123456789abcdef/commands'],
+    ['POST', '/turns/op_1798459200000_agt_a_tpc_local_go_0123456789abcdef/steer'],
     ['POST', '/tickets/agent'],
     ['POST', '/device/mcp'],
     ['POST', '/internal/device-mcp'],
@@ -128,7 +128,7 @@ describe('device completion credentials on the shared callback', () => {
   });
 
   it('checks the legacy secret even when Go is disabled', async () => {
-    vi.stubEnv('LOOP_WORKER_URL', undefined);
+    vi.stubEnv('AGENT_RUNTIME_WORKER_URL', undefined);
     expect((await post(go)).status).toBe(401);
     vi.stubEnv('DEVICE_GATEWAY_SERVICE_TOKEN', undefined);
     expect((await post(legacy)).status).toBe(503);

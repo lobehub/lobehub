@@ -397,12 +397,15 @@ describe('topic action', () => {
       const { serverRow } = seedLeakedRow();
       const disconnect = vi.fn();
       const onThread = seedLeakedOp('execServerAgentRuntime', {
-        serverId: 'op_go_thread',
+        serverId: 'op_1798459200000_agt_a_tpc_thread_go_0123456789abcdef',
         threadId: 'thread-1',
       });
       useChatStore.setState({
         gatewayConnections: {
-          op_go_thread: { client: { disconnect }, status: 'connected' } as never,
+          op_1798459200000_agt_a_tpc_thread_go_0123456789abcdef: {
+            client: { disconnect },
+            status: 'connected',
+          } as never,
         },
       });
       const detail = vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(serverRow);
@@ -410,12 +413,16 @@ describe('topic action', () => {
       expect(await useChatStore.getState().settleAllUnbackedTopicRuns()).toBe(0);
       expect(detail).not.toHaveBeenCalled();
 
-      const onTopic = seedLeakedOp('execServerAgentRuntime', { serverId: 'op_go_topic' });
+      const onTopic = seedLeakedOp('execServerAgentRuntime', {
+        serverId: 'op_1798459200000_agt_a_tpc_topic_go_0123456789abcdef',
+      });
       const ofPreviousEngine = seedLeakedOp('execServerAgentRuntime', { threadId: 'thread-2' });
       expect(await useChatStore.getState().settleAllUnbackedTopicRuns()).toBe(2);
       const { gatewayConnections, operations } = useChatStore.getState();
       expect(operations[onThread].status).toBe('running');
-      expect(gatewayConnections.op_go_thread).toBeDefined();
+      expect(
+        gatewayConnections.op_1798459200000_agt_a_tpc_thread_go_0123456789abcdef,
+      ).toBeDefined();
       expect(disconnect).not.toHaveBeenCalled();
       expect(operations[onTopic].status).toBe('completed');
       expect(operations[ofPreviousEngine].status).toBe('completed');

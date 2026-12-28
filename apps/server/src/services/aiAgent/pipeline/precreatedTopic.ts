@@ -3,7 +3,6 @@ import type { ExecGroupAgentParams } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { TopicRepository } from '@/database/repositories/topic';
-import { opensOnGo } from '@/database/utils/agentEngine';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { AgentService } from '@/server/services/agent';
 import { toTitleText } from '@/utils/markdownToTxt';

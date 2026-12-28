@@ -43,6 +43,37 @@ export const TOKEN_TYPES = {
     purpose: 'hetero-operation',
   },
   'lobe-internal-call': { purpose: 'lobe-internal-call' },
+  // Tickets for the gateway of the agent loop, each good for one use (`go/verify/loop.go`).
+  'agent-runtime-browser': {
+    audience: 'urn:lobehub:agent-runtime:gateway',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-browser',
+  },
+  'agent-runtime-device': {
+    audience: 'urn:lobehub:agent-runtime:device',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-device',
+  },
+  'agent-runtime-file-version': {
+    audience: 'urn:lobehub:agent-runtime:file-version',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-file-version',
+  },
+  'agent-runtime-terminal': {
+    audience: 'urn:lobehub:agent-runtime:terminal',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-terminal',
+  },
+  'agent-runtime-terminal-rpc': {
+    audience: 'urn:lobehub:agent-runtime:terminal-rpc',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-terminal-rpc',
+  },
   'managed-device': { purpose: MANAGED_DEVICE_JWT_PURPOSE },
   'mcp-device-callback': {
     audience: 'urn:lobehub:mcp-device-callback',
