@@ -109,6 +109,6 @@ set("rev", rev, "nonce", ARGV[3], "seen", math.max(seen, next - 1), "size", ARGV
 if ARGV[12] == "1" then set("objects", 1) end
 if ARGV[7] ~= "" then set("phase", ARGV[7], "park", ARGV[8], "deadline", ARGV[9]) end
 -- Lost workers only add up while no step completes in between.
-if ARGV[10] == "1" then set("crashes", 0, "unread", 0) end
+if ARGV[10] == "1" then set("crashes", 0, "blamed", "", "unread", 0) end
 if untraced == 1 then set("untraced", rev) end
 return {"ok", rev, untraced}

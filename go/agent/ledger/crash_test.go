@@ -123,6 +123,23 @@ func TestAWorkerGivesUpWhatRedisStillRenewed(t *testing.T) {
 	}
 }
 
+// A step was completed since, so the lost lease does not count any more. The
+// excuse of its owner must not take back a later failure.
+func TestALateExcuseTakesBackNoLaterFailure(t *testing.T) {
+	f := setup(t)
+	l := New(f.db, Config{Deployment: f.dep, Worker: "w", Waits: []time.Duration{0, time.Hour}})
+	f.start(l, "t")
+	lost := f.claimed(l)
+	f.lose(l, "t")
+	c := f.claimed(l)
+	f.ok(c.Save(f.ctx, Change{Progress: true}))
+	f.ok(c.Broke(f.ctx))
+	f.ok(lost.Excuse(f.ctx))
+	if c = f.claimed(l); c.Crashes != 1 {
+		t.Fatalf("%d crashes", c.Crashes)
+	}
+}
+
 func TestAWorkerThatFailsCountsAtOnce(t *testing.T) {
 	f := setup(t)
 	l := New(f.db, Config{Deployment: f.dep, Worker: "w", Waits: []time.Duration{0, time.Hour}})
