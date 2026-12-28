@@ -27,6 +27,7 @@ import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCr
 import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import { SelectActionRow, SelectRowIcon } from '@/features/DeviceManager/SelectRow';
 import {
   devicePoolForAgent,
   ExecutionTargetIcon,
@@ -149,7 +150,7 @@ const EnvironmentTargetSelect = ({
 
   const renderRow = (icon: ReactNode, name: string, extra?: ReactNode) => (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, width: '100%' }}>
-      {icon}
+      <SelectRowIcon>{icon}</SelectRowIcon>
       <Text ellipsis weight={500}>
         {name}
       </Text>
@@ -256,10 +257,9 @@ const EnvironmentTargetSelect = ({
     ...groups.connected.map(deviceOption),
   ];
   const offlineExpanded = showOffline || !!search.trim();
-  // Group labels carry the rows that act instead of selecting: a press there
-  // must not reach the list, which would close it.
+  // Group labels carry the rows that act instead of selecting.
   const actionGroup = (content: ReactNode) => ({
-    label: <div onPointerDown={(event) => event.stopPropagation()}>{content}</div>,
+    label: <SelectActionRow>{content}</SelectActionRow>,
     options: [],
   });
 
@@ -352,11 +352,13 @@ const EnvironmentTargetSelect = ({
       ? [
           {
             label: (
-              <OfflineDevicesToggle
-                count={groups.offline.length}
-                expanded={offlineExpanded}
-                onToggle={() => setShowOffline((v) => !v)}
-              />
+              <SelectActionRow>
+                <OfflineDevicesToggle
+                  count={groups.offline.length}
+                  expanded={offlineExpanded}
+                  onToggle={() => setShowOffline((v) => !v)}
+                />
+              </SelectActionRow>
             ),
             options: offlineExpanded ? groups.offline.map(deviceOption) : [],
           },
@@ -378,7 +380,9 @@ const EnvironmentTargetSelect = ({
           navigate('/settings/devices');
         }}
       >
-        <Icon icon={SettingsIcon} />
+        <SelectRowIcon>
+          <Icon icon={SettingsIcon} />
+        </SelectRowIcon>
         {t('settingAgent.envPage.device.manageDevices')}
       </button>,
     ),
