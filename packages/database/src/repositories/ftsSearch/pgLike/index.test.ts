@@ -16,6 +16,7 @@ import {
 } from '../../../schemas/userMemories';
 import { workspaces } from '../../../schemas/workspace';
 import type { LobeChatDatabase } from '../../../type';
+import { describeFtsSearchAgentNameBehavior } from '../__tests__/agentNameBehavior';
 import { describeFtsSearchAgentTrashBehavior } from '../__tests__/agentTrashBehavior';
 import { describeFtsSearchFileContentBehavior } from '../__tests__/fileContentBehavior';
 import {
@@ -53,25 +54,7 @@ describe('FtsSearchRepo (pg_like)', () => {
   describeFtsSearchTimeRangeBehavior({ createRepo, db: serverDB, supportsCandidates: true });
   describeFtsSearchFileContentBehavior({ createRepo, db: serverDB });
   describeFtsSearchAgentTrashBehavior({ createRepo, db: serverDB });
-
-  it('finds name-only agents and shows their names for role matches', async () => {
-    await serverDB.delete(users);
-    await serverDB.insert(users).values([{ id: userId }, { id: otherUserId }]);
-    await serverDB.insert(agents).values([
-      { name: 'Garden Planner', userId },
-      { name: 'Garden Planner', userId: otherUserId },
-      { name: 'Kitchen Helper', title: 'Chef', userId },
-      { name: '  ', title: 'Baker', userId },
-    ]);
-    const repo = createRepo(serverDB, userId);
-
-    const byName = await repo.search({ query: 'garden', type: 'agent' });
-    expect(byName.map((item) => item.title)).toEqual(['Garden Planner']);
-    const byRole = await repo.search({ query: 'Chef', type: 'agent' });
-    expect(byRole.map((item) => item.title)).toEqual(['Kitchen Helper']);
-    const byTitle = await repo.search({ query: 'Baker', type: 'agent' });
-    expect(byTitle.map((item) => item.title)).toEqual(['Baker']);
-  });
+  describeFtsSearchAgentNameBehavior({ createRepo, db: serverDB });
 
   describe('LIKE wildcard escaping', () => {
     beforeEach(async () => {

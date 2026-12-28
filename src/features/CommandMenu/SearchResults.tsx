@@ -57,6 +57,7 @@ import {
 import { buildMessageSearchSnippet, formatSearchResultDate } from './utils/messageSnippet';
 import { type ValidSearchType } from './utils/queryParser';
 import { getResultGroupOrder } from './utils/resultGroupOrder';
+import { getSearchResultDisplayTitle } from './utils/searchResultTitle';
 import { taskResultStatusKey } from './utils/taskResults';
 import {
   getLocalGenerationTopicItemValue,
@@ -734,9 +735,10 @@ const SearchResults = memo<SearchResultsProps>(
       const typeLabel = getTypeLabel(result.type);
       const subtitle = getSubtitle(result);
       const isMessage = result.type === 'message';
-      const displayTitle = isMessage
-        ? result.topicTitle || t('cmdk.search.untitledTopic')
-        : result.title;
+      const displayTitle = getSearchResultDisplayTitle(result, {
+        defaultAgent: t('defaultAgent'),
+        untitledTopic: t('cmdk.search.untitledTopic'),
+      });
       const highlightedTitle = <HighlightedText query={searchQuery} text={displayTitle} />;
 
       // Hide type prefix when filtering by specific type

@@ -61,6 +61,7 @@ const readPgSearchReadiness = async (query) => {
       AND (index_relation.relname <> 'agents_bm25_idx' OR EXISTS (
         SELECT 1 FROM pg_attribute
         WHERE attrelid = index_record.indrelid AND attname = 'name'
+          AND NOT attisdropped
           AND attnum = ANY(index_record.indkey)
       ))
   `);
