@@ -37,6 +37,8 @@ const (
 	Strained   = 2
 	// SteerLimit counts the messages waiting here and in the public queue.
 	SteerLimit = 20
+	// SteerRoom is what the messages waiting here may take of Redis, compressed.
+	SteerRoom = 32 << 20
 )
 
 var (
@@ -332,7 +334,7 @@ func (l *Ledger) Start(ctx context.Context, r Request) (duplicate bool, err erro
 	if err = l.register(ctx, r.Turn, r.Group, l.cfg.Limit); err != nil {
 		return false, err
 	}
-	content, objects, err := l.pack(ctx, r.Turn, r.Content, strict)
+	content, objects, err := l.pack(ctx, ctx, r.Turn, r.Content, strict)
 	if err != nil {
 		return false, err
 	}

@@ -75,32 +75,19 @@ func (l *Ledger) Signal(ctx context.Context, s Signal) (Receipt, error) {
 		s.Meaning = s.Body
 	}
 	sum := digest(string(s.Kind) + "\x00" + s.Subject + "\x00" + string(s.Meaning))
-	body := s.Body
-	if len(body) >= large {
-		// Nothing has to be stored for a turn that takes no more.
-		phase, err := l.phase(ctx, s.Turn)
-		if err != nil {
-			return Receipt{}, err
-		}
-		if phase == "" {
-			return Receipt{Status: Missing}, nil
-		}
-		if phase == Finished {
-			body = nil
-		}
+	send := func(body []byte, mode string) (string, []any, error) {
+		return l.run(ctx, signalScript, s.Turn, s.ID, sum, body, string(s.Kind), s.Subject,
+			s.Queued, SteerLimit, proof, random(), s.Batch, s.Size, mode, SteerRoom)
 	}
-	to := moved
-	if s.Kind == Steer {
-		// What nobody took in is part of the last event, which Redis keeps as a
-		// whole. So a turn that is stopped can end without the object store.
-		to = kept
+	status, rest, err := wanted, []any(nil), error(nil)
+	if len(s.Body) >= large {
+		// Anybody can send again what is refused. So ask before it is stored. From
+		// here on the turn takes its objects along, whatever becomes of this one.
+		status, rest, err = send(nil, "ask")
 	}
-	body, objects, err := l.pack(ctx, s.Turn, body, to)
-	if err != nil {
-		return Receipt{}, err
+	if status == wanted && err == nil {
+		status, rest, err = l.store(ctx, s, send)
 	}
-	status, rest, err := l.run(ctx, signalScript, s.Turn, s.ID, sum, body, string(s.Kind), s.Subject,
-		s.Queued, SteerLimit, proof, random(), s.Batch, s.Size, objects)
 	if status == string(Accepted) || status == string(Duplicate) {
 		l.call(ctx, s.Turn)
 	}
@@ -125,6 +112,27 @@ func (l *Ledger) Signal(ctx context.Context, s Signal) (Receipt, error) {
 		return Receipt{}, unexpected(status)
 	}
 	return r, nil
+}
+
+// wanted is the answer to the question whether a turn takes a signal.
+const wanted = "wanted"
+
+func (l *Ledger) store(ctx context.Context, s Signal, send func(body []byte, mode string) (string, []any, error)) (string, []any, error) {
+	to := moved
+	if s.Kind == Steer {
+		// What nobody took in is part of the last event, which Redis keeps as a
+		// whole. So a turn that is stopped can end without the object store.
+		to = kept
+	}
+	body, objects, err := l.pack(ctx, ctx, s.Turn, s.Body, to)
+	if err != nil {
+		return "", nil, err
+	}
+	mode := ""
+	if objects {
+		mode = "objects"
+	}
+	return send(body, mode)
 }
 
 // Watch calls signaled with the ID of every turn that got a signal. Messages
