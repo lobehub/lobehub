@@ -10,7 +10,12 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useHeaderActionSize } from '@/styles/density';
 
-const SearchInput = memo(() => {
+interface SearchInputProps {
+  /** Tells the header when the field opens, so a narrow one can make room for it. */
+  onExpandedChange?: (expanded: boolean) => void;
+}
+
+const SearchInput = memo<SearchInputProps>(({ onExpandedChange }) => {
   const { t } = useTranslation('components');
   const headerActionSize = useHeaderActionSize(true);
   const [expanded, setExpanded] = useState(false);
@@ -29,14 +34,16 @@ const SearchInput = memo(() => {
   const handleExpand = useCallback(() => {
     setShowIcon(false);
     setExpanded(true);
+    onExpandedChange?.(true);
     setTimeout(() => inputRef.current?.focus(), 0);
-  }, []);
+  }, [onExpandedChange]);
 
   const handleCollapse = useCallback(() => {
     setExpanded(false);
     setLocalQuery('');
     setSearchQuery(null);
-  }, [setSearchQuery]);
+    onExpandedChange?.(false);
+  }, [onExpandedChange, setSearchQuery]);
 
   const handleBlur = useCallback(() => {
     if (!localQuery) {

@@ -2,7 +2,7 @@
 
 import { ActionIcon, confirmModal, cssVar, Flexbox, toast } from '@lobehub/ui';
 import { BookMinusIcon, FileBoxIcon, Trash2Icon } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -17,6 +17,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import AddButton from '../../Header/AddButton';
 import BatchActionsDropdown from '../ToolBar/BatchActionsDropdown';
@@ -58,6 +59,10 @@ const Header = memo(() => {
   ]);
   const { allowed: canEditResources, reason } = usePermission('edit_own_content');
   const isMobile = useIsMobile();
+  const mobile = isMobileSurface();
+  const [searching, setSearching] = useState(false);
+  // The open search field takes the place of the view controls on a phone.
+  const hideViewControls = isMobile && searching;
   const total = useFileStore((s) => s.total);
   const selectCount = getExplorerSelectedCount({
     selectAllState,
@@ -172,18 +177,24 @@ const Header = memo(() => {
       />
     </Flexbox>
   ) : !libraryId ? (
-    <Flexbox style={{ marginLeft: 4, minWidth: 0 }}>
-      <DriveCategoryTabs />
-    </Flexbox>
+    // On a phone the type switch has its own row below; the header names the page.
+    mobile ? undefined : (
+      <Flexbox style={{ marginLeft: 4, minWidth: 0 }}>
+        <DriveCategoryTabs />
+      </Flexbox>
+    )
   ) : (
     <Flexbox horizontal align={'center'} gap={4} style={{ marginLeft: 8 }}>
       <Breadcrumb category={category} knowledgeBaseId={libraryId} />
     </Flexbox>
   );
 
-  return (
+  const categoryRow = mobile && !libraryId && !hasSelected;
+
+  const header = (
     <NavHeader
       left={leftContent}
+      style={categoryRow ? undefined : { borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
       right={
         <>
           {/*
@@ -193,21 +204,38 @@ const Header = memo(() => {
             the chips live here instead, and a standing filter stays visible in
             both views.
           */}
-          {viewMode === 'list' && <SourceFilter />}
-          <SearchInput />
-          <SortDropdown />
-          <BatchActionsDropdown selectCount={selectCount} onActionClick={onActionClick} />
-          <ViewSwitcher />
+          {viewMode === 'list' && !hideViewControls && <SourceFilter />}
+          <SearchInput onExpandedChange={setSearching} />
+          {!hideViewControls && (
+            <>
+              <SortDropdown />
+              <BatchActionsDropdown selectCount={selectCount} onActionClick={onActionClick} />
+              <ViewSwitcher />
+            </>
+          )}
           <Flexbox style={{ marginLeft: isMobile ? 4 : 8 }}>
             {/* A phone header has no room for the labelled button. */}
             <AddButton iconOnly={isMobile} />
           </Flexbox>
         </>
       }
-      style={{
-        borderBottom: `1px solid ${cssVar.colorBorderSecondary}`,
-      }}
     />
+  );
+
+  if (!categoryRow) return header;
+
+  return (
+    <>
+      {header}
+      <Flexbox
+        flex={'none'}
+        paddingBlock={'0 8px'}
+        paddingInline={16}
+        style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
+      >
+        <DriveCategoryTabs />
+      </Flexbox>
+    </>
   );
 });
 

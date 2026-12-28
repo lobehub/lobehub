@@ -366,6 +366,8 @@ export default {
   'agentDocument.backToAgent': 'Back to {{name}}',
   'agentDocument.emptyDescription':
     'Pick a document from the panel on the right, or create a new one to get started.',
+  'agentDocument.emptyDescriptionMobile':
+    'Open the menu at the top left to pick a document, or create a new one to start editing.',
   'agentDocument.emptyTitle': 'No document open',
   'agentDocument.linkCopied': 'Link copied',
   'agentDocument.openAsPage': 'Open as full page',
