@@ -1,4 +1,7 @@
-/** In-memory stand-in for the plain Redis commands, with expiry on `Date.now()` (fake timers). */
+/**
+ * In-memory stand-in for the Redis commands of the topic summary (breaker and lease), with expiry on
+ * `Date.now()` (fake timers).
+ */
 export const createMemoryRedis = () => {
   const store = new Map<string, { expiresAt: number; value: string }>();
   const read = (key: string) => {
@@ -9,6 +12,11 @@ export const createMemoryRedis = () => {
 
   return {
     del: async (...keys: string[]) => keys.filter((key) => store.delete(key)).length,
+    /** Knows one script: delete the key if it still holds the caller's token. */
+    eval: async (script: string, _keys: number, key: string, token: string) => {
+      if (!script.includes("'DEL'")) throw new Error('memoryRedis: unknown script');
+      return read(key) === token ? Number(store.delete(key)) : 0;
+    },
     expire: async (key: string, seconds: number) => {
       const value = read(key);
       if (value === null) return 0;
