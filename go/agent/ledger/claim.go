@@ -403,7 +403,7 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 	objects := false
 	var set []any
 	for _, k := range slices.Sorted(maps.Keys(change.Set)) {
-		stored, outside, err := c.l.pack(ctx, c.Turn, change.Set[k], false)
+		stored, outside, err := c.l.pack(ctx, c.Turn, change.Set[k], moved)
 		if err != nil {
 			return errors.Join(ErrLost, err) // Only the end of the context gets here.
 		}

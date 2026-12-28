@@ -332,7 +332,7 @@ func (l *Ledger) Start(ctx context.Context, r Request) (duplicate bool, err erro
 	if err = l.register(ctx, r.Turn, r.Group, l.cfg.Limit); err != nil {
 		return false, err
 	}
-	content, objects, err := l.pack(ctx, r.Turn, r.Content, true)
+	content, objects, err := l.pack(ctx, r.Turn, r.Content, strict)
 	if err != nil {
 		return false, err
 	}

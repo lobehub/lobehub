@@ -69,10 +69,21 @@ func (l *Ledger) place(turn string) string {
 	return "agent-content/v1/" + keys.Escape(l.cfg.Deployment) + "/" + keys.Escape(turn) + "/"
 }
 
-// pack returns what Redis keeps for a value, and whether that names objects. With
-// strict set it fails when an object cannot be stored. Otherwise the value stays
-// in Redis then, because nobody could produce it again.
-func (l *Ledger) pack(ctx context.Context, turn string, value []byte, strict bool) (stored []byte, objects bool, err error) {
+// store says where a large value goes.
+type store int
+
+const (
+	// kept values stay in Redis, compressed.
+	kept store = iota
+	// moved ones go to the object store. When that fails they stay in Redis,
+	// because nobody could produce them again.
+	moved
+	// strict is for those that somebody can send again.
+	strict
+)
+
+// pack returns what Redis keeps for a value, and whether that names objects.
+func (l *Ledger) pack(ctx context.Context, turn string, value []byte, to store) (stored []byte, objects bool, err error) {
 	if len(value) < large && (len(value) == 0 || value[0] != packed) {
 		return value, false, nil
 	}
@@ -82,11 +93,11 @@ func (l *Ledger) pack(ctx context.Context, turn string, value []byte, strict boo
 		sum := sha256.Sum256(part)
 		one := piece{Sum: hex.EncodeToString(sum[:]), Size: len(part)}
 		body := packer.EncodeAll(part, nil)
-		if len(body) >= large && l.cfg.Objects != nil {
+		if to != kept && len(body) >= large && l.cfg.Objects != nil {
 			name := l.place(turn) + one.Sum + ".zst"
-			if err = l.put(ctx, name, body, strict); err == nil {
+			if err = l.put(ctx, name, body, to == strict); err == nil {
 				one.Object = name
-			} else if strict || ctx.Err() != nil {
+			} else if to == strict || ctx.Err() != nil {
 				return nil, false, fmt.Errorf("execution state: %w", err)
 			}
 		}
