@@ -710,8 +710,14 @@ export class GatewayActionImpl {
       fireSessionComplete({ authFailed: true });
     });
 
-    // v1 leaves the socket open on expiry. Disconnect if refresh fails so
-    // heartbeats and reconnects cannot outlive the operation.
+    // Handle expired-but-recoverable auth: the JWT is past `exp` but the op
+    // is still alive on the server. Refresh the token, hand it to the client,
+    // and reconnect. If the refresh itself fails (refresh API down, server
+    // refused refresh, etc.), fall back to terminal — leaving the op
+    // `running` would freeze the input. The server keeps the ws open after
+    // `auth_expired` to give the client a chance to recover, so we must
+    // explicitly `disconnect()` before completing — otherwise heartbeat and
+    // autoReconnect would keep running past the local op's lifetime.
     client.on('auth_expired', async () => {
       if (superseded) return;
       try {
@@ -773,7 +779,9 @@ export class GatewayActionImpl {
    * Dial the page-wide mux as soon as the user is in the app, so the session's
    * first run never pays the WebSocket handshake on its critical path —
    * `connectToGateway` then only sends a `subscribe` frame on the already-open
-   * socket. Safe to call repeatedly (`connect` is idempotent).
+   * socket. No-op when gateway mode is off or this client may not use the
+   * multiplexed transport (see `canUseGatewayProtocolV2`); safe to call repeatedly
+   * (`connect` is idempotent).
    */
   warmupGatewayMux = (engine?: AgentHarness): void => {
     const identity = warmupIdentity(engine);
@@ -797,6 +805,15 @@ export class GatewayActionImpl {
       topicId ? topicSelectors.getTopicById(topicId)(this.#get())?.metadata?.harness : undefined,
     );
 
+  /**
+   * Execute agent task via Gateway WebSocket.
+   * The dispatcher can select this transport for device execution even when Gateway mode is off.
+   */
+  /**
+   * Execute agent task via Gateway WebSocket.
+   * The backend creates user + assistant messages and the topic (if needed).
+   * Returns the result so the caller can handle topic switching.
+   */
   /**
    * Execute agent task via Gateway WebSocket.
    * The backend creates user + assistant messages and the topic (if needed),
@@ -839,8 +856,15 @@ export class GatewayActionImpl {
       throw new Error('[Gateway] Cannot execute agent: serverConfig.agentGatewayUrl is missing');
     }
 
-    // The message bucket may already carry the minted topic ID before creation.
+    // The EXECUTION context decides whether the server creates a topic. The
+    // message context can already carry the client-minted topic id (the send
+    // adopted it up front so the streamed messages land in the on-screen
+    // bucket) while the topic still has no server row.
     const isCreateNewTopic = !executionContext.topicId;
+    // "Start a new subtopic": the composer stages the thread client-side and the
+    // server materialises it as part of this run. Without forwarding the intent
+    // the turn persists onto the topic's main spine and the subtopic collapses
+    // back into the main chat.
 
     const initialTopicMetadata = resolveInitialTopicMetadata({
       callerTopicMetadata: optimisticTopic?.metadata ?? newTopicMetadata,
@@ -893,6 +917,8 @@ export class GatewayActionImpl {
           })
         : aiAgentService.execAgentTask({
             agentId: executionContext.agentId,
+            // Fresh sends only — resume flows never pass this, and the server drops
+            // it defensively on resume-like params anyway.
             clientIds,
             appContext: buildExecAppContext(this.#get, {
               executionContext,
@@ -937,7 +963,8 @@ export class GatewayActionImpl {
         ? { ...serverResult, operationId: serverResult.memberOperationId }
         : serverResult;
 
-    // Notify before UI synchronization so callers never delete an already attached file.
+    // Persistence is the ownership boundary. Notify before later UI synchronization awaits and
+    // before handling a late abort so callers never delete a file already attached server-side.
     try {
       onMessageAccepted?.();
     } catch (error) {
@@ -1058,7 +1085,8 @@ export class GatewayActionImpl {
       }
     }
 
-    // A failed dispatch has no token and must never be marked running again.
+    // A run the server failed at dispatch is already settled and has no token;
+    // treating it as started wrote `running` back over that settlement.
     const failedBeforeStart = result.success === false && result.status === 'error';
     if (!isCreateNewTopic && (cancelledAfterPersistence || failedBeforeStart)) {
       try {
@@ -1257,7 +1285,11 @@ export class GatewayActionImpl {
         );
     }
 
-    // Target the accepted operation, even when the topic was upgraded mid-run.
+    // When the local operation is cancelled (e.g. user clicks stop), forward
+    // the interrupt directly to the server via the existing tRPC endpoint.
+    // Closure captures `result.operationId` (the server-side id) so we don't
+    // depend on any metadata lookup. The returned promise preserves an
+    // unconfirmed device shutdown so Send now can keep its queued message.
     this.#get().onOperationCancel(gatewayOpId, async () => {
       const { operationId, topicId } = result;
       await interruptGatewayTaskOrThrow({ operationId, topicId }, result, {
@@ -1595,6 +1627,9 @@ export class GatewayActionImpl {
 
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);
     void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
+
+    // Forward local-op cancellation to the server-side agent loop via tRPC.
+    // See note in executeGatewayAgent for details.
     this.#get().onOperationCancel(gatewayOpId, async () => {
       await interruptGatewayTaskOrThrow({ operationId }, params, { agentShareId, topicId });
       if (agentShareId || independentThread) return;

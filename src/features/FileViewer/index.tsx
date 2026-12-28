@@ -1,14 +1,16 @@
 'use client';
 
+import { getModelFormat } from '@lobechat/utils/modelPreview';
 import { Center } from '@lobehub/ui';
 import type { CSSProperties, JSXElementConstructor, ReactNode } from 'react';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
 
 import AsyncError from '@/components/AsyncError';
 import PdfPageSkeleton from '@/components/Skeleton/PdfPage';
 import { type FileListItem } from '@/types/files';
 
 import { getFileKind } from './fileKind';
+import FileLoading from './FileLoading';
 import NotSupport from './NotSupport';
 import AudioViewer from './Renderer/Audio';
 import CodeViewer from './Renderer/Code';
@@ -19,6 +21,8 @@ import MSDocViewer from './Renderer/MSDoc';
 import type { PDFViewerProps } from './Renderer/PDF';
 import { preloadPDFRenderer } from './Renderer/PDF/loader';
 import VideoViewer from './Renderer/Video';
+
+const ModelViewer = lazy(() => import('./Renderer/Model'));
 
 interface FileViewerProps extends FileListItem {
   className?: string;
@@ -97,6 +101,20 @@ const FileViewer = memo<FileViewerProps>((props) => {
       }
 
       return <PdfPageSkeleton />;
+    }
+    case 'model': {
+      const format = getModelFormat(name, fileType);
+      if (!format || !url) return <NotSupport fileName={name} style={style} url={url} />;
+
+      return (
+        <Suspense fallback={<FileLoading fileName={name} fileType={fileType} />}>
+          <ModelViewer
+            fallback={(tooLarge) => <NotSupport fileName={name} tooLarge={tooLarge} url={url} />}
+            format={format}
+            source={url}
+          />
+        </Suspense>
+      );
     }
     case 'image': {
       return (
