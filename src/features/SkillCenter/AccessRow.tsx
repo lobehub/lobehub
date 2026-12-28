@@ -25,21 +25,23 @@ const AccessRow = ({ assistants, canEdit, card }: AccessRowProps) => {
 
   return (
     <Flexbox horizontal align={'center'} gap={12}>
-      <Text fontSize={13} style={{ flex: 1, minWidth: 0 }} type={'secondary'}>
+      <Text fontSize={13} style={{ flex: 'none' }} type={'secondary'}>
         {t('skillCenter.access.title')}
       </Text>
-      {used ? (
-        <AgentIcons
-          agents={card.agents}
-          assistantIds={card.assistantIds}
-          assistants={assistants}
-          max={MAX_ASSISTANTS}
-        />
-      ) : (
-        <Text fontSize={13} type={'secondary'}>
-          {t('skillCenter.access.nobody')}
-        </Text>
-      )}
+      <Flexbox horizontal align={'center'} flex={1} style={{ minWidth: 0 }}>
+        {used ? (
+          <AgentIcons
+            agents={card.agents}
+            assistantIds={card.assistantIds}
+            assistants={assistants}
+            max={MAX_ASSISTANTS}
+          />
+        ) : (
+          <Text ellipsis fontSize={13}>
+            {t('skillCenter.access.nobody')}
+          </Text>
+        )}
+      </Flexbox>
       {canEdit && (
         <AccessMenu assistants={assistants} card={card}>
           <Button size={'small'} variant={'secondary'}>

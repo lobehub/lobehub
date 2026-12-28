@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getAgentSkill: vi.fn(),
   locateAgentSkill: vi.fn(),
   listAgentSkills: vi.fn(),
+  listVersions: vi.fn(),
   moveSkillToAgent: vi.fn(),
   promoteAgentSkill: vi.fn(),
   registryConstructor: vi.fn(),
@@ -50,6 +51,11 @@ vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
 vi.mock('@/database/models/agentSkill', () => ({
   AgentSkillModel: class {
     findById = mocks.findLibrarySkill;
+  },
+}));
+vi.mock('@/database/models/agentSkillRegistry', () => ({
+  AgentSkillRegistryModel: class {
+    listVersions = mocks.listVersions;
   },
 }));
 vi.mock('@/database/repositories/agentSkillDeletion', () => ({
@@ -238,6 +244,43 @@ describe('agentSkills.getAgentOwned', () => {
     await expect(
       caller().getAgentOwned({ agentId: 'agent-1', id: 'missing' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('agentSkills.listVersions', () => {
+  it('lists the versions of a library skill with what people read', async () => {
+    const version = { createdAt: updatedAt, origin: { kind: 'cli' }, skillId: 'skl_lib' };
+    mocks.findLibrarySkill.mockResolvedValue({ id: 'skl_lib' });
+    mocks.listVersions.mockResolvedValue([
+      { ...version, id: 'v2', note: 'correct: fix the query', summary: null, version: 2 },
+      { ...version, id: 'v1', note: 'internal', summary: 'First version', version: 1 },
+    ]);
+
+    await expect(caller().listVersions({ id: 'skl_lib' })).resolves.toEqual([
+      {
+        createdAt: updatedAt,
+        id: 'v2',
+        note: 'fix the query',
+        origin: { kind: 'cli' },
+        version: 2,
+      },
+      {
+        createdAt: updatedAt,
+        id: 'v1',
+        note: 'First version',
+        origin: { kind: 'cli' },
+        version: 1,
+      },
+    ]);
+  });
+
+  it('answers NOT_FOUND for a skill the library read does not show, its history unread', async () => {
+    mocks.findLibrarySkill.mockResolvedValue(undefined);
+
+    await expect(caller().listVersions({ id: 'skl_hidden' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(mocks.listVersions).not.toHaveBeenCalled();
   });
 });
 

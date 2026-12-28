@@ -17,14 +17,29 @@ interface PanelHeroProps {
   menu?: PortalMoreMenuConfig;
   name: string;
   title: string;
+  /** The version on screen, when it keeps versions. */
+  version?: number | null;
 }
 
 /** What a skill is, at the top of its panel. */
-const PanelHero = ({ category, children, description, menu, name, title }: PanelHeroProps) => (
+const PanelHero = ({
+  category,
+  children,
+  description,
+  menu,
+  name,
+  title,
+  version,
+}: PanelHeroProps) => (
   <Flexbox gap={12}>
     <Flexbox horizontal align={'center'} gap={12}>
       <SkillIcon category={category} size={ICON_DISPLAY_SIZE.lg} />
       <SkillName name={name} size={'large'} title={title} />
+      {!!version && (
+        <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+          v{version}
+        </Text>
+      )}
       <PortalMoreMenu config={menu} />
     </Flexbox>
     {description && (

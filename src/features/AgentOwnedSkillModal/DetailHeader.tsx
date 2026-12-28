@@ -17,7 +17,8 @@ export interface AgentOwnedSkillDetailHeaderProps {
   /** The readable title, for a library skill: it has no detail to load here. */
   knownTitle?: string;
   skillId: string;
-  viewStore: AgentOwnedSkillDetailViewStore;
+  /** Switches the body to the version history; left out where that is a tab of the body. */
+  viewStore?: AgentOwnedSkillDetailViewStore;
 }
 
 // The modal header is its drag handle; keep a press on the button from starting a drag.
@@ -30,7 +31,7 @@ interface VersionsToggleProps {
 }
 
 /** Switches the body between `SKILL.md` and the version history; nothing until the detail loads. */
-export const AgentOwnedSkillVersionsToggle = memo<VersionsToggleProps>(
+const AgentOwnedSkillVersionsToggle = memo<VersionsToggleProps>(
   ({ agentId, skillId, viewStore }) => {
     const { t } = useTranslation('chat');
     // The body fetches the detail; this only reads what it loaded.
@@ -83,7 +84,13 @@ const AgentOwnedSkillDetailHeader = memo<AgentOwnedSkillDetailHeaderProps>(
             </Text>
           )}
         </Flexbox>
-        <AgentOwnedSkillVersionsToggle agentId={agentId} skillId={skillId} viewStore={viewStore} />
+        {viewStore && (
+          <AgentOwnedSkillVersionsToggle
+            agentId={agentId}
+            skillId={skillId}
+            viewStore={viewStore}
+          />
+        )}
       </Flexbox>
     );
   },

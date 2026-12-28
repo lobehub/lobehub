@@ -9,7 +9,7 @@ import { HistoryIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { AgentOwnedSkillDetail } from '@/services/skill';
+import type { SkillVersion } from '@/services/skill';
 
 dayjs.extend(relativeTime);
 
@@ -53,15 +53,16 @@ const styles = stylex.create({
   time: {
     flexShrink: 0,
     paddingBlockStart: 3,
-    textAlign: 'end',
-    width: 128,
+    width: 100,
   },
 });
 
 /** A skill's published versions, newest first: when on the left, which version and why on the right. */
-const VersionTimeline = memo<{ skill: AgentOwnedSkillDetail }>(({ skill }) => {
+const VersionTimeline = memo<{
+  latestVersion?: number | null;
+  versions: readonly SkillVersion[];
+}>(({ latestVersion, versions }) => {
   const { t } = useTranslation('chat');
-  const { versions } = skill;
 
   if (versions.length === 0)
     return (
@@ -71,9 +72,9 @@ const VersionTimeline = memo<{ skill: AgentOwnedSkillDetail }>(({ skill }) => {
     );
 
   return (
-    <Flexbox flex={1} paddingBlock={16} paddingInline={24} style={{ overflowY: 'auto' }}>
+    <Flexbox flex={1} paddingBlock={16} paddingInline={16} style={{ overflowY: 'auto' }}>
       {versions.map((version, index) => {
-        const current = version.version === skill.latestVersion;
+        const current = version.version === latestVersion;
         const createdAt = dayjs(version.createdAt);
         const first = index === 0;
         const last = index === versions.length - 1;
@@ -113,6 +114,6 @@ const VersionTimeline = memo<{ skill: AgentOwnedSkillDetail }>(({ skill }) => {
   );
 });
 
-VersionTimeline.displayName = 'AgentOwnedSkillVersionTimeline';
+VersionTimeline.displayName = 'SkillVersionTimeline';
 
 export default VersionTimeline;

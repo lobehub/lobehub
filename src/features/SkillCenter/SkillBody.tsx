@@ -7,8 +7,8 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import DelayedFallback from '@/components/Skeleton/Delayed';
-import { SkillContentSkeleton } from '@/components/Skeleton/SkillPage';
-import SkillViewer from '@/features/SkillViewer';
+import { SkillTabsSkeleton } from '@/components/Skeleton/SkillPage';
+import SkillTabs from '@/features/SkillViewer/SkillTabs';
 import { useElectronStore } from '@/store/electron';
 import { skillSyncSelectors } from '@/store/electron/selectors';
 import { useToolStore } from '@/store/tool';
@@ -17,12 +17,12 @@ import { flattenSkillFiles, librarySkillMarkdown } from './librarySkillContent';
 
 const Pending = ({ error, onRetry }: { error?: unknown; onRetry: () => unknown }) =>
   error ? (
-    <Center flex={1}>
+    <Center flex={1} paddingBlock={24}>
       <AsyncError error={error} variant={'block'} onRetry={() => void onRetry()} />
     </Center>
   ) : (
     <DelayedFallback>
-      <SkillContentSkeleton />
+      <SkillTabsSkeleton />
     </DelayedFallback>
   );
 
@@ -40,11 +40,12 @@ export const LibrarySkillBody = ({ id }: { id: string }) => {
 
   if (!skill) return <Pending error={error} onRetry={revalidate} />;
   return (
-    <SkillViewer
+    <SkillTabs
       content={librarySkillMarkdown(skill)}
       entityId={`library-skill:${skill.id}:${new Date(skill.updatedAt).getTime()}`}
       files={files}
-      filesPosition={'start'}
+      latestVersion={skill.latestVersion}
+      versions={data?.versions}
     />
   );
 };
@@ -68,12 +69,11 @@ export const LocalSkillBody = ({ dir }: { dir: string }) => {
 
   if (!content) return <Pending error={error} onRetry={revalidate} />;
   return (
-    <SkillViewer
+    <SkillTabs
       content={content.skillMd}
       // A folder has no revision: what it says tells a saved edit apart.
       entityId={`local-skill:${dir}:${content.skillMd}`}
       files={files}
-      filesPosition={'start'}
     />
   );
 };

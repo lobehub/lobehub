@@ -20,7 +20,6 @@ import { useSkillSyncRun } from '../SkillSync/useSkillSync';
 import AccessRow from './AccessRow';
 import MoveToAssistantNote from './MoveToAssistantNote';
 import PanelHero from './PanelHero';
-import PanelLayout from './PanelLayout';
 import { PanelContent } from './SidePanel';
 import { LibrarySkillBody, LocalSkillBody } from './SkillBody';
 import type { SkillCardData } from './skillCards';
@@ -81,72 +80,69 @@ const SkillPanel = ({ assistants, card, onClose, viewedFrom }: SkillPanelProps) 
       }
       onClose={onClose}
     >
-      <PanelLayout
-        intro={
-          <>
-            <PanelHero
-              description={card.description}
-              menu={menu}
-              name={card.name}
+      <Flexbox flex={'none'} gap={16} paddingBlock={'16px 8px'} paddingInline={16}>
+        <PanelHero
+          description={card.description}
+          menu={menu}
+          name={card.name}
+          title={card.title}
+          // A folder on this computer has no version of its own.
+          version={dir ? undefined : item?.latestVersion}
+        >
+          <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
+            <StatusLabel card={card} />
+            {view.action === 'upload' && entry?.dir && (
+              <Button
+                loading={run.running}
+                size={'small'}
+                variant={'secondary'}
+                onClick={() => run.upload({ dirs: [entry.dir!] })}
+              >
+                {t(item ? 'skillCenter.action.uploadChanges' : 'skillCenter.action.upload')}
+              </Button>
+            )}
+            {view.action === 'download' && entry?.id && (
+              <Button
+                loading={run.running}
+                size={'small'}
+                variant={'secondary'}
+                onClick={() => run.download({ ids: [entry.id!] })}
+              >
+                {t(
+                  card.status === 'cloudChanges'
+                    ? 'skillCenter.action.update'
+                    : 'skillSync.action.download',
+                )}
+              </Button>
+            )}
+          </Flexbox>
+        </PanelHero>
+        <SyncNote
+          card={card}
+          options={options}
+          run={run}
+          version={version}
+          onVersionChange={setPicked}
+        />
+        {viewedFrom?.mine &&
+          item &&
+          canEdit &&
+          card.assistantIds.includes(viewedFrom.id) &&
+          isManageable(item.userId) && (
+            <MoveToAssistantNote
+              assistant={viewedFrom}
+              skillId={item.id}
               title={card.title}
-            >
-              <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-                <StatusLabel card={card} />
-                {view.action === 'upload' && entry?.dir && (
-                  <Button
-                    loading={run.running}
-                    size={'small'}
-                    variant={'secondary'}
-                    onClick={() => run.upload({ dirs: [entry.dir!] })}
-                  >
-                    {t(item ? 'skillCenter.action.uploadChanges' : 'skillCenter.action.upload')}
-                  </Button>
-                )}
-                {view.action === 'download' && entry?.id && (
-                  <Button
-                    loading={run.running}
-                    size={'small'}
-                    variant={'secondary'}
-                    onClick={() => run.download({ ids: [entry.id!] })}
-                  >
-                    {t(
-                      card.status === 'cloudChanges'
-                        ? 'skillCenter.action.update'
-                        : 'skillSync.action.download',
-                    )}
-                  </Button>
-                )}
-              </Flexbox>
-            </PanelHero>
-            <SyncNote
-              card={card}
-              options={options}
-              run={run}
-              version={version}
-              onVersionChange={setPicked}
+              onMoved={onClose}
             />
-            {viewedFrom?.mine &&
-              item &&
-              canEdit &&
-              card.assistantIds.includes(viewedFrom.id) &&
-              isManageable(item.userId) && (
-                <MoveToAssistantNote
-                  assistant={viewedFrom}
-                  skillId={item.id}
-                  title={card.title}
-                  onMoved={onClose}
-                />
-              )}
-            <AccessRow assistants={assistants} canEdit={canEdit} card={card} />
-          </>
-        }
-      >
-        {dir ? (
-          <LocalSkillBody dir={dir} key={dir} />
-        ) : (
-          item && <LibrarySkillBody id={item.id} key={item.id} />
-        )}
-      </PanelLayout>
+          )}
+        <AccessRow assistants={assistants} canEdit={canEdit} card={card} />
+      </Flexbox>
+      {dir ? (
+        <LocalSkillBody dir={dir} key={dir} />
+      ) : (
+        item && <LibrarySkillBody id={item.id} key={item.id} />
+      )}
     </PanelContent>
   );
 };
