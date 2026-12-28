@@ -149,6 +149,7 @@ describe('buildAgentProfileTabOptions', () => {
 
     expect(options.map((option) => option.value)).toEqual([
       'profile',
+      'character',
       'instruction',
       'knowledge',
       'engine',
@@ -175,6 +176,7 @@ describe('buildAgentProfileTabOptions', () => {
 
     expect(options.map((option) => option.value)).toEqual([
       'profile',
+      'character',
       'instruction',
       'knowledge',
       'engine',
@@ -242,6 +244,7 @@ describe('buildAgentProfileTabOptions', () => {
 
     expect(options.map((option) => option.value)).toEqual([
       'profile',
+      'character',
       'instruction',
       'knowledge',
       'engine',
@@ -346,6 +349,7 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
 
     expect(options.map((option) => option.value)).toEqual([
       'profile',
+      'character',
       'engine',
       'environment',
       'channel',
@@ -362,6 +366,7 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
 
     expect(options.map((option) => option.value)).toEqual([
       'profile',
+      'character',
       'instruction',
       'engine',
       'environment',
@@ -378,7 +383,12 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       mailSupported: true,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['profile', 'engine', 'inbox']);
+    expect(options.map((option) => option.value)).toEqual([
+      'profile',
+      'character',
+      'engine',
+      'inbox',
+    ]);
   });
 
   it('keeps mail, IM bots or statistics on a hosted agent only while it owns the current page', () => {
@@ -656,7 +666,6 @@ describe('character card and graph tabs', () => {
         ...base,
         active: 'profile',
         canConfigure: true,
-        characterSupported: true,
       }),
     );
 
@@ -671,7 +680,6 @@ describe('character card and graph tabs', () => {
         ...base,
         active: 'profile',
         canConfigure: true,
-        characterSupported: true,
         graphSupported: true,
       }),
     );
@@ -708,7 +716,6 @@ describe('character card and graph tabs', () => {
       ...base,
       active: 'profile',
       canConfigure: true,
-      characterSupported: true,
       heterogeneous: true,
     });
 
@@ -716,8 +723,7 @@ describe('character card and graph tabs', () => {
   });
 
   it.each([
-    ['character', { canConfigure: false, characterSupported: true }],
-    ['character', { canConfigure: true, characterSupported: false }],
+    ['character', { canConfigure: false }],
     ['graph', { canConfigure: false, graphSupported: true }],
     ['graph', { canConfigure: true, graphSupported: false }],
   ] as const)('leaves %s out when its gate is closed', (tab, gate) => {

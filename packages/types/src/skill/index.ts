@@ -45,8 +45,8 @@ export interface BuiltinSkill {
   content: string;
   /**
    * The user cannot open the skill: not its activation result in the conversation,
-   * nor its row in the agent's skill list. Display only: the text is still stored in
-   * the message.
+   * nor its row in the agent's skill list, nor a reference it read. Display only:
+   * the text is still stored in the message.
    */
   contentPrivate?: boolean;
   description: string;

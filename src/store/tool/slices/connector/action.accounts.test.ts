@@ -206,6 +206,7 @@ describe('connector account store actions', () => {
   ])('allows multiple accounts on a %s %s OAuth connector: %s', (sourceType, type, allowed) => {
     expect(
       supportsMultipleConnectorAccounts({
+        metadata: null,
         authKind: 'oauth2',
         sourceType,
         mcpConnectionType: type as 'http',
@@ -215,6 +216,7 @@ describe('connector account store actions', () => {
   it('limits multiple accounts to OAuth connectors', () => {
     expect(
       supportsMultipleConnectorAccounts({
+        metadata: null,
         authKind: 'bearer',
         sourceType: 'custom',
         mcpConnectionType: 'http',
@@ -243,5 +245,75 @@ describe('connector account store actions', () => {
       useToolStore.getState().connectConnectorAccount('c1', { signal: abort.signal }),
     ).rejects.toMatchObject({ reason: 'dismissed' });
     expect(lambdaClient.connector.startOAuth.mutate).not.toHaveBeenCalled();
+  });
+
+  describe('of a Composio app', () => {
+    const composioApp = (ids: string[], extra = {}) => ({
+      ...connector(ids),
+      authKind: 'oauth2',
+      identifier: 'gmail',
+      metadata: { composio: { connectedAccountId: 'ca_1' } },
+      sourceType: 'marketplace',
+      ...extra,
+    });
+    const refreshComposioConnections = vi.fn();
+    const forgetComposioConnection = vi.fn();
+    beforeEach(async () => {
+      refreshComposioConnections.mockResolvedValue(undefined);
+      useToolStore.setState({ forgetComposioConnection, refreshComposioConnections });
+      vi.mocked(lambdaClient.connector.list.query).mockResolvedValue([
+        composioApp(['a', 'b']),
+      ] as never);
+      await useToolStore.getState().fetchConnectors();
+    });
+
+    it('can hold several', () => {
+      expect(supportsMultipleConnectorAccounts(composioApp(['a']) as never)).toBe(true);
+      expect(
+        supportsMultipleConnectorAccounts(composioApp(['a'], { metadata: null }) as never),
+      ).toBe(false);
+    });
+
+    it('re-reads the Composio list, whose entry is the first account', async () => {
+      await useToolStore.getState().removeConnectorAccount('c1', 'a');
+      expect(refreshComposioConnections).toHaveBeenCalledOnce();
+      expect(forgetComposioConnection).not.toHaveBeenCalled();
+    });
+
+    it('does not report a stored account as failed when that re-read fails', async () => {
+      refreshComposioConnections.mockRejectedValue(new Error('offline'));
+      await expect(
+        useToolStore.getState().reauthorizeConnectorAccount('c1', 'a'),
+      ).resolves.toMatchObject({ outcome: 'reauthorized' });
+    });
+
+    it('drops the entry when the last account took the app with it', async () => {
+      vi.mocked(lambdaClient.connector.list.query).mockResolvedValue([]);
+      await useToolStore.getState().removeConnectorAccount('c1', 'a');
+      expect(forgetComposioConnection).toHaveBeenCalledWith('gmail');
+      expect(refreshComposioConnections).not.toHaveBeenCalled();
+    });
+
+    it('leaves the lists alone once the user moved to another workspace', async () => {
+      const scope = vi.spyOn(cacheScope, 'get');
+      vi.mocked(lambdaClient.connector.deleteLink.mutate).mockImplementationOnce((async () => {
+        scope.mockReturnValue('user:other-workspace');
+      }) as never);
+      vi.mocked(lambdaClient.connector.list.query).mockResolvedValue([]);
+      await useToolStore.getState().removeConnectorAccount('c1', 'a');
+      scope.mockRestore();
+      expect(forgetComposioConnection).not.toHaveBeenCalled();
+      expect(refreshComposioConnections).not.toHaveBeenCalled();
+    });
+
+    it("leaves the user's own entry alone for an agent's connection", async () => {
+      vi.mocked(lambdaClient.connector.list.query).mockResolvedValue([
+        composioApp(['a', 'b'], { agentId: 'agent-1' }),
+      ] as never);
+      await useToolStore.getState().fetchConnectors();
+      await useToolStore.getState().removeConnectorAccount('c1', 'a');
+      expect(refreshComposioConnections).not.toHaveBeenCalled();
+      expect(forgetComposioConnection).not.toHaveBeenCalled();
+    });
   });
 });

@@ -8,6 +8,7 @@
  */
 export const TRACING_SCENARIOS = {
   AgentCharacterCard: 'agent_character_card',
+  AgentCoverPlace: 'agent_cover_place',
   AgentSignal: 'agent_signal',
   AgentSpeakingLines: 'agent_speaking_lines',
   AgentVoiceSetup: 'agent_voice_setup',

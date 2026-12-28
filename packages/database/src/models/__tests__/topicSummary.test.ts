@@ -180,6 +180,38 @@ describe('TopicSummaryModel', () => {
     expect(result).toEqual([]);
   });
 
+  it('excludes hidden system topics from candidates, even when forced', async () => {
+    const createdAt = new Date('2026-07-31T00:00:00Z');
+    await db.insert(topics).values([
+      { createdAt, id: 'chat', trigger: 'chat', userId },
+      { createdAt, id: 'no-trigger', userId },
+      { createdAt, id: 'signal', trigger: 'agent_signal', userId },
+      { createdAt, id: 'onboarding', trigger: 'onboarding', userId },
+    ]);
+    await db.insert(messages).values(
+      ['chat', 'no-trigger', 'signal', 'onboarding'].map((topicId) => ({
+        content: topicId,
+        id: `m-${topicId}`,
+        role: 'user',
+        topicId,
+        updatedAt: new Date('2026-07-31T10:00:00Z'),
+        userId,
+      })),
+    );
+    const list = async (force: boolean) => {
+      const rows = await model.listCandidates({
+        force,
+        idleBefore: new Date('2026-07-31T11:00:00Z'),
+        limit: 20,
+        topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
+      });
+      return rows.map(({ id }) => id);
+    };
+
+    expect(await list(false)).toEqual(['chat', 'no-trigger']);
+    expect(await list(true)).toEqual(['chat', 'no-trigger']);
+  });
+
   it('excludes share-visitor topics from candidates', async () => {
     // Visitor topics carry the creator's userId plus a non-null senderId so
     // they would otherwise satisfy the ownership predicate; the auto-summary

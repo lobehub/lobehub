@@ -1,8 +1,10 @@
+import type { LobeToolManifest } from '@lobechat/context-engine';
+
 export interface LobehubSkillExecuteParams {
   args: Record<string, any>;
-  context?: {
-    topicId?: string;
-  };
+  context?: { isShareVisitor?: boolean; topicId?: string };
+  /** The tools the call was made from, which say whether it had accounts to choose from. */
+  manifest?: Pick<LobeToolManifest, 'accountParam'>;
   provider: string;
   timeoutMs?: number;
   toolName: string;

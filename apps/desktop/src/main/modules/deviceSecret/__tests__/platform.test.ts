@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   parseSttyEcho,
+  parseSttyLineMode,
   probeTerminalState,
   type SpawnLike,
   ttyDevicePath,
@@ -89,6 +90,7 @@ describe('probeTerminalState', () => {
       argv: ['sudo', '-v'],
       echo: false,
       foregroundCommand: '/usr/bin/sudo',
+      lineMode: true,
     });
     expect(exec).toHaveBeenCalledWith('/bin/ps', ['-o', 'comm=', '-p', '8123']);
   });
@@ -129,5 +131,12 @@ describe('parseSttyEcho', () => {
     expect(parseSttyEcho('icanon -echo echoe echok')).toBe(false);
     expect(parseSttyEcho('icanon echo echoe echok')).toBe(true);
     expect(parseSttyEcho('echoe echok')).toBeUndefined();
+  });
+});
+
+describe('parseSttyLineMode', () => {
+  it('tells a line read from a program that reads key by key', () => {
+    expect(parseSttyLineMode('lflags: icanon isig iexten -echo')).toBe(true);
+    expect(parseSttyLineMode('lflags: -icanon isig iexten -echo')).toBe(false);
   });
 });

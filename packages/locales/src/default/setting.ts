@@ -515,6 +515,8 @@ export default {
   'characterCard.share.copy': 'Copy image',
   'characterCard.share.download': 'Download image',
   'characterCard.share.failed': 'The picture could not be made.',
+  'characterCard.share.send': 'Share image',
+  'characterCard.share.sendFailed': 'Sharing did not open. You can download the image instead.',
   'characterCard.share.title': 'Share character card',
   'characterCard.sheetAlt': 'Character sheet of {{name}}',
   'characterCard.sizeExceeded': 'The picture must be smaller than 10 MB',
@@ -1693,9 +1695,21 @@ export default {
   'settingAgent.artwork.avatar.image': 'AI avatar',
   'settingAgent.artwork.background.empty': 'Add a background to give this agent a visual identity',
   'settingAgent.artwork.background.emptyHint': 'Add a cover image',
+  'settingAgent.artwork.background.followAvatar': 'Same as the avatar',
+  'settingAgent.artwork.background.followCard': 'Same as the card',
   'settingAgent.artwork.background.generate': 'Generate background',
+  'settingAgent.artwork.background.generateHint': 'Takes about a minute.',
   'settingAgent.artwork.background.generating': 'Creating a matching background…',
+  'settingAgent.artwork.background.keep': 'Keep the current one',
+  'settingAgent.artwork.background.later': 'Not now',
+  'settingAgent.artwork.background.place': 'What to paint',
+  'settingAgent.artwork.background.placePlaceholder': 'Leave empty to follow its character',
+  'settingAgent.artwork.background.regenerate': 'Generate again',
+  'settingAgent.artwork.background.regenerateHint':
+    'Takes about a minute. The current background is kept until the new one is ready.',
   'settingAgent.artwork.background.remove': 'Remove background',
+  'settingAgent.artwork.background.replaced': 'The background has been replaced',
+  'settingAgent.artwork.background.restore': 'Bring back the old one',
   'settingAgent.artwork.background.upload': 'Upload background',
   'settingAgent.artwork.cancel': 'Cancel generation',
   'settingAgent.artwork.generateFailed': 'Could not generate the image. Try again.',
@@ -5699,6 +5713,9 @@ When I am ___, I need ___
   'tools.lobehubSkill.connected': 'Connected',
 
   'tools.lobehubSkill.disconnect': 'Disconnect',
+
+  'tools.lobehubSkill.disconnectConfirm.allAccounts':
+    'All {{total}} connected accounts will be disconnected.',
 
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",

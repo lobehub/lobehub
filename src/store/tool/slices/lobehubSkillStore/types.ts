@@ -1,3 +1,5 @@
+import type { LobehubSkillAccount } from '@lobechat/types';
+
 /**
  * LobeHub Skill Server connection status
  */
@@ -60,6 +62,11 @@ export interface LobehubSkillConnectionReference {
  * LobeHub Skill Server instance (user-connected provider)
  */
 export interface LobehubSkillServer {
+  /**
+   * Every connected account, the one used by default first. Absent when not
+   * known: the server is older, or only the provider's status was read.
+   */
+  accounts?: LobehubSkillAccount[];
   /** Cache timestamp */
   cachedAt?: number;
   /** Error message */

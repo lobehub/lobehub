@@ -1,3 +1,4 @@
+import type { MarketSDK } from '@lobehub/market-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -8,22 +9,24 @@ import {
   MARKET_CONNECTIONS_REQUEST_TIMEOUT_MS,
 } from './marketConnections';
 
+const client = (request: unknown) => ({ request }) as unknown as MarketSDK['connect'];
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe('marketConnections helpers', () => {
-  it('passes an abort signal to the Market SDK listConnections request', async () => {
+  it('passes an abort signal to the Market SDK connections request', async () => {
     const controller = new AbortController();
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
-    const listConnections = vi.fn().mockResolvedValue({ connections: [] });
+    const request = vi.fn().mockResolvedValue({ connections: [] });
 
-    await expect(listMarketConnectionsWithTimeout({ listConnections })).resolves.toEqual({
-      connections: [],
-    });
+    await expect(listMarketConnectionsWithTimeout(client(request))).resolves.toEqual([]);
 
     expect(timeoutSpy).toHaveBeenCalledWith(MARKET_CONNECTIONS_REQUEST_TIMEOUT_MS);
-    expect(listConnections).toHaveBeenCalledWith({ signal: controller.signal });
+    expect(request).toHaveBeenCalledWith('/connect/connections?all=true', {
+      signal: controller.signal,
+    });
   });
 
   it('detects AbortSignal timeout errors', () => {
@@ -45,21 +48,18 @@ describe('marketConnections helpers', () => {
   });
 
   it('returns empty connections for optional auth failures', async () => {
-    const listConnections = vi.fn().mockRejectedValue({
+    const request = vi.fn().mockRejectedValue({
       errorBody: { error: 'unauthorized', error_description: 'Missing bearer token' },
       status: 401,
     });
 
-    await expect(listOptionalMarketConnectionsWithTimeout({ listConnections })).resolves.toEqual({
-      connections: [],
-      success: true,
-    });
+    await expect(listOptionalMarketConnectionsWithTimeout(client(request))).resolves.toEqual([]);
   });
 
   it('rethrows non-auth failures for optional connections', async () => {
     const error = new Error('Market API unavailable');
-    const listConnections = vi.fn().mockRejectedValue(error);
+    const request = vi.fn().mockRejectedValue(error);
 
-    await expect(listOptionalMarketConnectionsWithTimeout({ listConnections })).rejects.toBe(error);
+    await expect(listOptionalMarketConnectionsWithTimeout(client(request))).rejects.toBe(error);
   });
 });

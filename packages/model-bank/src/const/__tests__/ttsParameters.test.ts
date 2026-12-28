@@ -197,7 +197,7 @@ describe('ElevenLabs TTS model cards', () => {
     const voices = cardOf('eleven_v4').voices!;
     const ids = voices.map((voice) => voice.id);
 
-    expect(voices).toHaveLength(20);
+    expect(voices).toHaveLength(19);
     expect(voices.every((voice) => voice.language === 'multilingual')).toBe(true);
     // Replacements for Sarah, George and Daniel.
     expect(ids).toEqual(
@@ -207,12 +207,20 @@ describe('ElevenLabs TTS model cards', () => {
         'fnYMz3F5gMEDGMWcH1ex',
       ]),
     );
-    // Roger is the free-tier-callable default and the only legacy Default voice offered.
-    expect(voices[0].id).toBe('CwhRBWXzGAHq8TQ4Fs17');
-    expect(cardOf('eleven_v4').parameters?.voice?.default).toBe('CwhRBWXzGAHq8TQ4Fs17');
-    // Other legacy Default voice ids (Sarah, George, Rachel) must not be offered.
-    for (const legacyId of ['EXAVITQu4vr4xnSDxMaL', 'JBFqnCBsd6RMkjVDRZzb', '21m00Tcm4TlvDq8ikWAM'])
+    // Darian, Roger's replacement, is the default.
+    expect(voices[0].id).toBe('gOupLcAkjEnguROwi4oS');
+    expect(cardOf('eleven_v4').parameters?.voice?.default).toBe('gOupLcAkjEnguROwi4oS');
+    // Legacy Default voice ids (Roger, Sarah, George, Rachel) must not be offered.
+    for (const legacyId of [
+      'CwhRBWXzGAHq8TQ4Fs17',
+      'EXAVITQu4vr4xnSDxMaL',
+      'JBFqnCBsd6RMkjVDRZzb',
+      '21m00Tcm4TlvDq8ikWAM',
+    ])
       expect(ids).not.toContain(legacyId);
+    // The Callum id in ElevenLabs' replacement table does not exist.
+    expect(ids).toContain('5OSluWlAJntR1KG2pWaB');
+    expect(ids).not.toContain('fs2OqxduwXgp9foh2xjK');
   });
 });
 
