@@ -236,9 +236,11 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
-  /** Agent IDs this user may configure. Never use this for execution routing. */
-  goAgentGatewayAgentIds?: string[];
-  /** Public v2 endpoint of the independent Go gateway. */
+  /**
+   * Public v2 endpoint of the independent Go gateway. Sent only by a deployment
+   * that has the new engine; without it the client runs everything on the
+   * previous one (`hasGoEngine`).
+   */
   goAgentGatewayUrl?: string;
   image?: PartialDeep<UserImageConfig>;
   /**

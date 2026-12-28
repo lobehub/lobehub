@@ -800,6 +800,30 @@ describe('AI Agent Router Integration Tests', () => {
       expect(mockSignUserJWT).not.toHaveBeenCalled();
     });
 
+    it('has nothing to watch of a Go turn once the engine is gone', async () => {
+      const topicId = await seedRunningTopic(userId);
+      await serverDB
+        .update(topics)
+        .set({
+          metadata: {
+            harness: 'go-v1',
+            runningOperation: {
+              assistantMessageId: 'msg-1',
+              engine: 'go-v1',
+              operationId: 'op_go_1',
+              startedAt: new Date().toISOString(),
+            },
+          },
+        })
+        .where(eq(topics.id, topicId));
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+
+      await expect(caller.refreshGatewayToken({ topicId })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
+
     it('does not issue a main ticket when the client requests a missing Go thread', async () => {
       const topicId = await seedRunningTopic(userId);
       const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });

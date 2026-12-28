@@ -1,5 +1,6 @@
 import type { ConversationContext } from '@lobechat/types';
 
+import { isGoOperation } from '@/helpers/topicHarness';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { Operation } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
@@ -52,5 +53,5 @@ export const getRunningServerOps = (context: ConversationContext, get: () => Cha
  */
 export const getPausedOpIds = (context: ConversationContext, get: () => ChatStore) =>
   getRunningServerOps(context, get)
-    .filter((op) => !op.metadata?.serverOperationId?.startsWith('op_go_'))
+    .filter((op) => !isGoOperation(op.metadata?.serverOperationId))
     .map((op) => op.id);

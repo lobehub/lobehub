@@ -4,12 +4,12 @@ import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { agentOperations } from '@/database/schemas';
-import { messages } from '@/database/schemas';
+import { agentOperations, messages } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from './host/host.testHelper';
-import { inspectTurn, stopTurn } from './public';
+import { inspectTurn, runsOnGo, stopTurn } from './public';
 import { type FakeTurn, fakeTurn, signals, turnId } from './turn/turn.testHelper';
 
 const go = vi.hoisted(() => ({ services: undefined as unknown }));
@@ -33,6 +33,7 @@ const start = (metadata: object, values: Partial<typeof agentOperations.$inferIn
 const phase = (value: string) =>
   services.view.mockResolvedValue(create(GetViewResponseSchema, { found: true, phase: value }));
 
+useGoDeployment();
 beforeEach(() => {
   vi.clearAllMocks();
   writer.mockResolvedValue(true);
@@ -95,6 +96,25 @@ describe('a Channel', () => {
     });
     expect(services.view).not.toHaveBeenCalled();
   });
+});
+
+it('ends the turn of a Channel itself once the engine is gone', async () => {
+  await start({ ...run, loop: { epoch: 1 } });
+  expect(runsOnGo(turnId)).toBe(true);
+  vi.stubEnv('LOOP_WORKER_URL', '');
+  expect(runsOnGo(turnId)).toBe(false);
+  expect(await inspectTurn(db, turnId, channel)).toMatchObject({ phase: 'queued' });
+
+  writer.mockResolvedValueOnce(false);
+  await expect(stopTurn(db, turnId, channel)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(await inspectTurn(db, turnId, channel)).toMatchObject({ phase: 'queued' });
+
+  await stopTurn(db, turnId, channel);
+  const [operation] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
+  expect(operation.status).toBe('interrupted');
+  expect(await inspectTurn(db, turnId, channel)).toMatchObject({ phase: 'committed' });
+  expect(services.signal).not.toHaveBeenCalled();
+  expect(services.view).not.toHaveBeenCalled();
 });
 
 it('lets a visitor stop their own turn and no other', async () => {

@@ -172,6 +172,9 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 			return t.revoked(ctx, ids)
 		},
 	}
+	if t.trial == nil {
+		env.FindHeldDocuments = t.heldDocuments
+	}
 	built, err := contextengine.Build(ctx, input, env)
 	if err != nil {
 		return nil, nil, buildFailed(ctx, err)

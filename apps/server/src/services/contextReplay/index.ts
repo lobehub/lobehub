@@ -244,21 +244,22 @@ export const redactRevokedSnapshots = (
   );
 };
 
-export type ReadContextSnapshots = typeof redisService.contextReplay.getMany;
+export type ContextSnapshotStore = Pick<typeof redisService.contextReplay, 'getMany' | 'replace'>;
 
-/** `read` replaces this server's own store, for a conversation another engine keeps snapshots of. */
+/** `store` is this server's own, unless another engine keeps snapshots of the conversation too. */
 export const loadContextReplays = async (
   ctx: ReplayAccessContext,
   ids: string[],
-  read: ReadContextSnapshots = redisService.contextReplay.getMany,
+  store: ContextSnapshotStore = redisService.contextReplay,
 ) => {
-  const { snapshots: stored, storeFailed } = await read(ctx.userId, ids);
+  const { snapshots: stored, storeFailed } = await store.getMany(ctx.userId, ids);
   if (!Object.keys(stored).length)
     return { invalidatedBy: [] as string[], snapshots: stored, storeFailed };
   await assertCanViewMessageTargets(ctx, Object.keys(stored));
-  // Only this server's own store takes the shortened snapshots.
-  const persist = !storeFailed && read === redisService.contextReplay.getMany;
-  const snapshots = await narrowLegacyDocumentSources(ctx, stored, { persist });
+  const snapshots = await narrowLegacyDocumentSources(ctx, stored, {
+    // What was loaded may be older than what a store that could not be read holds.
+    replace: storeFailed ? undefined : store.replace,
+  });
   const revoked = await revokedContextSources(
     ctx,
     Object.values(snapshots).flatMap((snapshot) => snapshot.sourceIds),

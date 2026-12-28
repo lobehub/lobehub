@@ -38,6 +38,7 @@ import {
   userGeneralSettingsSelectors,
   userProfileSelectors,
 } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useAgentId } from '../hooks/useAgentId';
 import { useChatInputDraft } from '../hooks/useChatInputDraft';
@@ -606,9 +607,10 @@ const InputEditor = memo<{
   // the input. `autoFocus` calls a plain `focus()`, so the browser brings the input
   // back into view. On Home this editor replaces a loading placeholder once its
   // chunk arrives, and a page the user had already scrolled jumped back to the top.
+  // A phone never focuses it: the keyboard would open over the chat.
   const autoFocusedRef = useRef(false);
   useEffect(() => {
-    if (autoFocusedRef.current) return;
+    if (autoFocusedRef.current || isMobileSurface()) return;
     const root = editor?.getRootElement();
     if (!root) return;
     autoFocusedRef.current = true;

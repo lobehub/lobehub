@@ -1,3 +1,4 @@
+import { isGoOperation } from '@/helpers/topicHarness';
 import type { Operation, OperationMetadata } from '@/store/chat/slices/operation/types';
 
 /**
@@ -36,7 +37,7 @@ export const gatewayRunOperationMetadata = ({
  *   the thread, and its own subscription finds out when it is over.
  */
 export const isIndependentThreadRun = ({ context, metadata }: Operation): boolean =>
-  !!context.threadId && !!metadata.serverOperationId?.startsWith('op_go_');
+  !!context.threadId && isGoOperation(metadata.serverOperationId);
 
 /**
  * Whether a hub `op_lifecycle` notice reports the end of a run the user stopped in this tab.

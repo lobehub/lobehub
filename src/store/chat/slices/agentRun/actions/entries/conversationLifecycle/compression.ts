@@ -5,6 +5,7 @@ import { nanoid } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
+import { topicUsesGo } from '@/helpers/agentHarness';
 import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
 import { getAgentStoreState } from '@/store/agent';
@@ -234,7 +235,7 @@ export const executeContextCompression = async (
     get().failOperation(operationId, { message: reason, type: 'compression_failed' });
     // The history of a Go topic moved on, so the same request would be refused again.
     if (
-      topicSelectors.getTopicById(topicId)(get())?.metadata?.harness === 'go-v1' &&
+      topicUsesGo(topicSelectors.getTopicById(topicId)(get())) &&
       (error as { data?: { code?: string } } | null)?.data?.code === 'PRECONDITION_FAILED'
     ) {
       toast.error(t('loop.compact.refresh', { ns: 'chat' }));

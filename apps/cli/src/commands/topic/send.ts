@@ -13,7 +13,7 @@ import { generateEntityId } from '@lobechat/utils/entityId';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
-import { startCliTurn } from '../../api/agentLoop';
+import { readGoGatewayUrl, startCliTurn } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
@@ -211,7 +211,11 @@ const resolveTargetDevice = async (
   // agent is dispatched over the legacy gateway, so its device has to be there.
   if (matched.registered && agentId) {
     const config = await client.agent.getAgentConfigById.query({ agentId }).catch(() => undefined);
-    if (config?.chatConfig?.newTopicHarness === 'go-v1' && !runsExternalAgent(config))
+    if (
+      config?.chatConfig?.newTopicHarness === 'go-v1' &&
+      !runsExternalAgent(config) &&
+      (await readGoGatewayUrl(client).catch(() => undefined))
+    )
       return { asleep: false, deviceId, online: false };
   }
   throw new Error(

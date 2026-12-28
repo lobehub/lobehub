@@ -12,11 +12,11 @@ import {
 import { MessageModel } from '@/database/models/message';
 import { agentOperations } from '@/database/schemas';
 import { branchHead } from '@/database/utils/loopBranch';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   validateApprovalDecisions,
   validateToolResultResume,
 } from '@/server/services/aiAgent/pipeline/approvalResume';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resumeParent';
 
 import type { HostOperation } from '../host/operation';

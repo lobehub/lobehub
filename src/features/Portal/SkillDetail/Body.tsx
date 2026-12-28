@@ -5,21 +5,24 @@ import { SkillsIcon } from '@lobehub/ui/icons';
 import { FileWarningIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import AgentOwnedSkillDetailContent from '@/features/AgentOwnedSkillModal/DetailContent';
 
 import { usePortalSkill } from './context';
+import LibrarySkillContent from './LibrarySkillContent';
 
 const Body = () => {
   const { t } = useTranslation(['chat', 'common']);
-  const { agentId, failure, retry, skillId, viewStore } = usePortalSkill();
+  const { agentId, failure, inLibrary, retry, skillId, viewStore } = usePortalSkill();
 
   if (agentId)
     return (
       <AgentOwnedSkillDetailContent agentId={agentId} skillId={skillId} viewStore={viewStore} />
     );
 
-  if (!failure) return <Loading />;
+  if (inLibrary) return <LibrarySkillContent skillId={skillId} />;
+
+  if (!failure) return <ArticleSketch />;
 
   if (failure === 'notFound')
     return (

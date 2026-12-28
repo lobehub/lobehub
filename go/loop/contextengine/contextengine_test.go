@@ -70,11 +70,11 @@ func shortDigest(s string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-func recordedEnv(record object, asked *[]any) Env {
+func recordedEnv(record object, asked, named *[]any) Env {
 	now, _ := number(record.Get("now"))
 	revoked := setOf(list(record.Get("revoked")))
 	mark := strings.Trim(js.AsString(record.Get("mark")), literalMarkOpen+literalMarkClose)
-	return Env{
+	env := Env{
 		Now:         time.UnixMilli(int64(now)),
 		LiteralMark: func() string { return mark },
 		ValidateSources: func(_ context.Context, ids []string) ([]string, error) {
@@ -83,6 +83,19 @@ func recordedEnv(record object, asked *[]any) Env {
 		},
 		ToolNameMaxLength: 64,
 	}
+	if held := obj(record.Get("held")); held != nil {
+		env.FindHeldDocuments = func(_ context.Context, ids []string) (*js.Object, error) {
+			*named = append(*named, strs(ids))
+			found := js.Obj()
+			for id, bindings := range held.All() {
+				if slices.Contains(ids, id) {
+					found.Set(id, bindings)
+				}
+			}
+			return found, nil
+		}
+	}
+	return env
 }
 
 func TestBuildMatchesLobeHub(t *testing.T) {
@@ -92,22 +105,22 @@ func TestBuildMatchesLobeHub(t *testing.T) {
 			return
 		}
 		count++
-		if failed < 10 && !t.Run(text(record.Get("name")), func(t *testing.T) { compareBuild(t, record) }) {
+		if !t.Run(text(record.Get("name")), func(t *testing.T) { compareBuild(t, record) }) {
 			failed++
 		}
 	})
 	if count == 0 {
 		t.Fatal("no records")
 	}
-	t.Logf("%d requests", count)
+	t.Logf("%d of %d requests differ", failed, count)
 }
 
 func compareBuild(t *testing.T, record object) {
 	input := obj(record.Get("input"))
 	before := string(js.Stringify(input))
-	var asked []any
+	asked, named := []any{}, []any{}
 	trace, step, last := list(record.Get("trace")), 0, ""
-	out, err := build(context.Background(), input, recordedEnv(record, &asked), func(name string, s *state) {
+	out, err := build(context.Background(), input, recordedEnv(record, &asked, &named), func(name string, s *state) {
 		after := string(js.Stringify([]any{s.messages, s.metadata}))
 		if after == last {
 			return
@@ -134,10 +147,8 @@ func compareBuild(t *testing.T, record object) {
 			t.Errorf("%s\n%s", what, difference(a, b))
 		}
 	}
-	if asked == nil {
-		asked = []any{}
-	}
 	compare("validated sources", asked, record.Get("asked"))
+	compare("ids tools named", named, record.Get("named"))
 	if want, failed := isString(record.Get("error")); failed {
 		if err == nil {
 			t.Fatalf("no error, TypeScript failed with %s", want)
@@ -168,7 +179,7 @@ func compareBuild(t *testing.T, record object) {
 	if recorded := obj(record.Get("activation")); recorded != nil {
 		run := Activations{list(recorded.Get("steps")), list(recorded.Get("initial"))}
 		var got any
-		activated, err := ToolActivationContext(context.Background(), input, recordedEnv(record, &asked), run, out.Messages)
+		activated, err := ToolActivationContext(context.Background(), input, recordedEnv(record, &asked, &named), run, out.Messages)
 		if err != nil {
 			got = err.Error()
 		} else if activated != nil {
@@ -223,8 +234,8 @@ func TestBuildRunsConcurrently(t *testing.T) {
 		var results [4]string
 		for i := range results {
 			wait.Go(func() {
-				var asked []any
-				out, err := Build(context.Background(), obj(record.Get("input")), recordedEnv(record, &asked))
+				var asked, named []any
+				out, err := Build(context.Background(), obj(record.Get("input")), recordedEnv(record, &asked, &named))
 				if err != nil {
 					t.Error(err)
 				}
@@ -292,7 +303,7 @@ func TestHelpersMatchLobeHub(t *testing.T) {
 			}
 			got = routes
 		case "documents":
-			got = combineDocuments(list(args[0]), toMillis(args[1]))
+			got = combineDocuments(list(args[0]), toMillis(args[1]), checkedDocuments(args))
 		case "documentChanges":
 			got = documentChanges(list(args[0]))
 		case "modelParams":
@@ -312,6 +323,21 @@ func TestHelpersMatchLobeHub(t *testing.T) {
 		t.Errorf("only %v", counts)
 	}
 	t.Log(counts)
+}
+
+func checkedDocuments(args []any) injectable {
+	if len(args) < 3 {
+		return nil
+	}
+	ids, checked := js.AsArray(args[2])
+	if !checked {
+		return nil
+	}
+	refs := injectable{}
+	for _, id := range ids {
+		refs[text(id)] = true
+	}
+	return refs
 }
 
 // difference shows both texts around the first byte that differs.

@@ -27,7 +27,8 @@ interface RunningOperation {
  * (main agent) and the task-detail activity (task drawer) live in different
  * stores, so this hook stays source-agnostic.
  *
- * Reconnect only depends on whether the server has a Gateway URL configured;
+ * Reconnect only depends on whether the server has the Gateway of the run's
+ * engine: a run of an engine this deployment does not have is left alone;
  * the user's lab toggle controls *new* requests, not resuming an op that's
  * already running on the Gateway.
  *
@@ -57,9 +58,7 @@ export const useGatewayReconnect = (
   );
 
   useSWR(
-    runningOperation &&
-      topicId &&
-      (agentGatewayUrl || (agentShareId && runningOperation.engine === 'go-v1'))
+    runningOperation && topicId && agentGatewayUrl
       ? gatewayKeys.reconnect(runningOperation.operationId)
       : null,
     async () => {

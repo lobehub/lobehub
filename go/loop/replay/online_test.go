@@ -164,6 +164,8 @@ func (o *online) Commit(_ context.Context, _, id string, snapshot *js.Object) (*
 	return snapshot, nil
 }
 
+func (o *online) Replace(context.Context, string, string, *js.Object) error { return nil }
+
 func TestAReplayMakesTheRequestsOfTheRecordedTurn(t *testing.T) {
 	o := &online{
 		t: t, clock: time.UnixMilli(1767323045000), wrote: make(chan struct{}),

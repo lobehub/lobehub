@@ -365,7 +365,7 @@ describe('topic action', () => {
     });
   });
 
-  describe('topic configuration', () => {
+  describe('updateTopicReasoningConfig', () => {
     const KEY = topicMapKey({ agentId: 'agent-1' });
     const seedTopic = () => {
       const timestamp = Date.now();

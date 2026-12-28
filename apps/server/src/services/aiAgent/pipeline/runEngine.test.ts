@@ -93,9 +93,12 @@ describe('resolveRunEngine', () => {
       expect(wasAccepted).not.toHaveBeenCalled();
     });
 
-    // Its turns cannot go on there, and accepting one says so.
-    it('does not take a conversation of the Go engine over', async () => {
-      expect(await engineOf({})).toBe('go-v1');
+    // Clients that know the Go engine keep sending what only it reads.
+    it('goes on with a conversation of the Go engine on the previous one', async () => {
+      const run = { clientCapabilities: ['go-v1' as const], commandId: 'command', trigger: 'cli' };
+      expect(await engineOf(run)).toBe('legacy');
+      expect(await engineOf({})).toBe('legacy');
+      expect(wasAccepted).not.toHaveBeenCalled();
     });
   });
 });

@@ -97,6 +97,7 @@ const PUBLIC_METHODS = [
   'recordFirstSendWorktreeCheckout',
   'releaseTaskCallbackReservation',
   'removeRunningOperationChild',
+  'renameWorktreeStart',
   'repairAgentInterventionContinuation',
   'resetMemoryExtractStatus',
   'resolveConversationMode',

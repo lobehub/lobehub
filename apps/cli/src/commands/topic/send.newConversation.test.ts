@@ -9,6 +9,7 @@ const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() =>
   client: {
     agent: { getAgentConfigById: { query: vi.fn() } },
     agentSteerQueue: { append: { mutate: vi.fn() } },
+    config: { getGlobalConfig: { query: vi.fn() } },
     aiAgent: { execAgent: { mutate: vi.fn() }, submitWorktreeTurn: { mutate: vi.fn() } },
     device: { listDevices: { query: vi.fn() }, wakeManagedDevice: { mutate: vi.fn() } },
     topic: { getTopicDetail: { query: vi.fn() } },
@@ -180,6 +181,9 @@ describe('sending into a new conversation', () => {
     client.agent.getAgentConfigById.query.mockResolvedValue({
       chatConfig: { newTopicHarness: 'go-v1' },
     });
+    client.config.getGlobalConfig.query.mockResolvedValue({
+      serverConfig: { goAgentGatewayUrl: 'https://go.example' },
+    });
     await run('topic', 'send', '--new', '-c', 'local', '--device', 'go-device');
     expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -201,6 +205,23 @@ describe('sending into a new conversation', () => {
       { deviceId: 'offline', registered: true, online: false },
     ]);
     client.agent.getAgentConfigById.query.mockResolvedValue(config);
+    await run('topic', 'send', '--new', '-c', 'local', '--device', 'offline');
+    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    expect(client.config.getGlobalConfig.query).not.toHaveBeenCalled();
+    expect(errorLogged()).toContain('is not online');
+  });
+
+  it.each([
+    ['has no Go engine', () => Promise.resolve({ serverConfig: {} })],
+    ['cannot be asked', () => Promise.reject(new Error('offline'))],
+  ])('refuses the offline device of a Go agent when the server %s', async (_label, answer) => {
+    client.device.listDevices.query.mockResolvedValue([
+      { deviceId: 'offline', registered: true, online: false },
+    ]);
+    client.agent.getAgentConfigById.query.mockResolvedValue({
+      chatConfig: { newTopicHarness: 'go-v1' },
+    });
+    client.config.getGlobalConfig.query.mockImplementation(answer);
     await run('topic', 'send', '--new', '-c', 'local', '--device', 'offline');
     expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
     expect(errorLogged()).toContain('is not online');

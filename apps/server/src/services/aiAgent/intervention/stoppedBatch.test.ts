@@ -6,6 +6,7 @@ import * as review from '@/business/server/agent-run/agentInterventionReview';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { clean, ids, seed, toolRow } from '@/server/services/agentLoop/host/host.testHelper';
 import { dispatchTurnResolution } from '@/server/services/agentLoop/turn/decide';
 import { answer, fakeTurn, turnId as turn } from '@/server/services/agentLoop/turn/turn.testHelper';
@@ -89,6 +90,7 @@ const stop = (operationId: string, values: Partial<Stop> = {}) =>
     ...values,
   });
 
+useGoDeployment();
 beforeEach(() => {
   vi.clearAllMocks();
   go.signal.mockResolvedValue(answer());

@@ -30,6 +30,7 @@ import {
   rowsOf,
   type Scenario,
   type Stage,
+  storedIn,
   topicId,
   userId,
 } from './flow.testHelper';
@@ -120,8 +121,8 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     players?.close();
   });
 
-  const loseGo = () => {
-    delete process.env.LOOP_WORKER_URL;
+  const loseGo = ({ engine }: Pick<Stage, 'engine'>) => {
+    if (engine === 'go-v1') delete process.env.LOOP_WORKER_URL;
   };
   const engines = async () =>
     (await operationsOf(db)).map(({ id, status }) => [
@@ -134,9 +135,22 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
   const look = (id: string) => ({ args: {}, id, name: 'builtin-skills____listSkills' });
   const headless = { userInterventionConfig: { approvalMode: 'headless' as const } };
   const asking = {
-    userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const },
+    userInterventionConfig: {
+      allowList: ['lobe-activator/activateTools'],
+      approvalMode: 'allow-list' as const,
+    },
   };
   const waiting = ['waiting_for_human'];
+  /** The first answer of a model that wants the connector. It needs no approval here. */
+  const activate = {
+    calls: [
+      {
+        args: { identifiers: ['notes'] },
+        id: 'call_0',
+        name: 'lobe-activator____activateTools',
+      },
+    ],
+  };
   const say = ({ send }: Stage, prompt: string) =>
     send({ clientIds: players.newIds(), prompt, ...headless });
 
@@ -173,9 +187,19 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
     it('go on with their tools and connectors, and back on Go later', async () => {
       await players.compare(() => ({
         ...withConnector('auto'),
+        // Only the previous engine keeps who may answer the questions of a connector there.
+        read: async (db) =>
+          JSON.parse(
+            JSON.stringify(await storedIn(db)).replaceAll(
+              /,"mcpInvocation(?:Deadline":\d+|OperationId":"\w+")/g,
+              '',
+            ),
+          ),
         act: async (stage) => {
           await stage.until('done');
-          loseGo();
+          // Each engine keeps the context it added for itself, for an hour at most.
+          await stage.hourLater();
+          loseGo(stage);
           await say(stage, 'And now?');
           await stage.until('done');
           if (stage.engine === 'go-v1') {
@@ -183,8 +207,9 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
               ['go', 'done'],
               ['ts', 'done'],
             ]);
-            const { harness, loopBranch } = await metadata();
-            expect({ harness, loopBranch }).toEqual({ harness: 'go-v1', loopBranch: undefined });
+            const left = await metadata();
+            expect(left.harness).toBe('go-v1');
+            expect(left).not.toHaveProperty('loopBranch');
           }
           process.env.LOOP_WORKER_URL = workerUrl;
           await say(stage, 'And then?');
@@ -193,6 +218,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             expect((await engines()).map(([engine]) => engine)).toEqual(['go', 'ts', 'go']);
         },
         replies: [
+          activate,
           { calls: [look('call_1'), find('call_2')], text: 'Let me look.' },
           { text: 'I can write.' },
           { calls: [find('call_3')] },
@@ -213,7 +239,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             (await rowsOf(db)).map(({ id }) => id),
             { agentId, requireIdleBranch: stage.engine === 'go-v1', topicId },
           );
-          loseGo();
+          loseGo(stage);
           await service.finalizeCompression(messageGroupId, 'They talked about skills.', {
             agentId,
             topicId,
@@ -229,7 +255,9 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
       await players.compare(() => ({
         act: async (stage) => {
           await stage.until('done');
-          loseGo();
+          // Each engine keeps the context it added for itself, for an hour at most.
+          await stage.hourLater();
+          loseGo(stage);
           await say(stage, 'And now?');
           await stage.until('done');
         },
@@ -262,9 +290,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
         it(`take the answer ${decision} for ${what}`, async () => {
           await players.compare(() => ({
             ...(more === 'connector' && withConnector('needs_approval')),
-            act: async ({ engine, send, until, waitingCalls }) => {
+            act: async (stage) => {
+              const { engine, send, until, waitingCalls } = stage;
               await until(...waiting);
-              loseGo();
+              await stage.hourLater();
+              loseGo(stage);
               const [{ messageId, toolCallId }] = await waitingCalls();
               await send({
                 parentMessageId: messageId,
@@ -273,16 +303,22 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
               });
               if (engine === 'go-v1') expect((await engines())[0]).toEqual(['go', 'done']);
             },
-            replies: [{ calls: [call('call_1')], text: 'Let me look.' }, { text: 'I can write.' }],
+            replies: [
+              ...(more === 'connector' ? [activate] : []),
+              { calls: [call('call_1')], text: 'Let me look.' },
+              { text: 'I can write.' },
+            ],
             send: asking,
           }));
         });
 
     it('take the answers to several calls at once', async () => {
       await players.compare(() => ({
-        act: async ({ send, until, waitingCalls }) => {
+        act: async (stage) => {
+          const { send, until, waitingCalls } = stage;
           await until(...waiting);
-          loseGo();
+          await stage.hourLater();
+          loseGo(stage);
           const calls = await waitingCalls();
           await send({
             parentMessageId: calls[0].messageId,
@@ -301,9 +337,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
 
     it('end when their user stops them', async () => {
       await players.compare(() => ({
-        act: async ({ operationId, service, until, waitingCalls }) => {
+        act: async (stage) => {
+          const { operationId, service, until, waitingCalls } = stage;
           await until(...waiting);
-          loseGo();
+          await stage.hourLater();
+          loseGo(stage);
           const calls = await waitingCalls();
           await service.stopPendingApproval({
             batchId: calls[0].batchId,
@@ -323,7 +361,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
         {
           act: async (stage) => {
             await stage.until(...waiting);
-            loseGo();
+            loseGo(stage);
             await say(stage, 'Never mind.');
             await stage.until('done');
           },
@@ -358,7 +396,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             act: async (stage) => {
               await stage.vendorAsked(1);
               await new Promise((done) => setTimeout(done, 1000));
-              loseGo();
+              loseGo(stage);
               if (act === 'stop')
                 await stage.service.interruptTask({ operationId: stage.operationId, topicId });
               else await say(stage, 'And now?');
@@ -391,7 +429,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
           {
             act: async (stage) => {
               await begun.promise;
-              loseGo();
+              loseGo(stage);
               if (act === 'stop')
                 await stage.service.interruptTask({ operationId: stage.operationId, topicId });
               else await say(stage, 'And now?');
@@ -416,7 +454,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
         {
           act: async (stage) => {
             await stage.vendorAsked(1);
-            loseGo();
+            loseGo(stage);
             const { runningOperation: _gone, ...rest } = await metadata();
             await db.update(topics).set({ metadata: rest }).where(eq(topics.id, topicId));
             await say(stage, 'And now?');
@@ -434,9 +472,10 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
       const { promise, resolve } = Promise.withResolvers<void>();
       await players.play(
         {
-          act: async ({ operationId, service, vendorAsked }) => {
+          act: async (stage) => {
+            const { operationId, service, vendorAsked } = stage;
             await vendorAsked(1);
-            loseGo();
+            loseGo(stage);
             const request = { agentId, appContext: { topicId }, prompt: 'More' } as never;
             expect(
               await queueFollowUp(
@@ -462,10 +501,11 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
       const { promise, resolve } = Promise.withResolvers<void>();
       const flow = await players.play(
         {
-          act: async ({ operationId, service, vendorAsked }) => {
+          act: async (stage) => {
+            const { operationId, service, vendorAsked } = stage;
             await vendorAsked(3);
             await new Promise((done) => setTimeout(done, 500));
-            loseGo();
+            loseGo(stage);
             await service.interruptTask({ operationId, topicId });
             resolve();
             await settle();

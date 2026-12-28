@@ -23,8 +23,8 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
-import { branchHead } from '@/database/utils/loopBranch';
 import { registerGoEngine } from '@/database/utils/agentEngine';
+import { branchHead } from '@/database/utils/loopBranch';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { AiAgentService } from '@/server/services/aiAgent';

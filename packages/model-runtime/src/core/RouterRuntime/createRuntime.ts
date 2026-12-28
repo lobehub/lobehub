@@ -32,7 +32,6 @@ import { postProcessModelList } from '../../utils/postProcessModelList';
 import { getDurationMs } from '../../utils/timing';
 import { createVideoWithCompletionMode } from '../../utils/videoCompletionMode';
 import type { LobeRuntimeAI } from '../BaseAI';
-import type { ApiType } from './apiTypes';
 import { withAttemptUsage } from './attemptIdentity';
 import { getChatAttemptObservation, observeChatAttempt } from './chatAttempt';
 import { createChatAttemptFallbackCheck, resolveHoldReasoning } from './chatFallbackHooks';

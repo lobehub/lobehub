@@ -14,7 +14,7 @@ import {
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
-import { canGenerate, generationTarget } from './generationTarget';
+import { generationTarget } from './generationTarget';
 import * as runtime from './heteroRun';
 
 const context = { agentId: 'a', topicId: 't' } as ConversationContext;
@@ -46,10 +46,27 @@ describe('an existing topic keeps its engine across retry and approval entry poi
     expect(await generationTarget(context)).toMatchObject({ runtimeType: 'gateway', topic });
     expect(await shouldUseConfiguredGatewayResume(context, useChatStore.getState)).toBe(true);
   });
-  it('refuses to switch engines silently when Go is disabled', async () => {
+  it('retries and answers a bound topic on the previous engine where Go is not deployed', async () => {
     vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(undefined);
-    expect(canGenerate(context)).toBe(false);
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    const read = vi.spyOn(topicService, 'getTopicDetail');
+    expect(await generationTarget(context)).toMatchObject({ runtimeType: 'client', topic });
+    expect(await shouldUseConfiguredGatewayResume(context, useChatStore.getState)).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+  });
+  it('answers a card of a Go run where the conversation runs now, once Go is gone', async () => {
+    const card = (operationId: string) =>
+      vi
+        .spyOn(dbMessageSelectors, 'getDbMessageById')
+        .mockReturnValue(
+          () =>
+            ({ pluginIntervention: { batchId: 'b', operationId, runtimeType: 'server' } }) as any,
+        );
+    card('op_go_1');
+    expect(await shouldUseGatewayResume(context, ['tool'], useChatStore.getState)).toBe(true);
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(undefined);
+    expect(await shouldUseGatewayResume(context, ['tool'], useChatStore.getState)).toBe(false);
+    card('op_1');
+    expect(await shouldUseGatewayResume(context, ['tool'], useChatStore.getState)).toBe(true);
   });
   it('retries in a topic of the previous engine even when it cannot be looked up', async () => {
     vi.spyOn(useChatStore, 'getState').mockReturnValue(store());

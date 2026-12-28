@@ -99,11 +99,36 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
   });
 
   it('says in the login message what the bridge of the Go engine may use', () => {
-    expect(client.setCapabilities).toHaveBeenCalledExactlyOnceWith({
-      loopMcpV1: true,
-      terminalRpc: true,
-      toolCallCancelV1: true,
+    // No MCP tickets: a gateway that had one would then send the call itself.
+    expect(client.setCapabilities).toHaveBeenCalledExactlyOnceWith({ terminalRpc: true });
+  });
+
+  it.each<[string, Partial<GatewayHandlerContext>]>([
+    ['a managed device', { getToolAuth: () => undefined }],
+    [
+      'a service token',
+      {
+        getToolAuth: () => ({
+          serverUrl: 'https://app.test',
+          token: 'token',
+          tokenType: 'serviceToken',
+        }),
+      },
+    ],
+    ['a Brain-only node', { brainOnly: true }],
+  ])('runs no MCP ticket on %s, and answers the call', async (_, ctx) => {
+    vi.mocked(runDeviceMcp).mockClear();
+    const own = createClient();
+    bindGatewayClientHandlers(own.client as unknown as GatewayClient, {
+      ...createContext(),
+      ...ctx,
     });
+    expect(own.handlers.tool_call_cancel).toBeUndefined();
+    await own.handlers.tool_call_request(
+      toolCallRequest({ apiName: 'execute', identifier: 'lobe-device-mcp', type: 'tool' }),
+    );
+    expect(runDeviceMcp).not.toHaveBeenCalled();
+    expect(own.client.sendToolCallResponse).toHaveBeenCalledTimes(1);
   });
 
   it('runs an MCP call by ticket until it settles or the gateway cancels it', async () => {
@@ -674,6 +699,30 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
       expect.objectContaining({ operationId: 'op-relay-ok', status: 'accepted' }),
     );
 
+    // Local loopback proxy credential is allowed for Claude Code brainExec
+    // (lh connect holds the real OAuth token in memory and only hands the CLI
+    // an ephemeral loopback URL and per-run random token).
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand',
+        handWorkingDirectory: '/Users/dev/app',
+        mode: 'local-system',
+      },
+      operationId: 'op-local-proxy-ok',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-local-proxy',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-local-proxy-ok', status: 'accepted' }),
+    );
+
     // Other local providers (e.g. Codex) are also allowed under brainExec.
     await handlers.agent_run_request({
       agentType: 'codex',
@@ -683,6 +732,6 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
     expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
       expect.objectContaining({ operationId: 'op-codex-exec', status: 'accepted' }),
     );
-    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(2);
+    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(3);
   });
 });

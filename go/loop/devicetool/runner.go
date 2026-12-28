@@ -172,6 +172,9 @@ func (c *call) ours() bool {
 		return false
 	case c.runs():
 		return !js.AsObject(c.args).Has("credentialKey")
+	case c.identifier == browser && c.id == "":
+		// A run without a device has the browser of its sandbox.
+		return false
 	case !c.mcp():
 		return slices.Contains(builtins[c.identifier], c.api)
 	}

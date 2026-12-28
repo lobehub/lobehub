@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import useSWR from 'swr';
 
+import { routesThroughGo } from '@/helpers/topicHarness';
 import { scmKeys } from '@/libs/swr/keys';
 import { scmService } from '@/services/scm';
 import { watchActiveTopicAccess } from '@/services/topic/retirement';
@@ -29,15 +30,16 @@ export const useFetchActiveTopicDetail = () => {
       !topicSelectors.currentTopics(s)?.some((topic) => topic.id === s.activeTopicId),
     s.useFetchTopicDetail,
   ]);
-  const persistedLoop = useChatStore(
-    (s) =>
-      !!s.activeTopicId &&
-      !s.creatingTopicIds.includes(s.activeTopicId) &&
-      topicSelectors.getTopicById(s.activeTopicId)(s)?.metadata?.harness === 'go-v1',
+  const harness = useChatStore((s) =>
+    s.activeTopicId && !s.creatingTopicIds.includes(s.activeTopicId)
+      ? topicSelectors.getTopicById(s.activeTopicId)(s)?.metadata?.harness
+      : undefined,
+  );
+  const persistedLoop = useServerConfigStore((s) =>
+    routesThroughGo(s.serverConfig, activeTopicId, harness),
   );
   const gatewayEnabled = useServerConfigStore(
-    (s) =>
-      !!(s.serverConfig.agentGatewayUrl || (persistedLoop && s.serverConfig.goAgentGatewayUrl)),
+    (s) => !!s.serverConfig.agentGatewayUrl || persistedLoop,
   );
   const idle = useChatStore(
     (s) =>

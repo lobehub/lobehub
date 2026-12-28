@@ -40,6 +40,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
@@ -63,6 +64,7 @@ const EngineEditor = memo(() => {
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const showHarness = useHarnessSettings(agentId);
+  const hasGoEngine = useServerConfigStore(serverConfigSelectors.hasGoEngine);
   const [savingHarness, setSavingHarness] = useState(false);
   const saveHarness = async (newTopicHarness: AgentHarness) => {
     if (!canEdit || savingHarness) return;
@@ -92,6 +94,9 @@ const EngineEditor = memo(() => {
       <Flexbox gap={4}>
         <Text weight={500}>{t('settingAgent.newTopicHarness.title')}</Text>
         <Text type={'secondary'}>{t('settingAgent.newTopicHarness.desc')}</Text>
+        {!hasGoEngine && (
+          <Text type={'secondary'}>{t('settingAgent.newTopicHarness.notDeployed')}</Text>
+        )}
       </Flexbox>
       <Switch
         aria-label={t('settingAgent.newTopicHarness.title')}

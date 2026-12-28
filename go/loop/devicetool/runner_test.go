@@ -1049,6 +1049,7 @@ func TestHostCalls(t *testing.T) {
 		"and called like it":      claiming,
 		"connector is gone":       left,
 		"its name was a former":   former,
+		"browser of the sandbox":  request(browser, "navigate", `{"url":"https://a.test"}`, "id", ""),
 	} {
 		t.Run(name, func(t *testing.T) {
 			w.away(t, one)

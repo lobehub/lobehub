@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, agents, messagePlugins, messages } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { deviceToolCompletion } from '@/server/router-hono/agent/handlers/deviceToolCompletion';
 import { toolResult } from '@/server/router-hono/agent/handlers/toolResult';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
@@ -127,6 +128,7 @@ const sent = (fake: ReturnType<typeof fakeTurn>) =>
 const setContent = (content: string) =>
   db.update(messages).set({ content }).where(eq(messages.id, ids.tool));
 
+useGoDeployment();
 beforeEach(() => park());
 afterEach(() => {
   hookDispatcher.unregister(turnId);

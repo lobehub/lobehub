@@ -486,7 +486,7 @@ const SETS: Record<string, CallSet> = {
     audio: true, env: [], models: GEMINI,
     routes: routes('vertexai', [undefined], [{ location: 'us-central1', project: 'p-1' }, { location: 'global', project: 'p-1' }, { project: 'p-1' }, { location: 'eu', project: 'p-1' }]),
   },
-  'volcengine': { env: VISION, models: ['deepseek-v4-pro', 'glm-5-2', 'doubao-seed-2', 'gpt-6-astra'], routes: routes('volcengine', RELAYS) },
+  'volcengine': { env: VISION, models: ['deepseek-v4-pro', 'glm-5-2', 'doubao-seed-2', 'Doubao-Seed-2.0-Pro', 'coze-2-2-turbo', 'ep-1', 'gpt-6-astra'], routes: routes('volcengine', RELAYS) },
   'xai': { env: VISION, models: ['grok-4.5', 'grok-3', 'grok-4'], routes: routes('xai', RELAYS) },
   'xiaomimimo': { audio: true, env: VISION, models: ['mimo-v2-pro', 'mimo-v2.5-pro', 'mimo-v2-flash', 'unknown'], routes: routes('xiaomimimo', RELAYS) },
   'zhipu': {

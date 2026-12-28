@@ -111,14 +111,15 @@ const BRAIN_ONLY_REFUSAL =
   'This node is a platform-managed coding-plan Brain; direct terminal, file, exec, and unlocked agent operations are disabled.';
 
 const BRAIN_ONLY_RAW_OAUTH_REFUSAL =
-  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a short-lived relay credential instead.';
+  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a local-proxy or relay credential instead.';
 
 /**
  * Policy gate for `agent_run_request` on a `LOBEHUB_BRAIN_ONLY=1` node:
  * - Legacy MCP hand-proxy mode (`handTools` set): Claude Code only (native tools stripped).
  * - Converged `lh device exec` Brain-Hand mode (`brainExec` set): any local CLI provider,
  *   but defense-in-depth refuses raw `claude-oauth-token` credentials because the CLI retains
- *   Bash (only short-lived operation-scoped `anthropic-relay` tokens may enter its env).
+ *   Bash (only `claude-oauth-local-proxy`, intercepted by `lh connect` in memory over loopback,
+ *   or short-lived `anthropic-relay` tokens are allowed).
  */
 const checkBrainOnlyAgentRun = (
   request: AgentRunRequestMessage,
@@ -203,15 +204,20 @@ export function bindGatewayClientHandlers(
 
   // The MCP calls that this connection runs by ticket, by the request ID it got.
   const activeMcp = new Map<string, AbortController>();
-  if (!externalOnly) {
-    client.setCapabilities({ loopMcpV1: true, terminalRpc: true, toolCallCancelV1: true });
+  // Redeeming a ticket takes an account login, and a Brain-only node runs no MCP server.
+  const toolAuth = getToolAuth();
+  const takesMcpTickets =
+    !externalOnly && !brainOnly && !!toolAuth && toolAuth.tokenType !== 'serviceToken';
+  if (takesMcpTickets)
     client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
-  }
+  // `loopMcpV1` and `toolCallCancelV1` are left out: no server hands out tickets yet, and their
+  // format may still change. Declaring them would hold a released client to it.
+  if (!externalOnly) client.setCapabilities({ terminalRpc: true });
 
   const runMcpByTicket = async (request: ToolCallRequestMessage) => {
     const { requestId } = request;
     const deviceId = client.currentDeviceId;
-    if (externalOnly || !deviceId) throw new Error('Unsupported device.');
+    if (!deviceId) throw new Error('Unsupported device.');
     if (!requestId || activeMcp.has(requestId)) return;
     const stop = new AbortController();
     activeMcp.set(requestId, stop);
@@ -252,7 +258,7 @@ export function bindGatewayClientHandlers(
     const request = fenced?.request ?? received;
     const { operationId, requestId, timeout, toolCall } = request;
     // An MCP server runs on the machine itself, so no fenced call goes this way.
-    if (!fenced && toolCall.identifier === 'lobe-device-mcp') {
+    if (takesMcpTickets && !fenced && toolCall.identifier === 'lobe-device-mcp') {
       try {
         await runMcpByTicket(request);
       } catch {

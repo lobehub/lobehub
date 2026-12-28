@@ -69,11 +69,9 @@ LobeHub server. Give the worker the values the host has:
 | `API_KEY_SELECT_MODE`                                         | How one of several comma-separated keys is chosen                                               |
 | `ANTHROPIC_CLIENT_TIMEOUT`                                    | How long an Anthropic endpoint may take to start its answer                                     |
 
-Configure the host's deployment identifier and test user and agent allowlists
-before sending a new conversation. With the current v1 host, explicitly
-setting either list to the empty string disables new configuration selections
-and keeps the gateway available to existing bindings. Previously selected
-Agent defaults still apply. Use a separate terminal for each service.
+The host offers the engine once `LOOP_WORKER_URL` and the other settings are
+there. Without that address every conversation runs on the TypeScript engine.
+Use a separate terminal for each service.
 
 ```sh
 go run ./cmd/gateway
@@ -94,12 +92,16 @@ browser subscriptions on `/v2/ws` and authenticated worker connections on
 `/internal/v1/publish`. Do not log request queries containing tickets.
 
 ```sh
-docker build --target gateway -t loop-gateway .
-docker build --target worker -t loop-worker .
-docker build --target watchdog -t loop-watchdog .
+docker build -t loop .
+docker run --env-file worker.env -p 8080:8080 loop /loop-worker
+docker run --env-file gateway.env -p 8081:8081 loop /loop-gateway
+docker run --env-file watchdog.env -p 8082:8082 loop /loop-watchdog
 ```
 
-The images run as UID 65532 with no writable volume. Protect the Redis
+One image contains the three services, and the command says which one starts.
+Without a command the container does not start. The services stay separate:
+give each its own variables and rights, and scale it on its own. They run as
+UID 65532 with no writable volume. Protect the Redis
 database and backups as sensitive application data. They can contain
 messages and tool results. A worker publishes a terminal event after the end
 of the turn is stored. The separate gateway keeps a

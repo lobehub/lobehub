@@ -21,7 +21,6 @@ export const LabsFormSkeleton = () => {
   const { t, ready } = useTranslation('labs');
   // Workspaces exist wherever business features are enabled.
   const enableWorkspace = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const hasGoEngine = useServerConfigStore(serverConfigSelectors.hasGoEngine);
   const text = (key: string, width: number, height = 14) =>
     ready ? (t(key as any) as string) : <SkeletonBar height={height} width={width} />;
 
@@ -48,9 +47,7 @@ export const LabsFormSkeleton = () => {
     minWidth: undefined,
   });
 
-  const general = LAB_FEATURES.filter(
-    (f) => !f.desktopOnly && !f.workspaceOnly && (hasGoEngine || !f.engineOnly),
-  );
+  const general = LAB_FEATURES.filter((f) => !f.desktopOnly && !f.workspaceOnly);
   const workspace = enableWorkspace ? LAB_FEATURES.filter((f) => f.workspaceOnly) : [];
   const desktop = LAB_FEATURES.filter((f) => f.desktopOnly);
 

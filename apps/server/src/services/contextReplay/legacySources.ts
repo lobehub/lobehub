@@ -6,7 +6,7 @@ import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { messagePlugins, messages, topicDocuments, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { isUuid } from '@/database/utils/uuid';
-import { redisService } from '@/server/services/redis';
+import type { redisService } from '@/server/services/redis';
 
 /** Below this many documents a list is cheap to check as it is. */
 export const LEGACY_DOCUMENT_SOURCE_LIMIT = 200;
@@ -92,8 +92,7 @@ const conversationFacts = async (db: LobeChatDatabase, topicIds: string[]) => {
 export const narrowLegacyDocumentSources = async (
   ctx: { agentId?: string; db: LobeChatDatabase; userId: string; workspaceId?: string },
   snapshots: Record<string, ContextReplaySnapshot>,
-  /** False when the store could not be read: what was loaded may be older than what it holds. */
-  { persist }: { persist: boolean },
+  { replace }: { replace?: typeof redisService.contextReplay.replace },
 ): Promise<Record<string, ContextReplaySnapshot>> => {
   const legacy = Object.values(snapshots).filter((snapshot) => !snapshot.injectedSourcesOnly);
   const isLong = ({ sourceIds }: ContextReplaySnapshot) =>
@@ -157,7 +156,7 @@ export const narrowLegacyDocumentSources = async (
     injectedSourcesOnly: true,
     sourceIds: snapshot.sourceIds.filter(keep),
   }));
-  if (persist) await redisService.contextReplay.replace(ctx.userId, narrowed);
+  await replace?.(ctx.userId, narrowed);
 
   return {
     ...snapshots,

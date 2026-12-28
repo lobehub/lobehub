@@ -1,6 +1,7 @@
 import { TRPCClientError } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { aiAgentService, type QueuedFollowUpRequest } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import type { QueuedMessage } from '@/store/chat/slices/operation/types';
@@ -956,10 +957,23 @@ describe('the server queue of a Go topic', () => {
   const thread = { ...context, scope: 'thread' as const, threadId: 'thd-1' };
 
   beforeEach(() => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'https://go.example',
+    } as never);
     get().internal_dispatchTopic({
       type: 'addTopic',
       value: { id: 'tpc-1', metadata: { harness: 'go-v1' }, title: 't' } as any,
     });
+  });
+
+  it('is not used by a thread where Go is not deployed', async () => {
+    vi.mocked(gatewayMode.getGatewayServerConfig).mockReturnValue({} as never);
+    const list = vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([]);
+
+    expect(canQueueOnServer(get, key, { context: thread, isGatewayRun: true })).toBe(false);
+    await restoreServerQueuedMessages(get, thread);
+
+    expect(list).not.toHaveBeenCalled();
   });
 
   it('is also used by a thread, which has its own', async () => {

@@ -38,14 +38,14 @@ export type MayStopRun = (operationId: string) => Promise<boolean>;
 export interface TopicStartDeps {
   agentOperationModel: AgentOperationModel;
   agentRuntimeService: AgentRuntimeService;
+  /** Ends a turn of the Go engine on a server that has it no longer (see `agentLoop/turn/leftTurn`). */
+  endLeftTurn: (turnId: string, how: 'answered' | 'stopped') => Promise<void>;
   /** The caller's live top-level runs on one surface (see `steerQueue/liveRuns`). */
   findOwnLiveRuns?: (scope: SteerQueueScope) => Promise<string[]>;
   interruptTask: (params: {
     operationId?: string;
     topicId?: string;
   }) => Promise<{ deviceCancellationConfirmed?: boolean; success: boolean }>;
-  /** Ends a turn of the Go engine on a server that has it no longer (see `agentLoop/turn/leftTurn`). */
-  endLeftTurn: (turnId: string, how: 'answered' | 'stopped') => Promise<void>;
   /** Whether an operation still owns its conversation (see `steerQueue/liveRuns`). */
   isRunAlive: (operationId: string) => Promise<boolean>;
   /**

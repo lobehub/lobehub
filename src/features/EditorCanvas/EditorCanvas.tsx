@@ -131,6 +131,12 @@ export interface EditorCanvasProps {
   /** Resolve the portal host used by slash and mention menus. */
   getPopupContainer?: EditorProps['getPopupContainer'];
 
+  /**
+   * Shown while the body loads, in place of the page editor's skeleton: for hosts whose own
+   * loading state is drawn differently (documentId mode only).
+   */
+  loading?: ReactNode;
+
   /** Structured @mention configuration forwarded to the editor. */
   mentionOption?: EditorProps['mentionOption'];
 

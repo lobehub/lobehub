@@ -254,6 +254,17 @@ describe('RealtimeHub with the gateway of a second engine', () => {
   };
   const running = { meta: { topicId: 't' }, operationId: 'op_go_1', status: 'running' };
 
+  it('has one status for everything while there is no second gateway', () => {
+    const mux = fakeMux();
+    const hub = hubFor(mux);
+    expect(hub.runStatus).toBe(hub.status);
+    hub.ensure();
+    for (const status of ['connected', 'disconnected', 'connected'] as const) {
+      mux.setStatus(status);
+      expect(hub.runStatus).toBe(hub.status);
+    }
+  });
+
   it('hears of its runs, also without a gateway of the first engine', () => {
     vi.useFakeTimers();
     for (const first of [fakeMux('connected'), undefined]) {
