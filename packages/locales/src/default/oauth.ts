@@ -157,6 +157,14 @@ export default {
   'error.desc': 'OAuth authorization failed, reason: {{reason}}',
   'error.reason.internal_error': 'Internal server error',
   'error.reason.invalid_request': 'Invalid request parameters',
+  'error.reason.market_connect_account_mismatch':
+    'this connection was started from another account, and only that account can finish it',
+  'error.reason.market_connect_expired':
+    'the link is invalid or has expired. Start the connection again',
+  'error.reason.market_connect_failed':
+    'the service did not grant access. Start the connection again',
+  'error.reason.market_connect_unavailable':
+    'the connection service is temporarily unavailable. Try again later',
   'error.title': 'Authorization failed',
   'handoff.desc.processing':
     'The application is processing the authorization and will redirect to the next page soon...',

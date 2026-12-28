@@ -2,6 +2,7 @@ import type {
   LocalSkillContent,
   SkillSyncDownloadParams,
   SkillSyncOutcome,
+  SkillSyncRemoveParams,
   SkillSyncSnapshot,
   SkillSyncSwitchParams,
   SkillSyncUploadParams,
@@ -53,6 +54,12 @@ export default class SkillSyncCtr extends ControllerModule {
   @IpcMethod()
   async switchAgents(params: SkillSyncSwitchParams): Promise<SkillSyncOutcome[]> {
     return this.service.switchAgents(params);
+  }
+
+  /** Takes skill folders off this computer; they move to the CLI's backups. */
+  @IpcMethod()
+  async remove(params: SkillSyncRemoveParams): Promise<SkillSyncOutcome[]> {
+    return this.service.remove(params);
   }
 
   @IpcMethod()

@@ -9,7 +9,10 @@ export interface BusinessAgentProfileTabItem {
   after: BuiltinAgentProfileTab;
   icon: LucideIcon;
   label: string;
-  value: BusinessAgentProfileTab;
+  /** For an entry that leads out of the profile group: runs instead of opening the page there. */
+  onOpen?: () => void;
+  /** An added page, or a built-in one this entry takes the place of. */
+  value: BuiltinAgentProfileTab | BusinessAgentProfileTab;
 }
 
 export interface BusinessAgentProfileTabsContext {

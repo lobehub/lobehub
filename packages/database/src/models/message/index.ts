@@ -33,6 +33,7 @@ import { MessageWriteMutations } from './write';
 export class MessageModel {
   findById: MessageLookupQueries['findById'];
   findReasoningByIds: MessageLookupQueries['findReasoningByIds'];
+  findReadableGuestRunMessageIds: MessageLookupQueries['findReadableGuestRunMessageIds'];
   findShareVisitorMessageIds: MessageLookupQueries['findShareVisitorMessageIds'];
   findByClientId: MessageLookupQueries['findByClientId'];
   findLatestAssistantMessageByThread: MessageLookupQueries['findLatestAssistantMessageByThread'];
@@ -56,6 +57,7 @@ export class MessageModel {
   query: MessageConversationQueries['query'];
   queryForVisitor: MessageConversationQueries['queryForVisitor'];
   queryTopicTranscript: MessageConversationQueries['queryTopicTranscript'];
+  queryTopicPreviewMessages: MessageConversationQueries['queryTopicPreviewMessages'];
   queryTopicMessageTree: MessageConversationQueries['queryTopicMessageTree'];
   queryTopicMessagesByCursor: MessageConversationQueries['queryTopicMessagesByCursor'];
 
@@ -160,6 +162,7 @@ export class MessageModel {
 
     this.findById = lookups.findById;
     this.findReasoningByIds = lookups.findReasoningByIds;
+    this.findReadableGuestRunMessageIds = lookups.findReadableGuestRunMessageIds;
     this.findShareVisitorMessageIds = lookups.findShareVisitorMessageIds;
     this.findByClientId = lookups.findByClientId;
     this.findLatestAssistantMessageByThread = lookups.findLatestAssistantMessageByThread;
@@ -180,6 +183,7 @@ export class MessageModel {
     this.query = conversation.query;
     this.queryForVisitor = conversation.queryForVisitor;
     this.queryTopicTranscript = conversation.queryTopicTranscript;
+    this.queryTopicPreviewMessages = conversation.queryTopicPreviewMessages;
     this.queryTopicMessageTree = conversation.queryTopicMessageTree;
     this.queryTopicMessagesByCursor = conversation.queryTopicMessagesByCursor;
     this.count = analytics.count;

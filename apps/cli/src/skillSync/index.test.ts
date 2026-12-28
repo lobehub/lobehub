@@ -4,6 +4,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   readlink,
   realpath,
@@ -725,6 +726,98 @@ describe('SkillSync', () => {
       ]);
       expect(await laptop.states()).toEqual({ deploy: 'cloud-only' });
       await expect(laptop.sync.link(['deploy'], ['cursor'])).rejects.toThrow('Not found');
+    });
+  });
+
+  describe('when a skill is removed from this computer', () => {
+    const two = async () => {
+      const laptop = await computer();
+      await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'one'));
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'two'));
+      return laptop;
+    };
+
+    it('takes away the one folder given, and settles which skill the name means', async () => {
+      const laptop = await two();
+      expect(await laptop.states()).toEqual({ deploy: 'duplicate' });
+
+      const [outcome] = await laptop.sync.remove([laptop.at('.claude/skills/deploy')]);
+      expect(outcome).toMatchObject({ action: 'removed', name: 'deploy' });
+      expect(await readFile(path.join(outcome.backup!, SKILL_MD), 'utf8')).toContain('two');
+      expect(existsSync(laptop.at('.claude/skills/deploy'))).toBe(false);
+      expect(await laptop.read('.agents/skills/deploy/SKILL.md')).toContain('one');
+      expect(await laptop.states()).toEqual({ deploy: 'local-only' });
+    });
+
+    it('takes away all of them by name, and keeps each', async () => {
+      const laptop = await two();
+      expect(await laptop.sync.remove(['deploy'], { dryRun: true })).toMatchObject([
+        { action: 'removed', dryRun: true },
+      ]);
+      expect(await laptop.states()).toEqual({ deploy: 'duplicate' });
+
+      expect(await laptop.sync.remove(['deploy'])).toMatchObject([{ action: 'removed' }]);
+      expect(await laptop.states()).toEqual({});
+      expect(await readdir(laptop.at('.lobehub/skill-backups'))).toHaveLength(2);
+    });
+
+    it('does not download it again by itself, and does when asked', async () => {
+      const laptop = await computer();
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.sync.push({ all: true });
+      const [outcome] = await laptop.sync.remove(['deploy']);
+      expect(outcome.backup).toContain('skill-backups');
+
+      expect(await laptop.sync.sync({ includeNew: true })).toEqual([]);
+      expect(await laptop.states()).toEqual({ deploy: 'cloud-only' });
+      expect(library.skills.size).toBe(1);
+
+      expect(await laptop.sync.pull({ names: ['deploy'] })).toMatchObject([{ action: 'pulled' }]);
+      expect(await laptop.states()).toEqual({ deploy: 'synced' });
+    });
+
+    it('removes a link of every agent, and nothing of the project it leads to', async () => {
+      const laptop = await computer();
+      await laptop.write('project/skills/dc/SKILL.md', skillMd('dc', 'v1'));
+      for (const folder of ['.agents/skills', '.claude/skills']) {
+        await mkdir(laptop.at(folder), { recursive: true });
+        await symlink(laptop.at('project/skills/dc'), laptop.at(folder, 'dc'));
+      }
+
+      const [outcome] = await laptop.sync.remove([laptop.at('.claude/skills/dc')]);
+      expect(outcome).toMatchObject({ action: 'removed', backup: undefined });
+      expect(await laptop.states()).toEqual({});
+      expect(await laptop.read('project/skills/dc/SKILL.md')).toContain('v1');
+    });
+
+    it('stops following a folder that was pushed from elsewhere, and leaves it', async () => {
+      const laptop = await computer();
+      await laptop.write('project/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.sync.push({ names: [laptop.at('project/deploy')] });
+      expect(await laptop.states()).toEqual({ deploy: 'synced' });
+
+      await laptop.sync.remove(['deploy']);
+      expect(await laptop.states()).toEqual({ deploy: 'cloud-only' });
+      expect(await laptop.read('project/deploy/SKILL.md')).toContain('v1');
+    });
+
+    it('keeps following the copy that is left', async () => {
+      const laptop = await computer();
+      await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.sync.push({ all: true });
+
+      await laptop.sync.remove([laptop.at('.agents/skills/deploy')]);
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'v2'));
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'pushed', version: 2 }]);
+    });
+
+    it('touches nothing for a path that is no skill here', async () => {
+      const laptop = await two();
+      await expect(laptop.sync.remove(['deploy', laptop.at('nowhere')])).rejects.toThrow(
+        'not a skill on this computer',
+      );
+      expect(await laptop.states()).toEqual({ deploy: 'duplicate' });
     });
   });
 

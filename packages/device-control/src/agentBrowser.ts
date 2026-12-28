@@ -18,6 +18,7 @@ import {
   countCodeEditors,
   fillCodeEditor,
   formatCodeEditors,
+  oldTextUnsupportedError,
   readCodeEditorsScript,
 } from './browserCodeEditor';
 import {
@@ -325,7 +326,7 @@ export const runAgentBrowserCall = async (
         };
       }
       // Models that fill in every parameter send an empty oldText for ordinary fields too.
-      if (args.oldText) throw new Error('oldText only works on a code editor ref');
+      if (args.oldText) throw new Error(oldTextUnsupportedError(args.ref));
     }
 
     const commands = buildAgentBrowserCommands(apiName, args, options.screenshotPath, {

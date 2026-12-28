@@ -196,6 +196,13 @@ describe('buildOperationSkillSet — business connector skills', () => {
     );
   });
 
+  it('drops an offered business skill the agent turned off', async () => {
+    business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [SKILL], withheld: [] });
+
+    expect(await skillIds()).toContain(SKILL);
+    expect(await skillIds({ disabledPluginIds: [SKILL] })).not.toContain(SKILL);
+  });
+
   it('hands the decision the run facts', async () => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
 

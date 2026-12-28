@@ -23,6 +23,14 @@ export type SkillSyncState =
   | 'synced'
   | 'unreadable';
 
+/** A folder of a skill on this computer. */
+export interface SkillFolder {
+  /** As the agent on this computer sees it. */
+  dir: string;
+  /** Set when removing the skill only takes links away: where its files stay. */
+  keptAt?: string;
+}
+
 export interface SkillSyncEntry {
   /** The agents found on this computer; absent from a CLI older than this. */
   agents?: SkillAgentAccess[];
@@ -35,6 +43,8 @@ export interface SkillSyncEntry {
   duplicateCredentialFiles?: Record<string, string[]>;
   /** The folders of a `duplicate`. */
   duplicates?: string[];
+  /** Every folder of it here; absent from a CLI that cannot remove them. */
+  folders?: SkillFolder[];
   /** The library skill, absent while it exists only here. */
   id?: string;
   /** Set when the folder is a link to somewhere else, such as a project. */
@@ -60,10 +70,11 @@ export interface SkillSyncOutcome {
     | 'linked'
     | 'pulled'
     | 'pushed'
+    | 'removed'
     | 'skipped'
     | 'unchanged'
     | 'unlinked';
-  /** Where the local changes a forced download replaced were kept. */
+  /** Where the local changes a forced download replaced, or a removed folder, were kept. */
   backup?: string;
   code?: SkillSyncProblem;
   dir?: string;
@@ -128,6 +139,11 @@ export interface SkillSyncSwitchParams {
   onlyAbsent?: boolean;
   /** Skill names or library ids. One that is only in the library is downloaded first. */
   skills: string[];
+}
+
+export interface SkillSyncRemoveParams {
+  /** Folders to take off this computer. The library keeps its skill. */
+  dirs: string[];
 }
 
 /** A skill folder on this computer, read for display. */

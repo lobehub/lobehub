@@ -120,7 +120,7 @@ describe('conversation file preview', () => {
     openCitation({ fileId: 'file_video', name: 'lecture.mp4', videoSeek: { startTime: 0 } });
     rerender(<PortalFilePreview />);
     expect(screen.queryByText('Loading slides')).toBeNull();
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toBeInTheDocument();
     expect(screen.queryByTestId('file-viewer')).toBeNull();
 
     isFetching = false;

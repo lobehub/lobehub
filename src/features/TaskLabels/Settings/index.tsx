@@ -186,7 +186,7 @@ const TaskLabelsSettings = memo(() => {
 
   return (
     <Flexbox gap={16}>
-      <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
+      <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
         <SearchBar
           allowClear
           placeholder={t('taskLabels.filterPlaceholder')}

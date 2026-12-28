@@ -3,7 +3,9 @@
 import { Center } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo } from 'react';
+import { memo, useState } from 'react';
+
+import VideoSketch from '@/components/Skeleton/Sketch/Video';
 
 import { type VideoSeek } from '../../videoTimestamp';
 import { useVideoSeek } from './useVideoSeek';
@@ -12,10 +14,17 @@ const CONTROLS = '::-webkit-media-controls-panel';
 
 const styles = stylex.create({
   container: {
+    position: 'relative',
     padding: cssVar.paddingSM,
     borderRadius: cssVar.borderRadiusLG,
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
+  },
+  loading: {
+    position: 'absolute',
+    inset: 0,
+    pointerEvents: 'none',
+    backgroundColor: cssVar.colorBgContainer,
   },
   video: {
     maxWidth: '100%',
@@ -49,6 +58,7 @@ interface VideoViewerProps {
 
 const VideoViewer = memo<VideoViewerProps>(({ fileId, seek, url }) => {
   const ref = useVideoSeek(fileId, url, seek);
+  const [settled, setSettled] = useState(false);
   if (!url) return null;
 
   return (
@@ -60,7 +70,17 @@ const VideoViewer = memo<VideoViewerProps>(({ fileId, seek, url }) => {
         ref={ref}
         src={url}
         width={'100%'}
+        // A failed file shows the player's own broken state.
+        onError={() => setSettled(true)}
+        onLoadedMetadata={() => setSettled(true)}
+        // A phone may load nothing until play is tapped; the player has to be reachable then.
+        onSuspend={() => setSettled(true)}
       />
+      {!settled && (
+        <div className={stylex.props(styles.loading).className}>
+          <VideoSketch />
+        </div>
+      )}
     </Center>
   );
 });

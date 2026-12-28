@@ -67,3 +67,22 @@ export const isAlwaysOnThinkingGLMModel = (model: string): boolean => {
 
   return parsed.majorVersion === 5 && parsed.minorVersion !== undefined && parsed.minorVersion >= 3;
 };
+
+/**
+ * Whether to send `clear_thinking`: preserved thinking came with GLM-4.7, and
+ * vision models (`glm-5v-*`) do not document it. An id that names no GLM version
+ * is a deployment alias, so it keeps the user's choice.
+ *
+ * @see https://docs.z.ai/guides/capabilities/thinking-mode
+ */
+export const supportsClearThinkingParam = (model: string): boolean => {
+  const id = model.trim().toLowerCase().split('/').at(-1) ?? '';
+  if (id.startsWith('glm-z')) return false;
+
+  const version = /^glm-(\d+)(?:[.p](\d+))?(v)?/.exec(id);
+  if (!version) return true;
+
+  const [, major, minor, vision] = version;
+  if (vision) return false;
+  return Number(major) > 4 || (Number(major) === 4 && Number(minor ?? 0) >= 7);
+};

@@ -28,6 +28,7 @@ import {
   entryKind,
   linkSkill,
   moveFolder,
+  setFolderAside,
   unlinkSkill,
   writeSkillFolder,
 } from './writeFolder';
@@ -87,6 +88,8 @@ export type SyncAction =
   | 'linked'
   | 'pulled'
   | 'pushed'
+  /** It is no longer on this computer; the library keeps what it has. */
+  | 'removed'
   | 'skipped'
   | 'unchanged'
   /** Fewer agents here have it now; the skill itself stays. */
@@ -107,7 +110,7 @@ export type SyncProblem =
 
 export interface SyncOutcome {
   action: SyncAction;
-  /** Where the local changes a forced pull gave up were kept. */
+  /** Where the local changes a forced pull gave up, or a removed folder, were kept. */
   backup?: string;
   code?: SyncProblem;
   dir?: string;
@@ -146,6 +149,9 @@ const key = (name: string) => name.trim().toLowerCase();
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const joinReasons = (...reasons: (string | undefined)[]) =>
   reasons.filter(Boolean).join('. ') || undefined;
+/** The folder itself sits in one that agents read, and not just a link to it. */
+export const isInstalledFolder = ({ places, realDir }: LocalSkill) =>
+  places.some(({ entry, folder }) => path.join(folder, entry) === realDir);
 const looksLikePath = (value: string) => /[/\\]/.test(value) || value === '.' || value === '..';
 
 /** A folder name for a skill called `name`, which may hold spaces or characters a disk refuses. */
@@ -733,6 +739,73 @@ export class SkillSync {
       });
     }
     return { action: 'unlinked', dir: now(local.realDir), name };
+  };
+
+  /**
+   * Takes skills off this computer: every folder of one that is named, or just the folder
+   * that is given. Folders move to the backups. One that is only linked to, such as in a
+   * project, stays where it is and loses its links. The library is not touched.
+   */
+  remove = async (names: string[], request: Pick<SyncRequest, 'dryRun'> = {}) => {
+    const entries = await this.status();
+    const chosen = new Map<SkillEntry, Set<LocalSkill>>();
+    for (const name of names) {
+      const real = looksLikePath(name) && (await realpath(path.resolve(name)).catch(() => name));
+      const isMeant = ({ realDir }: LocalSkill) => !real || realDir === real;
+      const entry = real
+        ? entries.find(({ installed }) => installed?.some(isMeant))
+        : this.find(entries, [name])[0];
+      if (!entry) throw new Error(`${name} is not a skill on this computer`);
+      const folders = (entry.installed ?? []).filter(isMeant);
+      chosen.set(entry, new Set([...(chosen.get(entry) ?? []), ...folders]));
+    }
+    return this.each([...chosen.keys()], (entry) =>
+      this.removeFolders(entry, [...chosen.get(entry)!], request),
+    );
+  };
+
+  private removeFolders = async (
+    entry: SkillEntry,
+    folders: LocalSkill[],
+    { dryRun }: SyncRequest,
+  ): Promise<SyncOutcome> => {
+    const { installed = [], name, record, remote, shadows } = entry;
+    if (folders.length === 0)
+      return { action: 'skipped', name, reason: 'It is not on this computer' };
+    const { dir } = folders[0];
+    if (dryRun) return { action: 'removed', dir, dryRun, name };
+
+    let backup: string | undefined;
+    for (const skill of folders) {
+      for (const { entry: link, folder } of skill.places) {
+        const place = path.join(folder, link);
+        if (place !== skill.realDir) await unlinkSkill(place);
+      }
+      if (isInstalledFolder(skill))
+        backup = await setFolderAside(skill.realDir, this.options.backupRoot);
+    }
+
+    const gone = new Set(folders.map(({ realDir }) => realDir));
+    if (installed.every(({ realDir }) => gone.has(realDir))) {
+      // Otherwise an automatic run would bring it right back.
+      if (remote && !shadows) this.decline({ ...entry, declined: false }, {});
+      else if (record) this.options.state.remove(record.id);
+    } else if (record) {
+      const { copies = [], dir: recorded, external, ...rest } = record;
+      const [first, ...others] = [recorded, ...copies].filter((item) => !gone.has(item));
+      if (first)
+        this.options.state.save({
+          ...rest,
+          dir: first,
+          ...(others.length > 0 && { copies: others }),
+          ...(external && first === recorded && { external }),
+        });
+      // One outside the usual places is still there, and would be followed again. For the
+      // others the next comparison looks for the same content in what is left.
+      else if (folders.some(({ places }) => places.length === 0))
+        this.options.state.remove(record.id);
+    }
+    return { action: 'removed', backup, dir, name };
   };
 
   /** Remembers that nobody here was to get a library skill, until someone is given it. */

@@ -1,9 +1,11 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
-import { isHeteroSelectorAvailable } from '@lobechat/types';
+import { isHeteroSelectorAvailable, isManagedCloudDevice } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
-import { Alert, Button, Flexbox } from '@lobehub/ui';
+import { Codex } from '@lobehub/icons';
+import { Alert, type AlertProps, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,24 +16,23 @@ import { DevicePickerOpenContext } from '@/features/ChatInput/ControlBar/deviceP
 import HeteroControlBar from '@/features/ChatInput/ControlBar/HeteroControlBar';
 import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
 import { stagedProjectDirectoryIdSelector } from '@/features/ChatInput/ControlBar/useProjectTopicDirectory';
+import { openCodexSignInModal } from '@/features/CodexHostedLogin/CodexSignInModal';
 import { ChatInput } from '@/features/Conversation';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import { useProviderBindingValidation } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import {
-  isExecutionTargetUnselected,
-  isHeterogeneousSandboxExecutionAvailable,
-  isProjectDirectoryTargetDecided,
-  resolveExecutionTarget,
-} from '@/helpers/executionTarget';
+import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { resolveProviderBindingGuard } from '@/helpers/providerBinding';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useRemoteAgentDeviceGuard } from '@/hooks/useRemoteAgentDeviceGuard';
+import { agentQuotaSelectors, useAgentQuotaStore } from '@/store/agentQuota';
 import { useChatStore } from '@/store/chat';
+import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 import ApiModeModelBar from './ApiModeModelBar';
+import { resolveDeviceSelectionGap } from './deviceSelectionGap';
 import HeteroPlus from './HeteroPlus';
 import ScheduledSendChip from './ScheduledSendChip';
 import { shouldShowHeteroModelSelector } from './shouldShowHeteroModelSelector';
@@ -61,22 +62,27 @@ const blockedRightActions: ActionKeys[] = [];
  * the composer's floating stack: above the run-status tray, and with no inline
  * padding or width cap of its own so its edges land on the input's edges.
  */
-const GuardBanner = memo<{ action?: ReactNode; hint?: string; title: string }>(
-  ({ title, hint, action }) => (
-    <Flexbox paddingBlock={'0 8px'}>
-      <Alert
-        action={action}
-        type={'secondary'}
-        title={
-          <Flexbox horizontal align={'baseline'} gap={6} style={{ flexWrap: 'wrap' }}>
-            <span>{title}</span>
-            {hint && <span style={{ fontWeight: 400, opacity: 0.75 }}>{hint}</span>}
-          </Flexbox>
-        }
-      />
-    </Flexbox>
-  ),
-);
+const GuardBanner = memo<{
+  action?: ReactNode;
+  hint?: string;
+  /** Replaces the warning triangle, for a notice about one product. */
+  icon?: AlertProps['icon'];
+  title: string;
+}>(({ title, hint, icon, action }) => (
+  <Flexbox paddingBlock={'0 8px'}>
+    <Alert
+      action={action}
+      icon={icon}
+      type={'secondary'}
+      title={
+        <Flexbox horizontal align={'baseline'} gap={6} style={{ flexWrap: 'wrap' }}>
+          <span>{title}</span>
+          {hint && <span style={{ fontWeight: 400, opacity: 0.75 }}>{hint}</span>}
+        </Flexbox>
+      }
+    />
+  </Flexbox>
+));
 
 GuardBanner.displayName = 'GuardBanner';
 
@@ -132,15 +138,6 @@ const HeterogeneousChatInput = memo(() => {
   });
   const { error: apiBindingValidationError, isReady: isApiBindingStateReady } =
     useProviderBindingValidation(providerType, providerApiConfig);
-  const deviceOnlyTargetMissing =
-    !!providerType &&
-    !isHeterogeneousSandboxExecutionAvailable(providerType) &&
-    executionTarget === 'none';
-  // A blank conversation staged in a project directory already has its machine:
-  // the first send pins that directory's device (`resolveProjectDirectoryRun`),
-  // and the picker shown here is the staged one, whose selections only rewrite
-  // `pendingNewTopicDirectory`. Requiring an agent-level device pick would leave
-  // Send blocked with no way to clear it.
   const stagedProjectDirectoryId = useChatStore(
     stagedProjectDirectoryIdSelector(agentId, scopeTopicId),
   );
@@ -151,14 +148,13 @@ const HeterogeneousChatInput = memo(() => {
           .find((directory) => directory.id === stagedProjectDirectoryId)?.deviceId
       : undefined,
   );
-  // Nothing stored: `local` is only the desktop fallback, not a choice the user
-  // made. Ask for one rather than running on whichever machine opened the chat —
-  // unless the project directory already answered that question.
-  const executionTargetUnselected =
-    !!providerType &&
-    isExecutionTargetUnselected(agencyConfig, executionTarget) &&
-    !isProjectDirectoryTargetDecided(agencyConfig, stagedProjectDirectoryDeviceId);
-  const deviceSelectionRequired = deviceOnlyTargetMissing || executionTargetUnselected;
+  const deviceSelectionGap = resolveDeviceSelectionGap({
+    agencyConfig,
+    executionTarget,
+    providerType,
+    stagedDirectoryDeviceId: stagedProjectDirectoryDeviceId,
+  });
+  const deviceSelectionRequired = !!deviceSelectionGap;
 
   const showHeteroModel =
     !isApiAuth &&
@@ -328,6 +324,52 @@ const HeterogeneousChatInput = memo(() => {
     );
   };
 
+  // Codex on a cloud machine runs on the login LobeHub keeps for this member. The notice never
+  // blocks sending: the answer comes from the device, and a login made there by hand is reported late.
+  const boundDeviceId = agencyConfig?.boundDeviceId;
+  const boundDevice = useDeviceStore(deviceSelectors.getDeviceById(boundDeviceId));
+  const codexLoginDeviceId =
+    providerType === 'codex' &&
+    !isApiAuth &&
+    isDeviceExecution &&
+    !isPreferenceLoading &&
+    !deviceBlocked &&
+    !deviceWaking &&
+    !deviceWakeStalled &&
+    boundDevice &&
+    isManagedCloudDevice(boundDevice)
+      ? boundDeviceId
+      : undefined;
+  const useFetchCodexDeviceLogin = useAgentQuotaStore((s) => s.useFetchCodexDeviceLogin);
+  useFetchCodexDeviceLogin(agentId, codexLoginDeviceId);
+  const codexLogin = useAgentQuotaStore(
+    agentQuotaSelectors.codexDeviceLogin(agentId, codexLoginDeviceId),
+  );
+  const codexNotice =
+    codexLogin?.device === 'signed-out'
+      ? codexLogin.account?.expired
+        ? 'expired'
+        : 'signedOut'
+      : codexLogin?.device === 'update-required'
+        ? 'updateRequired'
+        : undefined;
+
+  const renderCodexLoginNotice = () =>
+    codexNotice && (
+      <GuardBanner
+        hint={t(`codexLogin.notice.${codexNotice}.desc`)}
+        icon={<Codex.Avatar size={ICON_SIZE.xxl} />}
+        title={t(`codexLogin.notice.${codexNotice}.title`)}
+        action={
+          codexNotice !== 'updateRequired' && (
+            <Button size={'small'} variant={'primary'} onClick={openCodexSignInModal}>
+              {t(codexNotice === 'expired' ? 'codexLogin.signInAgain' : 'codexLogin.signIn')}
+            </Button>
+          )
+        }
+      />
+    );
+
   const renderCloudConfigGuard = () => {
     // Until the override loads, `isDeviceExecution` may be a false negative —
     // don't flash the cloud-config prompt for what turns out to be a device run.
@@ -395,7 +437,7 @@ const HeterogeneousChatInput = memo(() => {
   const renderDeviceSelectionGuard = () => {
     if (!deviceSelectionRequired) return null;
 
-    if (executionTargetUnselected)
+    if (deviceSelectionGap === 'unselected')
       return (
         <GuardBanner
           hint={t('heteroAgent.executionTarget.selectRequired.desc')}
@@ -433,6 +475,7 @@ const HeterogeneousChatInput = memo(() => {
     deviceSelectionRequired ||
     deviceBlocked ||
     deviceWakeStalled ||
+    !!codexNotice ||
     (!isConfigured && !isDeviceExecution);
 
   // The guards go through `notices` rather than as siblings above `ChatInput`:
@@ -446,6 +489,7 @@ const HeterogeneousChatInput = memo(() => {
       {renderCloudConfigGuard()}
       {renderDeviceGuard()}
       {renderDeviceWakeGuard()}
+      {renderCodexLoginNotice()}
     </>
   ) : undefined;
 

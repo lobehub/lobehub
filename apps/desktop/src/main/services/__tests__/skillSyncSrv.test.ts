@@ -140,6 +140,13 @@ describe('SkillSyncService', () => {
     ]);
   });
 
+  it('removes the folders it is given, and never without one', async () => {
+    await service.remove({ dirs: ['/skills/deploy'] });
+    await service.remove({ dirs: [] });
+
+    expect(commands()).toEqual(['skill remove --json -- /skills/deploy']);
+  });
+
   it('says why a run failed in the CLI’s own words, and does not retry at once', async () => {
     execEmbeddedCli.mockRejectedValueOnce(
       Object.assign(new Error('Command failed: lh skill sync'), {

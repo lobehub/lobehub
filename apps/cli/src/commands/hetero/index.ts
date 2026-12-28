@@ -9,6 +9,10 @@ import {
   type LocalHeterogeneousAgentType,
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
+import {
+  type CodexHostedLogin,
+  takeCodexHostedLogin,
+} from '@lobechat/heterogeneous-agents/codexHostedLogin';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
@@ -48,7 +52,7 @@ import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { startInterventionRelay } from './interventionRelay';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { RawStreamDump } from './rawStreamDump';
-import { shouldRetryWithoutResume } from './resumeRetry';
+import { isAgentOutputEvent, shouldRetryWithoutResume } from './resumeRetry';
 import { reportRoutedAccount } from './routedAccount';
 import { isSelfInterruptedEnd, resolveRunOutcome } from './runOutcome';
 
@@ -133,7 +137,12 @@ const spawnAgentOrRuntime = (
   spawnOpts: Parameters<typeof spawnAgent>[0],
   onRawStdout?: (chunk: Buffer) => void,
   onStartupControl?: (control: PiRpcStartupControl) => void,
-  nativeCodex?: false | { onProcessGroupChange: (pgid: number, running: boolean) => void },
+  nativeCodex?:
+    | false
+    | {
+        hostedLogin?: CodexHostedLogin;
+        onProcessGroupChange: (pgid: number, running: boolean) => void;
+      },
 ): Promise<Awaited<ReturnType<typeof spawnAgent>>> => {
   if (nativeCodex)
     return createCodexAgentHandle({
@@ -144,6 +153,7 @@ const spawnAgentOrRuntime = (
       commandPath: spawnOpts.command!,
       cwd: spawnOpts.cwd ?? process.cwd(),
       env: { ...process.env, ...spawnOpts.env },
+      hostedLogin: nativeCodex.hostedLogin,
       onProcessGroupChange: nativeCodex.onProcessGroupChange,
       onRawStdout,
       onStartupControl,
@@ -203,6 +213,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
 
   if (options.codexAppServer && options.type !== 'codex') {
     throw new Error('Native Codex options require --type codex');
+  }
+  // Read before anything spawns, so no child process inherits the login.
+  const hostedLogin = takeCodexHostedLogin(process.env);
+  if (hostedLogin && !options.codexAppServer) {
+    throw new Error('The hosted Codex login requires --codex-app-server');
   }
   let resolved: ResolvedPrompt;
   try {
@@ -340,15 +355,17 @@ const exec = async (options: ExecOptions): Promise<void> => {
       process.exit(2);
     }
 
-    const prompt =
-      typeof resolved.prompt === 'string'
-        ? resolved.prompt
-        : resolved.prompt
+    const toText = (input: typeof resolved.prompt) =>
+      typeof input === 'string'
+        ? input
+        : input
             .map((block) => (block.type === 'text' ? block.text : ''))
             .filter(Boolean)
             .join('\n');
     let session: ReturnType<typeof spawnDshAcpSession> | undefined;
     let exitCode = 0;
+    // The saved session is gone: its id must not be bound to the topic again.
+    let resumeInvalidated = false;
     // Same contract as `runOneAgent`: once the server discards this run's
     // output, stop the harness instead of letting it keep calling the model
     // and running tools until natural idle.
@@ -362,37 +379,70 @@ const exec = async (options: ExecOptions): Promise<void> => {
 
     try {
       const dshCommand = await resolveDshSpawnCommand(options.command);
-      session = spawnDshAcpSession({
-        args: options.agentArg,
-        clientVersion: 'lobehub-cli',
-        command: dshCommand.command,
-        cwd: options.cwd || process.cwd(),
-        env: buildAgentProcessEnv({
-          operationId: serverIngest ? operationId : undefined,
-          pathEnv: dshCommand.pathEnv,
-          topicId: options.topic,
-        }),
-        model: options.model,
-        operationId,
-        // `--resume` continues the persisted harness session.
-        resumeSessionId: options.resume,
-      });
-      // The loss may have landed (via the heartbeat) before the turn started.
-      if (ingestLoss) throw ingestLoss;
-
       let terminalError: string | undefined;
-      for await (const event of session.prompt(prompt)) {
-        if (event.type === 'error') {
-          const data = event.data as Record<string, unknown> | undefined;
-          terminalError = String(data?.message ?? data?.error ?? '') || 'DSH execution failed';
+      const runTurn = async (input: typeof resolved.prompt, resumeSessionId?: string) => {
+        session = spawnDshAcpSession({
+          args: options.agentArg,
+          clientVersion: 'lobehub-cli',
+          command: dshCommand.command,
+          cwd: options.cwd || process.cwd(),
+          env: buildAgentProcessEnv({
+            operationId: serverIngest ? operationId : undefined,
+            pathEnv: dshCommand.pathEnv,
+            topicId: options.topic,
+          }),
+          model: options.model,
+          operationId,
+          resumeSessionId,
+        });
+        // The loss may have landed (via the heartbeat) before the turn started.
+        if (ingestLoss) throw ingestLoss;
+
+        // Same contract as `runOneAgent`: until the agent does something, a
+        // resume failure is kept from the server and answered with a fresh run.
+        let canRetry = !!resumeSessionId;
+        let heldOutputEnd: AgentStreamEvent | undefined;
+        try {
+          for await (const event of session.prompt(toText(input))) {
+            if (isAgentOutputEvent(event)) canRetry = false;
+            if (event.type === 'error') {
+              const data = event.data as Record<string, unknown> | undefined;
+              const message = String(data?.message ?? data?.error ?? '');
+              if (canRetry && shouldRetryWithoutResume(agentType, message, data)) {
+                resumeInvalidated = true;
+              } else {
+                terminalError = message || 'DSH execution failed';
+              }
+            }
+            if (emitJsonl) process.stdout.write(`${JSON.stringify(event)}\n`);
+            traceRecorder.observe(event);
+            if (resumeInvalidated && resumeSessionId) continue;
+            operationHeartbeat?.observe(event);
+            if (canRetry && event.type === 'visible_output_end') {
+              heldOutputEnd = event;
+              continue;
+            }
+            if (heldOutputEnd) serverIngester?.push(heldOutputEnd);
+            heldOutputEnd = undefined;
+            serverIngester?.push(event);
+            if (ingestLoss) break;
+          }
+        } catch (error) {
+          // The handle throws what the withheld event already said.
+          if (ingestLoss || !(resumeInvalidated && resumeSessionId)) throw error;
         }
-        if (emitJsonl) process.stdout.write(`${JSON.stringify(event)}\n`);
-        operationHeartbeat?.observe(event);
-        traceRecorder.observe(event);
-        serverIngester?.push(event);
-        if (ingestLoss) break;
+        if (heldOutputEnd && !resumeInvalidated) serverIngester?.push(heldOutputEnd);
+        if (ingestLoss) throw ingestLoss;
+      };
+
+      // `--resume` continues the persisted harness session.
+      await runTurn(resolved.prompt, options.resume);
+      if (resumeInvalidated) {
+        log.info('Resume failed (saved session is unusable), retrying without --resume');
+        await session?.dispose().catch(() => {});
+        if (ingestLoss) throw ingestLoss;
+        await runTurn(resolved.resumeFallbackPrompt ?? resolved.prompt);
       }
-      if (ingestLoss) throw ingestLoss;
 
       operationHeartbeat?.stop();
       await serverIngester?.drain();
@@ -407,8 +457,9 @@ const exec = async (options: ExecOptions): Promise<void> => {
       if (sink) {
         await sink.finish({
           error: finishError,
+          resumeSessionInvalidated: resumeInvalidated || undefined,
           result: terminalError ? 'error' : 'success',
-          sessionId: session.sessionId,
+          sessionId: session?.sessionId,
         });
       }
       if (terminalError) exitCode = 1;
@@ -428,8 +479,9 @@ const exec = async (options: ExecOptions): Promise<void> => {
         await sink
           .finish({
             error: { message, type: 'HeteroAgentRuntimeError' },
+            resumeSessionInvalidated: resumeInvalidated || undefined,
             result: 'error',
-            sessionId: session?.sessionId ?? options.resume,
+            sessionId: session?.sessionId ?? (resumeInvalidated ? undefined : options.resume),
           })
           .catch(() => {});
       }
@@ -645,7 +697,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
           // when the process group already delivered the signal itself.
           if (cancellationSignal) cancelStartup(control, cancellationSignal);
         },
-        options.codexAppServer && { onProcessGroupChange: credentialRun.setProcessGroup },
+        options.codexAppServer && {
+          hostedLogin,
+          onProcessGroupChange: credentialRun.setProcessGroup,
+        },
       );
       if (cancellationSignal && !startupControl) {
         // Same split as `applyCancellation`: when the wrapper does not own
@@ -746,15 +801,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       for await (const event of withHeteroSteer(handle, steerContext)) {
         // A fresh attempt would replay work. Framing alone (including
         // visible_output_end on a failed load) does not indicate any output.
-        if (
-          event.type === 'stream_chunk' ||
-          event.type.startsWith('tool_') ||
-          event.type === 'background_task' ||
-          event.type === 'agent_intervention_request' ||
-          event.type === 'caller_tool_request'
-        ) {
-          canRetry = false;
-        }
+        if (isAgentOutputEvent(event)) canRetry = false;
         if (event.type === 'agent_runtime_end') endedInterrupted = isSelfInterruptedEnd(event);
         if (event.type === 'error') {
           const data = event.data as Record<string, unknown> | undefined;

@@ -35,6 +35,7 @@ import {
   resolveDiscoveryPool,
   resolveInvocationToolIds,
 } from '@lobechat/mecha';
+import { supportsFunctionCall } from '@lobechat/model-runtime/utils/supportsFunctionCall';
 import type { BuiltinToolResolveContext, FrozenCredentialFacts } from '@lobechat/types';
 import {
   getActivePluginIds,
@@ -43,6 +44,7 @@ import {
   normalizeBuiltinToolIdentifier,
   normalizeBuiltinToolIdentifiers,
   resolveToolMode,
+  usesSandboxBrowser,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -52,6 +54,7 @@ import {
   getShareGrantActivatedPluginIds,
   getShareGrantedExtensionIds,
 } from '@/business/server/agent-share/gate';
+import { isBrowserSignInAvailable } from '@/business/server/browserSignIn';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
@@ -66,6 +69,7 @@ import { resolveUnsupportedMessageApis } from '@/server/services/bot/platforms/m
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
+import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
 import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
@@ -485,7 +489,7 @@ export const discoverTools = async (
     // 5b. Get model abilities from model-bank for function calling support check
     const isModelSupportToolUse = (m: string, p: string) => {
       const info = builtinModels.find((item) => item.id === m && item.providerId === p);
-      return info?.abilities?.functionCall ?? true;
+      return supportsFunctionCall(m, info?.abilities);
     };
 
     // 5c / 5d. LobeHub Skills and Composio manifests, read in the wave above.
@@ -693,7 +697,15 @@ export const discoverTools = async (
         (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
           ?.enableAgentKnowledgeSpace === true,
     });
+    const sandboxBrowserReady =
+      !shareGate &&
+      canUseDevice &&
+      usesSandboxBrowser(executionPlan) &&
+      (await isSandboxAvailableForUser(deps.db, deps.userId));
     const manifestContext: BuiltinToolResolveContext = {
+      browserSignIn:
+        sandboxBrowserReady &&
+        (await isBrowserSignInAvailable({ userId: deps.userId, workspaceId: deps.workspaceId })),
       ...(botContext?.platform && {
         botPlatform: {
           id: botContext.platform,
@@ -751,6 +763,7 @@ export const discoverTools = async (
       manifestContext,
       model,
       provider,
+      sandboxBrowserReady,
       useApplicationBuiltinSearchTool: searchDecision.useApplicationBuiltinSearchTool,
     });
 

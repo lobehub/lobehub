@@ -98,6 +98,15 @@ export default class StreamingCtr extends ControllerModule {
     await openLocalNetworkSettings();
   }
 
+  /**
+   * Guides to the permission a viewer window still needs to send ⌘Tab and ⌘Space to the stream;
+   * `restart` when both are allowed and only restarting the app makes them count.
+   */
+  @IpcMethod()
+  async openSystemKeysSettings(): Promise<'guided' | 'restart'> {
+    return this.streaming.guideSystemKeysPermission();
+  }
+
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */
   @IpcMethod()
   async listUnattendedViewers(): Promise<

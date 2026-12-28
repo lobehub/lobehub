@@ -59,6 +59,12 @@ export default defineFixtures({
       },
     }),
     callSubAgent: single({
+      args: {
+        description: 'Smoke test the desktop router config',
+        instruction:
+          'Run the desktop router sync test and confirm /devtools only appears in development.',
+      },
+      content: 'The sync test passed. `/devtools` is registered in development only.',
       pluginState: {
         task: {
           description: 'Smoke test the desktop router config',

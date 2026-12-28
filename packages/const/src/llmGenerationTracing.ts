@@ -7,7 +7,11 @@
  * are dashboard / partition keys.
  */
 export const TRACING_SCENARIOS = {
+  AgentCharacterCard: 'agent_character_card',
+  AgentCoverPlace: 'agent_cover_place',
   AgentSignal: 'agent_signal',
+  AgentSpeakingLines: 'agent_speaking_lines',
+  AgentVoiceSetup: 'agent_voice_setup',
   ApiObjectsGenerate: 'api_objects_generate',
   ApiTextGenerate: 'api_text_generate',
   AgentWelcome: 'agent_welcome',
@@ -38,6 +42,7 @@ export const TRACING_SCENARIOS = {
   HomeBrief: 'home_brief',
   InputCompletion: 'input_completion',
   MemoryExtract: 'memory_extract',
+  NextMessageSuggestion: 'next_message_suggestion',
   OnboardingTaskRecommendation: 'onboarding_task_recommendation',
   SignalFeedbackDomain: 'signal_feedback_domain',
   SignalFeedbackSatisfaction: 'signal_feedback_satisfaction',

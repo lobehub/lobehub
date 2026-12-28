@@ -15,7 +15,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
       ctx: {
         ...opts.ctx,
         marketSDK: {
-          headers: mockMarketSDKHeaders,
+          getRequestHeaders: async () => mockMarketSDKHeaders,
         },
       },
     });
@@ -53,5 +53,8 @@ describe('socialProfileRouter.submitRepo', () => {
     const call = fetchSpy.mock.calls[0] as [string, RequestInit] | undefined;
     expect(String(call?.[0])).toMatch(/\/api\/v1\/user\/claims\/submit-repo$/);
     expect((call?.[1]?.headers as Record<string, string>)['x-lobe-owner-account-id']).toBe('123');
+    expect((call?.[1]?.headers as Record<string, string>).Authorization).toBe(
+      'Bearer market-token',
+    );
   });
 });

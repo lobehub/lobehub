@@ -41,6 +41,14 @@ export const getPrimaryFilterTypes = (
 ): readonly (ValidSearchType | undefined)[] =>
   isAgentScoped ? PRIMARY_FILTER_TYPES_AGENT : PRIMARY_FILTER_TYPES_GLOBAL;
 
+export const resolveTypeFilterForScope = (
+  current: ValidSearchType | undefined,
+  isAgentScoped: boolean,
+): ValidSearchType | undefined => {
+  if (!current || !isAgentScoped) return current;
+  return PRIMARY_FILTER_TYPES_AGENT.includes(current) ? current : undefined;
+};
+
 export const cycleTypeFilter = (
   current: ValidSearchType | undefined,
   isAgentScoped: boolean,
@@ -143,6 +151,16 @@ export const selectCommandSearchView = <TResult>({
     results: previousResults ?? [],
     searchError: undefined,
   };
+};
+
+/**
+ * Returns whether the user entered an actual filter term. A bare `>` only
+ * switches into command mode and should keep unpinned settings items collapsed.
+ */
+export const hasActiveCommandQuery = (search: string): boolean => {
+  const trimmed = search.trimStart();
+  if (trimmed.startsWith('>')) return trimmed.slice(1).trim().length > 0;
+  return trimmed.length > 0;
 };
 
 /**

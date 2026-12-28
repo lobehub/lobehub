@@ -134,6 +134,9 @@ export const parseSttyEcho = (stty: string): boolean | undefined => {
   return undefined;
 };
 
+/** Whether `stty -a` output says input is read line by line (ICANON). */
+export const parseSttyLineMode = (stty: string): boolean => /(^|\s)icanon(\s|$)/.test(stty);
+
 /** What a PTY is doing: its foreground program, that program's arguments and the echo state. */
 export interface TerminalProbe extends TerminalStateInfo {
   /** The foreground program's arguments as `ps` reports them, split on whitespace. */
@@ -154,7 +157,7 @@ export const ttyDevicePath = (tty: string): string | undefined => {
 
 /**
  * Read what a PTY is doing from its shell pid: the foreground process group
- * leader's command and arguments, and whether the tty echoes input. Undefined
+ * leader's command and arguments, and how the tty takes input. Undefined
  * if any step fails, which the guard treats as a refusal.
  */
 export const probeTerminalState = async (
@@ -173,7 +176,12 @@ export const probeTerminalState = async (
     const { stdout: stty } = await exec('/bin/stty', ['-a', flag, ttyPath]);
     const echo = parseSttyEcho(stty);
     if (echo === undefined) return undefined;
-    return { argv: args.trim().split(/\s+/).filter(Boolean), echo, foregroundCommand: comm.trim() };
+    return {
+      argv: args.trim().split(/\s+/).filter(Boolean),
+      echo,
+      foregroundCommand: comm.trim(),
+      lineMode: parseSttyLineMode(stty),
+    };
   } catch {
     return undefined;
   }

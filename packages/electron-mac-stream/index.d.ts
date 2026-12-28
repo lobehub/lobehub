@@ -198,6 +198,30 @@ export function displayPermissions(): DisplayPermissions;
  */
 export function requestDisplayPermissions(): DisplayPermissions;
 
+/** What taking the keyboard from macOS needs, checked without prompting. */
+export interface KeyCapturePermissions {
+  /** Post event access: Accessibility, or System & App Protection Override on macOS 27.3. */
+  accessibility: boolean;
+  inputMonitoring: boolean;
+}
+
+export interface KeyCapture {
+  /** Gives the keys back to macOS. */
+  close: () => void;
+}
+
+/**
+ * Takes every key from macOS for this app while it is frontmost: system shortcuts such as ⌘Tab and
+ * ⌘Space no longer act and reach the focused window as ordinary key events instead. Throws when
+ * Input Monitoring or Accessibility is not allowed.
+ */
+export function openKeyCapture(): KeyCapture;
+
+export function keyCapturePermissions(): KeyCapturePermissions;
+
+/** Asks for whichever is missing, which also lists the app in System Settings. */
+export function requestKeyCapturePermissions(): KeyCapturePermissions;
+
 export function mainDisplay(): MainDisplay;
 
 /** What a drop did: `app` owns the window that was under the point, when there was one. */

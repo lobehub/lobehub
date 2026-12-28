@@ -157,6 +157,34 @@ describe('resolveToolRules', () => {
     expect(disabledLocal.rules['lobe-local-system']).toBe(false);
   });
 
+  it('offers the browser of the device, and of the sandbox only when the server says so', () => {
+    const onDevice = (supportedTools: string[]) =>
+      resolveToolRules(
+        request({
+          device: { supportedTools },
+          deviceAccess: { canUseDevice: true, deviceLocked: true },
+          executionTarget: 'device',
+          localExecutionReady: true,
+        }),
+      );
+    expect(onDevice(['lobe-browser']).rules['lobe-browser']).toBe(true);
+    expect(onDevice([]).rules['lobe-browser']).toBe(false);
+
+    const sandbox = request({ executionTarget: 'sandbox' });
+    expect(resolveToolRules(sandbox).rules['lobe-browser']).toBe(false);
+    expect(resolveToolRules({ ...sandbox, sandboxBrowserReady: true }).rules['lobe-browser']).toBe(
+      true,
+    );
+    // An outside sender's run stays walled off.
+    expect(
+      resolveToolRules({
+        ...sandbox,
+        deviceAccess: { canUseDevice: false, deviceLocked: false },
+        sandboxBrowserReady: true,
+      }).excludedIdentifiers.has('lobe-browser'),
+    ).toBe(true);
+  });
+
   it('offers the device picker only behind a gateway while a device decision remains', () => {
     // A persisted `device` target on a server without a gateway: the policy
     // allows a device, but nothing could dispatch to one.

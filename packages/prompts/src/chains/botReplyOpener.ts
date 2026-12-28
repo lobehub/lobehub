@@ -1,6 +1,6 @@
 import type { OpenAIChatMessage } from '@lobechat/types';
 
-export const BOT_REPLY_OPENER_PROMPT_VERSION = 'v5';
+export const BOT_REPLY_OPENER_PROMPT_VERSION = 'v7';
 
 export const BOT_REPLY_PLACEMENTS = ['channel', 'thread'] as const;
 export type BotReplyPlacement = (typeof BOT_REPLY_PLACEMENTS)[number];
@@ -49,6 +49,16 @@ const ACK_BEFORE_THREAD = `How your acknowledgement is shown: it is posted where
 - "placement" "channel": a short, natural "got it, let me look into this", for example "Got it, let me see how to approach this." or "收到，我来看看这个事情怎么做。"
 Never restate or list back what the question covers ("This involves A, B and C …"), never repeat its span ("from X to Y"): name only the piece you start on, never explain that it is complex, and never sound as if you already started or already know the answer. Write your own sentence for this person and this request; the examples show the intent, not words to reuse.`;
 
+/**
+ * How the assistant talks. The acknowledgement is the first thing people read from it, and the
+ * opener never sees the system role, so without this every agent opens in the same voice.
+ */
+export const openerSpeakingStyleSection = (speakingStyle: string | undefined) => {
+  const style = speakingStyle?.trim();
+  if (!style) return;
+  return `Your voice: write "ack" the way you talk, described below. The voice decides the wording of "ack", down to its punctuation, spacing and filler words, and replaces the wording of every example sentence above: those only show what to say, so do not open with their "Got it" or "收到" unless the voice does. Every rule on whether to acknowledge, its length and its content still holds. Lines given in the voice are samples of how you sound, not a script: one belongs in "ack" only where it answers this very message, most openings carry none and start without a filler word too, and one that would talk back to someone simply asking for something is wrong. The voice may be noted in another language than the message: then carry over its manner (length, punctuation, mood), never its words, and write "ack" in the language of the message. "title" stays plain.\n"""\n${style}\n"""`;
+};
+
 /** What an Agent asked together with others is told, so their openings divide the work. */
 const coAddressedSection = (agents: NonNullable<BotReplyOpenerInput['coAddressed']>) => {
   const names = agents
@@ -76,8 +86,8 @@ export interface BotReplyOpenerInput {
    * inside the thread it opened).
    */
   ackPlacement?: 'before-thread';
-  /** The agent behind the assistant: what it is named and its title (identity or role). */
-  agent?: { name?: string; title?: string };
+  /** The agent behind the assistant: its name, its title (identity or role) and how it talks. */
+  agent?: { name?: string; speakingStyle?: string; title?: string };
   /** Names people call the assistant by in this chat. */
   botNames?: string[];
   /** Whether the reply can move into a new thread; false in a DM, an existing thread or a threadless platform. */
@@ -93,6 +103,13 @@ export interface BotReplyOpenerInput {
   /** Short transcript of the messages just before this one, oldest first. */
   recentMessages?: string[];
 }
+
+/**
+ * Stated last: examples and a voice in another language otherwise win, and an English request is
+ * acknowledged in Chinese.
+ */
+const LANGUAGE_RULE =
+  'Write "ack" and "title" in the language the message above is written in, whatever language the examples, your voice or the earlier messages use: an English message gets an English "ack" and "title". A voice noted in another language gives only its manner there: leave out its words and fillers, or use what a speaker of that language would say. Only a message without words of its own (an image, "ok", a link) takes the language of the earlier messages.';
 
 const buildState = (input: BotReplyOpenerInput): string => {
   const sections: string[] = [];
@@ -115,12 +132,16 @@ const buildState = (input: BotReplyOpenerInput): string => {
   const coAddressed = input.coAddressed?.length ? coAddressedSection(input.coAddressed) : undefined;
   if (coAddressed) sections.push(coAddressed);
   if (input.notAddressed) sections.push(NOT_ADDRESSED);
+  // After the example sentences: a voice stated before them loses to their wording.
+  const voice = openerSpeakingStyleSection(input.agent?.speakingStyle);
+  if (voice) sections.push(voice);
   if (input.recentMessages?.length) {
     sections.push(`Earlier messages (oldest first):\n${input.recentMessages.join('\n')}`);
   }
   sections.push(
     `${input.notAddressed ? 'Message' : 'Message to you'}:\n"""\n${input.message.trim()}\n"""`,
   );
+  sections.push(LANGUAGE_RULE);
 
   return sections.join('\n\n');
 };

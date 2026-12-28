@@ -17,6 +17,8 @@ import {
 } from '@/features/Conversation';
 import SkeletonList from '@/features/Conversation/components/SkeletonList';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
+import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useTopicRunEvents } from '@/hooks/useTopicRunEvents';
@@ -70,11 +72,20 @@ const TopicChat = memo(() => {
   useTopicRunEvents(portalTopicId, activeAgentId);
 
   const agentChatConfig = useAgentStore(chatConfigByIdSelectors.getChatConfigById(activeAgentId));
-  const hooks: ConversationHooks = useChatFollowUp({
+  const chatFollowUpHooks = useChatFollowUp({
     agentChatConfig,
     conversationKey: chatKey,
     topicId: portalTopicId ?? undefined,
   });
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: activeAgentId,
+    conversationKey: chatKey,
+    topicId: portalTopicId ?? undefined,
+  });
+  const hooks: ConversationHooks = useMemo(
+    () => mergeConversationHooks(chatFollowUpHooks, nextMessageSuggestionHooks),
+    [chatFollowUpHooks, nextMessageSuggestionHooks],
+  );
 
   // Same gate as the main conversation: a topic still awaiting its transfer
   // backfill shows a placeholder instead of an empty history and blocks

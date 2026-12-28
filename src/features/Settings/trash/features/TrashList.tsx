@@ -44,7 +44,7 @@ import { useLoadedProjectList, useProjectStore } from '@/store/project';
 import { trashSelectors, useTrashStore } from '@/store/trash';
 import { TrashEmptyScopeChangedError } from '@/store/trash/action';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -170,11 +170,8 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
     s.useFetchTrashCount,
   ]);
 
-  // Projects are a Labs feature: without it the bin is not filtered by project.
   const scope = useCacheScope();
-  const projectsEnabled = useUserStore(labPreferSelectors.enableProjects);
-  const selectedProjectId = useTrashStore(trashSelectors.activeProjectId(scope));
-  const projectId: TrashProjectFilter = projectsEnabled ? selectedProjectId : undefined;
+  const projectId: TrashProjectFilter = useTrashStore(trashSelectors.activeProjectId(scope));
   const visibility = useTrashStore(trashSelectors.activeVisibility(isWorkspace));
   const filter: TrashViewFilter = { projectId, resourceType: activeType, visibility };
   const countFilter = { projectId, visibility };
@@ -188,7 +185,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
     !isPublicSide || isManager || (item.deletedByUserId ?? item.userId) === userId;
 
   // The live project list of this scope is the only source of project options.
-  const projectSync = useProjectStore((s) => s.useFetchProjectList)(projectsEnabled);
+  const projectSync = useProjectStore((s) => s.useFetchProjectList)();
   const refreshProjectList = useProjectStore((s) => s.refreshProjectList);
   const projects = useLoadedProjectList();
   const listedAvailability = resolveProjectAvailability({ projectId, projects });
@@ -551,20 +548,18 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
               })
             }
           />
-          {projectsEnabled && (
-            <ProjectFilter
-              error={projectSync.error}
-              isValidating={projectSync.isValidating}
-              projects={projects}
-              unavailable={projectUnavailable}
-              value={projectId}
-              onOpen={() => void refreshProjectList()}
-              onRetry={() => void refreshProjectList()}
-              onChange={(next) =>
-                changeFilter({ projectId: next, resourceType: activeType, visibility })
-              }
-            />
-          )}
+          <ProjectFilter
+            error={projectSync.error}
+            isValidating={projectSync.isValidating}
+            projects={projects}
+            unavailable={projectUnavailable}
+            value={projectId}
+            onOpen={() => void refreshProjectList()}
+            onRetry={() => void refreshProjectList()}
+            onChange={(next) =>
+              changeFilter({ projectId: next, resourceType: activeType, visibility })
+            }
+          />
         </Flexbox>
         {(!isPublicSide || isManager) && (
           <Button

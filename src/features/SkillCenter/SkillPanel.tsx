@@ -1,7 +1,7 @@
 'use client';
 
-import { ActionIcon, Button, confirmModal, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { FolderOpenIcon, MoreHorizontalIcon, Trash2Icon } from 'lucide-react';
+import { ActionIcon, Button, Flexbox } from '@lobehub/ui';
+import { FolderOpenIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,13 +10,13 @@ import {
   GitHubSkillUpdate,
   hasGitHubSource,
 } from '@/features/AgentSkillDetail/GitHubSkillUpdate';
-import { useUninstallLibrarySkill } from '@/features/Marketplace/Skills/useUninstallLibrarySkill';
 import { usePermission } from '@/hooks/usePermission';
-import { useResourceManageable } from '@/hooks/useResourceManageable';
+import { useResourceManageableChecker } from '@/hooks/useResourceManageable';
 
 import { skillVersionOptions } from '../SkillSync/skillSyncView';
 import { useSkillSyncRun } from '../SkillSync/useSkillSync';
 import AccessSwitches from './AccessSwitches';
+import MoveToAssistantNote from './MoveToAssistantNote';
 import PanelHero from './PanelHero';
 import { PanelContent } from './SidePanel';
 import { LibrarySkillBody, LocalSkillBody } from './SkillBody';
@@ -24,62 +24,26 @@ import type { SkillCardData } from './skillCards';
 import StatusLabel from './StatusLabel';
 import SyncNote from './SyncNote';
 import type { Assistant } from './useAssistants';
+import { useDeleteSkills } from './useDeleteSkills';
 import { canSwitchAgents, useSkillAccess } from './useSkillCenter';
-
-const LibraryMenu = ({ id, onRemoved }: { id: string; onRemoved: () => void }) => {
-  const { t } = useTranslation(['setting', 'plugin', 'common']);
-  const { removing, uninstall } = useUninstallLibrarySkill(id);
-
-  const confirm = () =>
-    confirmModal({
-      cancelText: t('common:cancel'),
-      content: t('skillCenter.remove.content'),
-      okButtonProps: { danger: true },
-      okText: t('skillCenter.remove.ok'),
-      onOk: async () => {
-        await uninstall();
-        onRemoved();
-      },
-      title: t('skillCenter.remove.title'),
-    });
-
-  return (
-    <DropdownMenu
-      placement={'bottomRight'}
-      items={[
-        {
-          danger: true,
-          icon: <Icon icon={Trash2Icon} />,
-          key: 'remove',
-          label: t('skillCenter.remove.ok'),
-          onClick: confirm,
-        },
-      ]}
-    >
-      <ActionIcon
-        icon={MoreHorizontalIcon}
-        loading={removing}
-        size={'small'}
-        title={t('common:more')}
-      />
-    </DropdownMenu>
-  );
-};
 
 interface SkillPanelProps {
   assistants: Assistant[];
   card: SkillCardData;
   onClose: () => void;
+  /** The assistant whose page this opened from: the skill can become its own there. */
+  viewedFrom?: Assistant;
 }
 
 /** One skill of the library or of this computer: who can use it, and what it says. */
-const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
-  const { t } = useTranslation('setting');
+const SkillPanel = ({ assistants, card, onClose, viewedFrom }: SkillPanelProps) => {
+  const { t } = useTranslation(['setting', 'common']);
   const { entry, item, view } = card;
   const access = useSkillAccess();
   const run = useSkillSyncRun();
   const { allowed: canEdit } = usePermission('edit_own_content');
-  const canManage = useResourceManageable(item?.userId);
+  const isManageable = useResourceManageableChecker();
+  const onDelete = useDeleteSkills([card], onClose);
   const [picked, setPicked] = useState<string>();
   const options = skillVersionOptions(entry);
   const version = options.find(({ key }) => key === picked) ?? options[0];
@@ -105,7 +69,14 @@ const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
               onClick={() => run.openFolder(folder)}
             />
           )}
-          {item && canEdit && canManage && <LibraryMenu id={item.id} onRemoved={onClose} />}
+          {onDelete && (
+            <ActionIcon
+              icon={Trash2Icon}
+              size={'small'}
+              title={t('common:delete')}
+              onClick={onDelete}
+            />
+          )}
         </>
       }
       onClose={onClose}
@@ -118,6 +89,7 @@ const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
               <Button
                 loading={run.running}
                 size={'small'}
+                variant={'secondary'}
                 onClick={() => run.upload({ dirs: [entry.dir!] })}
               >
                 {t(item ? 'skillCenter.action.uploadChanges' : 'skillCenter.action.upload')}
@@ -127,6 +99,7 @@ const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
               <Button
                 loading={run.running}
                 size={'small'}
+                variant={'secondary'}
                 onClick={() => run.download({ ids: [entry.id!] })}
               >
                 {t(
@@ -145,6 +118,18 @@ const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
           version={version}
           onVersionChange={setPicked}
         />
+        {viewedFrom?.mine &&
+          item &&
+          canEdit &&
+          card.assistantIds.includes(viewedFrom.id) &&
+          isManageable(item.userId) && (
+            <MoveToAssistantNote
+              assistant={viewedFrom}
+              skillId={item.id}
+              title={card.title}
+              onMoved={onClose}
+            />
+          )}
         <AccessSwitches
           agents={card.agents}
           assistantIds={card.assistantIds}

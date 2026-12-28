@@ -132,6 +132,11 @@ export default {
     "No account connected yet. Connect one so the AI can use this connector's tools.",
   'connector.account.error.authFailed':
     "Authorization didn't complete. Try again, or check this connector's OAuth settings.",
+  'connector.account.error.borrowed':
+    "This workspace uses a member's connection. Disconnect it first, then connect the workspace's own accounts.",
+  'connector.account.error.notFound':
+    'This account is no longer connected. Reload the page and try again.',
+  'connector.account.error.notSupported': 'Only one account can be connected here.',
   'connector.account.error.retry': 'Try again.',
   'connector.account.error.timeout': 'Authorization timed out. Try again.',
   'connector.account.more': 'More actions',
@@ -415,11 +420,13 @@ export default {
   'localFiles.writeFile.characters': 'characters',
   'localFiles.writeFile.preview': 'Content preview',
   'localFiles.writeFile.truncated': 'truncated',
+  'search.editQuery': 'Edit search',
   'search.emptyResult': 'No results found, please modify your keywords and try again',
   'search.genAiMessage': 'Create agent message',
   'search.includedTooltip':
     'The current search results will be included in the context of the conversation',
   'search.keywords': 'Keywords:',
+  'search.openDetails': 'Open in panel',
   'search.scoreTooltip':
     'Relevance score; a higher score indicates a closer match to the query keywords',
   'search.searchBar.button': 'Search',
@@ -447,7 +454,6 @@ export default {
   'search.searchTimeRange.value.week': 'Within a week',
   'search.searchTimeRange.value.year': 'Within a year',
   'search.summary': 'Summary',
-  'search.viewMoreResults': 'View {{results}} more results',
   'updateArgs.duplicateKeyError': 'Field key must be unique',
   'updateArgs.form.add': 'Add an item',
   'updateArgs.form.key': 'Field key',

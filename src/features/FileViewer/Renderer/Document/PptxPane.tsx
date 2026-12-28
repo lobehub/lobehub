@@ -8,7 +8,7 @@ import { ChevronRightIcon, MinusIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/CircleLoading';
+import SlidesSketch from '@/components/Skeleton/Sketch/Slides';
 
 import PaneFooter from './PaneFooter';
 
@@ -18,6 +18,7 @@ const ZOOM_RANGE = [25, 400] as const;
 
 const styles = stylex.create({
   container: {
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     height: '100%',
@@ -31,6 +32,12 @@ const styles = stylex.create({
     fontVariantNumeric: 'tabular-nums',
     color: cssVar.colorTextSecondary,
     textAlign: 'center',
+  },
+  loading: {
+    position: 'absolute',
+    zIndex: 1,
+    inset: 0,
+    backgroundColor: cssVar.colorBgContainer,
   },
   pager: {
     flex: 'none',
@@ -220,8 +227,13 @@ const PptxPane = memo<PptxPaneProps>(({ blob, onError }) => {
 
   return (
     <div {...stylex.props(styles.container)}>
+      {loading && (
+        // Over the footer too: its controls have nothing to act on yet.
+        <div {...stylex.props(styles.loading)}>
+          <SlidesSketch />
+        </div>
+      )}
       <div {...stylex.props(styles.scroll)} ref={setScrollEl}>
-        {loading && <Loading />}
         {/* The viewer owns this node's children — React must never render into it,
             or its bookkeeping breaks when the library replaces the content. */}
         <div ref={setContainer} />

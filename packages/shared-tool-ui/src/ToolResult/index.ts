@@ -14,10 +14,12 @@ export {
   type ToolResultImagesProps,
 } from './images';
 export {
+  TOOL_RESULT_FOLD_MAX_HEIGHT,
   ToolResultFields,
   type ToolResultFieldsProps,
   ToolResultList,
   type ToolResultListProps,
+  ToolResultLoadingRows,
   ToolResultRow,
   type ToolResultRowProps,
   ToolResultSteps,

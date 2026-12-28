@@ -1,4 +1,4 @@
-import type { BuiltinSkill } from '@lobechat/types';
+import type { BuiltinSkill, BuiltinSkillManifest } from '@lobechat/types';
 
 import * as business from '@/business/server/connectorSkills';
 
@@ -11,6 +11,7 @@ import * as business from '@/business/server/connectorSkills';
  */
 interface BusinessConnectorSkillsModule {
   businessConnectorSkills?: readonly BuiltinSkill[];
+  listBusinessSkillManifests?: () => Promise<BuiltinSkillManifest[]>;
   loadBusinessConnectorSkills?: () => Promise<BuiltinSkill[]>;
 }
 
@@ -21,3 +22,7 @@ export const loadBusinessConnectorSkills = async (): Promise<BuiltinSkill[]> => 
   }
   return [...(mod.businessConnectorSkills ?? [])];
 };
+
+/** What an agent's skill list shows of them; a business build without the export lists none. */
+export const listBusinessSkillManifests = async (): Promise<BuiltinSkillManifest[]> =>
+  (await (business as BusinessConnectorSkillsModule).listBusinessSkillManifests?.()) ?? [];

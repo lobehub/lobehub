@@ -41,6 +41,7 @@ import { SkillGrid, SkillTile } from './SkillTile';
 import StatusLabel, { WarningDot } from './StatusLabel';
 import Toolbar, { useSkillLayout } from './Toolbar';
 import { type Assistant, useAssistants } from './useAssistants';
+import { useDeleteSkills } from './useDeleteSkills';
 import { usePanel } from './usePanel';
 import { canSwitchAgents, useSkillAccess, useSkillCenter } from './useSkillCenter';
 
@@ -74,12 +75,13 @@ const BulkBar = ({
   cards: SkillCardData[];
   onDone: () => void;
 }) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'common']);
   const access = useSkillAccess();
   const [syncing, setSyncing] = useState(false);
   const shared = sharedAccess(cards);
   const targets = syncTargets(cards);
   const waiting = targets.dirs.length + targets.ids.length;
+  const onDelete = useDeleteSkills(cards, onDone);
 
   const sync = async () => {
     setSyncing(true);
@@ -115,13 +117,23 @@ const BulkBar = ({
           </div>
         }
       >
-        <Button disabled={cards.length === 0}>{t('skillCenter.bulk.access')}</Button>
+        <Button disabled={cards.length === 0} variant={'secondary'}>
+          {t('skillCenter.bulk.access')}
+        </Button>
       </Popover>
       {waiting > 0 && (
-        <Button icon={RefreshCwIcon} loading={syncing} onClick={() => void sync()}>
+        <Button
+          icon={RefreshCwIcon}
+          loading={syncing}
+          variant={'secondary'}
+          onClick={() => void sync()}
+        >
           {t('skillCenter.bulk.sync', { count: waiting })}
         </Button>
       )}
+      <Button danger disabled={!onDelete} variant={'secondary'} onClick={onDelete}>
+        {t('common:delete')}
+      </Button>
       <Button type={'text'} onClick={onDone}>
         {t('skillCenter.bulk.done')}
       </Button>
@@ -260,7 +272,7 @@ const LibraryPage = () => {
         >
           {sync.available && (
             <WorkspaceLink to={SKILL_SYNC_PATH}>
-              <Button tabIndex={-1}>
+              <Button tabIndex={-1} variant={'secondary'}>
                 {counts.decide > 0 ? (
                   <Flexbox horizontal align={'center'} gap={8}>
                     <WarningDot />
@@ -273,13 +285,19 @@ const LibraryPage = () => {
             </WorkspaceLink>
           )}
           {counts.changes > 0 && (
-            <Button icon={RefreshCwIcon} loading={run.running} onClick={() => run.syncNow()}>
+            <Button
+              icon={RefreshCwIcon}
+              loading={run.running}
+              variant={'secondary'}
+              onClick={() => run.syncNow()}
+            >
               {t('skillCenter.syncAll', { count: counts.changes })}
             </Button>
           )}
           {canEdit && cards.length > 1 && !picked && (
             <Button
               icon={SquareCheckIcon}
+              variant={'secondary'}
               onClick={() => {
                 panel.close();
                 setPicked(new Set());

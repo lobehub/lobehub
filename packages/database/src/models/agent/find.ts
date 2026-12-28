@@ -2,7 +2,7 @@ import type { AgentTopicShareSubject, LobeAgentAgencyConfig } from '@lobechat/ty
 import { getHeterogeneousTaskModelProvider } from '@lobechat/types';
 import { and, eq, or, sql } from 'drizzle-orm';
 
-import { agents } from '../../schemas';
+import { agents, topics } from '../../schemas';
 import { notTrashed } from '../../utils/softDelete';
 import { type AgentModelContext } from './context';
 
@@ -45,6 +45,33 @@ export const getAgentVisibility = async (
     .where(and(eq(agents.id, id), ctx.ownership()))
     .limit(1);
   return (rows[0]?.visibility as 'private' | 'public' | undefined) ?? null;
+};
+
+/**
+ * How a run reads its agent. A workspace agent that is not public may answer someone other than the
+ * user it runs as: a Channel runs a private agent as its owner when a colleague asks it there, and
+ * the topic names the asker as its sender. Such a run reads what a public agent's does, since the
+ * owner's private pages, skills and environments are not the asker's to see, and
+ * `answersSomeoneElse` tells tools not to act with the owner's own sign-in.
+ *
+ * A share visitor's run has its own gate and keeps {@link getAgentVisibility}.
+ */
+export const getRunAgentAccess = async (
+  ctx: AgentModelContext,
+  id: string,
+  topicId: string | null | undefined,
+): Promise<{ answersSomeoneElse: boolean; visibility: 'private' | 'public' | null }> => {
+  const visibility = await getAgentVisibility(ctx, id);
+  if (visibility === 'public' || !topicId) return { answersSomeoneElse: false, visibility };
+  // By id alone: a run resumed without its workspace must still be recognised.
+  const [topic] = await ctx.db
+    .select({ senderId: topics.senderId, workspaceId: topics.workspaceId })
+    .from(topics)
+    .where(and(eq(topics.id, topicId), eq(topics.userId, ctx.userId)))
+    .limit(1);
+  const answersSomeoneElse =
+    !!topic?.workspaceId && !!topic.senderId && topic.senderId !== ctx.userId;
+  return { answersSomeoneElse, visibility: answersSomeoneElse ? 'public' : visibility };
 };
 
 export const existsById = async (ctx: AgentModelContext, id: string): Promise<boolean> => {

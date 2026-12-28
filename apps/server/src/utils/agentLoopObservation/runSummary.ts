@@ -10,6 +10,7 @@ export interface RunSummaryState {
   status?: string;
   stepCount?: number;
   usage?: {
+    compression?: { count?: number; totalTimeMs?: number };
     humanInteraction?: { totalWaitingTimeMs?: number };
     llm?: {
       apiCalls?: number;
@@ -73,6 +74,9 @@ export const logAgentRunSummary = ({
     status: state?.status,
     steps: state?.stepCount,
     ...(Number.isFinite(createdAt) && { wallMs: Math.max(0, Date.now() - createdAt) }),
+    ...(usage?.compression && {
+      compression: { calls: usage.compression.count, ms: usage.compression.totalTimeMs },
+    }),
     humanWaitMs: usage?.humanInteraction?.totalWaitingTimeMs,
     llm: {
       calls: usage?.llm?.apiCalls,

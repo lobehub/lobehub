@@ -568,20 +568,27 @@ export const callConnectorToolById = async (
     failure = error instanceof Error ? error : new Error(String(error));
     throw error;
   } finally {
-    report({
-      errorCode: failure ? 'CALL_FAILED' : undefined,
-      errorMessage: failure?.message,
-      identifier: connector.identifier,
-      mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
-      meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
-      requestPayload: params.args,
-      result,
-      startTime,
-      success: !failure,
-      toolName: params.toolName,
-    });
+    // A call that never picked an account did not reach the server.
+    if (!isAccountSelectionFailure(result))
+      report({
+        errorCode: failure ? 'CALL_FAILED' : undefined,
+        errorMessage: failure?.message,
+        identifier: connector.identifier,
+        mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
+        meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
+        requestPayload: params.args,
+        result,
+        startTime,
+        success: !failure,
+        toolName: params.toolName,
+      });
   }
 };
+
+const ACCOUNT_SELECTION_ERROR = 'CONNECTOR_ACCOUNT_SELECTION';
+
+const isAccountSelectionFailure = (result: unknown): boolean =>
+  (result as { error?: { type?: string } } | undefined)?.error?.type === ACCOUNT_SELECTION_ERROR;
 
 /**
  * The Market reporter for a marketplace MCP server's call, the way its plugin's
@@ -653,7 +660,7 @@ const resolveCallAccount = async (
     return { argsStr: resolved.argsStr, fresh, linkName: resolved.linkName };
   } catch (error) {
     if (error instanceof ConnectorLinkSelectionError)
-      return { failure: failedToolResult(error.message, 'CONNECTOR_ACCOUNT_SELECTION') };
+      return { failure: failedToolResult(error.message, ACCOUNT_SELECTION_ERROR) };
     throw error;
   }
 };

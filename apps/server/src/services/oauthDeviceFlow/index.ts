@@ -17,6 +17,8 @@ export interface TokenResponse {
   accessToken: string;
   accountId?: string;
   expiresIn?: number;
+  /** OpenID claims of the signed-in person, when the provider returns them. */
+  idToken?: string;
   refreshToken?: string;
   scope?: string;
   tokenType: string;

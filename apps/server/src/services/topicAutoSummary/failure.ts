@@ -114,6 +114,19 @@ const messageOf = (error: unknown): string | undefined => {
   return value.length > MAX_LOG_MESSAGE_CHARS ? `${value.slice(0, MAX_LOG_MESSAGE_CHARS)}…` : value;
 };
 
+/** The platform refused the call because the user's or workspace's own allowance is used up. */
+const BUDGET_REFUSALS = new Set<string>([
+  ChatErrorType.FreePlanLimit,
+  ChatErrorType.InsufficientBudgetForModel,
+  ChatErrorType.SubscriptionPlanLimit,
+]);
+
+/**
+ * Unlike the other quota errors, this one ends without the user touching the topic: the allowance
+ * resets or is topped up. The topic must stay a candidate until then.
+ */
+export const isBudgetRefusal = (error: unknown) => BUDGET_REFUSALS.has(errorTypeOf(error) ?? '');
+
 /**
  * The user's own model setup rejected the call (invalid key, no balance or
  * budget, unknown or retired model). Retrying cannot succeed until the user

@@ -138,6 +138,11 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    */
   notificationsMuted?: boolean;
   /**
+   * Agent members only: the owner of this private workspace Agent opened it to everyone in this
+   * Channel, and nowhere else. It answers the others as its owner.
+   */
+  openedBy?: string;
+  /**
    * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
    * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
    * it; a past time has simply lapsed and needs no cleanup. Kept here, not in `config`, because a

@@ -1,5 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import type { ClaudeCodeLocalAccount } from '@lobechat/electron-client-ipc';
+import type { CodexHostedLoginStatus } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { type SWRResponse } from 'swr';
 import { type StateCreator } from 'zustand';
@@ -8,6 +9,7 @@ import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/r
 import { mutate, useClientDataSWR } from '@/libs/swr';
 import { electronKeys } from '@/libs/swr/keys';
 import { agentQuotaService } from '@/services/agentQuota';
+import { codexHostedLoginService } from '@/services/codexHostedLogin';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 import { getElectronStoreState } from '@/store/electron';
 import { type StoreSetter } from '@/store/types';
@@ -15,6 +17,8 @@ import { flattenActions } from '@/store/utils/flattenActions';
 
 import { initialState, type State } from './initialState';
 import {
+  CODEX_LOGIN_KEY,
+  codexLoginResource,
   hashQuotaSourceKey,
   parseQuotaDeviceAccountKey,
   QUOTA_ACCOUNTS_KEY,
@@ -87,6 +91,7 @@ export class ActionImpl {
   readonly #set: Setter;
   readonly #accounts;
   readonly #bindings;
+  readonly #codexLogin;
   readonly #deviceAccount;
   readonly #readings;
   readonly #history;
@@ -126,6 +131,18 @@ export class ActionImpl {
       set,
       stateKey: 'quotaBindingsReplica',
       view: recordLens<Store, QuotaBinding[]>('quotaBindingsMap'),
+    });
+    this.#codexLogin = createReplicaSlice(codexLoginResource, {
+      actionPrefix: 'codexLogin',
+      fetcher: (key) =>
+        codexHostedLoginService.getStatus(
+          key === CODEX_LOGIN_KEY ? undefined : parseQuotaDeviceAccountKey(key),
+        ),
+      get,
+      merge: sameValue,
+      set,
+      stateKey: 'codexLoginReplica',
+      view: recordLens<Store, CodexHostedLoginStatus>('codexLoginMap'),
     });
     this.#deviceAccount = createReplicaSlice(quotaDeviceAccountResource, {
       actionPrefix: 'quotaDeviceAccount',
@@ -213,6 +230,16 @@ export class ActionImpl {
   useFetchQuotaBindings = (agentId?: string | null): ReplicaSyncResult =>
     this.#bindings.useSync(agentId || null, this.#syncOptions('bindings', agentId));
 
+  /** Sync the Codex login LobeHub keeps for the person. */
+  useFetchCodexLogin = (): ReplicaSyncResult => this.#codexLogin.useSync(CODEX_LOGIN_KEY);
+
+  /** Sync which login the person's run of an agent uses on one device (gateway id). */
+  useFetchCodexDeviceLogin = (
+    agentId?: string | null,
+    deviceId?: string | null,
+  ): ReplicaSyncResult =>
+    this.#codexLogin.useSync(agentId && deviceId ? quotaDeviceAccountKey(agentId, deviceId) : null);
+
   /** Sync one agent's account choice on one device (gateway id). */
   useFetchQuotaDeviceAccount = (
     agentId?: string | null,
@@ -298,6 +325,19 @@ export class ActionImpl {
   };
 
   // ---- writes (account manager) ----
+
+  /** After signing in to Codex: re-read every view of the login, and the list its account is in. */
+  refreshCodexLogin = async (): Promise<void> => {
+    await Promise.all([
+      ...Object.keys(this.#get().codexLoginMap).map((key) => this.#refresh(this.#codexLogin, key)),
+      this.#refresh(this.#accounts, QUOTA_ACCOUNTS_KEY),
+    ]);
+  };
+
+  signOutCodex = async (): Promise<void> => {
+    await codexHostedLoginService.signOut();
+    await this.refreshCodexLogin();
+  };
 
   /** Pin one account for an agent (Manual mode); any previous pin drops back to the pool. */
   switchQuotaAccount = async (agentId: string, accountId: string): Promise<void> => {
@@ -493,6 +533,7 @@ export class ActionImpl {
     for (const slice of [
       this.#accounts,
       this.#bindings,
+      this.#codexLogin,
       this.#deviceAccount,
       this.#readings,
       this.#history,

@@ -1,6 +1,6 @@
 'use client';
 
-import { defineFixtures, single } from './_helpers';
+import { defineFixtures, single, variants } from './_helpers';
 
 export default defineFixtures({
   identifier: 'lobe-agent-management',
@@ -17,6 +17,7 @@ export default defineFixtures({
         avatar: '🦊',
         description: 'Internal helper for preview and QA workflows.',
         model: 'gpt-5.4',
+        name: 'Alice',
         plugins: ['lobe-web-browsing', 'lobe-local-system'],
         provider: 'openai',
         systemRole: [
@@ -96,19 +97,38 @@ export default defineFixtures({
         ],
       },
     }),
-    updateAgent: single({
-      args: {
-        agentId: 'agent_preview_specialist',
-        config: JSON.stringify({
-          model: 'gpt-5.4',
-          systemRole: 'Prioritize maintainable developer tooling and preview coverage.',
-        }),
-        meta: JSON.stringify({
-          description: 'Expanded to cover internal tooling previews.',
-          title: 'Workspace Preview Partner',
-        }),
+    updateAgent: variants([
+      {
+        args: {
+          agentId: 'agent_preview_specialist',
+          config: JSON.stringify({
+            model: 'gpt-5.4',
+            systemRole: 'Prioritize maintainable developer tooling and preview coverage.',
+          }),
+          meta: JSON.stringify({
+            description: 'Expanded to cover internal tooling previews.',
+            title: 'Workspace Preview Partner',
+          }),
+        },
+        label: 'Default',
       },
-    }),
+      {
+        args: {
+          agentId: 'agent_preview_specialist',
+          meta: {
+            avatar: '🦊',
+            description: 'Reads the papers so you do not have to.',
+            name: 'Ada',
+            title: 'AI Researcher',
+          },
+        },
+        label: 'New identity',
+      },
+      {
+        args: { agentId: 'agent_preview_specialist', meta: { name: 'Ada' } },
+        label: 'Name only',
+      },
+    ]),
     updatePrompt: single({
       args: {
         agentId: 'agent_preview_specialist',

@@ -100,11 +100,14 @@ export class LobeMailApiError extends Error {
    * caller can show to a person. Empty when the response carried no readable body.
    */
   readonly detail: string;
+  /** The provider's machine-readable reason, e.g. `end_user_inbox_limit_reached`. */
+  readonly code?: string;
 
-  constructor(status: number, message: string, detail = '') {
+  constructor(status: number, message: string, detail = '', code?: string) {
     super(message);
     this.name = 'LobeMailApiError';
     this.status = status;
+    this.code = code;
     this.detail = detail;
   }
 }
@@ -134,8 +137,10 @@ export class LobeMailApiClient {
     if (!response.ok) {
       const body = await response.text().catch(() => '');
       let detail = body;
+      let code: string | undefined;
       try {
         const parsed = JSON.parse(body) as EmailApiError;
+        code = parsed.error?.code;
         detail = parsed.error?.message || parsed.error?.code || body;
         // A 422 only says "Invalid request"; the issues name the field at fault.
         const issues = parsed.error?.issues
@@ -151,6 +156,7 @@ export class LobeMailApiClient {
           detail ? ` — ${detail}` : ''
         }`,
         detail,
+        code,
       );
     }
 

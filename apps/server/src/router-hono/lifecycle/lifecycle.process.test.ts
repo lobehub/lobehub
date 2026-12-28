@@ -1,6 +1,7 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { once } from 'node:events';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,8 +13,8 @@ afterEach(() => {
   children.clear();
 });
 
-async function launch({ drainDelayMs = 500, timeoutMs = 20_000 } = {}) {
-  const child = fork(fixture, [String(drainDelayMs), String(timeoutMs)], {
+async function launch({ drainDelayMs = 500, port = 0, timeoutMs = 20_000 } = {}) {
+  const child = fork(fixture, [String(drainDelayMs), String(timeoutMs), String(port)], {
     execArgv: ['--import', 'tsx', '--no-warnings'],
     silent: true,
   });
@@ -143,5 +144,35 @@ describe('Kubernetes lifecycle in a real process', { timeout: 20_000 }, () => {
       'shutdown timed out after 1000 ms with 1 request(s) still open and 1 after() task(s) unfinished; exiting 1 and abandoning them',
     );
     await expect(stream.body).rejects.toThrow();
+  });
+});
+
+describe('errors nothing caught, in a real process', { timeout: 20_000 }, () => {
+  it.each([
+    ['/uncaught', '[process] uncaughtException:', 'connection dropped'],
+    ['/unhandled', '[process] unhandledRejection:', 'nobody awaited this'],
+  ])('logs the one from %s and keeps serving', async (path, prefix, message) => {
+    const { child, get, output } = await launch();
+    const stream = await get('/stream');
+
+    const failing = await get(path);
+    await failing.body;
+    await vi.waitFor(() => expect(output()).toContain(prefix));
+
+    expect(output()).toContain(message);
+    child.send('finish');
+    expect(await stream.body).toBe('data: open\n\ndata: complete\n\n');
+    expect(await (await get('/')).body).toBe('ok');
+  });
+
+  it('still exits when the port is already in use', async () => {
+    const taken = createServer().listen(0, '127.0.0.1');
+    await once(taken, 'listening');
+    try {
+      const { port } = taken.address() as AddressInfo;
+      await expect(launch({ port })).rejects.toThrow(/exited before listening[\s\S]*EADDRINUSE/);
+    } finally {
+      taken.close();
+    }
   });
 });
