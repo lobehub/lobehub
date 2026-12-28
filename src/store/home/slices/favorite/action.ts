@@ -18,6 +18,13 @@ const n = setNamespace('favorite');
 
 const LIST_PARAMS = {} as Record<string, never>;
 
+/**
+ * Collapse repeated mounts within this window (e.g. revealing Home inside
+ * `<Activity>`). Mutations update optimistically or go through `revalidate`,
+ * which bypasses SWR's deduping window.
+ */
+const FAVORITE_LIST_DEDUPING_INTERVAL = 60_000;
+
 type FavoriteSnapshot = Partial<Pick<FavoriteItem, 'icon' | 'path' | 'title'>>;
 
 /** Rows added on the client before the server confirmed them. */
@@ -235,7 +242,10 @@ export class FavoriteActionImpl {
   };
 
   useFetchFavorites = (enabled: boolean): ReplicaSyncResult =>
-    this.#list.useSync(LIST_PARAMS, { enabled });
+    this.#list.useSync(LIST_PARAMS, {
+      dedupingInterval: FAVORITE_LIST_DEDUPING_INTERVAL,
+      enabled,
+    });
 }
 
 export type FavoriteAction = Pick<FavoriteActionImpl, keyof FavoriteActionImpl>;
