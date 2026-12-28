@@ -1,0 +1,22 @@
+{
+  "content": {
+    "height": 70,
+    "width": 30,
+    "x": -1225,
+    "y": 215
+  },
+  "frame": {
+    "height": 220,
+    "width": 180,
+    "x": -1300,
+    "y": 140
+  },
+  "parentId": 42,
+  "type": "window-opened",
+  "window": {
+    "app": "Xcode",
+    "bundleId": "com.apple.dt.Xcode",
+    "id": 43,
+    "title": ""
+  }
+}

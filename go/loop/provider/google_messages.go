@@ -110,9 +110,17 @@ func (c *conversion) googleParts(sent googleModel, scope string, names map[strin
 	if message.Get("role") == "assistant" {
 		role = "model"
 	}
+	// Only the turns of the model have signatures. Strict servers refuse them elsewhere.
+	add := func(part *js.Object) {
+		if role == "model" {
+			part.Set("thoughtSignature", anySignature)
+		}
+		parts = append(parts, part)
+	}
 	switch content := message.Get("content").(type) {
 	case string:
-		return []any{signed("text", content)}, role, nil
+		add(js.Obj("text", content))
+		return parts, role, nil
 	case []any:
 		for _, item := range content {
 			part, err := c.googlePart(sent, js.AsObject(item))
@@ -120,7 +128,7 @@ func (c *conversion) googleParts(sent googleModel, scope string, names map[strin
 				return nil, "", err
 			}
 			if part != nil {
-				parts = append(parts, part)
+				add(part)
 			}
 		}
 		return parts, role, nil
@@ -128,16 +136,8 @@ func (c *conversion) googleParts(sent googleModel, scope string, names map[strin
 	return nil, "", badInput("the message has no content")
 }
 
-func signed(kind string, value any) *js.Object {
-	part := js.Obj()
-	if !js.Nullish(value) {
-		part.Set(kind, value)
-	}
-	return part.Set("thoughtSignature", anySignature)
-}
-
 func inlineData(data, mime string) *js.Object {
-	return signed("inlineData", js.Obj("data", data, "mimeType", mime))
+	return js.Obj("inlineData", js.Obj("data", data, "mimeType", mime))
 }
 
 func supportedGoogleImage(mime string) bool {
@@ -153,7 +153,7 @@ func (c *conversion) googlePart(sent googleModel, part *js.Object) (*js.Object, 
 	kind := js.AsString(part.Get("type"))
 	switch kind {
 	case "text":
-		return signed("text", part.Get("text")), nil
+		return js.Obj("text", part.Get("text")), nil
 	case "image_url", "video_url", "audio_url":
 	default:
 		return nil, nil
@@ -186,7 +186,7 @@ func (c *conversion) googlePart(sent googleModel, part *js.Object) (*js.Object, 
 		// The file stays in the history, so a dead link would end every later
 		// turn as well.
 		kind = strings.TrimSuffix(kind, "_url")
-		return signed("text", "["+kind+" omitted: the "+kind+" could not be downloaded]"), nil
+		return js.Obj("text", "["+kind+" omitted: the "+kind+" could not be downloaded]"), nil
 	}
 	if source == nil {
 		return nil, nil
@@ -236,7 +236,7 @@ func (c *conversion) externalFile(uri string) (external *js.Object, inline bool,
 	if head.Length > externalFileLimit {
 		return nil, false, badInput("File too large")
 	}
-	return signed("fileData", js.Obj("fileUri", uri, "mimeType", mime)), false, nil
+	return js.Obj("fileData", js.Obj("fileUri", uri, "mimeType", mime)), false, nil
 }
 
 func googleTools(model googleModel, payload *js.Object) []any {

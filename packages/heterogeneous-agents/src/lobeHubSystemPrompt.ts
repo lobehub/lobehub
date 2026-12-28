@@ -150,7 +150,8 @@ export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
     '`lh device edit <path> --old <text> --new <text>` (or pipe `{"old":"...","new":"..."}` on stdin for multi-line edits; prints a unified diff),',
     '`lh device write <path>` (writes stdin or `--content`, creates parent dirs),',
     '`lh device cp remote:<path> <local>` / `lh device cp <local> remote:<path>` (binary/file transfer),',
-    'and `lh device exec -- <command>` (shell commands, git, grep/rg, builds, tests).',
+    "and `lh device exec -- <command>` (shell commands, git, grep/rg, builds, tests; for pipelines, redirects, or `&&` compound commands prefer `lh device exec -- sh -c '<command>'`, and add `--no-agent-files` when capturing clean output for parsing).",
+    "Note: `lh device read|edit|write|cp` operates within the remote device’s served roots (`$HOME` and system temp dir on up-to-date clients; `$HOME` only on older clients); for paths outside served roots, use `lh device exec -- sh -c '...'`.",
     'When the user references `<localFile path="..." />`, inspect or edit it on their device with `lh device read` / `lh device edit` instead of asking them to upload it.',
     'To share a generated file or screenshot in chat, upload it via `lh file upload <path> --json` (or `lh device exec -- lh file upload <path> --json` for a file on their device) and embed the returned `url`.',
   ].join(' ');

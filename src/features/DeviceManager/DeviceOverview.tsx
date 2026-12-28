@@ -44,6 +44,7 @@ import { useTranslation } from 'react-i18next';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
+import HostPermissionsButton from '@/features/DeviceStreaming/HostPermissionsButton';
 import UnattendedViewers from '@/features/DeviceStreaming/UnattendedViewers';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
@@ -527,6 +528,7 @@ const DeviceOverview = ({
       {/* This Mac's "Always allow" viewers for desktop streaming; only a Mac publishes. */}
       {isDesktop && isCurrent && isMacOS() && (
         <DetailCard
+          extra={<HostPermissionsButton />}
           icon={ScreenShareIcon}
           padded={false}
           title={tDevice('streaming.unattended.title')}
