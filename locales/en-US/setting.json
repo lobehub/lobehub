@@ -474,6 +474,8 @@
   "characterCard.share.copy": "Copy image",
   "characterCard.share.download": "Download image",
   "characterCard.share.failed": "The picture could not be made.",
+  "characterCard.share.send": "Share image",
+  "characterCard.share.sendFailed": "Sharing did not open. You can download the image instead.",
   "characterCard.share.title": "Share character card",
   "characterCard.sheetAlt": "Character sheet of {{name}}",
   "characterCard.sizeExceeded": "The picture must be smaller than 10 MB",

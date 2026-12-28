@@ -56,7 +56,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   // Mobile reaches these from the profile header menu instead.
   const agentGraphSupported = useAgentGraphSupported();
   const graphSupported = agentGraphSupported && !isMobileSurface();
-  const characterSupported = !isMobileSurface();
   const permissionSupported = hasActiveWorkspace && !isMobileSurface();
   const deliveriesSupported = useAgentDeliveriesSupported(agentId) && !isMobileSurface();
 
@@ -72,7 +71,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         active,
         automationsSupported: webhookSupported,
         canConfigure,
-        characterSupported,
         deliveriesSupported,
         graphSupported,
         hosted: isHosted,
@@ -113,7 +111,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       active,
       canConfigure,
       canManageShare,
-      characterSupported,
       deliveriesSupported,
       graphSupported,
       instructionSupported,

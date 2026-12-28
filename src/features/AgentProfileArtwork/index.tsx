@@ -213,6 +213,10 @@ const styles = createStaticStyles(({ css }) => ({
     .agent-avatar-entry:focus-within & {
       opacity: 1;
     }
+
+    @media (hover: none) {
+      opacity: 1;
+    }
   `,
   visuallyHiddenInput: css`
     pointer-events: none;
@@ -497,6 +501,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           {canEdit && !backgroundGenerationActive ? (
             <Flexbox
               horizontal
+              align={'center'}
               className={cx(styles.backgroundActions, cardColor && styles.cardBackgroundActions)}
               data-open={generatorOpen}
               gap={2}
