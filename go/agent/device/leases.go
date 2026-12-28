@@ -148,12 +148,8 @@ func (c *replicas) take(s *session) error {
 	if err != nil || len(replaced) != 2 {
 		return errRouting
 	}
-	if hub := replaced[0]; hub != "" {
-		// Without this the old connection finds out when it renews its lease.
-		if err = c.cfg.DB.Publish(ctx, c.kicks()+hub, routeID(s.Target)+":"+replaced[1]).Err(); err != nil {
-			c.unheard.Add(1)
-			slog.Warn("cannot tell a gateway that a device connected again", "gateway", hub, "error", err)
-		}
+	if replaced[0] != "" {
+		c.tell(ctx, s.Target, replaced[0], replaced[1])
 	}
 	if s.socket == nil {
 		if err = c.cfg.DB.Set(ctx, c.alias("session", s.id), c.cfg.InstanceID, lease).Err(); err != nil {
@@ -162,6 +158,18 @@ func (c *replicas) take(s *session) error {
 		}
 	}
 	return nil
+}
+
+// tell ends a connection of another gateway whose place was taken. Without this
+// it finds out when it renews its lease. The place is taken already, so a gateway
+// that stops still tells.
+func (c *replicas) tell(parent context.Context, t Target, hub, epoch string) {
+	ctx, stop := context.WithTimeout(context.WithoutCancel(parent), routeTimeout)
+	defer stop()
+	if err := c.cfg.DB.Publish(ctx, c.kicks()+hub, routeID(t)+":"+epoch).Err(); err != nil {
+		c.unheard.Add(1)
+		slog.Warn("cannot tell a gateway that a device connected again", "gateway", hub, "error", err)
+	}
 }
 
 func (h *Hub) current(s *session, renew bool) bool {

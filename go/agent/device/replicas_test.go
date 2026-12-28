@@ -234,3 +234,58 @@ func TestAReplacementNobodyIsToldOf(t *testing.T) {
 		t.Fatalf("the old connection goes on: %v", err)
 	}
 }
+
+// quitting stops a gateway as soon as Redis has run a script for it.
+type quitting struct{ stop context.CancelFunc }
+
+func (quitting) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (quitting) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (q quitting) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		if strings.HasPrefix(cmd.Name(), "eval") && err == nil {
+			q.stop()
+		}
+		return err
+	}
+}
+
+// The place of the old connection is taken by then, whatever happens to the
+// gateway that took it.
+func TestAReplacementIsToldByAGatewayThatStops(t *testing.T) {
+	home, other := pair(t, nil)
+	home.connect(t, "cli", "one")
+	home.mu.Lock()
+	var old *session
+	for _, all := range home.online {
+		for _, one := range all {
+			old = one
+		}
+	}
+	home.mu.Unlock()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	next := &session{Info: old.Info, link: old.link, id: rand.Text(), ctx: ctx, socket: old.socket}
+	next.SessionEpoch++
+	db := other.replicas.cfg.DB
+	if err := claimRoute.Load(t.Context(), db).Err(); err != nil {
+		t.Fatal(err)
+	}
+	db.AddHook(quitting{stop})
+	_ = other.replicas.take(next)
+	if next.ctx.Err() == nil {
+		t.Fatal("the gateway did not stop in between")
+	}
+	if n := other.Stats().Unheard; n != 0 {
+		t.Fatalf("%d gateways were not told", n)
+	}
+	select {
+	case <-old.ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the old connection goes on")
+	}
+}
