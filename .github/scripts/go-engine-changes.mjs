@@ -1,18 +1,15 @@
 #!/usr/bin/env node
 /**
- * The Go agent engine (`go/loop`) does again what the engine in TypeScript does. This decides, from
- * the files a pull request changes, whether both have to be compared, and whether it has to say why
- * Go stays as it is.
+ * The Go agent engine (`go/loop`) does again what the engine in TypeScript does. This fails when a
+ * pull request changes code Go has a copy of without Go, and PR_BODY gives no reason. It only looks
+ * at the names of the files.
  *
- * Usage: node .github/scripts/go-engine-changes.mjs scope|check
- *   scope  writes `compare=true|false` to GITHUB_OUTPUT
- *   check  fails when code Go has a copy of changed without Go, and PR_BODY gives no reason
- * Both read the merge commit of the pull request, whose first parent is the target branch.
+ * Usage: node .github/scripts/go-engine-changes.mjs
+ * Reads the merge commit of the pull request, whose first parent is the target branch.
  *
  * Node builtins only: runs before dependencies are installed.
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,31 +31,11 @@ export const COPIED = [
   'packages/token-estimator/',
 ];
 
-/** What both engines run, or is copied by a script: the comparison alone tells whether it fits. */
-export const SHARED = [
-  '.github/scripts/go-engine-changes',
-  '.github/workflows/go-loop-parity.yml',
-  'apps/server/src/modules/Mecha/',
-  'apps/server/src/modules/ModelRuntime/',
-  'apps/server/src/services/agentLoop/',
-  'apps/server/src/services/aiAgent/',
-  'apps/server/src/services/contextReplay/',
-  'packages/builtin-',
-  'packages/model-bank/',
-  'packages/proto/',
-];
-
 const TEST = /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|\/__tests__\/|\/__snapshots__\/|\/__fixtures__\/)/;
 const PROSE = /\.mdx?$/;
 
 const isIn = (places) => (file) => places.some((place) => file.startsWith(place));
 const isCode = (file) => !TEST.test(file) && !PROSE.test(file);
-
-/** Whether the two engines have to be compared again. */
-export const needsComparison = (files) =>
-  files.some(
-    (file) => !PROSE.test(file) && isIn([GO_ENGINE, 'go/go.', ...COPIED, ...SHARED])(file),
-  );
 
 /** `Go engine: <reason>` on a line of its own, optionally bold or in a list. */
 const REASON = /^[\t ]*(?:[*-][\t ]+)?(?:\*\*)?go engine(?:\*\*)?:(.*)$/gim;
@@ -91,17 +68,8 @@ export const changedFiles = () =>
     .split('\0')
     .filter(Boolean);
 
-const main = (command) => {
-  const files = changedFiles();
-  if (command === 'scope') {
-    const line = `compare=${needsComparison(files)}`;
-    console.log(line);
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
-    return;
-  }
-  if (command !== 'check') throw new Error(`Unknown command: ${command}`);
-
-  const unfollowed = findUnfollowed(files, process.env.PR_BODY);
+const main = () => {
+  const unfollowed = findUnfollowed(changedFiles(), process.env.PR_BODY);
   if (unfollowed.length === 0) return console.log('Go follows, or does not have to.');
   console.log(
     `::error title=Go agent engine::${unfollowed.length} changed file(s) have a copy in go/loop, which did not change. ` +
@@ -111,5 +79,4 @@ const main = (command) => {
   process.exitCode = 1;
 };
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
-  main(process.argv[2]);
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

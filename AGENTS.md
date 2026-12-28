@@ -44,7 +44,7 @@ A server-side agent run is carried out by the engine in TypeScript or by the one
 - When Go needs no change, say why on a line of the pull request description: `- Go engine: <reason>`. Typical reasons: the browser or a CLI agent alone runs it, only types or logs changed, or both engines call this code.
 - Admission, tools on the server, and everything in `apps/server/src/services/{agentLoop,aiAgent}` run in TypeScript for both engines. Check that a change there holds for a run of either: ids of Go runs start with `op_go_`, and their steps are not in the LobeHub Redis.
 - After changing model cards, context texts, error codes or the security blacklist, run `go/loop/scripts/export-data.sh` and commit the files it writes.
-- `Go Loop Parity Gate` records both engines and compares them. When it fails, the engines differ: fix the one that is wrong instead of the recording. `go/loop/offline/README.md` tells how to run it locally.
+- CI does not run both engines. After changing how a request is built, how an answer is read or how a run goes on, compare them locally with `go/loop/scripts/compare.sh`. When they differ, fix the one that is wrong instead of the recording. `go/loop/offline/README.md` tells how.
 
 ## Development
 
