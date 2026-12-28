@@ -30,6 +30,7 @@ import {
 } from '@lobechat/types';
 import { merge } from 'es-toolkit/compat';
 import { ModelProvider } from 'model-bank/modelProvider';
+import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
 import { DEFAULT_AGENT_CONFIG } from '@/const/settings';
 import { getSearchConfig } from '@/helpers/getSearchConfig';
@@ -357,12 +358,10 @@ class ChatService {
     const deploymentName = providersWithDeploymentName.has(provider)
       ? findDeploymentName(model, provider)
       : undefined;
-    // Volcengine picks its protocol and reasoning params from the logical id, which a
-    // deployment name such as `ep-…` hides.
+    // On Azure only the models that need Responses keep their logical id here.
     const shouldUseDeploymentField =
-      (provider === ModelProvider.Azure && isResponsesAPIModel(model)) ||
-      provider === ModelProvider.Spark ||
-      provider === ModelProvider.Volcengine;
+      isProviderAcceptDeploymentName(provider) &&
+      (provider !== ModelProvider.Azure || isResponsesAPIModel(model));
 
     if (!shouldUseDeploymentField && deploymentName) {
       model = deploymentName;
@@ -371,17 +370,8 @@ class ChatService {
     // When user explicitly disables Responses API, set apiMode to 'chatCompletion'
     // This ensures the user's preference takes priority over provider's useResponseModels config
     // When user enables Responses API, set to 'responses' to force use Responses API
-    // Volcengine picks the protocol per model while the switch is untouched, as a server run does
-    const aiInfraState = getAiInfraStoreState();
-    const isApiModeUnset =
-      provider === ModelProvider.Volcengine &&
-      typeof aiProviderSelectors.providerConfigById(provider)(aiInfraState)?.config
-        ?.enableResponseApi !== 'boolean';
-    const apiMode: 'responses' | 'chatCompletion' | undefined = isApiModeUnset
-      ? undefined
-      : aiProviderSelectors.isProviderEnableResponseApi(provider)(aiInfraState)
-        ? 'responses'
-        : 'chatCompletion';
+    // When the switch is untouched and the provider card picks the API per model, leave it unset
+    const apiMode = aiProviderSelectors.providerResponseApiMode(provider)(getAiInfraStoreState());
 
     // Get the chat config to check streaming preference
     const chatConfig = agentChatConfigSelectors.currentChatConfig(getAgentStoreState());

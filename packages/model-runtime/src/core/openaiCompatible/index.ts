@@ -369,6 +369,7 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
       // Determine if should use Responses API
       const shouldUseResponses = this.shouldUseResponsesAPI({
         context: 'chat',
+        defaultResponseModels: chatCompletion?.defaultResponseModels,
         flagUseResponse,
         flagUseResponseModels,
         model: modelId,

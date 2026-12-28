@@ -1,4 +1,5 @@
 import { ModelProvider } from 'model-bank';
+import { VolcengineProviderCard } from 'model-bank/modelProviders';
 
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { mapResponseFormatToResponsesText } from '../../core/protocols/openaiResponses/responseFormat';
@@ -36,22 +37,6 @@ const ARK_THINKING_TYPES = new Set(['enabled', 'disabled']);
 const arkThinking = (thinking: any) =>
   ARK_THINKING_TYPES.has(thinking?.type) ? thinking : undefined;
 
-/**
- * Current Doubao Seed and Coze models return their reasoning as `encrypted_content`,
- * which Ark needs back unchanged on the next tool-call turn: without it the model
- * silently loses its earlier reasoning. Only our Responses path stores and replays
- * that field, so these families use it by default.
- *
- * An `ep-…` endpoint id is not matched on purpose. It says nothing about the model
- * behind it, and Ark does not serve fine-tuned or smart-routing endpoints through
- * Responses. An endpoint gets this path through a model whose id names the family and
- * whose deployment name is the endpoint, or through the provider's Responses switch.
- *
- * @see https://docs.volcengine.com/docs/ark/responses-api-deep-thinking
- * @see https://docs.volcengine.com/docs/ark/responses-api-migration
- */
-const isResponsesByDefaultModel = (model: string) => /^(?:doubao-seed|coze)-/i.test(model);
-
 const resolveVolcengineReasoningParams = (
   model: string,
   thinking: any,
@@ -84,6 +69,7 @@ const resolveVolcengineReasoningParams = (
 export const LobeVolcengineAI = createOpenAICompatibleRuntime({
   baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
   chatCompletion: {
+    defaultResponseModels: VolcengineProviderCard.settings.responsesApiModels,
     handlePayload: (payload) => {
       // Ark addresses models by their catalog (deployment) name, not the
       // logical id the builtin cards ship with (`deepseek-v4-pro-ga` vs
@@ -92,11 +78,7 @@ export const LobeVolcengineAI = createOpenAICompatibleRuntime({
       const { deploymentName, enabledSearch, model, thinking, reasoning_effort, ...rest } = payload;
       const requestModel = deploymentName ?? model;
 
-      // `apiMode` is only set when the user touched the provider's Responses switch, and
-      // that choice wins. Built-in search exists on Responses alone, so it ignores it.
-      // Decided here rather than with `useResponseModels`, which would also move every
-      // other model back to Chat Completions while the switch is on.
-      if (enabledSearch || (!rest.apiMode && isResponsesByDefaultModel(model))) {
+      if (enabledSearch) {
         return {
           ...rest,
           model: requestModel,

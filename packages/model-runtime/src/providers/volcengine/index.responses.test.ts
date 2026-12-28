@@ -56,6 +56,8 @@ describe('LobeVolcengineAI - Responses API', () => {
         { deploymentName: 'ep-20261218163639-s7pjq', model: 'doubao-seed-evolving' },
         'responses',
       ],
+      ['an upper-case Doubao Seed id', { model: 'Doubao-Seed-2.0-Pro' }, 'responses'],
+      ['a fine-tune named after Doubao Seed', { model: 'ft-doubao-seed-2' }, 'chat'],
       ['a bare endpoint id', { model: 'ep-20261218163639-s7pjq' }, 'chat'],
       ['another family', { model: 'deepseek-v4-pro-ga' }, 'chat'],
       ['an older Doubao model', { model: 'doubao-1.5-pro-32k' }, 'chat'],
