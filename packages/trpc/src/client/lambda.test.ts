@@ -257,6 +257,23 @@ describe('lambdaClient transport lanes', () => {
     expect(preferenceUrl).not.toContain('agent.getAgentConfigById');
   });
 
+  // Recent loads beside a dozen home reads; batched, its rows and its spinner
+  // waited for the slowest one.
+  it('shows the Recent list without waiting for a slower read sent beside it', async () => {
+    const slowAnswer = Promise.withResolvers<void>();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('agent.getAgentConfigById')) await slowAnswer.promise;
+      return respondByLane(input);
+    });
+
+    const slowRead = lambdaClient.agent.getAgentConfigById.query({ agentId: 'agt_test' });
+    const recents = lambdaClient.recent.getAll.query({ limit: 11, types: 'sidebar' });
+
+    await expect(recents).resolves.toBeNull();
+    slowAnswer.resolve();
+    await slowRead;
+  });
+
   // A project topic asks for the project's topics beside its detail; batched,
   // the heavy detail held the topic list and the pane stayed blank.
   it('sends the project detail read as its own unbatched request', async () => {

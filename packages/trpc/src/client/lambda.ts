@@ -270,6 +270,10 @@ const latencyCriticalProcedures = new Set([
   // until they answer, so no sidebar or badge read may hold them.
   'file.getKnowledgeItems',
   'file.homeItems',
+  // The sidebar's Recent list. The app start and every workspace switch send it
+  // with a dozen home reads; batched, its header kept spinning and its rows
+  // stayed old until the slowest of them answered.
+  'recent.getAll',
   // The share-visitor mirror of the same reconnect handshake.
   'shareChat.refreshGatewayToken',
   // Decides whether entering a workspace opens its onboarding page. Entering a
