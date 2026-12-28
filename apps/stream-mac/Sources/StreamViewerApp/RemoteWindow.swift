@@ -229,6 +229,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     controls.show(foldable: body.fold != nil, unfolded: unfolded)
   }
 
+  #if LOBEHUB_TEST_HOOKS
   /// A left click at this point of the screen (Cocoa coordinates), through AppKit as a real one goes:
   /// for end-to-end runs that must not move the pointer of the Mac they run on.
   public func click(atScreen point: NSPoint) {
@@ -240,6 +241,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       window.sendEvent(event)
     }
   }
+  #endif
 
   /// The title bar's close, minimise and zoom buttons with their margins.
   static let trafficLights: CGFloat = 90

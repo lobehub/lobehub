@@ -3,18 +3,21 @@
 #   LobeHub Stream.app  the streaming helper, started by LobeHub and outliving an update or relaunch
 #   LobeHub Remote.app  the viewer, and the template every per-Mac viewer app is generated from
 # Usage: package-apps.sh <out dir> [--config debug|release] [--version X.Y.Z] [--bundle-prefix id]
-#                        [--sign <identity>]
+#                        [--sign <identity>] [--test-hooks]
+# --test-hooks builds in what end-to-end runs drive the viewer through (a click without the pointer);
+# never for a build that ships.
 # Without --sign both are signed ad hoc; electron-builder signs them again with the app's identity.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:?out dir}"; shift
-CONFIG=release; VERSION=1.0.0; PREFIX=com.lobehub.lobehub-desktop; IDENTITY=-
+CONFIG=release; VERSION=1.0.0; PREFIX=com.lobehub.lobehub-desktop; IDENTITY=-; FLAGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --config) CONFIG="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --bundle-prefix) PREFIX="$2"; shift 2 ;;
     --sign) IDENTITY="$2"; shift 2 ;;
+    --test-hooks) FLAGS=(-Xswiftc -DLOBEHUB_TEST_HOOKS); shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -22,9 +25,9 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
 bash "$ROOT/scripts/build-libdatachannel.sh" >/dev/null
-swift build --package-path "$ROOT" -c "$CONFIG" --product LobeHubStreamHelper >/dev/null
-swift build --package-path "$ROOT" -c "$CONFIG" --product LobeHubRemote >/dev/null
-BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" --show-bin-path)"
+swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --product LobeHubStreamHelper >/dev/null
+swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --product LobeHubRemote >/dev/null
+BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --show-bin-path)"
 
 # bundle <app name> <executable> <built product> <bundle id> <extra plist keys>
 bundle() {
