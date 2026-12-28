@@ -108,6 +108,41 @@ private func flags(_ keyCode: CGKeyCode, _ mask: CGEventFlags) -> NSEvent {
   #expect(sent.isEmpty)
 }
 
+private func keyA(_ down: Bool) -> NSEvent {
+  NSEvent(cgEvent: CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!)!
+}
+
+@MainActor @Test func aCommandLetGoWhileTheViewerWasAwayDoesNotStickOnTheOtherMac() {
+  let view = RemoteView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+  var sent: [String] = []
+  view.onInput = { input in sent.append("\(input)") }
+  // ⌘ goes down here, ⌘Tab takes the focus away, and ⌘'s key up goes to the other app.
+  view.flagsChanged(with: flags(55, .maskCommand))
+  view.releaseModifiers()
+  sent = []
+  view.keyDown(with: keyA(true))
+  view.keyUp(with: keyA(false))
+  #expect(!sent.contains { $0.contains("MetaLeft") && $0.contains("down") })
+  // Back here, ⌘ is let go: the view hears it, and it is not a press.
+  view.flagsChanged(with: flags(55, .maskCommand))
+  view.releaseModifiers()
+  view.flagsChanged(with: flags(55, []))
+  sent = []
+  view.keyDown(with: keyA(true))
+  #expect(!sent.contains { $0.contains("MetaLeft") && $0.contains("down") })
+}
+
+@Test func aResetGateForgetsWhatWasHeld() {
+  let (gate, clock, sent, chords) = gate()
+  gate.key("AltLeft", .down)
+  gate.key("MetaLeft", .down)
+  gate.reset()
+  clock.advance(0.5)
+  gate.key("KeyA", .down)
+  #expect(chords() == 0)
+  #expect(sent() == ["KeyA down"])
+}
+
 @Test func lettingGoBeforeTheHoldCancelsTheChord() {
   let (gate, clock, sent, chords) = gate()
   gate.key("AltLeft", .down)

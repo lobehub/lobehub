@@ -225,9 +225,24 @@ public final class RemoteView: NSView {
 
   public override func flagsChanged(with event: NSEvent) {
     let code = event.keyCode
-    let down = !pressedModifiers.contains(code)
-    if down { pressedModifiers.insert(code) } else { pressedModifiers.remove(code) }
+    // The modifier's flag says whether it is down: a press seen while the view was away is not
+    // remembered (its key up went elsewhere), so a toggle alone would read the let-go as a press.
+    let flagSet = Self.flag(of: code).map { event.modifierFlags.contains($0) } ?? true
+    let down = flagSet && !pressedModifiers.contains(code)
+    if down { pressedModifiers.insert(code) } else if pressedModifiers.remove(code) == nil { return }
     key(event, down ? .down : .up)
+  }
+
+  private static func flag(of keyCode: UInt16) -> NSEvent.ModifierFlags? {
+    switch keyCode {
+    case 54, 55: .command
+    case 58, 61: .option
+    case 56, 60: .shift
+    case 59, 62: .control
+    case 63: .function
+    case 57: .capsLock
+    default: nil
+    }
   }
 
   /// Menu shortcuts go to the remote Mac too; the items stay reachable with the mouse.
@@ -272,5 +287,6 @@ public final class RemoteView: NSView {
   public func releaseModifiers() {
     for keyCode in pressedModifiers { if let code = InputMapper.code(forKeyCode: keyCode) { emit(.key(.init(code: code, phase: .up))) } }
     pressedModifiers = []
+    chord.reset()
   }
 }

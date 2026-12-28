@@ -57,6 +57,14 @@ public final class ChordGate {
     }
   }
 
+  /// The view lost the keyboard: whatever was held is forgotten (its key ups go elsewhere).
+  public func reset() {
+    generation += 1
+    held = []
+    down = []
+    swallowed = []
+  }
+
   /// A click or scroll is coming: held ⌥ / ⌘ go first, so ⌘-click arrives as one.
   public func pointerPressed() { flush() }
 
