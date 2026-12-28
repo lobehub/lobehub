@@ -1,48 +1,22 @@
-// Package durable shares the Redis endpoint policy and hash slot layout between
-// execution, scheduling and device dispatch. Session discovery and stream tails
-// are disposable and have separate configuration.
+// Package durable opens the Redis that execution, scheduling and device dispatch
+// share.
 package durable
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net"
 	"net/url"
 	"regexp"
-	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
-
-	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
-const (
-	Partitions = 16
-	Timeout    = 3 * time.Second
-)
+// Timeout limits one request.
+const Timeout = 3 * time.Second
 
 var deploymentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
-
-func digest(s string) string {
-	hash := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(hash[:])
-}
-
-func Partition(id string) int { return int(sha256.Sum256([]byte(id))[0]) % Partitions }
-
-// Include the deployment in the hash tag so identical Turn IDs in separate
-// installations never share an index. A partition's due set and Turn keys
-// can be updated atomically without cross-slot access.
-func Prefix(deployment string, partition int) string {
-	return keys.Exec + "{" + digest(deployment) + ":" + strconv.Itoa(partition) + "}:"
-}
-
-func TurnKey(deployment, turn string) string {
-	return Prefix(deployment, Partition(turn)) + "turn:" + digest(turn)
-}
 
 func Open(endpoint, deployment string, concurrency int) (*redis.Client, error) {
 	if !deploymentID.MatchString(deployment) {

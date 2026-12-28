@@ -1,22 +1,23 @@
--- id, token, lease: claims the final write
-if not has("about") or not has("end") and not has("purging") or complete() then
-  redis.call("ZREM", ended, id)
-  redis.call("ZREM", final, id)
+-- token, lease: claims the final write
+if not has("about") then return {} end
+if not has("end") and not has("purging") or complete() then
+  dismiss(record, "ended")
+  dismiss(record, "final")
   return {}
 end
-if (score(final) or now + 1) > now then return {} end
+if later("final") then return {} end
 if number("writeUntil") > now then
-  redis.call("ZADD", final, get("writeUntil"), id)
+  remind(record, "final", get("writeUntil"))
   return {}
 end
 -- The first one waits for the last segment.
 if not has("written") and not has("closed") then
-  redis.call("ZADD", due, "NX", now, id)
-  redis.call("ZADD", final, now + 2000, id)
+  first(record, "upload", now)
+  remind(record, "final", now + 2000)
   return {}
 end
-set("writer", ARGV[2], "writeUntil", now + ARGV[3])
-redis.call("ZADD", final, now + ARGV[3], id)
+set("writer", ARGV[1], "writeUntil", now + ARGV[2])
+remind(record, "final", now + ARGV[2])
 local out = {get("about"), get("published") or "", get("end") or "", get("received") or "0", tostring(now), has("written") and "1" or "", tostring(number("attached"))}
 for i = 1, number("attached") do
   if has("event:" .. i) then

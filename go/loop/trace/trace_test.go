@@ -65,14 +65,8 @@ func setup(t *testing.T) *fixture {
 	}
 	f := &fixture{t: t, ctx: context.Background(), db: db, dep: dep, s3: s3test.New(t, "recordings"), r2: s3test.New(t, "files"), log: &lines{}, row: func(turn string) (string, error) { return pathOf(turn), nil }}
 	f.r2.R2 = true
-	t.Cleanup(func() {
-		for i := range durable.Partitions {
-			if keys, _ := db.Keys(f.ctx, durable.Prefix(dep, i)+"*").Result(); len(keys) > 0 {
-				db.Del(f.ctx, keys...)
-			}
-		}
-		_ = db.Close()
-	})
+	t.Cleanup(func() { _ = db.Close() })
+	testredis.Clean(t, db, dep)
 	return f
 }
 
@@ -125,7 +119,7 @@ func (f *fixture) play(s *Service, id string) *played {
 	f.t.Helper()
 	p := &played{f: f, id: id, at: time.Now().Add(-time.Minute).UnixMilli(), said: []any{js.Obj("role", "system", "content", "<Be> kind & brief")}}
 	p.ledger = ledger.New(f.db, ledger.Config{Deployment: f.dep, Worker: "worker"})
-	_, err := p.ledger.Start(f.ctx, id, "topic-"+id, "group", "", []byte("start"))
+	_, err := p.ledger.Start(f.ctx, ledger.Request{Turn: id, Owner: "topic-" + id, Group: "group", Start: []byte("start")})
 	f.ok(err)
 	p.take(s, startOf(id))
 	return p
@@ -134,7 +128,7 @@ func (f *fixture) play(s *Service, id string) *played {
 // take claims the turn, as a worker does that begins or takes over.
 func (p *played) take(s *Service, start *loopv1.StartRequest) {
 	p.f.t.Helper()
-	claim, _, err := p.ledger.Next(p.f.ctx, nil, false)
+	claim, _, err := p.ledger.Next(p.f.ctx, ledger.Room{})
 	p.f.ok(err)
 	if claim == nil || claim.Turn != p.id {
 		p.f.t.Fatalf("claimed %v", claim)
@@ -214,19 +208,30 @@ func (f *fixture) field(turn, name string) string {
 }
 
 // now makes the work of a turn due.
-func (f *fixture) now(turn string, sets ...int) {
-	for _, set := range sets {
-		f.ok(f.db.ZAddXX(f.ctx, f.keys(turn)[2+set], redis.Z{Member: turn}).Err())
+func (f *fixture) now(turn string, lists ...string) {
+	f.t.Helper()
+	for _, list := range lists {
+		if f.at(turn, list) != 0 {
+			testredis.Due(f.t, f.db, f.list(list), list, f.keys(turn)[0], turn, 1)
+		}
 	}
+}
+
+func (f *fixture) list(name string) string { return ledger.Lists(f.db, f.dep).Key(name) }
+
+// at is when a turn is due on a list as its record says, in ms, or 0.
+func (f *fixture) at(turn, list string) float64 {
+	at, _ := f.db.HGet(f.ctx, f.keys(turn)[0], "at:"+list).Float64()
+	return at
 }
 
 // upload ships everything that is queued.
 func (f *fixture) upload(s *Service, turn string) {
 	f.t.Helper()
 	for range 50 {
-		f.now(turn, dueSet)
+		f.now(turn, "upload")
 		f.ok(s.ship(f.ctx, turn))
-		if f.db.ZScore(f.ctx, f.keys(turn)[2+dueSet], turn).Err() == redis.Nil {
+		if f.at(turn, "upload") == 0 {
 			return
 		}
 	}
@@ -236,7 +241,7 @@ func (f *fixture) upload(s *Service, turn string) {
 func (f *fixture) store(s *Service, turn string) {
 	f.t.Helper()
 	f.upload(s, turn)
-	f.now(turn, finalSet)
+	f.now(turn, "final")
 	f.ok(s.writeBack(f.ctx, turn))
 }
 

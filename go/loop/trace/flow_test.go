@@ -3,12 +3,10 @@ package trace
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/loop/trace/s3test"
 )
 
@@ -35,7 +33,7 @@ func TestATurnIsRecordedWhileItRunsAndWrittenWhenItEnds(t *testing.T) {
 	if keys := f.s3.Keys(""); len(keys) > 0 {
 		t.Fatalf("uploaded at once: %q", keys)
 	}
-	f.now(p.id, dueSet)
+	f.now(p.id, "upload")
 	eventually(t, "a first revision", func() bool { return f.latest(p.id) != nil })
 	l := f.latest(p.id)
 	if l.Format != 1 || l.Revision != 1 || l.State != "recording" || l.Covered != 2 || l.Received != 2 || l.Expected != nil || l.Cause != nil || l.Stage != nil || l.Snapshot != nil {
@@ -70,9 +68,9 @@ func TestATurnIsRecordedWhileItRunsAndWrittenWhenItEnds(t *testing.T) {
 	if l.State != "ready" || *l.Expected != 4 || l.Covered != 4 || *l.Cause != "done" || l.Snapshot.Key != pathOf(p.id) || l.Snapshot.Revision != l.Revision || l.Snapshot.WrittenAt == "" {
 		t.Fatalf("latest.json at the end: %+v %+v", l, l.Snapshot)
 	}
-	eventually(t, "an end of the work", func() bool { return f.db.ZCard(f.ctx, f.keys(p.id)[7]).Val() == 0 })
-	if n := f.db.LLen(f.ctx, f.keys(p.id)[1]).Val(); n != 0 || f.db.HGet(f.ctx, f.keys(p.id)[2], "bytes").Val() != "0" {
-		t.Fatalf("%d parts stay in Redis, %s bytes are counted", n, f.db.HGet(f.ctx, f.keys(p.id)[2], "bytes").Val())
+	eventually(t, "an end of the work", func() bool { return f.db.ZCard(f.ctx, f.list("final")).Val() == 0 })
+	if n := f.db.LLen(f.ctx, f.keys(p.id)[1]).Val(); n != 0 || f.field(p.id, "bytes") != "0" {
+		t.Fatalf("%d parts stay in Redis, %s bytes are counted", n, f.field(p.id, "bytes"))
 	}
 	if f.s3.Count("List", "") > 0 {
 		t.Fatal("the bucket was searched")
@@ -116,7 +114,7 @@ func TestABatchHoldsWholeSteps(t *testing.T) {
 	for i := range 70 {
 		p.use(strings.Repeat("x", i))
 	}
-	f.now(p.id, dueSet)
+	f.now(p.id, "upload")
 	f.ok(s.ship(f.ctx, p.id))
 	if l := f.latest(p.id); l.Covered != 64 {
 		t.Fatalf("%d steps in a batch", l.Covered)
@@ -205,7 +203,7 @@ func TestNoRoomLeavesAGap(t *testing.T) {
 	s := f.service()
 	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 	p.ask("one")
-	stats := f.keys(p.id)[2]
+	stats := f.keys(p.id)[0]
 	used := f.db.HGet(f.ctx, stats, "bytes").Val()
 	f.ok(f.db.HSet(f.ctx, stats, "bytes", 64<<20).Err())
 	p.ask("two")
@@ -278,7 +276,7 @@ func TestTheEndWaitsForTheCommit(t *testing.T) {
 	p.ask("one")
 	p.seal()
 	f.upload(s, p.id)
-	f.now(p.id, finalSet)
+	f.now(p.id, "final")
 	f.ok(s.writeBack(f.ctx, p.id))
 	if l := f.latest(p.id); l.State != "recording" || len(f.r2.Keys("")) > 0 {
 		t.Fatalf("written before the outcome is in the database: %+v", l)
@@ -353,12 +351,5 @@ func TestDrainEndsAfterTheWorkUnderWay(t *testing.T) {
 	next.Drain(limit)
 	if f.field(p.id, "writer") != "" || f.field(p.id, "writeFailures") != "1" {
 		t.Fatal("the lease was not given back")
-	}
-}
-
-func TestTheKeysOfALedgerAreShared(t *testing.T) {
-	keys := ledger.TraceKeys("d", "t")
-	if len(keys) != 9 || slices.Contains(keys, "") {
-		t.Fatalf("%q", keys)
 	}
 }

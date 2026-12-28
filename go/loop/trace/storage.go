@@ -37,8 +37,9 @@ const (
 	// requestTime limits every request except the download of a snapshot.
 	requestTime = 45 * time.Second
 	latestLimit = 64 << 10
-	// objectLimit is more than one partition of Redis holds for the uploader.
-	objectLimit = 80 << 20
+	// objectLimit is more than a turn can begin with, however little that
+	// compresses, and more than Redis holds of a trace.
+	objectLimit = 160 << 20
 	// defaultRegion is that of LobeHub Server, see modules/S3.
 	defaultRegion = "us-east-1"
 )
@@ -53,8 +54,10 @@ var (
 	bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 	regionName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 	rootPath   = regexp.MustCompile(`^agent-traces/v1/[0-9a-f]{64}/[0-9a-f]{64}/$`)
-	objectName = regexp.MustCompile(`^(directory-[0-9a-f]{64}\.json|[0-9a-f]{64})\.zst$`)
-	stageName  = regexp.MustCompile(`^snapshot-[0-9]+\.json\.zst$`)
+	// contentPath is that of ledger.Objects.
+	contentPath = regexp.MustCompile(`^agent-content/v1/[A-Za-z0-9._~%+-]+/[A-Za-z0-9._~%+-]+/$`)
+	objectName  = regexp.MustCompile(`^(directory-[0-9a-f]{64}\.json|[0-9a-f]{64})\.zst$`)
+	stageName   = regexp.MustCompile(`^snapshot-[0-9]+\.json\.zst$`)
 )
 
 func (b Bucket) valid() bool {
@@ -140,6 +143,10 @@ type segments struct {
 	held func(context.Context) error
 }
 
+func newSegments(b Bucket) *segments {
+	return &segments{client: b.open(), bucket: aws.String(b.Name)}
+}
+
 func (s *segments) leased(held func(context.Context) error) *segments {
 	return &segments{client: s.client, bucket: s.bucket, held: held}
 }
@@ -153,7 +160,7 @@ func (s *segments) mayWrite(ctx context.Context) error {
 
 func validObject(key string) bool {
 	i := strings.LastIndexByte(key, '/') + 1
-	return rootPath.MatchString(key[:i]) && objectName.MatchString(key[i:])
+	return (rootPath.MatchString(key[:i]) || contentPath.MatchString(key[:i])) && objectName.MatchString(key[i:])
 }
 
 // checksumRefused reports a store that does not know the checksum header. No
@@ -214,6 +221,22 @@ func (s *segments) Put(ctx context.Context, key string, body []byte) error {
 		return errConflict
 	}
 	return nil
+}
+
+// has reports whether an object with this content is there. Without an answer it
+// is not.
+func (s *segments) has(ctx context.Context, key string, body []byte) bool {
+	if !validObject(key) {
+		return false
+	}
+	limited, cancel := context.WithTimeout(ctx, requestTime)
+	defer cancel()
+	head, err := s.client.HeadObject(limited, &s3.HeadObjectInput{Bucket: s.bucket, Key: &key})
+	if err != nil || aws.ToInt64(head.ContentLength) != int64(len(body)) {
+		return false
+	}
+	digest := sha256.Sum256(body)
+	return head.Metadata["sha256"] == hex.EncodeToString(digest[:])
 }
 
 func (s *segments) Get(ctx context.Context, key string) ([]byte, error) {
@@ -308,11 +331,14 @@ func (s *segments) remove(ctx context.Context, key string) error {
 // Delete removes a recording. latest.json goes first: from then on readers use
 // the finished snapshot.
 func (s *segments) Delete(ctx context.Context, root string) error {
-	if !rootPath.MatchString(root) {
+	switch {
+	case contentPath.MatchString(root):
+	case !rootPath.MatchString(root):
 		return errInvalid
-	}
-	if err := s.remove(ctx, root+latestName); err != nil {
-		return err
+	default:
+		if err := s.remove(ctx, root+latestName); err != nil {
+			return err
+		}
 	}
 	input := &s3.ListObjectsV2Input{Bucket: s.bucket, Prefix: &root, MaxKeys: aws.Int32(1000)}
 	for {

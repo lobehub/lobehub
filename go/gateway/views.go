@@ -142,6 +142,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 		case v == "missing":
 			http.NotFound(w, r)
 		default:
+			s.cluster.notify(r.Context(), notice{ID: req.OperationID, Kind: "revoked"})
 			w.WriteHeader(http.StatusNoContent)
 		}
 		return

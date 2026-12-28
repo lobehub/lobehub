@@ -129,47 +129,36 @@ func (e *encoder) object(raw json.RawMessage) []byte {
 }
 
 // OpenAnswer adds the empty answer that the page shows while the model works.
-func (s *Store) OpenAnswer(ctx context.Context, t Turn, a NewAnswer) error {
-	var e encoder
-	meta := e.object(a.Metadata)
-	if e.err != nil {
-		return e.err
+// Progress is what the turn did until then, unless it is known already.
+func (s *Store) OpenAnswer(ctx context.Context, t Turn, a NewAnswer, p *Progress) error {
+	meta, err := object(a.Metadata)
+	if err != nil {
+		return err
 	}
-	return s.write(ctx, t, rowsOnly, func(q *db.Queries) error {
-		return openAnswer(ctx, q, t, a, meta)
-	})
-}
-
-func openAnswer(ctx context.Context, q *db.Queries, t Turn, a NewAnswer, meta []byte) error {
 	content := ""
-	return q.OpenAnswer(ctx, db.OpenAnswerParams{
-		ID: a.ID, Content: &content, ParentID: opt(a.ParentID), UserID: t.UserID,
-		WorkspaceID: t.WorkspaceID, AgentID: t.AgentID, GroupID: t.GroupID, TopicID: &t.TopicID,
-		ThreadID: t.ThreadID, Model: opt(a.Model), Provider: opt(a.Provider), Metadata: meta,
+	return s.write(ctx, t, rowsOnly, func(q *db.Queries) error {
+		if err := q.OpenAnswer(ctx, db.OpenAnswerParams{
+			ID: a.ID, Content: &content, ParentID: opt(a.ParentID), UserID: t.UserID,
+			WorkspaceID: t.WorkspaceID, AgentID: t.AgentID, GroupID: t.GroupID, TopicID: &t.TopicID,
+			ThreadID: t.ThreadID, Model: opt(a.Model), Provider: opt(a.Provider), Metadata: meta,
+		}); err != nil || p == nil {
+			return err
+		}
+		return saveProgress(ctx, q, t, *p)
 	})
 }
 
-// SaveAnswer writes a finished answer and the refused calls that came with it.
+// SaveAnswer writes a finished answer.
 // With progress it also saves that and refreshes the usage of the topic. Leave
 // it out when Park, Finish or another answer follows, which do the same.
-func (s *Store) SaveAnswer(ctx context.Context, t Turn, a Answer, p *Progress, refused []NewTool) error {
+func (s *Store) SaveAnswer(ctx context.Context, t Turn, a Answer, p *Progress) error {
 	params, err := answerParams(t, a)
 	if err != nil {
 		return err
 	}
-	rows, err := toolRows(refused)
-	if err != nil {
-		return err
-	}
 	return s.write(ctx, t, withTopic, func(q *db.Queries) error {
-		if err := saveAnswer(ctx, q, t, a, params); err != nil {
+		if err := saveAnswer(ctx, q, t, a, params); err != nil || p == nil {
 			return err
-		}
-		if err := openTools(ctx, q, t, a.ID, rows); err != nil {
-			return err
-		}
-		if p == nil {
-			return nil
 		}
 		if err := saveProgress(ctx, q, t, *p); err != nil {
 			return err
@@ -283,19 +272,14 @@ func (s *Store) OpenTools(ctx context.Context, t Turn, parent string, tools []Ne
 	return s.write(ctx, t, rowsOnly, func(q *db.Queries) error { return openTools(ctx, q, t, parent, rows) })
 }
 
-// FinishTool stores a tool result and, when there is a next request, opens its
-// answer in the same transaction.
-func (s *Store) FinishTool(ctx context.Context, t Turn, r ToolOutcome, p Progress, next *NewAnswer) error {
+// FinishTool stores a tool result.
+func (s *Store) FinishTool(ctx context.Context, t Turn, r ToolOutcome, p Progress) error {
 	var e encoder
 	content := clean(r.Content)
 	message := db.SaveToolMessageParams{ID: r.ID, TopicID: &t.TopicID, Content: &content, Metadata: e.object(r.Metadata)}
 	plugin := db.SaveToolPluginParams{
 		ID: r.ID, State: e.json(r.State), ReplaceState: r.ReplaceState, Error: e.json(r.Error),
 		Intervention: e.json(r.Intervention),
-	}
-	var meta []byte
-	if next != nil {
-		meta = e.object(next.Metadata)
 	}
 	if e.err != nil {
 		return e.err
@@ -323,11 +307,6 @@ func (s *Store) FinishTool(ctx context.Context, t Turn, r ToolOutcome, p Progres
 				return err
 			}
 			if err := attach(ctx, q, t, r.ID, r.Files); err != nil {
-				return err
-			}
-		}
-		if next != nil {
-			if err := openAnswer(ctx, q, t, *next, meta); err != nil {
 				return err
 			}
 		}

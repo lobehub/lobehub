@@ -1,48 +1,47 @@
--- id, token, lease
-if not has("about") then
-  redis.call("ZREM", due, id)
-  redis.call("ZREM", expiry, id)
-  return {}
-end
+-- token, lease
+if not has("about") or later("upload") and later("expiry") then return {} end
 if number("leaseUntil") > now then
   -- Somebody works on it, and looks again afterwards.
   set("again", 1)
-  if score(due) then redis.call("ZADD", due, get("leaseUntil"), id) end
-  if (score(expiry) or now + 1) <= now then redis.call("ZADD", expiry, get("leaseUntil"), id) end
+  if due(record, "upload") then remind(record, "upload", get("leaseUntil")) end
+  if not later("expiry") then remind(record, "expiry", get("leaseUntil")) end
   return {}
 end
-local function lease(...)
-  local till = now + tonumber(ARGV[3])
-  set("token", ARGV[2], "leaseUntil", till)
+local function lease(list)
+  local till = now + tonumber(ARGV[2])
+  remind(record, list, till)
+  set("token", ARGV[1], "leaseUntil", till, "leasedAt", get("at:" .. list))
   redis.call("HDEL", record, "again")
-  return till
 end
 -- The recording goes only after the snapshot is written.
-if (score(expiry) or now + 1) <= now then
+if not later("expiry") then
   if has("purging") or complete() then
     local sweep = has("recheckAt")
-    redis.call("ZADD", expiry, lease(), id)
-    redis.call("ZREM", due, id)
+    lease("expiry")
+    dismiss(record, "upload")
     set("purging", 1)
     return {sweep and "sweep" or "delete", get("about")}
   end
   -- The next write says so again.
-  redis.call("ZREM", expiry, id)
+  dismiss(record, "expiry")
 end
-if (score(due) or now + 1) > now then return {} end
+if later("upload") then return {} end
 if has("purging") then
-  redis.call("ZREM", due, id)
+  dismiss(record, "upload")
   return {}
 end
--- Whole steps, at most 64 or 1 MiB of them. A larger one goes alone.
-local count, bytes, steps, seen, index = 0, 0, 0, 0, 0
+-- Whole steps, at most 64 or 1 MiB of them. A larger one goes alone. A part that
+-- went to the bucket by itself counts with its real size, see bodies.go.
+local count, bytes, steps, seen, size, index = 0, 0, 0, 0, 0, 0
 while steps < 64 do
   local item = redis.call("LINDEX", queue, index)
   if not item then break end
   index = index + 1
-  seen = seen + #item - string.find(item, ":", 1, true)
+  local length = #item - string.find(item, ":", 1, true)
+  seen = seen + length
+  size = size + (tonumber(string.match(item, "^%a%d+:@%w+%.zst:(%d+):") or "") or length)
   if string.sub(item, 1, 1) == "e" then
-    if steps > 0 and seen > 1048576 then break end
+    if steps > 0 and size > 1048576 then break end
     count, bytes, steps = index, seen, steps + 1
   end
 end
@@ -53,10 +52,10 @@ local gap, attached = has("gap"), number("attached")
 -- What arrived after the end waits for it.
 if not close and not has("closed") then attached = 0 end
 if count == 0 and not close and attached <= number("shipped") and (not gap or has("told")) then
-  redis.call("ZREM", due, id)
+  dismiss(record, "upload")
   return {}
 end
-redis.call("ZADD", due, lease(), id)
+lease("upload")
 local out = {"publish", get("about"), get("published") or "", get("epoch") or "1", gap and "1" or "", close and get("end") or "", tostring(count), tostring(bytes), tostring(steps), tostring(attached)}
 for i = 1, attached do table.insert(out, get("result:" .. i)) end
 if count > 0 then

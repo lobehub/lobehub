@@ -216,7 +216,7 @@ func TestFailuresOfAChildAreNotCounted(t *testing.T) {
 // The start of an error can end in the middle of a character.
 func TestAnErrorKeepsHalfACharacter(t *testing.T) {
 	cut := rules.ErrorOf(js.Obj("error", js.Obj("message", strings.Repeat("x", 199)+"😀 and more")))
-	saved, err := json.Marshal(run{Error: errorText(cut)})
+	saved, err := json.Marshal(run{Error: rawText(cut)})
 	if err != nil {
 		t.Fatal(err)
 	}

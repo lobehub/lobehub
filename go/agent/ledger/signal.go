@@ -75,9 +75,31 @@ func (l *Ledger) Signal(ctx context.Context, s Signal) (Receipt, error) {
 		s.Meaning = s.Body
 	}
 	sum := digest(string(s.Kind) + "\x00" + s.Subject + "\x00" + string(s.Meaning))
-	status, rest, err := l.run(ctx, signalScript, s.Turn, s.ID, sum, s.Body, string(s.Kind), s.Subject,
-		s.Queued, SteerLimit, proof, random(), l.channel(), s.Batch, s.Size)
+	body := s.Body
+	if len(body) >= large {
+		// Nothing has to be stored for a turn that takes no more.
+		phase, err := l.phase(ctx, s.Turn)
+		if err != nil {
+			return Receipt{}, err
+		}
+		if phase == "" {
+			return Receipt{Status: Missing}, nil
+		}
+		if phase == Finished {
+			body = nil
+		}
+	}
+	body, objects, err := l.pack(ctx, s.Turn, body, false)
 	if err != nil {
+		return Receipt{}, err
+	}
+	status, rest, err := l.run(ctx, signalScript, s.Turn, s.ID, sum, body, string(s.Kind), s.Subject,
+		s.Queued, SteerLimit, proof, random(), s.Batch, s.Size, objects)
+	if status == string(Accepted) || status == string(Duplicate) {
+		l.call(ctx, s.Turn)
+	}
+	if err != nil {
+		// The sender repeats it, and then the lists follow.
 		return Receipt{}, err
 	}
 	r := Receipt{Status: Status(status)}
@@ -123,16 +145,31 @@ func (l *Ledger) Watch(ctx context.Context, signaled func(turn string)) {
 	}
 }
 
+// Phase is empty for a turn that has no state.
+func (l *Ledger) Phase(ctx context.Context, turn string) (Phase, error) { return l.phase(ctx, turn) }
+
+func (l *Ledger) phase(ctx context.Context, turn string) (Phase, error) {
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	phase, err := l.db.HGet(ctx, l.key(turn, "head"), "phase").Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	return Phase(phase), err
+}
+
 type Received struct {
-	Seq  uint64
+	Seq uint64
+	// Body is nil when it is gone, or when it could not be read and the turn is to
+	// stop.
 	Body []byte
 }
 
 // pending reads the steers nobody has adopted or withdrawn, oldest first.
 func (l *Ledger) pending(ctx context.Context, turn string) ([]Received, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, durable.Timeout)
 	defer cancel()
-	states, err := l.db.HVals(ctx, l.key(turn, "steers")).Result()
+	states, err := l.db.HVals(read, l.key(turn, "steers")).Result()
 	if err != nil {
 		return nil, err
 	}
@@ -147,10 +184,10 @@ func (l *Ledger) pending(ctx context.Context, turn string) ([]Received, error) {
 		}
 	}
 	slices.Sort(seqs)
-	return l.bodies(ctx, turn, seqs)
+	return l.bodies(ctx, turn, seqs, false)
 }
 
-func (l *Ledger) bodies(ctx context.Context, turn string, seqs []uint64) ([]Received, error) {
+func (l *Ledger) bodies(ctx context.Context, turn string, seqs []uint64, skip bool) ([]Received, error) {
 	if len(seqs) == 0 {
 		return nil, nil
 	}
@@ -158,15 +195,25 @@ func (l *Ledger) bodies(ctx context.Context, turn string, seqs []uint64) ([]Rece
 	for i, seq := range seqs {
 		fields[i] = "n:" + strconv.FormatUint(seq, 10)
 	}
-	values, err := l.db.HMGet(ctx, l.key(turn, "inbox"), fields...).Result()
+	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	values, err := l.db.HMGet(read, l.key(turn, "inbox"), fields...).Result()
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Received, 0, len(seqs))
 	for i, v := range values {
 		// A steer withdrawn since the first read has no text any more.
-		if body, ok := v.(string); ok {
-			out = append(out, Received{Seq: seqs[i], Body: []byte(body)})
+		if stored, ok := v.(string); ok {
+			body, err := l.unpack(ctx, []byte(stored))
+			if errors.Is(err, ErrGone) || err != nil && skip {
+				l.cfg.Log.Error("a signal cannot be read", "turn", turn, "signal", seqs[i], "error", err)
+				body, err = nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Received{Seq: seqs[i], Body: body})
 		}
 	}
 	return out, nil
@@ -184,13 +231,13 @@ type View struct {
 // Inspect reads a turn for somebody who does not own it. nil means that no
 // execution state exists.
 func (l *Ledger) Inspect(ctx context.Context, turn string, fields ...string) (*View, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, durable.Timeout)
 	defer cancel()
 	var head, parts *redis.SliceCmd
-	_, err := l.db.TxPipelined(ctx, func(p redis.Pipeliner) error {
-		head = p.HMGet(ctx, l.key(turn, "head"), "phase", "epoch", "accepted", "worker")
+	_, err := l.db.TxPipelined(read, func(p redis.Pipeliner) error {
+		head = p.HMGet(read, l.key(turn, "head"), "phase", "epoch", "accepted", "worker")
 		if len(fields) > 0 {
-			parts = p.HMGet(ctx, l.key(turn, "parts"), fields...)
+			parts = p.HMGet(read, l.key(turn, "parts"), fields...)
 		}
 		return nil
 	})
@@ -204,9 +251,14 @@ func (l *Ledger) Inspect(ctx context.Context, turn string, fields ...string) (*V
 	v := &View{Phase: text(row[0]), Epoch: uint64(number(row[1])), Accepted: uint64(number(row[2])), Worker: text(row[3]), Parts: map[string]string{}}
 	if parts != nil {
 		for i, value := range parts.Val() {
-			if value != nil {
-				v.Parts[fields[i]] = text(value)
+			if value == nil {
+				continue
 			}
+			part, err := l.unpack(ctx, []byte(text(value)))
+			if err != nil {
+				return nil, err
+			}
+			v.Parts[fields[i]] = string(part)
 		}
 	}
 	v.Steers, err = l.pending(ctx, turn)

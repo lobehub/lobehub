@@ -31,14 +31,8 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, ctx: context.Background(), db: db, dep: dep}
-	t.Cleanup(func() {
-		for i := range durable.Partitions {
-			if keys, _ := db.Keys(f.ctx, durable.Prefix(dep, i)+"*").Result(); len(keys) > 0 {
-				db.Del(f.ctx, keys...)
-			}
-		}
-		db.Close()
-	})
+	t.Cleanup(func() { db.Close() })
+	testredis.Clean(t, db, dep)
 	return f
 }
 
@@ -55,15 +49,27 @@ func (f *fixture) ok(err error) {
 
 func (f *fixture) start(l *Ledger, turn string) {
 	f.t.Helper()
-	_, err := l.Start(f.ctx, turn, "topic", "group", "", []byte("request"))
+	_, err := l.Start(f.ctx, request(turn, "request"))
 	f.ok(err)
+}
+
+func request(turn, body string) Request {
+	return Request{Turn: turn, Owner: "topic", Group: "group", Start: []byte(body)}
+}
+
+func (f *fixture) opened(c *Claim, err error) *Claim {
+	f.t.Helper()
+	f.ok(err)
+	if c != nil {
+		f.ok(c.Open(f.ctx))
+	}
+	return c
 }
 
 func (f *fixture) next(l *Ledger) *Claim {
 	f.t.Helper()
-	c, _, err := l.Next(f.ctx, nil, false)
-	f.ok(err)
-	return c
+	c, _, err := l.Next(f.ctx, Room{})
+	return f.opened(c, err)
 }
 
 func (f *fixture) claimed(l *Ledger) *Claim {
@@ -79,7 +85,12 @@ func (f *fixture) claimed(l *Ledger) *Claim {
 func (f *fixture) lose(l *Ledger, turn string) {
 	f.t.Helper()
 	f.ok(f.db.HSet(f.ctx, l.key(turn, "head"), "leaseUntil", 1).Err())
-	f.ok(f.db.ZAdd(f.ctx, l.index(durable.Partition(turn), "due"), redis.Z{Score: 1, Member: turn}).Err())
+	f.dueAt(l, "due", turn, 1)
+}
+
+func (f *fixture) dueAt(l *Ledger, list, turn string, at int64) {
+	f.t.Helper()
+	testredis.Due(f.t, f.db, l.book.Key(list), list, l.key(turn, "head"), turn, at)
 }
 
 func (f *fixture) signal(l *Ledger, s Signal, want Status, detail string) Receipt {
@@ -104,24 +115,20 @@ func TestStartKeepsTheFirstRequest(t *testing.T) {
 	f := setup(t)
 	l := f.worker("w1", "")
 	f.start(l, "t1")
-	dup, err := l.Start(f.ctx, "t1", "topic", "group", "", []byte("collected again"))
+	dup, err := l.Start(f.ctx, request("t1", "collected again"))
 	f.ok(err)
 	if !dup {
 		t.Fatal("repeated start not recognized")
 	}
-	if _, err = l.Start(f.ctx, "t1", "other topic", "group", "", nil); !errors.Is(err, ErrOwner) {
+	if _, err = l.Start(f.ctx, Request{Turn: "t1", Owner: "other topic", Group: "group"}); !errors.Is(err, ErrOwner) {
 		t.Fatalf("foreign turn: %v", err)
 	}
 	if c := f.claimed(l); string(c.Parts["start"]) != "request" || c.Epoch != 1 || c.Phase != Running {
 		t.Fatalf("claim %+v", c)
 	}
 	small := New(f.db, Config{Deployment: f.dep, Limit: 1})
-	twin := "t2"
-	for i := 0; durable.Partition(twin) != durable.Partition("t1"); i++ {
-		twin = "t" + strconv.Itoa(i+2)
-	}
-	if _, err = small.Start(f.ctx, twin, "topic", "group", "", nil); !errors.Is(err, ErrFull) {
-		t.Fatalf("full partition: %v", err)
+	if _, err = small.Start(f.ctx, request("t2", "")); !errors.Is(err, ErrFull) {
+		t.Fatalf("too many: %v", err)
 	}
 }
 
@@ -137,7 +144,7 @@ func TestOneOwnerAtATime(t *testing.T) {
 	f.ok(old.Save(f.ctx, Change{Delete: []string{"gone"}}))
 	f.lose(a, "t")
 	c := f.claimed(b)
-	if c.Epoch != 2 || string(c.Parts["state"]) != "1" || len(c.Parts) != 2 {
+	if c.Epoch != 2 || string(c.Parts["state"]) != "1" || len(c.Parts) != 3 {
 		t.Fatalf("takeover %+v", c)
 	}
 	_, err := old.Renew(f.ctx, false)
@@ -159,11 +166,10 @@ func TestAnOutdatedPageClaimsNothing(t *testing.T) {
 	l := f.worker("w", "")
 	try := func(turn string) *Claim {
 		t.Helper()
-		c, err := l.claim(f.ctx, turn, false)
+		c, _, err := l.claim(f.ctx, turn, Room{})
 		f.ok(err)
 		return c
 	}
-	due := l.index(durable.Partition("t"), "due")
 	f.start(l, "t")
 	c := try("t")
 	if c == nil || try("t") != nil {
@@ -171,18 +177,17 @@ func TestAnOutdatedPageClaimsNothing(t *testing.T) {
 	}
 	f.ok(c.Seal(f.ctx, Change{}))
 	f.ok(c.Finish(f.ctx, []byte("bye")))
-	f.ok(f.db.ZAdd(f.ctx, due, redis.Z{Score: 1, Member: "t"}).Err())
+	f.dueAt(l, "due", "t", 1)
 	if try("t") != nil {
 		t.Fatal("claimed a finished turn")
 	}
 	f.ok(l.Drop(f.ctx, "t"))
-	f.ok(f.db.ZAdd(f.ctx, due, redis.Z{Score: 1, Member: "t"}).Err())
-	f.ok(f.db.HSet(f.ctx, l.index(durable.Partition("t"), "turns"), "t", "group").Err())
-	if try("t") != nil {
+	f.dueAt(l, "due", "t", 1)
+	if f.next(l) != nil {
 		t.Fatal("claimed a turn without state")
 	}
-	if n := f.db.Exists(f.ctx, due, l.index(durable.Partition("t"), "turns")).Val(); n != 0 {
-		t.Fatal("an entry without a turn stays in the queue")
+	if left := testredis.Names(t, f.db, f.dep); len(left) != 0 {
+		t.Fatalf("left behind %v", left)
 	}
 }
 
@@ -190,13 +195,13 @@ func TestWorkersAreSharedBetweenGroups(t *testing.T) {
 	f := setup(t)
 	l := f.worker("w", "")
 	for _, turn := range []string{"busy1", "busy2", "busy3"} {
-		_, err := l.Start(f.ctx, turn, "o", "busy", "", []byte("r"))
+		_, err := l.Start(f.ctx, Request{Turn: turn, Owner: "o", Group: "busy", Start: []byte("r")})
 		f.ok(err)
 	}
 	time.Sleep(2 * time.Millisecond)
-	_, err := l.Start(f.ctx, "quiet", "o", "quiet", "", []byte("r"))
+	_, err := l.Start(f.ctx, Request{Turn: "quiet", Owner: "o", Group: "quiet", Start: []byte("r")})
 	f.ok(err)
-	c, group, err := l.Next(f.ctx, map[string]int{"busy": 1}, false)
+	c, group, err := l.Next(f.ctx, Room{Running: map[string]int{"busy": 1}})
 	f.ok(err)
 	if c.Turn != "quiet" || group != "quiet" {
 		t.Fatalf("got %s of %s", c.Turn, group)
@@ -221,7 +226,7 @@ func TestLostWorkersCountUntilAStepCompletes(t *testing.T) {
 	f.ok(c.Save(f.ctx, Change{Set: map[string][]byte{"state": []byte("again")}}))
 	c = crash(2)
 	f.lose(l, "t")
-	if got, _, err := l.Next(f.ctx, nil, true); err != nil || got != nil {
+	if got, _, err := l.Next(f.ctx, Room{Strained: true}); err != nil || got != nil {
 		t.Fatalf("a strained worker took another such turn: %v", err)
 	}
 	c = f.claimed(l)
@@ -246,16 +251,24 @@ func TestLostWorkersCountUntilAStepCompletes(t *testing.T) {
 func TestATurnLeavesTheReleaseThatIsReplaced(t *testing.T) {
 	f := setup(t)
 	old, peer, next := f.worker("old", "r1"), f.worker("peer", "r1"), f.worker("next", "r2")
-	report := func(id, release string, state fleet.State) {
-		f.ok(fleet.Report(f.ctx, f.db, f.dep, fleet.Worker{ID: id, Release: release, State: state, Free: 1}))
+	// All hear of the last change with their next report.
+	state := map[*Ledger]fleet.State{}
+	report := func(l *Ledger, as fleet.State) {
+		t.Helper()
+		state[l] = as
+		for range 2 {
+			for l, as := range state {
+				f.ok(l.Report(f.ctx, as, 1))
+			}
+		}
 	}
-	report("old", "r1", fleet.Draining)
-	report("peer", "r1", fleet.Ready)
+	report(old, fleet.Draining)
+	report(peer, fleet.Ready)
 	f.start(old, "t")
 	f.ok(f.claimed(old).Release(f.ctx, 0, true))
 	c := f.claimed(peer) // nobody else runs, for example while scaling down
 	f.ok(c.Release(f.ctx, 0, true))
-	report("next", "r2", fleet.Ready)
+	report(next, fleet.Ready)
 	if f.next(peer) != nil {
 		t.Fatal("went back to the old release")
 	}
@@ -405,7 +418,7 @@ func TestABusyTurnIsDueWhenItsLeaseEnds(t *testing.T) {
 	c := f.claimed(l)
 	asleep := func() {
 		t.Helper()
-		score := f.db.ZScore(f.ctx, l.index(durable.Partition("t"), "due"), "t").Val()
+		score := f.db.ZScore(f.ctx, l.book.Key("due"), "t").Val()
 		if left := time.Until(time.UnixMilli(int64(score))); left < Lease/2 {
 			t.Fatalf("other workers look at it in %v", left)
 		}
@@ -532,8 +545,8 @@ func TestSealedTurnsTakeNoSignals(t *testing.T) {
 	f.ok(err)
 	f.ok(e.Confirm(f.ctx))
 	f.signal(l, stop, Missing, "")
-	if keys := f.db.Keys(f.ctx, durable.Prefix(f.dep, durable.Partition("t"))+"*").Val(); len(keys) != 0 {
-		t.Fatalf("left behind %v", keys)
+	if left := testredis.Names(t, f.db, f.dep); len(left) != 0 {
+		t.Fatalf("left behind %v", left)
 	}
 }
 
@@ -576,8 +589,8 @@ func TestMessagesLeftByATurnStayUntilItsEndIsHandled(t *testing.T) {
 	left("left", "later")
 	f.ok(take("finished", 1).Confirm(f.ctx))
 	left()
-	if keys := f.db.Keys(f.ctx, durable.Prefix(f.dep, durable.Partition("t"))+"*").Val(); len(keys) != 0 {
-		t.Fatalf("left behind %v", keys)
+	if left := testredis.Names(t, f.db, f.dep); len(left) != 0 {
+		t.Fatalf("left behind %v", left)
 	}
 }
 
@@ -620,10 +633,9 @@ func TestEventsArriveInOrderUntilConfirmed(t *testing.T) {
 		t.Fatal("events released the lease")
 	}
 	f.ok(c.Save(f.ctx, Change{Events: [][]byte{[]byte("four")}})) // the turn goes on
-	outbox := l.index(durable.Partition("t"), "outbox")
 	taken := func() string {
 		t.Helper()
-		status, _, err := l.run(f.ctx, eventScript, "t", "take", time.Minute.Milliseconds())
+		status, _, err := l.try(f.ctx, eventScript, "t", "take", time.Minute.Milliseconds())
 		f.ok(err)
 		return status
 	}
@@ -631,8 +643,8 @@ func TestEventsArriveInOrderUntilConfirmed(t *testing.T) {
 		t.Fatal("one event, two deliveries at a time")
 	}
 	f.ok(f.db.Del(f.ctx, l.key("t", "events")).Err())
-	f.ok(f.db.ZAdd(f.ctx, outbox, redis.Z{Score: 1, Member: "t"}).Err())
-	if taken() != "busy" || f.db.Exists(f.ctx, outbox).Val() != 0 {
+	f.dueAt(l, "outbox", "t", 1)
+	if taken() != "busy" || f.db.Exists(f.ctx, l.book.Key("outbox")).Val() != 0 {
 		t.Fatal("an entry without an event stays in the queue")
 	}
 }
@@ -643,13 +655,12 @@ func TestTheLeaseLastsWhileItIsRenewed(t *testing.T) {
 	f.start(l, "t")
 	c := f.claimed(l)
 	soon := time.Now().Add(time.Second).UnixMilli()
-	due := l.index(durable.Partition("t"), "due")
 	f.ok(f.db.HSet(f.ctx, l.key("t", "head"), "leaseUntil", soon).Err())
-	f.ok(f.db.ZAdd(f.ctx, due, redis.Z{Score: float64(soon), Member: "t"}).Err())
+	f.dueAt(l, "due", "t", soon)
 	_, err := c.Renew(f.ctx, false)
 	f.ok(err)
 	until, _ := f.db.HGet(f.ctx, l.key("t", "head"), "leaseUntil").Int64()
-	if want := time.Now().Add(Lease - 5*time.Second).UnixMilli(); until < want || int64(f.db.ZScore(f.ctx, due, "t").Val()) != until {
+	if want := time.Now().Add(Lease - 5*time.Second).UnixMilli(); until < want || int64(f.db.ZScore(f.ctx, l.book.Key("due"), "t").Val()) != until {
 		t.Fatal("renewing did not extend the lease")
 	}
 	if f.db.HGet(f.ctx, l.key("t", "head"), "draining").Val() != "" {
@@ -665,8 +676,8 @@ func TestNothingOfADroppedTurnRemains(t *testing.T) {
 	f.signal(l, Signal{Turn: "t", ID: "s", Kind: Steer, Subject: "s", Body: []byte("s")}, Accepted, "")
 	f.ok(c.Save(f.ctx, Change{Set: map[string][]byte{"state": []byte("1")}, Events: [][]byte{[]byte("e")}}))
 	f.ok(l.Drop(f.ctx, "t"))
-	if keys := f.db.Keys(f.ctx, durable.Prefix(f.dep, durable.Partition("t"))+"*").Val(); len(keys) != 0 {
-		t.Fatalf("left behind %v", keys)
+	if left := testredis.Names(t, f.db, f.dep); len(left) != 0 {
+		t.Fatalf("left behind %v", left)
 	}
 }
 
@@ -721,7 +732,7 @@ func TestRepeatedChangesHappenOnce(t *testing.T) {
 	l := f.worker("w", "")
 	f.start(l, "t")
 	c := f.claimed(l)
-	save := []any{c.token, c.Epoch, "nonce", 0, 0, false, "", "", 0, false, 2, "k", "v", 0, 0, 0, 1, "event", 6, "about", false, "", 0, true, "step"}
+	save := []any{c.token, c.Epoch, "nonce", 0, 0, false, "", "", 0, false, 1, false, 2, "k", "v", 0, 0, 0, 1, "event", 7, "about", false, "", false, 0, true, "step"}
 	for range 2 {
 		status, r, err := l.run(f.ctx, saveScript, "t", save...)
 		if f.ok(err); status != "ok" || number(r[0]) != 1 {
@@ -848,7 +859,7 @@ func TestAnEventCanLetOthersGoFirst(t *testing.T) {
 func (f *fixture) events(l *Ledger) func(want string, tries int) *Event {
 	return func(want string, tries int) *Event {
 		f.t.Helper()
-		f.ok(f.db.ZAdd(f.ctx, l.index(durable.Partition("t"), "outbox"), redis.Z{Score: 1, Member: "t"}).Err())
+		f.dueAt(l, "outbox", "t", 1)
 		e, err := l.NextEvent(f.ctx, time.Minute)
 		f.ok(err)
 		if e == nil || string(e.Body) != want || e.Tries != tries {
@@ -890,7 +901,7 @@ func TestEventsThatTakeTurnsKeepTheirTries(t *testing.T) {
 // due is when the turn may be claimed, or 0 when it waits for a signal.
 func (f *fixture) due(l *Ledger, turn string) time.Duration {
 	f.t.Helper()
-	at, err := f.db.ZScore(f.ctx, l.index(durable.Partition(turn), "due"), turn).Result()
+	at, err := f.db.ZScore(f.ctx, l.book.Key("due"), turn).Result()
 	if errors.Is(err, redis.Nil) {
 		return 0
 	}
@@ -900,7 +911,7 @@ func (f *fixture) due(l *Ledger, turn string) time.Duration {
 
 func (f *fixture) check(l *Ledger, turn string) Health {
 	f.t.Helper()
-	page, _, err := l.Check(f.ctx, durable.Partition(turn), 0, 100)
+	page, _, err := l.Check(f.ctx, 0, 100)
 	f.ok(err)
 	if len(page) != 1 || page[0].Turn != turn {
 		f.t.Fatalf("checked %+v", page)
@@ -913,7 +924,7 @@ func TestCheckRestoresWhatTheQueueForgot(t *testing.T) {
 	l := f.worker("w", "")
 	forget := func(name string) {
 		t.Helper()
-		f.ok(f.db.ZRem(f.ctx, l.index(durable.Partition("t"), name), "t").Err())
+		f.ok(f.db.ZRem(f.ctx, l.book.Key(name), "t").Err())
 	}
 	f.start(l, "t")
 	if h := f.check(l, "t"); h != (Health{Turn: "t", Free: true}) {
@@ -995,12 +1006,11 @@ func TestRestore(t *testing.T) {
 	if done, err := l.Restore(f.ctx, "u", "topic", "group", []byte("x"), 5); !done || err != nil {
 		t.Fatal(done, err)
 	}
-	c, err := l.Take(f.ctx, "u")
-	f.ok(err)
+	c := f.opened(l.Take(f.ctx, "u"))
 	if c.Epoch != 6 || c.Crashes != MaxCrashes || c.Parts[LostPart] == nil || string(c.Parts["start"]) != "x" {
 		t.Fatalf("%+v", c)
 	}
-	if dup, err := l.Start(f.ctx, "u", "topic", "group", "", []byte("again")); !dup || err != nil {
+	if dup, err := l.Start(f.ctx, request("u", "again")); !dup || err != nil {
 		t.Fatal(dup, err)
 	}
 	if again, err := l.Take(f.ctx, "u"); again != nil || err != nil {
@@ -1014,7 +1024,7 @@ func TestWakeOnlyWhatStillWaits(t *testing.T) {
 	find := func(id string) Unfinished {
 		t.Helper()
 		for cursor := uint64(0); ; {
-			page, next, err := l.Walk(f.ctx, durable.Partition(id), cursor, 10)
+			page, next, err := l.Walk(f.ctx, cursor, 10)
 			f.ok(err)
 			for _, one := range page {
 				if one.Turn == id {
@@ -1033,7 +1043,7 @@ func TestWakeOnlyWhatStillWaits(t *testing.T) {
 		}
 	}
 	f.ok(func() error {
-		_, err := l.Start(f.ctx, "t", "topic", "group", "hash", []byte("r"))
+		_, err := l.Start(f.ctx, Request{Turn: "t", Owner: "topic", Group: "group", Catalog: "hash", Start: []byte("r")})
 		return err
 	}())
 	if u := find("t"); u.Parked || u.Catalog != "hash" {

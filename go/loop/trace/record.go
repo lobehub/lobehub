@@ -57,7 +57,7 @@ func (s *Service) Open(start *loopv1.StartRequest) engine.Record {
 	if err := json.Unmarshal([]byte(start.GetContext().GetMaterialsJson()), &materials); err == nil && materials.Model.Requested.Model != "" {
 		a.Model = materials.Model.Requested.Model
 	}
-	r := &record{service: s, path: a.Path, turn: a.Operation, pool: newRecorded()}
+	r := &record{service: s, path: a.Path, root: a.Root, turn: a.Operation, pool: newRecorded()}
 	r.about, _ = json.Marshal(a)
 	r.idle.L = &r.mu
 	return r
@@ -70,6 +70,8 @@ type record struct {
 	service    *Service
 	about      []byte
 	path, turn string
+	// root is where the recording is.
+	root string
 
 	mu   sync.Mutex
 	idle sync.Cond
@@ -93,6 +95,8 @@ type item struct {
 	body    []byte
 
 	saved []byte
+	// name is set for a part that goes to the bucket by itself.
+	name []byte
 	// last is part of the trace only when its save succeeds.
 	last bool
 }
@@ -131,6 +135,14 @@ func (r *record) write() {
 			r.service.log.Error("a part of a trace could not be written", "turn", r.turn, "step", one.part.Step, "error", err)
 			// Its values may be missing from now on.
 			r.gap, r.lost = true, true
+		}
+		if len(saved) >= largeBody && one.part.End == nil {
+			if r.service.bodies.reserve(len(saved)) {
+				one.name = r.service.refer(saved)
+			} else {
+				r.service.log.Warn("a part of a trace was left out, too many are being stored", "turn", r.turn, "step", one.part.Step, "bytes", len(saved))
+				saved, r.gap, r.lost = nil, true, true
+			}
 		}
 		one.saved, one.body, one.part.Fields, one.part.Assembly = saved, nil, nil, nil
 		r.ready++
@@ -187,7 +199,12 @@ func (r *record) Pending(last ...engine.Part) *ledger.Trace {
 	r.mu.Lock()
 	// These were part of a save that did not happen. Nothing refers to them.
 	if n := len(r.items); r.taken > 0 {
-		r.items = slices.DeleteFunc(r.items, func(one *item) bool { return one.last })
+		r.items = slices.DeleteFunc(r.items, func(one *item) bool {
+			if one.last && one.name != nil {
+				r.service.bodies.free(len(one.saved))
+			}
+			return one.last
+		})
 		r.ready -= n - len(r.items)
 		r.taken = 0
 	}
@@ -210,7 +227,11 @@ func (r *record) Pending(last ...engine.Part) *ledger.Trace {
 		if one.part.End != nil {
 			out.End = one.saved
 		} else if one.saved != nil || one.part.Last {
-			out.Items = append(out.Items, ledger.TraceItem{Step: one.part.Step, Last: one.part.Last, Body: one.saved})
+			body := one.saved
+			if one.name != nil {
+				body = one.name
+			}
+			out.Items = append(out.Items, ledger.TraceItem{Step: one.part.Step, Last: one.part.Last, Body: body})
 		}
 	}
 	if len(out.Items) == 0 && out.End == nil && !out.Gap {
@@ -222,6 +243,15 @@ func (r *record) Pending(last ...engine.Part) *ledger.Trace {
 func (r *record) Saved(kept bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, one := range r.items[:r.taken] {
+		switch {
+		case one.name == nil:
+		case kept:
+			r.service.store(r.turn, r.root, one.saved)
+		default:
+			r.service.bodies.free(len(one.saved))
+		}
+	}
 	r.items = slices.Delete(r.items, 0, r.taken)
 	r.ready -= r.taken
 	r.taken, r.gap = 0, false

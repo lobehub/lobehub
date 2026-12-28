@@ -15,6 +15,7 @@ import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibili
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
 
+import { loopAdmissionError } from '../admissionError';
 import type { HostOperation } from '../host/operation';
 import { toolCatalog } from '../toolCatalog';
 import { turnClient } from '../turn/client';
@@ -54,7 +55,7 @@ export const acceptedTurn = ({ metadata }: Pick<HostOperation, 'metadata'>) =>
   metadata?.loop as AcceptedTurn | undefined;
 
 /** The largest Start the engine reads. */
-const mostBytes = 64 * 1024 * 1024;
+const mostBytes = 128 * 1024 * 1024;
 
 /** How long the process that accepted a turn keeps trying. */
 const pausesMs = [500, 1000, 2000, 4000, 8000];
@@ -186,10 +187,11 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
   return false;
 }
 
-const failureOf = (error: unknown): StartFailure =>
-  error instanceof Refused
-    ? error.failure
-    : { message: error instanceof Error ? error.message : 'Unknown error starting agent' };
+const failureOf = (error: unknown): StartFailure => {
+  if (error instanceof Refused) return error.failure;
+  if (error instanceof ConnectError) return { message: loopAdmissionError(error).message };
+  return { message: error instanceof Error ? error.message : 'Unknown error starting agent' };
+};
 
 async function handOver(
   db: LobeChatDatabase,

@@ -1,5 +1,6 @@
--- The keys are those of ledger.TraceKeys. The record of a trace has the fields
--- about, epoch, received, gap, bytes, steps, end and endedAt from the engine,
+-- The keys are those of ledger.TraceKeys, and the record of the turn. The record
+-- of a trace has the fields about, epoch, received, gap, bytes, steps, end and
+-- endedAt from the engine, when it is due on each list, see the agenda package,
 -- and from here:
 --   published, revision   the newest revision
 --   told                  what of gap that revision says
@@ -12,18 +13,12 @@
 -- It lasts until the snapshot has everything and the recording is deleted for
 -- good. After the first deletion it only says where they are, and holds the
 -- results that the snapshot does not have yet.
-local record, queue, stats, due, expiry, open, ended, final, head = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9]
-local id = ARGV[1]
-local t = redis.call("TIME")
-local now = t[1] * 1000 + math.floor(t[2] / 1000)
+local record, queue, head = KEYS[1], KEYS[2], KEYS[3]
 local function get(field) return redis.call("HGET", record, field) end
 local function number(field) return tonumber(get(field) or "0") end
 local function has(field) return redis.call("HEXISTS", record, field) == 1 end
-local function score(key)
-  local at = redis.call("ZSCORE", key, id)
-  return at and tonumber(at)
-end
 local function set(...) redis.call("HSET", record, ...) end
+local function later(list) return (due(record, list) or now + 1) > now end
 -- The outcome counts once it is in the database. A turn whose state is gone will
 -- not change any more.
 local function over()
@@ -32,17 +27,25 @@ local function over()
 end
 -- A snapshot with everything in it exists.
 local function complete() return has("written") and number("written") == number("attached") end
+-- What nobody finishes goes by itself some day. The watchdog renews this while the
+-- trace is on a list.
+local function fade()
+  redis.call("PEXPIRE", record, 86400000)
+  redis.call("PEXPIRE", queue, 86400000)
+end
 -- Nothing is left to do once the recording is deleted for good.
 local function forget()
-  if complete() and not score(expiry) then redis.call("UNLINK", record) end
+  if complete() and not due(record, "expiry") then
+    for _, list in ipairs({"open", "ended", "final", "upload"}) do dismiss(record, list) end
+    redis.call("UNLINK", record)
+  end
 end
 -- The turn ended without saying so, because its state was deleted.
 local function seal()
   if has("end") or not has("about") or has("purging") or not over() then return 0 end
   set("end", '{"completedAt":' .. now .. ',"completionReason":"interrupted","status":"interrupted","steps":' .. number("received") .. ',"lost":true}', "endedAt", now, "gap", 1)
-  redis.call("ZREM", open, id)
-  redis.call("ZADD", ended, now, id)
-  redis.call("ZADD", final, now, id)
-  redis.call("ZADD", due, now, id)
+  for _, list in ipairs({"ended", "final", "upload"}) do remind(record, list, now) end
+  dismiss(record, "open")
+  fade()
   return 1
 end

@@ -13,7 +13,9 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/lobehub/lobehub/go/agent/agenda"
 	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
 // Only dispatch evidence and the projected response are retained. Do not
@@ -45,26 +47,32 @@ func indexKey(t Target, id string) []byte {
 	return []byte(t.UserID + "\x00" + t.WorkspaceID + "\x00" + t.DeviceID + "\x00" + id)
 }
 
-func (h *Hub) partition(partition int) string {
-	return durable.Prefix(h.cfg.DeploymentID, partition) + "device:"
-}
-
+// deviceKeys are the keys of one device. They share a hash slot.
 type deviceKeys struct {
-	base, partition string
+	deployment string
+	Target
 }
 
-func (h *Hub) keys(t Target) deviceKeys {
-	id := digest(indexKey(t, ""))
-	prefix := h.partition(durable.Partition(id))
-	return deviceKeys{prefix + id, prefix}
+func (h *Hub) keys(t Target) deviceKeys { return deviceKeys{h.cfg.DeploymentID, t} }
+
+func (k deviceKeys) of(ids ...string) string {
+	return keys.In(keys.Device, k.deployment, []string{k.UserID, k.WorkspaceID, k.DeviceID}, ids...)
 }
+
+// state has the version of the route and the epoch of the last session.
+func (k deviceKeys) state() string { return k.of("state") }
 
 // session holds the epoch of the latest session of a link while it is alive.
-func (k deviceKeys) session(l link) string     { return k.base + ":session:" + digest([]byte(l.ID)) }
-func (k deviceKeys) dispatch(id string) string { return k.base + ":dispatch:" + digest([]byte(id)) }
-func (k deviceKeys) call(op, tool string) string {
-	return k.base + ":call:" + digest([]byte(op+"\x00"+tool))
-}
+func (k deviceKeys) session(l link) string       { return k.of("session", l.ID) }
+func (k deviceKeys) sending(l link) string       { return k.of("session", l.ID, "sending") }
+func (k deviceKeys) dispatch(id string) string   { return k.of("dispatch", id) }
+func (k deviceKeys) call(op, tool string) string { return k.of("call", op, tool) }
+
+// pending lists the calls that the device may still run.
+func (k deviceKeys) pending() string { return k.of("pending") }
+
+// late is a result on its way to LobeHub. The list of these names it by its key.
+func (k deviceKeys) late(id string) string { return k.of("late", id) }
 
 const redisNow = `
 local t = redis.call('TIME')
@@ -97,8 +105,7 @@ return epoch
 
 func (h *Hub) sessionEpoch(t Target, l link) (uint64, error) {
 	k := h.keys(t)
-	key := k.session(l)
-	epoch, err := sessionScript.Run(h.ctx, h.db, []string{k.base, key + ":sending", key}, h.cfg.RouteVersion, sessionTTL.Milliseconds()).Uint64()
+	epoch, err := sessionScript.Run(h.ctx, h.db, []string{k.state(), k.sending(l), k.session(l)}, h.cfg.RouteVersion, sessionTTL.Milliseconds()).Uint64()
 	if err != nil || epoch == 0 || epoch > 1<<53-1 {
 		return 0, errConflict
 	}
@@ -133,13 +140,13 @@ func (h *Hub) fence(ctx context.Context, s *session) (func(), bool) {
 		return nil, false
 	}
 	k := h.keys(s.Target)
-	key := k.session(s.link)
+	sending := k.sending(s.link)
 	token := rand.Text()
-	matched, err := deliveryFence.Run(ctx, h.db, []string{k.base, key, key + ":sending"}, s.RouteVersion, s.SessionEpoch, token, (handshakeTimeout + 2*durable.Timeout).Milliseconds()).Int()
+	matched, err := deliveryFence.Run(ctx, h.db, []string{k.state(), k.session(s.link), sending}, s.RouteVersion, s.SessionEpoch, token, (handshakeTimeout + 2*durable.Timeout).Milliseconds()).Int()
 	if err != nil || matched != 1 {
 		return nil, false
 	}
-	return func() { _ = h.db.ZRem(h.ctx, key+":sending", token).Err() }, true
+	return func() { _ = h.db.ZRem(h.ctx, sending, token).Err() }, true
 }
 
 func (h *Hub) sessionCurrent(s *session, renew bool) bool {
@@ -148,7 +155,7 @@ func (h *Hub) sessionCurrent(s *session, renew bool) bool {
 		ttl = sessionTTL.Milliseconds()
 	}
 	k := h.keys(s.Target)
-	ok, err := checkSession.Run(s.ctx, h.db, []string{k.base, k.session(s.link)}, s.RouteVersion, s.SessionEpoch, ttl).Int()
+	ok, err := checkSession.Run(s.ctx, h.db, []string{k.state(), k.session(s.link)}, s.RouteVersion, s.SessionEpoch, ttl).Int()
 	return err == nil && ok == 1
 }
 
@@ -191,7 +198,7 @@ func (h *Hub) reserve(s *session, req Request) (record, bool, error) {
 		return record{}, false, err
 	}
 	k := h.keys(req.Target)
-	values, err := reserveDispatch.Run(h.ctx, h.db, []string{k.base, k.session(s.link), k.dispatch(req.DispatchID), k.call(req.OperationID, req.ToolCallID), k.base + ":pending"}, max(1, req.RouteVersion), req.SessionEpoch, req.DeadlineMS, raw).Slice()
+	values, err := reserveDispatch.Run(h.ctx, h.db, []string{k.state(), k.session(s.link), k.dispatch(req.DispatchID), k.call(req.OperationID, req.ToolCallID), k.pending()}, max(1, req.RouteVersion), req.SessionEpoch, req.DeadlineMS, raw).Slice()
 	if err != nil {
 		return record{}, false, err
 	}
@@ -236,23 +243,19 @@ func (h *Hub) find(t Target, id, op, tool string) (record, error) {
 
 // Compare immutable bytes. A replay retries against the latest version, never
 // overwriting an earlier completion with progress or silently changing scope.
-// A detached response is copied to the independent, unexpired receipt queue
+// A detached response is copied to a record of its own, which does not expire,
 // before acknowledging it. Dispatch TTL must not delete an unacknowledged job.
-var saveRecord = redis.NewScript(redisNow + `
+var saveRecord = agenda.Script("", `
 local prior = redis.call('GET', KEYS[1])
 if not prior then return -1 end
 if prior ~= ARGV[1] then return 0 end
 if ARGV[3] == '1' then redis.call('ZREM', KEYS[2], KEYS[1]) end
 if ARGV[4] == 'queue' then
-  redis.call('HSET', KEYS[3], KEYS[1], ARGV[2])
-  redis.call('ZADD', KEYS[4], 'NX', now + tonumber(ARGV[5]), KEYS[1])
+  redis.call('HSET', KEYS[3], 'result', ARGV[2])
+  first(KEYS[3], 'due', now + tonumber(ARGV[5]))
 elseif ARGV[4] == 'ack' then
-  redis.call('HDEL', KEYS[3], KEYS[1])
-  redis.call('HDEL', KEYS[5], KEYS[1])
-  redis.call('ZREM', KEYS[4], KEYS[1])
-  -- Whoever delivered it may not live long enough to give the lease back.
-  redis.call('HDEL', KEYS[6], KEYS[1])
-  redis.call('HDEL', KEYS[7], KEYS[1])
+  dismiss(KEYS[3], 'due')
+  redis.call('DEL', KEYS[3])
 end
 redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
 return 1
@@ -294,10 +297,17 @@ func (h *Hub) update(t Target, id string, change func(*record) error) error {
 				delay = handshakeTimeout.Milliseconds()
 			}
 		}
-		status, err := saveRecord.Run(h.ctx, h.db, []string{key, k.base + ":pending", k.partition + "callbacks", k.partition + "due", k.partition + "retries", k.partition + "leased", k.partition + "leases"}, before, after, done, mode, delay).Int()
-		if err != nil {
+		late, lists := k.late(id), lateResults(h.db, h.cfg.DeploymentID)
+		if mode == "queue" {
+			if err = expectLate(h.ctx, lists, late); err != nil {
+				return err
+			}
+		}
+		reply, err := lists.Run(h.ctx, saveRecord, []string{key, k.pending(), late}, late, before, after, done, mode, delay)
+		if err != nil && !errors.Is(err, agenda.ErrBehind) {
 			return err
 		}
+		status, _ := reply.(int64)
 		if status == -1 {
 			return errMissing
 		}
@@ -319,7 +329,7 @@ func (h *Hub) unresolved(s *session) ([]Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := k.base + ":pending"
+	key := k.pending()
 	if err := h.db.ZRemRangeByScore(h.ctx, key, "-inf", strconv.FormatInt(now.UnixMilli(), 10)).Err(); err != nil {
 		return nil, err
 	}

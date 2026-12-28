@@ -13,10 +13,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
@@ -402,9 +400,7 @@ func TestADeviceCallMovesToAnotherWorker(t *testing.T) {
 	<-started
 	kill()
 	w.equal(errors.Is(<-cause, ErrStopped), false)
-	key := durable.Prefix(w.dep, durable.Partition("op")) + "run:"
-	w.ok(w.redis.HSet(context.Background(), key+digestOf("op")+":head", "leaseUntil", 0).Err())
-	w.ok(w.redis.ZAdd(context.Background(), key+"due", redis.Z{Member: "op"}).Err())
+	w.die()
 	w.engine()
 	w.finished("done", "done")
 	w.is(`"written"`, `SELECT content FROM messages WHERE role = 'tool'`)
@@ -523,12 +519,10 @@ func TestATurnThatKeepsLosingItsWorkerIsGivenUp(t *testing.T) {
 	w.replies = []reply{says("never")}
 	w.start(w.request())
 	for range ledger.MaxCrashes {
-		claim, _, err := w.ledger("").Next(context.Background(), nil, false)
+		claim, _, err := w.ledger("").Next(context.Background(), ledger.Room{})
 		w.ok(err)
-		// The worker dies, and the lease ends.
-		key := durable.Prefix(w.dep, durable.Partition("op")) + "run:"
-		w.ok(w.redis.HSet(context.Background(), key+digestOf("op")+":head", "leaseUntil", 0).Err())
-		w.ok(w.redis.ZAdd(context.Background(), key+"due", redis.Z{Member: claim.Turn}).Err())
+		w.equal(claim.Turn, "op")
+		w.die()
 	}
 	w.engine()
 	w.finished("abandoned", "lease_expired")

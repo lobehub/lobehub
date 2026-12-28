@@ -36,6 +36,10 @@ func (t *turn) model() rules.Model {
 // ask requests the next reply, or finds that history has to be summarized
 // first.
 func (t *turn) ask(ctx context.Context) error {
+	if t.Reply != nil {
+		// Another worker got it.
+		return t.take(ctx, t.Reply, t.messages())
+	}
 	if t.leaving() {
 		return t.handOver(ctx)
 	}
@@ -61,11 +65,11 @@ func (t *turn) ask(ctx context.Context) error {
 		t.condensed(messages)
 		return t.save(ctx, false)
 	}
-	completion, err := t.request(ctx, p)
+	r, err := t.request(ctx, p)
 	if err != nil {
 		return err
 	}
-	return t.answered(ctx, p, completion, messages)
+	return t.take(ctx, r, messages)
 }
 
 // openAnswer adds the row the next reply is written to.
@@ -320,8 +324,9 @@ func (t *turn) discovery(found object) object {
 	return found.With("availableTools", tools)
 }
 
-// request sends the prompt until a model answers or the error is final.
-func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, error) {
+// request sends the prompt until a model answers or the error is final. A reply
+// of a stopped model has what arrived until then.
+func (t *turn) request(ctx context.Context, p *prompt) (*modelReply, error) {
 	for {
 		if err := t.stillReadable(ctx, p.sources); err != nil {
 			return nil, err
@@ -338,19 +343,27 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 			Attempt: t.Failed + 1, MaxAttempts: rules.MaxModelAttempts(t.model().Provider), StartedAt: started,
 			Closing: t.Forced != "",
 		}))
-		if err == nil || errors.Is(err, ErrStopped) {
-			t.keepImages(ctx, completion)
-		}
-		if err == nil {
+		stopped := errors.Is(err, ErrStopped)
+		if err == nil || stopped {
 			t.Failed++
-			t.asked("completed", completion, nil)
-			return completion, nil
-		}
-		if errors.Is(err, ErrStopped) {
-			t.Failed++
-			t.asked("failed", completion, nil, "stopped", true)
-			t.interrupted(p, completion, started)
-			return nil, err
+			if stopped {
+				t.asked("failed", completion, nil, "stopped", true)
+			} else {
+				t.asked("completed", completion, nil)
+			}
+			if completion == nil {
+				t.countCall(nil, t.Failed)
+				return nil, err
+			}
+			r := t.replyOf(p, completion, stopped)
+			if r.hasData() {
+				// Storing its images takes time. The reply must not get lost in it.
+				t.Reply = r
+				if err = t.save(ctx, false); err != nil {
+					return nil, err
+				}
+			}
+			return r, nil
 		}
 		if err = t.retry(ctx, p, completion, err); err != nil {
 			return nil, err
@@ -526,7 +539,8 @@ func buildFailed(ctx context.Context, err error) error {
 	return &failure{thrown("Error", err.Error())}
 }
 
-func (t *turn) output(p *prompt, c *provider.Completion, started time.Time) *rules.Output {
+func (t *turn) output(r *modelReply) *rules.Output {
+	c := r.Completion
 	out := &rules.Output{
 		Content: c.Content, Thinking: c.Thinking, Reasoning: c.Reasoning, Usage: c.Usage, Speed: c.Speed,
 		Salvaged: c.AnswerFromThinking, FinishReason: c.FinishReason, Grounding: c.Grounding,
@@ -538,10 +552,9 @@ func (t *turn) output(p *prompt, c *provider.Completion, started time.Time) *rul
 	out.ReasoningParts, out.HasReasoningImages = parts(c.ReasoningParts)
 	out.ToolCalls = boxed(c.ToolCalls)
 	if c.CacheSeconds > 0 {
-		out.PromptCache = js.Obj("requestStartedAt", float64(started.UnixMilli()), "ttlSeconds", c.CacheSeconds)
+		out.PromptCache = js.Obj("requestStartedAt", float64(t.Call.Started), "ttlSeconds", c.CacheSeconds)
 	}
-	executors := obj(t.plan.tools.Get("executorMap"))
-	out.Calls = named(t.Names, c.ToolCalls, p, executors)
+	out.Calls = r.Calls
 	return out
 }
 
@@ -603,9 +616,8 @@ func (t *turn) countProgress() {
 }
 
 // answered records a reply. What follows from it is decided by act.
-func (t *turn) answered(ctx context.Context, p *prompt, completion *provider.Completion, messages []any) error {
-	started := time.UnixMilli(t.Call.Started)
-	out := t.output(p, completion, started)
+func (t *turn) answered(ctx context.Context, r *modelReply, messages []any) error {
+	out := t.output(r)
 	limits := rules.LimitCalls(out.Calls, rules.EffectiveManifests(t.runState()), t.Guard, messages, false)
 	t.Guard = limits.Guard
 	if limits.Stop != "" {
@@ -617,24 +629,24 @@ func (t *turn) answered(ctx context.Context, p *prompt, completion *provider.Com
 		t.show("visible_output_end", js.Obj("reason", "final_answer"))
 	}
 	work := rules.WorkAnchor(out, t.id, t.plan.start.GetUserMessageId(), messages)
-	message := rules.FinalMessage(out, p.accounting, work)
+	message := rules.FinalMessage(out, r.Accounting, work)
 	t.countCall(out.Usage, t.Failed)
 	t.keepAnswer(message, nil)
-	t.remember(out.InMemory(t.Answer, t.model(), p.replays))
+	t.remember(out.InMemory(t.Answer, t.model(), r.Replays))
 	t.stepped()
 	t.reportReply(out)
 	refused := []refusal{}
 	for _, call := range limits.Refused {
 		refused = append(refused, refusal{ID: call.ID, Stale: call.Stale, Limit: call.Limit})
 	}
-	t.replied(out, completion, refused)
+	t.replied(out, refused)
 	t.Round = &round{
-		Answer: t.Answer, Sent: js.Array(out.ToolCalls), Calls: js.Array(out.Calls), Refused: refused, Offered: p.offer.Names(),
+		Answer: t.Answer, Sent: js.Array(out.ToolCalls), Calls: js.Array(out.Calls), Refused: refused, Offered: r.Offered,
 	}
 	t.Parent, t.Answer, t.Call, t.Failed, t.Next, t.Begun, t.Summarized = t.Answer, "", nil, 0, acting, false, false
 	t.Fresh = false
 	t.change.Progress = true
-	return nil
+	return t.save(ctx, false)
 }
 
 // keepAnswer stores a reply in its row.
@@ -673,14 +685,11 @@ func (t *turn) keepAnswer(message object, thrown object) {
 }
 
 // interrupted keeps what a stopped call produced.
-func (t *turn) interrupted(p *prompt, completion *provider.Completion, started time.Time) {
+func (t *turn) interrupted(r *modelReply) {
 	t.countCall(nil, t.Failed)
-	if completion == nil {
-		return
-	}
-	out := t.output(p, completion, started)
+	out := t.output(r)
 	t.happened(modelStep, llmResult(out, out.ToolCalls))
-	if message := rules.InterruptedMessage(out, p.accounting); message != nil {
+	if message := rules.InterruptedMessage(out, r.Accounting); message != nil {
 		t.keepAnswer(message, nil)
 		t.Parent, t.Answer = t.Answer, ""
 	}

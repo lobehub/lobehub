@@ -14,6 +14,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/agent/testredis"
 )
 
 func pair(t *testing.T, callback http.HandlerFunc) (*fixture, *fixture) {
@@ -41,7 +43,7 @@ func configuredPair(t *testing.T, callback http.HandlerFunc, configure func(stri
 		members[id] = "http://" + srv.Listener.Addr().String()
 		servers[id] = srv
 	}
-	shared := ClusterConfig{DB: db, Namespace: "fixture:" + rand.Text() + ":", PeerToken: secret(), Peers: members}
+	shared := ClusterConfig{DB: db, Deployment: rand.Text(), PeerToken: secret(), Peers: members}
 	replicas := map[string]*fixture{}
 	for id, srv := range servers {
 		cfg := base
@@ -209,5 +211,26 @@ func TestDeviceReplicasTerminalRelays(t *testing.T) {
 	home.device(t)
 	if _, _, err := caller.Read(other.ctx); err == nil || other.ctx.Err() != nil {
 		t.Fatal("terminal survived takeover", err)
+	}
+}
+
+// The gateway of an old connection may never hear that the device connected to
+// another one. No call goes there, and the connection ends with its next
+// heartbeat.
+func TestAReplacementNobodyIsToldOf(t *testing.T) {
+	home, other := pair(t, nil)
+	old, _ := home.connect(t, "cli", "one")
+	testredis.Mute(home.replicas.cfg.DB)
+	_, epoch := other.connect(t, "cli", "one")
+	home.chosen(t, epoch)
+	other.chosen(t, epoch)
+	if n := other.Stats().Unheard; n != 1 {
+		t.Fatalf("%d gateways were not told", n)
+	}
+	if err := send(home.ctx, old, envelope{Type: "heartbeat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := old.Read(home.ctx); err == nil || home.ctx.Err() != nil {
+		t.Fatalf("the old connection goes on: %v", err)
 	}
 }
