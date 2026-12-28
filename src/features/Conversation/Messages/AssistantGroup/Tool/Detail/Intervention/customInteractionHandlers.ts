@@ -1,4 +1,3 @@
-import { BrowserIdentifier, BrowserSignInApiName } from '@lobechat/builtin-tool-browser';
 import { ClaudeCodeIdentifier } from '@lobechat/builtin-tool-claude-code';
 import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { LobeAgentApiName, LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
@@ -6,6 +5,7 @@ import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
+import { isDeclaredFormIntervention } from '@lobechat/builtin-tools/interventionPresentation';
 import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 const COPILOT_IDENTIFIER = 'copilot';
@@ -91,7 +91,7 @@ export const isHeteroInteractionIdentifier = (identifier: string) =>
  */
 export const isApprovalBackedInteraction = (identifier: string, apiName?: string) =>
   (identifier === CredsIdentifier && apiName === CredsApiName.requestCredsInput) ||
-  (identifier === BrowserIdentifier && apiName === BrowserSignInApiName.signIn);
+  isDeclaredFormIntervention(identifier, apiName);
 
 type InteractionAction =
   | { payload: Record<string, unknown>; type: 'submit' }

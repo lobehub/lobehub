@@ -168,6 +168,16 @@ export interface LobeChatPluginApi {
    */
   humanIntervention?: ExtendedHumanInterventionConfig;
   /**
+   * How the call is answered while it waits for a person. `form`: only on the tool's own card,
+   * where they do something first (fill in, sign in). It is never approved from a batch action, a
+   * notification or "don't ask again", and the card brings its own buttons: submit lets the call
+   * run, skip declines it.
+   *
+   * Framework-only config like `humanIntervention`: it never reaches the
+   * LLM-facing tool spec.
+   */
+  interventionSurface?: 'form';
+  /**
    * Calls to this API one operation may run, counted across every LLM turn and
    * regardless of arguments. Calls past it are answered with a rejected tool
    * result telling the model to work with what it already has, instead of
@@ -226,6 +236,7 @@ export const LobeChatPluginApiSchema = z.object({
   defaultTimeoutMs: z.number().int().positive().optional(),
   description: z.string(),
   humanIntervention: ExtendedHumanInterventionConfigSchema.optional(),
+  interventionSurface: z.literal('form').optional(),
   name: z.string(),
   ordered: z.boolean().optional(),
   parameters: z.record(z.string(), z.any()),
