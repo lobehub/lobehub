@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
 //go:embed tail.lua
@@ -82,7 +84,7 @@ func newCluster(cfg ClusterConfig) (*cluster, error) {
 	opt.ReadTimeout = cacheDeadline
 	opt.WriteTimeout = cacheDeadline
 	opt.PoolTimeout = cacheDeadline
-	prefix := "loop:v1:" + fingerprint(cfg.DeploymentID) + ":"
+	prefix := keys.Gateway + fingerprint(cfg.DeploymentID) + ":"
 	c := &cluster{db: redis.NewClient(opt), prefix: prefix, channel: prefix + "head"}
 	for i := range c.workers {
 		c.workers[i] = make(chan notice, 512)

@@ -991,7 +991,7 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
     await new Promise((done) => setTimeout(done, 1000));
     expect(vendor.requests).toHaveLength(1);
     expect(await kept(turnId)).toEqual([]);
-    expect(await store.claim('deleted', 10, 1)).toEqual([]);
+    expect(await store.claim('turn:deleted', 10, 1)).toEqual([]);
     const [operation] = await db
       .select()
       .from(agentOperations)

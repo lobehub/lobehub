@@ -147,7 +147,7 @@ async function keepAlive(db: LobeChatDatabase, deploymentId: string) {
  * changes nothing.
  */
 export async function scanTurns({ db, deploymentId, report, restart, store }: ScanOptions) {
-  if (!(await store.setNew('scan', String(Date.now()), scanEveryMs))) return;
+  if (!(await store.setNew('turn:scan', String(Date.now()), scanEveryMs))) return;
   const results = await Promise.allSettled([
     keepAlive(db, deploymentId),
     waitingTurns(db, deploymentId).then((turns) => repair(turns, 'restart', restart)),

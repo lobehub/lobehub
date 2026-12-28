@@ -2,18 +2,25 @@ import type Redis from 'ioredis';
 
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
 
+/**
+ * The second part of every key of this store: `agent:<area>:<deploymentId>:…`. The Go services
+ * have others (`go/agent/keys`). Both may use one Redis, and neither touches keys of the other.
+ */
+export const HOST_AREAS = ['approval', 'child', 'steer', 'tool', 'turn'] as const;
+export type HostKey = `${(typeof HOST_AREAS)[number]}:${string}`;
+
 /** What the replicas of this server share about running calls and events. */
 export interface HostStore {
   /** Takes work somebody has to do. It comes back after `leaseMs` unless it is done. */
-  claim: (queue: string, limit: number, leaseMs: number) => Promise<string[]>;
-  delete: (key: string) => Promise<void>;
-  done: (queue: string, item: string) => Promise<void>;
-  enqueue: (queue: string, items: string[]) => Promise<void>;
-  get: (key: string) => Promise<string | null>;
+  claim: (queue: HostKey, limit: number, leaseMs: number) => Promise<string[]>;
+  delete: (key: HostKey) => Promise<void>;
+  done: (queue: HostKey, item: string) => Promise<void>;
+  enqueue: (queue: HostKey, items: string[]) => Promise<void>;
+  get: (key: HostKey) => Promise<string | null>;
   publish: (message: string) => Promise<void>;
-  set: (key: string, value: string, ttlMs: number) => Promise<void>;
+  set: (key: HostKey, value: string, ttlMs: number) => Promise<void>;
   /** False when the key is already there. */
-  setNew: (key: string, value: string, ttlMs: number) => Promise<boolean>;
+  setNew: (key: HostKey, value: string, ttlMs: number) => Promise<boolean>;
   subscribe: (listener: (message: string) => void) => Promise<void>;
 }
 
@@ -23,9 +30,11 @@ for _, item in ipairs(items) do redis.call('ZADD', KEYS[1], ARGV[3], item) end
 return items`;
 
 export function redisStore(redis: Redis, deploymentId: string): HostStore {
-  // `loop:` belongs to the Go engine, whose account may be limited to it. Nothing here uses it.
-  const prefix = `loop-host:${deploymentId}:`;
-  const channel = `${prefix}events`;
+  const nameOf = (key: HostKey) => {
+    const end = key.indexOf(':');
+    return `agent:${key.slice(0, end)}:${deploymentId}:${key.slice(end + 1)}`;
+  };
+  const channel = nameOf('tool:events');
   const ttl = (ms: number) => Math.max(1, Math.trunc(ms));
   return {
     claim: async (queue, limit, leaseMs) => {
@@ -33,31 +42,31 @@ export function redisStore(redis: Redis, deploymentId: string): HostStore {
       return (await redis.eval(
         claimScript,
         1,
-        prefix + queue,
+        nameOf(queue),
         now,
         limit,
         now + ttl(leaseMs),
       )) as string[];
     },
     delete: async (key) => {
-      await redis.del(prefix + key);
+      await redis.del(nameOf(key));
     },
     done: async (queue, item) => {
-      await redis.zrem(prefix + queue, item);
+      await redis.zrem(nameOf(queue), item);
     },
     enqueue: async (queue, items) => {
       const now = Date.now();
-      if (items.length) await redis.zadd(prefix + queue, ...items.flatMap((item) => [now, item]));
+      if (items.length) await redis.zadd(nameOf(queue), ...items.flatMap((item) => [now, item]));
     },
-    get: (key) => redis.get(prefix + key),
+    get: (key) => redis.get(nameOf(key)),
     publish: async (message) => {
       await redis.publish(channel, message);
     },
     set: async (key, value, ttlMs) => {
-      await redis.set(prefix + key, value, 'PX', ttl(ttlMs));
+      await redis.set(nameOf(key), value, 'PX', ttl(ttlMs));
     },
     setNew: async (key, value, ttlMs) =>
-      (await redis.set(prefix + key, value, 'PX', ttl(ttlMs), 'NX')) === 'OK',
+      (await redis.set(nameOf(key), value, 'PX', ttl(ttlMs), 'NX')) === 'OK',
     subscribe: async (listener) => {
       const connection = redis.duplicate();
       connection.on('message', (_channel, message) => listener(message));

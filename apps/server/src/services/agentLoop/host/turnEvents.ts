@@ -18,6 +18,7 @@ import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/co
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
+import type { HostKey } from '@/server/services/redis/loopHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 import {
@@ -63,7 +64,7 @@ const leaseMs = 60_000;
 /** Work of the previous engine that runs after the response gets this long. */
 const settleMs = 10_000;
 
-const endedKey = (turnId: string) => `ended:${turnId}`;
+const endedKey = (turnId: string): HostKey => `turn:ended:${turnId}`;
 
 type Step = (name: string, work: () => Promise<unknown>) => Promise<void>;
 
@@ -140,12 +141,12 @@ export class TurnEvents {
 
   private async handleOnce(event: TurnEvent) {
     const { db, store } = this.services;
-    const key = `event:${event.eventId}`;
+    const key: HostKey = `turn:event:${event.eventId}`;
     if (await store.get(key)) return;
     const operation = await loadOperation(db, event.turnId, event.scope);
 
     // Another replica may still work on it after Go gave up waiting.
-    const lease = `${key}:lease`;
+    const lease: HostKey = `${key}:lease`;
     if (!(await store.setNew(lease, '1', leaseMs)))
       throw new ConnectError('The event is being handled', Code.Unavailable);
     const renewal = setInterval(() => {
@@ -153,7 +154,7 @@ export class TurnEvents {
     }, leaseMs / 3);
     try {
       const step: Step = async (name, work) => {
-        const done = `${key}:${name}`;
+        const done: HostKey = `${key}:${name}`;
         if (await store.get(done)) return;
         await work();
         await store.set(done, '1', keepMs);
@@ -271,7 +272,7 @@ export class TurnEvents {
     const durationMs = Number(elapsedMs);
     const state = await turnState(db, operation, scope, finalMessageId);
     const lifecycle = this.lifecycle(operation, scope);
-    const traceKey = `event:${eventId}:trace-events`;
+    const traceKey: HostKey = `turn:event:${eventId}:trace-events`;
 
     // First, because the parent waits for it.
     if (parentOperationId)

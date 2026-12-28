@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lobehub/lobehub/go/agent/keys"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 )
 
@@ -51,7 +52,7 @@ type question struct {
 
 func NewPeers(db *redis.Client, deployment, worker string, views Views, log *slog.Logger) *Peers {
 	sum := sha256.Sum256([]byte(deployment))
-	return &Peers{db: db, prefix: "loop:peer:" + hex.EncodeToString(sum[:]) + ":", worker: worker, views: views, log: log, waiting: map[string]chan *loopv1.GetViewResponse{}}
+	return &Peers{db: db, prefix: keys.Peer + hex.EncodeToString(sum[:]) + ":", worker: worker, views: views, log: log, waiting: map[string]chan *loopv1.GetViewResponse{}}
 }
 
 // Run answers the others until ctx ends.

@@ -107,11 +107,13 @@ bounded replay window. A gap requires a fresh authorized host view.
 
 Use a private Redis 7+ or Valkey with enough headroom for concurrent working
 sets, and `rediss://` outside loopback. LobeHub may use the same instance. Every
-key and channel of these services starts with `loop:`, so give them an account of
-their own that reaches `loop:*` and nothing else, or make sure that no other
-program uses this prefix. LobeHub Server does not, and these services never read
-or write its keys. Memory and the settings below are shared by everyone on an
-instance. What it promises decides what a failure of Redis costs:
+key and channel of the agent engine starts with `agent:`, so give it an account of
+its own that reaches `agent:*` and nothing else, or make sure that no other
+program uses this prefix. The second part says what a key is for: these services
+have those in [`agent/keys`](../agent/keys/keys.go), LobeHub Server has `approval`,
+`child`, `steer`, `tool` and `turn`, and neither reads or writes keys of the other.
+Memory and the settings below are shared by everyone on an instance. What it
+promises decides what a failure of Redis costs:
 
 - **Your own server (recommended settings):** `appendonly yes`,
   `appendfsync always` and `maxmemory-policy noeviction`. A turn then continues

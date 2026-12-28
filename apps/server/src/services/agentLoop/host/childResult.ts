@@ -46,6 +46,7 @@ import type {
   GroupActionMemberBridgeParams,
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime/types';
+import type { HostKey } from '@/server/services/redis/loopHost';
 
 import { memberMessages } from './memberMessages';
 import { type HostOperation, isEnded } from './operation';
@@ -95,8 +96,8 @@ interface StartedGroup {
 const keepMs = 7 * 24 * 60 * 60_000;
 /** Only the first end of a child counts, so a repeated one is no news. */
 const childSignal = (operationId: string) => `tool_result:child:${operationId}`;
-const groupKey = (dispatchId: string) => `group:${dispatchId}`;
-const memberKey = (anchorId: string) => `member:${anchorId}`;
+const groupKey = (dispatchId: string): HostKey => `child:group:${dispatchId}`;
+const memberKey = (anchorId: string): HostKey => `child:member:${anchorId}`;
 
 const readOperation = async (db: LobeChatDatabase, id: string) => {
   const [row] = await db.select().from(agentOperations).where(eq(agentOperations.id, id));

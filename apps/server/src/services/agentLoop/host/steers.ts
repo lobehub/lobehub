@@ -3,7 +3,7 @@ import type { AgentSenderMetadata } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { redisService } from '@/server/services/redis';
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
 
 import type { QueuedFollowUp } from '../../aiAgent/steerQueue';
 import { confirmJoined, unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
@@ -13,8 +13,8 @@ const keepMs = 7 * 24 * 60 * 60_000;
 
 /** Clients name their messages, so a name is only one message in one conversation of one user. */
 type Conversation = Pick<HostOperation, 'topicId' | 'userId'> & { threadId?: string | null };
-const key = ({ threadId, topicId, userId }: Conversation, id: string) =>
-  `steer:${JSON.stringify([userId, topicId, threadId || null, id])}`;
+const key = ({ threadId, topicId, userId }: Conversation, id: string): HostKey =>
+  `steer:kept:${JSON.stringify([userId, topicId, threadId || null, id])}`;
 
 export interface GivenSteer {
   entry: QueuedFollowUp;
@@ -40,7 +40,7 @@ export async function givenSteer(
 export const forgetSteer = (store: HostStore, conversation: Conversation, id: string) =>
   store.delete(key(conversation, id));
 
-const returnedKey = (turnId: string) => `steers-returned:${turnId}`;
+const returnedKey = (turnId: string): HostKey => `steer:returned:${turnId}`;
 
 /**
  * Go shows what a turn left until all that follows its end is done. The queue

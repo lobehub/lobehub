@@ -12,6 +12,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
 const (
@@ -30,7 +31,7 @@ type Snapshots struct {
 
 func NewSnapshots(db *redis.Client, deployment string) *Snapshots {
 	sum := sha256.Sum256([]byte(deployment))
-	return &Snapshots{db: db, prefix: "loop:context:" + hex.EncodeToString(sum[:]) + ":"}
+	return &Snapshots{db: db, prefix: keys.Context + hex.EncodeToString(sum[:]) + ":"}
 }
 
 func (s *Snapshots) key(user, id string) string { return s.prefix + user + ":" + id }

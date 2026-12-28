@@ -59,7 +59,7 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
   beforeAll(async () => {
     redis = new Redis(redisUrl!);
     // Answers have the same IDs in every run of this file.
-    const left = await redis.keys(`loop:context:*:${userId}:*`);
+    const left = await redis.keys(`agent:context:*:${userId}:*`);
     if (left.length > 0) await redis.del(...left);
     players = await openPlayers(database, redisUrl!, redis);
   }, 300_000);
@@ -131,7 +131,7 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
   const kept = async (db: LobeChatDatabase) => {
     const ids = (await rowsOf(db)).map(({ id }) => id);
     const { snapshots } = await redisService.contextReplay.getMany(userId, ids);
-    const keys = await redis.keys(`loop:context:*:${userId}:*`);
+    const keys = await redis.keys(`agent:context:*:${userId}:*`);
     const found = new Map<string, ContextReplaySnapshot>(
       Object.values(snapshots).map((snapshot) => [snapshot.invocationId, snapshot]),
     );

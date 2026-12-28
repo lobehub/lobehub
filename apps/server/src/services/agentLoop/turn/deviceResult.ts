@@ -8,6 +8,7 @@ import { MessageModel } from '@/database/models/message';
 import { agents, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
+import type { HostKey } from '@/server/services/redis/loopHost';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
 import {
@@ -128,7 +129,7 @@ async function mayStillWait(
   const { status } = await findTurn(db, turnId);
   if (isEnded({ status })) return 'operation_ended';
   if (status !== 'running') return 'no_step_in_flight';
-  const key = `shell-miss:${turnId}:${toolCallId}`;
+  const key: HostKey = `tool:shell-miss:${turnId}:${toolCallId}`;
   await store.setNew(key, String(Date.now()), DEFERRED_SHELL_MISS_TTL_SECONDS * 1000);
   const since = Number((await store.get(key)) ?? Date.now());
   return Date.now() - since > DEFERRED_SHELL_MISS_GRACE_MS ? 'wait_expired' : 'awaiting';

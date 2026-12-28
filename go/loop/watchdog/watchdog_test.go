@@ -494,7 +494,7 @@ func TestCatalogsStayWithTheirTurns(t *testing.T) {
 	dog, l := w.watchdog(), w.ledger("host")
 	w.ok(l.SaveCatalog(w.ctx, "used", []byte("{}")))
 	w.ok(l.SaveCatalog(w.ctx, "unused", []byte("{}")))
-	keys, err := w.db.Keys(w.ctx, "loop:catalog:*:*used").Result()
+	keys, err := w.db.Keys(w.ctx, "agent:catalog:*:*used").Result()
 	w.ok(err)
 	key := func(hash string) string {
 		for _, key := range keys {
