@@ -88,6 +88,29 @@ describe('LobeGetAPIAI', () => {
         'https://proxy.example.com/v1/responses',
       ]);
     });
+
+    it('preserves per-user prompt_cache_key for namespaced OpenAI models', async () => {
+      mockFetch.mockImplementation(failWith400);
+      const instance = new LobeGetAPIAI({ apiKey: 'test-getapi-key' });
+
+      await instance
+        .chat(
+          { messages: [{ content: 'hi', role: 'user' }], model: 'openai/gpt-6-luna', temperature: 0 },
+          { user: 'user-123' },
+        )
+        .catch(() => {});
+
+      const [input, init] = mockFetch.mock.calls[0] as [RequestInfo | URL, RequestInit | undefined];
+      const rawBody =
+        typeof init?.body === 'string'
+          ? init.body
+          : input instanceof Request
+            ? await input.clone().text()
+            : '';
+      expect(JSON.parse(rawBody)).toMatchObject({
+        prompt_cache_key: 'lobe:user-123:openai/gpt-6-luna',
+      });
+    });
   });
 
   describe('models', () => {
