@@ -18,6 +18,7 @@ Guidelines for using AI coding agents in this opensource LobeHub repository.
 The `acceptance` skill is generated from the default branch of [lobehub/acceptance](https://github.com/lobehub/acceptance). Maintain its source there; update the committed `.agents/skills/acceptance/` copy using `bun apps/cli/src/index.ts acceptance update`. Repository-specific acceptance setup stays in `.agents/acceptance/`.
 
 - **React and TSX**: Before editing components, component state, render boundaries, or memoization, read the `react` skill. It owns component selection, styling, state locality, and render-performance rules.
+- **Model providers**: Before adding or changing a model provider, its models, its runtime or its error handling, read the `model-provider` skill.
 - **Heavy domain features**: When splitting a fat Viewer/Page into reusable pieces (page vs portal vs share vs micro-app), read the `compose-atoms` skill. Split on mountable capabilities, not visual sections, and do not hide unused work behind `readOnly` / `mode` flags.
 
 ## Code Ownership
@@ -25,7 +26,6 @@ The `acceptance` skill is generated from the default branch of [lobehub/acceptan
 For the full repository map or help locating a code layer, read the `project-overview` skill.
 
 - `apps/server/src`: backend runtime, routers, and services, imported through `@/server/*`. `apps/server/src/router-hono` is the Hono app; `apps/server/src/routeHandlers` holds the file-routed handlers it mounts.
-- One AI provider's behavior stays with that provider: a trait shared code must know goes into its card's `settings` (`packages/model-bank/src/modelProviders/<provider>.ts`), wire details into `packages/model-runtime/src/providers/<provider>/`. Chat services, stores, transports and runtime factories read the declared trait; do not add `provider === ModelProvider.X` branches or provider-id lists there.
 - Server business code reaches Redis through domain methods in `apps/server/src/services/redis` (`redisService.deviceSystemInfo`, `skillTools`, `workspaceRescan`). The service aggregates domains and owns connections, keys, TTL and consistency policy. `apps/server/src/modules/Redis` is only the client/provider layer, not the business service. Add missing business methods to the service and missing transport primitives to the client. Generic cache/claim helpers stay internal to the service boundary. Oxlint prevents new direct client access; its explicit legacy migration list only shrinks.
 - `src/libs/spaHtml`: the SPA HTML shells the server renders. Web shell helpers belong under `src/libs`, not `src/server`.
 - `src/spa`: SPA entry points and React Router configuration. `src/routes` holds thin page segments that compose `src/features`; business UI and logic belong in features by domain.
