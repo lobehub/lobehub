@@ -38,18 +38,13 @@ const generateBuilderSuggestions = async ({
   provider,
 }: BuilderSuggestionParams): Promise<BuilderSuggestionBatch> => {
   const { messages, schema } = chainBuilderSuggestion({ contextSummary, locale, mode });
-  const { properties } = schema.schema;
-  const { maxItems, ...suggestionArray } = properties.suggestions;
-  // Anthropic rejects maxItems on strict tools. Keep the shared schema intact and cap the result below.
-  const requestProperties =
-    provider === 'anthropic' ? { ...properties, suggestions: suggestionArray } : properties;
   const envelope = (await aiChatService.generateJSON(
     {
       messages,
       metadata: { trigger: RequestTrigger.BuilderSuggestion },
       model,
       provider,
-      schema: { ...schema, schema: { ...schema.schema, properties: requestProperties } },
+      schema,
       tracing: {
         agentId: builderAgentId,
         promptVersion: BUILDER_SUGGESTION_PROMPT_VERSION,
@@ -62,7 +57,7 @@ const generateBuilderSuggestions = async ({
 
   const suggestions = (envelope?.data?.suggestions ?? [])
     .filter((s) => s?.title?.trim() && s?.prompt?.trim())
-    .slice(0, maxItems)
+    .slice(0, schema.schema.properties.suggestions.maxItems)
     .map(({ prompt, title }) => ({ prompt, title }));
 
   return { suggestions, tracingId: envelope?.tracingId };
