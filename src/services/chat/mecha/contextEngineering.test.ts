@@ -8,10 +8,10 @@ import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
+import { useUserMemoryStore } from '@/store/userMemory';
 
 import * as helpers from '../helper';
 import { contextEngineering } from './contextEngineering';
-import * as memoryManager from './memoryManager';
 
 vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -817,58 +817,35 @@ describe('contextEngineering', () => {
       expect(content[1].image_url.url).toBe('data:image/png;base64,abc123');
     });
 
-    it('should inject only the user persona when user memories are enabled', async () => {
-      const messages: UIChatMessage[] = [
-        {
-          content: 'Hello',
-          createdAt: Date.now(),
-          id: 'memory-user',
-          role: 'user',
-          updatedAt: Date.now(),
-        },
-      ];
-      vi.spyOn(memoryManager, 'resolveUserPersona').mockReturnValue({
-        narrative: 'Builds LobeHub',
-        tagline: 'Engineer',
+    it('should fill in the memory effort without injecting any memory', async () => {
+      const run = async (enableUserMemories: boolean) =>
+        JSON.stringify(
+          await contextEngineering({
+            enableUserMemories,
+            memoryContext: { effort: 'high' },
+            messages: [
+              {
+                content: 'Hello',
+                createdAt: Date.now(),
+                id: 'memory-user',
+                role: 'user',
+                updatedAt: Date.now(),
+              },
+            ],
+            model: 'gpt-4',
+            provider: 'openai',
+            systemRole: 'effort=[{{memory_effort}}]',
+          }),
+        );
+      useUserMemoryStore.setState({
+        persona: { content: 'Builds LobeHub', summary: 'Engineer' } as never,
       });
 
-      const result = await contextEngineering({
-        enableUserMemories: true,
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      // The injection is consolidated into a user message before the first user message.
-      const injection = result.find(
-        (m: any) => m.role === 'user' && String(m.content).includes('<user_memory>'),
-      );
-      expect(injection?.content).toContain('Builds LobeHub');
-      expect(injection?.content).not.toContain('<contexts');
-      expect(injection?.content).not.toContain('<preferences');
-      expect(injection?.content).not.toContain('<activities');
-    });
-
-    it('should not inject the user persona when user memories are disabled', async () => {
-      const resolveUserPersona = vi.spyOn(memoryManager, 'resolveUserPersona');
-
-      const result = await contextEngineering({
-        enableUserMemories: false,
-        messages: [
-          {
-            content: 'Hello',
-            createdAt: Date.now(),
-            id: 'memory-off-user',
-            role: 'user',
-            updatedAt: Date.now(),
-          },
-        ],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      expect(resolveUserPersona).not.toHaveBeenCalled();
-      expect(JSON.stringify(result)).not.toContain('<user_memory>');
+      const enabled = await run(true);
+      expect(enabled).toContain('effort=[high]');
+      expect(enabled).not.toContain('<user_memory>');
+      expect(enabled).not.toContain('Builds LobeHub');
+      expect(await run(false)).toContain('effort=[]');
     });
 
     it('should handle missing placeholder variables gracefully', async () => {

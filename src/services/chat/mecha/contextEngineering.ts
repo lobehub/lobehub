@@ -58,7 +58,6 @@ import {
   createBrowserContextFactProviders,
   resolveBrowserConnectorFeatures,
 } from './contextFactProviders';
-import { resolveUserPersona } from './memoryManager';
 import { resolveClientSkills } from './skillEngineering';
 
 const log = debug('context-engine:contextEngineering');
@@ -240,16 +239,6 @@ export const contextEngineeringDetailed = async ({
   const knowledgeBases = agentKnowledgeBases
     .filter((kb) => kb.enabled)
     .map((kb) => ({ description: kb.description, id: kb.id, name: kb.name }));
-
-  // Only the persona is injected, read from the store so sending never waits on a
-  // request. The agent looks up everything else itself with the memory tool, as
-  // it does in server runs.
-  const userMemoryConfig = enableUserMemories
-    ? {
-        enabled: true,
-        memories: { contexts: [], persona: resolveUserPersona(), preferences: [] },
-      }
-    : undefined;
 
   // Build tool discovery config if lobe-activator is enabled
   const enabledToolSet = new Set(tools || []);
@@ -442,11 +431,10 @@ export const contextEngineeringDetailed = async ({
       // NOTICE(@nekomeowww): required by builtin-tool-memory/src/systemRole.ts —
       // the browser knows the effective effort (agent override, else the user
       // setting), which the agent row alone cannot tell.
-      memory_effort: () => (userMemoryConfig ? (memoryContext?.effort ?? '') : ''),
+      memory_effort: () => (enableUserMemories ? (memoryContext?.effort ?? '') : ''),
     },
     world: {
       group: agentGroup,
-      userMemory: userMemoryConfig,
       userTimezone,
     },
   };
