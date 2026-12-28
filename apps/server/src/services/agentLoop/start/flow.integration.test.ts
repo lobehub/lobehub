@@ -643,7 +643,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
               }
               if (!one.stays) return answered([...one.before, ...(one.after ? [one.after] : [])]);
               // The user sees them all the time, also while the run ends.
-              for (const end = Date.now() + 1000; Date.now() < end; )
+              for (const end = Date.now() + 1000; Date.now() < end;)
                 expect(await left()).toEqual(one.before.map(([prompt]) => prompt));
             },
             end: one.end,
