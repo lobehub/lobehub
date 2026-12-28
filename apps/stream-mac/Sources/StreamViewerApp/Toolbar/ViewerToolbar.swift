@@ -90,7 +90,9 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   // MARK: - State
 
   func apply(_ next: ViewerToolbarState) {
+    let moved = next.source != state.source
     state = next
+    if moved { selectCurrent() }
     dot.connection = next.connection
     switch next.windowPicker {
     case .hidden: windowPicker.isHidden = true

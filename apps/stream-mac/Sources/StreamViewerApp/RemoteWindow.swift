@@ -12,8 +12,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public let window: NSWindow
   public let view: RemoteView
   public let session: RemoteSession
-  private let status = NSTextField(labelWithString: "")
-  private let toast = NSTextField(labelWithString: "")
+  private let toast = NoticePill()
+  let stage = StageOverlay()
   let toolbar: ViewerToolbar
   /// What the title bar shows; `refreshToolbar()` after changing it.
   var bar = ViewerToolbarState()
@@ -34,7 +34,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var lastCursor: ControlMessage.Cursor?
   let link: ViewerLinkClient
   let deviceId: String
-  private let relayOnly: Bool
+  let relayOnly: Bool
   private var framesShown = 0
   private var keyUpMonitor: Any?
   private var unlockShown = false
@@ -72,16 +72,15 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     window.toolbarStyle = .unifiedCompact
     window.titleVisibility = .hidden
     window.center()
-    for (label, size, anchor) in [(status, 15.0, view.centerYAnchor), (toast, 13.0, view.bottomAnchor)] {
-      label.textColor = .white
-      label.font = .systemFont(ofSize: size, weight: .medium)
-      label.alignment = .center
-      label.translatesAutoresizingMaskIntoConstraints = false
-      view.addSubview(label)
-      label.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true
-      (label === toast ? label.bottomAnchor.constraint(equalTo: anchor, constant: -16) : label.centerYAnchor.constraint(equalTo: anchor)).isActive = true
-    }
-    toast.isHidden = true
+    view.addSubview(stage)
+    view.addSubview(toast)
+    NSLayoutConstraint.activate([
+      stage.leadingAnchor.constraint(equalTo: view.leadingAnchor), stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      stage.topAnchor.constraint(equalTo: view.topAnchor), stage.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      toast.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      toast.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
+      toast.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
+    ])
     view.onInput = { [session] in session.input($0) }
     view.onNeedKeyframe = { [link] in link.requestKeyframe() }
     view.onDropFiles = { [session] urls, point in session.drop(urls, x: point.x, y: point.y) }
@@ -107,7 +106,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public func start() {
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(view)
-    setStatus(String(localized: "Connecting…"))
+    setStatus(T("streaming.status.connecting", ["name": window.title]))
     link.open(deviceId: deviceId, relayOnly: relayOnly)
     // AppKit sends no key up for a key pressed with ⌘ held; without it the key would stay down there.
     keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
@@ -212,8 +211,15 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case let .consent(consent):
       bar.consentPending = consent.state == .pending
       refreshToolbar()
-      if consent.state == .pending { setStatus(String(localized: "Waiting for the person at the other Mac to allow it…")) }
-      if consent.state == .denied { setStatus(String(localized: "The other Mac did not allow it.")) }
+      if consent.state == .pending {
+        stage.show(.card(title: T("streaming.access.consent.title", ["name": window.title]), detail: T("streaming.access.consent.expires"),
+                         steps: [T("streaming.access.consent.stepFind"), T("streaming.access.consent.stepAllow")], actions: []))
+      }
+      if consent.state == .denied {
+        stage.show(.card(title: T("streaming.access.denied.title", ["name": window.title]), detail: T("streaming.access.denied.desc"),
+                         steps: [], actions: [.init(title: T("streaming.access.denied.retry"), primary: true) { [weak self] in self?.openAgain() }]))
+      }
+      if consent.state == .granted, framesShown == 0 { setStatus(T("streaming.status.waitingPicture")) }
     case let .screenLock(lock): if lock.locked { askToUnlock() }
     case let .unlockResult(result):
       switch result.outcome {
@@ -221,7 +227,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       case .stillLocked: askToUnlock(again: true)
       case .notAllowed: showToast(String(localized: "That Mac does not let LobeHub unlock it."))
       }
-    case let .error(error): setStatus(error.message)
+    case let .error(error): showError(error)
     case let .deviceBody(message):
       bodies[message.udid] = message.body
       guard case let .simulator(udid) = showing, udid == message.udid, bar.bodyShown else { return }
@@ -229,9 +235,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       showBody(message.body, picture: view.picture)
     case let .bootProgress(progress):
       switch progress.state {
-      case .booting: setStatus(String(localized: "Starting the Simulator…"))
+      case .booting: setStatus(T("streaming.status.booting", ["name": "Simulator"]))
       case .booted: setStatus(nil)
-      case .failed: setStatus(String(localized: "The Simulator did not start."))
+      case .failed: setStatus(T("streaming.error.boot_failed"))
       }
     case let .cursor(cursor):
       lastCursor = cursor
@@ -354,7 +360,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     }
     refreshToolbar()
     switch next {
-    case "connecting": if framesShown == 0 { setStatus(String(localized: "Connecting…")) }
+    case "connecting": if framesShown == 0 { setStatus(T("streaming.status.connecting", ["name": window.title])) }
     case "ended":
       if reopen.shouldReopen(after: reason) {
         // The other Mac's helper made way for a new one: open again and show what was shown.
@@ -370,27 +376,32 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         }
         return
       }
-      setStatus(Self.describe(reason))
+      showEnded(reason)
       session.close()
       onEnded?(reason)
     default: break
     }
   }
 
-  func setStatus(_ text: String?) {
-    status.stringValue = text ?? ""
-    status.isHidden = text == nil
+  func setStatus(_ text: String?) { stage.show(text.map { .progress($0) }) }
+
+  /// Opens the session again (Send request again, Try again), to show what was shown.
+  func openAgain() {
+    framesShown = 0
+    selectedOnce = false
+    first = showing
+    setStatus(T("streaming.status.connecting", ["name": window.title]))
+    link.open(deviceId: deviceId, relayOnly: relayOnly)
   }
 
   private var toastGeneration = 0
   func showToast(_ text: String, hideAfter seconds: Double? = 4) {
-    toast.stringValue = text
-    toast.isHidden = false
+    toast.show(text)
     toastGeneration += 1
     guard let seconds else { return }
     let generation = toastGeneration
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
-      if self?.toastGeneration == generation { self?.toast.isHidden = true }
+      if self?.toastGeneration == generation { self?.toast.show(nil) }
     }
   }
 
