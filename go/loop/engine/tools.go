@@ -30,7 +30,7 @@ const (
 	ReconnectTime = 45 * time.Second
 	// drainTime is how long a leaving worker waits for the calls it made.
 	drainTime = 10 * time.Minute
-	// outageTime is how long a host may be out of reach.
+	// outageTime is how long a host may be out of reach while it runs a call.
 	outageTime = 10 * time.Minute
 
 	// UnknownOutcome is the text of a call whose result never arrived.
@@ -124,13 +124,13 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 	for {
 		if err = t.startCalls(ctx, s, lanes, busy, func(i int, request *loopv1.ExecuteToolRequest) {
 			busy[i] = true
-			attempt := s.Runs[i].Attempt
+			attempt, limit := s.Runs[i].Attempt, t.toolTime(obj(s.Calls[i]))
 			on, within, late := Tools(t.Host), work, replyTime
 			if t.executor(obj(s.Calls[i])) == "device" {
 				on, within, late = t.Device, devices, replyTime+ReconnectTime
 			}
 			go func() {
-				o := t.send(within, on, request, late)
+				o := t.send(within, on, request, limit, late)
 				o.at, o.attempt = i, attempt
 				outcomes <- o
 			}()
@@ -294,7 +294,11 @@ func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[
 			switch {
 			case busy[i] || r.Status == waits && !due:
 			case r.Status == sent:
-				// Somebody made this call before this worker had the turn.
+				// Somebody made this call before this worker had the turn. The
+				// host knows whether it runs. If it does not, it has all its time.
+				if t.executor(obj(s.Calls[i])) != "device" {
+					r.Deadline = now + t.toolTime(obj(s.Calls[i])).Milliseconds()
+				}
 				ready = append(ready, i)
 			case !t.leaving():
 				fresh = append(fresh, i)
@@ -374,6 +378,11 @@ func (t *turn) executor(call object) string {
 		return tool.GetExecutor()
 	}
 	return "server"
+}
+
+// repeatable tells whether a call may run again when nobody knows how it ended.
+func (t *turn) repeatable(call object) bool {
+	return slices.Contains(t.plan.repeatable[t.currentTool(call)], js.String(call.Get("apiName")))
 }
 
 func apiOf(manifest object, call object) object {
@@ -514,13 +523,15 @@ func (t *turn) deviceFacts(call object) object {
 
 // send makes one call and waits for its result. A call that did not start is
 // made again, and one whose connection broke is asked for again: the host runs
-// an attempt once. Late is how long after its deadline it may still report.
-func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRequest, late time.Duration) (o outcome) {
-	allowed := time.Duration(request.GetDeadlineMs()-t.millis()) * time.Millisecond
+// an attempt once. Limit is the time of the tool, and late how long after its
+// deadline it may still report.
+func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRequest, limit, late time.Duration) (o outcome) {
 	request = proto.CloneOf(request)
 	started := false
+	// silent is since when the host was not heard.
+	silent := time.Now()
 	receive := func(event *loopv1.ExecuteToolEvent) error {
-		started = true
+		started, silent = true, time.Now()
 		switch kind := event.GetKind().(type) {
 		case *loopv1.ExecuteToolEvent_Progress:
 			t.showAs("tool_progress", request.GetAssistantMessageId(), js.Obj(
@@ -534,8 +545,9 @@ func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRe
 		}
 		return nil
 	}
-	patience := time.Now().Add(outageTime)
-	for wait := 200 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
+	const soon = 200 * time.Millisecond
+	for wait := soon; ; wait = min(2*wait, 5*time.Second) {
+		asked := time.Now()
 		left := time.Duration(request.GetDeadlineMs()-t.millis()) * time.Millisecond
 		attempt, cancel := context.WithTimeout(ctx, left+late)
 		err := on.ExecuteTool(attempt, request, receive)
@@ -547,11 +559,24 @@ func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRe
 		if err == nil {
 			o.err = connect.NewError(connect.CodeUnavailable, errors.New("the host closed the call without a result"))
 		}
-		switch connect.CodeOf(o.err) {
+		code := connect.CodeOf(o.err)
+		if code == connect.CodeDeadlineExceeded && !started && on == Tools(t.Host) {
+			// It did not even say that it took the call.
+			code = connect.CodeUnavailable
+		}
+		switch code {
+		case connect.CodeAborted: // Whoever ran the call is gone.
+			return o
 		case connect.CodeDeadlineExceeded, connect.CodeNotFound, connect.CodePermissionDenied, connect.CodeInvalidArgument, connect.CodeFailedPrecondition:
 			return o
 		}
-		if ctx.Err() != nil || time.Now().After(patience) {
+		// What never started cannot be lost, however long the host is away.
+		// The engine sets its own limits to what it asks for itself.
+		waiting := !started && code == connect.CodeUnavailable && !request.GetInternal()
+		if silent.After(asked) {
+			wait = soon
+		}
+		if ctx.Err() != nil || !waiting && time.Since(silent) > t.Outage {
 			return o
 		}
 		select {
@@ -561,7 +586,7 @@ func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRe
 		}
 		if !started {
 			// The time a host could not be reached is not the tool's.
-			request.DeadlineMs = t.millis() + allowed.Milliseconds()
+			request.DeadlineMs = t.millis() + limit.Milliseconds()
 		}
 	}
 }
@@ -577,7 +602,7 @@ func (t *turn) took(ctx context.Context, s *step, o outcome, seen *rules.Discove
 	}
 	code := connect.CodeOf(o.err)
 	lost := code != connect.CodeNotFound && code != connect.CodePermissionDenied && code != connect.CodeInvalidArgument && code != connect.CodeFailedPrecondition
-	if lost && apiOf(t.manifest(call), call).Get("readOnly") == true && r.Attempt <= rules.MaxToolRetries {
+	if lost && t.repeatable(call) && r.Attempt <= rules.MaxToolRetries {
 		t.again(r)
 		return nil
 	}

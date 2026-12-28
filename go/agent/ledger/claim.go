@@ -170,7 +170,7 @@ func (l *Ledger) correct(ctx context.Context, seen []agenda.Seen) {
 func (l *Ledger) claim(ctx context.Context, turn string, room Room) (*Claim, string, error) {
 	token, leased := random(), time.Now()
 	elsewhere, leaving := l.releases()
-	args := []any{l.cfg.Worker, l.cfg.Release, token, Lease.Milliseconds(), room.Strained, room.Most, elsewhere}
+	args := []any{l.cfg.Worker, l.cfg.Release, token, Lease.Milliseconds(), room.Strained, room.Most, elsewhere, MaxCrashes, l.pauses()}
 	for _, release := range leaving {
 		args = append(args, release)
 	}
@@ -282,6 +282,31 @@ func (c *Claim) Unread(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	return int(number(r[0])), nil
+}
+
+// Broke gives back a turn on which this worker failed in a way that counts as a
+// crash: one that always fails like this has to end some day.
+func (c *Claim) Broke(ctx context.Context) error {
+	_, err := c.retry(ctx, brokeScript, c.token, c.Epoch, c.l.pauses())
+	return err
+}
+
+// Excuse tells that this worker lives although it lost its lease, for example
+// because Redis was out of reach. What another worker counted as a crash is taken
+// back. It repeats that until Redis answers or ctx ends.
+func (c *Claim) Excuse(ctx context.Context) error {
+	for wait := 100 * time.Millisecond; ; wait = min(2*wait, 2*time.Second) {
+		_, _, err := c.l.try(ctx, excuseScript, c.Turn, c.token)
+		if err == nil {
+			c.l.call(ctx, c.Turn)
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
 }
 
 // Expires is when the lease ends unless it is renewed.

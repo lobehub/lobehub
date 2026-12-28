@@ -53,6 +53,14 @@ message Toolset {
   string definitions_json = 4;
   repeated string enabled_ids = 5;
   Device device = 6;
+  // What may run again when nobody knows how it ended. It is not part of the
+  // manifests, which go into requests and traces.
+  repeated RepeatableTool repeatable = 7;
+}
+
+message RepeatableTool {
+  string identifier = 1;
+  repeated string apis = 2;
 }
 
 message Tool {

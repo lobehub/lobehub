@@ -22,6 +22,20 @@ local function repeated()
     if (due(head, list) or now + 1) <= now then remind(head, list, now) end
   end
 end
+-- Counts a lost worker. Returns how long the turn waits for the next one, which it
+-- does not when it is to stop.
+local function blame(waits)
+  local crashes, wait = number("crashes") + 1, 0
+  local n = 0
+  for one in string.gmatch(waits, "%d+") do
+    n = n + 1
+    if n == crashes then wait = tonumber(one) end
+  end
+  if number("stop") > number("seen") then wait = 0 end
+  set("crashes", crashes)
+  if wait > 0 then wake(now + wait) end
+  return wait
+end
 -- Whoever took the lease over holds another token and a higher epoch.
 local function owned(token, epoch)
   return get("token") == token and get("epoch") == epoch and number("leaseUntil") > now

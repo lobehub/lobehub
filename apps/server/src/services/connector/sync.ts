@@ -36,6 +36,7 @@ import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import { getConnectorLinkModel, resolveConnectorAccount } from './links';
+import { withReadOnlyHint } from './readOnlyTools';
 import { connectorSessionOwner } from './sessionOwner';
 
 const log = debug('lobe-server:connector-sync');
@@ -437,9 +438,10 @@ export const listConnectorToolSyncInputs = async (
       defaultPermission: resolveConnectorToolPermission(humanIntervention),
       description: t.description,
       inputSchema: t.inputSchema as Record<string, unknown>,
-      metadata: keptMandatory.has(t.name)
-        ? { ...metadata, [MANDATORY_APPROVAL_KEY]: true }
-        : metadata,
+      metadata: withReadOnlyHint(
+        keptMandatory.has(t.name) ? { ...metadata, [MANDATORY_APPROVAL_KEY]: true } : metadata,
+        t,
+      ),
       toolName: t.name,
     };
   });
