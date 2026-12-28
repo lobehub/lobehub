@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderItemRender } from '@/components/ModelSelect';
+import { useCodexLoginControl } from '@/features/CodexHostedLogin/useCodexLoginControl';
 import {
   buildServerDefaultModelOptions,
   MODEL_PICKER_STYLE,
@@ -25,15 +26,16 @@ type FormRows = Extract<FormGroupItem['children'], unknown[]>;
 
 /**
  * The settings rows for how a CLI agent signs in: the Subscription / API
- * switch, then the provider and models API auth uses. Empty for agents that
- * only have their own login.
+ * switch, then the login Codex uses in the cloud, or the provider and models API
+ * auth uses. Empty for agents that only have their own login.
  */
 export const useHeteroAuthRows = (agentId: string, canEdit: boolean): FormRows => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'chat']);
   const navigate = useWorkspaceAwareNavigate();
   const builtinAiModelList = useAiInfraStore((s) => s.builtinAiModelList);
   const auth = useHeteroAuthMode(agentId, canEdit);
   const { authMode, boundProvider } = auth;
+  const codexLogin = useCodexLoginControl(auth.type === 'codex' && authMode === 'subscription');
 
   if (!auth.supported) return [];
 
@@ -78,6 +80,18 @@ export const useHeteroAuthRows = (agentId: string, canEdit: boolean): FormRows =
         ),
     ),
   ];
+
+  // The login belongs to the viewer, not to the agent, so `canEdit` does not apply to it.
+  if (codexLogin)
+    rows.push(
+      row(
+        t('codexLogin.setting.title', { ns: 'chat' }),
+        <Flexbox horizontal gap={8}>
+          {codexLogin.actions}
+        </Flexbox>,
+        codexLogin.description,
+      ),
+    );
 
   // Off this desktop the binding is not used, and cannot be checked either.
   if (authMode !== 'api' || !auth.isLocalDesktop) return rows;

@@ -334,6 +334,7 @@
   "codexLogin.row.expired": "{{account}} · 登录已失效",
   "codexLogin.row.signedOut": "登录一次，云端沙箱和所有云主机都能用 Codex。",
   "codexLogin.row.title": "云端的 Codex",
+  "codexLogin.setting.title": "云端登录",
   "codexLogin.signIn": "登录 Codex",
   "codexLogin.signInAgain": "重新登录",
   "codexLogin.signOut.action": "退出登录",

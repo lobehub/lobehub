@@ -21,12 +21,10 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
-import CodexLoginRow from '@/features/CodexHostedLogin/CodexLoginRow';
 import { useHeteroAuthRows } from '@/features/HeterogeneousAgent/AuthMode';
 import HeteroDefaultSelection, {
   useHasHeteroDefaultSelection,
 } from '@/features/HeterogeneousAgent/DefaultSelection';
-import { useProfileExecutionTarget } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useProfileExecutionTarget';
 import HeteroRuntimeRows, {
   useHeteroRuntimeConfig,
 } from '@/features/HeterogeneousAgent/RuntimeConfig';
@@ -75,10 +73,6 @@ const EngineEditor = memo(() => {
   const runtimeConfig = useHeteroRuntimeConfig(agentId);
   const [savingLaunchSource, setSavingLaunchSource] = useState(false);
   const showLaunchSource = heterogeneousProvider?.type === 'claude-code';
-  // An API key replaces the ChatGPT login, so there is nothing to sign in to in that mode.
-  const usesCodexLogin =
-    heterogeneousProvider?.type === 'codex' && heterogeneousProvider.authMode !== 'api';
-  const { isPending: isTargetPending, target } = useProfileExecutionTarget(agentId);
 
   // Whether Claude Code reports LobeHub as its launcher is a trait of the engine, not of the
   // machine it runs on, so it sits with the engine's other rows.
@@ -295,8 +289,6 @@ const EngineEditor = memo(() => {
         </Text>
       </Flexbox>
       <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
-      {/* The sandbox has no other login for Codex, so there it shows for everyone. */}
-      {usesCodexLogin && <CodexLoginRow alwaysVisible={!isTargetPending && target === 'sandbox'} />}
       {isHeterogeneous
         ? heteroRows.length > 0 || runtimeConfig
           ? heteroDefaultsForm

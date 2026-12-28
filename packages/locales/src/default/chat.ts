@@ -527,6 +527,7 @@ export default {
   'codexLogin.row.signedOut':
     'Sign in once to use Codex in the cloud sandbox and on all your cloud machines.',
   'codexLogin.row.title': 'Codex in the cloud',
+  'codexLogin.setting.title': 'Cloud login',
   'codexLogin.signIn': 'Sign in to Codex',
   'codexLogin.signInAgain': 'Sign in again',
   'codexLogin.signOut.action': 'Sign out',
