@@ -387,6 +387,19 @@ describe('ChatInput InputEditor', () => {
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
+  // The phone keyboard opened over the chat as soon as a chat was opened.
+  it('does not focus the editor on mount on a phone', () => {
+    vi.stubGlobal('__MOBILE__', true);
+    const root = document.createElement('div');
+    const focus = vi.spyOn(root, 'focus');
+    mocks.rootElement = root;
+
+    render(<InputEditor />);
+
+    expect(focus).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it('initializes the editor with content captured by a fallback input', () => {
     render(<InputEditor initialContent="typed before the editor loaded" />);
 
