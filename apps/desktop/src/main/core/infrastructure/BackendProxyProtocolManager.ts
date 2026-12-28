@@ -45,7 +45,7 @@ const describeError = (error: unknown) => {
 const proxyNetworkErrorBody = (reason: string, url?: string) =>
   JSON.stringify({
     body: { detail: reason, ...(url ? { url } : {}) },
-    errorType: classifyProxyNetworkError(reason),
+    errorType: classifyProxyNetworkError(reason, url),
   });
 
 export class BackendProxyProtocolManager {
