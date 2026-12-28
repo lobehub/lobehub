@@ -146,6 +146,25 @@ describe('TopicDocumentModel', () => {
     });
   });
 
+  describe('findIdsByTopicId', () => {
+    it('returns the ids of the documents findByTopicId returns, in the same order', async () => {
+      const older = await createTestDocument(documentModel, 'Older');
+      const newer = await createTestDocument(documentModel, 'Newer');
+      const elsewhere = await createTestDocument(documentModel, 'Elsewhere');
+      await serverDB.insert(topicDocuments).values([
+        { createdAt: new Date('2026-01-01'), documentId: older.id, topicId, userId },
+        { createdAt: new Date('2026-01-02'), documentId: newer.id, topicId, userId },
+        { documentId: elsewhere.id, topicId: topicId2, userId },
+      ]);
+
+      const ids = await topicDocumentModel.findIdsByTopicId(topicId);
+
+      expect(ids).toEqual([newer.id, older.id]);
+      expect(ids).toEqual((await topicDocumentModel.findByTopicId(topicId)).map(({ id }) => id));
+      expect(await topicDocumentModel2.findIdsByTopicId(topicId)).toEqual([]);
+    });
+  });
+
   describe('findByTopicId', () => {
     it('should return all documents associated with a topic', async () => {
       const doc1 = await createTestDocument(documentModel, 'Document 1');

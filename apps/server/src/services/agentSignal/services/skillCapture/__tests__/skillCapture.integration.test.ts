@@ -8,7 +8,7 @@ import {
   topics,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -18,6 +18,7 @@ import {
 
 import { SkillCaptureService } from '../index';
 import { resetSameJobVerdictCache } from '../sameJob';
+import { SKILL_CAPTURE_MAX_CANDIDATE_TOPICS } from '../workflow';
 
 const mocks = vi.hoisted(() => ({
   acquireBudget: vi.fn(async () => ({ allowed: true })),
@@ -296,6 +297,56 @@ describe('SkillCaptureService', () => {
 
       await service.recordCompletion(completion, 'interrupted');
       expect(await readStatus()).toBe('failed');
+    });
+
+    it('counts a conversation that names the agent on its messages only', async () => {
+      for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+      await db.update(topics).set({ agentId: null }).where(eq(topics.id, 't1'));
+
+      expect(await new SkillCaptureService(db, userId).getSuggestion(agentId, 't3')).toMatchObject({
+        eligible: true,
+        topicCount: 3,
+      });
+    });
+
+    it('looks past a page of recent conversations that used no tools', async () => {
+      for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+      await db
+        .update(topics)
+        .set({ updatedAt: new Date(Date.now() - 60 * 60_000) })
+        .where(inArray(topics.id, ['t1', 't2', 't3']));
+      await db.insert(topics).values(
+        Array.from({ length: SKILL_CAPTURE_MAX_CANDIDATE_TOPICS + 1 }, (_, index) => ({
+          agentId,
+          id: `chat-${index}`,
+          userId,
+        })),
+      );
+
+      expect(await new SkillCaptureService(db, userId).getSuggestion(agentId, 't3')).toMatchObject({
+        eligible: true,
+        topicCount: 3,
+      });
+    });
+
+    /**
+     * ROOT CAUSE: the lookup read every message the agent got in the lookback window, up to half a
+     * minute for a busy agent, each time a reply finished.
+     */
+    it('reads the tool calls of the recent conversations only', async () => {
+      for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+      const service = new SkillCaptureService(db, userId);
+      const read = vi.spyOn(
+        service as unknown as {
+          listWorkflows: (agentId: string, options: { topicIds?: string[] }) => Promise<unknown>;
+        },
+        'listWorkflows',
+      );
+
+      await service.getSuggestion(agentId, 't3');
+
+      const reads = read.mock.calls.map(([, { topicIds }]) => topicIds?.toSorted());
+      expect(reads).toEqual([['t3'], ['t1', 't2', 't3']]);
     });
 
     it('dismissing hides the entry for the workflow', async () => {

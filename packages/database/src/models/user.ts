@@ -23,7 +23,7 @@ import {
 import { mergeNotificationSettings } from '@lobechat/utils/mergeNotificationSettings';
 import { TRPCError } from '@trpc/server';
 import dayjs from 'dayjs';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, max, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { PartialDeep } from 'type-fest';
 
 import { merge } from '@/utils/merge';
@@ -46,10 +46,9 @@ import {
   userSettings,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
-import { notTrashed } from '../utils/softDelete';
-import { hasLiveParentTopic } from '../utils/topicVisibility';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE, AgentTransferJobModel } from './agentTransferJob';
 import { releaseProjectEnvironments } from './utils/projectEnvironmentCleanup';
+import { getUserActivitySummary } from './utils/userActivity';
 
 /** JSON settings columns a partial patch can be merged into. */
 export type UserSettingsMergeableSection = Exclude<
@@ -119,33 +118,8 @@ export class UserModel {
     this.db = db;
   }
 
-  getUserActivitySummary = async (): Promise<{
-    lastUserMessageAt: Date | null;
-    userCreatedAt: Date | null;
-  }> => {
-    const [summary] = await this.db
-      .select({
-        lastUserMessageAt: max(messages.createdAt),
-        userCreatedAt: users.createdAt,
-      })
-      .from(users)
-      .leftJoin(
-        messages,
-        and(
-          eq(messages.userId, users.id),
-          eq(messages.role, 'user'),
-          notTrashed(messages.isDeleted),
-          hasLiveParentTopic(messages.topicId),
-        ),
-      )
-      .where(eq(users.id, this.userId))
-      .groupBy(users.createdAt);
-
-    return {
-      lastUserMessageAt: summary?.lastUserMessageAt ?? null,
-      userCreatedAt: summary?.userCreatedAt ?? null,
-    };
-  };
+  /** When the user joined and last wrote a message, to tell new, active and dormant users apart. */
+  getUserActivitySummary = () => getUserActivitySummary(this.db, this.userId);
 
   getUserRegistrationDuration = async (): Promise<{
     createdAt: string;
