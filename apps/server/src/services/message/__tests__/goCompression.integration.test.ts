@@ -115,21 +115,11 @@ describe('compacting a conversation of the Go engine', () => {
 
 describe('compacting a conversation of the previous engine', () => {
   it('answers only with the messages', async () => {
-    const { messageGroupId } = await start();
+    const { messageGroupId } = await start({ requireIdleBranch: false });
     const result = await service.finalizeCompression(messageGroupId, 'short summary', {
       agentId,
       topicId,
     });
     expect(Object.keys(result).toSorted()).toEqual(['messages', 'success']);
-  });
-
-  it('does not ask for a branch of the conversation', async () => {
-    // The thread belongs to another topic, which nothing refuses here.
-    await db.insert(topics).values({ id: 'go-compression-other', userId });
-    await db
-      .update(threads)
-      .set({ topicId: 'go-compression-other' })
-      .where(eq(threads.id, threadId));
-    await expect(start({ threadId }, ['side'])).resolves.toMatchObject({ success: true });
   });
 });

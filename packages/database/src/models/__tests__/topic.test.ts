@@ -269,6 +269,24 @@ describe('TopicModel', () => {
     });
   });
 
+  describe('findGuardedTopics', () => {
+    it('reports what the previous engine may not write to, and nothing else', async () => {
+      const own = await topicModel.create({ title: 'own' });
+      const go = await topicModel.create({ metadata: { harness: 'go-v1' }, title: 'go' });
+      await serverDB.insert(users).values({ id: 'guarded-stranger' }).onConflictDoNothing();
+      await serverDB.insert(topics).values([
+        { id: 'topic-guarded-visitor', senderId: 'visitor-user-x', userId },
+        { id: 'topic-guarded-foreign', metadata: { harness: 'go-v1' }, userId: 'guarded-stranger' },
+      ]);
+      const ids = [own.id, go.id, 'topic-guarded-visitor', 'topic-guarded-foreign', 'missing'];
+      const found = await topicModel.findGuardedTopics(ids);
+      expect(Object.fromEntries(found.map(({ id, visitor }) => [id, visitor]))).toEqual({
+        [go.id]: false,
+        'topic-guarded-visitor': true,
+      });
+    });
+  });
+
   describe('query', () => {
     it('orders favorites first then by recent activity', async () => {
       await serverDB.insert(agents).values({ id: 'agent-q', userId });

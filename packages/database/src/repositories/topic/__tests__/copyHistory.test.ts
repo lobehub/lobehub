@@ -14,6 +14,7 @@ import {
   users,
   workspaces,
 } from '../../../schemas';
+import { registerGoEngine } from '../../../utils/agentEngine';
 import { TopicRepository } from '../index';
 
 const db = await getTestDB();
@@ -97,9 +98,11 @@ async function seed(isBound: boolean, defaultGo: boolean) {
 }
 
 beforeEach(async () => {
+  registerGoEngine(() => true);
   await db.insert(users).values([{ id: owner }, { id: stranger }]);
 });
 afterEach(async () => {
+  registerGoEngine();
   await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
   await db.delete(users).where(eq(users.id, owner));
   await db.delete(users).where(eq(users.id, stranger));

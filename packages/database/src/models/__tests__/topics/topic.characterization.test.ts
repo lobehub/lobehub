@@ -65,6 +65,7 @@ const PUBLIC_METHODS = [
   'findById',
   'findByIds',
   'findByWebhookThread',
+  'findGuardedTopics',
   'findOwnTopicById',
   'findOwnTopicsByIds',
   'findOwnedWorktreeTopics',

@@ -24,6 +24,7 @@ import {
   workspaces,
 } from '@/database/schemas';
 import { branchHead } from '@/database/utils/loopBranch';
+import { registerGoEngine } from '@/database/utils/agentEngine';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { AiAgentService } from '@/server/services/aiAgent';
@@ -136,6 +137,7 @@ const nothingWritten = async () => {
     );
 };
 
+registerGoEngine(() => true);
 beforeEach(async () => {
   vi.clearAllMocks();
   await db.insert(users).values([{ id: userId }, { id: otherId }]);

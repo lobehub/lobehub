@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as review from '@/business/server/agent-run/agentInterventionReview';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics, userSettings } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { dispatchClaimedAgentIntervention } from '@/server/routers/lambda/aiAgent/interventionDispatch';
 import { claimApprovalResume } from '@/server/services/aiAgent/pipeline/approvalResume';
 import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resumeParent';
@@ -99,6 +100,7 @@ const answer = {
   toolCallId: ids.toolCall,
 };
 
+useGoDeployment();
 beforeEach(async () => {
   vi.clearAllMocks();
   await park(turn);
@@ -153,6 +155,21 @@ describe('decisions sent as another run', () => {
       reason: row.intervention!.rejectedReason,
     });
     expect(row.intervention).toMatchObject({ skipped: true, status: 'rejected' });
+  });
+
+  // Every answer to a run of the previous engine comes by here.
+  it('reads nothing about an answer that cannot be for the Go engine', async () => {
+    const model = messageModel();
+    const find = vi.spyOn(model, 'findMessagePlugin');
+    const answered = (resume: Resume) =>
+      decideByRun(
+        { messageModel: model, services: () => recorder(), userId: ids.user },
+        { appContext, parentMessageId: ids.tool, resumeToolResult: answer, ...resume },
+      );
+    expect(await answered({ approvalSourceOperationId: 'op_1' } as Resume)).toBeUndefined();
+    vi.unstubAllEnvs();
+    expect(await answered({} as Resume)).toBeUndefined();
+    expect(find).not.toHaveBeenCalled();
   });
 
   it('decides a batch once, with the arguments that are stored', async () => {

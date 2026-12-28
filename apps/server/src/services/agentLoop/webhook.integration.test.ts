@@ -15,6 +15,7 @@ import {
   users,
   userSettings,
 } from '@/database/schemas';
+import { registerGoEngine } from '@/database/utils/agentEngine';
 import type * as RouteDelivery from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import {
@@ -93,6 +94,7 @@ vi.mock('@/server/services/redis', async (orig) => ({
 const db = await singleConnectionTestDB();
 const webhook = new InboundWebhookModel(db, userId, undefined, vault);
 let id: string;
+registerGoEngine(() => true);
 beforeEach(async () => {
   vi.stubGlobal(
     'fetch',

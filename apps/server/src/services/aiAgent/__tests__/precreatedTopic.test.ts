@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { createGroupAgentTopic, resolvePrecreatedTopicSnapshot } from '../pipeline/precreatedTopic';
 
 const { getInfoForAIGeneration, getPreference, isResourceAuthorOrAdmin } = vi.hoisted(() => ({
@@ -71,6 +73,7 @@ describe('createGroupAgentTopic', () => {
   });
 
   it('rejects a Go-default supervisor before creating a group topic or moving messages', async () => {
+    deployGo();
     const create = vi.fn().mockResolvedValue({ id: 'must-not-be-created' });
     await expect(
       createGroupAgentTopic(
@@ -89,6 +92,22 @@ describe('createGroupAgentTopic', () => {
       ),
     ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect(create).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
+  it('creates it where the Go engine is not deployed, whatever the default says', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'topic-new' });
+    const chatConfig = { newTopicHarness: 'go-v1' };
+    await expect(
+      createGroupAgentTopic(
+        {
+          ...deps(),
+          resolveAgentConfigOrThrow: async () => Object.assign(agentRow(), { chatConfig }),
+          topicRepo: { create } as never,
+        },
+        { agentId: 'agent-a', groupId: 'group-1', message: 'test' },
+      ),
+    ).resolves.toBe('topic-new');
   });
 
   it('creates the group topic of an external agent whatever its default engine is', async () => {
