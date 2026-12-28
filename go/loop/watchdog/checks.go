@@ -64,19 +64,27 @@ func Receipts(db *redis.Client, deployment string) Check {
 	}}
 }
 
-// Memory tells how full Redis is. It evicts nothing, so once it is full no turn
-// can be saved any more. A server without a limit has none to show, and one that
-// does not say is no outage.
+// Memory tells how much Redis holds, and its limit where it has one. A Redis that
+// evicts nothing refuses every write once it is full. A serverless service has no
+// limit, and is billed by what it holds. One that does not tell is no outage: the
+// numbers are missing then, instead of saying that it is empty.
 func Memory(db *redis.Client) Check {
+	told := true
 	return Check{Name: "memory", Every: 30 * time.Second, Run: func(ctx context.Context, w *Watchdog) error {
 		info, err := db.Info(ctx, "memory").Result()
 		var refused redis.Error
-		if errors.As(err, &refused) {
-			return nil
-		} else if err != nil {
+		if err != nil && !errors.As(err, &refused) {
 			return err
 		}
 		used, limit := memory(info)
+		if used <= 0 {
+			if told {
+				w.Log.Warn("Redis does not tell how much memory it uses", "error", err)
+			}
+			told = false
+			return nil
+		}
+		told = true
 		w.Gauge("redis_used_bytes", used)
 		if limit > 0 {
 			w.Gauge("redis_limit_bytes", limit)
