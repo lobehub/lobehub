@@ -133,7 +133,7 @@ const wrapMountError = (err: unknown, displayPath: string): Error => {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes('not a served root') || msg.includes('PERMISSION') || msg.includes('EACCES')) {
     return new Error(
-      `Path "${displayPath}" is outside the remote device's served home directory (${msg}). Use \`lh device exec -- ...\` for system paths outside $HOME.`,
+      `Path "${displayPath}" is outside the remote device's served roots (${msg}). Use \`lh device exec -- sh -c '...'\` for system paths outside served directories.`,
     );
   }
   return err instanceof Error ? err : new Error(msg);

@@ -37,6 +37,16 @@ export const initialTopicMetadataSchema = z.object({
    * topic's first native turn sends `plan` / `default` from it.
    */
   heteroPlanMode: z.boolean().optional(),
+  /**
+   * Explicit run account (e.g. a Coding Plan purchase ID or `device-login`) selected before
+   * the topic existed so the topic's first dispatched run routes with it.
+   */
+  heteroRunAccount: z
+    .object({
+      accountId: z.string().min(1).nullable(),
+      deviceId: z.string().min(1),
+    })
+    .optional(),
   repos: z.array(z.string()).optional(),
   /**
    * Cloud-sandbox placement the composer chose before any topic existed — an

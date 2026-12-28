@@ -25,10 +25,19 @@ export type PoolErrorCode =
   | 'unauthorized'
   | 'unsupported_version';
 
+export interface PoolCacheEntry {
+  key: string;
+  ttlMs: number;
+  value: string;
+}
+
 export type PoolRequest =
   | { op: 'ping' }
   | { op: 'status' }
   | { op: 'shutdown' }
+  | { keys: string[]; op: 'cache_get' }
+  | { entries: PoolCacheEntry[]; op: 'cache_set' }
+  | { keys: string[]; op: 'cache_delete' }
   | {
       cwd?: string;
       imageDir?: string;
