@@ -46,6 +46,11 @@ import {
   works,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import {
+  copiedDocumentBody,
+  type DocumentBodyCopyOptions,
+  inlineDocumentBody,
+} from '../utils/documentBody';
 import { documentMatchesAccessScope } from '../utils/documentVisibility';
 import { notFileBackedPlaceholder } from '../utils/fileBackedPlaceholder';
 import {
@@ -562,6 +567,10 @@ export class DocumentModel {
     const [row] = await this.db
       .update(documents)
       .set({
+        // A body written without a key is inline; a key left behind would win.
+        ...(patch.editorData !== undefined && !('bodyKey' in patch)
+          ? inlineDocumentBody(patch.editorData)
+          : {}),
         ...patch,
         ...(metadata !== undefined && { metadata: this.scopeMetadata(metadata) }),
         updatedAt: nextDocumentUpdatedAt(),
@@ -955,6 +964,7 @@ export class DocumentModel {
     targetWorkspaceId: string | null,
     targetUserId: string,
     targetVisibility?: 'private' | 'public',
+    options?: DocumentBodyCopyOptions,
   ): Promise<{ rootId: string }> => {
     return this.db.transaction(async (trx) => {
       const scopedTrx = new DocumentModel(trx as LobeChatDatabase, this.userId, this.workspaceId);
@@ -997,10 +1007,10 @@ export class DocumentModel {
         const inserted = (await (trx as LobeChatDatabase)
           .insert(documents)
           .values({
+            ...(await copiedDocumentBody(original, options)),
             accessedAt: original.accessedAt,
             clientId: null,
             content: original.content,
-            editorData: original.editorData,
             fileId: null,
             fileType: original.fileType,
             filename: original.filename,

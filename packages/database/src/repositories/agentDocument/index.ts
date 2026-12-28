@@ -1,6 +1,7 @@
 import { AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import type { DocumentAccessScope } from '@lobechat/types';
 import { ordinaryDocumentAccessScope } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 
 import type { AgentDocumentContext } from '../../models/agentDocuments/agentDocument/context';
 import {
@@ -19,6 +20,7 @@ import {
 import {
   deleteBindings,
   deleteUnboundDocuments,
+  type UnboundDocumentsDeletion,
 } from '../../models/agentDocuments/agentDocument/lifecycle';
 import {
   findByFilename,
@@ -42,7 +44,13 @@ import type {
   DocumentLoadRules,
   PolicyLoad,
 } from '../../models/agentDocuments/types';
+import { documents } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import {
+  copiedDocumentBody,
+  type DocumentBodyCopyOptions,
+  releaseDeletedDocumentBodies,
+} from '../../utils/documentBody';
 import { AgentSpaceRepository } from '../agentSpace';
 
 export interface AgentDocumentUpsertParams {
@@ -160,10 +168,21 @@ export class AgentDocumentRepository {
   async copy(
     documentId: string,
     newTitle?: string,
-    options?: Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
+    options?: DocumentBodyCopyOptions & Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
   ): Promise<AgentDocument | undefined> {
     const existing = await findById(this.ctx, documentId);
     if (!existing) return undefined;
+
+    // A body in object storage is copied under the new backing document's id.
+    const [backing] = await this.ctx.db
+      .select({ bodyKey: documents.bodyKey })
+      .from(documents)
+      .where(eq(documents.id, existing.documentId))
+      .limit(1);
+    const { bodyBytes, bodyKey, id } = await copiedDocumentBody(
+      { bodyKey: backing?.bodyKey, editorData: existing.editorData },
+      options,
+    );
 
     const title = newTitle?.trim();
     const filename = title
@@ -175,7 +194,10 @@ export class AgentDocumentRepository {
     // for the shell detection and raw-text downgrade.
     return this.create(existing.agentId, filename, existing.content, {
       ...buildCopyParams(existing, title),
-      ...options,
+      ...(options?.createdByAgentId ? { createdByAgentId: options.createdByAgentId } : {}),
+      ...(id && bodyKey && bodyBytes !== undefined
+        ? { storedBody: { bodyBytes, bodyKey, id } }
+        : {}),
     });
   }
 
@@ -303,11 +325,21 @@ export class AgentDocumentRepository {
 
     if (!existing) return [];
 
-    return this.ctx.db.transaction(async (trx) => {
+    return this.releasingBodies(async (trx) => {
       await deleteBindings(this.ctx, trx, [documentId]);
 
       return deleteUnboundDocuments(this.ctx, trx, [existing.documentId]);
     });
+  }
+
+  /** Runs a purge, then releases the stored bodies of what it removed once it commits. */
+  private async releasingBodies(
+    purge: (trx: Transaction) => Promise<UnboundDocumentsDeletion | undefined>,
+  ): Promise<string[]> {
+    const deletion = await this.ctx.db.transaction(purge);
+    if (!deletion) return [];
+    await releaseDeletedDocumentBodies(deletion.storedBodyDocumentIds);
+    return deletion.fileIds;
   }
 
   /**
@@ -326,7 +358,7 @@ export class AgentDocumentRepository {
     const agentDocumentIds = subtree.map((item) => item.id);
     const documentIds = subtree.map((item) => item.documentId);
 
-    return this.ctx.db.transaction(async (trx) => {
+    return this.releasingBodies(async (trx) => {
       await deleteBindings(this.ctx, trx, agentDocumentIds);
 
       return deleteUnboundDocuments(this.ctx, trx, documentIds);
@@ -344,9 +376,9 @@ export class AgentDocumentRepository {
   async permanentlyDeleteByAgents(agentIds: string[]): Promise<string[]> {
     if (agentIds.length === 0) return [];
 
-    return this.ctx.db.transaction(async (trx) => {
+    return this.releasingBodies(async (trx) => {
       const bindings = await listBindingsByAgents(this.ctx, trx, agentIds);
-      if (bindings.length === 0) return [];
+      if (bindings.length === 0) return undefined;
 
       await deleteBindings(
         this.ctx,

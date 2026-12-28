@@ -36,6 +36,7 @@ import {
   channelMessages,
   channels,
   chatGroups,
+  documents,
   goals,
   messages,
   nextauthAccounts,
@@ -46,6 +47,7 @@ import {
   userSettings,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../utils/documentBody';
 import { prepareLoopDeletion } from '../utils/loopDeletion';
 import { notTrashed } from '../utils/softDelete';
 import { hasLiveParentTopic } from '../utils/topicVisibility';
@@ -765,7 +767,8 @@ export class UserModel {
     if (await AgentTransferJobModel.hasPendingJobTouchingUser(db, id)) {
       throw new Error(AGENT_TRANSFER_PENDING_OWNER_DELETE);
     }
-    return db.transaction(async (tx) => {
+    let bodyDocumentIds: string[] = [];
+    const deleted = await db.transaction(async (tx) => {
       const deadline =
         options.transactionTimeoutMs === undefined
           ? undefined
@@ -830,11 +833,15 @@ export class UserModel {
       // otherwise hold it back through `environments.user_id`.
       await releaseProjectEnvironments(tx as unknown as LobeChatDatabase, { userId: id });
       await applyRemainingTimeout();
+      // The account cascade removes its documents; their stored bodies go after commit.
+      bodyDocumentIds = await listStoredBodyDocumentIds(tx, eq(documents.userId, id));
       const result = await tx.delete(users).where(eq(users.id, id));
       if (deadline !== undefined && Date.now() >= deadline)
         throw new Error('Account deletion transaction deadline exceeded');
       return result;
     });
+    await releaseDeletedDocumentBodies(bodyDocumentIds);
+    return deleted;
   };
 
   /**

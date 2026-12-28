@@ -7,6 +7,7 @@ import {
   type NewDocument,
 } from '../../../schemas';
 import type { Transaction } from '../../../type';
+import { inlineDocumentBody } from '../../../utils/documentBody';
 import { buildDocumentFilename } from '../filename';
 import { composeToolPolicyUpdate, normalizePolicy } from '../policy';
 import {
@@ -60,8 +61,8 @@ export async function updateEditorSnapshotIfUnchanged(
   const updated = await ctx.db
     .update(documents)
     .set({
+      ...inlineDocumentBody(next.editorData),
       content: next.content,
-      editorData: next.editorData,
       totalCharCount: stats.totalCharCount,
       totalLineCount: stats.totalLineCount,
     })
@@ -160,7 +161,7 @@ export function buildBackingDocumentUpdate(
   }
 
   if (editorData !== undefined) {
-    documentUpdate.editorData = editorData;
+    Object.assign(documentUpdate, inlineDocumentBody(editorData));
   }
 
   if (fileType !== undefined) {
