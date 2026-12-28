@@ -12,7 +12,9 @@ const WINDOWS_KEY = 'MetaLeft';
 /**
  * Rewrites a Mac viewer's keys for a Windows publisher: ⌘ holds Ctrl, so ⌘C copies; ⌘Tab becomes
  * Alt+Tab, with Alt held until ⌘ is let go so repeated Tabs cycle; ⌘Space taps the Windows key, as
- * Spotlight opens Start search. Control, Option and Shift pass through as Ctrl, Alt and Shift.
+ * Spotlight opens Start search. Control, Option and Shift pass through as Ctrl, Alt and Shift. Caps
+ * Lock on a Mac only says on (keydown) and off (keyup), while Windows toggles on each press, so each
+ * of its events becomes a whole press.
  * Everything that is not a key is sent as it is.
  */
 export const createWindowsKeys = (send: (input: ViewerInput) => void) => {
@@ -41,7 +43,14 @@ export const createWindowsKeys = (send: (input: ViewerInput) => void) => {
       }
       return;
     }
+    if (code === 'CapsLock') {
+      press(code, 'down');
+      press(code, 'up');
+      return;
+    }
     if (phase === 'up' && swallowed.delete(code)) return;
+    // A held key repeats its keydown: a shortcut already used up by the first one stays used up.
+    if (phase === 'down' && swallowed.has(code)) return;
     if (metaDown.size > 0 && phase === 'down') {
       if (code === 'Space') {
         hold(undefined);

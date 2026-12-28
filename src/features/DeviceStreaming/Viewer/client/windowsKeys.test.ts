@@ -90,4 +90,28 @@ describe('createWindowsKeys', () => {
     ];
     expect(run(...inputs).sent).toEqual(['mouse', 'wheel']);
   });
+
+  it('taps the Windows key once while ⌘Space is held and Space repeats', () => {
+    expect(
+      run(
+        key('MetaLeft'),
+        key('Space'),
+        key('Space'),
+        key('Space'),
+        key('Space', 'up'),
+        key('MetaLeft', 'up'),
+      ).sent,
+    ).toEqual(['ControlRight:down', 'ControlRight:up', 'MetaLeft:down', 'MetaLeft:up']);
+  });
+
+  it("taps Caps Lock for each of the Mac's Caps Lock events, which only say on and off", () => {
+    // Chromium on macOS sends keydown when Caps Lock turns on and keyup when it turns off;
+    // Windows toggles on every press, so each event becomes a whole press.
+    expect(run(key('CapsLock'), key('CapsLock', 'up')).sent).toEqual([
+      'CapsLock:down',
+      'CapsLock:up',
+      'CapsLock:down',
+      'CapsLock:up',
+    ]);
+  });
 });
