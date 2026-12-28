@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as S3Module from '@/server/modules/S3';
+
 import {
   documentAccess,
   documentProjection,
+  documentProjectionUploadUrl,
   documentRoomStatus,
   documentSeed,
 } from '../documentCollab';
@@ -22,6 +25,31 @@ vi.mock('@/server/services/pageCollab/seed', () => ({ buildPageSeed, getPageRoom
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => ({}) }));
 
 vi.mock('@/server/services/pageCollab', () => ({ persistPageState, resolveRoomAccess }));
+
+const { s3 } = vi.hoisted(() => ({
+  s3: {
+    configured: true,
+    createPreSignedUpload: vi.fn(),
+    deleteFile: vi.fn(),
+    getFileByteArray: vi.fn(),
+  },
+}));
+
+vi.mock('@/server/modules/S3', async (importOriginal) => {
+  const actual = await importOriginal<typeof S3Module>();
+  return {
+    FileS3: class {
+      createPreSignedUpload = s3.createPreSignedUpload;
+      deleteFile = s3.deleteFile;
+      getFileByteArray = s3.getFileByteArray;
+
+      constructor() {
+        if (!s3.configured) throw new Error('S3 environment variables are not set completely');
+      }
+    },
+    FileTooLargeError: actual.FileTooLargeError,
+  };
+});
 
 const buildContext = (options: {
   body?: unknown;
@@ -51,6 +79,20 @@ describe('documentAccess', () => {
     expect(resolveRoomAccess).not.toHaveBeenCalled();
   });
 
+  it('asks for the access of the Loro room when the room says it is one', async () => {
+    resolveRoomAccess.mockResolvedValue('edit');
+
+    await documentAccess(
+      buildContext({
+        headers: { 'X-Room-Crdt': 'loro' },
+        query: { documentId: 'doc_1', userId: 'u1' },
+      }),
+    );
+    await documentAccess(buildContext({ query: { documentId: 'doc_1', userId: 'u1' } }));
+
+    expect(resolveRoomAccess.mock.calls.map((call) => call[3])).toEqual(['loro', 'yjs']);
+  });
+
   it('returns the user access to the page', async () => {
     resolveRoomAccess.mockResolvedValue('view');
 
@@ -59,7 +101,7 @@ describe('documentAccess', () => {
     );
 
     expect(await res.json()).toEqual({ access: 'view' });
-    expect(resolveRoomAccess).toHaveBeenCalledWith({}, 'u1', 'doc_1');
+    expect(resolveRoomAccess).toHaveBeenCalledWith({}, 'u1', 'doc_1', 'yjs');
   });
 });
 
@@ -90,6 +132,23 @@ describe('documentProjection', () => {
     });
   });
 
+  it('persists the state of a Loro room as Loro', async () => {
+    const res = await documentProjection(
+      buildContext({
+        bytes: new Uint8Array([4, 5]),
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Room-Crdt': 'loro' },
+        query: { documentId: 'doc_1', epoch: 'e1' },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(persistPageState).toHaveBeenCalledWith({}, 'doc_1', new Uint8Array([4, 5]), {
+      crdt: 'loro',
+      history: { editorIds: undefined },
+      saveSource: 'autosave',
+    });
+  });
+
   it('persists without attribution when the room sends no actors', async () => {
     await project({ documentId: 'doc_1', update: '' });
 
@@ -106,6 +165,16 @@ describe('documentProjection', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
+  });
+
+  it('answers 403 ROOM_NOT_ALLOWED to a Yjs room of a page that moved to Loro', async () => {
+    const { PageRoomNotAllowedError } = await import('@/server/services/pageCollab/persist');
+    persistPageState.mockRejectedValue(new PageRoomNotAllowedError('doc_1'));
+
+    const res = await project({ documentId: 'doc_1', update: '' });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ROOM_NOT_ALLOWED' });
   });
 
   it('answers 409 PROJECTION_REJECTED when the projection would erase blocks the room holds', async () => {
@@ -195,6 +264,127 @@ describe('documentProjection', () => {
   });
 });
 
+describe('documentProjectionUploadUrl', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    s3.configured = true;
+    s3.createPreSignedUpload.mockResolvedValue({ url: 'https://s3.test/put?sig' });
+  });
+
+  const request = (query: Record<string, string>) =>
+    documentProjectionUploadUrl(buildContext({ query }));
+
+  it('requires a document', async () => {
+    expect((await request({})).status).toBe(400);
+    expect(s3.createPreSignedUpload).not.toHaveBeenCalled();
+  });
+
+  it('returns a private presigned PUT under the page and epoch', async () => {
+    const res = await request({ documentId: 'doc_1', epoch: 'e1' });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ key: expect.any(String), url: 'https://s3.test/put?sig' });
+    expect(body.key).toMatch(/^document-projections\/doc_1\/e1\/[\da-f-]{36}\.bin$/);
+    expect(s3.createPreSignedUpload).toHaveBeenCalledWith(body.key, undefined, { private: true });
+  });
+
+  it('hands out a new key for every upload', async () => {
+    const first = await (await request({ documentId: 'doc_1', epoch: 'e1' })).json();
+    const second = await (await request({ documentId: 'doc_1', epoch: 'e1' })).json();
+
+    expect(first.key).not.toBe(second.key);
+  });
+
+  it('answers a plain 404 without S3 so the room sends its state in the body', async () => {
+    s3.configured = false;
+
+    const res = await request({ documentId: 'doc_1', epoch: 'e1' });
+
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body.code).not.toBe('DOCUMENT_NOT_FOUND');
+    expect(body.error).not.toBe('Document not found');
+  });
+});
+
+describe('documentProjection by snapshot key', () => {
+  const key = 'document-projections/doc_1/e1/snap.bin';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    s3.configured = true;
+    s3.deleteFile.mockResolvedValue({});
+    persistPageState.mockResolvedValue(true);
+  });
+
+  const projectByKey = (snapshotKey: string, headers: Record<string, string> = {}) =>
+    documentProjection(
+      buildContext({
+        body: {},
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Room-Snapshot-Key': snapshotKey,
+          ...headers,
+        },
+        query: { documentId: 'doc_1', epoch: 'e1' },
+      }),
+    );
+
+  it('reads the room state from S3 and projects it as autosave', async () => {
+    s3.getFileByteArray.mockResolvedValue(new Uint8Array([1, 2, 3]));
+
+    const res = await projectByKey(key, { 'X-Room-Actors': JSON.stringify(['u1', 'agent:u1']) });
+
+    expect(res.status).toBe(200);
+    expect(s3.getFileByteArray).toHaveBeenCalledWith(key, expect.anything());
+    expect(persistPageState).toHaveBeenCalledWith({}, 'doc_1', new Uint8Array([1, 2, 3]), {
+      history: { editorIds: ['u1'] },
+      saveSource: 'autosave',
+    });
+    expect(s3.deleteFile).toHaveBeenCalledWith(key);
+  });
+
+  it('projects a snapshot larger than a request body may carry', async () => {
+    s3.getFileByteArray.mockResolvedValue(new Uint8Array(8 * 1024 * 1024));
+
+    const res = await projectByKey(key, { 'X-Room-Size-Bytes': String(8 * 1024 * 1024) });
+
+    expect(res.status).toBe(200);
+    expect(persistPageState).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a key under another page', async () => {
+    const res = await projectByKey('document-projections/doc_2/e1/snap.bin');
+
+    expect(res.status).toBe(400);
+    expect(s3.getFileByteArray).not.toHaveBeenCalled();
+    expect(persistPageState).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 SNAPSHOT_NOT_FOUND when nothing was uploaded under the key', async () => {
+    s3.getFileByteArray.mockRejectedValue(
+      Object.assign(new Error('missing'), { name: 'NoSuchKey' }),
+    );
+
+    const res = await projectByKey(key);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'SNAPSHOT_NOT_FOUND' });
+    expect(persistPageState).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 DOCUMENT_NOT_FOUND when the page is gone', async () => {
+    s3.getFileByteArray.mockResolvedValue(new Uint8Array([1]));
+    persistPageState.mockResolvedValue(false);
+
+    const res = await projectByKey(key);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
+  });
+});
+
 describe('documentSeed', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -227,6 +417,28 @@ describe('documentSeed', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
+  });
+
+  it('seeds a Loro room when the room asks with crdt=loro', async () => {
+    buildPageSeed.mockResolvedValue({
+      status: 'ok',
+      update: new Uint8Array([1]),
+      workspaceId: 'ws_1',
+    });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(200);
+    expect(buildPageSeed).toHaveBeenCalledWith({}, 'doc_1', 'loro');
+  });
+
+  it('answers 503 ROOM_BUSY while the page cannot leave its Yjs room yet', async () => {
+    buildPageSeed.mockResolvedValue({ status: 'busy' });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'ROOM_BUSY' });
   });
 
   it('answers 403 ROOM_NOT_ALLOWED for a page outside any workspace', async () => {

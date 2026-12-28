@@ -1,4 +1,4 @@
-import type { ChatTopicStatus, TaskStatus } from '@lobechat/types';
+import { type ChatTopicStatus, RequestTrigger, type TaskStatus } from '@lobechat/types';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 import { type AnyPgColumn, unionAll } from 'drizzle-orm/pg-core';
 import removeMarkdown from 'remove-markdown';
@@ -15,6 +15,7 @@ import {
 import type { LobeChatDatabase } from '../type';
 import { notShareVisitorTopic } from '../utils/shareVisitor';
 import { notTrashed } from '../utils/softDelete';
+import { topicLiveStatus, topicRunStartedAtColumn } from '../utils/topicRunStartedAt';
 import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
@@ -25,6 +26,8 @@ export interface RecentDbItem {
   metadata?: any;
   routeGroupId: string | null;
   routeId: string | null;
+  /** When the topic's current run started; `sidebar` feed only. */
+  runStartedAt?: Date | null;
   /**
    * Slug source for a task link — the deliberate `tasks.name`, never the
    * instruction. `title` coalesces the two for display, but a prompt body must
@@ -36,6 +39,8 @@ export interface RecentDbItem {
   status: TaskStatus | null;
   taskIdentifier?: string | null;
   title: string;
+  /** The topic's status as the topic lists show it; `sidebar` feed only. */
+  topicStatus?: ChatTopicStatus | null;
   type: 'topic' | 'document' | 'task';
   updatedAt: Date;
   /** The member who owns (created) this item — for author attribution in team views. */
@@ -60,6 +65,10 @@ const SYSTEM_TOPIC_TRIGGERS = [
 // Excluded so tool-owned document rows don't surface as generic recent docs;
 // only user-authored pages ('api') and legacy 'topic' rows remain.
 const TOOL_DOCUMENT_SOURCE_TYPES = ['agent', 'agent-signal', 'file', 'web'] as const;
+
+// Conversations a person holds with an agent, wherever they were started: the composer, or
+// `lh` (typed by the person, or by an agent splitting work into a conversation of its own).
+const SIDEBAR_TOPIC_TRIGGERS: string[] = [RequestTrigger.Chat, RequestTrigger.Cli];
 
 const TASK_FINAL_STATUSES = ['completed', 'canceled'];
 const TOPIC_INBOX_STATUSES: ChatTopicStatus[] = ['running', 'unread'];
@@ -98,7 +107,7 @@ export class RecentModel {
 
   queryRecent = async (
     limit: number = 10,
-    /** `sidebar`: the home sidebar's Recent — interactive chats (topics) only. */
+    /** `sidebar`: Recent in the web sidebar and the mobile app — conversations only. */
     types?: RecentDbItem['type'][] | 'sidebar',
     withTopicPreview?: boolean,
     mineOnly?: boolean,
@@ -191,7 +200,7 @@ export class RecentModel {
                 ? and(
                     or(isNull(topics.mode), eq(topics.mode, 'default')),
                     or(
-                      eq(topics.trigger, 'chat'),
+                      inArray(topics.trigger, SIDEBAR_TOPIC_TRIGGERS),
                       // Legacy chats have no trigger, as do automated task verifications.
                       and(
                         isNull(topics.trigger),
@@ -269,11 +278,12 @@ export class RecentModel {
     // Previews are fetched in a second batched query scoped to the final page
     // — inlining a correlated subquery in the topic arm would evaluate it for
     // every topic the user owns before the sort/limit prunes to `limit` rows.
-    const previewByTopicId = withTopicPreview
-      ? await this.queryLastAssistantPreviews(
-          rows.filter((row) => row.type === 'topic').map((row) => row.id),
-        )
-      : new Map<string, string>();
+    const topicIds = rows.filter((row) => row.type === 'topic').map((row) => row.id);
+    const [previewByTopicId, runStateByTopicId] = await Promise.all([
+      withTopicPreview ? this.queryLastAssistantPreviews(topicIds) : new Map<string, string>(),
+      // Home and the tray read running and unread topics from Inbox instead.
+      sidebar ? this.queryTopicRunStates(topicIds) : undefined,
+    ]);
 
     return rows.map((row) => {
       const preview = previewByTopicId.get(row.id) ?? null;
@@ -292,11 +302,35 @@ export class RecentModel {
         status: row.status,
         title: row.title,
         type: row.type,
+        ...runStateByTopicId?.get(row.id),
         // Fallback for a driver or decoder that stops handing timestamps back as Date.
         updatedAt: row.updatedAt instanceof Date ? row.updatedAt : new Date(row.updatedAt as any),
         userId: row.userId,
       };
     });
+  };
+
+  /** Read for the final page only: the run lookups would otherwise run for every topic. */
+  private queryTopicRunStates = async (
+    topicIds: string[],
+  ): Promise<Map<string, Pick<RecentDbItem, 'runStartedAt' | 'topicStatus'>>> => {
+    if (topicIds.length === 0) return new Map();
+
+    const rows = await this.db
+      .select({
+        id: topics.id,
+        runStartedAt: topicRunStartedAtColumn(this.db),
+        topicStatus: topicLiveStatus(this.db),
+      })
+      .from(topics)
+      .where(
+        and(
+          inArray(topics.id, topicIds),
+          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
+        ),
+      );
+
+    return new Map(rows.map(({ id, ...state }) => [id, state]));
   };
 
   private queryLastAssistantPreviews = async (topicIds: string[]): Promise<Map<string, string>> => {

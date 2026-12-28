@@ -46,7 +46,7 @@
     "alint": "alint",
     "alint:audit": "alint --config alint.audit.toml --format json --rule-concurrency 48 src packages",
     "alint:setup": "bun packages/alint/setup.ts",
-    "build": "bun run build:spa && bun run build:spa:auth && bun run build:spa:workbench && bun run build:spa:share && bun run build:spa:copy && bun run build:server",
+    "build": "bun run build:spa && bun run build:spa:mobile && bun run build:spa:auth && bun run build:spa:workbench && bun run build:spa:share && bun run build:spa:copy && bun run build:server",
     "build:artboard-viewer": "pnpm --filter @lobechat/artboard-viewer build",
     "build:canvas-runtime": "pnpm --filter @lobechat/canvas-runtime build",
     "build:docker": "pnpm run build:file-parse-worker && pnpm run build:spa && pnpm run build:spa:mobile && pnpm run build:spa:auth && pnpm run build:spa:workbench && pnpm run build:spa:share && cross-env WORKBENCH_REQUIRED=1 SHARE_REQUIRED=1 pnpm run build:spa:copy && pnpm --filter @lobechat/server build",
@@ -150,7 +150,6 @@
     "workflow:docs-cdn": "tsx ./scripts/docsWorkflow/autoCDN.ts",
     "workflow:i18n": "tsx ./scripts/i18nWorkflow/index.ts",
     "workflow:mdx": "tsx ./scripts/mdxWorkflow/index.ts",
-    "workflow:mobile-spa": "tsx scripts/mobileSpaWorkflow/index.ts",
     "workflow:readme": "tsx ./scripts/readmeWorkflow/index.ts",
     "workflow:reset-onboarding": "tsx ./scripts/resetOnboarding/index.ts",
     "workflow:seed-user-info": "tsx ./scripts/seedUserInfo/index.ts",
@@ -424,6 +423,7 @@
     "langfuse-core": "^3.38.20",
     "lexical": "catalog:",
     "local-replica": "^0.4.1",
+    "loro-crdt": "1.21.2",
     "lucide-react": "^1.31.0",
     "mammoth": "^1.12.1",
     "maplibre-gl": "^5.24.1",
@@ -634,7 +634,7 @@
     "@lexical/rich-text": "0.54.0",
     "@lexical/table": "0.54.0",
     "@lexical/utils": "0.54.0",
-    "@lobehub/editor": "7.5.2",
+    "@lobehub/editor": "7.7.0",
     "lexical": "0.54.0"
   }
 }

@@ -288,10 +288,14 @@ export default {
     'Archive “{{title}}”? Replies in progress will stop and the channel will take no new messages. Members can still read its history, and an owner or administrator can unarchive it at any time.',
   'archiveForbidden': 'Only the channel owner or an administrator can archive or unarchive.',
   'archiveSuccess': 'Channel archived',
+  'archiveSuccessInProject': 'Channel archived. Find it in Project Settings › Advanced.',
   'archiveThread': 'Archive thread',
   'archiveThreadSuccess': 'Thread archived',
   'renameThread': 'Rename thread',
   'archived': 'Archived',
+  'archivedChannels.description':
+    'Archived channels leave the sidebar. Their history stays readable.',
+  'archivedChannels.title': 'Archived channels',
   'archivedGroup': 'Archived · {{count}}',
   'archivedNotice':
     'This channel is archived. Its history stays readable, but it takes no new messages.',

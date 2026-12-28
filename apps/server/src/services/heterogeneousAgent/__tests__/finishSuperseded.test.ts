@@ -72,7 +72,11 @@ describe('HeterogeneousAgentService.heteroFinish — superseded', () => {
       report,
     );
 
-    expect(agentOperationModel.settleRunning).toHaveBeenCalledWith('op-old', 'interrupted');
+    expect(agentOperationModel.settleRunning).toHaveBeenCalledWith(
+      'op-old',
+      'interrupted',
+      undefined,
+    );
     // No error card on the reply the user already moved past.
     expect(persistenceHandler.finish).toHaveBeenCalledWith(
       expect.objectContaining({ error: undefined, result: 'interrupted' }),
@@ -96,7 +100,11 @@ describe('HeterogeneousAgentService.heteroFinish — superseded', () => {
       result: 'error',
     });
 
-    expect(agentOperationModel.settleRunning).toHaveBeenCalledWith('op-old', 'error');
+    expect(agentOperationModel.settleRunning).toHaveBeenCalledWith(
+      'op-old',
+      'error',
+      expect.objectContaining({ message: STALE_ERROR.message }),
+    );
     expect(end.data).toMatchObject({ reason: 'error', recordError: expect.anything() });
   });
 });

@@ -109,7 +109,7 @@ export const openPageFork = async (
 };
 
 // Mirrors the unexported `idToChar` in @lobehub/editor's LiteXML plugin.
-const liteXMLIdOf = (nodeKey: string) =>
+export const liteXMLIdOf = (nodeKey: string) =>
   ((Number(nodeKey) * 7211 + 1e6) % 1_679_616).toString(36).padStart(4, '0');
 
 // LiteXML id → an id from the node's Yjs item, identical in every fork of the room.

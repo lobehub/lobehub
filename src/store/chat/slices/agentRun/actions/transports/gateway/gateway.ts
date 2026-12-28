@@ -58,11 +58,13 @@ import {
 } from './execRequest';
 import type { ExecuteGatewayAgentParams } from './executeGatewayAgentParams';
 import { retireLocalRowIfServerSettled } from './externalProducerSettle';
+import type { ConnectGatewayParams, GatewayConnection } from './gatewayConnection';
 import { createGatewayEventBuffer } from './gatewayEventBuffer';
 import { createGatewayEventHandler } from './gatewayEventHandler';
 import { createGatewayEventRouter } from './gatewayEventRouter';
+import { retireSupersededOperations } from './gatewayHandoff';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
-import { interruptGatewayTaskOrThrow } from './gatewayStartRequest';
+import { interruptGatewayTaskOrThrow, waitForGatewayConnected } from './gatewayStartRequest';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
 import {
   type GatewayMuxIdentity,
@@ -84,124 +86,7 @@ type Setter = StoreSetter<ChatStore>;
 
 // ─── Types ───
 
-export interface GatewayConnection {
-  /**
-   * Cancellation is deliberately absent: the Gateway never carries a stop. The
-   * op DO ignores an `interrupt` frame on both protocol versions, and a stop
-   * also has to cancel device/hetero processes and settle the operation +
-   * topic rows — work only the server can do. Stopping a run goes through
-   * `cancelOperation`, whose handler calls `aiAgent.interruptTask`.
-   */
-  client: Pick<
-    AgentStreamClient,
-    'connect' | 'disconnect' | 'on' | 'reconnect' | 'sendToolResult' | 'updateToken'
-  >;
-  status: ConnectionStatus;
-  /** Invalidate callbacks before another transport takes over this subscription. */
-  supersede?: () => void;
-}
-
-export interface ConnectGatewayParams {
-  /**
-   * Present on the agent-share visitor surface. Routes the `auth_expired`
-   * token refresh through `shareChat.refreshGatewayToken` — the owner-scoped
-   * refresh cannot see the creator-owned share topic.
-   */
-  agentShareId?: string;
-  /**
-   * This tab started the run, so it is the one that executes the run's local
-   * `tool_execute` requests. `false` for a passive reconnect. Only the
-   * multiplexed transport carries it to the hub; the
-   * v1 per-operation socket is always the executor.
-   */
-  executor?: boolean;
-  /**
-   * Gateway WebSocket URL (e.g. https://agent-gateway.lobehub.com)
-   */
-  gatewayUrl: string;
-  /**
-   * Last event id this operation has already applied. Set when the stream is
-   * picked up from another transport, so the resume replays only what came
-   * after it instead of re-delivering events the run already handled.
-   */
-  lastEventId?: string;
-  /** Local runtime operation that owns this subscription (preserved across protocol fallback). */
-  localOperationId?: string;
-  /**
-   * Callback for each agent event received
-   */
-  onEvent?: (event: AgentStreamEvent) => void;
-  /**
-   * Called when the session completes (agent_runtime_end or session_complete).
-   *
-   * `succeeded` is true only for a clean `agent_runtime_end`; callers use it to
-   * avoid stomping the `unread` status a background completion writes (the
-   * completion's `markTopicUnread` and this terminal `active` write
-   * partition the cases by `succeeded && !viewing`).
-   *
-   * `completion` identifies a raw session close versus an authoritative terminal
-   * resume status. It is absent when auth failure or a terminal agent event drove
-   * cleanup.
-   *
-   * `terminalReceived` is true when a terminal agent event (`agent_runtime_end` /
-   * `error`) was processed — meaning the gateway event handler already completed
-   * the op via the shared run lifecycle, so `onSessionComplete` is pure transport
-   * cleanup. When false (terminal-missing: `session_complete` / `auth_failed` /
-   * token-refresh failure arrived with no terminal agent event), the callback must
-   * itself complete the op as the explicit fallback so it never sticks `running`.
-   *
-   * `authFailed` is true when the close was driven by the gateway rejecting auth
-   * (`auth_failed`, or a failed `auth_expired` token refresh) — an authoritative
-   * "this op no longer exists on the server" signal. Reconnect callers use it to
-   * distinguish a genuinely-dead op (clear the persisted marker) from a bare
-   * `resume_complete` terminal status, which can fire for a still-running op the
-   * gateway DO has no live session for (e.g. heterogeneous CC) and must NOT clear.
-   */
-  onSessionComplete?: (info: {
-    authFailed: boolean;
-    completion?: AgentStreamSessionCompletion;
-    succeeded: boolean;
-    terminalReceived: boolean;
-  }) => void;
-  /**
-   * Called when this operation's subscription ends WITHOUT its terminal frame
-   * ("silent end") — the socket dropped and will not redial, the DO's event
-   * buffer hibernated away, or a resumed op never replied with a status. The
-   * transport cannot tell that apart from a transient drop that will reconnect
-   * and finish, so it defers to the caller, which reconciles against the server's
-   * own reservation of the topic.
-   *
-   * Return `true` once the run is provably over: the transport then fires the
-   * terminal-missing `onSessionComplete`, so the op, the input state and the
-   * topic row settle through the one shared path. Return `false` (or omit the
-   * callback) to keep waiting — a reconnect or a later terminal frame will finish
-   * the run.
-   *
-   * A run retired this way settles as a NON-clean completion, exactly like the
-   * `auth_failed` close: without the terminal frame its outcome is unknown, so
-   * the topic is retired to `active` rather than `unread`. Losing a possible
-   * unread mark is the accepted price for never leaving the op stuck `running`.
-   */
-  onSilentEnd?: () => boolean | Promise<boolean>;
-  /**
-   * The operation ID returned by execAgent
-   */
-  operationId: string;
-  /**
-   * Enable resume buffering for reconnect scenarios (default: false)
-   */
-  resumeOnConnect?: boolean;
-  /**
-   * Auth token for the Gateway
-   */
-  token: string;
-  /**
-   * Topic this op runs against. Used to refresh the Gateway JWT via
-   * `aiAgentService.refreshGatewayToken(topicId)` when the server signals
-   * `auth_expired`. Every Gateway op has a topic, so this is required.
-   */
-  topicId: string;
-}
+export type { ConnectGatewayParams, GatewayConnection } from './gatewayConnection';
 
 const isSuccessfulGatewayCompletion = (params: {
   authFailed: boolean;
@@ -486,27 +371,7 @@ export class GatewayActionImpl {
     this.disconnectFromGateway(operationId);
 
     if (localOperationId) {
-      // Reconnect may already own a stream OR still be awaiting its token. Both
-      // lose ownership here. Retire only local operations; never interrupt or
-      // settle the server run that this replacement is about to consume.
-      const operations = Object.values(this.#get().operations ?? {});
-      const retired = new Set(
-        operations
-          .filter(
-            (op) =>
-              op.id !== localOperationId &&
-              op.type === 'execServerAgentRuntime' &&
-              op.metadata.serverOperationId === operationId,
-          )
-          .map((op) => op.id),
-      );
-      const retire = (id: string): void => {
-        if (id === localOperationId) return;
-        for (const child of operations.filter((op) => op.parentOperationId === id))
-          retire(child.id);
-        if (this.#get().operations[id]?.status === 'running') this.#get().completeOperation(id);
-      };
-      retired.forEach(retire);
+      retireSupersededOperations(this.#get, operationId, localOperationId);
     }
 
     let superseded = false;
@@ -2467,16 +2332,3 @@ export type GatewayAction = Pick<GatewayActionImpl, keyof GatewayActionImpl>;
  * published its own `runningOperation` / `running` status.
  */
 const LOCAL_RUN_SETTLE_MIN_AGE_MS = 30_000;
-
-const GATEWAY_CONNECT_WAIT_MS = 5000;
-
-/** Resolve once the connection reads `connected`, or after a bounded wait. */
-const waitForGatewayConnected = async (
-  readStatus: () => ConnectionStatus | undefined,
-): Promise<boolean> => {
-  const deadline = Date.now() + GATEWAY_CONNECT_WAIT_MS;
-  while (readStatus() !== 'connected' && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return readStatus() === 'connected';
-};

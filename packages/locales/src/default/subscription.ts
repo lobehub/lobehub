@@ -133,6 +133,9 @@ export default {
     'Subscription will end after {{canceledAt}}. A canceled legacy plan cannot be restored, but you can upgrade to a new plan anytime.',
   'currentPlan.management': 'Manage subscription',
   'currentPlan.notIncluded': 'Not included in current plan',
+  'currentPlan.oneTimeExpiringAlert.desc':
+    'Renew now to extend seamlessly after your current period — your limits and cloud machines stay uninterrupted.',
+  'currentPlan.oneTimeExpiringAlert.title': 'Your {{plan}} plan ends on {{date}}',
   'currentPlan.paymentExpired':
     'This subscription will expire on {{expiredAt}}, please plan your usage accordingly',
   'currentPlan.seeAllFeaturesAndComparePlans': 'See all features and compare plans',
@@ -859,22 +862,41 @@ export default {
   'plans.messageChannels.title': 'Message channels',
   'plans.messageChannels.wechat': 'WeChat channel',
   'plans.mostPicked': 'Most popular',
+  'oneTimeExpiryBanner.desc':
+    'Renew now to stack seamlessly after your current period — your limits and cloud machines stay uninterrupted.',
+  'oneTimeExpiryBanner.finalTitle': 'Your {{plan}} plan ends within 24 hours',
+  'oneTimeExpiryBanner.title': 'Your {{plan}} plan ends in {{days}} days',
   'plans.navs.monthly': 'Monthly',
   'plans.navs.monthlySwitchHint':
     'Changing plans during an annual billing cycle requires yearly billing. You can switch your current plan to monthly at next renewal.',
   'plans.navs.monthlyUnavailable': 'Monthly unavailable',
   'plans.navs.monthlyUnavailableTooltip':
     'Changing plans during an annual billing cycle requires yearly billing',
+  'plans.navs.payOnceSwitchHint':
+    'Switch your current plan to auto-renewal with $0 due today. Recurring billing begins on {{date}}.',
   'plans.navs.payonce': 'One-time',
   'plans.navs.viewYearlyPlans': 'View yearly plans',
   'plans.navs.yearly': 'Yearly',
   'plans.payonce.cancel': 'Cancel',
+  'plans.payonce.extendCheckoutNote':
+    'Extends your current plan until {{date}} with no interruption.',
   'plans.payonce.ok': 'Confirm selection',
   'plans.payonce.popconfirm':
-    'After one-time payment, you can upgrade anytime, but downgrade requires waiting for expiration. Storage pay-as-you-go is not supported. Please confirm your selection.',
+    'After one-time payment, you can renew or upgrade anytime, or switch to auto-renewal; downgrades wait for expiration. Storage pay-as-you-go is not supported. Please confirm your selection.',
+  'plans.payonce.renewAction': 'Renew',
+  'plans.payonce.renewDuration': 'Renew {{duration}}',
+  'plans.payonce.renewNow': 'Renew now',
   'plans.payonce.switchDuration': 'Switch to {{duration}}',
+  'plans.payonce.switchPlanOnPayOnceTooltip':
+    'Switch to auto-renewal on your current plan, or upgrade to a higher tier under One-time payment',
+  'plans.payonce.switchToSubscription': 'Switch to auto-renew',
+  'plans.payonce.switchToSubscriptionCheckoutNote':
+    '$0.00 due today. Your current {{plan}} plan continues uninterrupted, and auto-renewal begins on {{date}}.',
+  'plans.payonce.switchToSubscriptionHint': '$0 today · Auto-renews {{date}}',
+  'plans.payonce.switchToSubscriptionTooFar':
+    'Your current one-time plan extends more than 2 years ahead. You can switch to auto-renewal once less than 2 years remain.',
   'plans.payonce.tooltip':
-    'One-time payment only supports upgrading to a higher tier or longer duration',
+    'One-time payment supports renewing your current plan or upgrading to a higher tier',
   'plans.payonce.upgradeCheckoutCredit':
     'Includes {{credit}} credit from your current plan (list price {{original}}).',
   'plans.payonce.upgradeHint.blocked':
@@ -882,9 +904,11 @@ export default {
   'plans.payonce.upgradeHint.credit': '{{amount}} credit from your current plan applied',
   'plans.payonce.upgradeHint.error':
     "Couldn't load your upgrade price. Checkout shows the final amount",
+  'plans.payonce.upgradeHint.extend': 'Extends seamlessly until {{date}}',
   'plans.payonce.upgradeHint.fullPrice': 'Full price. Replaces your current plan',
   'plans.payonce.upgradeHint.noProration': "Days left on your current plan aren't credited",
   'plans.payonce.upgradeToYearly': 'Upgrade to yearly',
+  'plans.payonce.viewPayOncePlans': 'Upgrade with One-time',
   'plans.plan.enterprise.contactSales': 'Contact sales',
   'plans.plan.enterprise.title': 'Enterprise',
   'plans.plan.free.desc': 'For first-time users',
@@ -1168,6 +1192,8 @@ export default {
   'upgradePlan': 'Upgrade plan',
   'upgradePlans.desc':
     'Plan upgrade takes effect immediately after paying the difference. Start date inherits from previous plan.',
+  'upgradePlans.handoverTrialForfeitWarning':
+    'Confirming ends your remaining prepaid one-time period immediately with no proration credit and starts a new billing cycle today.',
   'upgradePlans.title': 'Upgrade to {{plan}}',
   'usage.credit.addon.used': 'Top-up balance',
   'usage.credit.desc': 'Usage for AI chat, image generation, speech synthesis',

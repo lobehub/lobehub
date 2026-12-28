@@ -141,6 +141,18 @@ const readAbandonmentHandoff = (
   return candidate as AbandonedSubAgentResume;
 };
 
+/**
+ * Every abandonment is a run that stopped making progress (gateway watchdog, a stale lease, an
+ * orphaned running row), so it carries its own code rather than the catch-all; the message keeps
+ * the prefix and reason that goal / task recovery match on.
+ */
+const buildAbandonmentError = (reason: string) => {
+  const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
+  const type = AgentRuntimeErrorType.OperationInactivityTimeout;
+  const error: ChatMessageError = { body: { message, reason }, message, type };
+  return { error, message, rowError: { message, type: String(type) } };
+};
+
 export class AbandonOperationService {
   private readonly coordinator: AgentRuntimeCoordinator;
   private readonly snapshotStore: ISnapshotStore | null;
@@ -244,7 +256,7 @@ export class AbandonOperationService {
         this.db,
         row.userId,
         row.workspaceId ?? undefined,
-      ).claimForAbandonment(operationId, reason);
+      ).claimForAbandonment(operationId, reason, buildAbandonmentError(reason).rowError);
       if (!claimed) {
         log('[%s] abandon skipped: operation settled before it could be claimed', operationId);
         result.abandoned = false;
@@ -275,15 +287,7 @@ export class AbandonOperationService {
       state.status === 'waiting_for_human' ||
       state.status === 'waiting_for_async_tool' ||
       state.status === 'waiting_for_client';
-    const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
-    // Every abandonment here is a run that stopped making progress (gateway watchdog, a stale
-    // lease, an orphaned running row), so it carries its own code rather than the catch-all;
-    // the message keeps the prefix and reason that goal / task recovery match on.
-    const error: ChatMessageError = {
-      body: { message, reason },
-      message,
-      type: AgentRuntimeErrorType.OperationInactivityTimeout,
-    };
+    const { error, message, rowError } = buildAbandonmentError(reason);
 
     // Synthesize a failed-step record at index = lastCompleted + 1 so consumers
     // see the operation ended at a step that never produced data.
@@ -424,7 +428,7 @@ export class AbandonOperationService {
           this.db,
           origin.userId,
           origin.workspaceId,
-        ).settleLive(operationId, 'error');
+        ).settleLive(operationId, 'error', rowError);
         // The dispatch above skips a sub-agent, whose run is measured all the same.
         await endRunMeter({
           lost: true,
@@ -632,15 +636,7 @@ export class AbandonOperationService {
 
     result.abandoned = true;
 
-    const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
-    // Every abandonment here is a run that stopped making progress (gateway watchdog, a stale
-    // lease, an orphaned running row), so it carries its own code rather than the catch-all;
-    // the message keeps the prefix and reason that goal / task recovery match on.
-    const error: ChatMessageError = {
-      body: { message, reason },
-      message,
-      type: AgentRuntimeErrorType.OperationInactivityTimeout,
-    };
+    const { error, rowError } = buildAbandonmentError(reason);
 
     // The `abandoned` pre-claim already wrote the terminal row; do not overwrite it.
     if (!preClaimedAbandoned) {
@@ -652,7 +648,7 @@ export class AbandonOperationService {
         ).recordCompletion(operationId, {
           completedAt: new Date(),
           completionReason: 'error',
-          error: { message, type: String(error.type) },
+          error: rowError,
           // A resumed claim may already carry the real counters —
           // `CompletionLifecycle` persists usage before the finalise mark
           // lands — so writing zeros here would erase the run's statistics.
@@ -786,7 +782,7 @@ export class AbandonOperationService {
           params: {
             agentId: op.agentId,
             completionReason: 'error',
-            error: { message, type: String(error.type) },
+            error: rowError,
             topicId: op.topicId,
           },
           userId: op.userId,

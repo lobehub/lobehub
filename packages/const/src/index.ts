@@ -27,6 +27,7 @@ export * from './lobehubSkill';
 export * from './message';
 export * from './meta';
 export * from './officialMcp';
+export * from './pageCollab';
 export * from './plugin';
 export * from './protocol';
 export * from './realtime';

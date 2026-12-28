@@ -122,7 +122,7 @@ export class HeteroSessionImporterRepo {
 
       // 1. find or create the topic by clientId within the active scope
       const [existingTopic] = await tx
-        .select({ id: topics.id, isDeleted: topics.isDeleted, metadata: topics.metadata })
+        .select({ id: topics.id, isDeleted: topics.isDeleted })
         .from(topics)
         .where(and(eq(topics.clientId, session.topicClientId), this.identityScopeWhere(topics)));
 
@@ -164,7 +164,9 @@ export class HeteroSessionImporterRepo {
         if (Object.keys(metadataPatch).length > 0)
           await tx
             .update(topics)
-            .set({ metadata: { ...existingTopic.metadata, ...metadataPatch } })
+            .set({
+              metadata: sql`coalesce(${topics.metadata}, '{}'::jsonb) || ${JSON.stringify(metadataPatch)}::jsonb`,
+            })
             .where(eq(topics.id, topicId));
       } else {
         topicId = idGenerator('topics');

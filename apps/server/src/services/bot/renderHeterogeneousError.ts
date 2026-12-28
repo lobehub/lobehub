@@ -33,6 +33,10 @@ const COPY: Record<HeteroErrorKind, { description: string; title: string }> = {
       'Ask the bot owner to install or repair {{agent}} on the device running this task.',
     title: 'Agent CLI unavailable',
   },
+  cli_outdated: {
+    description: 'Ask the bot owner to update {{agent}} on the device running this task.',
+    title: 'Agent CLI out of date',
+  },
   credit_limit: {
     description:
       'Ask the bot owner to add credits to the account used by {{agent}}, or switch models. Waiting for a quota reset will not restore these credits.',
