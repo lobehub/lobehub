@@ -275,6 +275,7 @@ describe('SkillResourceService', () => {
 
     it('uploads only the content no version stored before', async () => {
       const kept = Buffer.from('unchanged rules');
+      const changed = Buffer.from('tick 2');
       mockUploadBuffer.mockClear();
       mockCreateGlobalFile.mockClear();
       mockIsContentStored.mockImplementation(async (hash) => hash === sha256(kept));
@@ -283,14 +284,14 @@ describe('SkillResourceService', () => {
       const result = await service.storeResources(
         'zip-next',
         new Map([
-          ['learnings/LOG.md', Buffer.from('tick 2')],
+          ['learnings/LOG.md', changed],
           ['references/rules.md', kept],
         ]),
       );
       mockIsContentStored.mockResolvedValue(false);
 
       expect(mockUploadBuffer.mock.calls.map(([key]) => key)).toEqual([
-        'skills/source_files/zip-next/learnings/LOG.md',
+        `skills/source_files/blobs/${sha256(changed)}`,
       ]);
       expect(mockCreateGlobalFile).toHaveBeenCalledTimes(1);
       expect(result['references/rules.md']).toEqual({ fileHash: sha256(kept), size: kept.length });
@@ -338,38 +339,45 @@ describe('SkillResourceService', () => {
       });
     });
 
-    it('should pass correct metadata to createGlobalFile', async () => {
+    it('should pass content-addressed blob metadata to createGlobalFile', async () => {
       const service = new SkillResourceService({} as any, 'user-1');
-      const resources = new Map([['docs/guide.md', Buffer.from('# Guide')]]);
+      const data = Buffer.from('# Guide');
+      const hash = sha256(data);
+      const resources = new Map([['docs/guide.md', data]]);
 
-      await service.storeResources('zip123', resources);
+      await service.storeResources(null, resources);
 
       expect(mockCreateGlobalFile).toHaveBeenCalledWith(
         expect.objectContaining({
+          fileHash: hash,
           fileType: 'text/markdown',
           metadata: {
-            dirname: 'skills/source_files/zip123/docs',
-            filename: 'guide.md',
-            path: 'skills/source_files/zip123/docs/guide.md',
+            dirname: 'skills/source_files/blobs',
+            filename: hash,
+            path: `skills/source_files/blobs/${hash}`,
           },
-          url: 'skills/source_files/zip123/docs/guide.md',
+          url: `skills/source_files/blobs/${hash}`,
         }),
       );
     });
 
-    it('should pass correct metadata for root-level files', async () => {
+    it('should use the same content-addressed blob key regardless of path depth or zipHash', async () => {
       const service = new SkillResourceService({} as any, 'user-1');
-      const resources = new Map([['README.md', Buffer.from('# README')]]);
+      const data = Buffer.from('# README');
+      const hash = sha256(data);
+      const resources = new Map([['README.md', data]]);
 
       await service.storeResources('zip456', resources);
 
       expect(mockCreateGlobalFile).toHaveBeenCalledWith(
         expect.objectContaining({
+          fileHash: hash,
           metadata: {
-            dirname: 'skills/source_files/zip456',
-            filename: 'README.md',
-            path: 'skills/source_files/zip456/README.md',
+            dirname: 'skills/source_files/blobs',
+            filename: hash,
+            path: `skills/source_files/blobs/${hash}`,
           },
+          url: `skills/source_files/blobs/${hash}`,
         }),
       );
     });

@@ -308,6 +308,13 @@ export class FileService {
     return this.fileModel.findHashesStoredUnder(fileHashes, keyPrefix);
   }
 
+  /**
+   * Storage URLs for `fileHashes` recorded in `global_files`, in one query.
+   */
+  public async findUrlsByHashes(fileHashes: string[]): Promise<Map<string, string>> {
+    return this.fileModel.findUrlsByHashes(fileHashes);
+  }
+
   private async isStoredFileAvailable(url: string): Promise<boolean> {
     try {
       await this.getFileMetadata(url);

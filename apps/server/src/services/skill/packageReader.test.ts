@@ -114,4 +114,36 @@ describe('createPackageReader', () => {
     expect(result).toEqual(textOf(files));
     expect(log).toHaveBeenCalledOnce();
   });
+
+  it('batches hash-to-URL lookup in one query when reading blobs without a zip', async () => {
+    const pkg = createPackage(10);
+    const { files, objects, readByHash, resources } = pkg;
+    const findUrlsByHashes = vi.fn(
+      async (hashes: string[]) => new Map(hashes.map((hash) => [hash, `blobs/${hash}`])),
+    );
+    const readByUrl = vi.fn(async (url: string) => {
+      const hash = url.slice('blobs/'.length);
+      return objects.get(hash)!;
+    });
+
+    const read = await createPackageReader({
+      files: Object.values(resources),
+      findUrlsByHashes,
+      readByHash,
+      readByUrl,
+      zipFileHash: null,
+    });
+    const result = Object.fromEntries(
+      await Promise.all(
+        Object.entries(resources).map(
+          async ([path, meta]) => [path, Buffer.from(await read(meta)).toString()] as const,
+        ),
+      ),
+    );
+
+    expect(result).toEqual(textOf(files));
+    expect(findUrlsByHashes).toHaveBeenCalledTimes(1);
+    expect(readByUrl).toHaveBeenCalledTimes(10);
+    expect(readByHash).not.toHaveBeenCalled();
+  });
 });
