@@ -54,7 +54,10 @@ import {
   getShareGrantActivatedPluginIds,
   getShareGrantedExtensionIds,
 } from '@/business/server/agent-share/gate';
-import { isBrowserSignInAvailable } from '@/business/server/browserSignIn';
+import {
+  isBrowserSignInAvailable,
+  isSandboxBrowserAvailable,
+} from '@/business/server/browserSignIn';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
@@ -697,15 +700,15 @@ export const discoverTools = async (
         (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
           ?.enableAgentKnowledgeSpace === true,
     });
+    const browserUser = { userId: deps.userId, workspaceId: deps.workspaceId };
     const sandboxBrowserReady =
       !shareGate &&
       canUseDevice &&
       usesSandboxBrowser(executionPlan) &&
-      (await isSandboxAvailableForUser(deps.db, deps.userId));
+      (await isSandboxAvailableForUser(deps.db, deps.userId)) &&
+      (await isSandboxBrowserAvailable(browserUser));
     const manifestContext: BuiltinToolResolveContext = {
-      browserSignIn:
-        sandboxBrowserReady &&
-        (await isBrowserSignInAvailable({ userId: deps.userId, workspaceId: deps.workspaceId })),
+      browserSignIn: sandboxBrowserReady && (await isBrowserSignInAvailable(browserUser)),
       ...(botContext?.platform && {
         botPlatform: {
           id: botContext.platform,

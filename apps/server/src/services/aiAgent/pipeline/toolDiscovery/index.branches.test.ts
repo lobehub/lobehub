@@ -123,6 +123,15 @@ vi.mock('@/server/modules/Mecha', async (importOriginal) => {
   };
 });
 
+const { sandboxBrowser } = vi.hoisted(() => ({ sandboxBrowser: vi.fn() }));
+vi.mock('@/business/server/browserSignIn', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isSandboxBrowserAvailable: sandboxBrowser,
+}));
+vi.mock('@/server/services/sandbox/availability', () => ({
+  isSandboxAvailableForUser: vi.fn().mockResolvedValue(true),
+}));
+
 const skillManifest = (identifier: string) => ({
   api: [
     {
@@ -220,6 +229,7 @@ const lastEngineOptions = () =>
   vi.mocked(createServerAgentToolsEngine).mock.calls.at(-1)?.[1] as Record<string, any>;
 
 beforeEach(() => {
+  sandboxBrowser.mockReset().mockResolvedValue(true);
   deviceGatewayState.isConfigured = false;
   chatGroupState.roster = [];
   projectState.coordinatorAgentId = 'coordinator-1';
@@ -602,6 +612,18 @@ describe('discoverTools — device routing', () => {
       reason: 'no-online-device',
       target: 'auto',
     });
+  });
+
+  it('offers the browser of the sandbox only where the deployment does', async () => {
+    const sandboxRun = { agentConfig: { agencyConfig: { executionTarget: 'sandbox' } } };
+
+    await run({ ...sandboxRun, canUseDevice: true }).promise;
+    expect(lastEngineOptions().sandboxBrowserReady).toBe(true);
+    expect(sandboxBrowser).toHaveBeenCalledWith({ userId: 'user-1', workspaceId: undefined });
+
+    sandboxBrowser.mockResolvedValue(false);
+    await run({ ...sandboxRun, canUseDevice: true }).promise;
+    expect(lastEngineOptions().sandboxBrowserReady).toBe(false);
   });
 
   it('lists every online device in the RemoteDevice systemRole when none is routed', async () => {

@@ -1,8 +1,8 @@
 /**
- * Sign-ins for the browser of a conversation's sandbox (`lobe-browser` without a device). The
- * sandbox has no screen, so the user cannot sign in there; a deployment that can show them a
- * browser window overrides this module. The open-source build offers none, and the browser then
- * works signed out.
+ * The browser of a conversation's sandbox (`lobe-browser` without a device), and signing in to
+ * sites for it. The sandbox has no screen, so the user cannot sign in there; a deployment that can
+ * show them a browser window overrides this module. The open-source build offers none, and the
+ * browser then works signed out.
  */
 
 export interface BrowserSignInScope {
@@ -31,6 +31,15 @@ export interface BrowserSignIns {
   /** Writes the saved sign-ins as an `agent-browser` state file. */
   writeState: (params: BrowserSignInStateParams) => Promise<void>;
 }
+
+/**
+ * Whether runs of this user without a device may use the browser of their sandbox. Read while a run
+ * resolves its tools, so it must not throw.
+ */
+export const isSandboxBrowserAvailable = async (_user: {
+  userId: string;
+  workspaceId?: string;
+}): Promise<boolean> => true;
 
 /** Whether runs of this user are offered `signIn`. Read while a run resolves its tools. */
 export const isBrowserSignInAvailable = async (_user: {
