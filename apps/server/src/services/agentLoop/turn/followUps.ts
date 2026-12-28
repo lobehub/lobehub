@@ -25,7 +25,7 @@ import {
 import { readEndedRuns } from '../../aiAgent/steerQueue/leftBehind';
 import { unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
 import { type HostOperation, isEnded } from '../host/operation';
-import { followUpOf, forgetSteer, givenSteer, keepSteer } from '../host/steers';
+import { followUpOf, forgetSteer, givenSteer, keepSteer, steersReturned } from '../host/steers';
 import { findTurn } from './access';
 import { conflictOf } from './client';
 import { turnPrefix } from './identity';
@@ -277,6 +277,7 @@ export class TurnFollowUps {
     const operation = await this.newest(scope);
     if (!operation) return [];
     const { steers } = await this.services.view({ turnId: operation.id, visibility: 'owner' });
+    if (steers.length && (await steersReturned(this.services.store, operation.id))) return [];
     return Promise.all(steers.map((steer) => followUpOf(this.services.store, operation, steer)));
   }
 
