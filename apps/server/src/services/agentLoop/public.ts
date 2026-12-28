@@ -22,6 +22,7 @@ export {
   upgradeTopicHarness,
   type UpgradeTopicHarnessResult,
 } from './harness';
+export { unsupportedRequest } from './start/support';
 export { issueVisitorTicket } from './visitor';
 export { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
 export { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';

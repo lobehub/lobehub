@@ -133,6 +133,26 @@ describe('topic routes answer their documented payloads', () => {
     expect(await engineOfNewTopic().finally(() => (loop.deployment = undefined))).toBe('go-v1');
   });
 
+  it('PATCH /:id replaces the metadata a caller may set, and keeps the engine and the live turn', async () => {
+    const kept = {
+      harness: 'go-v1' as const,
+      harnessUpgrade: { at: '2026-01-01T00:00:00.000Z', by: USER, source: 'user' as const },
+      runningOperation: { assistantMessageId: 'msg_live', operationId: 'op_live' },
+    };
+    await db
+      .update(topics)
+      .set({ metadata: { ...kept, boundDeviceId: 'old-device' } })
+      .where(eq(topics.id, TOPIC));
+
+    await request(`/${TOPIC}`, {
+      body: { metadata: { workingDirectory: '/repo' } },
+      method: 'PATCH',
+    });
+
+    const [row] = await db.select().from(topics).where(eq(topics.id, TOPIC));
+    expect(row.metadata).toEqual({ ...kept, workingDirectory: '/repo' });
+  });
+
   it('GET /:topicId/threads', async () => {
     const page = await json(await request(`/${TOPIC}/threads`));
     expect(() => TopicThreadListSchema.parse(page)).not.toThrow();
