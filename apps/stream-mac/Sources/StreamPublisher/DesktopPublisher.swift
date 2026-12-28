@@ -87,6 +87,8 @@ public final class DesktopPublisher: @unchecked Sendable {
   var phoneNames: [String: String] = [:]
   /// adb's phone list, polled while a viewer that streams phones is here.
   var phoneWatch: DispatchSourceTimer?
+  /// Proxy apps' menu bars, kept current once asked for.
+  private var menuWatch: MenuWatch?
   var sentPhones: [AndroidEntry]?
   var aimd = AimdController(Bitrate.profile(.display, link: nil))
   var link: StreamLink?
@@ -172,6 +174,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       closeActive()
       activityTimer?.cancel()
     phoneWatch?.cancel()
+      menuWatch?.stop()
       windowStreams.closeAll()
       windowInput?.close()
       windowInput = nil
@@ -220,11 +223,13 @@ public final class DesktopPublisher: @unchecked Sendable {
       session.sendControl(.appIconData(.init(bundleId: app.bundleId, png: png)))
     case let .appMenu(app):
       guard desktopAllowed else { return }
-      // Read off the publisher's queue: a large menu bar takes a moment.
-      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-        guard let menus = AppMenus.read(bundleId: app.bundleId) else { return }
-        self?.queue.async { self?.session.sendControl(.appMenuData(.init(bundleId: app.bundleId, menus: menus))) }
+      if menuWatch == nil {
+        menuWatch = MenuWatch(queue: queue) { [weak self] menus in
+          guard let self, !self.closed else { return }
+          self.session.sendControl(.appMenuData(menus))
+        }
       }
+      menuWatch?.ask(app.bundleId)
     case let .menuAction(action):
       guard desktopAllowed else { return }
       DispatchQueue.global(qos: .userInitiated).async {

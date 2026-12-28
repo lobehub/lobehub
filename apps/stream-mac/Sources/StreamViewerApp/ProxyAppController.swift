@@ -28,7 +28,6 @@ public final class ProxyAppController: NSObject {
   private lazy var menuBar: RemoteMenuBar = {
     let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ProcessInfo.processInfo.processName
     let bar = RemoteMenuBar(appName: name)
-    bar.onRefresh = { [weak self] in self?.askForMenus() }
     bar.onPress = { [weak self] path, title in
       guard let self else { return }
       self.send(.menuAction(.init(bundleId: self.bundleId, path: path, title: title)))

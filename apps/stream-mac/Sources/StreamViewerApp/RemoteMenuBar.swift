@@ -3,23 +3,38 @@ import StreamProtocol
 
 /// A proxy app's menu bar (design "代理 app"): the remote app's menus as its own. The first is the
 /// app's menu, where Quit, Hide and Hide Others act here (Quit quits the remote app too); any other
-/// item picked is pressed on the other Mac. Opening a menu asks for the items' state again; what
-/// comes back while it is open updates it in place.
-final class RemoteMenuBar: NSObject, NSMenuDelegate {
+/// item picked is pressed on the other Mac. The other Mac sends the menus again when they change;
+/// while a menu is open they wait for it to close: replacing the bar under an open menu leaves that
+/// menu's windows on screen.
+final class RemoteMenuBar: NSObject {
   typealias Item = ControlMessage.MenuItem
-  var onRefresh: (() -> Void)?
   var onPress: ((_ path: [Int], _ title: String) -> Void)?
   var onQuit: (() -> Void)?
   private let appName: String
-  private var openMenus = 0
+  private var tracking = 0
   private var waiting: [Item]?
   private(set) var current: NSMenu?
+  private var observers: [NSObjectProtocol] = []
 
-  init(appName: String) { self.appName = appName }
+  init(appName: String) {
+    self.appName = appName
+    super.init()
+    let center = NotificationCenter.default
+    observers = [
+      center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] _ in
+        MainActor.assumeIsolated { self?.tracking += 1 }
+      },
+      center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
+        MainActor.assumeIsolated { self?.trackingEnded() }
+      },
+    ]
+  }
+
+  deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
   func show(_ menus: [Item]) {
-    if openMenus > 0, let current {
-      if !Self.update(current, with: menus, skipFirst: true) { waiting = menus }
+    if tracking > 0 {
+      waiting = menus
       return
     }
     let bar = menu(for: menus)
@@ -33,7 +48,6 @@ final class RemoteMenuBar: NSObject, NSMenuDelegate {
     let appItem = NSMenuItem()
     let appMenu = NSMenu(title: appName)
     appMenu.autoenablesItems = false
-    appMenu.delegate = self
     let own = menus.first?.items ?? []
     for (index, item) in own.enumerated() { appMenu.addItem(appMenuItem(item, path: [0, index])) }
     if !own.contains(where: Self.isQuit) {
@@ -70,7 +84,6 @@ final class RemoteMenuBar: NSObject, NSMenuDelegate {
   private func submenu(_ title: String, _ items: [Item], path: [Int]) -> NSMenu {
     let menu = NSMenu(title: title)
     menu.autoenablesItems = false
-    menu.delegate = self
     for (index, item) in items.enumerated() { menu.addItem(make(item, path: path + [index])) }
     return menu
   }
@@ -98,24 +111,6 @@ final class RemoteMenuBar: NSObject, NSMenuDelegate {
     }
   }
 
-  /// Puts the new state on the menus as they are; false when they no longer match (items came or went).
-  static func update(_ menu: NSMenu, with items: [Item], skipFirst: Bool = false) -> Bool {
-    let menuItems = skipFirst ? Array(menu.items.dropFirst()) : menu.items
-    let fresh = skipFirst ? Array(items.dropFirst()) : items
-    guard menuItems.count == fresh.count else { return false }
-    for (shown, item) in zip(menuItems, fresh) {
-      guard shown.isSeparatorItem == (item.separator == true) else { return false }
-      if shown.isSeparatorItem { continue }
-      if !skipFirst {
-        shown.title = item.title
-        shown.isEnabled = item.enabled
-        shown.state = item.checked == true ? .on : .off
-      }
-      if let submenu = shown.submenu, !update(submenu, with: item.items ?? []) { return false }
-    }
-    return true
-  }
-
   @objc private func pressed(_ sender: NSMenuItem) {
     guard let path = sender.representedObject as? [Int] else { return }
     onPress?(path, sender.title)
@@ -123,16 +118,10 @@ final class RemoteMenuBar: NSObject, NSMenuDelegate {
 
   @objc private func quitPressed() { onQuit?() }
 
-  func menuWillOpen(_ menu: NSMenu) {
-    openMenus += 1
-    if openMenus == 1 { onRefresh?() }
-  }
-
-  func menuDidClose(_ menu: NSMenu) {
-    openMenus = max(0, openMenus - 1)
-    if openMenus == 0, let waiting {
-      self.waiting = nil
-      show(waiting)
-    }
+  private func trackingEnded() {
+    tracking = max(0, tracking - 1)
+    guard tracking == 0, let waiting else { return }
+    self.waiting = nil
+    show(waiting)
   }
 }

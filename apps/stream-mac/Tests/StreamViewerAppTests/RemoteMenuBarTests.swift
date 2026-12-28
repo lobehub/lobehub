@@ -50,13 +50,20 @@ private let textEdit: [Item] = [
   #expect(pressed.count == 1)
 }
 
-@MainActor @Test func freshStateGoesOntoAnOpenMenuInPlaceUnlessItsItemsChanged() throws {
+@MainActor @Test func newMenusWaitWhileAMenuIsOpenAndReplaceTheBarOnceItCloses() throws {
   _ = NSApplication.shared
-  let bar = RemoteMenuBar(appName: "TextEdit").menu(for: textEdit)
+  let menuBar = RemoteMenuBar(appName: "TextEdit")
+  menuBar.show(textEdit)
+  let shown = try #require(NSApp.mainMenu)
+  // Replacing the bar under an open menu leaves that menu's windows on screen.
+  NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: shown)
   var fresh = textEdit
-  fresh[1].items?[1].enabled = true
-  #expect(RemoteMenuBar.update(bar, with: fresh, skipFirst: true))
-  #expect(bar.items[1].submenu?.items[1].isEnabled == true)
   fresh[1].items?.append(Item(title: "Export…", enabled: true))
-  #expect(!RemoteMenuBar.update(bar, with: fresh, skipFirst: true))
+  menuBar.show(fresh)
+  #expect(NSApp.mainMenu === shown)
+  #expect(shown.items[1].submenu?.items.count == 3) // and nothing changes in it meanwhile
+  NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: shown)
+  #expect(NSApp.mainMenu !== shown)
+  #expect(NSApp.mainMenu?.items[1].submenu?.items.count == 4)
 }
+
