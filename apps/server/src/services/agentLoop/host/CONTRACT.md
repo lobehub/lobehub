@@ -371,6 +371,8 @@ A route with `relay` set asks for it.
   `llm_executor_json` names it, for this call and those that follow. The request
   goes out again with `wait_until_ms`, so that a turn never waits longer than its
   first wait allowed. Of several clients one is accepted.
+- `switch_model` ends the wait as well. The request goes out to the new model, and
+  the time to wait begins anew if that one needs a device too.
 - A summary never waits: without a client the history goes out whole.
 - A child is asked for on the channel of its parent, which `llm_executor_json`
   names. A turn of a visitor gets `PermissionDenied`.

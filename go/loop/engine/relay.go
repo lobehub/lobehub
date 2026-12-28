@@ -210,6 +210,12 @@ func (t *turn) waitForClient(ctx context.Context, missing *noClientError) error 
 		return err
 	}
 	t.countCall(nil, t.Failed)
+	if t.amend.Model != nil {
+		// Another model was chosen in the meantime.
+		t.WaitUntil, t.Call, t.Failed = 0, nil, 0
+		t.happened(modelStep, js.Obj("error", errorOf(missing), "type", "error"))
+		return t.save(ctx, false)
+	}
 	t.Waiting = &waiting{ID: t.NewID(), Status: forClient, Since: t.millis(), Client: &clientWait{
 		Call: t.Call.Relay, Until: missing.wait.GetExpiresAtMs(), Expired: expired,
 	}}
@@ -231,7 +237,11 @@ func (t *turn) waitForClient(ctx context.Context, missing *noClientError) error 
 // over.
 func (t *turn) awaitClient(ctx context.Context) error {
 	switch w := t.Waiting.Client; {
-	case w.Ready:
+	case w.Ready, t.amend.Model != nil:
+		if t.amend.Model != nil {
+			// The wait was for the model before.
+			t.WaitUntil = 0
+		}
 		t.write(write{Answer: &store.Answer{ID: t.Answer}})
 		t.resumed()
 		return t.save(ctx, false)

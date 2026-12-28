@@ -447,6 +447,69 @@ func TestSwitchingToAndFromADevice(t *testing.T) {
 	}
 }
 
+// A message that arrives just when nobody takes the call does not break the
+// turn off.
+func TestAMessageArrivesBeforeTheWait(t *testing.T) {
+	w := newWorld(t)
+	w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+		w.signal("steer", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "steer", Text: "more"}}})
+		return device(noClient(time.Minute))(ctx, r, receive)
+	}, deviceSays("hello")}
+	w.start(w.relaying())
+	w.engine()
+	w.waitsForClient()
+	w.equal(w.relays[0].GetEpoch(), uint64(1))
+	w.equal(w.ready(w.relays[0].GetCallId()), ledger.Accepted)
+	event(w, func(e *loopv1.TurnEvent) *loopv1.Finished { return e.GetFinished() })
+	w.equal(w.relays[1].GetEpoch(), uint64(2))
+}
+
+// Whoever chooses another model does not want to wait for the first one. The
+// choice may also arrive while the first is still being asked.
+func TestSwitchingWhileNoClientIsThere(t *testing.T) {
+	for _, toDevice := range []bool{true, false} {
+		for _, asked := range []bool{true, false} {
+			t.Run(fmt.Sprintf("to a device %t, still asked %t", toDevice, asked), func(t *testing.T) {
+				w := newWorld(t)
+				r := w.relaying()
+				next := &loopv1.ModelRoute{Provider: "p2", Model: "m2", CardJson: `{"id":"m2","providerId":"p2"}`}
+				if toDevice {
+					next.Relay = &loopv1.Relay{RuntimeProvider: "lmstudio"}
+				} else {
+					w.replies = []reply{says("done")}
+				}
+				choose := func() {
+					w.signal("switch", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{Route: next}}})
+				}
+				w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+					if asked {
+						choose()
+						time.Sleep(200 * time.Millisecond) // The turn hears of it.
+					}
+					return device(noClient(time.Minute))(ctx, r, receive)
+				}, deviceSays("done")}
+				w.start(r)
+				w.engine()
+				if !asked {
+					w.waitsForClient()
+					w.until("free slot", func() bool { return w.free() })
+					choose()
+				}
+				w.finished("done", "done")
+				relays := 1
+				if toDevice {
+					relays = 2
+					w.equal(w.relays[1].GetRuntimeProvider(), "lmstudio")
+					// The time to wait begins anew with another model.
+					w.equal(w.relays[1].GetWaitUntilMs(), 0)
+				}
+				w.equal(len(w.relays), relays)
+				w.is(`{"m":"m2","c":"done","e":null}`, `SELECT jsonb_build_object('m', model, 'c', content, 'e', error) FROM messages WHERE id = 'a1'`)
+			})
+		}
+	}
+}
+
 // History is summarized on the device as well. Without one the request goes
 // out whole, and waits.
 func TestADeviceSummarizes(t *testing.T) {

@@ -374,7 +374,10 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 				t.Failed++
 			}
 			t.asked("failed", completion, err)
-			return nil, t.waitForClient(ctx, missing)
+			if err = t.waitForClient(ctx, missing); err == nil {
+				err = errChanged // Something arrived, so the turn looks at it first.
+			}
+			return nil, err
 		}
 		if err = t.retry(ctx, p, completion, err); err != nil {
 			return nil, err
