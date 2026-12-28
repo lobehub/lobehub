@@ -12,7 +12,7 @@ import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
-import { agentDocuments, agents } from '@/database/schemas';
+import { agentDocuments, agents, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { redisService } from '@/server/services/redis';
 
@@ -50,6 +50,7 @@ const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 /** More than the prompt lists, and more than a list from before may have. */
 const many = 260;
+const seededAt = new Date('2026-01-01T00:00:00Z');
 const first = 'The plan is to add six and seven.';
 
 describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout: 120_000 }, () => {
@@ -64,7 +65,7 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
 
   /**
    * A higher number is more recent, and the prompt lists the most recent ones. It
-   * names their IDs, so both engines get the same.
+   * names their IDs, so both engines get the same. All are older than the conversation.
    */
   const seed = async (db: LobeChatDatabase) => {
     await db.execute(sql`
@@ -79,8 +80,8 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
     await db.execute(sql`
       INSERT INTO agent_documents
         (id, agent_id, document_id, policy_load, created_at, updated_at, user_id)
-      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${now.toISOString()},
-        ${now.toISOString()}::timestamptz + n * interval '1 second', ${userId}
+      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${seededAt.toISOString()},
+        ${seededAt.toISOString()}::timestamptz + n * interval '1 second', ${userId}
       FROM generate_series(0, ${many - 1}::int) n
     `);
   };
@@ -112,6 +113,12 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
       },
     ],
   ] as const;
+  /**
+   * The next question starts with a new list of documents. While the cache of the
+   * vendor may still hold the old one, a note tells what became of it instead.
+   */
+  const waitADay = (db: LobeChatDatabase) =>
+    db.update(messages).set({ createdAt: sql`${messages.createdAt} - interval '1 day'` });
   const goOn = async ({ send, until }: Stage) => {
     await send({
       clientIds: players.newIds(),
@@ -166,7 +173,12 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
 
   /** The model reads a note that is too old to be listed. */
   const reading = (index: number, ...replies: Reply[]) => {
-    const read = { args: { id: '' }, id: 'call_2', name: 'lobe-agent-documents____readDocument' };
+    const read = {
+      // As XML, each paragraph gets a random ID.
+      args: { format: 'markdown', id: '' },
+      id: 'call_2',
+      name: 'lobe-agent-documents____readDocument',
+    };
     const activated = { identifiers: ['lobe-agent-documents'] };
     return {
       prepare: async (db: LobeChatDatabase) => {
@@ -184,12 +196,14 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
   const last = ({ requests }: { requests: { body: string }[] }) => requests.at(-1)!.body;
 
   it.each([
-    ['that a tool showed', 3, false],
+    ['that a tool showed', 3, false, false],
     // Only in the text of the other.
-    ['that a tool result named', 5, false],
-    ['that the prompt listed', many - 1, false],
-    ['that the model never saw', 0, true],
-  ])('goes on after the user lost a note %s', async (_name, lost, stays) => {
+    ['that a tool result named', 5, false, false],
+    ['that the prompt listed', many - 1, false, false],
+    ['that the model never saw', 0, true, true],
+    // The note about the changes would name it.
+    ['that the model never saw, right after the answer', 0, false, true],
+  ])('goes on after the user lost a note %s', async (_name, lost, later, unseen) => {
     const played = await players.compare(() => ({
       ...reading(3, { text: first }, { text: 'It is 13.' }),
       act: async (stage) => {
@@ -197,13 +211,14 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
         const { found } = await kept(stage.db);
         const sources = new Set([...found.values()].flatMap(({ sourceIds }) => sourceIds));
         expect(sources).toContain(`document:${await bindingOf(stage.db, 5)}`);
-        expect(sources.has(`document:${await bindingOf(stage.db, lost)}`)).toBe(!stays);
+        expect(sources.has(`document:${await bindingOf(stage.db, lost)}`)).toBe(!unseen);
         await lose(stage.db, lost);
+        if (later) await waitADay(stage.db);
         await goOn(stage);
       },
     }));
     expect(played.requests[2].body).toContain('The text of note 3');
-    expect(last(played).includes(first)).toBe(stays);
+    expect(last(played).includes(first)).toBe(later);
   });
 
   describe.each(losses)('a note that %s', (_name, lose) => {
@@ -316,15 +331,17 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
         await until('done');
         const ids = await lengthen(db);
         await moveTopic();
-        await lose(db, lost);
         await goOn(stage);
         const { found } = await kept(db);
         seen(
           ids.map((id) => {
             const { injectedSourcesOnly, sourceIds } = found.get(id)!;
-            return { injectedSourcesOnly, sources: sourceIds.length };
+            const documents = sourceIds.filter((source) => source.startsWith('document:'));
+            return { documents: documents.length, injectedSourcesOnly };
           }),
         );
+        await lose(db, lost);
+        await waitADay(db);
         await goOn(stage);
       },
       prepare: seed,
@@ -334,12 +351,14 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
     it.each([
       ['never saw', 0, true],
       ['saw', many - 1, false],
-    ])('is shortened, and the user loses one that the model %s', async (_case, lost, stays) => {
+    ])('is shortened before the user loses one that the model %s', async (_case, lost, stays) => {
       const seen: unknown[] = [];
       const played = await players.compare(() => long(lost, (snapshots) => seen.push(snapshots)));
-      for (const { body } of played.requests.slice(1)) expect(body.includes(first)).toBe(stays);
       expect(seen[1]).toEqual(seen[0]);
-      expect(seen[0]).toEqual([{ injectedSourcesOnly: true, sources: 100 }]);
+      expect(seen[0]).toEqual([{ documents: 100, injectedSourcesOnly: true }]);
+      expect(played.requests).toHaveLength(3);
+      expect(played.requests[1].body).toContain(first);
+      expect(last(played).includes(first)).toBe(stays);
     });
   });
 

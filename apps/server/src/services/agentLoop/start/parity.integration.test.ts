@@ -201,7 +201,8 @@ vi.mock('@/server/services/toolExecution/serverRuntimes/conversationSandbox', ()
     sandbox: {
       callTool: async (_name: string, { command }: { command: string }) => {
         const [, batch] = /printf '%s' '(\[.*\])' \| agent-browser/.exec(command)!;
-        const commands: string[][] = JSON.parse(batch);
+        // A quote inside the argument is closed, escaped and opened again.
+        const commands: string[][] = JSON.parse(batch.replaceAll(String.raw`'\''`, "'"));
         inSandbox.commands.push(...commands);
         const results = commands.map((command) => ({
           command,
