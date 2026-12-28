@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -100,6 +101,24 @@ func TestALostLeaseIsNoCrash(t *testing.T) {
 	}
 	f.ok(c.Excuse(f.ctx))
 	if c = f.claimed(l); c.Crashes != 1 {
+		t.Fatalf("%d crashes", c.Crashes)
+	}
+}
+
+// Redis renewed the lease, but the worker did not hear of it and gave up.
+func TestAWorkerGivesUpWhatRedisStillRenewed(t *testing.T) {
+	f := setup(t)
+	l := New(f.db, Config{Deployment: f.dep, Worker: "w", Waits: []time.Duration{time.Hour}})
+	f.start(l, "t")
+	c := f.claimed(l)
+	f.ok(c.Excuse(f.ctx))
+	if _, err := c.Renew(f.ctx, false); !errors.Is(err, ErrLost) {
+		t.Fatal(err)
+	}
+	if h := f.check(l, "t"); h.Repaired {
+		t.Fatal("a list did not follow")
+	}
+	if c = f.claimed(l); c.Crashes != 0 {
 		t.Fatalf("%d crashes", c.Crashes)
 	}
 }

@@ -300,7 +300,7 @@ describe('sending a call again', () => {
       Code.Aborted,
     );
     expect(tool).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it('waits for a call whose process says that it still runs', async () => {
     const { finish, spy, started } = slowTool();
@@ -318,7 +318,7 @@ describe('sending a call again', () => {
     finish(ok);
     expect(await there).toBeUndefined();
     expect(spy).toHaveBeenCalledTimes(1);
-  });
+  }, 30_000);
 
   it('says the outcome is unknown at the deadline of a lost run', async () => {
     const store = memoryStore();

@@ -64,7 +64,9 @@ export async function untoldEnds(db: LobeChatDatabase, deploymentId: string): Pr
     const body = hooks?.find((hook) =>
       ['group-member-bridge', 'sub-agent-bridge'].includes(hook.id),
     )?.webhook?.body;
-    const bridge = { ...body, operationId: id, reason: reason ?? status } as Bridge;
+    // The receiver knows no reason for a run that was given up.
+    const why = status === 'abandoned' ? 'error' : (reason ?? status);
+    const bridge = { ...body, operationId: id, reason: why } as Bridge;
     return body && rowOf(bridge) ? [{ ...owner, bridge, id }] : [];
   });
   if (ends.length === 0) return [];

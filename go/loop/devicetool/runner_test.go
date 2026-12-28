@@ -337,7 +337,8 @@ func TestGatewayWithoutDevices(t *testing.T) {
 	call.DispatchId = "call-2"
 	w.route(call, route{Owner: w.access.owner, By: "before"})
 	w.hosted = nil
-	if got := run(); connect.CodeOf(got.err) != connect.CodeUnavailable || len(w.hosted) != 0 {
+	// It started, so the engine does not wait for it without an end.
+	if got := run(); connect.CodeOf(got.err) != connect.CodeUnknown || len(w.hosted) != 0 {
 		t.Error(got, w.hosted)
 	}
 	w.sent(0)
@@ -889,11 +890,13 @@ func TestLongCommand(t *testing.T) {
 	}
 	next := request(localSystem, "runCommand", `{"command":"make","description":"Build it"}`)
 	next.Continuation = parked.GetContinuation()
-	r := w.runner()
+	// A gateway without devices knows nothing of it, and it is asked for again.
+	r, unknown := w.runner(), (*loopv1.Deferred)(nil)
 	r.Absent = absent
-	if err := r.ExecuteTool(t.Context(), next, nil); connect.CodeOf(err) != connect.CodeUnavailable {
-		t.Error("a gateway without devices looked after the command", err)
+	if err := r.ExecuteTool(t.Context(), next, func(event *loopv1.ExecuteToolEvent) error { unknown = event.GetDeferred(); return nil }); err != nil || unknown == nil {
+		t.Fatal(unknown, err)
 	}
+	next.Continuation = unknown.GetContinuation()
 	still := w.run(next).deferred()
 	if still == nil || still.GetRequestJson() != "" {
 		t.Fatal(still)
@@ -914,7 +917,12 @@ func TestCommandThatNeverEnds(t *testing.T) {
 	p := parked{Owner: Enrollment{UserID: "alice"}, Began: time.Now().Add(-31 * time.Minute).UnixMilli(), Card: js.Obj("asyncShell", js.Obj("commandId", "sh_1", "timeoutMs", float64(shellTime)), "status", "pending")}
 	late := request(localSystem, "runCommand", `{"command":"make"}`)
 	late.Continuation, _ = json.Marshal(p)
-	expect(t, w.run(late), "Command did not finish within 30 minutes (shell_id: sh_1). It may still be running on the device — use getCommandOutput to check on it, or killCommand to stop it.", false, `"type":"timeout"`)
+	for _, one := range []func(context.Context) bool{nil, absent} {
+		r, got := w.runner(), reply{}
+		r.Absent = one
+		got.err = r.ExecuteTool(t.Context(), late, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+		expect(t, got, "Command did not finish within 30 minutes (shell_id: sh_1). It may still be running on the device — use getCommandOutput to check on it, or killCommand to stop it.", false, `"type":"timeout"`)
+	}
 	w.sent(0)
 }
 

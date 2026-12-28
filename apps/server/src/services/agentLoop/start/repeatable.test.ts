@@ -66,6 +66,13 @@ describe('repeatableTools', () => {
     ]);
   });
 
+  it('leaves out a wait that takes the message it finds', async () => {
+    const mail = manifest('builtin-agent-mail', ['readMessage', 'waitForMessage']);
+    expect(
+      await repeatableTools(db, stateOf({ manifestMap: { 'builtin-agent-mail': mail } })),
+    ).toEqual([{ apis: ['readMessage'], identifier: 'builtin-agent-mail' }]);
+  });
+
   it('covers a tool that the run only activates later', async () => {
     const skills = manifest('builtin-skills', ['readReference', 'runCommand']);
 

@@ -117,6 +117,12 @@ it('tells the end of an external member of a group', async () => {
   });
 });
 
+it('tells of a child that was given up as a failure', async () => {
+  await end(6, { completionReason: 'lease_expired', status: 'abandoned' });
+  const [untold] = await untoldEnds(db, deploymentId);
+  expect(untold.bridge.reason).toBe('error');
+});
+
 it('gives the notice of the child five minutes', async () => {
   await end(4);
   expect(await untoldEnds(db, deploymentId)).toEqual([]);
