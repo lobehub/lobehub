@@ -4,11 +4,13 @@ import { BRANDING_NAME } from '@lobechat/business-const';
 import { type DeviceClient, usesSandboxBrowser } from '@lobechat/types';
 import debug from 'debug';
 
+import { isSandboxBrowserAvailable } from '@/business/server/browserSignIn';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import { resolveDeviceClientKind } from '@/server/services/deviceGateway/deviceChannels';
 import { FileService } from '@/server/services/file';
 
+import { type ToolExecutionContext } from '../types';
 import { createSandboxBrowserRuntime } from './browserSandbox';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
@@ -160,13 +162,35 @@ const buildUnverifiedCliBrowserResult = (deviceId: string, reason: string) => {
 
 type BrowserTarget = DeviceClient[] | 'unsupported' | { unverified: string };
 
+// No active device: `activeDeviceId` is legitimately empty in device-capable
+// runs (never bound yet, or the device dropped offline mid-run and the plan
+// re-resolved to `device-unrouted`). Historically this guard threw a bare
+// error string with no recovery path — the model kept stalling on it (see
+// agent vent reports). Return a structured, actionable result per API call
+// instead: the model is told exactly how to recover (activate a device, or
+// ask the user to reconnect) rather than hitting an opaque failure.
+const createNoDeviceRuntime = ({ toolManifestMap }: ToolExecutionContext) => {
+  const noDevice = buildNoActiveDeviceResult('Browser device proxy', {
+    remoteDeviceToolAvailable: toolManifestMap
+      ? REMOTE_DEVICE_TOOL_IDENTIFIER in toolManifestMap
+      : true,
+  });
+
+  const proxy: Record<string, (args: any) => Promise<any>> = {};
+  for (const api of BrowserManifest.api) {
+    proxy[api.name] = async () => noDevice;
+  }
+  return proxy;
+};
+
 export const browserRuntime: ServerRuntimeRegistration = {
   factory: (context) => {
     if (!context.userId) {
       throw new Error('userId is required for Browser device proxy execution');
     }
     const { activeDeviceId, agentShareVisitor, executionPlan, serverDB, topicId, userId } = context;
-    // A run without any of the user's machines works in the browser of its own sandbox.
+    // A run without any of the user's machines works in the browser of its own sandbox. Asked here
+    // too: an agent in custom mode names its tools itself, past the rules of tool discovery.
     if (
       !activeDeviceId &&
       !agentShareVisitor &&
@@ -175,28 +199,16 @@ export const browserRuntime: ServerRuntimeRegistration = {
       serverDB &&
       topicId
     )
-      return createSandboxBrowserRuntime({ ...context, serverDB, topicId, userId });
+      return isSandboxBrowserAvailable({
+        userId,
+        workspaceId: context.workspaceId,
+      }).then((available) =>
+        available
+          ? createSandboxBrowserRuntime({ ...context, serverDB, topicId, userId })
+          : createNoDeviceRuntime(context),
+      );
 
-    // No active device: `activeDeviceId` is legitimately empty in device-capable
-    // runs (never bound yet, or the device dropped offline mid-run and the plan
-    // re-resolved to `device-unrouted`). Historically this guard threw a bare
-    // error string with no recovery path — the model kept stalling on it (see
-    // agent vent reports). Return a structured, actionable result per API call
-    // instead: the model is told exactly how to recover (activate a device, or
-    // ask the user to reconnect) rather than hitting an opaque failure.
-    if (!context.activeDeviceId) {
-      const noDevice = buildNoActiveDeviceResult('Browser device proxy', {
-        remoteDeviceToolAvailable: context.toolManifestMap
-          ? REMOTE_DEVICE_TOOL_IDENTIFIER in context.toolManifestMap
-          : true,
-      });
-
-      const proxy: Record<string, (args: any) => Promise<any>> = {};
-      for (const api of BrowserManifest.api) {
-        proxy[api.name] = async () => noDevice;
-      }
-      return proxy;
-    }
+    if (!activeDeviceId) return createNoDeviceRuntime(context);
     if (!context.agentId) {
       throw new Error('agentId is required for Browser device proxy execution');
     }

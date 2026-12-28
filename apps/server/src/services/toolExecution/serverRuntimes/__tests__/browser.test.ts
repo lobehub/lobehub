@@ -25,6 +25,14 @@ vi.mock('@/server/services/file', () => ({
   }),
 }));
 
+const mockSandboxBrowserAvailable = vi.fn();
+vi.mock('@/business/server/browserSignIn', () => ({
+  isSandboxBrowserAvailable: (...args: unknown[]) => mockSandboxBrowserAvailable(...args),
+}));
+
+const sandboxRuntime = { navigate: vi.fn() };
+vi.mock('../browserSandbox', () => ({ createSandboxBrowserRuntime: () => sandboxRuntime }));
+
 // Import after mock setup
 const { browserRuntime } = await import('../browser');
 
@@ -42,6 +50,38 @@ describe('browserRuntime', () => {
     vi.clearAllMocks();
     mockQueryDeviceList.mockResolvedValue([]);
     mockReadDeviceSystemInfo.mockResolvedValue({ ok: true, systemInfo: {} });
+  });
+
+  describe('without a device', () => {
+    const context = {
+      executionPlan: { kind: 'sandbox', target: 'sandbox' },
+      serverDB: personalAgentServerDB,
+      toolManifestMap: {},
+      topicId: 'tpc-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    } as unknown as ToolExecutionContext;
+
+    it('works in the sandbox where the deployment offers it', async () => {
+      mockSandboxBrowserAvailable.mockResolvedValue(true);
+
+      expect(await browserRuntime.factory(context)).toBe(sandboxRuntime);
+      expect(mockSandboxBrowserAvailable).toHaveBeenCalledWith({
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      });
+    });
+
+    // Custom mode names its tools itself, so discovery cannot take the browser away.
+    it('stays out of the sandbox where the deployment does not', async () => {
+      mockSandboxBrowserAvailable.mockResolvedValue(false);
+
+      const runtime = await browserRuntime.factory(context);
+      const result = await runtime.navigate({ url: 'https://example.com' });
+
+      expect(result.success).toBe(false);
+      expect(sandboxRuntime.navigate).not.toHaveBeenCalled();
+    });
   });
 
   describe('device client kind', () => {
