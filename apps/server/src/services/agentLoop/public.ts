@@ -13,7 +13,17 @@ import {
 import { turnServices } from './turn/services';
 import { stopForVisitor, stopTurn as stop } from './turn/stop';
 
+export {
+  type HarnessActor,
+  HarnessChangeError,
+  type HarnessChangeRefusal,
+  setAgentHarness,
+  type SetAgentHarnessResult,
+  upgradeTopicHarness,
+  type UpgradeTopicHarnessResult,
+} from './harness';
 export { issueVisitorTicket } from './visitor';
+export { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
 export { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 export const decideForVisitor = (db: LobeChatDatabase, params: VisitorDecisionParams) =>

@@ -25,11 +25,11 @@ export const duplicateTopic = async (
   scope: TopicRepositoryScope,
   topicId: string,
   newTitle?: string,
-  options?: { upToMessageId?: string },
+  options?: { followAgentEngine?: boolean; upToMessageId?: string },
 ) => {
   return scope.db.transaction(async (tx) => {
     // find original topic
-    const source = await readCopySource(tx, scope, topicId);
+    const source = await readCopySource(tx, scope, topicId, options?.followAgentEngine);
 
     if (!source) {
       throw new Error(`Topic with id ${topicId} not found`);

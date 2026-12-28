@@ -78,8 +78,6 @@ export async function openWorker({
   ];
   const deployment = {
     LOOP_DEPLOYMENT_ID: `parity-${Date.now()}`,
-    LOOP_ENABLED_AGENTS: [],
-    LOOP_ENABLED_USERS: [],
     LOOP_GATEWAY_JWT_SECRET: 'gateway-ticket-secret-of-the-parity-test',
     LOOP_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
     LOOP_SERVICE_TOKEN: 'service-token-of-the-parity-test-worker',
@@ -92,8 +90,6 @@ export async function openWorker({
     ...deployment,
     INTERNAL_RPC_PORT: String(hostPort),
     INTERNAL_RPC_TOKENS: `loop=${hostToken}`,
-    LOOP_ENABLED_AGENTS: '',
-    LOOP_ENABLED_USERS: '',
   });
   const answer = createRpcHandler({
     credentials: [{ name: 'loop', token: hostToken }],

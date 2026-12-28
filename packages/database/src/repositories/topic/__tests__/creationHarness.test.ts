@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import { TopicModel } from '../../../models/topic';
-import { agents, messages, topics, users, workspaces } from '../../../schemas';
+import { agents, chatGroups, messages, topics, users, workspaces } from '../../../schemas';
 import { HeteroSessionImporterRepo } from '../../heteroSessionImporter';
 import { TopicImporterRepo } from '../../topicImporter';
 import { TopicRepository } from '../index';
@@ -37,6 +37,7 @@ describe('Creation-time topic harness', () => {
     const model = new TopicModel(db, userId);
     const item = await model.create({
       agentId,
+      followAgentEngine: true,
       title: 'Project',
       metadata: { workingDirectory: '/project' },
     });
@@ -48,8 +49,39 @@ describe('Creation-time topic harness', () => {
       harness: 'go-v1',
       workingDirectory: '/project',
     });
-    const later = await model.create({ agentId, title: 'Document' });
+    const later = await model.create({ agentId, followAgentEngine: true, title: 'Document' });
     expect(later.metadata?.harness).toBeUndefined();
+  });
+
+  it('binds a topic only for a caller that can run it there, and never one of a group', async () => {
+    await db.insert(chatGroups).values({ id: 'topic-creation-group', userId });
+    const model = new TopicModel(db, userId);
+    const repo = new TopicRepository(db, userId);
+    const plain = await model.create({ agentId, title: 'Plain' });
+    const group = await model.create({
+      agentId,
+      followAgentEngine: true,
+      groupId: 'topic-creation-group',
+      title: 'Group',
+    });
+    const copies = await Promise.all(
+      [plain, group].flatMap(({ id }) => [
+        repo.duplicate(id),
+        repo.duplicate(id, undefined, { followAgentEngine: true }),
+      ]),
+    );
+    expect([plain, group].map((topic) => topic.metadata?.harness)).toEqual([undefined, undefined]);
+    expect(copies.map(({ topic }) => topic.metadata?.harness)).toEqual([
+      undefined,
+      'go-v1',
+      undefined,
+      undefined,
+    ]);
+    // The caller has chosen the engine of its turn already.
+    const chosen = await model.create({ agentId: legacy, metadata: { harness: 'go-v1' } });
+    expect(chosen.metadata?.harness).toBe('go-v1');
+    // A copy of a bound topic is bound, whoever makes it.
+    expect((await repo.duplicate(chosen.id)).topic.metadata?.harness).toBe('go-v1');
   });
 
   it('leaves the topics of an external agent on the previous engine', async () => {
@@ -64,16 +96,18 @@ describe('Creation-time topic harness', () => {
       { chatConfig: go, id: 'ordinary-model', model: 'gpt-5', userId },
     ]);
     const rows = await new TopicRepository(db, userId).batchCreate([
-      { agentId: 'external-provider', title: 'Provider' },
-      { agentId: 'external-model', title: 'Model' },
-      { agentId: 'ordinary-model', title: 'Ordinary' },
+      { agentId: 'external-provider', followAgentEngine: true, title: 'Provider' },
+      { agentId: 'external-model', followAgentEngine: true, title: 'Model' },
+      { agentId: 'ordinary-model', followAgentEngine: true, title: 'Ordinary' },
     ]);
     expect(rows.map((t) => t.metadata?.harness)).toEqual([undefined, undefined, 'go-v1']);
     const source = await new TopicModel(db, userId).create({
       agentId: 'external-provider',
       title: 'Source',
     });
-    const { topic } = await new TopicRepository(db, userId).duplicate(source.id);
+    const { topic } = await new TopicRepository(db, userId).duplicate(source.id, undefined, {
+      followAgentEngine: true,
+    });
     expect(topic.metadata?.harness).toBeUndefined();
   });
 
@@ -107,17 +141,17 @@ describe('Creation-time topic harness', () => {
     const personal = new TopicRepository(db, userId);
     const team = new TopicRepository(db, userId, workspaceId);
     const personalRows = await personal.batchCreate([
-      { agentId, title: 'New' },
-      { agentId: legacy, title: 'Old' },
-      { title: 'No agent' },
+      { agentId, followAgentEngine: true, title: 'New' },
+      { agentId: legacy, followAgentEngine: true, title: 'Old' },
+      { followAgentEngine: true, title: 'No agent' },
     ]);
     expect(personalRows.map((t) => t.metadata?.harness)).toEqual(['go-v1', undefined, undefined]);
     // Cross-scope callers are rejected by the router. Never leak another
     // Agent's setting through the low-level insert either.
     const teamRows = await team.batchCreate([
-      { agentId: 'shared-agent', title: 'Shared' },
-      { agentId: 'private-agent', title: 'Private' },
-      { agentId, title: 'Personal' },
+      { agentId: 'shared-agent', followAgentEngine: true, title: 'Shared' },
+      { agentId: 'private-agent', followAgentEngine: true, title: 'Private' },
+      { agentId, followAgentEngine: true, title: 'Personal' },
     ]);
     expect(teamRows.map((t) => t.metadata?.harness)).toEqual(['go-v1', undefined, undefined]);
   });
@@ -127,6 +161,7 @@ describe('Creation-time topic harness', () => {
     for (const id of [agentId, legacy]) {
       const result = await repo.importTopic({
         agentId: id,
+        followAgentEngine: true,
         data: JSON.stringify({
           version: '1.0',
           title: 'Imported',
@@ -217,7 +252,11 @@ describe('Creation-time topic harness', () => {
         topicClientId: 'codex-session-' + id,
         workingDirectory: '/repo',
       };
-      const [created] = await repo.importSessions({ agentId: id, sessions: [session] });
+      const [created] = await repo.importSessions({
+        agentId: id,
+        followAgentEngine: true,
+        sessions: [session],
+      });
       const expected = {
         ...(id === agentId ? { harness: 'go-v1' } : {}),
         boundDeviceId: 'device',

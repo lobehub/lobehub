@@ -248,7 +248,7 @@ afterEach(() => {
 
 describe('run protocol negotiation', () => {
   it(
-    'rejects a fresh run on a Go-default Agent before writing, but keeps an older topic usable',
+    'runs an Agent that is set to Go on a server without that engine',
     async () => {
       const oldTopic = 'tpc_run_legacy';
       await db.insert(topics).values({ id: oldTopic, userId: USER, agentId });
@@ -256,25 +256,6 @@ describe('run protocol negotiation', () => {
         .update(agents)
         .set({ chatConfig: { newTopicHarness: 'go-v1' } })
         .where(eq(agents.id, agentId));
-      const result = await request('/', {
-        body: { agentId, input: 'New conversation' },
-        method: 'POST',
-      });
-      expect(result.status).toBe(412);
-      expect(await result.text()).toContain('Go');
-      expect(
-        await db.select({ id: topics.id }).from(topics).where(eq(topics.agentId, agentId)),
-      ).toEqual([{ id: oldTopic }]);
-      expect(
-        await db.select({ id: messages.id }).from(messages).where(eq(messages.agentId, agentId)),
-      ).toEqual([]);
-      expect(
-        await db
-          .select({ id: agentOperations.id })
-          .from(agentOperations)
-          .where(eq(agentOperations.agentId, agentId)),
-      ).toEqual([]);
-      expect(modelCall).not.toHaveBeenCalled();
       const legacyResult = await request('/', {
         body: {
           agentId,
@@ -289,6 +270,17 @@ describe('run protocol negotiation', () => {
       const run = await json(legacyResult);
       expect(run.topicId).toBe(oldTopic);
       expect((await waitForStop(run.id)).status).toBe('waiting_for_human');
+      const result = await request('/', {
+        body: { agentId, input: 'New conversation' },
+        method: 'POST',
+      });
+      expect(result.status).toBe(202);
+      const fresh = await json(result);
+      expect(fresh.id).not.toMatch(/^op_go_/);
+      await waitForStop(fresh.id);
+      expect(modelCall).toHaveBeenCalled();
+      const [freshTopic] = await db.select().from(topics).where(eq(topics.id, fresh.topicId));
+      expect(freshTopic.metadata?.harness).toBeUndefined();
     },
     TIMEOUT,
   );
@@ -576,6 +568,9 @@ describe('runs: client tool results with images, on an overridden model', () => 
       await db
         .insert(topics)
         .values({ agentId, id: 'tpc_bound_tools', metadata: { harness: 'go-v1' }, userId: USER });
+      await db
+        .insert(messages)
+        .values({ content: 'Before.', role: 'user', topicId: 'tpc_bound_tools', userId: USER });
       expect((await start('tpc_bound_tools')).status).toBe(412);
     },
     TIMEOUT,

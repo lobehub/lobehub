@@ -3,6 +3,7 @@ import { RequestTrigger } from '@lobechat/types';
 
 import { directCommandId } from '@/server/services/agentLoop/identity';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
+import { startsOnGo, unsupportedRequest } from '@/server/services/agentLoop/start/support';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -17,9 +18,19 @@ export interface RunEngine {
   replayOnly: boolean;
 }
 
+/** Runs that work for LobeHub itself. Nobody writes to the agent in them. */
+const internalTriggers = new Set<string | undefined>([
+  RequestTrigger.AgentSignal,
+  RequestTrigger.Eval,
+  RequestTrigger.Goal,
+  RequestTrigger.Memory,
+  RequestTrigger.Verify,
+]);
+
 /**
- * Whether a run is a new user chat. A child, an evaluator or an internal
- * supervision run is not, so an agent's engine preference does not apply.
+ * Whether a run opens a conversation with the agent, whichever way it came in. A
+ * child, an evaluator or an internal supervision run does not, so an agent's
+ * engine preference does not apply.
  */
 const opensConversation = (params: InternalExecAgentParams) =>
   params.interactiveStart !== undefined ||
@@ -30,11 +41,7 @@ const opensConversation = (params: InternalExecAgentParams) =>
     !params.appContext?.isSubAgent &&
     !params.evalContext &&
     !params.evalRuntime &&
-    (params.trigger === undefined ||
-      params.trigger === RequestTrigger.Chat ||
-      params.trigger === RequestTrigger.Cli ||
-      params.trigger === RequestTrigger.Api ||
-      params.trigger === RequestTrigger.Openapi));
+    !internalTriggers.has(params.trigger));
 
 /**
  * Resolve the agent of a run and the engine that executes it.
@@ -47,9 +54,9 @@ const opensConversation = (params: InternalExecAgentParams) =>
  * everything of the owner out of it. And so does one that its visitor pays for:
  * the Go engine takes the models, files and fees of a run from its owner.
  *
- * A caller that brings its own tools answers their calls itself, which only the
- * previous engine waits for. A new topic goes there. A bound topic cannot, and
- * its turn is refused.
+ * What the Go engine cannot run (see `unsupportedRequest`) starts on the previous
+ * engine in a new topic. A bound topic cannot go there, and its turn is refused,
+ * unless nothing has been said in it: then it was only created ahead of this turn.
  */
 export const resolveRunEngine = async (
   deps: ExecAgentTurnDeps,
@@ -64,7 +71,7 @@ export const resolveRunEngine = async (
 
   // Read an existing topic from the same user-scoped facts as its model pin.
   // A bound topic stays bound even if its deployment goes offline.
-  const { model, topic } = await resolveRunStartingModel(deps, {
+  const { model, provider, topic } = await resolveRunStartingModel(deps, {
     agentConfig,
     modelOverride: params.model,
     providerOverride: params.provider,
@@ -79,13 +86,27 @@ export const resolveRunEngine = async (
   // A child has the engine of its parent, and was looked up before it got here.
   if (params.loopSource?.kind === 'child')
     return { agent, engine: external ? 'legacy' : 'go-v1', replayOnly: false };
+  const { db, userId, workspaceId } = deps;
+  const owner = { db, userId, workspaceId };
+  if (bound && topicId && !external && unsupportedRequest(params, agentConfig)) {
+    const [released] = await deps.topicModel.releaseUnusedHarness(topicId);
+    if (released) {
+      stage.runFacts.invalidateTopic(topicId);
+      return { agent, engine: 'legacy', replayOnly: false };
+    }
+  }
   if (
     !external &&
     (bound ||
       (!topic &&
         opens &&
-        agentConfig.chatConfig?.newTopicHarness === 'go-v1' &&
-        !params.functionTools?.length))
+        (await startsOnGo(owner, {
+          agentConfig,
+          groupId: params.appContext?.groupId,
+          request: params,
+          shareGate,
+          starting: { model, provider },
+        }))))
   )
     return { agent, engine: 'go-v1', replayOnly: false };
 
@@ -94,7 +115,6 @@ export const resolveRunEngine = async (
   // client-provided topic ids. A topic of the previous engine never ran one.
   const retryKey =
     opens && (bound || !topic) ? directCommandId(params, resolvedAgentId, shareGate) : undefined;
-  const { db, userId, workspaceId } = deps;
-  const replayOnly = retryKey ? await wasAccepted({ db, userId, workspaceId }, retryKey) : false;
+  const replayOnly = retryKey ? await wasAccepted(owner, retryKey) : false;
   return { agent, engine: replayOnly ? 'go-v1' : 'legacy', replayOnly };
 };

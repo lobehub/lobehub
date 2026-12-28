@@ -78,8 +78,6 @@ beforeEach(async () => {
     LOOP_DEVICE_GATEWAY_INTERNAL_URL: url,
     LOOP_DEVICE_GATEWAY_URL: 'https://devices.invalid',
     LOOP_DEVICE_RECEIPT_TOKEN: token,
-    LOOP_ENABLED_AGENTS: '',
-    LOOP_ENABLED_USERS: '',
     LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
     LOOP_GATEWAY_URL: url,
     LOOP_SERVICE_TOKEN: 's'.repeat(32),

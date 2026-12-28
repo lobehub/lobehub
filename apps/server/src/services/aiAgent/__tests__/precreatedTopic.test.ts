@@ -70,8 +70,8 @@ describe('createGroupAgentTopic', () => {
     getInfoForAIGeneration.mockResolvedValue({ preferredReplyLanguage: 'en-US' });
   });
 
-  it('rejects a Go-default supervisor before creating a group topic or moving messages', async () => {
-    const create = vi.fn().mockResolvedValue({ id: 'must-not-be-created' });
+  it('creates the topic of a group on the previous engine, whatever its supervisor is set to', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'topic-new' });
     await expect(
       createGroupAgentTopic(
         {
@@ -80,33 +80,11 @@ describe('createGroupAgentTopic', () => {
             Object.assign(agentRow(), { chatConfig: { newTopicHarness: 'go-v1' } }),
           topicRepo: { create } as never,
         },
-        {
-          agentId: 'agent-a',
-          groupId: 'group-1',
-          message: 'test',
-          newTopic: { title: 'New', topicMessageIds: ['msg-1'] },
-        },
-      ),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it('creates the group topic of an external agent whatever its default engine is', async () => {
-    const create = vi.fn().mockResolvedValue({ id: 'topic-new' });
-    await expect(
-      createGroupAgentTopic(
-        {
-          ...deps(),
-          resolveAgentConfigOrThrow: async () =>
-            Object.assign(agentRow(), {
-              agencyConfig: { heterogeneousProvider: { type: 'codex' } },
-              chatConfig: { newTopicHarness: 'go-v1' },
-            }),
-          topicRepo: { create } as never,
-        },
         { agentId: 'agent-a', groupId: 'group-1', message: 'test' },
       ),
     ).resolves.toBe('topic-new');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('followAgentEngine');
+    expect(create.mock.calls[0][0].metadata?.harness).toBeUndefined();
   });
 
   // Re-parenting `topicMessageIds` is a cross-aggregate write: it must go

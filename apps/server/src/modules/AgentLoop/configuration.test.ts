@@ -1,38 +1,43 @@
 import { jwtVerify } from 'jose';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isLoopOpenForNewTopics, mayEnableLoop } from '@/business/server/agent-run/loopAccess';
+
+import { admitsNewTopics, followsAgentEngine } from './admission';
 import {
   getLoopClientConfig,
   goServesDevices,
   issueLoopGatewayTicket,
   readLoopDeployment,
-  requireLoopConfiguration,
   requireLoopDeployment,
   traceReadService,
 } from './configuration';
+
+vi.mock('@/business/server/agent-run/loopAccess', () => ({
+  isLoopOpenForNewTopics: vi.fn(),
+  mayEnableLoop: vi.fn(),
+}));
 
 const env = {
   APP_URL: 'http://localhost:3010',
   INTERNAL_RPC_PORT: '3313',
   INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}, loop=${'h'.repeat(32)}`,
   LOOP_DEPLOYMENT_ID: 'local',
-  LOOP_ENABLED_AGENTS: 'a, b,a',
-  LOOP_ENABLED_USERS: 'alice',
   LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
   LOOP_GATEWAY_URL: 'http://localhost:8001/',
   LOOP_SERVICE_TOKEN: 's'.repeat(32),
   LOOP_WORKER_URL: 'http://localhost:8002/',
 };
 
+beforeEach(() => {
+  vi.mocked(isLoopOpenForNewTopics).mockReset().mockResolvedValue(true);
+  vi.mocked(mayEnableLoop).mockReset().mockResolvedValue(true);
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Go deployment policy', () => {
   it.each([
     { LOOP_DEPLOYMENT_ID: '' },
-    { LOOP_ENABLED_AGENTS: ' , ' },
-    { LOOP_ENABLED_USERS: undefined },
-    { LOOP_ENABLED_AGENTS: undefined },
-    { LOOP_ENABLED_USERS: ' , ' },
     { LOOP_SERVICE_TOKEN: 'wrong' },
     { LOOP_GATEWAY_JWT_SECRET: env.LOOP_SERVICE_TOKEN },
     { LOOP_DEVICE_GRANT_TOKEN: env.LOOP_GATEWAY_JWT_SECRET },
@@ -65,36 +70,45 @@ describe('Go deployment policy', () => {
     expect(goServesDevices(env)).toBeUndefined();
   });
 
-  it.each(['LOOP_ENABLED_AGENTS', 'LOOP_ENABLED_USERS'] as const)(
-    'keeps the runtime available when %s explicitly suspends new selections',
-    async (field) => {
-      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-      vi.stubEnv(field, '');
-      const config = requireLoopDeployment();
-      expect(config[field]).toEqual([]);
-      expect(() => requireLoopConfiguration('alice', 'a')).toThrow();
-      expect(await getLoopClientConfig('alice', config)).toEqual({
-        goAgentGatewayUrl: 'http://localhost:8001',
-        goAgentGatewayAgentIds: [],
-      });
-      const token = await issueLoopGatewayTicket('alice', config, {
-        scope: 'owner',
-        operationId: 'prior',
-      });
-      const { payload } = await jwtVerify(
-        token,
-        new TextEncoder().encode(env.LOOP_GATEWAY_JWT_SECRET),
-      );
-      expect(payload).toMatchObject({ sub: 'alice', operationId: 'prior', scope: 'owner' });
-    },
-  );
+  it('keeps a bound topic running for a user who is not offered the engine', async () => {
+    vi.mocked(mayEnableLoop).mockResolvedValue(false);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const config = requireLoopDeployment();
+    expect(await getLoopClientConfig('alice', config)).toEqual({
+      goAgentGatewayConfigurable: false,
+      goAgentGatewayUrl: 'http://localhost:8001',
+    });
+    const token = await issueLoopGatewayTicket('alice', config, {
+      scope: 'owner',
+      operationId: 'prior',
+    });
+    const { payload } = await jwtVerify(
+      token,
+      new TextEncoder().encode(env.LOOP_GATEWAY_JWT_SECRET),
+    );
+    expect(payload).toMatchObject({ sub: 'alice', operationId: 'prior', scope: 'owner' });
+  });
+
+  it('starts a topic on Go only with the engine, the switch and a client that knows it', async () => {
+    const answers = async () => [
+      await admitsNewTopics(),
+      await followsAgentEngine(['go-v1']),
+      await followsAgentEngine(['other']),
+      await followsAgentEngine(),
+    ];
+    expect(await answers()).toEqual([false, false, false, false]);
+    expect(isLoopOpenForNewTopics).not.toHaveBeenCalled();
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    expect(await answers()).toEqual([true, true, false, false]);
+    vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
+    expect(await answers()).toEqual([false, false, false, false]);
+  });
 
   it('issues only an actor-bound, short-lived gateway ticket', async () => {
     const deployment = readLoopDeployment(env)!;
-    expect(deployment.LOOP_ENABLED_AGENTS).toEqual(['a', 'b']);
     expect(deployment.LOOP_GATEWAY_URL).toBe('http://localhost:8001');
     expect(await getLoopClientConfig('bob', deployment)).toEqual({
-      goAgentGatewayAgentIds: [],
+      goAgentGatewayConfigurable: true,
       goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
     });
     expect(await getLoopClientConfig(undefined, deployment)).toEqual({});

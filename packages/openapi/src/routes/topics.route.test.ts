@@ -35,6 +35,11 @@ vi.mock('@/database/models/rbac', () => ({
 vi.mock('../middleware/auth', () => ({
   requireAuth: async (_c: any, next: any) => next(),
 }));
+const loop = vi.hoisted(() => ({ deployment: undefined as object | undefined }));
+vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+  ...(await original<object>()),
+  readLoopDeployment: () => loop.deployment,
+}));
 
 const { default: TopicRoutes } = await import('./topics.route');
 const { default: TrashRoutes } = await import('./trash.route');
@@ -113,14 +118,19 @@ describe('topic routes answer their documented payloads', () => {
     await db
       .insert(agents)
       .values({ id: agentId, userId: USER, chatConfig: { newTopicHarness: 'go-v1' } });
-    const res = await request('/', { body: { agentId, title: 'Go' }, method: 'POST' });
-    const created = await json(res);
-    expect(created?.id).toBeTruthy();
-    const [row] = await db
-      .select({ metadata: topics.metadata })
-      .from(topics)
-      .where(eq(topics.id, created.id));
-    expect(row.metadata?.harness).toBe('go-v1');
+    const engineOfNewTopic = async () => {
+      const res = await request('/', { body: { agentId, title: 'Go' }, method: 'POST' });
+      const created = await json(res);
+      expect(created?.id).toBeTruthy();
+      const [row] = await db
+        .select({ metadata: topics.metadata })
+        .from(topics)
+        .where(eq(topics.id, created.id));
+      return row.metadata?.harness;
+    };
+    expect(await engineOfNewTopic()).toBeUndefined();
+    loop.deployment = {};
+    expect(await engineOfNewTopic().finally(() => (loop.deployment = undefined))).toBe('go-v1');
   });
 
   it('GET /:topicId/threads', async () => {

@@ -175,8 +175,6 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
       INTERNAL_RPC_PORT: '3313',
       INTERNAL_RPC_TOKENS: `loop=${hostToken}`,
       LOOP_DEPLOYMENT_ID: deploymentId,
-      LOOP_ENABLED_AGENTS: '',
-      LOOP_ENABLED_USERS: '',
       LOOP_GATEWAY_JWT_SECRET: 'gateway-secret-gateway-secret-gateway',
       LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
       LOOP_WORKER_URL: `http://127.0.0.1:${workerPort}`,

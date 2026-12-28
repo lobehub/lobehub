@@ -15,7 +15,6 @@ import type {
   ExecSubAgentResult,
   ExecVirtualSubAgentParams,
   FollowUpBehavior,
-  ScheduleAgentRunParams,
   ScheduleAgentRunResult,
 } from '@lobechat/types';
 import {
@@ -534,7 +533,9 @@ export class AiAgentService {
   }
 
   /** Defer an agent run to a future time. See `pipeline/scheduleAgentRun`. */
-  scheduleAgentRun(params: ScheduleAgentRunParams): Promise<ScheduleAgentRunResult> {
+  scheduleAgentRun(
+    params: Parameters<typeof scheduleAgentRun>[1],
+  ): Promise<ScheduleAgentRunResult> {
     return scheduleAgentRun(
       {
         ...this.precreatedTopicDeps(),

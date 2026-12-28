@@ -1,11 +1,8 @@
-import { TRPCError } from '@trpc/server';
-import { and, eq, inArray } from 'drizzle-orm';
 import { SignJWT } from 'jose';
 import { z } from 'zod';
 
+import { mayEnableLoop } from '@/business/server/agent-run/loopAccess';
 import { isLoopDeploymentAllowed } from '@/business/server/agent-run/loopDeployment';
-import { getServerDB } from '@/database/core/db-adaptor';
-import { agents } from '@/database/schemas';
 import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
 
 const endpoint = z
@@ -16,21 +13,6 @@ const endpoint = z
   })
   .transform((value) => value.replace(/\/+$/, ''));
 
-const allowlist = z
-  .string()
-  .transform((s) => [
-    ...new Set(
-      s
-        .split(',')
-        .map((id) => id.trim())
-        .filter(Boolean),
-    ),
-  ])
-  .pipe(z.array(z.string().max(128)).min(1).max(256))
-  // An explicitly empty list closes configuration without disabling
-  // admission, recovery or tickets for persistent bindings. Missing list
-  // variables still count as incomplete service configuration.
-  .or(z.literal('').transform(() => [] as string[]));
 const secret = z.string().refine((s) => Buffer.byteLength(s) >= 32 && s.trim() === s);
 
 const deploymentSchema = z
@@ -42,8 +24,6 @@ const deploymentSchema = z
     LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
     LOOP_DEVICE_GRANT_TOKEN: secret.optional(),
     LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
-    LOOP_ENABLED_AGENTS: allowlist,
-    LOOP_ENABLED_USERS: allowlist,
     LOOP_GATEWAY_JWT_SECRET: secret,
     LOOP_GATEWAY_URL: endpoint,
     LOOP_SERVICE_TOKEN: secret,
@@ -130,45 +110,20 @@ export function goServesDevices(env: Record<string, string | undefined> = proces
   return deployment.LOOP_DEVICE_GATEWAY_URL;
 }
 
-export function requireLoopUser(userId: string, deployment = readLoopDeployment()) {
-  if (!deployment?.LOOP_ENABLED_USERS.includes(userId)) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'The requested agent engine is unavailable.',
-    });
-  }
-  return deployment;
-}
-
-export function requireLoopConfiguration(userId: string, agentId: string) {
-  const deployment = requireLoopUser(userId);
-  if (!deployment.LOOP_ENABLED_AGENTS.includes(agentId)) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'This agent is not enabled for Go execution.',
-    });
-  }
-}
-
 /** A persisted topic is owned by its selected engine across Lab and user changes. */
 export function requireLoopDeployment(deployment = readLoopDeployment()) {
-  if (!deployment) throw new LoopRefusedError('This conversation requires the Go agent gateway.');
+  if (!deployment)
+    throw new LoopRefusedError(
+      'This conversation uses the new agent engine, which is not available on this server.',
+    );
   return deployment;
 }
 
-/** Never send the deployment object or the complete allowlists to the browser. */
+/** What the browser is told. Never send the deployment object itself. */
 export async function getLoopClientConfig(userId?: string, deployment = readLoopDeployment()) {
   if (!userId || !deployment) return {};
-  if (!deployment.LOOP_ENABLED_USERS.includes(userId) || !deployment.LOOP_ENABLED_AGENTS.length)
-    return { goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL, goAgentGatewayAgentIds: [] };
-
-  const db = await getServerDB();
-  const available = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.userId, userId), inArray(agents.id, deployment.LOOP_ENABLED_AGENTS)));
   return {
-    goAgentGatewayAgentIds: available.map(({ id }) => id),
+    goAgentGatewayConfigurable: await mayEnableLoop(userId),
     goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
   };
 }

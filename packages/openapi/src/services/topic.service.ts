@@ -10,6 +10,7 @@ import { idGenerator } from '@/database/utils/idGenerator';
 import { notShareVisitorTopic } from '@/database/utils/shareVisitor';
 import { topicLiveStatus } from '@/database/utils/topicRunStartedAt';
 import { notChannelTopic } from '@/database/utils/topicVisibility';
+import { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
 import {
   assertCanUseTopicTargets,
   canViewTopic,
@@ -324,7 +325,11 @@ export class TopicService extends BaseService {
           favorite: favorite ?? false,
           groupId: groupId ?? null,
           id: idGenerator('topics'),
-          metadata: newTopicMetadata(this.guardCtx, agentId),
+          metadata: newTopicMetadata(this.guardCtx, {
+            agentId,
+            followAgentEngine: await admitsNewTopics(),
+            groupId,
+          }),
           sessionId: effectiveSessionId,
           title,
           ...this.buildWorkspacePayload({}),

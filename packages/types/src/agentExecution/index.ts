@@ -479,6 +479,8 @@ export interface ExecAgentParams {
 export interface ScheduleAgentRunParams {
   /** The agent ID to run (either agentId or slug is required) */
   agentId?: string;
+  /** See {@link ExecAgentParams.clientCapabilities}. */
+  clientCapabilities?: string[];
   /** File IDs of already-uploaded attachments to attach when the run fires */
   fileIds?: string[];
   /** Group to file the topic under, when scheduling from a group conversation */

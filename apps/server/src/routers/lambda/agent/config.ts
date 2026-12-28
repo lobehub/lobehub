@@ -13,11 +13,11 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { DeviceModel } from '@/database/models/device';
 import { UserModel } from '@/database/models/user';
 import { router } from '@/libs/trpc/lambda';
-import { requireLoopConfiguration } from '@/server/modules/AgentLoop/configuration';
 import {
   InboxNotProvisionedError,
   resolveAgentReference,
 } from '@/server/services/agent/resolveReference';
+import { setAgentHarness } from '@/server/services/agentLoop/harness';
 import { resolveCanManage } from '@/server/services/aiAgent/pipeline/resolveRunAgentConfig';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
@@ -314,6 +314,30 @@ export const configRouter = router({
       if (!result?.agent) return result;
       return { ...result, agent: await protectAgentConfig(ctx, agentId, result.agent) };
     }),
+  /** Choose the engine of this agent's new topics, for everyone who uses it. */
+  setAgentHarness: agentProcedure
+    .use(withScopedPermission('agent:update'))
+    .input(z.object({ agentId: z.string(), enabled: z.boolean() }))
+    .mutation(async ({ input, ctx }) => {
+      const { agentId } = await resolveAgentReference(
+        input.agentId,
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      await assertCanEditResource({
+        db: ctx.serverDB,
+        resourceId: agentId,
+        resourceType: 'agent',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return setAgentHarness(ctx.serverDB, {
+        actor: { by: ctx.userId, source: 'user' },
+        agentId,
+        enabled: input.enabled,
+      });
+    }),
   updateAgentConfig: agentProcedure
     .use(withScopedPermission('agent:update'))
     .input(
@@ -342,21 +366,6 @@ export const configRouter = router({
       });
 
       let safeValue = input.value;
-      if (isRecord(input.value.chatConfig) && 'newTopicHarness' in input.value.chatConfig) {
-        const harness = z
-          .enum(['legacy', 'go-v1'])
-          .safeParse(input.value.chatConfig.newTopicHarness);
-        if (!harness.success)
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid topic harness.' });
-        if (
-          harness.data === 'go-v1' &&
-          (await ctx.agentModel.getAgentToolPolicy(agentId))?.chatConfig?.newTopicHarness !==
-            'go-v1'
-        ) {
-          requireLoopConfiguration(ctx.userId, agentId);
-        }
-      }
-
       // Model / execution-environment / topic-share policies govern every member.
       // Only the creator or workspace primary owner may write them; other
       // collaborators send a fully merged agencyConfig, so strip the protected

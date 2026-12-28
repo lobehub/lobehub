@@ -10,7 +10,7 @@ import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess'
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
-import { requireLoopConfiguration } from '@/server/modules/AgentLoop/configuration';
+import { upgradeTopicHarness } from '@/server/services/agentLoop/harness';
 import { GoalTopicHandoffService } from '@/server/services/goal/topicHandoff';
 import { TopicArchiveService } from '@/server/services/topicArchive';
 
@@ -131,13 +131,6 @@ export const updateRouter = router({
       await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
 
       const { sandboxDrive, sandboxInstanceId, sandboxWorkingDirectory } = input.metadata;
-      if (input.metadata.harness === 'go-v1') {
-        const topic = await ctx.topicModel.findOwnTopicById(input.id);
-        if (!topic?.agentId)
-          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This topic has no agent.' });
-        if (topic.metadata?.harness !== 'go-v1')
-          requireLoopConfiguration(ctx.userId, topic.agentId);
-      }
       if (
         (sandboxDrive || sandboxInstanceId || sandboxWorkingDirectory != null) &&
         getSandboxStorageAccess('', ctx.userId)
@@ -147,6 +140,12 @@ export const updateRouter = router({
           message: 'New sandbox drive bindings are closed',
         });
       }
+      // The model leaves the engine alone. It changes in one place, which records who did it.
+      if (input.metadata.harness === 'go-v1')
+        await upgradeTopicHarness(ctx.serverDB, {
+          actor: { by: ctx.userId, source: 'user' },
+          topicId: input.id,
+        });
       return ctx.topicModel.updateMetadata(input.id, input.metadata);
     }),
   batchMoveTopics: topicProcedure

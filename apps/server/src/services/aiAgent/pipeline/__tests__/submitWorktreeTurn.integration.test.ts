@@ -22,9 +22,17 @@ vi.mock('@/business/server/execAgentExtensions', () => ({
   resolveExecAgentExtensions: mockResolveExecAgentExtensions,
 }));
 
+const mockAgent = vi.hoisted(() => ({ chatConfig: {} as object }));
+vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+  ...(await original<object>()),
+  readLoopDeployment: () => ({}),
+}));
 vi.mock('../precreatedTopic', () => ({
   resolvePrecreatedTopicSnapshot: async () => ({
-    agentConfig: { agencyConfig: { executionTarget: 'auto' } },
+    agentConfig: {
+      agencyConfig: { executionTarget: 'auto' },
+      chatConfig: mockAgent.chatConfig,
+    },
     snapshot: { model: 'test-model', provider: 'test-provider' },
   }),
 }));
@@ -92,10 +100,20 @@ describe('submitWorktreeTurn', () => {
 
   it('reserves a turn of the Go engine for an agent that uses it', async () => {
     const input = request();
-    const useEngine = (chatConfig: object) =>
-      db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
+    const useEngine = (chatConfig: object) => {
+      mockAgent.chatConfig = chatConfig;
+      return db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
+    };
     await useEngine({ newTopicHarness: 'go-v1' });
-    const { topic } = await submitWorktreeTurn(deps, input).finally(() => useEngine({}));
+    const old = await submitWorktreeTurn(deps, request());
+    expect(old.topic.metadata!.harness).toBeUndefined();
+    expect(old.topic.metadata!.scheduledRun).toMatchObject({
+      operationId: `op_worktree_${old.topic.id}`,
+    });
+    const { topic } = await submitWorktreeTurn(deps, {
+      ...input,
+      clientCapabilities: ['go-v1'],
+    }).finally(() => useEngine({}));
     expect(topic.metadata!.harness).toBe('go-v1');
     const run = topic.metadata!.scheduledRun as { operationId: string };
     // The engine accepts no other form.

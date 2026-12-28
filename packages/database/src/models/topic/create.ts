@@ -16,13 +16,22 @@ import { withCurrentReasoningPin } from './update';
 /** Read the visible Agent's default in the INSERT snapshot. Every caller gets
  * one binding per new topic, including mixed-agent batches, without another
  * round trip. A missing default leaves legacy metadata (including NULL) alone.
- * Only server-owned topic fields may be supplied as the seed. */
+ * Only server-owned topic fields may be supplied as the seed.
+ *
+ * Without `followAgentEngine` the topic stays on the previous engine: a topic is only
+ * bound to the Go engine by a caller that can run it there. */
 export function newTopicMetadata(
   scope: Pick<TopicModelContext, 'userId' | 'workspaceId'>,
-  agentId?: string | null,
+  {
+    agentId,
+    followAgentEngine,
+    groupId,
+  }: Pick<CreateTopicParams, 'agentId' | 'followAgentEngine' | 'groupId'>,
   metadata?: ChatTopicMetadata,
 ) {
   if (!agentId || metadata?.harness === 'go-v1') return metadata;
+  // A group is run by its supervisor, which only the previous engine has.
+  if (!followAgentEngine || groupId) return metadata;
   const binding = sql<ChatTopicMetadata | null>`(
     select '{"harness":"go-v1"}'::jsonb from ${agents}
     where ${and(eq(agents.id, agentId), buildWorkspaceWhere(scope, agents))}
@@ -47,7 +56,7 @@ export const create = async (
   // The type rejects a literal `messages` key; this also catches a widened
   // `CreateTopicParams` value so a missed caller fails instead of silently
   // dropping the re-parenting.
-  const { creationContext, messages: messageIds, ...params } = topicParams as CreateTopicParams;
+  const { followAgentEngine, messages: messageIds, ...params } = topicParams as CreateTopicParams;
   if (messageIds && messageIds.length > 0) {
     throw new Error(
       'TopicModel.create does not re-parent messages; use TopicRepository.create instead',
@@ -63,7 +72,7 @@ export const create = async (
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
     {
       ...params,
-      metadata: creationContext ? metadata : newTopicMetadata(ctx, params.agentId, metadata),
+      metadata: newTopicMetadata(ctx, { ...params, followAgentEngine }, metadata),
       agentId: params.agentId || null,
       groupId: params.groupId || null,
       id,
@@ -108,7 +117,7 @@ export const batchInsert = async (
             favorite: params.favorite,
             groupId: params.sessionId ? null : params.groupId,
             id: params.id || ctx.genId(),
-            metadata: newTopicMetadata(ctx, params.agentId),
+            metadata: newTopicMetadata(ctx, params),
             sessionId: params.groupId ? null : params.sessionId,
             title: params.title,
             trigger: params.trigger,

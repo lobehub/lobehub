@@ -33,8 +33,6 @@ describe('the model gateway endpoint', () => {
       INTERNAL_RPC_PORT: '3313',
       INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'local',
-      LOOP_ENABLED_AGENTS: 'test',
-      LOOP_ENABLED_USERS: 'owner',
       LOOP_GATEWAY_JWT_SECRET: 'j'.repeat(32),
       LOOP_GATEWAY_URL: 'http://localhost:8001/',
       LOOP_SERVICE_TOKEN: token,

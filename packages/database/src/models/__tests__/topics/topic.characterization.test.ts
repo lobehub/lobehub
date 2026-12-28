@@ -95,6 +95,7 @@ const PUBLIC_METHODS = [
   'recomputeUsage',
   'recordFirstSendWorktreeCheckout',
   'releaseTaskCallbackReservation',
+  'releaseUnusedHarness',
   'removeRunningOperationChild',
   'repairAgentInterventionContinuation',
   'resetMemoryExtractStatus',
@@ -117,6 +118,7 @@ const PUBLIC_METHODS = [
   'updateModelPin',
   'updateOwnedWorktree',
   'updateRunningOperationAssistantMessage',
+  'upgradeHarness',
 ];
 
 describe('TopicModel - public surface', () => {

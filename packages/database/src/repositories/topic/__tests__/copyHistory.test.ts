@@ -380,8 +380,11 @@ describe('copying history for the Go engine', () => {
     'also applies the agent default (%s) to copies of unbound topics',
     async (enabled) => {
       await seed(false, enabled);
-      const copy = await repo.duplicate(topicId);
-      const edit = await repo.branchAtMessage(topicId, 'next', { content: 'edited' });
+      const copy = await repo.duplicate(topicId, undefined, { followAgentEngine: true });
+      const edit = await repo.branchAtMessage(topicId, 'next', {
+        content: 'edited',
+        followAgentEngine: true,
+      });
       for (const created of [copy.topic, edit!.topic]) {
         expect(created.metadata?.harness).toBe(enabled ? 'go-v1' : undefined);
       }

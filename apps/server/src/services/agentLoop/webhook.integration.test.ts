@@ -37,8 +37,6 @@ const agentId = 'agt_loop_event';
 const connectorId = '747d64de-7b2f-411c-97cd-3b6cbfa3d0c2';
 const deployment = {
   LOOP_DEPLOYMENT_ID: 'test',
-  LOOP_ENABLED_AGENTS: [agentId],
-  LOOP_ENABLED_USERS: [userId],
   LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
   LOOP_GATEWAY_URL: 'http://localhost:10001',
   LOOP_SERVICE_TOKEN: 's'.repeat(32),

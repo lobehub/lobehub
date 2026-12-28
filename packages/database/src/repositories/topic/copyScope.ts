@@ -27,11 +27,13 @@ const BRANCH_TOPIC_METADATA_KEYS = [
 /** A copy gets an independent branch, never the source run's credentials,
  * live operation, mutable revision or scheduled work. A bound conversation
  * cannot be downgraded by copying. For an older source apply the same Agent
- * default as an explicit new topic. Read both settings in one snapshot. */
+ * default as an explicit new topic, when the caller can run it. Read both
+ * settings in one snapshot. */
 export async function readCopySource(
   tx: Pick<LobeChatDatabase, 'select'>,
   scope: TopicRepositoryScope,
   topicId: string,
+  followAgentEngine = false,
 ) {
   const [row] = await tx
     .select({
@@ -49,7 +51,8 @@ export async function readCopySource(
       topic.metadata?.[key],
     ]),
   ) as ChatTopicMetadata;
-  if (topic.metadata?.harness === 'go-v1' || row.bindsToGo) metadata.harness = 'go-v1';
+  if (topic.metadata?.harness === 'go-v1' || (followAgentEngine && !topic.groupId && row.bindsToGo))
+    metadata.harness = 'go-v1';
   // Only a copy for the Go engine knows whether its device was picked by hand.
   else delete metadata.deviceBindingPinned;
   return { metadata, topic };

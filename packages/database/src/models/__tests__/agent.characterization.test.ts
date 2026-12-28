@@ -101,6 +101,7 @@ const PUBLIC_METHODS = [
   'removePluginFromLibraryAgents',
   'resolveIdBySlug',
   'restore',
+  'setNewTopicHarness',
   'setPluginMode',
   'setVisibility',
   'softDelete',

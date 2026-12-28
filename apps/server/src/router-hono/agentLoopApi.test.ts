@@ -65,8 +65,6 @@ describe('device completion credentials on the shared callback', () => {
       INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'local',
       LOOP_DEVICE_RECEIPT_TOKEN: go,
-      LOOP_ENABLED_AGENTS: 'test',
-      LOOP_ENABLED_USERS: 'owner',
       LOOP_GATEWAY_JWT_SECRET: 'j'.repeat(32),
       LOOP_GATEWAY_URL: 'http://localhost:8001/',
       LOOP_SERVICE_TOKEN: 's'.repeat(32),

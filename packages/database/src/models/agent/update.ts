@@ -1,16 +1,18 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
 import {
+  type AgentHarness,
   type AgentPluginEntry,
   applyHeteroEnvRemovals,
   applyWorkingDirByDevicePatch,
   getLibrarySkillMode,
+  type HarnessChange,
   isPlatformAgentSlug,
   parsePluginEntry,
 } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
-import { and, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
   type ReasoningEffortLevel,
@@ -25,6 +27,7 @@ import { merge } from '@/utils/merge';
 import type { AgentItem } from '../../schemas';
 import { agents, sessionGroups } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { keepStoredHarness } from '../../utils/agentEngine';
 import { stampPrivateBuilderTopics } from '../../utils/builderTopicVisibility';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -174,8 +177,12 @@ type AgentWrite = PgUpdateSetSource<typeof agents>;
 const writeAgent = async (
   db: LobeChatDatabase | Transaction,
   where: SQL | undefined,
-  data: AgentWrite,
+  values: AgentWrite,
 ): Promise<{ previous?: AgentProfileFields; result: unknown }> => {
+  const data =
+    values.chatConfig === undefined
+      ? values
+      : { ...values, chatConfig: keepStoredHarness(values.chatConfig) };
   if (data.name === undefined && data.title === undefined && data.avatar === undefined)
     return { result: await db.update(agents).set(data).where(where) };
 
@@ -194,6 +201,34 @@ const writeAgent = async (
     return { previous, result };
   });
 };
+
+/**
+ * Choose the engine of this agent's new topics. The only write of this setting: it is kept
+ * apart from the rest of the config, which clients send back as a whole. Returns nothing when
+ * the agent is set that way already.
+ */
+export const setNewTopicHarness = async (
+  ctx: AgentModelContext,
+  agentId: string,
+  harness: AgentHarness,
+  change: HarnessChange,
+) =>
+  ctx.db
+    .update(agents)
+    .set({
+      chatConfig: sql`coalesce(nullif(${agents.chatConfig}, 'null'::jsonb), '{}'::jsonb) || ${JSON.stringify(
+        { newTopicHarness: harness, newTopicHarnessChange: change },
+      )}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(agents.id, agentId),
+        ctx.ownership(),
+        sql`coalesce(${agents.chatConfig}->>'newTopicHarness', 'legacy') <> ${harness}`,
+      ),
+    )
+    .returning();
 
 /**
  * Tells `onAgentRenamed` about a committed write that changed `name`, `title` or `avatar`. Called
