@@ -98,6 +98,9 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
 
   /// Ends every session and returns once each publisher has closed (re-locking the Mac it unlocked,
   /// letting go of held keys): the helper may exit right after.
+  /// `host_restarting`: this helper makes way for a new one, and the viewer opens again.
+  static let reasonsTold: Set<String> = ["host_restarting"]
+
   public func endAll(reason: String) {
     let ended = queue.sync { Array(sessions.values).compactMap { finish($0, reason: reason, notifyPeer: true, closeLater: false) } }
     for session in ended { close(session) }
@@ -249,7 +252,12 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     session.disconnectTimer?.cancel()
     session.localNetworkTimer?.cancel()
     session.relays?.close()
-    if notifyPeer { send(StreamSignal(kind: "close", sessionId: session.id, targetDeviceId: session.peer)) }
+    if notifyPeer {
+      // A reason the viewer acts on goes with a reject; a plain close reads as the Mac ending it.
+      send(Self.reasonsTold.contains(reason)
+        ? StreamSignal(kind: "reject", payload: .object(["reason": .string(reason)]), sessionId: session.id, targetDeviceId: session.peer)
+        : StreamSignal(kind: "close", sessionId: session.id, targetDeviceId: session.peer))
+    }
     log?("stream session \(session.id) ended: \(reason)")
     if session.viewerName != nil { onChange?() }
     guard closeLater else { return session }

@@ -20,6 +20,7 @@ func log(_ line: String) { FileHandle.standardError.write(Data("[stream-helper] 
 // a new process is what reads a permission allowed since the helper started.
 if let target = argument("--key-tap").flatMap(Int32.init) { ChildKeyTap.runChild(target: target) }
 if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
+if CommandLine.arguments.contains("--check-screen") { ScreenGrantWatcher.answerCheck() }
 
 guard let socket = argument("--socket"), let version = argument("--version") else {
   FileHandle.standardError.write(Data("usage: LobeHubStreamHelper --socket <path> --version <app version>\n".utf8))
@@ -32,9 +33,14 @@ let gateway = GatewayAdapter(connectionId: HelperFiles.connectionId(besideSocket
 // The runtime exists only after the sessions; their callbacks reach it through this box.
 final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
 let box = RuntimeBox()
+// A Screen Recording grant reaches only a new process: once a fresh one has it, this helper makes way.
+let screenGrant = ScreenGrantWatcher(check: { ScreenGrantWatcher.freshCheck(executable: Bundle.main.executableURL!) })
 let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, makeOptions: {
   var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
-                                        onPermissionNeeded: { box.runtime?.reportPermissionNeeded($0) })
+                                        onPermissionNeeded: { permission in
+                                          if permission == "screen" { screenGrant.refused() }
+                                          box.runtime?.reportPermissionNeeded(permission)
+                                        })
   // Files a viewer lets go on a window or the desktop land there, as dragging them would.
   if let drop = DropHelper.bundled { options.place = { files, point in await DropHelper.place(with: drop, files: files, at: point) } }
   return options
@@ -69,6 +75,10 @@ let runtime = HelperRuntime(
   ending: { viewers.endAll(reason: $0) },
   exit: { code in exit(code) })
 box.runtime = runtime
+screenGrant.onGranted = {
+  log("Screen Recording allowed; a new helper takes over")
+  runtime.makeWay()
+}
 let menuBar = HelperMenuBar(disconnect: { runtime.endSession($0) }, takeBack: { runtime.takeBackWindows() })
 runtime.onIndicator = { indicator in DispatchQueue.main.async { menuBar.show(indicator) } }
 sessions.requestConsent = { viewerDeviceId, viewerName, credential in

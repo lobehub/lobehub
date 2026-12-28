@@ -298,8 +298,8 @@ export class StreamingRuntime {
    * guide over System Settings (on macOS 27.3 control lives in System & App Protection Override,
    * where the app has to be added by hand); where that cannot run, opens the pane alone.
    */
-  async guidePermission(permission: GuidedPermission) {
-    if (await this.app.permissionGuide.open(permission)) return;
+  async guidePermission(permission: GuidedPermission, options?: { relaunch?: boolean }) {
+    if (await this.app.permissionGuide.open(permission, options)) return;
     await shell.openExternal(getSettingsPaneUrl(permission));
   }
 

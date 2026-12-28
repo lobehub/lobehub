@@ -30,6 +30,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var keyUpMonitor: Any?
   private var unlockShown = false
   private var selectedOnce = false
+  private var reopen = Reopen()
   private let outline = OutlineOverlay()
   static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
   private var outlineAsked = false
@@ -112,7 +113,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         guard let self else { return }
         self.view.show(unit)
         self.framesShown += 1
-        if self.framesShown == 1 { self.setStatus(nil) }
+        if self.framesShown == 1 { self.setStatus(nil); self.reopen.connected() }
       }
     }
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
@@ -345,6 +346,18 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     switch next {
     case "connecting": if framesShown == 0 { setStatus(String(localized: "Connecting…")) }
     case "ended":
+      if reopen.shouldReopen(after: reason) {
+        // The other Mac's helper made way for a new one: open again and show what was shown.
+        setStatus(String(localized: "Reconnecting…"))
+        framesShown = 0
+        selectedOnce = false
+        first = showing
+        DispatchQueue.main.asyncAfter(deadline: .now() + Reopen.delay) { [weak self] in
+          guard let self else { return }
+          self.link.open(deviceId: self.deviceId, relayOnly: self.relayOnly)
+        }
+        return
+      }
       setStatus(Self.describe(reason))
       session.close()
       onEnded?(reason)

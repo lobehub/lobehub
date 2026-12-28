@@ -155,6 +155,13 @@ public final class HelperRuntime: @unchecked Sendable {
     }
   }
 
+  /// A permission arrived that only a new process gets: the viewers are told to open again, and this
+  /// helper exits once nothing else needs it; the app starts the next one.
+  public func makeWay() {
+    sessions.endAll(reason: "host_restarting")
+    queue.async { self.retire() }
+  }
+
   /// Has the app guide the person at this Mac to a permission publishing lacks.
   public func reportPermissionNeeded(_ permission: String) {
     queue.async { if let app = self.app { self.send(.permissionNeeded(permission), to: app) } }

@@ -62,7 +62,9 @@ export default class StreamingCtr extends ControllerModule {
       authorize: this.streaming.authorizeDesktop,
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
-      onPermissionNeeded: (permission) => void this.streaming.guidePermission(permission),
+      // The helper picks up a new grant in a new helper process: LobeHub need not restart.
+      onPermissionNeeded: (permission) =>
+        void this.streaming.guidePermission(permission, { relaunch: false }),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
       openApp: (args) => openNativeViewer(args, (message) => logger.warn(message)),
       resourcesPath: process.resourcesPath,
