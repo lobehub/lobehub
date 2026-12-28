@@ -10,6 +10,8 @@ const HEARTBEAT_INTERVAL_MS = 15_000;
 /** The browser stops at 100 and sends the rest over HTTP; more means another client. */
 const MAX_IN_FLIGHT = 128;
 const MAX_FRAME_BYTES = 1024 * 1024;
+/** Answers a client has not read yet stay in memory; past this it is cut off and uses HTTP. */
+const MAX_UNREAD_BYTES = 16 * 1024 * 1024;
 /** Per server process. A tab refused here keeps using HTTP. */
 const MAX_CONNECTIONS = 5000;
 
@@ -130,6 +132,10 @@ export const attachSocketTunnel = (
 
     calls.delete(id);
     if (socket.readyState !== socket.OPEN) return;
+    if (socket.bufferedAmount > MAX_UNREAD_BYTES) {
+      socket.terminate();
+      return;
+    }
     if (!controller.signal.aborted) socket.send(JSON.stringify(reply));
     if (draining && calls.size === 0) socket.close(1001);
   };

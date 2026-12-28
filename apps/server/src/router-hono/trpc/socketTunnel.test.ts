@@ -132,6 +132,19 @@ describe('socketTunnel', () => {
     expect(stopped).toHaveBeenCalled();
   });
 
+  it('cuts off a client that keeps asking without reading the answers', async () => {
+    const app = new Hono().get('/trpc/lambda/large', (c) => c.json('x'.repeat(4 * 1024 * 1024)));
+    const { host, server } = await start(app);
+    const closed = vi.fn();
+    server.on('connection', (connection) => connection.on('close', closed));
+    const { send, socket } = await open(host);
+
+    socket.pause();
+    for (let id = 1; id <= 20; id++) send({ id, url: '/trpc/lambda/large' });
+
+    await vi.waitFor(() => expect(closed).toHaveBeenCalled(), 4000);
+  });
+
   it('refuses connections over the limit and accepts again once one closes', async () => {
     const server = createServer();
     attachSocketTunnel(server, new Hono(), {
