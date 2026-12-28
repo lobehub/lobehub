@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import HeteroEngineCodingPlan from '@/business/client/heteroQuota/HeteroEngineCodingPlan';
+import HeteroEngineCodingPlanFooter from '@/business/client/heteroQuota/HeteroEngineCodingPlanFooter';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
@@ -162,7 +163,6 @@ const EngineEditor = memo(() => {
                     <HeteroEngineCodingPlan
                       agentId={agentId}
                       canEdit={canEdit}
-                      placement={'auth-subscription'}
                       providerType={heterogeneousProvider.type}
                     />
                   )}
@@ -306,10 +306,9 @@ const EngineEditor = memo(() => {
           : null
         : modelForm}
       {!showInlineCodingPlan && (
-        <HeteroEngineCodingPlan
+        <HeteroEngineCodingPlanFooter
           agentId={agentId}
           canEdit={canEdit}
-          placement={'engine-footer'}
           providerType={heterogeneousProvider?.type}
         />
       )}
