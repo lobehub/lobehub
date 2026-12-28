@@ -1985,6 +1985,7 @@ table channel_messages {
   sequence integer [not null]
   kind text [not null, default: 'text']
   content text [not null]
+  editor_data jsonb
   user_id text
   agent_id text
   mentions jsonb [not null, default: `[]`]

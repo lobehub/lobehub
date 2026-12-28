@@ -188,6 +188,9 @@ export interface ChannelReplyErrorRef {
   summary: string;
 }
 
+/** A serialized editor document (Lexical `{ root }`), as the composer that wrote a message had it. */
+export type ChannelMessageEditorData = { root: Record<string, unknown> } & Record<string, unknown>;
+
 /** Free-form public message state that does not need its own column. */
 export type ChannelMessageMetadata = Record<string, unknown> & {
   /** Bound by the server to the share and scope shown at send, never a choice of payer. */
@@ -875,6 +878,11 @@ export interface ChannelPublicMessage {
   deviceGrant?: ChannelDeviceGrantCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */
   editedAt?: Date | null;
+  /**
+   * What the author wrote in the composer, to render instead of `content` as Markdown; null when
+   * the message has none (an Agent's, or one sent by a client that does not send it).
+   */
+  editorData?: ChannelMessageEditorData | null;
   fileIds: string[];
   id: string;
   /** What the message is; its payload, if any, is in the field named after it. */
