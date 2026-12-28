@@ -52,12 +52,12 @@ func gone(device, workspace string) *js.Object {
 	)
 }
 
-func noDevice(label string, canPick bool) *js.Object {
+func noDevice(canPick bool) *js.Object {
 	recovery := "This conversation is locked to a specific device that is currently offline — the device picker is not available, and this run continues in the cloud sandbox without it. Do not retry device tools in this run. Tell the user to reconnect that device (open the desktop application, or run `lh connect`) and send a new message — the next run attaches it — or to pick another device or the cloud sandbox in the composer's device switcher."
 	if canPick {
 		recovery = "Call lobe-remote-device.listOnlineDevices to refresh the device list, then activateDevice with an online device id. The activation takes effect on the NEXT step — after it succeeds, retry this call. If no device is online, tell the user to connect the desktop application or cli."
 	}
-	return failed("NO_ACTIVE_DEVICE", "No active device for "+label+" execution. "+recovery)
+	return failed("NO_ACTIVE_DEVICE", "No active device for Local System execution. "+recovery)
 }
 
 func notShared(identifier, api string) *js.Object {

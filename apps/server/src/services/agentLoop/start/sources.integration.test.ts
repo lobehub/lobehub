@@ -62,7 +62,10 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
   }, 300_000);
   afterAll(() => players?.close());
 
-  /** A higher number is more recent, and the prompt lists the most recent ones. */
+  /**
+   * A higher number is more recent, and the prompt lists the most recent ones. It
+   * names their IDs, so both engines get the same.
+   */
   const seed = async (db: LobeChatDatabase) => {
     await db.execute(sql`
       INSERT INTO documents
@@ -75,8 +78,8 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
     `);
     await db.execute(sql`
       INSERT INTO agent_documents
-        (agent_id, document_id, policy_load, created_at, updated_at, user_id)
-      SELECT ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${now.toISOString()},
+        (id, agent_id, document_id, policy_load, created_at, updated_at, user_id)
+      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${agentId}, 'docs_flow_' || n, ${PolicyLoad.PROGRESSIVE}, ${now.toISOString()},
         ${now.toISOString()}::timestamptz + n * interval '1 second', ${userId}
       FROM generate_series(0, ${many - 1}::int) n
     `);

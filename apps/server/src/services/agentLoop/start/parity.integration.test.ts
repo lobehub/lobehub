@@ -590,14 +590,15 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       const requests = await compare(
         vendors[0],
         browsing({ accessToken: 'market' }, [
+          activate('call_0', 'lobe-browser'),
           browse('call_1', 'navigate', { url }),
           browse('call_2', 'snapshot', {}),
           answer,
         ]),
       );
-      expect(requests[0].body).toContain('lobe-browser____navigate');
-      expect(requests[2].body).toContain('Opened https://numbers.test/');
-      expect(requests[2].body).toContain('heading \\"Six');
+      expect(requests[1].body).toContain('lobe-browser____navigate');
+      expect(requests[3].body).toContain('Opened https://numbers.test/');
+      expect(requests[3].body).toContain('heading \\"Six');
       // Not a command of a device either.
       expect(inSandbox.commands.map(([name]) => name)).toEqual(['open', 'snapshot']);
       expect(vendor.engineCalls).toEqual([]);

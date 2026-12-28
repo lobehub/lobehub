@@ -32,7 +32,8 @@ func TestADocumentThatAToolNamedIsASource(t *testing.T) {
 			w.equal(fmt.Sprint(w.named), "[["+named+"]]")
 			sources := map[string]string{}
 			for id, snapshot := range w.snapshots {
-				sources[id] = fmt.Sprint(snapshot.Get("sourceIds"))
+				// The list of the tools is a source too.
+				sources[id] = strings.NewReplacer("tool:files ", "", "tool:files", "").Replace(fmt.Sprint(snapshot.Get("sourceIds")))
 				w.equal(snapshot.Get("injectedSourcesOnly"), true)
 			}
 			w.equal(len(sources), 2)
