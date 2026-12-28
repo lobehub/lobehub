@@ -85,6 +85,21 @@ Unit tests of both sides can pass while the engines differ. The proof is a recor
 
 The names of areas, vendors and scenarios are in the scripts. The first three write into `testdata`: commit that. `REDIS_URL` has to be a Redis that may be overwritten.
 
+**A change of what a request looks like is recorded in three places.** Commit all of them, or CI fails: `compare.sh` only writes the first, and repeats the turns it has just recorded instead of the committed ones.
+
+1. `loop/offline/testdata`: `record-parity.sh`, as in the table. `rg -l <a text of the request> loop/offline/testdata` names the sets for `PARITY_APIS`; a vendor's format is also used by `gateways`, `pages`, `binding` and others.
+2. `loop/replay/testdata`, whole turns. It takes about five minutes:
+
+   ```bash
+   for set in "1 0" "520 40" "603 40" "700 40"; do REDIS_URL=… sh -c "loop/scripts/record-turns.sh /tmp/committed $set"; done
+   for file in /tmp/committed/*.turns.jsonl; do zstd -f -19 --long=25 "$file" -o "loop/replay/testdata/$(basename "$file").zst"; done
+   cp /tmp/committed/blobs/* loop/replay/testdata/blobs/
+   ```
+
+3. `apps/server/src/modules/AgentRuntime/__tests__/bothEngines`, in the root of the repository: `UPDATE_ENGINE_CASES=1 bunx vitest run --project server apps/server/src/modules/AgentRuntime/__tests__/bothEngines`, then format the files with Prettier.
+
+Then run what CI runs, without `AGENT_RUNTIME_TURNS_DIR`: `go test -tags nodynamic ./agent/... ./cmd/... ./gateway/... ./loop/...`.
+
 These are **not** part of `compare.sh`. Run them yourself; the usage is at the top of each file:
 
 | Changed                                                   | Recorder in `loop/scripts`                         | Then `go test`      |
@@ -103,7 +118,7 @@ Then:
 4. Never edit a recording, and never loosen a comparison. When the engines differ, decide which one is wrong.
 5. Before the pull request, run the full `go/loop/scripts/compare.sh` when a request, the reading of an answer or the course of a turn changed. [`go/loop/offline/README.md`](../../../go/loop/offline/README.md) has the commands, the known limits, and the tests that run both engines with real processes.
 
-`sealed` values in `upstream.jsonl` are random and change with every recording. Leave them out of the commit when nothing else in that file changed.
+`sealed` values in `upstream.jsonl`, and `mark` and `trace` in `contexts.jsonl.gz`, are random and change with every recording. Leave such a file out of the commit when nothing else in it changed. `compare.sh` also exits with 1 as long as your change of Go is not committed; the lines of `go test` above that message have the result.
 
 CI does not record anything. It runs the Go tests with the committed recordings, and a few cases that both engines read, in `apps/server/src/modules/AgentRuntime/__tests__/bothEngines`. When one of those fails, make the change in the other engine first. Then `UPDATE_ENGINE_CASES=1` writes the new answers of the TypeScript engine.
 
