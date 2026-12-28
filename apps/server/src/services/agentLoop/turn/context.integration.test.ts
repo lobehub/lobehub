@@ -200,14 +200,19 @@ describe('another model for a turn that runs', () => {
     expect(plain(route)).toEqual(plain(request.route));
   });
 
-  it('is not one that only a client can reach', async () => {
-    vi.mocked(resolveProviderRelay).mockResolvedValueOnce({ deviceId: 'device' } as never);
-    await expect(change()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    expect(resolveProviderRelay).toHaveBeenLastCalledWith(
-      expect.objectContaining({ provider: other.provider, userId }),
+  it('may be one that only a device of the user reaches', async () => {
+    vi.mocked(resolveProviderRelay).mockImplementation(async ({ provider }) =>
+      provider === other.provider ? { runtimeProvider: 'anthropic' } : undefined,
     );
-    expect(go.signal).not.toHaveBeenCalled();
-    expect(await chosen()).toBeUndefined();
+    go.signal.mockResolvedValueOnce(answer(SignalStatus.ACCEPTED, { acceptedSeq: 1n }));
+    await change();
+    vi.mocked(resolveProviderRelay).mockReset();
+    const [[{ kind }]] = go.signal.mock.calls;
+    if (kind?.case !== 'switchModel') throw new Error('Another signal');
+    const { route } = kind.value;
+    expect(route).toMatchObject({ ...other, relay: { runtimeProvider: 'anthropic' } });
+    expect(route?.credential?.sealed ?? []).toHaveLength(0);
+    expect(await chosen()).toMatchObject(other);
   });
 
   it('stays the last one the engine took, whatever arrives again', async () => {

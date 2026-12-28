@@ -66,7 +66,6 @@ import { followUpSettingsOf } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, launch } from './launch';
 import { lockTopic, requireFreeThread } from './occupancy';
 import { callerHooks } from './request';
-import { requireServerProvider } from './serverProvider';
 import { mayUseOwnComputers } from './shareVisitor';
 import { unsupportedRequest } from './support';
 
@@ -233,13 +232,19 @@ const startMeter = (
 /** Takes a turn over: its rows are written, and the engine gets it afterwards. */
 export async function acceptTurn(
   deps: ExecAgentTurnDeps,
-  params: InternalExecAgentParams,
+  asked: InternalExecAgentParams,
   input: AcceptInput,
 ): Promise<ExecAgentResult> {
   const { db, userId, workspaceId } = deps;
   const owner = { userId, workspaceId };
   const { agent, runFacts, runFee, runSlot } = input;
   const { agentConfig, resolvedAgentId } = agent;
+  // A child has the models of a device run by the client of its parent.
+  const llmExecutor = await deps.agentRuntimeService.resolveLlmExecutor(
+    asked.llmExecutor,
+    asked.parentOperationId,
+  );
+  const params = { ...asked, llmExecutor };
   requireSupported(params, agent);
   const deployment = requireLoopDeployment(input.deployment);
   const command = commandOf(owner, params, resolvedAgentId, input.operationTaskId);
@@ -263,7 +268,6 @@ export async function acceptTurn(
   const { model, provider } = await readStart();
   if (!model || !provider || runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model }))
     unsupported();
-  await requireServerProvider({ db, ...owner }, provider, agent.shareGate);
   const agentSender =
     params.agentSender ??
     (await deps.resolveSourceAgentSnapshot(resolvedAgentId, params.sourceOperationId));

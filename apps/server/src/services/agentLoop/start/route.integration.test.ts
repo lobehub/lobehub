@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { aiProviders, users, workspaces } from '@/database/schemas';
+import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
 import { apiTypeOf, buildModelRoute, modelCard } from './route';
@@ -15,6 +16,9 @@ const { resolveBilledRoute, resolveExecutionModelId } = vi.hoisted(() => {
 });
 vi.mock('@/business/server/agent-run/loopModelRoute', () => ({ resolveBilledRoute }));
 vi.mock('@/business/server/resolveExecutionModel', () => ({ resolveExecutionModelId }));
+vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
+  resolveProviderRelay: vi.fn(),
+}));
 
 const db = await getTestDB();
 const [userId, workspaceId] = ['user_start_route', 'ws_start_route'];
@@ -47,6 +51,7 @@ const routeTo = (provider: string, model = 'gpt-4o', owner = {}) =>
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.mocked(resolveProviderRelay).mockResolvedValue(undefined);
   await db.insert(users).values({ id: userId });
 });
 afterEach(async () => {
@@ -163,6 +168,30 @@ describe('a provider of the user', () => {
     const { credential } = await routeTo('chatgpt');
     expect(credential).toMatchObject({ providerRowId: row._id });
     expect(credential!.sealed ?? []).toHaveLength(0);
+  });
+
+  it('is called by a device of the user with what the device knows itself', async () => {
+    vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'openai' });
+    const baseURL = 'http://127.0.0.1:1234/v1';
+    await provide('local', { keyVaults: await sealed({ apiKey: secret, baseURL }) });
+    const route = await routeTo('local');
+    expect(route).toMatchObject({ provider: 'local', relay: { runtimeProvider: 'openai' } });
+    expect(resolveProviderRelay).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: 'local', userId }),
+    );
+    expect(await opened(route)).toBeUndefined();
+    expect(JSON.stringify(route.optionsJson)).not.toContain(secret);
+  });
+
+  it('is never one of a device for a visitor', async () => {
+    vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'openai' });
+    await provide('local', { keyVaults: await sealed({ apiKey: secret }) });
+    const route = await buildModelRoute({ db, userId }, { model: 'gpt-4o', provider: 'local' }, {
+      ...metadata,
+      agentShare: { shareId: 'share' },
+    } as never);
+    expect(route.relay).toBeUndefined();
+    expect(await opened(route)).toMatchObject({ apiKey: secret });
   });
 
   it('is the one of the workspace in a workspace', async () => {

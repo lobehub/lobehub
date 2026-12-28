@@ -23,9 +23,16 @@ export const gatewayRelayRouter = router({
    * continues them with `resumeClientLlmWait`.
    */
   listClientLlmWaits: aiAgentProcedure
-    .input(z.object({ providers: z.array(z.string().min(1)).max(256).optional() }).optional())
+    .input(
+      z
+        .object({
+          capabilities: z.array(z.string().min(1).max(64)).max(16).optional(),
+          providers: z.array(z.string().min(1)).max(256).optional(),
+        })
+        .optional(),
+    )
     .query(async ({ input, ctx }) => {
-      return ctx.aiAgentService.listClientLlmWaits(input?.providers);
+      return ctx.aiAgentService.listClientLlmWaits(input?.providers, input?.capabilities);
     }),
   /**
    * Continue a run parked in `waiting_for_client` from the step it parked on,
