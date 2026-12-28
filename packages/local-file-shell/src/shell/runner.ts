@@ -11,6 +11,7 @@ import { ChildProcessBackend } from './child-process-backend';
 import { registerDeviceOperationResource } from './deviceOperation';
 import type { ShellProcess, ShellProcessManager } from './process-manager';
 import { DEFAULT_OBSERVATION_TIMEOUT_MS } from './process-manager';
+import { buildRunCommandEnv } from './runEnv';
 import { detectWindowsShell, getShellConfig, normalizeEnvVarRefs } from './utils';
 
 export interface RunCommandOptions {
@@ -188,7 +189,11 @@ export async function runCommand(
     removeCwdFallback = resolution.remove;
   }
 
-  const requestedEnv = extraEnv ? { ...process.env, ...extraEnv } : process.env;
+  // Strip ancestor run identity from the inherited env before layering the
+  // dispatched run's own env on top (see runEnv.ts): merging onto raw
+  // `process.env` leaks the ancestor's JWT file, workspace scope, and run ids
+  // into every variable the dispatched run omits.
+  const requestedEnv = buildRunCommandEnv(extraEnv);
 
   // On Windows, rewrite env-var references the target shell cannot resolve
   // natively into its own syntax (see normalizeEnvVarRefs), so a command
