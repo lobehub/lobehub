@@ -63,6 +63,9 @@ public final class HelperRuntime: @unchecked Sendable {
   private var config: HelperGatewayConfig?
   private var ready = false
   private var viewers: [String: UnattendedViewer] = [:]
+  private let credentialLock = NSLock()
+  /// What other Macs issued this device (the app keeps them; the viewer apps' sessions use them).
+  private var credentials: [String: String] = [:]
   private var pending: [Int: CheckedContinuation<ConsentResult, Never>] = [:]
   private var pendingViewers: [Int: (deviceId: String, credential: String?)] = [:]
   private var nextRequestId = 1
@@ -114,6 +117,15 @@ public final class HelperRuntime: @unchecked Sendable {
   public func endSession(_ sessionId: String) { queue.async { self.sessions.end(sessionId: sessionId) } }
 
   /// The menu bar's Take Back Windows.
+  /// The credential that Mac issued this device, for a viewer app's hello.
+  public func viewerCredential(for deviceId: String) -> String? { credentialLock.withLock { credentials[deviceId] } }
+
+  /// That Mac issued this device a credential: used from now on, and handed to the app to keep.
+  public func saveViewerCredential(deviceId: String, credential: String) {
+    credentialLock.withLock { credentials[deviceId] = credential }
+    queue.async { if let app = self.app { self.send(.viewerCredential(deviceId: deviceId, credential: credential), to: app) } }
+  }
+
   public func takeBackWindows() { queue.async { self.sessions.takeBackWindows() } }
 
   /// Whether `viewerDeviceId` may stream this Mac: the app asks its user (or knows the viewer);
@@ -180,6 +192,14 @@ public final class HelperRuntime: @unchecked Sendable {
     case .hello: break
     case let .gateway(next): follow(next)
     case let .viewers(next): viewers = next
+    case let .viewerCredentials(next):
+      // Issued while the app was away: newer than what it kept, and it has yet to hear of them.
+      let unsent = credentialLock.withLock {
+        let unsent = credentials.filter { next[$0.key] != $0.value }
+        credentials = next.merging(unsent) { _, issued in issued }
+        return unsent
+      }
+      for (deviceId, credential) in unsent { send(.viewerCredential(deviceId: deviceId, credential: credential), to: link) }
     case let .consentResult(id, granted, credential):
       pendingViewers[id] = nil
       pending.removeValue(forKey: id)?.resume(returning: .init(granted: granted, credential: credential))

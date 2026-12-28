@@ -49,6 +49,19 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
   try await eventually { h.exits.exited == [0] }
 }
 
+@Test func aCredentialIssuedWhileTheAppWasAwayReachesItWhenItComesBack() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  h.runtime.saveViewerCredential(deviceId: "air", credential: "issued-away")
+  let app = try await h.attach()
+  app.send(#"{"type":"viewer-credentials","credentials":{"air":"older","mini":"kept"}}"#)
+  try await eventually { app.received("viewer-credential").first?["credential"] as? String == "issued-away" }
+  #expect(h.runtime.viewerCredential(for: "air") == "issued-away")
+  #expect(h.runtime.viewerCredential(for: "mini") == "kept")
+  h.runtime.saveViewerCredential(deviceId: "mini", credential: "new")
+  try await eventually { app.received("viewer-credential").contains { $0["credential"] as? String == "new" } }
+}
+
 @Test func tellsTheAppWhichPermissionToGuideTo() async throws {
   let h = try Harness()
   defer { h.runtime.shutdown() }

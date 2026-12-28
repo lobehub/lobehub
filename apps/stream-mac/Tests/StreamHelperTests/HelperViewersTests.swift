@@ -43,6 +43,46 @@ import Testing
   try await eventually(5) { sessions.publishing.isEmpty }
 }
 
+@Test func aMacAllowedFromNowOnLetsTheNativeViewerInWithoutAsking() async throws {
+  final class Seen: @unchecked Sendable { var asked: [String?] = []; var saved: [String] = [] }
+  let seen = Seen()
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  // What the app keeps for this device: the credential "air" issued it last time.
+  viewers.credential = { $0 == "air" ? "kept-credential" : nil }
+  viewers.onCredential = { deviceId, credential in seen.saved.append("\(deviceId) \(credential)") }
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, credential in
+    seen.asked.append(credential)
+    return ConsentResult(granted: true, credential: "new-credential")
+  }
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "test.app")))
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  let hello = #"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true}}"#
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(hello.utf8))).frame())
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"select","source":{"kind":"display"}}"#.utf8))).frame())
+  try await eventually(15) { !seen.asked.isEmpty && !seen.saved.isEmpty }
+  // The viewer app's hello had none: the helper added the kept one, and keeps what the Mac issues.
+  #expect(seen.asked == ["kept-credential"])
+  #expect(seen.saved == ["air new-credential"])
+  #expect(!received.messages.contains { $0.type == "control" && String(data: $0.message!.data, encoding: .utf8)!.contains("new-credential") })
+}
+
 @Test func aSecondViewerAppJoinsTheSameMacInsteadOfOpeningAgain() async throws {
   let relay = FakeRelay()
   let viewers = HelperViewers(send: { relay.fromViewer($0) })

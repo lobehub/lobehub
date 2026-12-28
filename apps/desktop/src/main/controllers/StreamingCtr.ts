@@ -68,7 +68,10 @@ export default class StreamingCtr extends ControllerModule {
       resourcesPath: process.resourcesPath,
       spawn: (binary, options) =>
         spawnNativeHelper(binary, options, (message) => logger.warn(message)),
+      saveViewerCredential: (deviceId, credential) =>
+        this.streaming.saveViewerCredential(deviceId, credential),
       userDataDir: app.getPath('userData'),
+      viewerCredentials: () => this.streaming.allViewerCredentials(),
       viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
     });
     this.native = native;

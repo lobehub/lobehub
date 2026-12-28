@@ -75,6 +75,9 @@ let proxies = ProxyApps(
   root: ProcessInfo.processInfo.environment["LOBEHUB_REMOTE_APPS"].map { URL(fileURLWithPath: $0) } ?? ProxyApps.defaultRoot,
   registry: URL(fileURLWithPath: (socket as NSString).deletingLastPathComponent).appendingPathComponent("proxy-apps.json"),
   viewerSocket: viewerSocket)
+// Macs that allowed this device from now on let its viewer apps in without asking.
+viewers.credential = { runtime.viewerCredential(for: $0) }
+viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: $1) }
 runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
   DispatchQueue.main.async {
     do {

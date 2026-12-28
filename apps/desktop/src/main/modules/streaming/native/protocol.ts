@@ -60,6 +60,11 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stop') }),
   /** The app runs newer code: exit once no session is live, so the app starts a new helper. */
   z.object({ type: z.literal('retire') }),
+  /** What other Macs issued this device for unattended access, by Mac: its viewer apps' sessions use them. */
+  z.object({
+    credentials: z.record(z.string(), z.string().max(128)),
+    type: z.literal('viewer-credentials'),
+  }),
 ]);
 export type AppToHelper = z.infer<typeof appToHelperSchema>;
 
@@ -98,6 +103,12 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
   z.object({
     permission: z.enum(['accessibility', 'screen']),
     type: z.literal('permission-needed'),
+  }),
+  /** Another Mac allowed this device from now on: keep the credential it issued. */
+  z.object({
+    credential: z.string().min(1).max(128),
+    deviceId: z.string().min(1),
+    type: z.literal('viewer-credential'),
   }),
 ]);
 export type HelperToApp = z.infer<typeof helperToAppSchema>;

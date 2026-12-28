@@ -47,8 +47,10 @@ describe('createNativeStreaming', () => {
       onPublishing: vi.fn(),
       openApp: vi.fn(),
       resourcesPath: '/Applications/LobeHub.app/Contents/Resources',
+      saveViewerCredential: vi.fn(),
       spawn: vi.fn(),
       userDataDir: '/tmp/ud',
+      viewerCredentials: vi.fn((): Record<string, string> => ({ air: 'kept' })),
       viewers: vi.fn((): Record<string, (typeof viewers)['air']> => viewers),
     };
     return { deps, native: createNativeStreaming(deps) };
@@ -72,6 +74,19 @@ describe('createNativeStreaming', () => {
     });
     expect(openViewer).toHaveBeenCalledWith({ deviceId: 'air', name: 'Air', relayOnly: true });
     expect(deps.openApp).not.toHaveBeenCalled();
+  });
+
+  it("keeps a credential another Mac issued and gives the helper the app's set", () => {
+    const { deps, native } = make();
+    const send = vi.spyOn(native.supervisor, 'setViewerCredentials');
+    // The helper reports one: the app stores it, then the helper gets every credential back.
+    (
+      native.supervisor as unknown as {
+        deps: { onViewerCredential: (d: string, c: string) => void };
+      }
+    ).deps.onViewerCredential('mini', 'issued');
+    expect(deps.saveViewerCredential).toHaveBeenCalledWith('mini', 'issued');
+    expect(send).toHaveBeenLastCalledWith({ air: 'kept' });
   });
 
   it('opens another Mac at one of its Simulators', () => {

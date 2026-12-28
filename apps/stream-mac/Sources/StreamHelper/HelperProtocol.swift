@@ -48,6 +48,8 @@ public enum AppToHelper: Codable, Equatable, Sendable {
   case hello(appVersion: String, protocol: Int)
   case gateway(HelperGatewayConfig?)
   case viewers([String: UnattendedViewer])
+  /// The credentials other Macs issued this device for unattended access, by Mac.
+  case viewerCredentials([String: String])
   case consentResult(requestId: Int, granted: Bool, credential: String?)
   case endSession(String)
   /// Make (or refresh) the viewer app of another Mac and open it.
@@ -57,7 +59,7 @@ public enum AppToHelper: Codable, Equatable, Sendable {
   case retire
 
   private enum Keys: String, CodingKey {
-    case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly, udid
+    case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly, udid, credentials
   }
 
   public init(from decoder: Decoder) throws {
@@ -66,6 +68,7 @@ public enum AppToHelper: Codable, Equatable, Sendable {
     case "hello": self = .hello(appVersion: try c.decode(String.self, forKey: .appVersion), protocol: try c.decode(Int.self, forKey: .protocol))
     case "gateway": self = .gateway(try c.decodeIfPresent(HelperGatewayConfig.self, forKey: .config))
     case "viewers": self = .viewers(try c.decode([String: UnattendedViewer].self, forKey: .viewers))
+    case "viewer-credentials": self = .viewerCredentials(try c.decode([String: String].self, forKey: .credentials))
     case "consent-result":
       self = .consentResult(requestId: try c.decode(Int.self, forKey: .requestId), granted: try c.decode(Bool.self, forKey: .granted),
                             credential: try c.decodeIfPresent(String.self, forKey: .credential))
@@ -87,6 +90,7 @@ public enum AppToHelper: Codable, Equatable, Sendable {
       try c.encode("hello", forKey: .type); try c.encode(appVersion, forKey: .appVersion); try c.encode(version, forKey: .protocol)
     case let .gateway(config): try c.encode("gateway", forKey: .type); try c.encodeIfPresent(config, forKey: .config)
     case let .viewers(viewers): try c.encode("viewers", forKey: .type); try c.encode(viewers, forKey: .viewers)
+    case let .viewerCredentials(credentials): try c.encode("viewer-credentials", forKey: .type); try c.encode(credentials, forKey: .credentials)
     case let .consentResult(requestId, granted, credential):
       try c.encode("consent-result", forKey: .type); try c.encode(requestId, forKey: .requestId)
       try c.encode(granted, forKey: .granted); try c.encodeIfPresent(credential, forKey: .credential)
@@ -109,9 +113,11 @@ public enum HelperToApp: Codable, Equatable, Sendable {
   case localNetworkDenied
   /// `accessibility` or `screen`: the app guides the person at this Mac there.
   case permissionNeeded(String)
+  /// Another Mac issued this device a credential for unattended access: the app keeps it.
+  case viewerCredential(deviceId: String, credential: String)
 
   private enum Keys: String, CodingKey {
-    case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions, permission
+    case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions, permission, deviceId
   }
 
   public init(from decoder: Decoder) throws {
@@ -127,6 +133,8 @@ public enum HelperToApp: Codable, Equatable, Sendable {
     case "publishing": self = .publishing(try c.decode([PublishingSession].self, forKey: .sessions))
     case "local-network-denied": self = .localNetworkDenied
     case "permission-needed": self = .permissionNeeded(try c.decode(String.self, forKey: .permission))
+    case "viewer-credential":
+      self = .viewerCredential(deviceId: try c.decode(String.self, forKey: .deviceId), credential: try c.decode(String.self, forKey: .credential))
     case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown \(other)")
     }
   }
@@ -145,6 +153,8 @@ public enum HelperToApp: Codable, Equatable, Sendable {
     case let .publishing(sessions): try c.encode("publishing", forKey: .type); try c.encode(sessions, forKey: .sessions)
     case .localNetworkDenied: try c.encode("local-network-denied", forKey: .type)
     case let .permissionNeeded(permission): try c.encode("permission-needed", forKey: .type); try c.encode(permission, forKey: .permission)
+    case let .viewerCredential(deviceId, credential):
+      try c.encode("viewer-credential", forKey: .type); try c.encode(deviceId, forKey: .deviceId); try c.encode(credential, forKey: .credential)
     }
   }
 }

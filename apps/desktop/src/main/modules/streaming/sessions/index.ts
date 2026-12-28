@@ -166,6 +166,7 @@ export class StreamingRuntime {
   readonly unattendedViewers: UnattendedViewers;
   /** The desktop consent, shared by the Electron and the native publisher. */
   readonly authorizeDesktop: ReturnType<typeof createDesktopAuthorizer>;
+  private readonly viewerCredentials: ViewerCredentials;
   private readonly portalViewers: PortalViewers;
   private readonly presence: PublishingPresence;
   private electronPublishing: PublishingSessionInfo[] = [];
@@ -187,7 +188,7 @@ export class StreamingRuntime {
         this.native?.viewersChanged();
       },
     });
-    const viewerCredentials = new ViewerCredentials(
+    const viewerCredentials = (this.viewerCredentials = new ViewerCredentials(
       {
         read: () => store.get('streamingViewerCredentials', {}),
         write: (value) => store.set('streamingViewerCredentials', value),
@@ -197,7 +198,7 @@ export class StreamingRuntime {
         encrypt: (plain) => safeStorage.encryptString(plain),
         isAvailable: () => safeStorage.isEncryptionAvailable(),
       },
-    );
+    ));
     this.presence = new PublishingPresence({
       createTray: createPresenceTray,
       labels: {
@@ -314,6 +315,17 @@ export class StreamingRuntime {
   }
 
   /** Publishes through the native helper too (LOBEHUB_NATIVE_STREAM): its viewers join the indicator. */
+  /** What other Macs issued this device, for the native viewer apps' sessions. */
+  allViewerCredentials() {
+    return this.viewerCredentials.all();
+  }
+
+  saveViewerCredential(publisherDeviceId: string, credential: string) {
+    if (!this.viewerCredentials.save(publisherDeviceId, credential)) {
+      logger.warn('No secure storage: the streamed Mac will ask again next time');
+    }
+  }
+
   attachNative(native: NativeStreaming) {
     this.native = native;
   }

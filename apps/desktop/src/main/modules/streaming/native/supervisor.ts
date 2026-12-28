@@ -25,6 +25,8 @@ export interface NativeHelperSupervisorDeps {
   onLocalNetworkDenied: () => void;
   onPermissionNeeded: (permission: 'accessibility' | 'screen') => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  /** Another Mac allowed this device from now on: keep the credential it issued. */
+  onViewerCredential: (deviceId: string, credential: string) => void;
   /** How long to wait between connection attempts. */
   retryDelayMs?: number;
   spawn: () => void;
@@ -47,6 +49,7 @@ export class NativeHelperSupervisor {
   private spawnedAt?: number;
   private started = false;
   private viewers?: Record<string, UnattendedViewer>;
+  private viewerCredentials?: Record<string, string>;
 
   constructor(private readonly deps: NativeHelperSupervisorDeps) {}
 
@@ -69,6 +72,12 @@ export class NativeHelperSupervisor {
   setViewers(viewers: Record<string, UnattendedViewer>) {
     this.viewers = viewers;
     this.link?.send({ type: 'viewers', viewers });
+  }
+
+  /** What other Macs issued this device: the helper's viewer apps get in on them unattended. */
+  setViewerCredentials(credentials: Record<string, string>) {
+    this.viewerCredentials = credentials;
+    this.link?.send({ credentials, type: 'viewer-credentials' });
   }
 
   endSession(sessionId: string) {
@@ -139,6 +148,9 @@ export class NativeHelperSupervisor {
     });
     if (this.config) link.send({ config: this.config, type: 'gateway' });
     if (this.viewers) link.send({ type: 'viewers', viewers: this.viewers });
+    if (this.viewerCredentials) {
+      link.send({ credentials: this.viewerCredentials, type: 'viewer-credentials' });
+    }
   }
 
   private onMessage(link: HelperLink, message: HelperToApp) {
@@ -176,6 +188,10 @@ export class NativeHelperSupervisor {
       }
       case 'local-network-denied': {
         this.deps.onLocalNetworkDenied();
+        return;
+      }
+      case 'viewer-credential': {
+        this.deps.onViewerCredential(message.deviceId, message.credential);
       }
     }
   }

@@ -122,8 +122,13 @@ public final class HelperViewers: @unchecked Sendable {
       guard let session = linkSession[key].flatMap({ sessions[$0] }), let viewer = session.viewer else { return }
       switch message.type {
       case "control":
-        if let data = message.message?.data, let control = StreamProtocol.parseControl(data) {
+        if let data = message.message?.data, var control = StreamProtocol.parseControl(data) {
           if routeWindow(control, from: key, in: session, viewer: viewer) { return }
+          // A Mac that allowed this device from now on lets it in on the credential it issued.
+          if case var .hello(hello) = control, hello.unattendedCredential == nil, let kept = credential?(session.peer) {
+            hello.unattendedCredential = kept
+            control = .hello(hello)
+          }
           viewer.sendControl(control)
         }
       case "input":
@@ -151,6 +156,11 @@ public final class HelperViewers: @unchecked Sendable {
 
   /// Opening and closing windows is per link: the publisher streams a window while any link has it
   /// open, and a link joining a window already streamed gets a keyframe instead. True when handled.
+  /// The credential a Mac issued this device for unattended access, which the app keeps.
+  public var credential: ((String) -> String?)?
+  /// A Mac issued one (the person there allowed this device from now on): the app keeps it.
+  public var onCredential: ((String, String) -> Void)?
+
   private func routeWindow(_ control: ControlMessage, from key: ObjectIdentifier, in session: Session, viewer: ViewerSession) -> Bool {
     switch control {
     case .listWindows, .launchApp:
@@ -261,6 +271,11 @@ public final class HelperViewers: @unchecked Sendable {
       let frame = ViewerLinkMessage(type: "control", message: JSONObject(StreamProtocol.encode(control))).frame()
       self?.queue.async {
         guard let self else { return }
+        // Kept by the app, never shown to the viewer apps.
+        if case let .unattendedCredential(issued) = control {
+          if let session = self.sessions[id] { self.onCredential?(session.peer, issued.credential) }
+          return
+        }
         self.windowControl(id, control)
         // A window list goes to the app that asked for it; the rest to every app.
         if case .windows = control, let session = self.sessions[id], !session.windowsAskers.isEmpty {

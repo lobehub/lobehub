@@ -37,6 +37,7 @@ let authorize: Mock<
 >;
 let onPublishing: Mock<(sessions: PublishingSessionInfo[]) => void>;
 let onPermissionNeeded: Mock<(permission: 'accessibility' | 'screen') => void>;
+let onViewerCredential: Mock<(deviceId: string, credential: string) => void>;
 
 const make = () =>
   new NativeHelperSupervisor({
@@ -47,6 +48,7 @@ const make = () =>
     onLocalNetworkDenied: vi.fn(),
     onPermissionNeeded,
     onPublishing,
+    onViewerCredential,
     retryDelayMs: 100,
     spawn,
     spawnTimeoutMs: 1000,
@@ -63,6 +65,7 @@ beforeEach(() => {
   authorize = vi.fn(async (): Promise<DesktopConsentResult> => ({ granted: true }));
   onPublishing = vi.fn();
   onPermissionNeeded = vi.fn();
+  onViewerCredential = vi.fn();
 });
 
 afterEach(() => vi.useRealTimers());
@@ -82,6 +85,23 @@ describe('NativeHelperSupervisor', () => {
     });
     link.say({ permission: 'accessibility', type: 'permission-needed' });
     expect(onPermissionNeeded).toHaveBeenCalledWith('accessibility');
+  });
+
+  it('gives the helper what other Macs issued this device, and keeps what one issues', async () => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const supervisor = make();
+    supervisor.setViewerCredentials({ air: 'kept' });
+    supervisor.start();
+    await flush();
+    expect(link.sent).toContainEqual({ credentials: { air: 'kept' }, type: 'viewer-credentials' });
+    link.say({ credential: 'issued', deviceId: 'mini', type: 'viewer-credential' });
+    expect(onViewerCredential).toHaveBeenCalledWith('mini', 'issued');
+    supervisor.setViewerCredentials({ air: 'kept', mini: 'issued' });
+    expect(link.sent.at(-1)).toEqual({
+      credentials: { air: 'kept', mini: 'issued' },
+      type: 'viewer-credentials',
+    });
   });
 
   it('uses a helper that is already running', async () => {

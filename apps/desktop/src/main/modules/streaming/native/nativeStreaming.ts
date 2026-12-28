@@ -42,8 +42,12 @@ export interface NativeStreamingDeps {
   /** Runs `open` with these arguments. */
   openApp: (args: string[]) => void;
   resourcesPath: string;
+  /** Another Mac issued this device a credential for unattended access: keep it. */
+  saveViewerCredential: (deviceId: string, credential: string) => void;
   spawn: (binary: string, options: { socket: string; version: string }) => void;
   userDataDir: string;
+  /** What other Macs issued this device for unattended access, by Mac. */
+  viewerCredentials: () => Record<string, string>;
   /** The unattended viewers allowed on this Mac (hashes only). */
   viewers: () => Record<string, UnattendedViewer>;
 }
@@ -68,9 +72,14 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
     onLocalNetworkDenied: deps.onLocalNetworkDenied,
     onPermissionNeeded: deps.onPermissionNeeded,
     onPublishing: deps.onPublishing,
+    onViewerCredential: (deviceId, credential) => {
+      deps.saveViewerCredential(deviceId, credential);
+      supervisor.setViewerCredentials(deps.viewerCredentials());
+    },
     spawn: () => deps.spawn(binary, { socket, version: deps.appVersion }),
   });
   supervisor.setViewers(deps.viewers());
+  supervisor.setViewerCredentials(deps.viewerCredentials());
   return {
     follow: (client: SignInSource, connectionStatus: () => string | undefined) =>
       followSignIn(client, {
