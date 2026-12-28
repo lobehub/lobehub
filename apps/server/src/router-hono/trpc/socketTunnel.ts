@@ -9,7 +9,8 @@ export const SOCKET_TUNNEL_PATH = '/trpc/ws';
 const HEARTBEAT_INTERVAL_MS = 15_000;
 /** The browser stops at 100 and sends the rest over HTTP; more means another client. */
 const MAX_IN_FLIGHT = 128;
-const MAX_FRAME_BYTES = 1024 * 1024;
+/** One query; longer inputs do not fit the URL of a GET either. */
+const MAX_FRAME_BYTES = 64 * 1024;
 /** Answers a client has not read yet stay in memory; past this it is cut off and uses HTTP. */
 const MAX_UNREAD_BYTES = 16 * 1024 * 1024;
 /** Per server process. A tab refused here keeps using HTTP. */
@@ -62,6 +63,8 @@ const toCallRequest = (frame: RequestFrame, handshake: Request, signal: AbortSig
     const url = new URL(frame.url, handshake.url);
     if (url.origin !== new URL(handshake.url).origin || !url.pathname.startsWith(TUNNELED_PREFIX))
       return;
+    // A batch would count as one call however many procedures it runs.
+    if (url.searchParams.has('batch')) return;
 
     const headers = new Headers();
     handshake.headers.forEach((value, key) => {

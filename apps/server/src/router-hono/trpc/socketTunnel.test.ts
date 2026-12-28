@@ -89,21 +89,24 @@ describe('socketTunnel', () => {
     expect(JSON.parse(frames[1].body)).toEqual({ ...trusted, workspace: 'ws_b' });
   });
 
-  it.each(['/api/secret', '/trpc/lambda/../../api/secret', 'http://example.com/trpc/lambda/x'])(
-    'closes the connection instead of reaching %s',
-    async (url) => {
-      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const handler = vi.fn((c: any) => c.json('secret'));
-      const { host } = await start(new Hono().all('*', handler));
-      const { send, socket } = await open(host);
+  it.each([
+    '/api/secret',
+    '/trpc/lambda/../../api/secret',
+    'http://example.com/trpc/lambda/x',
+    '/trpc/lambda/healthcheck,healthcheck?batch=1',
+    `/trpc/lambda/x?input=${'x'.repeat(64 * 1024)}`,
+  ])('closes the connection instead of reaching %s', async (url) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn((c: any) => c.json('secret'));
+    const { host } = await start(new Hono().all('*', handler));
+    const { send, socket } = await open(host);
 
-      send({ id: 1, url });
+    send({ id: 1, url });
 
-      await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
-      expect(log).not.toHaveBeenCalled();
-      expect(handler).not.toHaveBeenCalled();
-    },
-  );
+    await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
+    expect(log).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+  });
 
   it('refuses a handshake from another site, without an origin, or on another path', async () => {
     const { host } = await start(new Hono());
