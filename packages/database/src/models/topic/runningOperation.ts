@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { agentOperations, type TopicItem, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { lacksGo } from '../../utils/agentEngine';
 import type { TopicModelContext } from './context';
 import type {
   RunningOperation,

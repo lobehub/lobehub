@@ -1,3 +1,4 @@
+import type { TurnEvent } from '@lobechat/proto/loop/host';
 import { and, eq, notInArray } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
@@ -21,7 +22,7 @@ import { endUnstarted } from './unstarted';
 const nothing = async () => {};
 
 /** Does what follows the end of a run, as when Go reports it. */
-const reporter = (db: LobeChatDatabase, operation: HostOperation) => async (event: never) => {
+const reporter = (db: LobeChatDatabase, operation: HostOperation) => async (event: TurnEvent) => {
   // Loaded late: finishing a turn reaches most of the server.
   const { TurnEvents } = await import('../host/turnEvents');
   const services = {
