@@ -45,6 +45,19 @@ private final class Decisions: @unchecked Sendable {
   var all: [Bool] { lock.withLock { items } }
 }
 
+private func codeFlags(_ app: URL) -> String {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+  process.arguments = ["-d", "--verbose=2", app.path]
+  let pipe = Pipe()
+  process.standardError = pipe
+  process.standardOutput = pipe
+  try? process.run()
+  let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+  process.waitUntilExit()
+  return output.split(separator: "\n").first { $0.contains("flags=") }.map(String.init) ?? ""
+}
+
 private func hasQuarantine(_ path: String) -> Bool { getxattr(path, "com.apple.quarantine", nil, 0, 0, 0) >= 0 }
 
 private func run(_ tool: String, _ args: [String]) throws -> Int32 {
@@ -79,6 +92,8 @@ private func run(_ tool: String, _ args: [String]) throws -> Int32 {
   #expect(icon.representations.map(\.pixelsWide).max() ?? 0 >= 512)
   #expect(!hasQuarantine(app.path) && !hasQuarantine(app.appendingPathComponent("Contents/MacOS/LobeHub Remote").path))
   #expect(try run("/usr/bin/codesign", ["--verify", "--strict", "--deep", app.path]) == 0)
+  // With the hardened runtime: nothing can be injected into it (DYLD_INSERT_LIBRARIES) under its cdhash.
+  #expect(codeFlags(app).contains("runtime"))
   #expect(Set(proxies.cdhashes) == Set(try ProxyApps.cdhashes(app)) && proxies.cdhashes.count == 3) // nc has three slices
 
   // The same icon again keeps it; a new one makes it again.

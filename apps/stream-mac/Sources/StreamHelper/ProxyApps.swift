@@ -254,7 +254,8 @@ public final class ProxyApps: @unchecked Sendable {
   static func signAdHoc(_ url: URL) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-    process.arguments = ["--force", "--deep", "--sign", "-", "--timestamp=none", url.path]
+    // The hardened runtime keeps code from being injected into it under the cdhash the socket admits.
+    process.arguments = ["--force", "--deep", "--sign", "-", "--options", "runtime", "--timestamp=none", url.path]
     let errors = Pipe()
     process.standardError = errors
     process.standardOutput = FileHandle.nullDevice
