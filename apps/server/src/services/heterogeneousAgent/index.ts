@@ -66,7 +66,7 @@ import { readIngestRejection } from './ingestRejection';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
 import { resolveRunMeterSignal } from './runMeterSignal';
-import { endHeteroRun, signalHeteroRun } from './runReport';
+import { endHeteroRun, shouldIgnoreIdleHeteroHeartbeat, signalHeteroRun } from './runReport';
 
 const log = debug('lobe-server:hetero-agent-service');
 
@@ -366,6 +366,8 @@ export class HeterogeneousAgentService {
       agentType,
       events.length,
     );
+
+    if (await shouldIgnoreIdleHeteroHeartbeat(operationId, events)) return { accepted: true };
 
     const leaseRefreshed = await this.agentOperationModel.touchRunning(operationId);
     if (!leaseRefreshed) {

@@ -15,6 +15,7 @@ import { deviceSystemInfo } from './deviceSystemInfo';
 import { edgeConfig } from './edgeConfig';
 import { ephemeralSandbox } from './ephemeralSandbox';
 import { gitHubRefs } from './gitHubRefs';
+import { heteroActivity } from './heteroActivity';
 import { heteroCallerTools } from './heteroCallerTools';
 import { heteroControl } from './heteroControl';
 import { heteroTraceLog } from './heteroTraceLog';
@@ -58,6 +59,7 @@ export const redisService = {
   edgeConfig,
   ephemeralSandbox,
   gitHubRefs,
+  heteroActivity,
   heteroCallerTools,
   heteroControl,
   heteroTraceLog,

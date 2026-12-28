@@ -87,6 +87,12 @@ export interface OperationCompletionInput {
 /** Options shared by {@link CompletionLifecycle.completeOperation} / `dispatchHooks`. */
 export interface CompleteOperationOptions {
   /**
+   * Close the run meter at its last signal without charging the gap since
+   * then (used when stopping a run parked on an async tool / delegation whose
+   * children may have finished long ago without waking the parent).
+   */
+  meterLost?: boolean;
+  /**
    * The durable row was already retired to `abandoned` / `lease_expired` by the
    * caller's own compare-and-set (`settleStaleRunning`). Persist the terminal
    * stats onto that status instead of `error`: `recordCompletion` refuses to
