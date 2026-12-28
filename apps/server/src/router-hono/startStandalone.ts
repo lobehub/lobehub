@@ -5,6 +5,7 @@ import type { Hono } from 'hono';
 import type { KubernetesLifecycle, LifecycleOptions } from './lifecycle/lifecycle';
 import { startKubernetesLifecycle } from './lifecycle/lifecycle';
 import { collectGarbage, loadRouteModules, waitForEventLoopIdle } from './lifecycle/startup';
+import { installProcessErrorHandlers } from './processErrors';
 import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
 
 type HonoStandaloneGlobal = typeof globalThis & {
@@ -97,6 +98,8 @@ export const startStandalone = async (
   await loadRouteModules(routeLoaders);
   await internal?.listen();
   await listen();
+  // Only now: an error before this point, such as a port already in use, must still end the process.
+  installProcessErrorHandlers();
   console.info(
     `Hono runtime ready at http://${options.host}:${options.port} ` +
       `${Math.round(process.uptime() * 1000)} ms after the process started`,
