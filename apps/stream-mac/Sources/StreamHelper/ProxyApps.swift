@@ -189,6 +189,9 @@ public final class ProxyApps: @unchecked Sendable {
     info["LHRemoteName"] = spec.macName
     info["LHRemoteBundleId"] = spec.bundleId
     info["LHViewerSocket"] = viewerSocket
+    // Opened with LobeHub quit, it starts LobeHub (the template sits in LobeHub.app/Contents/Helpers).
+    let host = template.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if host.pathExtension == "app" { info["LHHostApp"] = host.path }
     info["LHTemplateVersion"] = version
     if icon { info["CFBundleIconFile"] = "AppIcon" }
     try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)

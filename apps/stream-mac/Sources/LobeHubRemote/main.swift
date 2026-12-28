@@ -33,10 +33,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       fail("This viewer does not know which Mac to open.")
       return
     }
-    guard let link = ViewerLinkClient(socketPath: (socket as NSString).expandingTildeInPath) else {
+    let socketPath = (socket as NSString).expandingTildeInPath
+    if let link = ViewerLinkClient(socketPath: socketPath) {
+      start(link, deviceId: deviceId)
+      return
+    }
+    // Opened from the Dock or Spotlight with LobeHub quit: start it in the background and wait.
+    guard let host = setting("--host", "LHHostApp").map({ URL(fileURLWithPath: $0) }) else {
       fail("LobeHub is not running its streaming helper.")
       return
     }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let link = HostLauncher.connect({ ViewerLinkClient(socketPath: socketPath) }, launch: { HostLauncher.launch(host) })
+      DispatchQueue.main.async {
+        if let link { self.start(link, deviceId: deviceId) } else { self.fail("LobeHub did not start its streaming helper.") }
+      }
+    }
+  }
+
+  private func start(_ link: ViewerLinkClient, deviceId: String) {
     let name = setting("--name", "LHRemoteName") ?? deviceId
     let relayOnly = CommandLine.arguments.contains("--relay-only")
     if let bundleId = setting("--bundle", "LHRemoteBundleId") {

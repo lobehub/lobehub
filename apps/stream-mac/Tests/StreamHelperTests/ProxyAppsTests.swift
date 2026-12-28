@@ -137,6 +137,19 @@ private func run(_ tool: String, _ args: [String]) throws -> Int32 {
   #expect(NSDictionary(contentsOf: mac.appendingPathComponent("Contents/Info.plist"))?["LHTemplateVersion"] as? String == "1")
 }
 
+@Test func aViewerAppKnowsWhichLobeHubToStart() throws {
+  let dir = temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let helpers = dir.appendingPathComponent("LobeHub.app/Contents/Helpers", isDirectory: true)
+  try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
+  let template = try makeTemplate(in: helpers, version: "1")
+  let apps = ProxyApps(template: template, root: dir.appendingPathComponent("Remote"), registry: dir.appendingPathComponent("r.json"),
+                       viewerSocket: "/tmp/v.sock")
+  let app = try apps.ensure(.init(deviceId: "air", macName: "Air"))
+  #expect(NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))?["LHHostApp"] as? String
+    == dir.appendingPathComponent("LobeHub.app").path)
+}
+
 @Test func aProxyAppIsMadeAgainOnlyWhenTheTemplateChanges() throws {
   let dir = temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
