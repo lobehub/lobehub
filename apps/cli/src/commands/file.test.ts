@@ -274,6 +274,24 @@ describe('file command', () => {
       }
     });
 
+    it('records an image the desktop app uploads for an agent as a tool result', async () => {
+      vi.stubEnv('LOBEHUB_UPLOAD_SOURCE', 'tool-result');
+      const tmpFile = path.join(os.tmpdir(), `lh-upload-tool-${process.pid}.png`);
+      fs.writeFileSync(tmpFile, 'pixels');
+      mockTrpcClient.file.checkFileHash.mutate.mockResolvedValue({ isExist: true, url: 'files/x' });
+      mockTrpcClient.file.createFile.mutate.mockResolvedValue({ id: 'f-tool' });
+
+      try {
+        await createProgram().parseAsync(['node', 'test', 'file', 'upload', tmpFile]);
+
+        expect(mockTrpcClient.file.createFile.mutate).toHaveBeenCalledWith(
+          expect.objectContaining({ source: 'tool-result' }),
+        );
+      } finally {
+        fs.rmSync(tmpFile, { force: true });
+      }
+    });
+
     it('should upload a local file passed via --file', async () => {
       const tmpFile = path.join(os.tmpdir(), `lh-upload-f-${process.pid}.json`);
       fs.writeFileSync(tmpFile, '{}');

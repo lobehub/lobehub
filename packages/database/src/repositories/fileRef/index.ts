@@ -76,3 +76,24 @@ export const bindFileRef = async (
 
   return rows.map((row) => row.id);
 };
+
+/**
+ * Binds the images a tool call returned (`message_plugins.state.images[].fileId`)
+ * to the tool message that shows them. A desktop app or CLI from before it named a
+ * source uploads each screenshot the agent opens as if the user put it in the Drive;
+ * the tool result carrying the fresh upload is what says it is not. `source` stays
+ * unset for those: the same bytes may have been uploaded on purpose just before, and
+ * only a file known to be a tool's own is deleted with its conversation.
+ */
+export const bindToolResultImages = async (
+  db: LobeChatDatabase | Transaction,
+  { messageId, state, userId }: { messageId: string; state: unknown; userId: string },
+): Promise<string[]> => {
+  const images = (state as { images?: unknown } | null | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+
+  const fileIds = images.flatMap((image: { fileId?: unknown } | null) =>
+    typeof image?.fileId === 'string' ? [image.fileId] : [],
+  );
+  return bindFileRef(db, { fileIds, ref: { id: messageId, type: 'message' }, userId });
+};

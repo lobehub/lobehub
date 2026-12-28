@@ -150,6 +150,7 @@ describe('RemoteFileUploadService.uploadLocalFile', () => {
       'id,url',
     ]);
     expect(opts.env.ELECTRON_RUN_AS_NODE).toBe('1');
+    expect(opts.env.LOBEHUB_UPLOAD_SOURCE).toBe('tool-result');
     expect(opts.env.LOBEHUB_JWT).toBe('token-abc');
     // Trailing slash is stripped for LOBEHUB_SERVER.
     expect(opts.env.LOBEHUB_SERVER).toBe('https://server.example.com');

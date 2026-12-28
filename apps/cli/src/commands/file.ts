@@ -156,6 +156,11 @@ export function registerFileCommand(program: Command) {
         // Lets the server share a public agent's upload: that agent cannot read a private file.
         const conversationAgentId = process.env.LOBEHUB_AGENT_ID?.trim() || undefined;
 
+        // Set by the desktop app when an agent opens an image: the upload belongs to that tool
+        // call, not to the user's drive. A variable, not a flag, because the app may run a CLI
+        // older than itself, and an unknown flag would fail the upload.
+        const toolResultUpload = process.env.LOBEHUB_UPLOAD_SOURCE === 'tool-result';
+
         // ── Local file upload ──
         if (localPath) {
           let result;
@@ -163,6 +168,7 @@ export function registerFileCommand(program: Command) {
             result = await uploadLocalFile(client, localPath, {
               conversationAgentId,
               parentId: options.parentId,
+              source: toolResultUpload ? 'tool-result' : undefined,
             });
           } catch (error) {
             log.error(error instanceof Error ? error.message : String(error));

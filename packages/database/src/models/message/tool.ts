@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { merge } from '@/utils/merge';
 import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
+import { bindToolResultImages } from '../../repositories/fileRef';
 import { messagePlugins, messages } from '../../schemas';
 import { MessageScope } from './scope';
 
@@ -163,6 +164,13 @@ export class MessageToolMutations extends MessageScope {
           if (!updatedPlugin && heterogeneousToolState) {
             throw new Error(`No tool plugin matched id ${id}`);
           }
+
+          if (updatedPlugin)
+            await bindToolResultImages(trx, {
+              messageId: id,
+              state: pluginState,
+              userId: this.userId,
+            });
         }
       });
 

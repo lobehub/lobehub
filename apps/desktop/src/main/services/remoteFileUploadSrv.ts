@@ -94,6 +94,8 @@ export const describeUploadFailure = (error: unknown): UploadFailure => {
  * Upload local files to the server's file storage from the MAIN process by
  * delegating to the embedded CLI — `lh file upload <path> --json` already
  * implements the whole flow (hash dedup, pre-signed S3 PUT, file record).
+ * Only images an agent's `readFile` opens come through here, so each is recorded
+ * as a tool result: it stays with its conversation and out of the user's drive.
  */
 export default class RemoteFileUploadService extends ServiceModule {
   async uploadLocalFile(filePath: string): Promise<UploadedFileRecord | undefined> {
@@ -125,7 +127,7 @@ export default class RemoteFileUploadService extends ServiceModule {
     for (let attempt = 1; ; attempt++) {
       try {
         return await execEmbeddedCli(['file', 'upload', filePath, '--json', 'id,url'], {
-          env,
+          env: { ...env, LOBEHUB_UPLOAD_SOURCE: 'tool-result' },
           timeout: Math.max(deadline - Date.now(), 1),
         });
       } catch (error) {

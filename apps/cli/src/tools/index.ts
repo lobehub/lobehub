@@ -57,7 +57,11 @@ export async function executeToolCall(
     // the formatted prompt text and `state` carries the structured payload for
     // client renders — matching the desktop gateway path (PR #15114).
     const localResult = await runLocalSystemTool(apiName, finalArgs, {
-      uploadImage: auth && ((filePath) => uploadLocalFile(createLambdaClient(auth), filePath)),
+      // An image the agent opens belongs to its tool call, not to the user's drive.
+      uploadImage:
+        auth &&
+        ((filePath) =>
+          uploadLocalFile(createLambdaClient(auth), filePath, { source: 'tool-result' })),
     });
     if (localResult) {
       const { error } = localResult;
