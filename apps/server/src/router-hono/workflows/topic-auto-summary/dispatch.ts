@@ -121,13 +121,16 @@ export const dispatchTopicAutoSummary = async (
 
   // A topic skipped here stays a candidate for later runs, so it must not count towards `maxTopics`:
   // the oldest topics come first, and a backlog without budget would use up every run.
-  const withoutBudget = new Set(
-    candidates.length > 0
-      ? await runStep(context, 'topic-auto-summary:check-budget', () =>
-          findPayersWithoutBudget(candidates),
-        )
-      : [],
-  );
+  const withoutBudget = new Set(payload.payersWithoutBudget);
+  // One payer's backlog can fill several pages, so the answer is kept for the rest of the run. It is
+  // not kept longer: the next run is an hour away and must notice a budget that came back.
+  const unchecked = candidates.filter((candidate) => !withoutBudget.has(payerKeyOf(candidate)));
+  if (unchecked.length > 0) {
+    const found = await runStep(context, 'topic-auto-summary:check-budget', () =>
+      findPayersWithoutBudget(unchecked),
+    );
+    for (const key of found) withoutBudget.add(key);
+  }
   const scheduled = candidates.filter((candidate) => !withoutBudget.has(payerKeyOf(candidate)));
 
   await Promise.all(
@@ -144,6 +147,8 @@ export const dispatchTopicAutoSummary = async (
   );
 
   const nextProcessed = processed + scheduled.length;
+  const skippedWithoutBudget =
+    (payload.skippedWithoutBudget ?? 0) + candidates.length - scheduled.length;
   const last = candidates.at(-1);
   const hasNextPage =
     candidates.length === Math.min(pageSize, remaining) && nextProcessed < maxTopics;
@@ -155,16 +160,30 @@ export const dispatchTopicAutoSummary = async (
           id: last.id,
           lastMessageUpdatedAt: last.lastMessageUpdatedAt,
         },
+        payersWithoutBudget: [...withoutBudget],
         processed: nextProcessed,
+        skippedWithoutBudget,
       }),
     );
+  } else {
+    // One line per run, on its last page. Skipped topics stay candidates, so a candidate count alone
+    // looks like a dispatch backlog; `reachedMaxTopics` is what tells a real one.
+    const line = JSON.stringify({
+      event: 'topic_auto_summary.dispatch_finished',
+      maxTopics,
+      payersWithoutBudget: withoutBudget.size,
+      reachedMaxTopics: nextProcessed >= maxTopics,
+      scheduled: nextProcessed,
+      skippedWithoutBudget,
+    });
+    console.info(`[topic-auto-summary] ${line}`);
   }
 
   return {
     hasNextPage,
     processed: nextProcessed,
     scheduled: scheduled.length,
-    skippedWithoutBudget: candidates.length - scheduled.length,
+    skippedWithoutBudget,
   };
 };
 
