@@ -39,8 +39,7 @@ const bound = {
 
 const stored = async (id = topicId) =>
   (await db.select().from(topics).where(eq(topics.id, id)))[0]?.metadata as
-    | (ChatTopicMetadata & { loopBranch?: unknown })
-    | undefined;
+    (ChatTopicMetadata & { loopBranch?: unknown }) | undefined;
 const add = async (metadata: ChatTopicMetadata = bound, status = 'running', age = 0) => {
   await db.insert(topics).values({ agentId, id: topicId, metadata, title: 'Lost', userId });
   await db.insert(agentOperations).values({

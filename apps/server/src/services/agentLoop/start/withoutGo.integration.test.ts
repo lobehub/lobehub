@@ -207,8 +207,9 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
               ['go', 'done'],
               ['ts', 'done'],
             ]);
-            const { harness, loopBranch } = await metadata();
-            expect({ harness, loopBranch }).toEqual({ harness: 'go-v1', loopBranch: undefined });
+            const left = await metadata();
+            expect(left.harness).toBe('go-v1');
+            expect(left).not.toHaveProperty('loopBranch');
           }
           process.env.LOOP_WORKER_URL = workerUrl;
           await say(stage, 'And then?');
