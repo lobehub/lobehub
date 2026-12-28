@@ -9,8 +9,8 @@ import { TopicRepository } from '../../repositories/topic';
 import { agentOperations, agents, messages, topics, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { lacksGo, registerGoEngine, servesGo } from '../../utils/agentEngine';
-import { ABANDONED_OPERATION_TTL_MS } from '../topic/runningOperation';
 import { TopicModel } from '../topic';
+import { ABANDONED_OPERATION_TTL_MS } from '../topic/runningOperation';
 
 const userId = 'lost_go_user';
 const agentId = 'lost_go_agent';
