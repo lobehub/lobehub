@@ -12,8 +12,10 @@ import { aiAgentService } from '@/services/aiAgent';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useFileStore } from '@/store/file';
 
 import { useConversationStore, useConversationStoreApi } from '../../store';
+import { buildRestoredInput } from '../components/MessageActionBar/actions/buildRestoredInput';
 
 interface ScheduledRunFooterProps {
   id: string;
@@ -70,26 +72,48 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
       }
       if (outcome.status === 'cancelled') {
         const userMessageId = outcome.userMessageId;
-        const pendingContent = userMessageId
-          ? dbMessages.find((message) => message.id === userMessageId)?.content
+        const pendingMessage = userMessageId
+          ? dbMessages.find((message) => message.id === userMessageId)
           : undefined;
+        const restored = pendingMessage ? buildRestoredInput(pendingMessage) : undefined;
         const isOnlyMessage = dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
+        const targetContextKey = isOnlyMessage
+          ? messageMapKey({ ...context, topicId: null })
+          : messageMapKey(context);
 
-        if (pendingContent && editor) {
-          editor.setDocument('markdown', pendingContent);
-          if (isOnlyMessage) {
-            saveDraft(messageMapKey({ ...context, topicId: null }), editor.getJSONState());
-          } else {
-            updateInputMessage(pendingContent);
-            editor.focus();
+        if (restored && editor) {
+          if (restored.editorData) {
+            editor.setJSONState(restored.editorData);
+          } else if (restored.markdown) {
+            editor.setDocument('markdown', restored.markdown);
           }
+
+          if (restored.editorData || restored.markdown) {
+            if (isOnlyMessage) {
+              saveDraft(targetContextKey, editor.getJSONState());
+            } else {
+              updateInputMessage(restored.markdown);
+              editor.focus();
+            }
+          }
+        }
+
+        if (restored?.files.length) {
+          const fileStore = useFileStore.getState();
+          fileStore.clearChatUploadFileList(targetContextKey);
+          fileStore.dispatchChatUploadFileList(targetContextKey, {
+            files: restored.files,
+            type: 'addFiles',
+          });
         }
 
         if (isOnlyMessage) {
           await chatStore.removeTopic(topicId);
           // Sync ConversationStore's inputMessage after the topic switch so the
           // restored draft is immediately sendable without waiting for an edit.
-          if (pendingContent) conversationStoreApi.getState().updateInputMessage(pendingContent);
+          if (restored?.markdown) {
+            conversationStoreApi.getState().updateInputMessage(restored.markdown);
+          }
         } else {
           const currentTopic = topicSelectors.getTopicById(topicId)(chatStore);
           if (currentTopic) {

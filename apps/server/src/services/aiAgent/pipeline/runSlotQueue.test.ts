@@ -151,7 +151,10 @@ describe('enqueueRunForSlot', () => {
 
     expect(mocks.setupTurn).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ skipAssistantPlaceholder: true }),
+      expect.objectContaining({
+        createdThreadId: 'thd_new',
+        skipAssistantPlaceholder: true,
+      }),
     );
     expect(armScheduledRun).toHaveBeenCalledWith(
       'tpc_queued',

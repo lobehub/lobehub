@@ -133,6 +133,7 @@ export const enqueueRunForSlot = async (
       attachedFileIds: fileIds,
       clientIds,
       conversationAgentId,
+      createdThreadId,
       extensions,
       files,
       modelOverride: model,
