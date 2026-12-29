@@ -30,7 +30,7 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `internal/parity`, `scripts`                                                                                               | The comparison with the engine in TypeScript ([README](internal/parity/README.md))           |
 | `internal/testutil`                                                                                                        | What several tests need                                                                      |
 | `pkg/testdb`                                                                                                               | A database for each test, built from the real migrations                                     |
-| `gen`, `schema.sql`, `*/store/db`                                                                                          | Generated. Do not edit                                                                       |
+| `gen`, `schema.sql`, `pkg/testdb/triggers.sql`, `*/store/db`                                                               | Generated. Do not edit                                                                       |
 
 ## Generated code
 
@@ -41,7 +41,7 @@ bun run go:generate
 - **Protobuf:** the definitions are in [`proto/`](../proto). `buf` writes Go code to `gen` and TypeScript code to [`packages/proto`](../packages/proto).
 - **Database:** the tables are defined only in Drizzle. `schema.sql` is an export of all of them, and sqlc checks the queries against it. `bun run db:generate` updates the export too. Go never migrates the database.
 
-`schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
+`schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`. That includes what the triggers of the search sync write, as they act with the rights of whoever changes a row. A script installs them instead of a migration, so `triggers.sql` is an export of them, and every test database has them. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
 
 ## Business Slots
 

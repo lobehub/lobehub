@@ -23,6 +23,14 @@ TO lobehub_agent_runtime;
 GRANT UPDATE (metadata, ref_id, ref_type, updated_at) ON files TO lobehub_agent_runtime;
 GRANT SELECT (file_id) ON agents_files, knowledge_base_files TO lobehub_agent_runtime;
 
+-- Triggers on messages, topics and files note what the search has to index again.
+-- They act with the rights of the worker that writes the row.
+GRANT
+  INSERT (entity, document_id, priority), SELECT (entity, document_id, priority),
+  UPDATE (attempts, available_at, dead_at, last_error, locked_until, priority, revision, updated_at)
+  ON fts_search_sync_outbox TO lobehub_agent_runtime;
+GRANT USAGE ON SEQUENCE fts_search_sync_revision_seq TO lobehub_agent_runtime;
+
 -- Which tools the user turned off. The credentials of connectors stay out of
 -- reach.
 GRANT SELECT (id, user_id, workspace_id, agent_id, identifier, mcp_server_url, mcp_connection_type, metadata, visibility)

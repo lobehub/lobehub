@@ -346,7 +346,8 @@ func TestATurnFromEndToEnd(t *testing.T) {
 	}
 	// LobeHub writes four rows more when it takes the message in. A result is
 	// stored as soon as it is there, and the next answer is opened after that.
-	if got := l.read(`SELECT string_agg(place || ' ' || n, ', ' ORDER BY place) FROM (SELECT place, count(*) AS n FROM writes GROUP BY place) w`); got != "agent_operations 5, message_plugins 2, messages 5, topics 2" {
+	// What the search's triggers note of these writes is not the worker's.
+	if got := l.read(`SELECT string_agg(place || ' ' || n, ', ' ORDER BY place) FROM (SELECT place, count(*) AS n FROM writes WHERE place <> 'fts_search_sync_outbox' GROUP BY place) w`); got != "agent_operations 5, message_plugins 2, messages 5, topics 2" {
 		t.Error("writes: " + got)
 	}
 	var second struct{ Messages []struct{ Role string } }
@@ -368,6 +369,7 @@ func TestAccount(t *testing.T) {
 	for _, statement := range []string{
 		`SELECT key_vaults FROM user_settings`, `SELECT id FROM users`, `SELECT user_id FROM ai_providers`, `SELECT credentials FROM user_connectors`, `DELETE FROM topics`,
 		`DELETE FROM agent_operations`, `INSERT INTO agents (id, slug, user_id) VALUES ('x', 'x', 'u')`, `UPDATE agents SET slug = 'x'`, `CREATE TABLE mine ()`,
+		`SELECT id FROM fts_search_sync_outbox`, `UPDATE fts_search_sync_outbox SET document_id = 'x'`, `DELETE FROM fts_search_sync_outbox`,
 	} {
 		if _, err := l.account.Exec(t.Context(), statement); err == nil || !strings.Contains(err.Error(), "42501") {
 			t.Errorf("%s: %v", statement, err)
