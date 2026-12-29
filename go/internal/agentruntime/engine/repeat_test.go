@@ -143,10 +143,47 @@ func TestAnApprovalRenewsTheCount(t *testing.T) {
 	w.equal(len(w.requests), before+repeatLimit)
 }
 
+func (w *world) requestHasText(n int, needle string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.requests) <= n {
+		return false
+	}
+	for _, m := range list(w.requests[n].Payload.Get("messages")) {
+		if strings.Contains(js.ToString(obj(m).Get("content")), needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestExplicitNoopStreakInjectsGuidanceAndStops(t *testing.T) {
 	w := newWorld(t)
+	r := w.request()
+	r.Toolset.Tools = append(r.Toolset.Tools, &agentruntimev1.Tool{
+		Identifier:   "lobe-activator",
+		ManifestJson: `{"identifier":"lobe-activator","meta":{"title":"Activator"},"type":"builtin","api":[{"name":"activateTools","description":"Activates tools","parameters":{"type":"object","properties":{"identifiers":{"type":"array"}}}}]}`,
+		Source:       "builtin",
+		Executor:     "server",
+	})
+	r.Toolset.EnabledIds = append(r.Toolset.EnabledIds, "lobe-activator")
+	defs, err := js.Parse(r.Toolset.DefinitionsJson)
+	w.ok(err)
+	defsList := append(list(defs), js.Obj("function", js.Obj("description", "activateTools", "name", "lobe-activator____activateTools____builtin", "parameters", js.Obj("type", "object", "properties", js.Obj())), "type", "function"))
+	r.Toolset.DefinitionsJson = string(js.Stringify(defsList))
+
 	for i := range 8 {
-		w.replies = append(w.replies, says("", fmt.Sprintf(`activateTools {"identifiers":["t%d"]}`, i)))
+		args := fmt.Sprintf(`{"identifiers":["t%d"]}`, i)
+		w.replies = append(w.replies, func(_ context.Context, _ *Request) (*modelruntime.Completion, error) {
+			return &modelruntime.Completion{
+				FinishReason: "tool_calls",
+				ToolCalls: []*js.Object{js.Obj(
+					"function", js.Obj("arguments", args, "name", "lobe-activator____activateTools____builtin"),
+					"id", fmt.Sprintf("call_act_%d", i),
+					"type", "function",
+				)},
+			}, nil
+		})
 	}
 	w.tools["activateTools"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
@@ -155,14 +192,14 @@ func TestExplicitNoopStreakInjectsGuidanceAndStops(t *testing.T) {
 			Success:   true,
 		}}})
 	}
-	w.start(w.request())
+	w.start(r)
 	w.engine()
 	w.finished("done", "tool_call_repeat_limit")
 	w.equal(w.ran("activateTools"), 6)
 	w.equal(len(w.requests), 7)
 	// After the 3rd no-op (index 2), request index 3 carries the virtual_tail guidance.
-	if got := w.sent(3); !strings.Contains(got, `<tool_loop_guard kind="noop_loop" tool="activateTools">`) {
-		t.Fatalf("expected virtual_tail guidance in 4th request, got:\n%s", got)
+	if !w.requestHasText(3, `<tool_loop_guard kind="noop_loop" tool="activateTools">`) {
+		t.Fatalf("expected virtual_tail guidance in 4th request, got:\n%s", js.Stringify(w.requests[3].Payload.Get("messages")))
 	}
 	w.is(`{"content":"Stopped after activateTools repeated a no-op (already_active) 6 times in a row with no new progress.","finishType":"tool_call_repeat_limit","tools":null}`,
 		`SELECT jsonb_build_object('content', content, 'finishType', metadata -> 'finishType', 'tools', tools) FROM messages WHERE role = 'assistant' ORDER BY created_at DESC, id DESC LIMIT 1`)
@@ -184,8 +221,8 @@ func TestInterleavedStaleReadDoesNotResetErrorStreak(t *testing.T) {
 	w.engine()
 	w.finished("done", "tool_call_repeat_limit")
 	w.equal(w.ran("write"), 20)
-	if got := w.sent(6); !strings.Contains(got, `<tool_loop_guard kind="error_streak" tool="write">`) {
-		t.Fatalf("expected error_streak guidance injected after 3rd failure, got:\n%s", got)
+	if !w.requestHasText(6, `<tool_loop_guard kind="error_streak" tool="write">`) {
+		t.Fatalf("expected error_streak guidance injected after 3rd failure, got:\n%s", js.Stringify(w.requests[6].Payload.Get("messages")))
 	}
 	w.is(`{"content":"Stopped after write failed 20 times in a row with the same error.","finishType":"tool_call_repeat_limit","tools":null}`,
 		`SELECT jsonb_build_object('content', content, 'finishType', metadata -> 'finishType', 'tools', tools) FROM messages WHERE role = 'assistant' ORDER BY created_at DESC, id DESC LIMIT 1`)
