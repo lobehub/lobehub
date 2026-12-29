@@ -60,7 +60,7 @@ beforeEach(async () => {
 });
 
 describe('what a client may ask of a turn', () => {
-  it('has nothing an open window does not need', () => {
+  it('has nothing a client that shows a turn does not need', () => {
     expect(Object.keys(goAgentRuntimeApi._def.procedures).sort()).toEqual([
       'claim',
       'command',
@@ -68,8 +68,21 @@ describe('what a client may ask of a turn', () => {
       'previewContext',
       'receipt',
       'threadRun',
+      'ticket',
       'view',
     ]);
+  });
+
+  it('lets its user follow this turn and no other', async () => {
+    const { token } = await client().ticket(turnId);
+    expect(await readTicket(token, 'agent-runtime-browser')).toMatchObject({
+      operation_id: turnId,
+      sub: userId,
+      view: 'owner',
+    });
+    await expect(client('turn-api-other').ticket(turnId)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
   });
 
   it('stops the turn of its user, and of nobody else', async () => {

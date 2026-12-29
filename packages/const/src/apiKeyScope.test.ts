@@ -93,10 +93,16 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.list', 'query'],
     ['channel.sendMessage', 'mutation'],
     ['channel.toggleReaction', 'mutation'],
-    // A device run cannot read, steer or answer the turns of its owner.
-    ['goAgentRuntime.view', 'query'],
+    // A run follows a turn as it follows any other run, and does nothing else to it here.
+    ['goAgentRuntime.threadRun', 'query'],
+    ['goAgentRuntime.previewContext', 'query'],
+    ['goAgentRuntime.contextSummary', 'query'],
     ['goAgentRuntime.command', 'mutation'],
+    ['goAgentRuntime.claim', 'mutation'],
     ['goAgentRuntime.receipt', 'mutation'],
+    // Both open every run of the user, and one of them the whole account.
+    ['aiAgent.issueGatewayUserToken', 'query'],
+    ['aiAgent.refreshGatewayToken', 'query'],
   ] as const)('does not reach %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(false);
   });
@@ -134,6 +140,10 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.emoji.remove', 'mutation'],
     ['file.createFile', 'mutation'],
     ['file.removeFile', 'mutation'],
+    // `lh agent run` until the run ends, on either engine
+    ['aiAgent.getOperationStreamHistory', 'query'],
+    ['goAgentRuntime.view', 'query'],
+    ['goAgentRuntime.ticket', 'query'],
   ] as const)('reaches %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(true);
   });
@@ -149,7 +159,6 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.mintDeviceExecToken', 'mutation'],
     ['device.mintDeviceRunContext', 'mutation'],
     ['agentTrace.listOperations', 'query'],
-    ['goAgentRuntime.view', 'query'],
     ['goAgentRuntime.threadRun', 'query'],
     ['goAgentRuntime.previewContext', 'query'],
     ['goAgentRuntime.contextSummary', 'query'],
@@ -162,6 +171,17 @@ describe('HETERO_CALLER_SCOPES', () => {
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     expect(reaches(issuable, path, type)).toBe(false);
+  });
+
+  it('lets an issued agent:read key follow a run of either engine', () => {
+    for (const path of [
+      'aiAgent.getOperationStreamHistory',
+      'goAgentRuntime.view',
+      'goAgentRuntime.ticket',
+    ]) {
+      expect(reaches(['agent:read'], path, 'query')).toBe(true);
+      expect(reaches(['chat:write', 'model:invoke'], path, 'query')).toBe(false);
+    }
   });
 
   // `device:read` is issuable since the public devices API: a key holding it

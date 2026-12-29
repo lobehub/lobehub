@@ -32,11 +32,11 @@ const deviceClaims = (actor: Actor, target: Target) => ({
 
 /**
  * Lets a client follow what the user's own runs put out. With `run`, only this one, and only what
- * a member of the workspace or the visitor of a share may see of it. It names nobody else.
+ * its user, a member of the workspace or the visitor of a share may see of it. It names nobody else.
  */
 export const issueGatewayTicket = (
   userId: string,
-  run?: { operationId: string; scope: 'visitor' | 'workspace' },
+  run?: { operationId: string; scope: 'owner' | 'visitor' | 'workspace' },
 ) =>
   issueToken('agent-runtime-browser', {
     claims: { operation_id: run?.operationId, view: run?.scope ?? 'owner' },
