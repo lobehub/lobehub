@@ -5,7 +5,7 @@ import { newTopicsClosed } from '@/server/modules/AgentLoop/admission';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import { countNewTopic, type NewTopicOutcome } from '@/server/utils/loopHostObservation';
+import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
 
 import { clientUpgradeMessage } from '../admissionError';
 import { needsClientRelay } from './serverProvider';
@@ -72,27 +72,25 @@ interface NewTopic {
 
 const prefersGo = ({ chatConfig }: EngineAgent) => chatConfig?.newTopicHarness === 'go-v1';
 
-/** Counts a new topic that goes to the previous engine before anybody asks `startsOnGo`. */
-export function countVisitorTopic(agentConfig: EngineAgent) {
-  if (prefersGo(agentConfig)) countNewTopic(readLoopDeployment() ? 'visitor' : 'not_deployed');
+/** The same as `newTopicOutcome` for a visitor, whose topic never starts on the Go engine. */
+export function visitorTopicOutcome(agentConfig: EngineAgent): NewTopicOutcome | undefined {
+  if (prefersGo(agentConfig)) return readLoopDeployment() ? 'visitor' : 'not_deployed';
 }
 
 /**
- * Whether a new topic starts on the Go engine: its agent is set to it, and it can run there.
- * Anything it cannot run starts on the previous engine, because whoever sends did not
- * necessarily choose this one. The agent is asked first, so that no other agent pays for it.
+ * Whether a new topic starts on the Go engine: `chosen` when its agent is set to it and it can run
+ * there, and otherwise why not. Anything it cannot run starts on the previous engine, because
+ * whoever sends did not necessarily choose this one. Undefined for an agent that is not set to it,
+ * which is asked first, so that no other agent pays for the rest.
+ *
+ * Whoever creates the topic gives this to `countNewTopic` afterwards. A repeated request is
+ * decided again, but opens no second topic.
  */
-export async function startsOnGo(owner: Owner, topic: NewTopic) {
-  if (!prefersGo(topic.agentConfig)) return false;
-  const outcome = await decide(owner, topic);
-  countNewTopic(outcome);
-  return outcome === 'chosen';
-}
-
-async function decide(
+export async function newTopicOutcome(
   owner: Owner,
   { agentConfig, groupId, request = {}, shareGate, starting }: NewTopic,
-): Promise<NewTopicOutcome> {
+): Promise<NewTopicOutcome | undefined> {
+  if (!prefersGo(agentConfig)) return;
   if (!readLoopDeployment()) return 'not_deployed';
   // The supervisor of a group only exists on the previous engine.
   if (groupId) return 'group';

@@ -90,10 +90,12 @@ export const hostCall = (method: string, ms: number, code: string) =>
   report((o) => o.call?.(method, ms, code));
 
 /**
- * Counts a new topic once its engine is decided. Only for agents that are set to the Go engine:
- * a topic that was never meant to use it is no fallback.
+ * Counts a new topic once it is stored. Only for agents that are set to the Go engine: a topic
+ * that was never meant to use it has no outcome, and is no fallback.
  */
-export const countNewTopic = (outcome: NewTopicOutcome) => report((o) => o.newTopic?.(outcome));
+export const countNewTopic = (outcome: NewTopicOutcome | undefined) => {
+  if (outcome) report((o) => o.newTopic?.(outcome));
+};
 
 export const countUnstarted = (outcome: UnstartedOutcome) => report((o) => o.unstarted?.(outcome));
 

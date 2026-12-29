@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
@@ -150,6 +152,30 @@ func TestAWaitAndTheEndAreTwoStops(t *testing.T) {
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
 	w.equal(w.number("lobehub_agent_runs_stopped_total"), 2.0)
 	w.equal(w.number("agent_runtime_worker_turn_wait_seconds_count", `reason="wake"`), 1.0)
+}
+
+// A worker looks after a command on a device again and again. That is one wait.
+func TestAWaitThatIsLookedAfterIsOneStop(t *testing.T) {
+	w := newWorld(t)
+	r := w.request()
+	r.Toolset.Tools[0].Executor = "device"
+	w.replies = []reply{says("", `write {}`), says("done")}
+	var looks atomic.Int32
+	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		if looks.Add(1) > 3 {
+			return gives("written")(ctx, r, receive)
+		}
+		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{
+			Reason: "remote", Continuation: []byte("more"), NextCheckMs: time.Now().Add(50 * time.Millisecond).UnixMilli(),
+		}}})
+	}
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(looks.Load(), int32(4))
+	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
+	w.equal(w.number("lobehub_agent_runs_stopped_total", `status="waiting_for_async_tool"`), 1.0)
+	w.equal(len(w.logged("agent.run")), 2)
 }
 
 func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {

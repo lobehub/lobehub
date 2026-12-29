@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   isLoopOpenForNewTopics,
@@ -7,7 +7,6 @@ import {
 import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
-import { hostBridge, LOOP_HOST_OBSERVER } from '@/server/utils/loopHostObservation';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -30,8 +29,8 @@ vi.mock('./topicModelPin', () => ({ resolveRunStartingModel: vi.fn() }));
 const releaseUnusedHarness = vi.fn();
 const invalidateTopic = vi.fn();
 
-const engineOf = async (params: Partial<InternalExecAgentParams>) => {
-  const run = await resolveRunEngine(
+const runOf = (params: Partial<InternalExecAgentParams>) =>
+  resolveRunEngine(
     {
       db: {},
       topicModel: { releaseUnusedHarness },
@@ -43,8 +42,7 @@ const engineOf = async (params: Partial<InternalExecAgentParams>) => {
       throwIfExecutionAborted: async () => {},
     },
   );
-  return run.engine;
-};
+const engineOf = async (params: Partial<InternalExecAgentParams>) => (await runOf(params)).engine;
 
 describe('resolveRunEngine', () => {
   useGoDeployment();
@@ -159,24 +157,9 @@ describe('resolveRunEngine', () => {
       expect(await engineOf(fresh)).toBe('legacy');
     });
 
-    describe('counts the engine it got, and why', () => {
-      const newTopic = vi.fn();
-      beforeEach(() => {
-        newTopic.mockReset();
-        hostBridge[LOOP_HOST_OBSERVER] = {
-          duration: vi.fn(),
-          io: vi.fn(),
-          newTopic,
-          volume: vi.fn(),
-        };
-      });
-      afterEach(() => {
-        delete hostBridge[LOOP_HOST_OBSERVER];
-      });
-      const counted = async (params: object = {}) => {
-        await engineOf({ ...fresh, ...params } as never);
-        return newTopic.mock.calls.flat();
-      };
+    describe('says which engine it got, and why', () => {
+      const outcome = async (params: object = {}) =>
+        (await runOf({ ...fresh, ...params } as never)).newTopic;
       const closed = (unreadable: boolean) => {
         vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
         vi.mocked(isLoopSwitchUnreadable).mockReturnValue(unreadable);
@@ -190,7 +173,7 @@ describe('resolveRunEngine', () => {
         ['old_client', { interactiveStart: true }],
         ['visitor', { isolatedVisitorUserId: 'visitor' }],
       ])('%s, by the request', async (reason, params) => {
-        expect(await counted(params)).toEqual([reason]);
+        expect(await outcome(params)).toBe(reason);
       });
 
       it.each([
@@ -198,50 +181,55 @@ describe('resolveRunEngine', () => {
         ['external_agent', { agencyConfig: { heterogeneousProvider: { type: 'codex' } } }],
       ])('%s, by the agent', async (reason, config) => {
         agent(config);
-        expect(await counted()).toEqual([reason]);
+        expect(await outcome()).toBe(reason);
       });
 
       it('no_model and client_relay, by the model', async () => {
         vi.mocked(resolveProviderRelay).mockResolvedValue({} as never);
-        expect(await counted()).toEqual(['client_relay']);
+        expect(await outcome()).toBe('client_relay');
         vi.mocked(resolveRunStartingModel).mockResolvedValue({ model: 'gpt-4o' } as never);
-        expect(await counted()).toEqual(['client_relay', 'no_model']);
+        expect(await outcome()).toBe('no_model');
       });
 
       it('tells a closed switch from one that nobody can read', async () => {
         closed(false);
-        expect(await counted()).toEqual(['switch_off']);
+        expect(await outcome()).toBe('switch_off');
         closed(true);
-        expect(await counted()).toEqual(['switch_off', 'switch_unreadable']);
+        expect(await outcome()).toBe('switch_unreadable');
       });
 
       it('blames the switch only for topics that nothing else keeps off Go', async () => {
         closed(false);
-        expect(await counted({ interactiveStart: true })).toEqual(['old_client']);
+        expect(await outcome({ interactiveStart: true })).toBe('old_client');
       });
 
       it('not_deployed, whatever else applies', async () => {
         vi.unstubAllEnvs();
-        await counted();
-        await counted({ isolatedVisitorUserId: 'visitor' });
-        expect(await counted({ appContext: { groupId: 'group' } })).toEqual(
-          Array.from({ length: 3 }, () => 'not_deployed'),
-        );
+        for (const params of [
+          {},
+          { isolatedVisitorUserId: 'visitor' },
+          { appContext: { groupId: 'group' } },
+        ])
+          expect(await outcome(params)).toBe('not_deployed');
       });
 
       it('leaves out other agents, the work of LobeHub itself and topics that exist', async () => {
-        await counted({ trigger: 'goal' });
-        await counted({ isolatedVisitorUserId: 'visitor', trigger: 'goal' });
-        await counted({ appContext: { topicId: 'tpc' }, isolatedVisitorUserId: 'visitor' });
+        const existing = { appContext: { topicId: 'tpc' } };
+        for (const params of [
+          { trigger: 'goal' },
+          { isolatedVisitorUserId: 'visitor', trigger: 'goal' },
+          { ...existing, isolatedVisitorUserId: 'visitor' },
+        ])
+          expect(await outcome(params)).toBeUndefined();
         vi.mocked(resolveRunStartingModel).mockResolvedValueOnce({
           model: 'gpt-4o',
           provider: 'openai',
           topic: { metadata: {} },
         } as never);
-        await counted({ appContext: { topicId: 'tpc' } });
+        expect(await outcome(existing)).toBeUndefined();
         agent({ chatConfig: {} });
-        await counted({ isolatedVisitorUserId: 'visitor' });
-        expect(await counted()).toEqual([]);
+        expect(await outcome({ isolatedVisitorUserId: 'visitor' })).toBeUndefined();
+        expect(await outcome()).toBeUndefined();
       });
     });
 

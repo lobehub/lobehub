@@ -352,6 +352,9 @@ func (t *turn) resume(ctx context.Context) error {
 	if t.claim.Phase == ledger.Parking {
 		return t.park(ctx)
 	}
+	if t.Waiting != nil {
+		t.Waiting.Again = true
+	}
 	return t.mayGoOn(ctx)
 }
 

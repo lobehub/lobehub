@@ -36,6 +36,7 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { createHostStore } from '@/server/services/redis/loopHost';
+import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { childKey, commandKey } from '../identity';
@@ -145,6 +146,7 @@ const nothingWritten = async () => {
 };
 
 registerGoEngine(() => true);
+const counted = useCountedTopics();
 beforeEach(async () => {
   vi.clearAllMocks();
   await db.insert(users).values([{ id: userId }, { id: otherId }]);
@@ -251,6 +253,17 @@ describe('an accepted turn', () => {
     expect(acquireAgentRunSlot).toHaveBeenCalledOnce();
     await settle();
     expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it('counts the topic it opened, and nothing for a request that opens none', async () => {
+    const first = await send();
+    // Whatever would be decided about a new topic meanwhile.
+    vi.mocked(resolveProviderRelay).mockResolvedValueOnce({} as never);
+    expect(await send()).toEqual(first);
+    await expect(send({ prompt: 'Something else' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    vi.mocked(acquireAgentRunSlot).mockResolvedValueOnce({ acquired: false } as never);
+    await expect(send({ commandId: 'refused' })).rejects.toThrow();
+    expect(counted).toEqual(['chosen']);
   });
 
   it('starts another turn for a request that cannot be repeated', async () => {

@@ -25,6 +25,9 @@ type waiting struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
 	Since  int64  `json:"since"`
+	// Again is set once a worker looked after the turn during this wait. When it
+	// gives the turn up then, that is no other wait.
+	Again bool `json:"again,omitempty"`
 }
 
 // errSettled ends the work on a turn that waits or is finished.
@@ -138,7 +141,9 @@ func (t *turn) park(ctx context.Context) error {
 	}
 	t.showTold()
 	t.show("parked", js.Obj("status", w.Status))
-	t.stopped(w.Status, w.Status, w.Since)
+	if !w.Again {
+		t.stopped(w.Status, w.Status, w.Since)
+	}
 	return errSettled
 }
 
