@@ -153,3 +153,58 @@ private func keyA(_ down: Bool) -> NSEvent {
   #expect(chords() == 0)
   #expect(sent() == ["MetaLeft down", "MetaLeft up"])
 }
+
+@Test func lettingGoOfEitherKeyEndsTheChord() {
+  let (gate, clock, sent, _) = gate()
+  var ends = 0
+  gate.onChordEnd = { ends += 1 }
+  gate.key("AltLeft", .down)
+  gate.key("MetaLeft", .down)
+  clock.advance(0.31)
+  #expect(ends == 0)
+  gate.key("MetaLeft", .up)
+  #expect(ends == 1)
+  gate.key("AltLeft", .up)
+  #expect(ends == 1)
+  #expect(sent().isEmpty)
+}
+
+@Test func aTapOrAHoldLetGoTooSoonEndsNoChord() {
+  let (gate, clock, _, _) = gate()
+  var ends = 0
+  gate.onChordEnd = { ends += 1 }
+  gate.key("MetaLeft", .down)
+  gate.key("MetaLeft", .up)
+  gate.key("AltLeft", .down)
+  gate.key("MetaLeft", .down)
+  clock.advance(0.1)
+  gate.key("MetaLeft", .up)
+  gate.key("AltLeft", .up)
+  clock.advance(1)
+  #expect(ends == 0)
+}
+
+@Test func losingTheKeyboardWhileTheChordIsHeldEndsIt() {
+  let (gate, clock, _, _) = gate()
+  var ends = 0
+  gate.onChordEnd = { ends += 1 }
+  gate.key("AltLeft", .down)
+  gate.key("MetaLeft", .down)
+  clock.advance(0.31)
+  gate.reset()
+  #expect(ends == 1)
+  gate.reset()
+  #expect(ends == 1)
+}
+
+@MainActor @Test func lettingGoOfOptionCommandOnTheRemoteViewEndsTheChord() async throws {
+  let view = RemoteView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+  var ends = 0
+  view.onChordEnd = { ends += 1 }
+  view.flagsChanged(with: flags(58, .maskAlternate))
+  view.flagsChanged(with: flags(55, [.maskAlternate, .maskCommand]))
+  try await Task.sleep(for: .milliseconds(450))
+  #expect(ends == 0)
+  view.flagsChanged(with: flags(55, .maskAlternate))
+  #expect(ends == 1)
+}

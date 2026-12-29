@@ -1,7 +1,7 @@
 /**
  * Records what surrounds a model request in the TypeScript server: how the
- * vendors' libraries repeat it, when the router tries the next channel, and
- * sealed key vaults.
+ * vendors' libraries repeat it, when the router tries the next channel, sealed
+ * key vaults, and which addresses of users are called.
  *
  *   tsx scripts/record-upstream.mts > upstream.jsonl
  */
@@ -142,5 +142,18 @@ for (const bytes of [16, 24, 32]) {
   const vault = await KeyVaultsGateKeeper.initWithEnvKey();
   const fields = JSON.stringify({ apiKey: 'fake-密钥-🔑', baseURL: 'http://x/"' });
   print({ fields, kind: 'vault', sealed: await vault.encrypt(fields), secret });
+}
+
+// \uFEFF and \u3000 are white space for String.prototype.trim.
+const { AiProviderBaseURLSchema } = await load('packages/model-bank/src/types/aiProvider.ts');
+const { LobeOpenAI } = await load('packages/model-runtime/src/providers/openai/index.ts');
+const typed = 'https://typed.test/v1';
+const addresses = [
+  typed, ` ${typed}`, `${typed}  `, ` ${typed} `, `\n${typed}`, `${typed}\n`, `\t${typed}`, `${typed}\t`, `\r\n ${typed}\t\r\n`, `\u3000${typed}\uFEFF`,
+  ' ', '\n', 'typed.test', ' typed.test ', 'https:/typed.test', ' https:/typed.test ', 'https:typed.test', 'ftp://typed.test', 'https://typed .test',
+];
+for (const address of addresses) {
+  const valid = AiProviderBaseURLSchema.safeParse(address).success;
+  print({ address, called: valid ? new LobeOpenAI({ apiKey: 'fake', baseURL: address }).baseURL : null, kind: 'address' });
 }
 process.exit(0);

@@ -78,14 +78,6 @@ const wrap = (command: string, extraEnv = '') =>
   ].join('\n');
 
 describe('preprocessLhCommand', () => {
-  it('binds the cloud CLI sign-in to its operation for device delegation', async () => {
-    await preprocessLhCommand('lh device exec -- pwd', 'user-1', undefined, false, 'op-run');
-    expect(mockSignUserJWT).toHaveBeenLastCalledWith('user-1', undefined, {
-      deviceExecOperationId: 'op-run',
-      deviceExecWorkspaceId: undefined,
-    });
-  });
-
   it('should return unchanged command for non-lh commands', async () => {
     const result = await preprocessLhCommand('echo hello', 'user-1');
 

@@ -1404,8 +1404,6 @@ export default {
   'turn.context.llmCall.sent': 'Sent at {{time}}',
   'turn.context.estimate': 'Estimated token usage',
   'turn.context.measured': 'Token usage',
-  'turn.command.accepted': 'Update sent',
-  'turn.command.switch': 'Switch the model for this run',
   'inputQueue.steerHint': 'Joins the current run',
   'inputQueue.steerMergeHint': 'Joins the current run as one message',
   'inputQueue.steerRestartHint':

@@ -97,9 +97,13 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   // Video generation follows the same opt-in contract as image generation.
   const videoGenerationEnabled =
     model.canUseFC && pinnedPluginIds.includes(VideoGenerationManifest.identifier);
-  // Local tools need a `local` target that can actually reach a machine.
+  // A computer the user picked gets the local tools from the first step, once it can be reached.
+  // "This computer" is stored as `device` when the machine is shared into the workspace. In `auto`
+  // nobody picked one, so the tools stay on demand there.
   const localToolsEnabled =
-    !request.disableLocalSystem && runtimeMode === 'local' && request.localExecutionReady;
+    !request.disableLocalSystem &&
+    request.localExecutionReady &&
+    (runtimeMode === 'local' || (executionTarget === 'device' && !!device));
 
   // The browser of the run's own device. Another machine has to report one: a CLI may have none.
   const deviceBrowserReady =

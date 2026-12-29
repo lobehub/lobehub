@@ -934,6 +934,8 @@
 {"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderStreamInterrupted"},"kind":"fallback","stop":false}
 {"failure":{"errorType":"RemoteMediaDownloadFailed"},"kind":"fallback","stop":false}
 {"failure":{"error":{"message":"quota","status":429},"errorType":"RemoteMediaDownloadFailed"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderResponseTimeout"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderResponseTimeout"},"kind":"fallback","stop":false}
 {"failure":{"errorType":"StreamChunkError"},"kind":"fallback","stop":false}
 {"failure":{"error":{"message":"quota","status":429},"errorType":"StreamChunkError"},"kind":"fallback","stop":false}
 {"failure":{"errorType":"OperationInactivityTimeout"},"kind":"fallback","stop":false}
@@ -1272,6 +1274,25 @@
 {"failure":{"error":{"message":"invalid","other":"request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
 {"failure":{"error":null,"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
 {"failure":{"error":"invalid request","errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
-{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"30c878759a3bb6c18a3b6cfa:d37b80617e150ca08d908694d8aba706:6981c6a1a6e5bcd22faece3f41b5d67e96d7d4ba7ec3d873803b1ec8b1ac5f6ddd70ad90e979c76dcd9c43ed0b6140da2e89980736","secret":"EBAQEBAQEBAQEBAQEBAQEA=="}
-{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"96bb837a859b2689e202248c:70e93c6ca56a0ac6a4f14d47b613850f:de39540e564a3ae199903e8756d0269a1f5dc04139f70c156bb1b8efbf3caee59e2dceb3068341f4ac44347a16f51b4ddeee8058a6","secret":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY"}
-{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"078b5140406f3aa84eb2d899:e9d12ee7042800e780c6bd27e5941eb1:9d8ae933efb0999fcc4ffdfb435ae78bf3ce9bc1fb11c324015ff4322fb3bde90342a0952e1cdc14e0dbe7b882a9f7c298d050b8eb","secret":"ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA="}
+{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"e9dc039311a91284fe66332a:62232be0bb6e526f6fc958d89a273824:9d3b066120352b45749ce7f30ecbd68712b18d202202b1382810fc1c4c8ccb1d405c23aa323a9e7b45725a162a8fde3c6ea4fa68bb","secret":"EBAQEBAQEBAQEBAQEBAQEA=="}
+{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"94cd39eb5ded7d85cf5ca468:ab82c44b28c7da78950bc447c74f8672:13c30d56f0cd5c08805ac130b934848031ddf2c90bf441a7f2b1124e5f1f113665906ce57d220499348a926e87115af5437b5063b2","secret":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY"}
+{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"34caee3ddc03ab60b78d9089:d1bbb95a6e43b280559f3054866db515:17eec0aa4815ecbe611d5360953a63b73384a3b4d2adeb5250490f8b4be95d1830e923885aaf058c9a8e8fcdb8a6858e9e18754aa0","secret":"ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA="}
+{"address":"https://typed.test/v1","called":"https://typed.test/v1","kind":"address"}
+{"address":" https://typed.test/v1","called":"https://typed.test/v1","kind":"address"}
+{"address":"https://typed.test/v1  ","called":"https://typed.test/v1","kind":"address"}
+{"address":" https://typed.test/v1 ","called":"https://typed.test/v1","kind":"address"}
+{"address":"\nhttps://typed.test/v1","called":"https://typed.test/v1","kind":"address"}
+{"address":"https://typed.test/v1\n","called":"https://typed.test/v1","kind":"address"}
+{"address":"\thttps://typed.test/v1","called":"https://typed.test/v1","kind":"address"}
+{"address":"https://typed.test/v1\t","called":"https://typed.test/v1","kind":"address"}
+{"address":"\r\n https://typed.test/v1\t\r\n","called":"https://typed.test/v1","kind":"address"}
+{"address":"　https://typed.test/v1﻿","called":"https://typed.test/v1","kind":"address"}
+{"address":" ","called":null,"kind":"address"}
+{"address":"\n","called":null,"kind":"address"}
+{"address":"typed.test","called":null,"kind":"address"}
+{"address":" typed.test ","called":null,"kind":"address"}
+{"address":"https:/typed.test","called":null,"kind":"address"}
+{"address":" https:/typed.test ","called":null,"kind":"address"}
+{"address":"https:typed.test","called":null,"kind":"address"}
+{"address":"ftp://typed.test","called":null,"kind":"address"}
+{"address":"https://typed .test","called":null,"kind":"address"}

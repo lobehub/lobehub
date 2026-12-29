@@ -38,7 +38,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
     static func of(_ action: ViewerToolbarState.Action) -> Group {
       switch action {
-      case .fit: .view
+      case .fit, .layers: .view
       case .sound, .clipboard, .quality: .media
       case .back, .home, .recents, .deviceFrame, .fold, .deviceButtons: .device
       case .stats: .info
@@ -93,7 +93,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
   func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
     var all: [NSToolbarItem.Identifier] = [Self.navigationId, Self.sourceId, Self.windowsId, Self.statsId, Self.pinId, .flexibleSpace, .space]
-    all += [ViewerToolbarState.Action.fit, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
+    all += [ViewerToolbarState.Action.fit, .layers, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
     return all
   }
 
@@ -161,7 +161,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   }
 
   private static func action(of id: NSToolbarItem.Identifier) -> ViewerToolbarState.Action? {
-    [ViewerToolbarState.Action.fit, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons]
+    [ViewerToolbarState.Action.fit, .layers, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons]
       .first { Self.id($0) == id }
   }
 
@@ -310,6 +310,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     switch action {
     // Our own glyphs (ToolbarGlyphs); a device's buttons keep the system's symbols.
     case .fit: set(ToolbarGlyphs.image(.fit, on: false), T("streaming.fitWindow"))
+    case .layers: set(ToolbarGlyphs.image(.layers, on: entry.active), T("streaming.window.layers"))
     case .sound: set(ToolbarGlyphs.image(state.sound ? .soundOn : .soundOff, on: false), T(state.sound ? "streaming.sound.on" : "streaming.sound.off"))
     case .clipboard: set(ToolbarGlyphs.image(entry.active ? .clipboardSync : .clipboard, on: entry.active), T("streaming.clipboard.title"))
     case .back: set("arrow.left", T("streaming.keys.back"))

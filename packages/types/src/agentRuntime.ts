@@ -570,6 +570,21 @@ export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
 export const HETERO_BRAIN_LOCAL_PROXY_RUNTIME = 'hetero-brain-local-proxy-v1';
 
 /**
+ * Device capability of a client whose `lh connect` hosts the per-run loopback
+ * credential proxy for Codex (`codex-chatgpt-local-proxy`): the ChatGPT access
+ * token stays in its memory and Codex reaches it as an `openai-relay` provider.
+ */
+export const HETERO_CODEX_LOCAL_PROXY_RUNTIME = 'hetero-codex-local-proxy-v1';
+
+/**
+ * Device capability of a client whose `lh connect` hosts the per-run loopback
+ * credential proxy for Antigravity (`antigravity-oauth-local-proxy`): the
+ * Google OAuth access token stays in its memory and `agy` reaches Cloud Code
+ * through `CLOUD_CODE_URL` with a placeholder login.
+ */
+export const HETERO_ANTIGRAVITY_LOCAL_PROXY_RUNTIME = 'hetero-antigravity-local-proxy-v1';
+
+/**
  * Device capability of a client that redeems a run's `credentialTicket` with the login of the
  * person who connected it, so the saved keys they allowed reach a run on their own computer. An
  * older client ignores the ticket there, so an agent on it is told a key card would not help.

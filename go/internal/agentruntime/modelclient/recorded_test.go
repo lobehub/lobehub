@@ -125,3 +125,34 @@ func TestVault(t *testing.T) {
 		}
 	}
 }
+
+// An address a user typed is checked, guarded and called without the white space
+// around it. A null in the recording is an address the server refuses.
+func TestTypedAddresses(t *testing.T) {
+	recorded(t, "address", func(t *testing.T, line string, row *js.Object) {
+		address, _ := row.Get("address").(string)
+		called, valid := row.Get("called").(string)
+		u, w, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { greet(out) })
+		route := u.route("openai", "", js.Obj("apiKey", "k", "baseURL", address))
+		ch, err := u.prepare(t.Context(), ask(route), route)
+		if !valid {
+			if refused := refusalOf(t, err); refused.Type != "400" || refused.Message != "Invalid provider baseURL" {
+				t.Errorf("%v for %s", err, line)
+			}
+			return
+		}
+		if err != nil {
+			t.Errorf("%v for %s", err, line)
+			return
+		}
+		// Not every runtime trims the address again.
+		if base := ch.call.Route.Options.Get("baseURL"); base != called || ch.guarded != "typed.test" {
+			t.Errorf("calls %q and guards %q for %s", base, ch.guarded, line)
+		}
+		if _, err := u.Call(t.Context(), ask(route), none); err != nil {
+			t.Errorf("%v for %s", err, line)
+		} else if got := "https://" + w.said[0].host + w.said[0].path; got != called+"/chat/completions" {
+			t.Errorf("went to %s for %s", got, line)
+		}
+	})
+}

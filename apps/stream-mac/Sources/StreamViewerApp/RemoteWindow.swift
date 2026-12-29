@@ -51,7 +51,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var reopen = Reopen()
   private let outline = OutlineOverlay()
   static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
-  private var outlineAsked = false
+  /// The window list asked for, to outline: held ⌥⌘ (`pointer`) or the toolbar (`all`).
+  private var outlineAsked: OutlineOverlay.Mode?
   /// The display the last window list is of, for where its windows are on the picture.
   var listedDisplay: WindowFrame?
   var showing: StreamSource = .display
@@ -102,19 +103,42 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     outline.frame = view.bounds
     outline.autoresizingMask = [.width, .height]
     view.addSubview(outline)
-    outline.onDismiss = { [weak self] in self.map { $0.window.makeFirstResponder($0.view) } }
+    outline.onDismiss = { [weak self] in
+      guard let self else { return }
+      self.window.makeFirstResponder(self.view)
+      if self.bar.layersShown {
+        self.bar.layersShown = false
+        self.refreshToolbar()
+      }
+    }
     outline.onPopOut = { [weak self] entry in
       guard let self, let bundleId = entry.bundleId else { return }
       self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title, at: self.screenTopLeft(of: entry))
     }
     view.onChord = { [weak self] in
-      // The outlines are of the whole screen's windows.
-      guard let self, case .display = self.showing else { return }
-      self.outlineAsked = true
+      // The outlines are of the whole screen's windows; every one of them is already up.
+      guard let self, case .display = self.showing, self.outline.isHidden else { return }
+      self.outlineAsked = .pointer
       Self.log.info("outline: chord, asking for the windows")
       self.send(["type": "list-windows"])
     }
+    view.onChordEnd = { [weak self] in
+      guard let self else { return }
+      if self.outlineAsked == .pointer { self.outlineAsked = nil }
+      if self.outline.mode == .pointer, !self.outline.isHidden { self.outline.dismiss() }
+    }
     wire()
+  }
+
+  /// The toolbar's All Windows: every window of the whole screen outlined, or hidden again.
+  func toggleAllWindows() {
+    if !outline.isHidden {
+      outline.dismiss()
+      return
+    }
+    guard case .display = showing else { return }
+    outlineAsked = .all
+    send(["type": "list-windows"])
   }
 
   /// Where `entry`'s top left is on this Mac's screen while the whole screen is shown: its popped-out
@@ -221,6 +245,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
       toolbar.show(title: Self.title(of: selected.source, name: window.title))
       if selected.source != showing {
+        outlineAsked = nil
+        if !outline.isHidden { outline.dismiss() }
         if !view.covered { coverWhileSwitching() }
         view.deviceBody = nil
         view.releaseKeys()
@@ -250,11 +276,16 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case let .windows(list):
       if list.display != nil { listedDisplay = list.display }
       toolbar.show(windows: list.windows)
-      if outlineAsked { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
-      if outlineAsked, let display = list.display {
-        outlineAsked = false
+      if outlineAsked != nil { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
+      if let mode = outlineAsked, let display = list.display {
+        outlineAsked = nil
         let mapper = InputMapper(picture: view.picture, view: view.bounds.size)
-        outline.show(list.windows, display: display, picture: mapper.pictureRect)
+        outline.show(list.windows, display: display, picture: mapper.pictureRect, mode: mode,
+                     at: outline.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        if mode == .all {
+          bar.layersShown = true
+          refreshToolbar()
+        }
       }
     case let .windowTitle(title): toolbar.show(title: title.window.title.isEmpty ? title.window.app : title.window.title)
     case let .consent(consent):

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import StreamProtocol
 import Testing
@@ -77,4 +78,14 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   _ = launch.begin()
   let result = launch.receive(.init(windows: []), for: "mine")
   #expect(result?.failure == .noWindow)
+}
+
+@MainActor @Test func putBackShowsOnlyWhileOptionCommandIsHeld() {
+  let fusion = FusionWindow(windowId: 7, title: "Safari")
+  defer { fusion.window.close() }
+  #expect(!fusion.putBackOffered)
+  fusion.view.onChord?()
+  #expect(fusion.putBackOffered)
+  fusion.view.onChordEnd?()
+  #expect(!fusion.putBackOffered)
 }

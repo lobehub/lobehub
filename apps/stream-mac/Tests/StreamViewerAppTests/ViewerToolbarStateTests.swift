@@ -15,7 +15,13 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
 
 @Test func theDesktopShowsTheElectronActionsInOrder() {
   let items = state(.display).items.map(\.action)
-  #expect(items == [.fit, .sound, .clipboard, .quality, .stats])
+  #expect(items == [.fit, .layers, .sound, .clipboard, .quality, .stats])
+  // Every window's outline is of the whole screen: a single window shown has none to offer.
+  #expect(state(.display).item(.layers)?.enabled == true)
+  #expect(state(.window(windowId: 3)).item(.layers)?.enabled == false)
+  var shown = state(.display)
+  shown.layersShown = true
+  #expect(shown.item(.layers)?.active == true)
   #expect(state(.display).windowPicker == .shown(active: false))
   #expect(state(.window(windowId: 3)).windowPicker == .shown(active: true))
 }
@@ -91,7 +97,7 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
 }
 
 @Test func eachActionHasItsCapsule() {
-  #expect(ViewerToolbar.Group.of(.fit) == .view)
+  #expect([.fit, .layers].allSatisfy { ViewerToolbar.Group.of($0) == .view })
   #expect([.sound, .clipboard, .quality].allSatisfy { ViewerToolbar.Group.of($0) == .media })
   #expect([.back, .home, .recents, .deviceFrame, .fold, .deviceButtons].allSatisfy { ViewerToolbar.Group.of($0) == .device })
   #expect(ViewerToolbar.Group.of(.stats) == .info)
@@ -103,7 +109,7 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   state.source = .display
   let ids = ViewerToolbar.identifiers(for: state).map(\.rawValue)
   // The window list is a group of its own: choosing what to show is not fitting the window.
-  #expect(ids == ["navigation", "NSToolbarFlexibleSpaceItem", "action.fit", "NSToolbarSpaceItem",
+  #expect(ids == ["navigation", "NSToolbarFlexibleSpaceItem", "action.fit", "action.layers", "NSToolbarSpaceItem",
                   "action.sound", "action.clipboard", "action.quality", "NSToolbarSpaceItem", "stats", "pin"])
   // What is shown, then which window of it: one capsule before the title.
   #expect(ViewerToolbar.navigation(for: state).map(\.rawValue) == ["source", "windows"])

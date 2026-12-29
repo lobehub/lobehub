@@ -23,14 +23,11 @@ const { mockClient, operationToken } = vi.hoisted(() => ({
       setObjective: { mutate: vi.fn() },
     },
   },
-  operationToken: { callerOnly: false, value: false },
+  operationToken: { value: false },
 }));
 
 vi.mock('../../api/client', () => ({ getTrpcClient: vi.fn().mockResolvedValue(mockClient) }));
-vi.mock('./reads', () => ({
-  hasOperationToken: () => operationToken.value,
-  usesOperationGoalReads: () => operationToken.value && !operationToken.callerOnly,
-}));
+vi.mock('./reads', () => ({ hasOperationToken: () => operationToken.value }));
 
 const run = (...args: string[]) => {
   const program = new Command();
@@ -52,7 +49,6 @@ describe('lh goal objective commands', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     operationToken.value = false;
-    operationToken.callerOnly = false;
     output = [];
     vi.spyOn(log, 'info').mockImplementation((message: string) => void output.push(message));
     vi.spyOn(console, 'log').mockImplementation(
@@ -95,15 +91,6 @@ describe('lh goal objective commands', () => {
 
   it('refuses set-objective without an evaluator or --clear', async () => {
     await expect(run('set-objective', 'goal_1')).rejects.toThrow(/--evaluator/);
-  });
-
-  it('reads a named leaderboard via the ordinary route for a caller-only delegation', async () => {
-    operationToken.value = true;
-    operationToken.callerOnly = true;
-    mockClient.goal.objective.query.mockResolvedValue({ data: board('sh score.sh') });
-    await run('objective', 'goal_1');
-    expect(mockClient.goal.objective.query).toHaveBeenCalledWith({ id: 'goal_1' });
-    expect(mockClient.goal.objectiveOperation.query).not.toHaveBeenCalled();
   });
 
   it('runs the evaluator in a Goal Task run and records the score for its lane', async () => {

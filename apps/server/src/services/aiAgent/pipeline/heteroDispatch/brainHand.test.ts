@@ -1,6 +1,8 @@
 import {
+  HETERO_ANTIGRAVITY_LOCAL_PROXY_RUNTIME,
   HETERO_BRAIN_EXEC_RUNTIME,
   HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
+  HETERO_CODEX_LOCAL_PROXY_RUNTIME,
   HETERO_HAND_PROXY_RUNTIME,
 } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -534,6 +536,114 @@ describe('dispatchBrainHandRun', () => {
         runCredential: localProxyCredential,
       });
     });
+
+    it('fails closed on a raw Codex ChatGPT token in device-exec mode', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: {
+          supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME, HETERO_CODEX_LOCAL_PROXY_RUNTIME],
+        },
+      });
+      const { deps, prepared, run } = createBaseInput();
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: {
+            provider: 'codex',
+            secret: {
+              accountId: 'acct_1',
+              expiresAt: '2027-01-01T00:00:00Z',
+              token: 'chatgpt-raw',
+              type: 'chatgpt-auth-tokens',
+            },
+          },
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'codex',
+        prepared,
+      });
+
+      expect(result).toMatchObject({ success: false });
+      expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        credential: {
+          provider: 'codex' as const,
+          secret: {
+            accountId: 'acct_1',
+            expiresAt: '2027-01-01T00:00:00Z',
+            token: 'chatgpt-local-proxy',
+            type: 'codex-chatgpt-local-proxy' as const,
+          },
+        },
+        heteroType: 'codex' as const,
+        runtime: HETERO_CODEX_LOCAL_PROXY_RUNTIME,
+      },
+      {
+        credential: {
+          provider: 'antigravity' as const,
+          secret: {
+            expiresAt: '2027-01-01T00:00:00Z',
+            token: 'ya29.local-proxy',
+            type: 'antigravity-oauth-local-proxy' as const,
+          },
+        },
+        heteroType: 'antigravity' as const,
+        runtime: HETERO_ANTIGRAVITY_LOCAL_PROXY_RUNTIME,
+      },
+    ])(
+      'dispatches a $heteroType local-proxy credential only to a Brain advertising $runtime',
+      async ({ credential, heteroType, runtime }) => {
+        mocks.findByDeviceId.mockResolvedValue({
+          defaultCwd: '/Users/dev/project',
+          deviceId: 'dev_hand_mac',
+          friendlyName: 'MacBook Pro',
+          platform: 'darwin',
+        });
+        const dispatch = () => {
+          const { deps, prepared, run } = createBaseInput();
+          return dispatchBrainHandRun(deps, run, {
+            agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+            appContext: undefined,
+            brainRoute: {
+              brainDeviceId: 'dev_brain_1',
+              mode: 'device-exec',
+              planPurchaseId: 'pur_1',
+              runCredential: credential,
+            },
+            handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+            heteroType,
+            prepared,
+          });
+        };
+
+        // The Claude proxy capability alone is not enough for another provider's proxy.
+        mocks.readDeviceSystemInfo.mockResolvedValue({
+          ok: true,
+          systemInfo: {
+            supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME, HETERO_BRAIN_LOCAL_PROXY_RUNTIME],
+          },
+        });
+        expect(await dispatch()).toMatchObject({ success: false });
+        expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+
+        mocks.readDeviceSystemInfo.mockResolvedValue({
+          ok: true,
+          systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME, runtime] },
+        });
+        expect(await dispatch()).toBeUndefined();
+        expect(mocks.dispatchAgentRun.mock.calls[0][0]).toMatchObject({
+          deviceId: 'dev_brain_1',
+          runCredential: credential,
+        });
+      },
+    );
 
     it('injects lh device exec guidance into systemContext for non-Claude providers (e.g. Codex)', async () => {
       mocks.readDeviceSystemInfo.mockResolvedValue({

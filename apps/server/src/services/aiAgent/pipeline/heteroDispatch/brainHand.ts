@@ -13,7 +13,9 @@ import type {
 import {
   getWorkingDirEffectivePath,
   getWorkingDirSessionPath,
+  isShellSafeRunCredential,
   isWorkingDirectorySelectionFixed,
+  localProxyRuntimeOf,
   MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
 } from '@lobechat/types';
 import debug from 'debug';
@@ -67,7 +69,7 @@ const log = debug('lobe-server:ai-agent-service');
 const BRAIN_DEVICE = { identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE };
 
 /**
- * Dispatch a locked-down Brain-Hand Claude Code run:
+ * Dispatch a locked-down Brain-Hand run (Claude Code, Codex or Antigravity):
  * - **Brain** (`brainRoute.brainDeviceId`): hidden platform-managed node running
  *   Claude Code with `--tools "" --strict-mcp-config --disable-slash-commands --setting-sources ""`
  *   in an empty scratch directory, holding the OAuth credential in memory only.
@@ -124,8 +126,8 @@ export const dispatchBrainHandRun = async (
   // tool, so raw long-lived OAuth tokens must NEVER enter its environment.
   if (
     isDeviceExecMode &&
-    brainRoute.runCredential?.provider === 'claude-code' &&
-    brainRoute.runCredential.secret.type === 'claude-oauth-token'
+    brainRoute.runCredential &&
+    !isShellSafeRunCredential(brainRoute.runCredential)
   ) {
     const detail =
       'Brain-Hand device-exec mode requires a local-proxy or relay credential and refuses raw OAuth tokens.';
@@ -138,9 +140,7 @@ export const dispatchBrainHandRun = async (
     );
   }
 
-  const requireLocalProxy =
-    brainRoute.runCredential?.provider === 'claude-code' &&
-    brainRoute.runCredential.secret.type === 'claude-oauth-local-proxy';
+  const localProxyRuntime = localProxyRuntimeOf(brainRoute.runCredential);
 
   const probeBrain = () => {
     const read = (clientKinds: DeviceClient[]) =>
@@ -148,7 +148,7 @@ export const dispatchBrainHandRun = async (
         clientKinds,
       });
     return isDeviceExecMode
-      ? checkBrainExecSupport(read, { requireLocalProxy })
+      ? checkBrainExecSupport(read, { localProxyRuntime })
       : checkHandProxySupport(read);
   };
 

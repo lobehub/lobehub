@@ -293,6 +293,25 @@ export interface AiProviderConfig {
 
 export const AiProviderBaseURLSchema = z.url({ protocol: /^https?$/ });
 
+/** The fields of a provider vault that hold an address; `endpoint` is Azure's older name. */
+const AI_PROVIDER_ADDRESS_FIELDS = ['baseURL', 'baseURLOrAccountID', 'endpoint'];
+
+/**
+ * Removes the white space around the addresses of a provider vault. The schemas
+ * accept it, so whoever stores a vault calls this first. Keys and other fields
+ * are left as they were typed. So is white space alone: it is refused as an
+ * address, while an empty one stands for the default.
+ */
+export const trimAiProviderAddresses = <T extends Record<string, unknown>>(keyVaults: T): T =>
+  Object.fromEntries(
+    Object.entries(keyVaults).map(([field, value]) => [
+      field,
+      typeof value === 'string' && AI_PROVIDER_ADDRESS_FIELDS.includes(field)
+        ? value.trim() || value
+        : value,
+    ]),
+  ) as T;
+
 /**
  * Provider vaults support scalar secrets and string-valued custom header maps.
  * `null` is accepted as "clear this field": the form can emit it for an emptied

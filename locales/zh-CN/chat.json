@@ -3621,8 +3621,6 @@
   "transferMigration.topicPendingCopy.title": "该话题正在复制",
   "translate.action": "翻译",
   "translate.clear": "删除翻译",
-  "turn.command.accepted": "已提交更新",
-  "turn.command.switch": "切换当前任务使用的模型",
   "turn.compact.refresh": "当前会话正在运行或已变更，请刷新后再试。",
   "turn.context.beforeCompression": "压缩阈值 {{threshold}} · 距离压缩还可加入 {{remaining}} 个 token",
   "turn.context.branch": "当前分支",

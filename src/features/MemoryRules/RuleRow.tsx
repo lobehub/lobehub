@@ -1,6 +1,10 @@
 'use client';
 
-import type { ExpertiseEnforcement, ExpertiseRuleDirection } from '@lobechat/types';
+import {
+  EXPERTISE_UNUSED_DAYS,
+  type ExpertiseEnforcement,
+  type ExpertiseRuleDirection,
+} from '@lobechat/types';
 import {
   ActionIcon,
   cx,
@@ -20,6 +24,7 @@ import { useInterfaceDensity } from '@/styles/density';
 
 import DirectionToggle from './DirectionToggle';
 import EnforcementToggle from './EnforcementToggle';
+import { archivedReasonKey } from './labels';
 import { styles } from './styles';
 
 interface RuleRowProps {
@@ -62,7 +67,7 @@ const RuleRow = ({
 
   const archivedWhy = archivedInto
     ? t('rules.archived.mergedInto', { title: archivedInto })
-    : t('rules.archived.byYou');
+    : t(archivedReasonKey(rule), { days: EXPERTISE_UNUSED_DAYS });
 
   return (
     <SortableList.Item id={rule.id} style={{ padding: 0, width: '100%' }} variant={'borderless'}>

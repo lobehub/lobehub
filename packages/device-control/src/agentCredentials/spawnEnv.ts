@@ -21,6 +21,7 @@ import {
   agentCredentialRunDirFor,
   type AgentCredentialStoreOptions,
   isAgentCredentialExpired,
+  prepareAntigravityLoopbackGeminiDir,
   prepareAntigravityRelayGeminiDir,
   prepareClaudeCredentialConfigDir,
   prepareCodexRelayHome,
@@ -268,6 +269,52 @@ const antigravityRelaySpawnEnv = (secret: AgentRunGeminiRelaySecret, geminiDir: 
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
+/** Plain HTTP to this machine only: the URL of a proxy `lh connect` started for the run. */
+const isLoopbackProxyUrl = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'http:' &&
+      LOOPBACK_HOSTS.has(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * An Antigravity run behind `lh connect`'s local Cloud Code proxy, as the proxy hands it on:
+ * `token` is the run's proxy token, never the Google one.
+ */
+export interface AntigravityLoopbackRunSecret {
+  baseUrl: string;
+  email?: string;
+  expiresAt: string;
+  token: string;
+  type: 'antigravity-oauth-local-proxy';
+}
+
+/**
+ * Spawn env for Antigravity behind the local Cloud Code proxy: the isolated
+ * `--gemini-dir` with the placeholder login, `CLOUD_CODE_URL` at the proxy,
+ * file token storage, and no key or endpoint that would bypass it.
+ */
+const antigravityLoopbackSpawnEnv = (baseUrl: string, geminiDir: string) =>
+  ({
+    env: {
+      [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: geminiDir,
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+      CLOUD_CODE_URL: baseUrl,
+    },
+    kind: 'spawn',
+    unsetEnv: [...ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV, 'GOOGLE_API_KEY'],
+  }) satisfies AgentCredentialSpawnEnv;
+
 /**
  * A relay base URL the device accepts: HTTPS, or plain HTTP to this machine
  * for local development. Credentials in the URL are refused so they cannot
@@ -289,6 +336,7 @@ const isRelayBaseUrl = (value: unknown): value is string => {
 
 type RunSecret =
   | { secret: AgentRunAnthropicRelaySecret; type: 'anthropic-relay' }
+  | { secret: AntigravityLoopbackRunSecret; type: 'antigravity-oauth-local-proxy' }
   | { secret: AgentRunChatGPTTokensSecret; type: 'chatgpt-auth-tokens' }
   | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' }
   | { secret: AgentRunGeminiRelaySecret; type: 'gemini-relay' }
@@ -320,6 +368,21 @@ const parseRunSecret = (
   const token = secret.token.trim();
   const expiresAt = secret.expiresAt;
   if (agentType === 'antigravity') {
+    if (secret.type === 'antigravity-oauth-local-proxy') {
+      // Only the form `lh connect` hands on after starting the proxy; the server's own form
+      // (no `baseUrl`) carries the real token and must never reach `agy`.
+      if (!isLoopbackProxyUrl(secret.baseUrl)) return undefined;
+      return {
+        secret: {
+          baseUrl: secret.baseUrl,
+          ...(typeof secret.email === 'string' && secret.email ? { email: secret.email } : {}),
+          expiresAt,
+          token,
+          type: 'antigravity-oauth-local-proxy',
+        },
+        type: 'antigravity-oauth-local-proxy',
+      };
+    }
     return secret.type === 'gemini-relay' && isRelayBaseUrl(secret.baseUrl)
       ? {
           secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'gemini-relay' },
@@ -375,6 +438,9 @@ const parseRunSecret = (
  *   app-server protocol, in the device's own `CODEX_HOME`.
  * - `gemini-relay`: Antigravity runs against the relay with a run token,
  *   through an isolated `--gemini-dir` pinning `modelProvider: "gemini"`.
+ * - `antigravity-oauth-local-proxy` (with a loopback `baseUrl`): Antigravity
+ *   runs on a placeholder Google login against `lh connect`'s local Cloud
+ *   Code proxy (`CLOUD_CODE_URL`), which holds the real token.
  *
  * `none` when the run carries no credential for its agent (then the caller
  * resolves the installed credential as before). Otherwise it outranks an
@@ -417,6 +483,24 @@ export const resolveRunCredentialSpawnEnv = async (
       const geminiDir = await prepareAntigravityRelayGeminiDir(options.rootDir);
       await seedAntigravityProfile(geminiDir, seed);
       return antigravityRelaySpawnEnv(parsed.secret, geminiDir);
+    } catch {
+      return {
+        kind: 'reject',
+        reason: 'Could not prepare the Antigravity profile for this run on this device.',
+      };
+    }
+  }
+
+  if (parsed.type === 'antigravity-oauth-local-proxy') {
+    try {
+      const geminiDir = await prepareAntigravityLoopbackGeminiDir(options.rootDir, {
+        baseUrl: parsed.secret.baseUrl,
+        email: parsed.secret.email,
+        expiresAt: parsed.secret.expiresAt,
+        runToken: parsed.secret.token,
+      });
+      await seedAntigravityProfile(geminiDir, seed, { login: 'cloud-code-loopback' });
+      return antigravityLoopbackSpawnEnv(parsed.secret.baseUrl, geminiDir);
     } catch {
       return {
         kind: 'reject',

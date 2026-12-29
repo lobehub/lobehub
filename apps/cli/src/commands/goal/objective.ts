@@ -11,7 +11,7 @@ import pc from 'picocolors';
 import { getTrpcClient } from '../../api/client';
 import { outputJson } from '../../utils/format';
 import { log } from '../../utils/logger';
-import { hasOperationToken, usesOperationGoalReads } from './reads';
+import { hasOperationToken } from './reads';
 
 const DEFAULT_TIMEOUT_SECONDS = 1800;
 const OUTPUT_TAIL_LINES = 60;
@@ -65,12 +65,9 @@ const requireGoalId = (goalId: string | undefined, command: string) => {
   return goalId;
 };
 
-const readLeaderboard = async (
-  goalId?: string,
-  useOperation = usesOperationGoalReads(),
-): Promise<Leaderboard | null> => {
+const readLeaderboard = async (goalId?: string): Promise<Leaderboard | null> => {
   const client = await getTrpcClient();
-  return useOperation
+  return hasOperationToken()
     ? (await client.goal.objectiveOperation.query()).data
     : (await client.goal.objective.query({ id: requireGoalId(goalId, 'objective <goal-id>') }))
         .data;
@@ -355,7 +352,7 @@ export function registerGoalObjectiveCommands(goal: Command) {
     .option('--goal <id>', 'The goal, when not run from inside one of its Task runs')
     .option('--timeout <seconds>', "Override the objective's evaluation timeout")
     .action(async (options: { details?: boolean; goal?: string; timeout?: string }) => {
-      const board = await readLeaderboard(options.goal, hasOperationToken());
+      const board = await readLeaderboard(options.goal);
       if (!board)
         throw new Error('This goal has no objective; set one with `lh goal set-objective`.');
       const timeoutSeconds = options.timeout

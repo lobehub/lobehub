@@ -157,6 +157,23 @@ describe('resolveToolRules', () => {
     expect(disabledLocal.rules['lobe-local-system']).toBe(false);
   });
 
+  it('enables the local tools on a picked device only once it is reachable behind a gateway', () => {
+    const picked = request({
+      device: { supportedTools: [] },
+      executionTarget: 'device',
+      localExecutionReady: true,
+    });
+    const enabled = (overrides: Partial<ToolRuleRequest> = {}) =>
+      resolveToolRules({ ...picked, ...overrides }).rules['lobe-local-system'];
+    expect(enabled()).toBe(true);
+    expect(enabled({ localExecutionReady: false })).toBe(false);
+    expect(enabled({ disableLocalSystem: true })).toBe(false);
+    // The browser runtime has no gateway facts: it cannot run a tool on another machine.
+    expect(enabled({ device: undefined })).toBe(false);
+    // Nobody picked the device that `auto` found.
+    expect(enabled({ executionTarget: 'auto' })).toBe(false);
+  });
+
   it('offers the browser of the device, and of the sandbox only when the server says so', () => {
     const onDevice = (supportedTools: string[]) =>
       resolveToolRules(

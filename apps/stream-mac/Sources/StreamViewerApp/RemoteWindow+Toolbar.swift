@@ -105,6 +105,7 @@ extension RemoteWindow {
   private func perform(_ action: ViewerToolbarState.Action) {
     switch action {
     case .fit: fitToScreen()
+    case .layers: toggleAllWindows()
     case .sound: send(["type": "audio", "enabled": !bar.sound])
     case .deviceFrame:
       bar.bodyShown.toggle()

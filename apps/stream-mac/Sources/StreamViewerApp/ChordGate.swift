@@ -1,9 +1,10 @@
 import Foundation
 import StreamProtocol
 
-/// The outline mode's gesture (design "整屏模式和弹出"): ⌥ and ⌘ held alone for 0.3 s. Until then the
-/// two keys are held back from the other Mac; any other key first lets them through, so ⌥⌘X still
-/// reaches it whole. Once the chord fires, their key ups are not sent either (their downs never were).
+/// The outline mode's gesture (design "整屏模式和弹出"): ⌥ and ⌘ held alone for 0.3 s, and it lasts
+/// while they are held: letting go of either ends it. Until it fires the two keys are held back from
+/// the other Mac; any other key first lets them through, so ⌥⌘X still reaches it whole. Once the
+/// chord fires, their key ups are not sent either (their downs never were).
 /// Pure: the caller hands in key events and a way to run something later.
 public final class ChordGate {
   public static let hold: TimeInterval = 0.3
@@ -12,12 +13,15 @@ public final class ChordGate {
 
   public var onForward: ((String, PressPhase) -> Void)?
   public var onChord: (() -> Void)?
+  /// The chord's keys let go, or the view lost the keyboard while they were held.
+  public var onChordEnd: (() -> Void)?
 
   private let after: (TimeInterval, @escaping () -> Void) -> Void
   private var held: [String] = []
   private var down: Set<String> = []
   private var swallowed: Set<String> = []
   private var generation = 0
+  private var chordHeld = false
 
   public init(after: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
     DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -41,6 +45,7 @@ public final class ChordGate {
     case .up:
       if swallowed.remove(code) != nil {
         down.remove(code)
+        endChord()
         return
       }
       if let index = held.firstIndex(of: code) {
@@ -63,6 +68,13 @@ public final class ChordGate {
     held = []
     down = []
     swallowed = []
+    endChord()
+  }
+
+  private func endChord() {
+    guard chordHeld else { return }
+    chordHeld = false
+    onChordEnd?()
   }
 
   /// A click or scroll is coming: held ⌥ / ⌘ go first, so ⌘-click arrives as one.
@@ -80,6 +92,7 @@ public final class ChordGate {
       guard let self, armed == self.generation, !self.held.isEmpty else { return }
       self.swallowed.formUnion(self.held)
       self.held = []
+      self.chordHeld = true
       self.onChord?()
     }
   }

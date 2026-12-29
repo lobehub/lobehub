@@ -730,5 +730,52 @@ export const prepareAntigravityRelayGeminiDir = async (rootDir: string): Promise
   return geminiDir;
 };
 
+/** Refresh token of a placeholder login: never valid, so `agy` can never renew it on its own. */
+export const ANTIGRAVITY_LOOPBACK_PLACEHOLDER_REFRESH_TOKEN = 'lobehub-local-proxy-no-refresh';
+
+/**
+ * Create (owner-only) the `--gemini-dir` of one Antigravity run behind the
+ * local Cloud Code proxy, and write its placeholder login: the access token is
+ * the run's own proxy token (worthless once the run ends), the refresh token
+ * a placeholder Google refuses. The real Google token never reaches disk.
+ *
+ * One directory per proxy URL (its port is unique among live proxies), so
+ * concurrent runs never read each other's placeholder login.
+ */
+export const prepareAntigravityLoopbackGeminiDir = async (
+  rootDir: string,
+  login: { baseUrl: string; email?: string; expiresAt: string; runToken: string },
+): Promise<string> => {
+  const dir = path.join(rootDir, 'antigravity');
+  const loopbackDir = path.join(dir, 'loopback-gemini');
+  const geminiDir = path.join(
+    loopbackDir,
+    createHash('sha256').update(login.baseUrl).digest('hex').slice(0, 16),
+  );
+  const appDataDir = path.join(geminiDir, 'antigravity-cli');
+  await ensurePrivateDir(rootDir);
+  await ensurePrivateDir(dir);
+  await ensurePrivateDir(loopbackDir);
+  await ensurePrivateDir(geminiDir);
+  await ensurePrivateDir(appDataDir);
+  const tokenFile = path.join(appDataDir, ANTIGRAVITY_TOKEN_FILE);
+  await writeFile(
+    tokenFile,
+    `${JSON.stringify({
+      auth_method: 'consumer',
+      ...(login.email ? { id_token_email: login.email } : {}),
+      token: {
+        access_token: login.runToken,
+        expiry: new Date(Date.parse(login.expiresAt)).toISOString(),
+        refresh_token: ANTIGRAVITY_LOOPBACK_PLACEHOLDER_REFRESH_TOKEN,
+        token_type: 'Bearer',
+      },
+    })}\n`,
+    { mode: FILE_MODE },
+  );
+  await chmod(tokenFile, FILE_MODE);
+  return geminiDir;
+};
+
 export const isAgentCredentialExpired = (expiresAt: string, now: number) =>
   Date.parse(expiresAt) <= now;
