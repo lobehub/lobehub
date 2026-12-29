@@ -101,6 +101,35 @@ describe('internalJwt', () => {
       expect(setProtectedHeaderMock).toHaveBeenCalledWith({ alg: 'RS256', kid: 'test-kid' });
     });
 
+    it('adds an operation grant for cloud device delegation only when requested', async () => {
+      const { signUserJWT } = await import('../internalJwt');
+      vi.stubEnv('ENABLE_DEVICE_EXEC_RUN_CONTEXT', '1');
+      try {
+        await signUserJWT('user-abc', '4h', { deviceExecOperationId: 'op-run' });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(SignJWTMock).toHaveBeenCalledWith({
+        purpose: 'cli-sandbox',
+        device_exec_operation_id: 'op-run',
+        device_exec_workspace_id: 'personal',
+      });
+    });
+
+    it('keeps the cloud credential compatible with old issuers when delegation is disabled', async () => {
+      const { signUserJWT } = await import('../internalJwt');
+      vi.stubEnv('ENABLE_DEVICE_EXEC_RUN_CONTEXT', '0');
+      try {
+        await signUserJWT('user-abc', '4h', {
+          deviceExecOperationId: 'op-run',
+          deviceExecWorkspaceId: 'ws-1',
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(SignJWTMock).toHaveBeenCalledWith({ purpose: 'cli-sandbox' });
+    });
+
     it('calls setIssuedAt to stamp the creation time', async () => {
       const { signUserJWT } = await import('../internalJwt');
 

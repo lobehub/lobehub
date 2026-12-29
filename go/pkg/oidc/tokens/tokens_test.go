@@ -47,6 +47,34 @@ func registry(t *testing.T, change func(types)) (*tokens.Registry, error) {
 	})
 }
 
+func TestCliSandboxDeviceExecContext(t *testing.T) {
+	r, err := registry(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"personal", "ws-1"} {
+		token, _, err := r.Issue(tokens.Request{
+			Caller: "lobehub", Type: "cli-sandbox", Subject: "user_a",
+			Claims: map[string]any{"device_exec_operation_id": "op-1", "device_exec_workspace_id": scope},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims, err := r.Check("cli-sandbox", token)
+		if err != nil || claims.String("device_exec_operation_id") != "op-1" || claims.String("device_exec_workspace_id") != scope {
+			t.Errorf("context claims: %v, %v", claims, err)
+		}
+	}
+	token, _, err := r.Issue(tokens.Request{Caller: "lobehub", Type: "cli-sandbox", Subject: "user_a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := r.Check("cli-sandbox", token)
+	if err != nil || claims.String("device_exec_operation_id") != "" {
+		t.Errorf("ordinary sandbox changed: %v, %v", claims, err)
+	}
+}
+
 func TestIssue(t *testing.T) {
 	r, err := registry(t, nil)
 	if err != nil {

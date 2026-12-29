@@ -82,15 +82,17 @@ export async function discoverDeviceGateway(serverUrl: string): Promise<DeviceGa
  * error, never a reason to try another deployment's gateway.
  */
 export async function resolveCliDeviceGateway({
+  ignoreManualUrl,
   override,
   serverUrl,
 }: {
+  ignoreManualUrl?: boolean;
   override?: string;
   serverUrl: string;
 }): Promise<DeviceGatewayResolution> {
   return resolveDeviceGatewayEndpoint({
     discover: () => discoverDeviceGateway(serverUrl),
-    manualUrl: loadDeviceGatewayUrl(serverUrl),
+    manualUrl: ignoreManualUrl ? undefined : loadDeviceGatewayUrl(serverUrl),
     officialGatewayUrl: isOfficialCloudServer(serverUrl) ? OFFICIAL_GATEWAY_URL : undefined,
     override,
   });

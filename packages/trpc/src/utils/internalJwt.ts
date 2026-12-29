@@ -116,10 +116,24 @@ export const signInternalJWT = async (): Promise<string> => {
 export const signUserJWT = async (
   userId: string,
   expiration = '5m',
-  options?: { channelPostOperationId: string },
+  options?: {
+    channelPostOperationId?: string;
+    deviceExecOperationId?: string;
+    deviceExecWorkspaceId?: string;
+  },
 ): Promise<string> =>
   issueToken('cli-sandbox', {
-    claims: { channel_post_operation_id: options?.channelPostOperationId },
+    claims: {
+      channel_post_operation_id: options?.channelPostOperationId,
+      device_exec_operation_id:
+        process.env.ENABLE_DEVICE_EXEC_RUN_CONTEXT === '1'
+          ? options?.deviceExecOperationId
+          : undefined,
+      device_exec_workspace_id:
+        process.env.ENABLE_DEVICE_EXEC_RUN_CONTEXT === '1' && options?.deviceExecOperationId
+          ? (options.deviceExecWorkspaceId ?? 'personal')
+          : undefined,
+    },
     expires: expiration,
     subject: userId,
   });

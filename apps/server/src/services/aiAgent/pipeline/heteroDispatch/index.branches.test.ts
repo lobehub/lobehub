@@ -1030,9 +1030,13 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
       const context = mocks.spawnHeteroSandbox.mock.calls[0][0].systemContext ?? '';
       expect(context.includes('lh channel post')).toBe(enabled);
       expect(context.includes('lh channel list')).toBe(enabled);
-      const grant = enabled ? [{ channelPostOperationId: result.operationId }] : [];
+      const grant = {
+        ...(enabled && { channelPostOperationId: result.operationId }),
+        deviceExecOperationId: result.operationId,
+        deviceExecWorkspaceId: deps.workspaceId,
+      };
       expect(credsGet).toHaveBeenCalledWith('cred-1', { decrypt: true });
-      expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h', ...grant);
+      expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h', grant);
       expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
         expect.objectContaining({
           agentType: 'claude-code',
@@ -1094,7 +1098,10 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
     const result = await dispatchHeteroAgent(deps, sandboxCtx(), createInput('claude-code'));
 
     expect(mocks.signUserJWT).toHaveBeenCalledTimes(1);
-    expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h');
+    expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h', {
+      deviceExecOperationId: result.operationId,
+      deviceExecWorkspaceId: deps.workspaceId,
+    });
     expect(result).toMatchObject({ success: true, token: undefined });
   });
 

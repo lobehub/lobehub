@@ -424,6 +424,8 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
           ...operationClaims,
           ...(tokenInfo.tokenData.purpose === 'cli-sandbox' && {
             channel_post_operation_id: tokenInfo.payload.channel_post_operation_id,
+            device_exec_operation_id: tokenInfo.payload.device_exec_operation_id,
+            device_exec_workspace_id: tokenInfo.payload.device_exec_workspace_id,
           }),
           sub: tokenInfo.userId, // Use tokenData as payload
         };

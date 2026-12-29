@@ -15,6 +15,9 @@ const {
 }));
 
 vi.mock('../auth/resolveToken', () => ({ resolveToken: mockResolveToken }));
+vi.mock('../device/execRunContext', () => ({
+  resolveExecRunContext: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../device/execRelay', () => ({ runRemoteDeviceExec: mockRunRemoteDeviceExec }));
 vi.mock('../device/register', () => ({
   mintDeviceExecToken: mockMintDeviceExecToken,
