@@ -449,11 +449,11 @@ describe('builtin tool registry', () => {
     }
   });
 
-  it('shows the ask user question surfaces under the upcoming name of the tool', () => {
+  it('shows the ask user question surfaces under the former name of the tool', () => {
     for (const get of [getBuiltinInspector, getBuiltinRender, getBuiltinIntervention]) {
       const surface = get(UserInteractionIdentifier, UserInteractionApiName.askUserQuestion);
       expect(surface).toBeDefined();
-      expect(get('builtin-user-interaction', UserInteractionApiName.askUserQuestion)).toBe(surface);
+      expect(get('lobe-user-interaction', UserInteractionApiName.askUserQuestion)).toBe(surface);
     }
   });
 

@@ -69,7 +69,7 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'builtin-skills',
   // The skills tool before its rename; never registered, kept so a stray id stays excluded.
   'lobe-skills',
-  'lobe-user-interaction',
+  'builtin-user-interaction',
 ]);
 
 /** Core `lobe-local-system` APIs exposed directly to a locked-down Brain-Hand run. */

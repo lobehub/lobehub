@@ -229,7 +229,7 @@ export const runtimeManagedToolIds = [
  * (`lobe-agent-management`, `lobe-task`, `lobe-creds`, `lobe-message`,
  * `builtin-skill-store`, `builtin-agent-builder`,
  * `builtin-group-agent-builder`, `builtin-group-management`, `agent-signal-review`,
- * `lobe-user-interaction`,
+ * `builtin-user-interaction`,
  * `lobe-local-system`, `lobe-browser`, `lobe-remote-device`, and the hidden system-only self-iteration tools),
  * see the denied-builtins section of
  * `apps/server/src/services/aiAgent/shareGate/README.md`.

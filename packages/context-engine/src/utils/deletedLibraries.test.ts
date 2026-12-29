@@ -21,6 +21,8 @@ describe('mayHoldLibraryText', () => {
     ['the deletion by its former name', calling('lobe-knowledge-base', 'deleteKnowledgeBase')],
     ['the deletion by the document tool', calling('lobe-agent-documents', 'deleteKnowledgeBase')],
     ['a tool without access to libraries', calling('lobe-calculator', 'evaluate')],
+    ['a question', calling('builtin-user-interaction', 'askUserQuestion')],
+    ['a question by its former name', calling('lobe-user-interaction', 'askUserQuestion')],
     ['the deletion in memory', unstored('builtin-knowledge-base____deleteKnowledgeBase')],
     [
       'a grouped answer',

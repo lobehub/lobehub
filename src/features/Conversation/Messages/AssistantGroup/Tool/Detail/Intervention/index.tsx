@@ -195,7 +195,7 @@ const Intervention = memo<InterventionProps>(
         if (
           usesDurableServerClaim &&
           apiName === 'askUserQuestion' &&
-          ['lobe-agent', 'lobe-user-interaction'].includes(
+          ['lobe-agent', 'builtin-user-interaction'].includes(
             normalizeBuiltinToolIdentifier(identifier),
           ) &&
           (action.type === 'submit' || action.type === 'skip')

@@ -21,9 +21,9 @@ const LIBRARY_APIS = [
 const CALLS_WITHOUT_LIBRARY_TEXT: Record<string, string[] | true> = {
   'builtin-calculator': true,
   'builtin-knowledge-base': LIBRARY_APIS,
+  'builtin-user-interaction': true,
   'lobe-activator': true,
   'lobe-agent-documents': LIBRARY_APIS,
-  'lobe-user-interaction': true,
   'lobe-web-browsing': true,
 };
 

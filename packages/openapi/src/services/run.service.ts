@@ -1,7 +1,11 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentOperationStatus, ChatToolPayload } from '@lobechat/types';
-import { isAgentOperationSettled, RequestTrigger } from '@lobechat/types';
+import {
+  isAgentOperationSettled,
+  normalizeBuiltinToolIdentifier,
+  RequestTrigger,
+} from '@lobechat/types';
 import { and, desc, eq, isNull, lte } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -78,7 +82,7 @@ import { toContextFragments } from './run-context';
 /** Function tools the API caller supplied and runs itself (`lobe-client-fn____<name>`). */
 const CALLER_TOOL_IDENTIFIER = 'lobe-client-fn';
 /** Built-in tool whose calls ask the user a question instead of asking for approval. */
-const USER_INTERACTION_IDENTIFIER = 'lobe-user-interaction';
+const USER_INTERACTION_IDENTIFIER = 'builtin-user-interaction';
 /** Stored on the parked operation's metadata when this API resumes it as a new run. */
 export const CONTINUED_BY_METADATA_KEY = 'continuedByRunId';
 
@@ -100,7 +104,10 @@ export const toRunIntervention = (tool: ChatToolPayload): RunIntervention => ({
     arguments: tool.arguments || '{}',
     identifier: tool.identifier,
   },
-  type: tool.identifier === USER_INTERACTION_IDENTIFIER ? 'question' : 'approval',
+  type:
+    normalizeBuiltinToolIdentifier(tool.identifier) === USER_INTERACTION_IDENTIFIER
+      ? 'question'
+      : 'approval',
 });
 
 /** Interventions a parked state waits on; empty for any other state. */

@@ -17,7 +17,7 @@ export const AskUserQuestionInspector = memo<
   BuiltinInspectorProps<AskUserQuestionArgs, AskUserQuestionResultState>
 >(({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState, result }) => {
   const { t } = useTranslation('plugin');
-  const label = t('builtins.lobe-user-interaction.apiName.askUserQuestion');
+  const label = t('builtins.builtin-user-interaction.apiName.askUserQuestion');
   const argsQuestions = normalizeAskUserQuestions(args);
   const questions = argsQuestions.length ? argsQuestions : normalizeAskUserQuestions(partialArgs);
   const firstQuestion = questions[0];
