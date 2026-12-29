@@ -52,6 +52,8 @@ class PublisherRuntime {
     std::function<std::function<void(const stream::InputMessage &)>()> openInput;
     // Who is watching, for the presence pill.
     std::function<void(const std::vector<helper::PublishingSession> &)> onPublishing;
+    // The app's language, when its hello names one.
+    std::function<void(const std::string &)> onLocale;
     std::function<void(const std::string &)> log;
     std::string bindAddress;
     std::chrono::milliseconds appGrace{30000};

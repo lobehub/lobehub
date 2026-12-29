@@ -75,7 +75,7 @@ add_custom_target(rc_public_key DEPENDS "${GENERATED}/rc_public_key.h")
 # The program's own code, a library so the tests link what the program runs.
 add_library(remote_control_core STATIC
   src/app/PublisherRuntime.cc src/common/SerialQueue.cc
-  src/service/Config.cc src/service/Install.cc src/service/Service.cc
+  src/service/Config.cc src/service/Install.cc src/service/Service.cc src/ui/PresencePill.cc
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
@@ -85,7 +85,7 @@ add_library(remote_control_core STATIC
 target_include_directories(remote_control_core PUBLIC src "${NLOHMANN_JSON}" "${GENERATED}")
 target_compile_options(remote_control_core PRIVATE /EHsc /WX)
 target_link_libraries(remote_control_core PUBLIC rc_crypto win_media publisher_peer advapi32 winhttp windowscodecs ole32 gdi32
-  wtsapi32 userenv shell32)
+  wtsapi32 userenv shell32 d2d1 dwrite shcore)
 add_dependencies(remote_control_core rc_public_key)
 
 configure_file(resources/version.rc.in "${GENERATED}/version.rc" @ONLY)
@@ -117,7 +117,7 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/stream_policy_test.cc tests/stream_protocol_test.cc tests/session_manager_test.cc
   tests/desktop_video_test.cc tests/scan_codes_test.cc tests/input_bridge_test.cc
   tests/cursor_watch_test.cc tests/windows_cursor_test.cc tests/crypto_test.cc tests/publisher_runtime_test.cc
-  tests/install_test.cc)
+  tests/install_test.cc tests/presence_pill_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")

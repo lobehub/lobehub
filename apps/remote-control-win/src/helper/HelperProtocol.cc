@@ -118,7 +118,8 @@ template <class... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
 
 AppToHelper AppFrom(const json &value) {
   const std::string type = String(value, "type");
-  if (type == "hello") return app::Hello{String(value, "appVersion"), static_cast<int>(Integer(value, "protocol"))};
+  if (type == "hello")
+    return app::Hello{String(value, "appVersion"), static_cast<int>(Integer(value, "protocol")), OptionalString(value, "locale")};
   if (type == "gateway") {
     auto it = value.find("config");
     if (it == value.end() || it->is_null()) return app::Gateway{};
@@ -200,7 +201,11 @@ std::optional<HelperToApp> DecodeHelperToApp(std::string_view line) { return Dec
 std::string Encode(const AppToHelper &message) {
   json value = std::visit(
       Overloaded{
-          [](const app::Hello &m) { return json{{"type", "hello"}, {"appVersion", m.appVersion}, {"protocol", m.protocol}}; },
+          [](const app::Hello &m) {
+            json v = {{"type", "hello"}, {"appVersion", m.appVersion}, {"protocol", m.protocol}};
+            if (m.locale) v["locale"] = *m.locale;
+            return v;
+          },
           [](const app::Gateway &m) {
             json v = {{"type", "gateway"}};
             if (m.config)

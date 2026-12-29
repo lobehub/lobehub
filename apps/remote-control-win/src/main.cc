@@ -25,6 +25,7 @@
 #include "media/WindowsDesktop.h"
 #include "service/Install.h"
 #include "service/Service.h"
+#include "ui/PresencePill.h"
 
 namespace {
 
@@ -51,6 +52,11 @@ int RunPublisher(HANDLE stopEvent) {
     return 1;
   }
   media::WindowsDesktop desktop;
+  // Built before the runtime and gone after it: the runtime reports to it until it stops.
+  app::PublisherRuntime *running = nullptr;
+  ui::PresencePill pill([&running] {
+    if (running) running->EndAll();
+  });
   app::PublisherRuntime::Options options;
   options.pinned = {config->userSid, config->userId, config->serverUrl, *crypto::FromHex(config->pipeSecret)};
   options.version = LOBEHUB_RC_VERSION;
@@ -61,11 +67,14 @@ int RunPublisher(HANDLE stopEvent) {
     auto bridge = std::make_shared<input::InputBridge>(input::OpenDesktopInput());
     return std::function<void(const stream::InputMessage &)>([bridge](const stream::InputMessage &message) { bridge->Apply(message); });
   };
-  options.onPublishing = [](const std::vector<helper::PublishingSession> &sessions) {
+  options.onPublishing = [&pill](const std::vector<helper::PublishingSession> &sessions) {
     service::Log(L"publisher", "watching: %s", sessions.empty() ? "nobody" : Joined(sessions).c_str());
+    pill.Update(sessions);
   };
+  options.onLocale = [&pill](const std::string &locale) { pill.SetLocale(locale); };
   options.log = [](const std::string &line) { service::Log(L"publisher", "%s", line.c_str()); };
   app::PublisherRuntime runtime(options);
+  running = &runtime;
   std::string error;
   if (!runtime.Start(error)) {
     service::Log(L"publisher", "could not start: %s", error.c_str());
@@ -75,6 +84,7 @@ int RunPublisher(HANDLE stopEvent) {
   if (stopEvent) WaitForSingleObject(stopEvent, INFINITE);
   else Sleep(INFINITE);
   runtime.Stop();
+  running = nullptr;
   service::Log(L"publisher", "stopped");
   return 0;
 }
@@ -200,6 +210,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     return ok ? 0 : 1;
   }
   if (has(L"--probe-capture")) return ProbeCapture();
+  if (has(L"--show-pill")) {
+    // Diagnostics: the pill as a viewer named on the command line would see it, until Disconnect.
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    ui::PresencePill pill([done] { SetEvent(done); }, has(L"--capturable"));
+    std::string locale = service::Narrow(after(L"--locale"));
+    if (!locale.empty()) pill.SetLocale(locale);
+    helper::PublishingSession session;
+    session.viewerName = service::Narrow(after(L"--show-pill"));
+    session.startedAt = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                std::chrono::system_clock::now().time_since_epoch())
+                                                .count()) -
+                        754000;
+    pill.Update({session});
+    WaitForSingleObject(done, has(L"--capturable") ? 8000 : 60000);
+    return 0;
+  }
   if (has(L"--publisher")) {
     std::wstring handle = after(L"--stop-event");
     HANDLE stopEvent = handle.empty() ? nullptr : reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::stoull(handle)));

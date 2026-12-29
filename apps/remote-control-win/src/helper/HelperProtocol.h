@@ -52,7 +52,8 @@ struct PublishingSession {
 
 // App → helper.
 namespace app {
-struct Hello { std::string appVersion; int protocol = 0; };
+// Windows: `locale` is the app's language, for what the publisher shows on screen.
+struct Hello { std::string appVersion; int protocol = 0; std::optional<std::string> locale; };
 // Signed in (or the token was refreshed); no config when signed out.
 struct Gateway { std::optional<GatewayConfig> config; };
 struct Viewers { std::map<std::string, UnattendedViewer> viewers; };

@@ -89,6 +89,7 @@ void PublisherRuntime::Handle(const helper::AppToHelper &message) {
   if (auto *hello = std::get_if<app::Hello>(&message)) {
     Send(out::Welcome{options_.version, static_cast<int64_t>(GetCurrentProcessId()), kProtocolVersion});
     if (hello->protocol != kProtocolVersion) return;
+    if (hello->locale && options_.onLocale) options_.onLocale(*hello->locale);
     app_ = true;
     if (graceTimer_) queue_.Cancel(graceTimer_);
     graceTimer_ = 0;
