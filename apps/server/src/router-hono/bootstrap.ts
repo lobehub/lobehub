@@ -45,6 +45,14 @@ export const bootstrapServer = async (
     registerDocumentBodySweeper(async (ids) =>
       sweepDeletedDocumentBodies(await getServerDB(), ids),
     );
+
+    // Goal writes in the database package announce the goal here, which tells the clients
+    // showing it (the approval island, the goal page) to re-read.
+    const [{ registerGoalChangeListener }, { createGoalNoticeSender }] = await Promise.all([
+      import('@/database/utils/goalChanges'),
+      import('@/server/services/realtime/goalNotices'),
+    ]);
+    registerGoalChangeListener(createGoalNoticeSender({ getDB: getServerDB }));
   }
 
   reportGoAgentRuntimeConfiguration(env);

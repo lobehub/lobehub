@@ -32,6 +32,39 @@ fails on any added key, and its legacy list only shrinks.
   [Zustand data structures](../zustand/references/data-structures.md). For store layout
   and action classes, use [zustand](../zustand/SKILL.md).
 
+## Server push and polling
+
+Data that changes on the server while a view is open stays current through `live` on the
+replica slice, not a `refreshInterval` in the view. Notices carry no data: a notice re-reads
+the mounted queries, and polling is kept as the fallback because push is off on deployments
+without the gateway.
+
+```typescript
+this.#graph = createReplicaSlice(goalGraphResource, {
+  fetcher,
+  get,
+  set,
+  stateKey: 'goalGraphReplica',
+  view: recordLens('goalGraphMap'),
+  live: {
+    topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.goals }, { kind: 'operation' }],
+    fallbackMs: 5_000, // poll while push is not live
+    activeWhile: (graph) => isAdvancing(graph), // false stops the poll, keeps listening
+  },
+});
+useFetchGoalGraph = (goalId?: string) => this.#graph.useSync(goalId);
+```
+
+- Topics: `{ kind: 'user', topic }` from `REALTIME_USER_TOPICS` (`packages/const/src/realtime.ts`),
+  sent by the server's `emitChange(topic, recipients)` (`apps/server/src/services/realtime`)
+  after the write; `{ kind: 'operation', topicId? }` for Agent run transitions;
+  `{ kind: 'resource', type, id }` for one resource's SSE stream (`/webapi/resource/events`).
+- `topics` may be `(params, data) => topics` to listen only while it matters; `liveMs` sets the
+  safety-net poll while push is live; `idleFallbackMs` polls inactive data while push is off.
+- Loops outside React (executors waiting on a run) use `waitForChange` from `@/libs/realtime`.
+- oxlint rejects a raw `refreshInterval` in `src/store/**` and `src/features/**`; files that
+  still poll are listed in `lint.realtimePolling.mjs`, a list that only shrinks.
+
 ## Home First Paint and Persistent Caches
 
 When changing home/sidebar first paint or persisted display data, read

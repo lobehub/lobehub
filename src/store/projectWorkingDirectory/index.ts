@@ -2,13 +2,7 @@ import type { StoreApi } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn, type UseBoundStoreWithEqualityFn } from 'zustand/traditional';
 
-import {
-  liveRefreshInterval,
-  type RealtimeTopic,
-  RUN_LIVE_REFRESH_MS,
-  useRealtimeStatus,
-  useRealtimeTopic,
-} from '@/libs/realtime';
+import type { RealtimeTopic } from '@/libs/realtime';
 import {
   createReplicaSlice,
   createReplicaState,
@@ -192,6 +186,12 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
     actionPrefix: 'projectWorkingDirectory/projectTopics',
     fetcher: (projectId) => projectWorkingDirectoryService.listProjectTopics(projectId),
     get,
+    // While a listed topic runs, its run ending is what changes the row: re-read on it.
+    live: {
+      activeWhile: hasInFlightTopic,
+      fallbackMs: PROJECT_TOPICS_POLL_INTERVAL,
+      topics: (_projectId, topics) => (hasInFlightTopic(topics) ? [ANY_RUN] : []),
+    },
     merge: (response) => response.data,
     set,
     stateKey: 'projectTopicsReplica',
@@ -326,20 +326,7 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
     },
 
     useFetchProjectTopics: (projectId) => {
-      // Poll from a reactive boolean derived from the folded rows: SWR's
-      // function-form `refreshInterval` is only re-evaluated after a timer
-      // fires, so a first call that returns 0 never schedules one at all.
-      const shouldPoll = useProjectDirectoryStore((state) =>
-        projectId ? hasInFlightTopic(state.projectTopicsMap[projectId]) : false,
-      );
-      const realtime = useRealtimeStatus('operation');
-      const sync = projectTopics.useSync(projectId, {
-        refreshInterval: shouldPoll
-          ? liveRefreshInterval(realtime, PROJECT_TOPICS_POLL_INTERVAL, RUN_LIVE_REFRESH_MS)
-          : 0,
-      });
-      // While a listed topic runs, its run ending is what changes the row: re-read on it.
-      useRealtimeTopic(shouldPoll ? ANY_RUN : null, () => sync.revalidate());
+      const sync = projectTopics.useSync(projectId);
       const hasData = useProjectDirectoryStore((state) =>
         projectId ? state.projectTopicsMap[projectId] !== undefined : false,
       );

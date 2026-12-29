@@ -2,7 +2,6 @@ import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { NEWS_BRIEF_TYPES } from '@lobechat/types';
 import dayjs from 'dayjs';
 
-import { useRealtimeTopic } from '@/libs/realtime';
 import {
   createReplicaSlice,
   linkReplicaEntity,
@@ -75,6 +74,8 @@ export class BriefListActionImpl {
       entity: briefEntity,
       fetcher: () => briefService.listUnresolved(),
       get,
+      // A brief created, read or resolved on another client re-reads the feed; nothing polls.
+      live: { fallbackMs: 0, topics: [BRIEFS_TOPIC] },
       // The server row keeps `actions` as a json column (`unknown`); the card
       // narrows it to `BriefAction[]`, so the view adopts the client `BriefItem`.
       merge: (response) => response.data as unknown as BriefItem[],
@@ -230,7 +231,6 @@ export class BriefListActionImpl {
    */
   useFetchBriefs = (isLogin: boolean | undefined): BriefListSyncResult => {
     const sync = this.#briefList.useSync(LIST_PARAMS, { enabled: isLogin === true });
-    useRealtimeTopic(isLogin ? BRIEFS_TOPIC : null, () => sync.revalidate());
     return this.#syncResult(sync);
   };
 }
