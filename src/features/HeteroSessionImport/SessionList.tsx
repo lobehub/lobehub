@@ -87,7 +87,11 @@ const ImportState = memo<{ onRetry: () => void; showRetry: boolean; state?: Impo
     if (state.ok && state.skipped)
       return (
         <Text fontSize={12} type="secondary">
-          {t('heteroImport.state.skipped')}
+          {t(
+            state.skipped === 'other_scope'
+              ? 'heteroImport.state.skippedOtherScope'
+              : 'heteroImport.state.skipped',
+          )}
         </Text>
       );
     if (state.ok)

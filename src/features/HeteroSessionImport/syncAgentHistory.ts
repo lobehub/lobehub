@@ -23,8 +23,8 @@ export const importHeteroSession = async (
   let inserted = 0;
   for (const chunk of splitImportPayload(payload)) {
     const [result] = await topicService.importHeteroSessions({ agentId, sessions: [chunk] });
-    // the topic was deleted by the user — nothing more to send for this session
-    if (result?.skippedReason) return { inserted: 0, ok: true, skipped: true };
+    // deleted by the user, or already imported in another scope: nothing more to send
+    if (result?.skippedReason) return { inserted: 0, ok: true, skipped: result.skippedReason };
     inserted += result?.insertedMessages ?? 0;
   }
   return { inserted, ok: true };

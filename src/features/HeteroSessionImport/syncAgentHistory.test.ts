@@ -80,4 +80,16 @@ describe('syncHistoryToAgent', () => {
 
     expect(result).toEqual({ failed: 1, messages: 0, sessions: 0, skipped: 1 });
   });
+
+  it('leaves a session alone that is already imported in another scope', async () => {
+    mocks.list.mockResolvedValue({
+      groups: [{ sessions: [digest('a')], source: 'claude-code', workingDirectory: '/p' }],
+    });
+    mocks.getStatus.mockResolvedValue({ imported: [], linked: [] });
+    mocks.importSessions.mockResolvedValue([{ insertedMessages: 0, skippedReason: 'other_scope' }]);
+
+    const result = await syncHistoryToAgent({ agentId: 'agt', source: 'claude-code' });
+
+    expect(result).toEqual({ failed: 0, messages: 0, sessions: 0, skipped: 1 });
+  });
 });

@@ -88,6 +88,13 @@ export interface HeteroSessionImportPayload {
   workingDirectory?: string;
 }
 
+/**
+ * Why a session was left alone:
+ * - `trashed`: the user deleted the topic it was imported into
+ * - `other_scope`: the user already imported it in another workspace, or in the personal space
+ */
+export type HeteroSessionSkippedReason = 'other_scope' | 'trashed';
+
 export interface HeteroSessionImportResult {
   /** whether a new topic was created (false = incremental into an existing one) */
   created: boolean;
@@ -96,7 +103,7 @@ export interface HeteroSessionImportResult {
   sessionId: string;
   skippedMessages: number;
   /** set when the whole session was skipped instead of imported */
-  skippedReason?: 'trashed';
+  skippedReason?: HeteroSessionSkippedReason;
   topicId: string;
 }
 

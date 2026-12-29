@@ -156,18 +156,22 @@ export class HeteroSessionImporterRepo {
       // the (clientId, userId) unique index makes one session = one topic per
       // user GLOBALLY — if it exists outside the active scope, appending there
       // would leak content across scopes and inserting here would violate the
-      // index. Reject explicitly with the reason instead.
+      // index. Nothing failed and a retry cannot help: report it as skipped.
       if (!existingTopic) {
         const [foreignTopic] = await tx
-          .select({ id: topics.id, workspaceId: topics.workspaceId })
+          .select({ id: topics.id })
           .from(topics)
           .where(and(eq(topics.clientId, session.topicClientId), eq(topics.userId, this.userId)));
         if (foreignTopic) {
-          throw new Error(
-            `session ${session.sessionId} is already imported in ${
-              foreignTopic.workspaceId ? `workspace ${foreignTopic.workspaceId}` : 'personal space'
-            }; switch to that scope to sync it`,
-          );
+          return {
+            created: false,
+            insertedMessages: 0,
+            insertedThreads: 0,
+            sessionId: session.sessionId,
+            skippedMessages: session.messages.length,
+            skippedReason: 'other_scope' as const,
+            topicId: foreignTopic.id,
+          };
         }
       }
 

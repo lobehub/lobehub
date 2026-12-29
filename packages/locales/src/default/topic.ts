@@ -183,7 +183,7 @@ export default {
     'Imported before, and the local transcript has grown since — importing again only adds the new part',
   'heteroImport.done.cta': 'Done',
   'heteroImport.done.failed': ', {{count}} failed (retryable)',
-  'heteroImport.done.skipped': ', {{count}} skipped (deleted topics)',
+  'heteroImport.done.skipped': ', {{count}} skipped',
   'heteroImport.done.summary': 'Imported {{sessions}} sessions · {{messages}} messages',
   'heteroImport.empty.desc':
     'No Claude Code (~/.claude/projects) or Codex (~/.codex/sessions) transcripts were found. Use them in a terminal first, then try again.',
@@ -214,6 +214,7 @@ export default {
   'heteroImport.state.pending': 'Waiting',
   'heteroImport.state.running': 'Importing',
   'heteroImport.state.skipped': 'Skipped (deleted)',
+  'heteroImport.state.skippedOtherScope': 'Already imported in another space',
   'heteroImport.title': 'Import local agent sessions',
   'heteroImport.watchedGroup': 'Watched',
   'guide.desc':
