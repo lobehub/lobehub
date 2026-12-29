@@ -12,6 +12,7 @@ export {
   pooledRemoteDeviceContext,
   pooledRunRemoteDeviceExec,
   pooledWriteRemoteFile,
+  prewarmPoolSession,
   RbepPoolClientError,
   type RbepPoolClientOptions,
   requestPool,

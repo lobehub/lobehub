@@ -293,98 +293,91 @@ export const readRemoteFiles = async (
     openFs?: OpenRemoteFsFn;
     raw?: boolean;
   },
-): Promise<RemoteReadItemResult[]> => {
-  const results: RemoteReadItemResult[] = [];
-
-  for (const rawPath of paths) {
-    let target: ResolvedRemoteTarget;
-    try {
-      target = resolveRemoteFsTarget(rawPath, options.cwd);
-    } catch (err) {
-      results.push({
-        bytes: 0,
-        error: err instanceof Error ? err.message : String(err),
-        kind: 'error',
-        path: rawPath,
-      });
-      continue;
-    }
-
-    let opened: { fs: RemoteFs; relPath: string };
-    try {
-      opened = await openRemoteFsForTarget(client, target, {
-        openFs: options.openFs,
-        readOnly: true,
-      });
-    } catch (err) {
-      results.push({
-        bytes: 0,
-        error: err instanceof Error ? err.message : String(err),
-        kind: 'error',
-        path: target.displayPath,
-      });
-      continue;
-    }
-
-    try {
-      if (isImageFilePath(target.displayPath)) {
-        const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_IMAGE_BYTES });
-        const localImagePath = writeTempImage(
-          options.deviceId,
-          target.displayPath,
-          bytes,
-          options.imageDir,
-        );
-        results.push({
-          bytes: bytes.byteLength,
-          kind: 'image',
-          localImagePath,
-          path: target.displayPath,
-        });
-        continue;
+): Promise<RemoteReadItemResult[]> =>
+  Promise.all(
+    paths.map(async (rawPath): Promise<RemoteReadItemResult> => {
+      let target: ResolvedRemoteTarget;
+      try {
+        target = resolveRemoteFsTarget(rawPath, options.cwd);
+      } catch (err) {
+        return {
+          bytes: 0,
+          error: err instanceof Error ? err.message : String(err),
+          kind: 'error',
+          path: rawPath,
+        };
       }
 
-      const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_TEXT_READ_BYTES });
-      if (isBinaryBuffer(bytes)) {
-        results.push({
-          bytes: bytes.byteLength,
-          error: `Binary file (${bytes.byteLength} bytes). Use \`lh device cp remote:${target.displayPath} <localPath>\` to copy it.`,
-          kind: 'binary',
-          path: target.displayPath,
+      let opened: { fs: RemoteFs; relPath: string };
+      try {
+        opened = await openRemoteFsForTarget(client, target, {
+          openFs: options.openFs,
+          readOnly: true,
         });
-        continue;
+      } catch (err) {
+        return {
+          bytes: 0,
+          error: err instanceof Error ? err.message : String(err),
+          kind: 'error',
+          path: target.displayPath,
+        };
       }
 
-      const text = Buffer.from(bytes).toString('utf8');
-      const slice = formatTextLines(text, {
-        limit: options.limit,
-        offset: options.offset,
-        raw: options.raw,
-      });
-      results.push({
-        bytes: bytes.byteLength,
-        content: slice.content,
-        endLine: slice.endLine,
-        kind: 'text',
-        path: target.displayPath,
-        startLine: slice.startLine,
-        totalLines: slice.totalLines,
-        truncated: slice.truncated,
-      });
-    } catch (err) {
-      results.push({
-        bytes: 0,
-        error: err instanceof Error ? err.message : String(err),
-        kind: 'error',
-        path: target.displayPath,
-      });
-    } finally {
-      opened.fs.close();
-    }
-  }
+      try {
+        if (isImageFilePath(target.displayPath)) {
+          const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_IMAGE_BYTES });
+          const localImagePath = writeTempImage(
+            options.deviceId,
+            target.displayPath,
+            bytes,
+            options.imageDir,
+          );
+          return {
+            bytes: bytes.byteLength,
+            kind: 'image',
+            localImagePath,
+            path: target.displayPath,
+          };
+        }
 
-  return results;
-};
+        const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_TEXT_READ_BYTES });
+        if (isBinaryBuffer(bytes)) {
+          return {
+            bytes: bytes.byteLength,
+            error: `Binary file (${bytes.byteLength} bytes). Use \`lh device cp remote:${target.displayPath} <localPath>\` to copy it.`,
+            kind: 'binary',
+            path: target.displayPath,
+          };
+        }
+
+        const text = Buffer.from(bytes).toString('utf8');
+        const slice = formatTextLines(text, {
+          limit: options.limit,
+          offset: options.offset,
+          raw: options.raw,
+        });
+        return {
+          bytes: bytes.byteLength,
+          content: slice.content,
+          endLine: slice.endLine,
+          kind: 'text',
+          path: target.displayPath,
+          startLine: slice.startLine,
+          totalLines: slice.totalLines,
+          truncated: slice.truncated,
+        };
+      } catch (err) {
+        return {
+          bytes: 0,
+          error: err instanceof Error ? err.message : String(err),
+          kind: 'error',
+          path: target.displayPath,
+        };
+      } finally {
+        opened.fs.close();
+      }
+    }),
+  );
 
 /**
  * Produces a standard unified diff with 3 context lines for `before` -> `after`.

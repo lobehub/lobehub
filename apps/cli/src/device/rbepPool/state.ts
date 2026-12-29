@@ -10,6 +10,7 @@ import path from 'node:path';
  *   inode-checked stale reclaim matching `apps/cli/src/term/state.ts`.
  */
 export interface PoolHostState {
+  capabilities?: string[];
   endpoint: string;
   pid: number;
   token: string;
