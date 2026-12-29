@@ -58,7 +58,7 @@ int RunPublisher(HANDLE stopEvent) {
     if (running) running->EndAll();
   });
   app::PublisherRuntime::Options options;
-  options.pinned = {config->userSid, config->userId, config->serverUrl, *crypto::FromHex(config->pipeSecret)};
+  options.pinned = {config->userSid, config->userId, config->serverUrl, *crypto::FromHex(config->pipeSecret), config->gatewayUrl};
   options.version = LOBEHUB_RC_VERSION;
   options.connectionId = config->connectionId;
   options.hostname = HostName();

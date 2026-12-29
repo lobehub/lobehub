@@ -15,10 +15,15 @@ type PublisherLink = JsonLink<HelperToApp, AppToHelper>;
 export const challengeAnswer = (secretHex: string, nonce: string) =>
   createHmac('sha256', Buffer.from(secretHex, 'hex')).update(nonce).digest('hex');
 
+/** What the app answers to the publisher's nonce: HMAC-SHA256 of "app:" + nonce under the secret. */
+export const challengeProof = (secretHex: string, nonce: string) =>
+  challengeAnswer(secretHex, `app:${nonce}`);
+
 /**
- * A link to the Windows publisher, once it has proved it holds `secretHex` (the secret this app
- * gave the service at install): the app challenges first and sends nothing else before the answer
- * checks out. Anyone else listening on the pipe's name gets a nonce and a hang-up.
+ * A link to the Windows publisher, once both ends have proved they hold `secretHex` (the secret this
+ * app gave the service at install): the app challenges first and sends nothing else before the
+ * answer checks out, then proves the secret for the publisher's nonce in turn. Anyone else listening
+ * on the pipe's name gets a nonce and a hang-up.
  */
 export const connectRemoteControl = async (
   secretHex: string,
@@ -47,15 +52,20 @@ export const connectRemoteControl = async (
     const timer = setTimeout(() => settle(false), options.timeoutMs ?? 3000);
     link.onMessage((message) => {
       if (settled) return;
-      const answer =
-        (message as { mac?: unknown; type?: unknown }).type === 'challenge-response'
-          ? (message as { mac?: unknown }).mac
-          : undefined;
-      settle(
-        typeof answer === 'string' &&
-          /^[\da-f]{64}$/.test(answer) &&
-          timingSafeEqual(Buffer.from(answer, 'hex'), expected),
-      );
+      const reply = message as { mac?: unknown; nonce?: unknown; type?: unknown };
+      const hex = (value: unknown): value is string =>
+        typeof value === 'string' && /^[\da-f]{64}$/.test(value);
+      const verified =
+        reply.type === 'challenge-response' &&
+        hex(reply.mac) &&
+        hex(reply.nonce) &&
+        timingSafeEqual(Buffer.from(reply.mac, 'hex'), expected);
+      if (verified)
+        link.send({
+          mac: challengeProof(secretHex, reply.nonce as string),
+          type: 'challenge-proof',
+        });
+      settle(verified);
     });
     link.onClose(() => settle(false));
     link.send({ nonce, type: 'challenge' });
@@ -116,9 +126,18 @@ export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
   supervisor.setViewers(deps.viewers());
   let signedIn: HelperGatewayConfig | undefined;
   return {
-    /** Who is signed in, for turning remote control on: the service accepts this account alone. */
+    /**
+     * Who is signed in and where, for turning remote control on: the service accepts this account,
+     * server and gateway alone.
+     */
     account: () =>
-      signedIn ? { serverUrl: signedIn.serverUrl, userId: signedIn.userId } : undefined,
+      signedIn
+        ? {
+            gatewayUrl: signedIn.gatewayUrl,
+            serverUrl: signedIn.serverUrl,
+            userId: signedIn.userId,
+          }
+        : undefined,
     follow: (client: SignInSource, connectionStatus: () => string | undefined) =>
       followSignIn(client, {
         connectionStatus,

@@ -22,6 +22,7 @@ TEST(Install, ConfigRoundTripsAndRefusesHalfAConfig) {
   config.userSid = L"S-1-5-21-1-2-3-1001";
   config.userId = "user-1";
   config.serverUrl = "https://app.lobehub.com";
+  config.gatewayUrl = "https://gateway.lobehub.com";
   config.pipeSecret = kSecret;
   config.appDir = L"C:\\Users\\x\\AppData\\Local\\Programs\\LobeHub\\resources\\remote-control";
   config.connectionId = "c1";
@@ -37,8 +38,12 @@ TEST(Install, ConfigRoundTripsAndRefusesHalfAConfig) {
 }
 
 TEST(Install, RequestNeedsEveryField) {
-  std::string good = R"({"userSid":"S-1-5-21-1-2-3-1001","userId":"u","serverUrl":"https://s","pipeSecret":")" + kSecret +
+  std::string good = R"({"userSid":"S-1-5-21-1-2-3-1001","userId":"u","serverUrl":"https://s","gatewayUrl":"https://g","pipeSecret":")" + kSecret +
                      R"(","appDir":"C:\\x"})";
+  // Without the gateway the publisher would follow whatever gateway a pipe client names.
+  std::string noGateway = good;
+  noGateway.replace(noGateway.find(R"("gatewayUrl":"https://g",)"), std::string(R"("gatewayUrl":"https://g",)").size(), "");
+  EXPECT_FALSE(ParseInstallRequest(noGateway));
   EXPECT_TRUE(ParseInstallRequest(good));
   EXPECT_FALSE(ParseInstallRequest(R"({"userSid":"S-1-5-21-1-2-3-1001","userId":"u","serverUrl":"https://s","pipeSecret":")" + kSecret + R"("})"));
 }
@@ -49,6 +54,8 @@ TEST(Install, ServiceGrantsTheUserStartStopAndDisableButNotConfiguration) {
   // DC (change config) would let the user point the SYSTEM service at any program.
   auto userAce = sddl.substr(sddl.rfind(L"(A;;"));
   EXPECT_EQ(userAce.find(L"DC"), std::wstring::npos);
+  // Other interactive users cannot send the disable control (CR).
+  EXPECT_NE(sddl.find(L"(A;;CCLCSWLORC;;;IU)"), std::wstring::npos);
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   EXPECT_TRUE(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr));
   LocalFree(descriptor);
@@ -60,6 +67,7 @@ TEST(Install, SavedConfigIsKeptFromOrdinaryUsers) {
   config.userSid = L"S-1-5-21-1-2-3-1001";
   config.userId = "user-1";
   config.serverUrl = "https://app.lobehub.com";
+  config.gatewayUrl = "https://gateway.lobehub.com";
   config.pipeSecret = kSecret;
   ASSERT_TRUE(SaveConfig(dir / L"config.json", config));
   for (const auto &path : {dir, dir / L"config.json"}) {

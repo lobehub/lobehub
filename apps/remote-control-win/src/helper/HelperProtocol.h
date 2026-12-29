@@ -68,11 +68,15 @@ struct Retire {};
 // Windows: the app's first message, a fresh random nonce (hex) the publisher must answer before the
 // app sends anything else (the pipe's name could have been taken by another process).
 struct Challenge { std::string nonce; };
+// Windows: the app's answer to the publisher's nonce, HMAC-SHA256 of "app:" + that nonce under the
+// secret, hex. Both ends prove the secret: a program of the same user that opens the pipe gets nothing
+// done without it.
+struct ChallengeProof { std::string mac; };
 }  // namespace app
 
 using AppToHelper = std::variant<app::Hello, app::Gateway, app::Viewers, app::ViewerCredentials, app::ConsentResult,
                                  app::EndSession, app::OpenViewer, app::ShowPermissions, app::Keep, app::Stop,
-                                 app::Retire, app::Challenge>;
+                                 app::Retire, app::Challenge, app::ChallengeProof>;
 
 // Helper → app.
 namespace out {
@@ -84,7 +88,8 @@ struct LocalNetworkDenied {};
 struct PermissionNeeded { std::string permission; };
 struct ViewerCredential { std::string deviceId; std::string credential; };
 // Windows: HMAC-SHA256 of the nonce under the secret the app handed over at install, hex.
-struct ChallengeResponse { std::string mac; };
+// `nonce` is the publisher's own, which the app answers with a ChallengeProof.
+struct ChallengeResponse { std::string mac; std::string nonce; };
 }  // namespace out
 
 using HelperToApp = std::variant<out::Welcome, out::GatewayStatus, out::ConsentRequest, out::Publishing,

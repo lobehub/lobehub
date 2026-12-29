@@ -9,11 +9,13 @@ import { connectJson, type JsonLink, listenJson } from '../jsonSocket';
 import { type AppToHelper, type HelperToApp, NATIVE_HELPER_PROTOCOL } from '../protocol';
 import {
   challengeAnswer,
+  challengeProof,
   connectRemoteControl,
   createWindowsRemoteControl,
 } from '../remoteControlLink';
 
 const SECRET = '11'.repeat(32);
+const PUBLISHER_NONCE = 'e'.repeat(64);
 
 // The publisher end of the pipe, on a unix socket: how it answers the challenge is up to the test.
 let dir: string;
@@ -33,7 +35,11 @@ beforeEach(async () => {
   dir = mkdtempSync(path.join(os.tmpdir(), 'rc-'));
   received = [];
   answer = (link, nonce) =>
-    link.send({ mac: challengeAnswer(SECRET, nonce), type: 'challenge-response' });
+    link.send({
+      mac: challengeAnswer(SECRET, nonce),
+      nonce: PUBLISHER_NONCE,
+      type: 'challenge-response',
+    });
   server = await listenJson<AppToHelper, HelperToApp>(pipe(), (link) => {
     link.onMessage((message) => {
       received.push(message);
@@ -55,19 +61,28 @@ describe('connectRemoteControl', () => {
     ).toBe('5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843');
   });
 
-  it('hands over the link once the publisher proves the secret, having sent only the challenge', async () => {
+  it('hands over the link once the publisher proves the secret, then proves it in turn', async () => {
     const link = await connect();
 
     expect(link).toBeDefined();
-    expect(received).toHaveLength(1);
+    await vi.waitFor(() => expect(received).toHaveLength(2));
     expect(received[0]).toMatchObject({ type: 'challenge' });
     expect((received[0] as { nonce: string }).nonce).toMatch(/^[\da-f]{64}$/);
+    // The publisher takes nothing before this: a program of this user cannot produce it.
+    expect(received[1]).toEqual({
+      mac: challengeProof(SECRET, PUBLISHER_NONCE),
+      type: 'challenge-proof',
+    });
     link?.close();
   });
 
   it('hangs up on a listener that does not know the secret', async () => {
     answer = (link, nonce) =>
-      link.send({ mac: challengeAnswer('22'.repeat(32), nonce), type: 'challenge-response' });
+      link.send({
+        mac: challengeAnswer('22'.repeat(32), nonce),
+        nonce: PUBLISHER_NONCE,
+        type: 'challenge-response',
+      });
 
     expect(await connect()).toBeUndefined();
     expect(received.map((m) => m.type)).toEqual(['challenge']);
@@ -98,7 +113,11 @@ describe('connectRemoteControl', () => {
   it('takes a fresh nonce each time', async () => {
     (await connect())?.close();
     (await connect())?.close();
-    const nonces = received.map((m) => (m as { nonce: string }).nonce);
+    // Both proofs land too, so none of this test's messages reach the next one.
+    await vi.waitFor(() => expect(received).toHaveLength(4));
+    const nonces = received
+      .filter((m) => m.type === 'challenge')
+      .map((m) => (m as { nonce: string }).nonce);
 
     expect(nonces).toHaveLength(2);
     expect(nonces[0]).not.toBe(nonces[1]);
@@ -148,8 +167,13 @@ describe('createWindowsRemoteControl', () => {
     remote.supervisor.start();
 
     await vi.waitFor(() => expect(remote.supervisor.isReady).toBe(true));
-    expect(received.map((m) => m.type)).toEqual(['challenge', 'hello', 'viewers']);
-    expect(received[1]).toMatchObject({ appVersion: '2.4.0', locale: 'zh-CN', type: 'hello' });
+    expect(received.map((m) => m.type)).toEqual([
+      'challenge',
+      'challenge-proof',
+      'hello',
+      'viewers',
+    ]);
+    expect(received[2]).toMatchObject({ appVersion: '2.4.0', locale: 'zh-CN', type: 'hello' });
     expect(received.some((m) => m.type === 'retire')).toBe(false);
     remote.supervisor.prepareQuit(true);
     publisher?.close();

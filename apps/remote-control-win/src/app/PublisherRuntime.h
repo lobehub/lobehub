@@ -26,7 +26,12 @@ struct Pinned {
   std::string userId;
   std::string serverUrl;
   crypto::Bytes pipeSecret;
+  // The Device Gateway the app was signed in to at install: sign-ins pointing elsewhere are refused.
+  std::string gatewayUrl;
 };
+
+// The proof the app sends for the publisher's nonce (hex): HMAC-SHA256 of "app:" + nonce.
+std::string AppProof(const crypto::Bytes &secret, const std::string &nonce);
 
 // The scheme, host and port of a URL, lower-cased; empty when it is not http(s).
 std::string OriginOf(const std::string &url);
@@ -104,6 +109,8 @@ class PublisherRuntime {
   int nextRequestId_ = 1;
   bool connected_ = false;
   bool verified_ = false;
+  // The publisher's nonce for this connection, once the app's challenge is answered.
+  std::string serverNonce_;
   bool app_ = false;
   bool ready_ = false;
   uint64_t graceTimer_ = 0;

@@ -48,6 +48,8 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
    * all) goes out before the publisher proves it holds the secret this app gave the service.
    */
   z.object({ nonce: hex32, type: z.literal('challenge') }),
+  /** Windows: the app's answer to the publisher's nonce: HMAC-SHA256 of "app:" + nonce, hex. */
+  z.object({ mac: hex32, type: z.literal('challenge-proof') }),
   /** Signed in (or the token was refreshed); absent when signed out. */
   z.object({ config: gatewayConfigSchema.optional(), type: z.literal('gateway') }),
   /** The unattended viewers allowed on this Mac (hashes only), for when the app is away. */
@@ -86,8 +88,11 @@ export type AppToHelper = z.infer<typeof appToHelperSchema>;
 
 /** Helper → app. */
 export const helperToAppSchema = z.discriminatedUnion('type', [
-  /** Windows: HMAC-SHA256 of the challenge's nonce (its hex text) under the install's secret, hex. */
-  z.object({ mac: hex32, type: z.literal('challenge-response') }),
+  /**
+   * Windows: HMAC-SHA256 of the challenge's nonce (its hex text) under the install's secret, hex,
+   * and the publisher's own nonce, which the app answers with a challenge-proof.
+   */
+  z.object({ mac: hex32, nonce: hex32, type: z.literal('challenge-response') }),
   z.object({
     helperVersion: z.string(),
     pid: z.number().int(),

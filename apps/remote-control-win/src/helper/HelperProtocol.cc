@@ -116,6 +116,12 @@ json SessionJson(const PublishingSession &session) {
 template <class... Ts> struct Overloaded : Ts... { using Ts::operator()...; };
 template <class... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
 
+// 32 bytes as lower-case hex: nonces and HMACs.
+std::string Hex32(std::string text) {
+  if (text.size() != 64 || text.find_first_not_of("0123456789abcdef") != std::string::npos) throw BadShape();
+  return text;
+}
+
 AppToHelper AppFrom(const json &value) {
   const std::string type = String(value, "type");
   if (type == "hello")
@@ -152,11 +158,8 @@ AppToHelper AppFrom(const json &value) {
   if (type == "keep") return app::Keep{};
   if (type == "stop") return app::Stop{};
   if (type == "retire") return app::Retire{};
-  if (type == "challenge") {
-    auto nonce = String(value, "nonce", true);
-    if (nonce.size() != 64 || nonce.find_first_not_of("0123456789abcdef") != std::string::npos) throw BadShape();
-    return app::Challenge{nonce};
-  }
+  if (type == "challenge") return app::Challenge{Hex32(String(value, "nonce", true))};
+  if (type == "challenge-proof") return app::ChallengeProof{Hex32(String(value, "mac", true))};
   throw BadShape();
 }
 
@@ -178,7 +181,7 @@ HelperToApp HelperFrom(const json &value) {
   if (type == "local-network-denied") return out::LocalNetworkDenied{};
   if (type == "permission-needed") return out::PermissionNeeded{String(value, "permission")};
   if (type == "viewer-credential") return out::ViewerCredential{String(value, "deviceId", true), String(value, "credential", true)};
-  if (type == "challenge-response") return out::ChallengeResponse{String(value, "mac", true)};
+  if (type == "challenge-response") return out::ChallengeResponse{Hex32(String(value, "mac", true)), Hex32(String(value, "nonce", true))};
   throw BadShape();
 }
 
@@ -241,6 +244,7 @@ std::string Encode(const AppToHelper &message) {
           [](const app::Stop &) { return json{{"type", "stop"}}; },
           [](const app::Retire &) { return json{{"type", "retire"}}; },
           [](const app::Challenge &m) { return json{{"type", "challenge"}, {"nonce", m.nonce}}; },
+          [](const app::ChallengeProof &m) { return json{{"type", "challenge-proof"}, {"mac", m.mac}}; },
       },
       message);
   return value.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -269,7 +273,7 @@ std::string Encode(const HelperToApp &message) {
           [](const out::ViewerCredential &m) {
             return json{{"type", "viewer-credential"}, {"deviceId", m.deviceId}, {"credential", m.credential}};
           },
-          [](const out::ChallengeResponse &m) { return json{{"type", "challenge-response"}, {"mac", m.mac}}; },
+          [](const out::ChallengeResponse &m) { return json{{"type", "challenge-response"}, {"mac", m.mac}, {"nonce", m.nonce}}; },
       },
       message);
   return value.dump(-1, ' ', false, json::error_handler_t::replace);

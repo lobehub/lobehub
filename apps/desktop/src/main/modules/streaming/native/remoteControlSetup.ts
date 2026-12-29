@@ -64,7 +64,7 @@ export type EnableResult =
 
 export interface RemoteControlSetupDeps {
   /** Who is signed in: the service accepts this user and server alone. */
-  account: () => { serverUrl: string; userId: string } | undefined;
+  account: () => { gatewayUrl: string; serverUrl: string; userId: string } | undefined;
   appDir: string;
   refresh: () => Promise<RemoteControlServiceState>;
   /** Sends this machine's registration again: its metadata changed. */
@@ -96,6 +96,7 @@ export const createRemoteControlSetup = (deps: RemoteControlSetupDeps) => {
         requestFile,
         JSON.stringify({
           appDir: deps.appDir,
+          gatewayUrl: account.gatewayUrl,
           pipeSecret: secret,
           serverUrl: account.serverUrl,
           userId: account.userId,

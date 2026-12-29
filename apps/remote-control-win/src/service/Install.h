@@ -25,6 +25,8 @@ struct InstallConfig {
   std::wstring userSid;
   std::string userId;
   std::string serverUrl;
+  // The Device Gateway the app was signed in to: the publisher connects nowhere else.
+  std::string gatewayUrl;
   // Hex; the app proves the pipe with it.
   std::string pipeSecret;
   // LobeHub's resources folder, where newer publishers come from.
@@ -56,6 +58,7 @@ struct InstallRequest {
   std::string serverUrl;
   std::string pipeSecret;
   std::wstring appDir;
+  std::string gatewayUrl;
 };
 std::optional<InstallRequest> ParseInstallRequest(const std::string &json);
 

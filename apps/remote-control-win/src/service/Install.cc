@@ -84,6 +84,7 @@ bool Install(const std::filesystem::path &requestFile, std::string &error) {
   config.userSid = request->userSid;
   config.userId = request->userId;
   config.serverUrl = request->serverUrl;
+  config.gatewayUrl = request->gatewayUrl;
   config.pipeSecret = request->pipeSecret;
   config.appDir = request->appDir;
   config.enabled = true;

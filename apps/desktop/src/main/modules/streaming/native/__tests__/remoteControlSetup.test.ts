@@ -42,7 +42,11 @@ const run: RunFile = async (file, args) => {
 
 const make = (overrides: Partial<Parameters<typeof createRemoteControlSetup>[0]> = {}) =>
   createRemoteControlSetup({
-    account: () => ({ serverUrl: 'https://app.lobehub.com', userId: 'user-1' }),
+    account: () => ({
+      gatewayUrl: 'wss://gateway.lobehub.com',
+      serverUrl: 'https://app.lobehub.com',
+      userId: 'user-1',
+    }),
     appDir: 'C:\\Program Files\\LobeHub\\resources\\remote-control',
     refresh: async () => state,
     reregister: vi.fn(async () => {}),
@@ -76,6 +80,7 @@ describe('createRemoteControlSetup', () => {
     expect(requests).toEqual([
       {
         appDir: 'C:\\Program Files\\LobeHub\\resources\\remote-control',
+        gatewayUrl: 'wss://gateway.lobehub.com',
         pipeSecret: saved,
         serverUrl: 'https://app.lobehub.com',
         userId: 'user-1',

@@ -85,18 +85,22 @@ std::optional<InstallConfig> ParseConfig(const std::string &text) {
   config.userSid = Wide(Field(value, "userSid"));
   config.userId = Field(value, "userId");
   config.serverUrl = Field(value, "serverUrl");
+  config.gatewayUrl = Field(value, "gatewayUrl");
   config.pipeSecret = Field(value, "pipeSecret");
   config.appDir = Wide(Field(value, "appDir"));
   config.connectionId = Field(value, "connectionId");
   config.enabled = value.value("enabled", true);
   if (auto args = Field(value, "publisherArgs"); !args.empty()) config.publisherArgs = args;
-  if (!ValidSid(config.userSid) || config.userId.empty() || config.serverUrl.empty() || !ValidSecret(config.pipeSecret)) return std::nullopt;
+  if (!ValidSid(config.userSid) || config.userId.empty() || config.serverUrl.empty() || config.gatewayUrl.empty() ||
+      !ValidSecret(config.pipeSecret))
+    return std::nullopt;
   return config;
 }
 
 std::string SerializeConfig(const InstallConfig &config) {
   return json{{"userSid", Narrow(config.userSid)},     {"userId", config.userId},
-              {"serverUrl", config.serverUrl},         {"pipeSecret", config.pipeSecret},
+              {"serverUrl", config.serverUrl},         {"gatewayUrl", config.gatewayUrl},
+              {"pipeSecret", config.pipeSecret},
               {"appDir", Narrow(config.appDir)},       {"connectionId", config.connectionId},
               {"enabled", config.enabled},             {"publisherArgs", config.publisherArgs}}
       .dump(2);
@@ -128,7 +132,9 @@ bool SaveConfig(const std::filesystem::path &file, const InstallConfig &config) 
 std::wstring ServiceSddl(const std::wstring &userSid) {
   // Windows' default for a service (SYSTEM, Administrators, interactive and service users), then
   // RP start, WP stop, LC query status, LO interrogate, CR user-defined control, RC read control.
-  return L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)"
+  // Interactive and service users lose CR from the default: only the user who turned it on may send
+  // the disable control.
+  return L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLORC;;;IU)(A;;CCLCSWLORC;;;SU)"
          L"(A;;RPWPLCLOCRRC;;;" +
          userSid + L")";
 }
@@ -137,9 +143,9 @@ std::optional<InstallRequest> ParseInstallRequest(const std::string &text) {
   json value = json::parse(text, nullptr, false);
   if (value.is_discarded() || !value.is_object()) return std::nullopt;
   InstallRequest request{Wide(Field(value, "userSid")), Field(value, "userId"), Field(value, "serverUrl"), Field(value, "pipeSecret"),
-                         Wide(Field(value, "appDir"))};
+                         Wide(Field(value, "appDir")), Field(value, "gatewayUrl")};
   if (!ValidSid(request.userSid) || request.userId.empty() || request.serverUrl.empty() || !ValidSecret(request.pipeSecret) ||
-      request.appDir.empty())
+      request.appDir.empty() || request.gatewayUrl.empty())
     return std::nullopt;
   return request;
 }

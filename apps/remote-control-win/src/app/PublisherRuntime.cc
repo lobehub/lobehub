@@ -21,6 +21,21 @@ std::string OriginOf(const std::string &url) {
   return scheme + "://" + authority;
 }
 
+std::string AppProof(const crypto::Bytes &secret, const std::string &nonce) {
+  return crypto::Hex(crypto::HmacSha256(secret, "app:" + nonce));
+}
+
+namespace {
+
+// ws(s) and http(s) name the same host: the gateway is configured as either.
+std::string GatewayOrigin(std::string url) {
+  if (url.rfind("wss://", 0) == 0) url = "https://" + url.substr(6);
+  else if (url.rfind("ws://", 0) == 0) url = "http://" + url.substr(5);
+  return OriginOf(url);
+}
+
+}  // namespace
+
 PublisherRuntime::PublisherRuntime(Options options) : options_(std::move(options)) {}
 
 PublisherRuntime::~PublisherRuntime() { Stop(); }
@@ -44,6 +59,7 @@ bool PublisherRuntime::Start(std::string &error) {
     queue_.Post([this] {
       connected_ = true;
       verified_ = false;
+      serverNonce_.clear();
     });
   };
   callbacks.line = [this](std::string line) { queue_.Post([this, line = std::move(line)] { OnLine(line); }); };
@@ -72,10 +88,17 @@ void PublisherRuntime::OnLine(const std::string &line) {
   auto message = helper::DecodeAppToHelper(line);
   if (!message) return;
   if (!verified_) {
-    // Nothing but the challenge is taken before it: the client has yet to show it holds the secret.
-    if (auto *challenge = std::get_if<helper::app::Challenge>(&*message)) {
-      verified_ = true;
-      Send(helper::out::ChallengeResponse{crypto::Hex(crypto::HmacSha256(options_.pinned.pipeSecret, challenge->nonce))});
+    // Both ends prove the secret before anything else is taken: the app's challenge first (the pipe
+    // could be someone else's), answered with the publisher's own nonce, which the app must answer
+    // in turn (the client could be any program of this user). One challenge per connection.
+    if (auto *challenge = std::get_if<helper::app::Challenge>(&*message); challenge && serverNonce_.empty()) {
+      serverNonce_ = crypto::Hex(crypto::Random(32));
+      Send(helper::out::ChallengeResponse{crypto::Hex(crypto::HmacSha256(options_.pinned.pipeSecret, challenge->nonce)), serverNonce_});
+    } else if (auto *proof = std::get_if<helper::app::ChallengeProof>(&*message); proof && !serverNonce_.empty()) {
+      if (crypto::SameBytes(proof->mac, AppProof(options_.pinned.pipeSecret, serverNonce_))) verified_ = true;
+      else Log("a client on the pipe could not prove the secret: ignoring it");
+      // A wrong proof leaves this connection unverified for good: no second try on it.
+      if (!verified_) serverNonce_ = "spent";
     }
     return;
   }
@@ -143,10 +166,11 @@ void PublisherRuntime::Follow(const std::optional<helper::GatewayConfig> &next) 
     config_.reset();
     return;
   }
-  // Only the account and server this publisher was installed for.
+  // Only the account, server and gateway this publisher was installed for.
   if (next->userId != options_.pinned.userId || OriginOf(next->serverUrl).empty() ||
-      OriginOf(next->serverUrl) != OriginOf(options_.pinned.serverUrl)) {
-    Log("refused a gateway sign-in for another account or server");
+      OriginOf(next->serverUrl) != OriginOf(options_.pinned.serverUrl) || GatewayOrigin(next->gatewayUrl).empty() ||
+      GatewayOrigin(next->gatewayUrl) != GatewayOrigin(options_.pinned.gatewayUrl)) {
+    Log("refused a gateway sign-in for another account, server or gateway");
     return;
   }
   if (config_ && gateway_ && config_->deviceId == next->deviceId && config_->userId == next->userId &&

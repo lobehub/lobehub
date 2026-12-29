@@ -153,7 +153,7 @@ struct Fixture {
   explicit Fixture(std::chrono::milliseconds grace = 30s) {
     app::PublisherRuntime::Options options;
     options.pipeName = pipe;
-    options.pinned = {helper::CurrentUserSid(), "user-1", "https://app.lobehub.com", kSecret};
+    options.pinned = {helper::CurrentUserSid(), "user-1", "https://app.lobehub.com", kSecret, "wss://gw.example"};
     options.version = "2.3.14";
     options.connectionId = "conn-pc";
     options.hostname = "innei-pc";
@@ -167,15 +167,17 @@ struct Fixture {
 
   void Verify(App &app) {
     app.Send({{"type", "challenge"}, {"nonce", kNonce}});
-    ASSERT_TRUE(app.WaitFor("challenge-response"));
+    json response;
+    ASSERT_TRUE(app.WaitFor("challenge-response", &response));
+    app.Send({{"type", "challenge-proof"}, {"mac", app::AppProof(kSecret, response["nonce"].get<std::string>())}});
     app.Send({{"type", "hello"}, {"appVersion", "2.3.14"}, {"protocol", 1}});
     ASSERT_TRUE(app.WaitFor("welcome"));
   }
 };
 
-json Gateway(const std::string &userId, const std::string &server) {
+json Gateway(const std::string &userId, const std::string &server, const std::string &gateway = "https://gw.example") {
   return {{"type", "gateway"},
-          {"config", {{"deviceId", "innei-pc"}, {"gatewayUrl", "https://gw.example"}, {"serverUrl", server}, {"token", "jwt"}, {"userId", userId}}}};
+          {"config", {{"deviceId", "innei-pc"}, {"gatewayUrl", gateway}, {"serverUrl", server}, {"token", "jwt"}, {"userId", userId}}}};
 }
 
 }  // namespace
@@ -193,6 +195,13 @@ TEST(PublisherRuntime, TakesNothingBeforeTheAppProvesItHoldsTheSecret) {
   json response;
   ASSERT_TRUE(app.WaitFor("challenge-response", &response));
   EXPECT_EQ(response["mac"], crypto::Hex(crypto::HmacSha256(kSecret, kNonce)));
+  std::string nonce = response["nonce"];
+  EXPECT_EQ(nonce.size(), 64u);
+  // Answering the app is not enough: the app has to prove the secret too.
+  app.Send({{"type", "hello"}, {"appVersion", "2.3.14"}, {"protocol", 1}});
+  std::this_thread::sleep_for(300ms);
+  EXPECT_FALSE(app.WaitFor("welcome", nullptr, 0ms));
+  app.Send({{"type", "challenge-proof"}, {"mac", app::AppProof(kSecret, nonce)}});
   app.Send({{"type", "hello"}, {"appVersion", "2.3.14"}, {"protocol", 1}});
   json welcome;
   ASSERT_TRUE(app.WaitFor("welcome", &welcome));
@@ -204,12 +213,34 @@ TEST(PublisherRuntime, TakesNothingBeforeTheAppProvesItHoldsTheSecret) {
   ASSERT_TRUE(app.WaitFor("publishing"));
 }
 
+TEST(PublisherRuntime, IgnoresAClientThatCannotProveTheSecret) {
+  Fixture fixture;
+  App app(fixture.pipe);
+  app.Send({{"type", "challenge"}, {"nonce", kNonce}});
+  json response;
+  ASSERT_TRUE(app.WaitFor("challenge-response", &response));
+  std::string nonce = response["nonce"];
+  // A program of this user without the secret: a guessed proof, then a second challenge to get the
+  // publisher to compute something useful, then the right proof too late.
+  app.Send({{"type", "challenge-proof"}, {"mac", std::string(64, '0')}});
+  app.Send({{"type", "challenge"}, {"nonce", std::string(64, 'd')}});
+  app.Send({{"type", "challenge-proof"}, {"mac", app::AppProof(kSecret, nonce)}});
+  app.Send({{"type", "hello"}, {"appVersion", "2.3.14"}, {"protocol", 1}});
+  app.Send(Gateway("user-1", "https://app.lobehub.com"));
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(app.Count(), 1u);
+  EXPECT_FALSE(app.WaitFor("welcome", nullptr, 0ms));
+  EXPECT_TRUE(fixture.sockets.urls.empty());
+}
+
 TEST(PublisherRuntime, SignsInOnlyThePinnedAccountAndServer) {
   Fixture fixture;
   App app(fixture.pipe);
   fixture.Verify(app);
   app.Send(Gateway("someone-else", "https://app.lobehub.com"));
   app.Send(Gateway("user-1", "https://evil.example"));
+  // A gateway the install did not see: it would take the stream opens and grant itself consent.
+  app.Send(Gateway("user-1", "https://app.lobehub.com", "ws://127.0.0.1:9999"));
   std::this_thread::sleep_for(300ms);
   EXPECT_TRUE(fixture.sockets.urls.empty());
 
