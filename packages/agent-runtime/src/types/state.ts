@@ -510,7 +510,7 @@ export interface DiscoveredAgentFiles {
  * distinguish exact repeats, bursts, budgets, stale results, error streaks, and
  * explicit no-op loops without parsing stop text.
  */
-export type ToolCallLoopStopTrigger =
+export type ToolCallRepeatStopTrigger =
   | 'budget_exceeded'
   | 'burst_limit'
   | 'error_streak'
@@ -523,7 +523,7 @@ export type ToolCallLoopStopTrigger =
  * compaction) and rendered as a `virtual_tail` context fragment on the next
  * `call_llm` step so prompt-cache prefixes stay intact.
  */
-export interface ToolCallLoopGuidance {
+export interface ToolCallRepeatGuidance {
   /** Which loop detector emitted this reminder. */
   kind: 'compaction_memory' | 'error_streak' | 'noop_loop' | 'stale_result';
   /** Short, actionable guidance shown to the model. */
@@ -885,7 +885,7 @@ export interface AgentState {
      * Advisory soft-guidance note scheduled for the next `call_llm` step via
      * `virtual_tail` additional context. Cleared once delivered.
      */
-    pendingGuidance?: ToolCallLoopGuidance;
+    pendingGuidance?: ToolCallRepeatGuidance;
     /**
      * Bounded LRU of recently seen successful result hashes per semantic call
      * signature. Lets tool executors distinguish genuinely novel interleaved
@@ -932,7 +932,7 @@ export interface AgentState {
     /** Offending tool identity recorded when {@link stoppedByRepeatLimit} fires. */
     stoppedTool?: string;
     /** Structured guard rule recorded when {@link stoppedByRepeatLimit} fires. */
-    stopTrigger?: ToolCallLoopStopTrigger;
+    stopTrigger?: ToolCallRepeatStopTrigger;
   };
   /** Sent as `tool_choice` on every model call of the run (Runs API). */
   toolChoice?: AgentRunToolChoice;

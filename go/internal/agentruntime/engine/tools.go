@@ -67,8 +67,12 @@ type run struct {
 	Success bool    `json:"success,omitempty"`
 	// Refused is set when a policy or a person kept the call or its result
 	// back, which says nothing about the call. Error is what else went wrong.
-	Refused bool    `json:"refused,omitempty"`
-	Error   rawText `json:"error,omitempty"`
+	// Noop and ResultHash capture the raw successful result before inline notes
+	// or file-discovery hints mutate content.
+	Refused    bool    `json:"refused,omitempty"`
+	Error      rawText `json:"error,omitempty"`
+	Noop       string  `json:"noop,omitempty"`
+	ResultHash string  `json:"resultHash,omitempty"`
 }
 
 // rawText can end in the middle of a character, which the encoder of Go would
@@ -654,9 +658,15 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *agentruntimev1
 		return nil
 	}
 	blocked := more.Get("resultBlocked") == true
-	r.Refused, r.Error = blocked || agentruntime.IsBlocked(result), ""
+	r.Refused, r.Error, r.Noop, r.ResultHash = blocked || agentruntime.IsBlocked(result), "", "", ""
 	if countsAsRun(r) {
-		if !js.Truthy(result.Get("success")) {
+		if js.Truthy(result.Get("success")) {
+			if noop := agentruntime.NoopOf(call, result); noop != "" {
+				r.Noop = noop
+			} else {
+				r.ResultHash = agentruntime.ResultHashOf(result)
+			}
+		} else {
 			r.Error = rawText(agentruntime.ErrorOf(result))
 		}
 		result = agentruntime.NoteFailure(t.Guard, call, result)
@@ -1027,7 +1037,22 @@ func (t *turn) finishCalls(s *step) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
 		if countsAsRun(r) {
-			outcomes = append(outcomes, agentruntime.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error)})
+			outcome := agentruntime.ToolOutcome{
+				Call:       call,
+				Success:    r.Success,
+				Error:      string(r.Error),
+				Noop:       r.Noop,
+				ResultHash: r.ResultHash,
+			}
+			if r.Success && outcome.Noop == "" && outcome.ResultHash == "" {
+				row := t.rowOf(r.Row)
+				raw := js.Obj("success", true, "content", row.Get("content"), "state", row.Get("pluginState"))
+				outcome.Noop = agentruntime.NoopOf(call, raw)
+				if outcome.Noop == "" {
+					outcome.ResultHash = agentruntime.ResultHashOf(raw)
+				}
+			}
+			outcomes = append(outcomes, outcome)
 		}
 		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
 		done = append(done, agentruntime.ToolDone{Call: call, Result: result})

@@ -63,7 +63,18 @@ func TestReplies(t *testing.T) {
 			for _, item := range array(in.Get("results")) {
 				call, result := js.AsObject(get(item, "call")), js.AsObject(get(item, "result"))
 				noted = append(noted, NoteFailure(guard, call, result))
-				step = append(step, ToolOutcome{Call: call, Success: result.Get("success") == true, Error: ErrorOf(result)})
+				success := js.Truthy(result.Get("success"))
+				outcome := ToolOutcome{Call: call, Success: success}
+				if success {
+					if noop := NoopOf(call, result); noop != "" {
+						outcome.Noop = noop
+					} else {
+						outcome.ResultHash = ResultHashOf(result)
+					}
+				} else {
+					outcome.Error = ErrorOf(result)
+				}
+				step = append(step, outcome)
 			}
 			after := any(CountFailures(guard, step))
 			if js.AsObject(after) == nil {
@@ -73,6 +84,12 @@ func TestReplies(t *testing.T) {
 		},
 		"signature":   func(in *js.Object) (any, error) { return signature(in), nil },
 		"resetLimits": func(in *js.Object) (any, error) { return orUndefined(ResetLimits(js.AsObject(in.Get("guard")))), nil },
+		"repeatContext": func(in *js.Object) (any, error) {
+			return orUndefined(RepeatGuardAdditionalContext(js.AsObject(in.Get("guard")))), nil
+		},
+		"afterCompaction": func(in *js.Object) (any, error) {
+			return orUndefined(RefreshRepeatGuardAfterCompaction(js.AsObject(in.Get("guard")))), nil
+		},
 		"final": func(in *js.Object) (any, error) {
 			state, output := js.AsObject(in.Get("state")), outputOf(in.Get("output"))
 			limits, refused := limitsOf(state, output.Calls, output.FinishReason)

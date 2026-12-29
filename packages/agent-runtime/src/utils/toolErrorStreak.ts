@@ -1,6 +1,6 @@
 import type { ChatToolPayload } from '@lobechat/types';
 
-import type { AgentState, ToolCallLoopGuidance, ToolCallNoopStreak } from '../types';
+import type { AgentState, ToolCallNoopStreak, ToolCallRepeatGuidance } from '../types';
 import {
   getResultImageUrls,
   hashCallSignature,
@@ -114,13 +114,12 @@ export const normalizeToolError = ({ content, error }: ToolOutcome): string => {
       ? message
       : tag && contentText
         ? `${tag}: ${contentText}`
-        : tag
-          ? tag
-          : typeof error === 'string' && error
+        : tag ||
+          (typeof error === 'string' && error
             ? error
             : typeof content === 'string'
               ? content
-              : JSON.stringify(content ?? null);
+              : JSON.stringify(content ?? null));
 
   return text
     .replaceAll(UUID_PATTERN, '<id>')
@@ -359,7 +358,7 @@ export const updateToolErrorStreaks = (
     }
   }
 
-  let pendingGuidance: ToolCallLoopGuidance | undefined;
+  let pendingGuidance: ToolCallRepeatGuidance | undefined;
 
   for (const [key, { apiName, error }] of failed) {
     if (realSucceeded.has(key)) continue;
@@ -461,7 +460,7 @@ export const updateToolErrorStreaks = (
  * first post-compaction turn. Also clears `recentSuccessHashes` so a single
  * post-compaction re-read counts as novel once.
  */
-export const refreshLoopGuardAfterCompaction = (
+export const refreshRepeatGuardAfterCompaction = (
   guard: AgentState['toolCallRepeatGuard'],
 ): AgentState['toolCallRepeatGuard'] => {
   if (!guard) return guard;

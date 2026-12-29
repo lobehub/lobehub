@@ -174,6 +174,13 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 	if todo := obj(input.Get("planTodo")); todo != nil {
 		input.Set("planTodo", todo.With("injectTodos", contextengine.InjectTodos(shown, t.Step-1)))
 	}
+	var guardGuided bool
+	if !summary {
+		if guidance := agentruntime.RepeatGuardAdditionalContext(t.Guard); guidance != nil {
+			atTheEnd(input, guidance)
+			guardGuided = true
+		}
+	}
 	t.withSandbox(input, offer)
 	reminded := t.withReminder(input, offer, messages)
 	withoutHidden(input)
@@ -230,7 +237,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 			return nil, nil, err
 		}
 	}
-	if t.sentByHost(summary) && !t.withdrawn && !reminded {
+	if t.sentByHost(summary) && !t.withdrawn && !reminded && !guardGuided {
 		// It would still hold what was withdrawn since, and lack the reminder of
 		// a turn that waited to start.
 		first, err := js.Parse(plan.start.GetContext().GetFirstMessagesJson())

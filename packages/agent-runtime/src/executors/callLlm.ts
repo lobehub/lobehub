@@ -29,7 +29,7 @@ import {
   getCompressibleTokensBeyondTail,
   shouldCompressAfterContextBuild,
 } from '../utils/tokenCounter';
-import { buildLoopGuardAdditionalContext } from '../utils/toolCallRepeatGuard';
+import { buildRepeatGuardAdditionalContext } from '../utils/toolCallRepeatGuard';
 import { finalizeCallLlmTurn, persistInterruptedCallLlmResult } from './callLlmFinalizer';
 
 const CONVERSATION_PARENT_MISSING_ERROR_TYPE = 'ConversationParentMissing';
@@ -413,11 +413,11 @@ export const callLlm =
     const stepLabel = (instruction as { stepLabel?: string }).stepLabel;
     const steerParentSeed = buildSteerParentSeed(parentMessage);
 
-    const loopGuardContext = buildLoopGuardAdditionalContext(state.toolCallRepeatGuard);
-    const effectivePayload: CallLLMPayload = loopGuardContext
+    const repeatGuardContext = buildRepeatGuardAdditionalContext(state.toolCallRepeatGuard);
+    const effectivePayload: CallLLMPayload = repeatGuardContext
       ? {
           ...llmPayload,
-          additionalContexts: [...(llmPayload.additionalContexts ?? []), loopGuardContext],
+          additionalContexts: [...(llmPayload.additionalContexts ?? []), repeatGuardContext],
         }
       : llmPayload;
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentState } from '../types';
 import {
-  buildLoopGuardAdditionalContext,
+  buildRepeatGuardAdditionalContext,
   findRepeatedToolCall,
   getToolCallBudget,
   hashCallSignature,
@@ -329,11 +329,11 @@ describe('semantic call fingerprinting and loop guidance', () => {
   });
 
   it('renders pendingGuidance as a virtual_tail additional context fragment', () => {
-    expect(buildLoopGuardAdditionalContext(undefined)).toBeUndefined();
-    expect(buildLoopGuardAdditionalContext({ counts: {} })).toBeUndefined();
+    expect(buildRepeatGuardAdditionalContext(undefined)).toBeUndefined();
+    expect(buildRepeatGuardAdditionalContext({ counts: {} })).toBeUndefined();
 
     expect(
-      buildLoopGuardAdditionalContext({
+      buildRepeatGuardAdditionalContext({
         counts: {},
         pendingGuidance: {
           kind: 'error_streak',

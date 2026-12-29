@@ -4,8 +4,8 @@ const { FALSY, chance, int, load, maybe, pick, record, rounds, some } = require(
 const { finalizeCallLlmTurn, persistInterruptedCallLlmResult } = load('packages/agent-runtime/src/executors/callLlmFinalizer.ts');
 const { UsageCounter } = load('packages/agent-runtime/src/core/UsageCounter.ts');
 const { isBlockedBeforeExecution, toolResultMetadata } = load('packages/agent-runtime/src/executors/toolPersistence.ts');
-const { resetToolCallRepeatGuardOnSteer, updateToolCallRepeatGuard } = load('packages/agent-runtime/src/utils/toolCallRepeatGuard.ts');
-const { updateToolErrorStreaks, withRepeatedToolErrorNote } = load('packages/agent-runtime/src/utils/toolErrorStreak.ts');
+const { buildRepeatGuardAdditionalContext, resetToolCallRepeatGuardOnSteer, updateToolCallRepeatGuard } = load('packages/agent-runtime/src/utils/toolCallRepeatGuard.ts');
+const { refreshRepeatGuardAfterCompaction, updateToolErrorStreaks, withRepeatedToolErrorNote } = load('packages/agent-runtime/src/utils/toolErrorStreak.ts');
 console.error = () => {};
 
 const NUMBERS = [0, 1, 7, 120, 0.1, 0.2, 3.3e-7, 1e9];
@@ -202,7 +202,70 @@ const failing = async (steps: number, settings: { calls: () => any[]; result: (c
   const keysOf = (names: string[]) => record('signature', { id: 'c', identifier: 'web', apiName: 'x', arguments: JSON.stringify(Object.fromEntries(names.map((k, n) => [k, n]))) }, (input: any) => Object.keys(updateToolCallRepeatGuard(undefined, [input]).counts)[0]);
   for (const names of [['é', 'e', 'f', 'É', 'E'], ['ä', 'z', 'a', 'ö', 'o'], ['ß', 'ss', 's', 'st'], ['中', '文', 'a', '件'], ['я', 'а', 'Я', 'б', 'z'], ['ñ', 'n', 'o', 'Ñ'], ['😀', 'a', '1', '_'], ['か', 'カ', 'が', 'ア'], ['한', '가', 'a']]) await keysOf(names);
   for (let i = 0; i < rounds * 4; i++) await record('signature', { id: 'c', identifier: 'web', apiName: 'x', arguments: JSON.stringify(Object.fromEntries((i === 0 ? letters : keys()).map((k: string, n: number) => [k, n]))) }, (input: any) => Object.keys(updateToolCallRepeatGuard(undefined, [input]).counts)[0]);
-  for (const guard of [undefined, { counts: { a: 1 } }, { counts: { a: 1 }, stoppedByRepeatLimit: true }, { counts: {}, stoppedByRepeatLimit: false }]) await record('resetLimits', { guard }, (input: any) => resetToolCallRepeatGuardOnSteer(input.guard));
+  for (const guard of [
+    undefined,
+    { counts: { a: 1 } },
+    { counts: { a: 1 }, stoppedByRepeatLimit: true },
+    { counts: { a: 1 }, stoppedByRepeatLimit: true, stopTrigger: 'noop_loop', stoppedTool: 'lobe-activator/activateTools', stoppedReason: 'Stopped after activateTools repeated a no-op (already_active) 6 times in a row with no new progress.' },
+    { counts: {}, stoppedByRepeatLimit: false, stopTrigger: 'exact_repeat' },
+  ])
+    await record('resetLimits', { guard }, (input: any) => resetToolCallRepeatGuardOnSteer(input.guard));
+
+  // Cross-turn soft guidance, no-op streaks, varied errors, GUI bucketing, and compaction memory.
+  {
+    const guidanceKinds = [
+      undefined,
+      { counts: {} },
+      { counts: {}, pendingGuidance: { kind: 'stale_result', message: '[Loop guard] read repeated', toolName: 'read' } },
+      { counts: {}, pendingGuidance: { kind: 'error_streak', message: '[Repeated failure] write failed', toolName: 'write' } },
+      { counts: {}, pendingGuidance: { kind: 'noop_loop', message: '[Repeated no-op] activateTools', toolName: 'activateTools' } },
+      { counts: {}, pendingGuidance: { kind: 'compaction_memory', message: '[Loop guard — post-compaction reminder]', toolName: 'write,activateTools' } },
+    ];
+    for (const guard of guidanceKinds) await record('repeatContext', { guard }, (input: any) => buildRepeatGuardAdditionalContext(input.guard));
+
+    const compactionGuards = [
+      undefined,
+      { counts: {} },
+      { counts: {}, errorStreaks: { '["files","write"]': { anyCount: 1, anyUninterrupted: 1, count: 1, error: 'boom', uninterrupted: 1 } }, recentSuccessHashes: { sig1: ['h1'] } },
+      { counts: {}, errorStreaks: { '["files","write"]': { anyCount: 3, anyUninterrupted: 3, count: 1, error: 'err C', uninterrupted: 1 } }, noopStreaks: { '["lobe-activator","activateTools"]': { count: 2, reason: 'already_active', uninterrupted: 2 } }, recentSuccessHashes: { sig1: ['h1'] } },
+      { counts: {}, errorStreaks: { '["web","open"]': { count: 2, error: 'timeout', uninterrupted: 2 } } },
+    ];
+    for (const guard of compactionGuards) await record('afterCompaction', { guard }, (input: any) => refreshRepeatGuardAfterCompaction(input.guard));
+
+    const activate = { id: 'act', identifier: 'lobe-activator', apiName: 'activateTools' };
+    const artboard = { id: 'art', identifier: 'lobe-artboard', apiName: 'updateArtboard' };
+    const readTool = { id: 'rd', identifier: 'files', apiName: 'read' };
+    let seq = 0;
+    const makeAsk = (...tools: any[]) => () => tools.map((tool, i) => ({ ...tool, id: `${tool.id}${seq++}-${i}`, arguments: JSON.stringify({ n: seq }) }));
+    await failing(8, { calls: makeAsk(activate), result: () => ({ content: 'Already active: foo', state: { activatedTools: [], alreadyActive: ['foo'] }, success: true }), share: 1 });
+    await failing(8, { calls: makeAsk(activate), result: () => ({ content: 'Not available: bar', state: { activatedTools: [], notAvailable: ['bar'] }, success: true }), share: 1 });
+    await failing(8, { calls: makeAsk(activate), result: () => ({ content: 'Already active: foo', success: true }), share: 1 });
+    await failing(8, { calls: makeAsk(activate), result: () => ({ content: 'Not found: baz', success: true }), share: 1 });
+    await failing(4, { calls: makeAsk(activate), result: () => ({ content: 'Successfully activated: foo\nAlready active: bar', state: { activatedTools: ['foo'], alreadyActive: ['bar'] }, success: true }), share: 1 });
+    await failing(8, { calls: makeAsk(artboard), result: () => ({ content: 'Artboard updated.\nChanged: nothing.  ', success: true }), share: 1 });
+
+    const writeTool = { id: 'wr', identifier: 'files', apiName: 'write' };
+    let turnNo = 0;
+    await failing(23, {
+      calls: () => (turnNo++ % 2 === 0 ? [{ ...writeTool, id: `w${turnNo}`, arguments: `{"n":${turnNo}}` }] : [{ ...readTool, id: `r${turnNo}`, arguments: '{"path":"same.ts"}' }]),
+      result: (c) => (c.apiName === 'read' ? { content: 'unchanged body', success: true } : { content: `err ${turnNo}`, error: { code: 'E_FAIL' }, success: false }),
+      share: 0.5,
+    });
+    let vStep = 0;
+    await failing(22, {
+      calls: makeAsk(writeTool),
+      result: () => ({ content: `error variant ${vStep % 3} at 2026-04-15T10:20:30Z id 550e8400-e29b-41d4-a716-44665544000${vStep++ % 9}`, error: { type: 'PluginServerError' }, success: false }),
+      share: 0.5,
+    });
+
+    const guiClick = (x: number, y: number, thought: string) => ({ id: `g${seq++}`, identifier: 'desktop', apiName: 'click', arguments: JSON.stringify({ x, y, thought }) });
+    let gTurn = 0;
+    await simulate(12, { calls: () => [guiClick(512 + (gTurn % 5), 300 + (gTurn++ % 4), `try ${gTurn}`)], contentOf: () => 'same screen', news: 0, share: 1, shown: 12 });
+    const guiScroll = (dy: number) => ({ id: `s${seq++}`, identifier: 'desktop', apiName: 'scroll', arguments: JSON.stringify({ deltaY: dy, coordinate: [100 + (seq % 3), 200], rationale: `r${seq}` }) });
+    let sTurn = 0;
+    await simulate(10, { calls: () => [guiScroll(sTurn++ % 2 === 0 ? 12 : -12)], contentOf: () => 'same scroll', news: 0, share: 1, shown: 10 });
+    await simulate(12, { calls: () => [{ id: `p${seq++}`, identifier: 'ci', apiName: 'status', arguments: '{}' }], contentOf: () => '{"status":"running","progress":"50%"}', news: 0, share: 1, shown: 12 });
+  }
 
   for (let i = 0; i < rounds * 5; i++) {
     let usage: any;

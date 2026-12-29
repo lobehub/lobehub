@@ -1,6 +1,6 @@
 import type { ChatToolPayload, RuntimeAdditionalContextFragment } from '@lobechat/types';
 
-import type { AgentState, ToolCallLoopGuidance } from '../types';
+import type { AgentState, ToolCallRepeatGuidance } from '../types';
 import { selectEffectiveToolManifestMap } from './operationToolSet';
 
 /**
@@ -364,7 +364,7 @@ export const isPollingProgressResult = (content: unknown): boolean => {
 export const buildStaleToolGuidance = (
   toolCalling: Pick<ChatToolPayload, 'apiName'>,
   staleCount: number,
-): ToolCallLoopGuidance => ({
+): ToolCallRepeatGuidance => ({
   kind: 'stale_result',
   message:
     `[Loop guard] ${toolCalling.apiName} has returned the same unchanged result ${staleCount} times in a row with no new progress. ` +
@@ -378,7 +378,7 @@ export const buildStaleToolGuidance = (
  * fragment so it sits after conversation history without invalidating cached
  * prompt prefixes.
  */
-export const buildLoopGuardAdditionalContext = (
+export const buildRepeatGuardAdditionalContext = (
   guard: AgentState['toolCallRepeatGuard'],
 ): RuntimeAdditionalContextFragment | undefined => {
   const guidance = guard?.pendingGuidance;
@@ -517,7 +517,7 @@ export const updateStaleToolCallGuard = (
   const isVisible = (entry: { resultKey?: string } | undefined) =>
     !!entry?.resultKey && visibleKeys.has(entry.resultKey);
 
-  let staleGuidanceCandidate: { guidance: ToolCallLoopGuidance; signature: string } | undefined;
+  let staleGuidanceCandidate: { guidance: ToolCallRepeatGuidance; signature: string } | undefined;
   const pending = new Set(previousGuard?.pendingCallIds ?? []);
   if (pending.size > 0) {
     // The previous turn's results are the latest ones carrying its call ids.

@@ -16,7 +16,7 @@ import type {
   AgentState,
   GeneralAgentCallLLMResultPayload,
   InstructionExecutionResult,
-  ToolCallLoopStopTrigger,
+  ToolCallRepeatStopTrigger,
 } from '../types';
 import { serializePartsForStorage } from '../utils/multimodalContent';
 import { sanitizeToolCallArguments } from '../utils/sanitizeToolCallArguments';
@@ -393,7 +393,7 @@ export const finalizeCallLlmTurn = async ({
   const stoppedByRepeatLimit =
     !aborted && (repeated || burst || !!stuckError || !!stuckNoop || budgetIgnored);
 
-  let stopTrigger: ToolCallLoopStopTrigger | undefined = state.toolCallRepeatGuard?.stopTrigger;
+  let stopTrigger: ToolCallRepeatStopTrigger | undefined = state.toolCallRepeatGuard?.stopTrigger;
   let stoppedTool: string | undefined = state.toolCallRepeatGuard?.stoppedTool;
   let stoppedReason: string | undefined = state.toolCallRepeatGuard?.stoppedReason;
 

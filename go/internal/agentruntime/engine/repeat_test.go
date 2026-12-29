@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
@@ -140,4 +141,52 @@ func TestAnApprovalRenewsTheCount(t *testing.T) {
 	w.equal(w.ran("read"), before+repeatLimit-1)
 	w.equal(w.ran("remove"), 1)
 	w.equal(len(w.requests), before+repeatLimit)
+}
+
+func TestExplicitNoopStreakInjectsGuidanceAndStops(t *testing.T) {
+	w := newWorld(t)
+	for i := range 8 {
+		w.replies = append(w.replies, says("", fmt.Sprintf(`activateTools {"identifiers":["t%d"]}`, i)))
+	}
+	w.tools["activateTools"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
+			Content:   "Already active: foo",
+			StateJson: string(js.Stringify(js.Obj("activatedTools", []any{}, "alreadyActive", []any{"foo"}))),
+			Success:   true,
+		}}})
+	}
+	w.start(w.request())
+	w.engine()
+	w.finished("done", "tool_call_repeat_limit")
+	w.equal(w.ran("activateTools"), 6)
+	w.equal(len(w.requests), 7)
+	// After the 3rd no-op (index 2), request index 3 carries the virtual_tail guidance.
+	if got := w.sent(3); !strings.Contains(got, `<tool_loop_guard kind="noop_loop" tool="activateTools">`) {
+		t.Fatalf("expected virtual_tail guidance in 4th request, got:\n%s", got)
+	}
+	w.is(`{"content":"Stopped after activateTools repeated a no-op (already_active) 6 times in a row with no new progress.","finishType":"tool_call_repeat_limit","tools":null}`,
+		`SELECT jsonb_build_object('content', content, 'finishType', metadata -> 'finishType', 'tools', tools) FROM messages WHERE role = 'assistant' ORDER BY created_at DESC, id DESC LIMIT 1`)
+}
+
+func TestInterleavedStaleReadDoesNotResetErrorStreak(t *testing.T) {
+	w := newWorld(t)
+	// Initial read seeds the file snapshot; then alternate failing write and unchanged read.
+	w.replies = append(w.replies, says("", `read {"path":"a.ts"}`))
+	for i := range 22 {
+		w.replies = append(w.replies,
+			says("", fmt.Sprintf(`write {"path":"a.ts","n":%d}`, i)),
+			says("", `read {"path":"a.ts"}`),
+		)
+	}
+	w.tools["read"] = gives("same file content")
+	w.tools["write"] = fails("invalid edit payload")
+	w.start(w.request())
+	w.engine()
+	w.finished("done", "tool_call_repeat_limit")
+	w.equal(w.ran("write"), 20)
+	if got := w.sent(6); !strings.Contains(got, `<tool_loop_guard kind="error_streak" tool="write">`) {
+		t.Fatalf("expected error_streak guidance injected after 3rd failure, got:\n%s", got)
+	}
+	w.is(`{"content":"Stopped after write failed 20 times in a row with the same error.","finishType":"tool_call_repeat_limit","tools":null}`,
+		`SELECT jsonb_build_object('content', content, 'finishType', metadata -> 'finishType', 'tools', tools) FROM messages WHERE role = 'assistant' ORDER BY created_at DESC, id DESC LIMIT 1`)
 }

@@ -8,7 +8,7 @@ import { hashCallSignature, hashResultContent } from '../utils/toolCallRepeatGua
 import {
   detectToolNoopReason,
   normalizeToolError,
-  refreshLoopGuardAfterCompaction,
+  refreshRepeatGuardAfterCompaction,
   TOOL_ANY_ERROR_FEEDBACK_LIMIT,
   TOOL_ERROR_FEEDBACK_LIMIT,
   TOOL_ERROR_STOP_LIMIT,
@@ -541,7 +541,7 @@ describe('repeated tool errors', () => {
 
     // Round-trip through JSON like Redis snapshot persistence + compaction refresh.
     const serialized = JSON.parse(JSON.stringify(state)) as AgentState;
-    const afterCompaction = refreshLoopGuardAfterCompaction(serialized.toolCallRepeatGuard);
+    const afterCompaction = refreshRepeatGuardAfterCompaction(serialized.toolCallRepeatGuard);
 
     expect(afterCompaction?.errorStreaks).toEqual(serialized.toolCallRepeatGuard?.errorStreaks);
     expect(afterCompaction?.recentSuccessHashes).toBeUndefined();
