@@ -418,6 +418,7 @@ export async function searchMessages(
         ? {
             avatar: row.agentAvatar,
             backgroundColor: row.agentBackgroundColor,
+            id: row.agentMatchedId,
             name: row.agentName,
             slug: row.agentSlug,
             title: row.agentTitle,
@@ -427,6 +428,7 @@ export async function searchMessages(
         ? {
             avatar: row.topicAgentAvatar,
             backgroundColor: row.topicAgentBackgroundColor,
+            id: row.topicAgentMatchedId,
             name: row.topicAgentName,
             slug: row.topicAgentSlug,
             title: row.topicAgentTitle,

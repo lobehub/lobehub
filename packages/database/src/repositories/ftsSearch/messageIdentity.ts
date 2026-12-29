@@ -4,6 +4,7 @@ import type { FtsSearchAgentMeta } from './types';
 export interface FtsSearchAgentRow {
   avatar: string | null;
   backgroundColor: string | null;
+  id?: string | null;
   name: string | null;
   slug: string | null;
   title: string | null;
@@ -24,6 +25,7 @@ export const buildFtsSearchAgentMeta = (row: FtsSearchAgentRow): FtsSearchAgentM
   return {
     avatar: meta.avatar,
     backgroundColor: row.backgroundColor,
+    ...(row.id ? { id: row.id } : {}),
     name: row.name,
     title: meta.title,
   };

@@ -163,7 +163,7 @@ export const resolveSearchMessageAgent = (
   fallbackTopicAgentId?: string | null,
 ): MessageSpeakerAgent | null => {
   const hydrated = message.agent ?? fallbackTopicAgent;
-  const agentId = message.agentId ?? fallbackTopicAgentId ?? null;
+  const agentId = message.agentId ?? fallbackTopicAgentId ?? hydrated?.id ?? null;
   const scoped = agentId ? scopedAgentById.get(agentId) : undefined;
   const fallbackLabel =
     message.description && message.description !== 'General Chat' ? message.description : undefined;

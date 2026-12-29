@@ -49,6 +49,7 @@ describe('ftsSearch message identity helpers', () => {
       resolveFtsMessageAgent(null, {
         avatar: '🦊',
         backgroundColor: '#ffe4b5',
+        id: 'id-named-agent',
         name: 'Sienna',
         slug: null,
         title: 'LobeHub Concierge',
@@ -57,6 +58,7 @@ describe('ftsSearch message identity helpers', () => {
       agent: {
         avatar: '🦊',
         backgroundColor: '#ffe4b5',
+        id: 'id-named-agent',
         name: 'Sienna',
         title: 'LobeHub Concierge',
       },
@@ -161,6 +163,7 @@ describe('ftsSearch message identity hydration', () => {
       expect(userMsg.agent).toEqual({
         avatar: '🦊',
         backgroundColor: '#ffe4b5',
+        id: 'id-named-agent',
         name: 'Sienna',
         title: 'LobeHub Concierge',
       });
@@ -182,6 +185,7 @@ describe('ftsSearch message identity hydration', () => {
     expect(assistantMsg?.type).toBe('message');
     if (assistantMsg?.type === 'message') {
       expect(assistantMsg.description).toBe('Sienna');
+      expect(assistantMsg.agent?.id).toBe('id-named-agent');
       expect(assistantMsg.sender).toBeNull();
       expect(assistantMsg.metadata).toBeNull();
     }
@@ -262,6 +266,7 @@ describe('ftsSearch message identity hydration', () => {
       agent: {
         avatar: '🦊',
         backgroundColor: '#ffe4b5',
+        id: 'id-named-agent',
         name: 'Sienna',
         title: 'LobeHub Concierge',
       },
@@ -282,6 +287,7 @@ describe('ftsSearch message identity hydration', () => {
       agent: {
         avatar: '🦊',
         backgroundColor: '#ffe4b5',
+        id: 'id-named-agent',
         name: 'Sienna',
         title: 'LobeHub Concierge',
       },

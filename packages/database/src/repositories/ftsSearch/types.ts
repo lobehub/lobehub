@@ -5,6 +5,7 @@ import type { CompactMessageSenderMetadata } from '../../utils/messageSenderMeta
 export interface FtsSearchAgentMeta {
   avatar: string | null;
   backgroundColor: string | null;
+  id?: string | null;
   name?: string | null;
   title: string | null;
 }

@@ -163,6 +163,31 @@ describe('search and preview agent resolution helpers', () => {
     });
   });
 
+  it('preserves hydrated fallback agent id for standalone messages with null agentId', () => {
+    const resolved = resolveSearchMessageAgent(
+      {
+        agent: {
+          avatar: null,
+          backgroundColor: null,
+          id: 'agt_sienna',
+          name: 'Sienna',
+          title: 'LobeHub Concierge',
+        },
+        agentId: null,
+        description: 'Sienna',
+      },
+      scopedAgentById,
+    );
+
+    expect(resolved).toEqual({
+      avatar: '🦊',
+      backgroundColor: '#ffe4b5',
+      id: 'agt_sienna',
+      name: 'Sienna',
+      title: 'LobeHub Concierge',
+    });
+  });
+
   it('returns the trailing agent meta label only for unscoped user rows', () => {
     const messageAgent = {
       avatar: '🦊',

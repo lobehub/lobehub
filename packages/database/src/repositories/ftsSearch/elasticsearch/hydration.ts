@@ -462,6 +462,7 @@ export const hydrateMessages = async (
           ? {
               avatar: row.agentAvatar,
               backgroundColor: row.agentBackgroundColor,
+              id: row.agentMatchedId,
               name: row.agentName,
               slug: row.agentSlug,
               title: row.agentTitle,
@@ -471,6 +472,7 @@ export const hydrateMessages = async (
           ? {
               avatar: row.topicAgentAvatar,
               backgroundColor: row.topicAgentBackgroundColor,
+              id: row.topicAgentMatchedId,
               name: row.topicAgentName,
               slug: row.topicAgentSlug,
               title: row.topicAgentTitle,
