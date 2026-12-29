@@ -13,7 +13,6 @@ export const legacyRealtimePollingFiles = [
   'src/features/AgentSidebar/Topic/TopicListContent/ByAgentMode/index.tsx',
   'src/features/AgentTransferMigration/useAgentTransferJob.ts',
   'src/features/Artboard/data/useArtboardComments.ts',
-  'src/features/ChannelRunTopics/useChannelRunTopics.ts',
   'src/features/ChatTerminal/useRunScript.ts',
   'src/features/Connectors/FeishuCliConnect/FeishuCliConnectModal.tsx',
   'src/features/Conversation/ChatList/hooks/useAgentSignalReceipts.ts',
