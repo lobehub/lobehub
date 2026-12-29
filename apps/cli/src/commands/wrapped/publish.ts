@@ -33,8 +33,13 @@ const resolveOptionalAuthHeaders = async (
       headers: { 'Oidc-Auth': refreshed.credentials.accessToken },
     };
   }
+  if (refreshed.status === 'no-login' || refreshed.status === 'agent-run') {
+    return { authenticated: false, headers: {} };
+  }
 
-  return { authenticated: false, headers: {} };
+  throw new Error(
+    `Failed to refresh stored LobeHub credentials (${refreshed.status}: ${refreshed.detail}). Run 'lh login' to re-authenticate, or pass '--anonymous' to publish without account linking.`,
+  );
 };
 
 /**

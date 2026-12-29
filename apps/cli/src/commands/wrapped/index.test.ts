@@ -5,9 +5,28 @@ import path from 'node:path';
 import { Command } from 'commander';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getValidToken } from '../../auth/refresh';
+import { pickAuthSource } from '../../auth/source';
 import { registerWrappedCommand } from './index';
-import { openUrlInBrowser } from './publish';
+import { openUrlInBrowser, publishWrappedPayload } from './publish';
 import { WRAPPED_SKILL_ID } from './skill';
+import { WRAPPED_LOCAL_SCHEMA_VERSION } from './types';
+
+vi.mock('../../auth/source', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    pickAuthSource: vi.fn(actual.pickAuthSource as (...args: unknown[]) => unknown),
+  };
+});
+
+vi.mock('../../auth/refresh', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    getValidToken: vi.fn(actual.getValidToken as (...args: unknown[]) => unknown),
+  };
+});
 
 const tmpDirs: string[] = [];
 
@@ -58,5 +77,25 @@ describe('lh wrapped command registration and skill init', () => {
     expect(await openUrlInBrowser('file:///etc/passwd')).toBe(false);
     expect(await openUrlInBrowser('javascript:alert(1)')).toBe(false);
     expect(await openUrlInBrowser('not a url')).toBe(false);
+  });
+
+  it('surfaces stored-credential refresh failures instead of silently publishing anonymously', async () => {
+    vi.mocked(pickAuthSource).mockReturnValue({ kind: 'stored', token: 'expired-token' });
+    vi.mocked(getValidToken).mockResolvedValue({ detail: 'invalid_grant', status: 'spent' });
+
+    await expect(
+      publishWrappedPayload({
+        payload: {
+          agents: [],
+          handleLabel: 'dev',
+          platform: 'darwin-arm64',
+          scannedAt: '2026-12-29T00:00:00.000Z',
+          schemaVersion: WRAPPED_LOCAL_SCHEMA_VERSION,
+          timezone: 'UTC',
+          year: 2026,
+        },
+        serverUrl: 'http://localhost:3303',
+      }),
+    ).rejects.toThrow(/Failed to refresh stored LobeHub credentials \(spent: invalid_grant\)/);
   });
 });

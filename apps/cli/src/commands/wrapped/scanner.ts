@@ -192,6 +192,7 @@ interface WalkSummary {
   lastMs: number;
   nightCount: number;
   sessionFiles: FileEntry[];
+  windowBytes: number;
 }
 
 const existsAsync = async (target: string): Promise<boolean> => {
@@ -335,6 +336,7 @@ const emptyWalk = (): WalkSummary => ({
   lastMs: 0,
   nightCount: 0,
   sessionFiles: [],
+  windowBytes: 0,
 });
 
 const mergeWalks = (...walks: WalkSummary[]): WalkSummary => {
@@ -342,6 +344,7 @@ const mergeWalks = (...walks: WalkSummary[]): WalkSummary => {
   for (const w of walks) {
     out.files += w.files;
     out.bytes += w.bytes;
+    out.windowBytes += w.windowBytes;
     out.jsonlFiles += w.jsonlFiles;
     out.jsonlBytes += w.jsonlBytes;
     out.nightCount += w.nightCount;
@@ -379,6 +382,7 @@ const walkDirAsync = async (
         const sub = await walkDirAsync(full, opts, depth + 1);
         acc.files += sub.files;
         acc.bytes += sub.bytes;
+        acc.windowBytes += sub.windowBytes;
         acc.jsonlFiles += sub.jsonlFiles;
         acc.jsonlBytes += sub.jsonlBytes;
         acc.nightCount += sub.nightCount;
@@ -392,11 +396,14 @@ const walkDirAsync = async (
         acc.files += 1;
         acc.bytes += st.size;
         const isJsonl = name.endsWith('.jsonl') || name.endsWith('.jsonl.zst');
-        if (isJsonl) {
-          acc.jsonlFiles += 1;
-          acc.jsonlBytes += st.size;
-        }
         const inWindow = st.mtimeMs >= opts.yearStartMs && st.mtimeMs < opts.yearEndMs;
+        if (inWindow) {
+          acc.windowBytes += st.size;
+          if (isJsonl) {
+            acc.jsonlFiles += 1;
+            acc.jsonlBytes += st.size;
+          }
+        }
         if (inWindow && (isJsonl || depth <= 2)) {
           if (st.mtimeMs < acc.firstMs) acc.firstMs = st.mtimeMs;
           if (st.mtimeMs > acc.lastMs) acc.lastMs = st.mtimeMs;
@@ -959,7 +966,7 @@ export const scanLocalAgents = async (
       }
 
       const userTurns = Math.max(sessions, Math.round(msgs * 0.32));
-      const estimatedTokens = Math.round((w.bytes / 1_048_576) * 140_000);
+      const estimatedTokens = sessions > 0 ? Math.round((w.windowBytes / 1_048_576) * 140_000) : 0;
 
       agents.push({
         activeDays: Math.max(w.dates.size, sessions > 0 ? 1 : 0),
@@ -1009,7 +1016,7 @@ export const scanLocalAgents = async (
 
     const walks = await Promise.all(existingDirs.map((d) => walkDirAsync(d, walkOpts)));
     const w = mergeWalks(...walks);
-    const effectiveMb = w.bytes / 1_048_576;
+    const effectiveMb = w.windowBytes / 1_048_576;
     const sessions =
       w.jsonlFiles > 0
         ? w.jsonlFiles
@@ -1020,7 +1027,7 @@ export const scanLocalAgents = async (
             : 0;
     const userTurns =
       sessions > 0
-        ? Math.max(sessions * 2, Math.round((w.jsonlBytes || w.bytes * 0.35) / 36_000))
+        ? Math.max(sessions * 2, Math.round((w.jsonlBytes || w.windowBytes * 0.35) / 36_000))
         : 0;
     const toolCalls = sessions > 0 ? Math.round(userTurns * 3.8) : 0;
     const estimatedTokens = sessions > 0 ? Math.round(effectiveMb * 190_000) : 0;

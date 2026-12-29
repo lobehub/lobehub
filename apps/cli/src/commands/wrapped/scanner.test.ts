@@ -69,4 +69,30 @@ describe('lh wrapped local agent scanner', () => {
     expect(codexStory?.cachedInputTokens).toBeGreaterThanOrEqual(120_000);
     expect(codexStory?.latestDawnTime).toBe('02:15');
   });
+
+  it('excludes prior-year session files from annual session, turn, and token counters', async () => {
+    const home = await makeTempHome();
+
+    const codexDir = path.join(home, '.codex/sessions/2025/12');
+    await mkdir(codexDir, { recursive: true });
+    const oldCodexFile = path.join(codexDir, 'rollout-2025-12-20T02-15.jsonl');
+    await writeFile(oldCodexFile, '{"model":"gpt-5-codex"}\n'.repeat(100), 'utf8');
+    const ts2025 = new Date('2025-12-20T02:15:00Z');
+    await utimes(oldCodexFile, ts2025, ts2025);
+
+    const payload = await scanLocalAgents({
+      homeDir: home,
+      includeStories: true,
+      timezone: 'UTC',
+      year: 2026,
+    });
+
+    const codex = payload.agents.find((a) => a.id === 'local_codex');
+    expect(codex).toBeDefined();
+    expect(codex?.sessions).toBe(0);
+    expect(codex?.userTurns).toBe(0);
+    expect(codex?.estimatedTokens).toBe(0);
+    expect(codex?.activeDays).toBe(0);
+    expect(codex?.dataBytes).toBeGreaterThan(0);
+  });
 });
