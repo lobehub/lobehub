@@ -46,7 +46,7 @@ export const BriefManifest: BuiltinToolManifest = {
           },
           noChange: {
             description:
-              'Reports only ("result" or "insight"): true when there is nothing new since the last one, so the user sees it folded into one row. Such a brief carries no card.',
+              'Reports only ("result" or "insight"): true when there is nothing new since the last one, so it stays off the home page; the run itself stays on the task. Such a brief carries no card.',
             type: 'boolean',
           },
           priority: {

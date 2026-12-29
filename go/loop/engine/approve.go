@@ -56,12 +56,12 @@ func question(batch string, item int, operation string, step int) object {
 // the first ones wait.
 func (t *turn) decide(ctx context.Context, at int) (bool, error) {
 	s := &t.Round.Steps[at]
-	bodies := t.Decisions
+	waiting := t.Decisions
 	t.Decisions = nil
-	answered, from := map[*card]*loopv1.SignalRequest{}, map[*card][]byte{}
+	answered, from := map[*card]*loopv1.SignalRequest{}, map[*card]decided{}
 	var order []*card // as the decisions came
-	for _, body := range bodies {
-		signal, err := readSignal(body)
+	for _, one := range waiting {
+		signal, err := readSignal(one.body)
 		if err != nil {
 			return false, err
 		}
@@ -69,7 +69,7 @@ func (t *turn) decide(ctx context.Context, at int) (bool, error) {
 		for _, c := range s.Cards {
 			if decision.GetToolMessageId() == c.Row || decision.GetToolMessageId() == "" && decision.GetActionId() == c.Action {
 				// A second one only gets here when the first was given up.
-				answered[c], from[c] = signal, body
+				answered[c], from[c] = signal, one
 				order = append(slices.DeleteFunc(order, func(o *card) bool { return o == c }), c)
 			}
 		}
@@ -309,7 +309,7 @@ func (t *turn) beginWithCause(cause *loopv1.Cause) error {
 		return err
 	}
 	t.Round = &round{Answer: parent, Planned: true, Steps: []step{asked}, Next: parent}
-	t.Decisions = append(t.Decisions, body)
+	t.Decisions = append(t.Decisions, decided{Part: decisionPrefix + "cause", body: body})
 	t.Next = acting
 	return nil
 }

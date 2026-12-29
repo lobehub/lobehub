@@ -19,6 +19,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/verify"
 )
 
@@ -59,6 +60,8 @@ type Config struct {
 	AdminToken                                                          string
 	CheckpointRedisURL, DeploymentID, HostURL, ReceiptToken, GrantToken string
 	AgentBridge, DeviceBridge                                           *bridge.Config
+	// Metrics gets the numbers of this gateway. By default it has its own.
+	Metrics *observe.Registry
 }
 
 type Server struct {
@@ -131,6 +134,9 @@ func New(cfg Config) (*Server, error) {
 	if cfg.AdminToken != "" && (len(cfg.AdminToken) < 32 || cfg.AdminToken == cfg.ServiceToken || cfg.AdminToken == cfg.ReceiptToken || cfg.AdminToken == cfg.GrantToken) {
 		return nil, errors.New("configure a separate admin token of at least 32 bytes")
 	}
+	if cfg.Metrics == nil {
+		cfg.Metrics = observe.NewRegistry(observe.Info{Service: "gateway"})
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
 		cfg: cfg, mux: http.NewServeMux(), ctx: ctx, cancel: cancel,
@@ -150,6 +156,7 @@ func New(cfg Config) (*Server, error) {
 			_ = s.Close()
 			return nil, err
 		}
+		s.cluster.db.AddHook(observe.Notifications(cfg.Metrics.Registerer(), observe.NotifyRun, observe.NotifyDevice))
 	}
 	if cfg.ReceiptToken != "" || cfg.GrantToken != "" {
 		var err error
@@ -159,7 +166,7 @@ func New(cfg Config) (*Server, error) {
 				_ = s.Close()
 				return nil, errors.New("dedicated peer identity required")
 			}
-			peers = &device.ClusterConfig{DB: s.cluster.db, Namespace: s.cluster.prefix, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
+			peers = &device.ClusterConfig{DB: s.cluster.db, Deployment: cfg.Cluster.DeploymentID, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
 		}
 		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
 		if err != nil {
@@ -184,6 +191,10 @@ func New(cfg Config) (*Server, error) {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	if err := s.cfg.Metrics.Registerer().Register(numbers{s}); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
 	s.connections.Add(1)
 	go s.reapLoop()
 	return s, nil

@@ -206,18 +206,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	key = strings.TrimPrefix(key, "/")
 	request := describe(r, key)
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return
-	}
+	// What holds when it arrives decides, also when its sender is gone by the time
+	// that the store carries it out.
 	s.mu.Lock()
-	s.log = append(s.log, request)
 	fault := s.fault
 	s.mu.Unlock()
 	var broken *Fault
 	if fault != nil {
 		broken = fault(request)
 	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.log = append(s.log, request)
+	s.mu.Unlock()
 	if broken != nil {
 		if broken.Wait != nil {
 			<-broken.Wait

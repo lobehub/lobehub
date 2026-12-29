@@ -4,7 +4,7 @@ What `ExecuteTool` and `OnTurnEvent` expect and return, field by field. Types
 live in `runtime.ts`, `reply.ts`, `question.ts` and `toolRow.ts`.
 
 Both methods are served over HTTP/1.1 on the port for internal calls
-(`INTERNAL_RPC_PORT`), to the caller named `loop` in `INTERNAL_RPC_TOKENS`, one
+(`INTERNAL_RPC_PORT`), to the caller named `agent-runtime` in `INTERNAL_RPC_TOKENS`, one
 message up to 64 MiB in either direction. `Signal` and `AttachTrace` have no limit of their
 own on this side, so Go has to read up to 64 MiB as well.
 
@@ -338,6 +338,7 @@ stop. Only a command that was left to a device reports on its card later.
 | `switch_model`      | `switch:<command>`                           | With the route, the whole list of definitions, and `model` and `payload` of the materials    |
 | `claim_client_tool` | `claim:<dispatch>:<client>`                  | A browser wants to run the call. Its result carries the `grant` of the answer                |
 | `tool_result`       | `device_result:<dispatch>`                   | The result came from a browser, or from a device through the previous gateway                |
+| `client_ready`      | `client:<call>`                              | A client of the user can run the model request the turn waits with                           |
 | `tool_input`        | `input:<resolution request>`                 | The user answered an MCP server                                                              |
 
 - Nobody sends `plan_update` or an external event. The previous engine looks its
@@ -347,6 +348,36 @@ stop. Only a command that was left to a device reports on its card later.
 - A message with `FULL` or `TURN_ENDED` goes to the queue instead.
 - `not_found` for a turn without `metadata.loop.epoch` ends it here, and the
   `finished` steps below run as if Go had sent them (`<turn>/finished`).
+
+## Models on a device of the user
+
+`RelayModelCall` has a client run one model request and streams what it sends.
+A route with `relay` set asks for it.
+
+- `call_id` is `<turn>:<step>:<model call>:<attempt>` and names one request.
+  `previous_call_id` is the one it takes the place of: this server cancels it on
+  the device and drops its output.
+- `chunks` are the normalized events of the model, in order. Empty ones say that
+  the call goes on. One comes at least every 15 seconds, and after a minute
+  without any the engine takes this server for lost. `end` or `failed` is always last. A stream that ends without
+  either lost its host: send the request again under a new `call_id`, and do not
+  count an attempt. After five of them in a row that had begun to answer, the next
+  ones are attempts of the model that failed.
+- `failed.error_json` is what the previous engine threw. With `failed.wait`, park
+  the turn as `waiting_for_client` until `expires_at_ms`, show `notice_json` on the
+  answer, and end the turn with `expired_error_json` after that. The parked step
+  does not count, nor does a call that was offered to nobody (`no_executor`).
+- `client_ready` (`client:<call_id>`) says that a client takes the parked call.
+  `llm_executor_json` names it, for this call and those that follow. The request
+  goes out again with `wait_until_ms`, so that a turn never waits longer than its
+  first wait allowed. Of several clients one is accepted.
+- `switch_model` ends the wait as well. The request goes out to the new model, and
+  the time to wait begins anew if that one needs a device too.
+- A summary never waits: without a client the history goes out whole.
+- A child is asked for on the channel of its parent, which `llm_executor_json`
+  names. A turn of a visitor gets `PermissionDenied`.
+- Only clients with the capability `go_llm_relay@1` are asked. Others drop the
+  request, so they count as no client.
 
 ## Turns without Go
 

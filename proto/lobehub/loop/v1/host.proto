@@ -17,6 +17,78 @@ service HostService {
   // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc OnTurnEvent(TurnEvent) returns (TurnEventAck);
+  // Has a device of the user call a model that nothing else can reach, and
+  // passes on what the device sends back. The call ends with the connection:
+  // the device is told to stop, and whatever it still sends is dropped.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc RelayModelCall(RelayModelCallRequest) returns (stream RelayModelCallEvent);
+}
+
+message RelayModelCallRequest {
+  // Names one attempt. No two attempts share it, wherever they come from.
+  string call_id = 1;
+  // A call of the same turn whose worker or host is gone. It is withdrawn
+  // first.
+  string previous_call_id = 2;
+  string turn_id = 3;
+  TurnScope scope = 4;
+  uint64 epoch = 5;
+  uint32 step_index = 6;
+  uint32 attempt = 7;
+  // The row that the answer is written to.
+  string assistant_message_id = 8;
+  string provider = 9;
+  string runtime_provider = 10;
+  string model = 11;
+  // The request as the device gets it, byte for byte.
+  string payload_json = 12;
+  // As the client declared it. Empty when the run has none.
+  string llm_executor_json = 13;
+  // A turn does not wait for a client to have its history summarized.
+  bool summary = 14;
+  // When the wait that this call follows ends. Zero without one.
+  int64 wait_until_ms = 15;
+}
+
+message RelayModelCallEvent {
+  oneof kind {
+    // Empty ones only say that the call goes on.
+    RelayedChunks chunks = 1;
+    RelayedEnd end = 2;
+    RelayFailed failed = 3;
+  }
+}
+
+message RelayedChunks {
+  repeated RelayedChunk chunks = 1;
+}
+
+// One event of the model stream, normalized by the device.
+message RelayedChunk {
+  string type = 1;
+  string id = 2;
+  string data_json = 3;
+}
+
+// The stream of the device is complete. An error of the model is one of its
+// chunks.
+message RelayedEnd {
+  // The device reported no usage. The one in the chunks is an estimate.
+  bool usage_estimated = 1;
+}
+
+message RelayFailed {
+  // What the previous engine threw.
+  string error_json = 1;
+  // Set when a client of the user can still take the call.
+  ClientWait wait = 2;
+}
+
+message ClientWait {
+  int64 expires_at_ms = 1;
+  // The errors that the row of the answer shows until then and afterwards.
+  string notice_json = 2;
+  string expired_error_json = 3;
 }
 
 message ExecuteToolRequest {

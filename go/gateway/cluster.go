@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/url"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 //go:embed tail.lua
@@ -44,7 +46,7 @@ type ClusterConfig struct {
 type cluster struct {
 	queued                  sync.Map
 	db                      *redis.Client
-	prefix, channel         string
+	deployment, channel     string
 	workers                 [replicas]chan notice
 	reads, repairs, dropped atomic.Uint64
 	publishers              atomic.Int64
@@ -84,8 +86,7 @@ func newCluster(cfg ClusterConfig) (*cluster, error) {
 	opt.ReadTimeout = cacheDeadline
 	opt.WriteTimeout = cacheDeadline
 	opt.PoolTimeout = cacheDeadline
-	prefix := keys.Gateway + fingerprint(cfg.DeploymentID) + ":"
-	c := &cluster{db: redis.NewClient(opt), prefix: prefix, channel: prefix + "head"}
+	c := &cluster{db: redis.NewClient(opt), deployment: cfg.DeploymentID, channel: keys.Changes(cfg.DeploymentID)}
 	for i := range c.workers {
 		c.workers[i] = make(chan notice, 512)
 	}
@@ -98,17 +99,37 @@ func newCluster(cfg ClusterConfig) (*cluster, error) {
 	return c, nil
 }
 
+// keys are what the gateways know about a turn. Each scope has events of its own.
+func (c *cluster) keys(id, scope string) []string {
+	of := func(ids ...string) string { return keys.In(keys.Gateway, c.deployment, []string{id}, ids...) }
+	return []string{of("state"), of("seen"), of("events", scope)}
+}
+
+// operations lists the latest turns.
+func (c *cluster) operations() string { return keys.Of(keys.Gateway, c.deployment, "operations") }
+
 func (c *cluster) tail(parent context.Context, id, scope, cmd string, args ...any) *redis.Cmd {
-	key := c.prefix + "view:{" + fingerprint(id) + "}"
-	keys := []string{key, key + ":seen", key + ":history:" + fingerprint(scope)}
+	names := c.keys(id, scope)
 	lease := (publisherIdle + retention) / time.Second
 	if cmd == "release" {
 		lease = retention / time.Second
 	}
-	argv := append([]any{cmd, c.channel, id, int64(lease)}, args...)
+	argv := append([]any{cmd, int64(lease)}, args...)
 	ctx, stop := context.WithTimeout(parent, cacheDeadline)
 	defer stop()
-	return tailScript.Run(ctx, c.db, keys, argv...)
+	return tailScript.Run(ctx, c.db, names, argv...)
+}
+
+// notify tells the other gateways that a turn changed. It is only a hint: what
+// changed is stored by then, and whoever missed it reads that a little later.
+func (c *cluster) notify(parent context.Context, n notice) {
+	// The change is made, whoever asked for it may be gone.
+	ctx, stop := context.WithTimeout(context.WithoutCancel(parent), cacheDeadline)
+	defer stop()
+	if err := c.db.Publish(ctx, c.channel, encode(n)).Err(); err != nil {
+		c.dropped.Add(1)
+		slog.Warn("cannot tell the other gateways of a change", observe.OperationID, n.ID, "kind", n.Kind, "error", err)
+	}
 }
 
 func (c *cluster) open(ctx context.Context, init Init, publisher string, cursors *viewCursors) string {
@@ -124,7 +145,7 @@ func (c *cluster) open(ctx context.Context, init Init, publisher string, cursors
 	if status[0] != "" {
 		return status[0]
 	}
-	if len(status) != 3 {
+	if len(status) != 5 {
 		return "gateway_unavailable"
 	}
 	owner, errOwner := strconv.ParseUint(status[1], 10, 53)
@@ -133,6 +154,14 @@ func (c *cluster) open(ctx context.Context, init Init, publisher string, cursors
 		return "gateway_unavailable"
 	}
 	cursors.OwnerViewSeq, cursors.PublicViewSeq = owner, public
+	if status[3] != "" {
+		c.notify(ctx, notice{ID: init.OperationID, Kind: "running"})
+	}
+	// The displaced gateway can close its idle upstream without waiting for
+	// another frame. No live publisher nonce or client credential is exposed.
+	if status[4] != "" {
+		c.notify(ctx, notice{ID: init.OperationID, Kind: "retired", Retired: status[4]})
+	}
 	c.publishers.Add(1)
 	// DC discovery is best effort and never determines event ownership.
 	c.index(ctx, init.OperationID)
@@ -142,7 +171,7 @@ func (c *cluster) open(ctx context.Context, init Init, publisher string, cursors
 func (c *cluster) index(parent context.Context, id string) {
 	ctx, stop := context.WithTimeout(parent, cacheDeadline)
 	defer stop()
-	key := c.prefix + "operations"
+	key := c.operations()
 	_, _ = c.db.Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.ZAdd(ctx, key, redis.Z{Member: id, Score: float64(time.Now().UnixMilli())})
 		p.ZRemRangeByRank(ctx, key, 0, -maxOperations-1)
@@ -170,6 +199,9 @@ func (c *cluster) publish(ctx context.Context, init Init, f frame, publisher str
 	status, err := c.tail(ctx, init.OperationID, scope, "publish", publisher, f.EventID, digest, scope, []byte(f.Event), terminal, view.ViewSeq, maxReplayEvents, maxReplayBytes, maxKeys).Text()
 	if err != nil {
 		return "gateway_unavailable"
+	}
+	if status == "" {
+		c.notify(ctx, notice{ID: init.OperationID, Kind: terminal})
 	}
 	return status
 }

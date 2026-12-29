@@ -3,15 +3,15 @@
 // Item-level failures already carry a durable, exponentially delayed due time.
 export function startQueuePoll(
   drain: () => Promise<boolean | void>,
-  onFailure: () => void,
+  onFailure: (error: unknown) => void,
   idleMs = 30_000,
 ) {
   const tick = async () => {
     let delay = idleMs;
     try {
       if (await drain()) delay = 250;
-    } catch {
-      onFailure();
+    } catch (error) {
+      onFailure(error);
     }
     setTimeout(tick, delay).unref();
   };

@@ -1,17 +1,14 @@
--- All keys for a turn share one hash tag. The global notification channel is
--- a hint only. No event data or client credentials enter that channel.
+-- All keys for a turn share one hash tag. The gateway that ran a command tells
+-- the others: here a channel would have to be in the slot of the turn as well.
 local meta, seen, list = KEYS[1], KEYS[2], KEYS[3]
-local cmd, channel, operation, lease = ARGV[1], ARGV[2], ARGV[3], ARGV[4]
-local function notify(kind)
-  redis.call('PUBLISH', channel, cjson.encode({id=operation, kind=kind}))
-end
+local cmd, lease = ARGV[1], ARGV[2]
 local function refresh()
   redis.call('EXPIRE', meta, lease)
   redis.call('EXPIRE', seen, lease)
 end
 
 if cmd == 'open' then
-  local identity, epoch, stream, publisher, init, incarnation = unpack(ARGV,5)
+  local identity, epoch, stream, publisher, init, incarnation = unpack(ARGV,3)
   local old = redis.call('HMGET',meta,'identity','epoch','stream','publisher')
   if old[1] then
     if old[1] ~= identity then return {'identity_conflict'} end
@@ -19,16 +16,12 @@ if cmd == 'open' then
       return {'stale_publisher'}
     end
   else
-    redis.call('HSET',meta,'identity',identity,'status','running','incarnation',incarnation,'owner',ARGV[11])
+    redis.call('HSET',meta,'identity',identity,'status','running','incarnation',incarnation,'owner',ARGV[9])
   end
   redis.call('HSET',meta,'init',init,'epoch',epoch,'stream',stream,'publisher',publisher)
   refresh()
-  if not old[1] then notify('running') end
-  -- The displaced gateway can close its idle upstream without waiting for
-  -- another frame. No live publisher nonce or client credential is exposed.
-  if old[4] and old[4] ~= publisher then
-    redis.call('PUBLISH',channel,cjson.encode({id=operation,kind='retired',retired=old[4]}))
-  end
+  local fresh, retired = old[1] and '' or '1', ''
+  if old[4] and old[4] ~= publisher then retired = old[4] end
   -- Fence the previous publisher and snapshot both independent lanes
   -- atomically. The mux replay sequence has a different lifetime.
   local function cursor(scope)
@@ -36,11 +29,11 @@ if cmd == 'open' then
     if lane[1] == epoch then return lane[2] or '0' end
     return '0'
   end
-  if ARGV[12] == 'visitor' then return {'','0',cursor('visitor')} end
-  return {'',cursor('owner'),cursor('workspace')}
+  if ARGV[10] == 'visitor' then return {'','0',cursor('visitor'),fresh,retired} end
+  return {'',cursor('owner'),cursor('workspace'),fresh,retired}
 end
 if cmd == 'release' then
-  if redis.call('HGET',meta,'publisher') == ARGV[5] then
+  if redis.call('HGET',meta,'publisher') == ARGV[3] then
     redis.call('HDEL',meta,'publisher')
     refresh()
   end
@@ -48,24 +41,23 @@ if cmd == 'release' then
 end
 if cmd == 'revoke' then
   if redis.call('EXISTS',meta) == 0 then return 'missing' end
-  local key = 'rev:' .. ARGV[5]
+  local key = 'rev:' .. ARGV[3]
   if redis.call('HEXISTS',meta,key)==0 then
     if tonumber(redis.call('HGET',meta,'revocations') or '0')>=4096 then return 'capacity' end
     redis.call('HINCRBY',meta,'revocations',1)
   end
-  redis.call('HSET',meta,key,ARGV[6])
-  notify('revoked')
+  redis.call('HSET',meta,key,ARGV[4])
   return ''
 end
 if cmd == 'read' then
-  local scope, after = ARGV[5], tonumber(ARGV[6])
+  local scope, after = ARGV[3], tonumber(ARGV[4])
   local state = redis.call('HMGET',meta,'init','status','incarnation','publisher','seq:'..scope,'terminal')
   if not state[1] then return {} end
   local count = tonumber(state[5] or '0')
   local out = {state[1],state[2],state[3],state[4] or '',tostring(count),''}
   if scope == 'owner' then out[6] = state[6] or '' end
   out[7] = redis.call('HGET',meta,'rev:'..redis.call('HGET',meta,'owner')) or ''
-  for i=7,#ARGV do
+  for i=5,#ARGV do
     out[#out+1] = redis.call('HGET',meta,'rev:'..ARGV[i]) or ''
   end
   if after < count then
@@ -75,7 +67,7 @@ if cmd == 'read' then
   return out
 end
 if cmd ~= 'publish' then return 'unsupported' end
-local publisher, eventID, digest, scope, data, terminal, viewSeq, frameLimit, byteLimit, keyLimit = unpack(ARGV,5)
+local publisher, eventID, digest, scope, data, terminal, viewSeq, frameLimit, byteLimit, keyLimit = unpack(ARGV,3)
 local state = redis.call('HMGET',meta,'publisher','status','epoch')
 if state[1] ~= publisher then return 'stale_publisher' end
 local duplicate = redis.call('HGET',seen,eventID)
@@ -117,5 +109,4 @@ else
 end
 redis.call('HSET',seen,eventID,digest)
 refresh()
-notify(terminal)
 return ''

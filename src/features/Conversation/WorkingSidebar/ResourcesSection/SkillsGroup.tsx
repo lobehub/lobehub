@@ -13,6 +13,7 @@ import {
   useProjectSkills,
 } from '@/features/SkillsList';
 
+import { useProjectSkillRowActions } from './useProjectSkillRowActions';
 import { useSelectSkill } from './useSelectSkill';
 
 // Filesystem skills are resolved by the underlying runtime registry, so
@@ -38,10 +39,11 @@ const SkillsGroup = memo<SkillsGroupProps>(({ deviceId, workingDirectory }) => {
   // Local desktop reads over IPC; a bound device reads over RPC. Either path
   // makes the skills list reachable even when this client isn't the desktop.
   const enabled = (isDesktop || !!deviceId) && !!workingDirectory;
-  const { deviceItems, error, isLoading, mutate, projectItems } = useProjectSkills(
+  const { deviceItems, error, isLoading, mutate, onPreviewSkill, projectItems } = useProjectSkills(
     enabled ? workingDirectory : undefined,
     deviceId,
   );
+  const renderSkillExtra = useProjectSkillRowActions(onPreviewSkill);
 
   if (!enabled) return null;
 
@@ -49,6 +51,7 @@ const SkillsGroup = memo<SkillsGroupProps>(({ deviceId, workingDirectory }) => {
     <SkillsList
       compact
       items={items}
+      renderSkillExtra={renderSkillExtra}
       onSelectSkill={onSelectSkill}
       onSkillDragStart={handleSkillDragStart}
     />

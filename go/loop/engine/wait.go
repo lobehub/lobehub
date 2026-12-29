@@ -25,6 +25,11 @@ type waiting struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
 	Since  int64  `json:"since"`
+	// Again is set once a worker looked after the turn during this wait. When it
+	// gives the turn up then, that is no other wait.
+	Again bool `json:"again,omitempty"`
+	// Client is set for a model call without a client to run it.
+	Client *clientWait `json:"client,omitempty"`
 }
 
 // errSettled ends the work on a turn that waits or is finished.
@@ -61,6 +66,11 @@ func (t *turn) wait(ctx context.Context, status string) error {
 		t.write(write{Drop: t.Answer})
 		t.Answer = ""
 	}
+	return t.enter(ctx)
+}
+
+// enter saves that the turn waits, unless something arrived for it.
+func (t *turn) enter(ctx context.Context) error {
 	t.countProgress()
 	before := t.Trace
 	if err := t.prepare(t.pausing()...); err != nil {
@@ -90,10 +100,21 @@ func (t *turn) awaitsNews() bool {
 	return false
 }
 
+// steps are those of the last reply.
+func (t *turn) steps() []step {
+	if t.Round == nil {
+		return nil
+	}
+	return t.Round.Steps
+}
+
 // nextCheck is when a waiting call has to be looked after, or zero.
 func (t *turn) nextCheck() time.Time {
 	next := int64(0)
-	for _, s := range t.Round.Steps {
+	if client := t.Waiting.Client; client != nil {
+		next = client.Until
+	}
+	for _, s := range t.steps() {
 		for _, r := range s.Runs {
 			if r.Status == waits && r.NextCheck > 0 && (next == 0 || r.NextCheck < next) {
 				next = r.NextCheck
@@ -138,6 +159,9 @@ func (t *turn) park(ctx context.Context) error {
 	}
 	t.showTold()
 	t.show("parked", js.Obj("status", w.Status))
+	if !w.Again {
+		t.stopped(w.Status, w.Status, w.Since)
+	}
 	return errSettled
 }
 
@@ -168,10 +192,7 @@ func (t *turn) resumed() {
 
 func (t *turn) openCards() []*card {
 	var out []*card
-	if t.Round == nil {
-		return nil
-	}
-	for _, s := range t.Round.Steps {
+	for _, s := range t.steps() {
 		if s.Kind == rules.StepAsk && !s.Done {
 			out = append(out, s.Cards...)
 		}

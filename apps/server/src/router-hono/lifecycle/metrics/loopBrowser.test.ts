@@ -40,7 +40,7 @@ describe('Go browser timing', () => {
       observeLoopBrowserTiming(partial);
       const observed = await registry.metrics();
       expect(observed).toContain(
-        'lobehub_loop_browser_phase_seconds_sum{phase="terminal.pagehide"} 0.25',
+        'lobehub_agent_runtime_browser_phase_seconds_sum{phase="terminal.pagehide"} 0.25',
       );
       expect(observed).not.toContain('phase="terminal.applied"');
       expect(observed).not.toContain('phase="submit.applied"');
@@ -71,7 +71,7 @@ describe('Go browser timing', () => {
         ['sum', 'terminal.applied', 0.04],
       ])
         expect(metrics).toContain(
-          `lobehub_loop_browser_phase_seconds_${stat}{phase="${phase}"} ${value}`,
+          `lobehub_agent_runtime_browser_phase_seconds_${stat}{phase="${phase}"} ${value}`,
         );
       stop();
       observeLoopBrowserTiming(sample);

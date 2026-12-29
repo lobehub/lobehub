@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -32,9 +33,9 @@ var (
 // Member addresses are static, independently authenticated and never learned
 // from Redis, incoming headers, a device or tool arguments.
 type ClusterConfig struct {
-	DB                               *redis.Client
-	Namespace, InstanceID, PeerToken string
-	Peers                            map[string]string
+	DB                                *redis.Client
+	Deployment, InstanceID, PeerToken string
+	Peers                             map[string]string
 }
 
 type replicas struct {
@@ -43,6 +44,8 @@ type replicas struct {
 	identity  string
 	transport *http.Transport
 	cleanup   chan cleanup
+	// unheard counts the gateways that could not be told of a device that moved.
+	unheard atomic.Uint64
 }
 
 // cleanup removes a value of Redis that is still ours. With a field it is one of
@@ -55,7 +58,7 @@ func newReplicas(config *ClusterConfig) (*replicas, error) {
 	}
 	cfg := *config
 	if !validID(cfg.InstanceID) || cfg.Peers[cfg.InstanceID] == "" || len(cfg.Peers) > 64 ||
-		len(cfg.PeerToken) < 32 || strings.TrimSpace(cfg.PeerToken) != cfg.PeerToken || cfg.DB == nil || cfg.Namespace == "" {
+		len(cfg.PeerToken) < 32 || strings.TrimSpace(cfg.PeerToken) != cfg.PeerToken || cfg.DB == nil || cfg.Deployment == "" {
 		return nil, errors.New("device replicas require authenticated peers and Redis")
 	}
 	members := make(map[string]*url.URL, len(cfg.Peers))
@@ -71,7 +74,7 @@ func newReplicas(config *ClusterConfig) (*replicas, error) {
 		members[id] = u
 	}
 	set, _ := json.Marshal(cfg.Peers)
-	cluster := &replicas{cfg: cfg, members: members, identity: digest(append([]byte(cfg.Namespace), set...)), cleanup: make(chan cleanup, 1024)}
+	cluster := &replicas{cfg: cfg, members: members, identity: digest(append([]byte(cfg.Deployment), set...)), cleanup: make(chan cleanup, 1024)}
 	cluster.transport = &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: routeTimeout, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout: routeTimeout, ResponseHeaderTimeout: callTimeout + handshakeTimeout,

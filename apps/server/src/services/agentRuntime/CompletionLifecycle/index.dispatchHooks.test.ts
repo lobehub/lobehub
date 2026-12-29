@@ -6,7 +6,11 @@ import type * as WorkRegistrationModule from '@/server/services/workRegistration
 
 import { CriticalHookDeliveryError, hookDispatcher } from '../hooks';
 import { CompletionLifecycle, CriticalAgentInterventionPersistenceError } from '.';
-import { mockBuildRuntimeInterventionNotification, mockSettleRunningOperation } from './testUtils';
+import {
+  mockBuildRuntimeInterventionNotification,
+  mockClearRunUnread,
+  mockSettleRunningOperation,
+} from './testUtils';
 
 const runMeter = vi.hoisted(() => ({
   finishAgentRunMeter: vi.fn(async () => {}),
@@ -265,6 +269,40 @@ describe('CompletionLifecycle.dispatchHooks — the topic running mark', () => {
     await lifecycle.dispatchHooks('op-1', state({ status: 'done' }), 'done');
 
     expect(mockSettleRunningOperation).toHaveBeenCalledWith('tpc_1', 'op-1', 'unread');
+  });
+
+  // The run's own row write is skipped for the Go engine (`persisted`), which has settled the
+  // topic itself by then: silence has to be handled for both.
+  it.each([undefined, { persisted: { durationMs: 1 } }])(
+    'takes the unread mark back when the agent chose silence (%o)',
+    async (options) => {
+      mockClearRunUnread.mockClear();
+      const lifecycle = buildLifecycle();
+      (lifecycle as any).agentOperationModel = acceptingOperationModel();
+      const silent = state({
+        messages: [{ content: 'NO_REPLY:nothing_to_add', role: 'assistant' }],
+        status: 'done',
+      });
+
+      await lifecycle.dispatchHooks('op-1', silent, 'done', options);
+
+      expect(mockClearRunUnread).toHaveBeenCalledWith(expect.anything(), 'op-1');
+    },
+  );
+
+  it('keeps the unread mark for an answer, and for a silent run that failed', async () => {
+    mockClearRunUnread.mockClear();
+    const lifecycle = buildLifecycle();
+    (lifecycle as any).agentOperationModel = acceptingOperationModel();
+
+    await lifecycle.dispatchHooks('op-1', state({ status: 'done' }), 'done');
+    await lifecycle.dispatchHooks(
+      'op-2',
+      state({ messages: [{ content: 'NO_REPLY', role: 'assistant' }] }),
+      'interrupted',
+    );
+
+    expect(mockClearRunUnread).not.toHaveBeenCalled();
   });
 
   it('drops the mark for a run the step cap stopped, which never runs `finish`', async () => {

@@ -39,7 +39,7 @@ type Config struct {
 	AllowedOrigins                                                                    []string
 }
 
-type Stats struct{ Devices, Terminals, Dispatches, Receipts, Pending uint64 }
+type Stats struct{ Devices, Terminals, Dispatches, Receipts, Pending, Unheard uint64 }
 
 type Hub struct {
 	draining             atomic.Bool
@@ -299,7 +299,11 @@ func (h *Hub) RedisConnections() (total, idle uint64) {
 func (h *Hub) Stats() Stats {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return Stats{uint64(h.online.count()), uint64(len(h.terminals)), h.dispatches.Load(), h.receipts.Load(), uint64(len(h.pending))}
+	stats := Stats{Devices: uint64(h.online.count()), Terminals: uint64(len(h.terminals)), Dispatches: h.dispatches.Load(), Receipts: h.receipts.Load(), Pending: uint64(len(h.pending))}
+	if h.replicas != nil {
+		stats.Unheard = h.replicas.unheard.Load()
+	}
+	return stats
 }
 
 func (h *Hub) Devices() []Info {

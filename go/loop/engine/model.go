@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -36,6 +37,10 @@ func (t *turn) model() rules.Model {
 // ask requests the next reply, or finds that history has to be summarized
 // first.
 func (t *turn) ask(ctx context.Context) error {
+	if t.Reply != nil {
+		// Another worker got it.
+		return t.take(ctx, t.Reply, t.messages())
+	}
 	if t.leaving() {
 		return t.handOver(ctx)
 	}
@@ -61,11 +66,11 @@ func (t *turn) ask(ctx context.Context) error {
 		t.condensed(messages)
 		return t.save(ctx, false)
 	}
-	completion, err := t.request(ctx, p)
+	r, err := t.request(ctx, p)
 	if err != nil {
 		return err
 	}
-	return t.answered(ctx, p, completion, messages)
+	return t.take(ctx, r, messages)
 }
 
 // openAnswer adds the row the next reply is written to.
@@ -320,14 +325,18 @@ func (t *turn) discovery(found object) object {
 	return found.With("availableTools", tools)
 }
 
-// request sends the prompt until a model answers or the error is final.
-func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, error) {
-	for {
+// request sends the prompt until a model answers or the error is final. A reply
+// of a stopped model has what arrived until then.
+func (t *turn) request(ctx context.Context, p *prompt) (_ *modelReply, err error) {
+	t.partial = nil
+	asked := t.inquire()
+	defer func() { asked.over(err) }()
+	for away := firstAway; ; {
 		if err := t.stillReadable(ctx, p.sources); err != nil {
 			return nil, err
 		}
 		started := t.Now()
-		t.Call = &llmCall{ID: t.NewID(), Started: started.UnixMilli(), Epoch: t.claim.Epoch, Model: t.model()}
+		t.Call = t.name(t.plan.route, llmCall{ID: t.NewID(), Started: started.UnixMilli(), Epoch: t.claim.Epoch, Model: t.model()}, t.Failed+1)
 		if err := t.commit(ctx); err != nil {
 			t.Call = nil
 			return nil, err
@@ -338,20 +347,58 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 			Attempt: t.Failed + 1, MaxAttempts: rules.MaxModelAttempts(t.model().Provider), StartedAt: started,
 			Closing: t.Forced != "",
 		}))
-		if err == nil || errors.Is(err, ErrStopped) {
-			t.keepImages(ctx, completion)
-		}
-		if err == nil {
+		stopped := errors.Is(err, ErrStopped)
+		if err == nil || stopped {
+			asked.tried(completion)
 			t.Failed++
-			t.asked("completed", completion, nil)
-			return completion, nil
+			if stopped {
+				t.asked("failed", completion, nil, "stopped", true)
+				asked.over(err)
+			} else {
+				t.asked("completed", completion, nil)
+			}
+			if completion == nil {
+				t.countCall(nil, t.Failed)
+				return nil, err
+			}
+			r := t.replyOf(p, completion, stopped)
+			if r.hasData() {
+				// Storing its images takes time. The reply must not get lost in it.
+				t.Reply = r
+				if err = t.save(ctx, false); err != nil {
+					return nil, err
+				}
+			}
+			return r, nil
 		}
-		if errors.Is(err, ErrStopped) {
-			t.Failed++
-			t.asked("failed", completion, nil, "stopped", true)
-			t.interrupted(p, completion, started)
+		var gone *hostGoneError
+		if errors.As(err, &gone) {
+			if t.goesAgain(gone) {
+				t.asked("unknown", completion, nil)
+				if err = t.hostAway(ctx, &away, gone); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			err = gone.failed()
+		}
+		if relays(t.plan.route) && completion != nil && completion.Content+completion.Thinking != "" {
+			t.partial = completion
+		}
+		var missing *noClientError
+		if errors.As(err, &missing) {
+			if !askedNobody(missing.Failure) {
+				t.Failed++
+			}
+			t.asked("failed", completion, err)
+			// Before the step ends. The wait itself is no attempt.
+			asked.over(err)
+			if err = t.waitForClient(ctx, missing); err == nil {
+				err = errChanged // Something arrived, so the turn looks at it first.
+			}
 			return nil, err
 		}
+		asked.tried(completion)
 		if err = t.retry(ctx, p, completion, err); err != nil {
 			return nil, err
 		}
@@ -395,10 +442,10 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*provider
 	executors := obj(t.plan.tools.Get("executorMap"))
 	check := time.NewTicker(accessTime)
 	defer check.Stop()
-	clock := t.clock
+	clock, send := t.clock, t.caller(request)
 	go func() {
 		var calls provider.ToolCalls
-		completion, err := t.Models.Call(ctx, request, func(event provider.Event) error {
+		completion, err := send(ctx, request, func(event provider.Event) error {
 			clock.first.CompareAndSwap(0, t.millis())
 			if t.Viewer == nil || request.Summary {
 				return nil
@@ -457,8 +504,15 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *provider.Comple
 	t.asked("failed", completion, err)
 	delay, again := rules.ModelRetryDelay(t.model().Provider, value, t.Failed)
 	if !again {
+		if askedNobody(failed) {
+			t.Failed--
+		}
 		t.countCall(nil, t.Failed)
-		if failed.Type == "ModelOutputLimitReached" && completion != nil {
+		if relays(t.plan.route) {
+			if t.partial != nil && (strings.HasPrefix(failed.Type, "ClientLlm") || failed.Type == "ModelOutputLimitReached") {
+				t.keepAnswer(cutShort(t.partial), nil)
+			}
+		} else if failed.Type == "ModelOutputLimitReached" && completion != nil {
 			t.cutOff(completion)
 		}
 		return &failure{value}
@@ -500,7 +554,7 @@ func (t *turn) pause(ctx context.Context, wait time.Duration) error {
 // failureValue is a failed call as the rules read it: what the runtime threw,
 // or the error of a stream that had begun.
 func failureValue(f *provider.Failure, begun bool) any {
-	if !begun && f.Type != "" {
+	if f.Thrown || !begun && f.Type != "" {
 		return f.Detail
 	}
 	fields := f.Detail.Clone()
@@ -526,22 +580,25 @@ func buildFailed(ctx context.Context, err error) error {
 	return &failure{thrown("Error", err.Error())}
 }
 
-func (t *turn) output(p *prompt, c *provider.Completion, started time.Time) *rules.Output {
+func (t *turn) output(r *modelReply) *rules.Output {
+	c := r.Completion
 	out := &rules.Output{
 		Content: c.Content, Thinking: c.Thinking, Reasoning: c.Reasoning, Usage: c.Usage, Speed: c.Speed,
-		Salvaged: c.AnswerFromThinking, FinishReason: c.FinishReason, Grounding: c.Grounding,
+		Salvaged: c.AnswerFromThinking, UsageEstimated: c.UsageEstimated, FinishReason: c.FinishReason, Grounding: c.Grounding,
 	}
 	if c.Grounding == nil {
 		out.Grounding = nil
+	}
+	if relays(t.plan.route) {
+		out.ExecutionSite = "client"
 	}
 	out.ContentParts, out.HasContentImages = parts(c.ContentParts)
 	out.ReasoningParts, out.HasReasoningImages = parts(c.ReasoningParts)
 	out.ToolCalls = boxed(c.ToolCalls)
 	if c.CacheSeconds > 0 {
-		out.PromptCache = js.Obj("requestStartedAt", float64(started.UnixMilli()), "ttlSeconds", c.CacheSeconds)
+		out.PromptCache = js.Obj("requestStartedAt", float64(t.Call.Started), "ttlSeconds", c.CacheSeconds)
 	}
-	executors := obj(t.plan.tools.Get("executorMap"))
-	out.Calls = named(t.Names, c.ToolCalls, p, executors)
+	out.Calls = r.Calls
 	return out
 }
 
@@ -585,6 +642,15 @@ func (t *turn) countCall(usage object, attempts int) {
 	t.countProgress()
 }
 
+// counted is the number of steps the turn took. A call that waits for a client
+// is none until somebody takes it.
+func (t *turn) counted() int {
+	if t.Waiting != nil && t.Waiting.Client != nil && t.Begun {
+		return max(t.Steps-1, 0)
+	}
+	return t.Steps
+}
+
 // countProgress keeps the numbers of the operation row.
 func (t *turn) countProgress() {
 	count := func(path ...string) float64 {
@@ -597,15 +663,14 @@ func (t *turn) countProgress() {
 	}
 	total, _ := t.Cost.Get("total").(float64)
 	t.Progress = store.Progress{
-		Steps: int32(t.Steps), LLMCalls: int32(count("llm", "apiCalls")), ToolCalls: int32(count("tools", "totalCalls")), Cost: total,
+		Steps: int32(t.counted()), LLMCalls: int32(count("llm", "apiCalls")), ToolCalls: int32(count("tools", "totalCalls")), Cost: total,
 		InputTokens: int64(count("llm", "tokens", "input")), OutputTokens: int64(count("llm", "tokens", "output")), TotalTokens: int64(count("llm", "tokens", "total")),
 	}
 }
 
 // answered records a reply. What follows from it is decided by act.
-func (t *turn) answered(ctx context.Context, p *prompt, completion *provider.Completion, messages []any) error {
-	started := time.UnixMilli(t.Call.Started)
-	out := t.output(p, completion, started)
+func (t *turn) answered(ctx context.Context, r *modelReply, messages []any) error {
+	out := t.output(r)
 	limits := rules.LimitCalls(out.Calls, rules.EffectiveManifests(t.runState()), t.Guard, messages, false)
 	t.Guard = limits.Guard
 	if limits.Stop != "" {
@@ -617,24 +682,24 @@ func (t *turn) answered(ctx context.Context, p *prompt, completion *provider.Com
 		t.show("visible_output_end", js.Obj("reason", "final_answer"))
 	}
 	work := rules.WorkAnchor(out, t.id, t.plan.start.GetUserMessageId(), messages)
-	message := rules.FinalMessage(out, p.accounting, work)
+	message := rules.FinalMessage(out, r.Accounting, work)
 	t.countCall(out.Usage, t.Failed)
 	t.keepAnswer(message, nil)
-	t.remember(out.InMemory(t.Answer, t.model(), p.replays))
+	t.remember(out.InMemory(t.Answer, t.model(), r.Replays))
 	t.stepped()
 	t.reportReply(out)
 	refused := []refusal{}
 	for _, call := range limits.Refused {
 		refused = append(refused, refusal{ID: call.ID, Stale: call.Stale, Limit: call.Limit})
 	}
-	t.replied(out, completion, refused)
+	t.replied(out, refused)
 	t.Round = &round{
-		Answer: t.Answer, Sent: js.Array(out.ToolCalls), Calls: js.Array(out.Calls), Refused: refused, Offered: p.offer.Names(),
+		Answer: t.Answer, Sent: js.Array(out.ToolCalls), Calls: js.Array(out.Calls), Refused: refused, Offered: r.Offered,
 	}
 	t.Parent, t.Answer, t.Call, t.Failed, t.Next, t.Begun, t.Summarized = t.Answer, "", nil, 0, acting, false, false
-	t.Fresh = false
+	t.Fresh, t.WaitUntil, t.BrokenOff = false, 0, 0
 	t.change.Progress = true
-	return nil
+	return t.save(ctx, false)
 }
 
 // keepAnswer stores a reply in its row.
@@ -673,14 +738,11 @@ func (t *turn) keepAnswer(message object, thrown object) {
 }
 
 // interrupted keeps what a stopped call produced.
-func (t *turn) interrupted(p *prompt, completion *provider.Completion, started time.Time) {
+func (t *turn) interrupted(r *modelReply) {
 	t.countCall(nil, t.Failed)
-	if completion == nil {
-		return
-	}
-	out := t.output(p, completion, started)
+	out := t.output(r)
 	t.happened(modelStep, llmResult(out, out.ToolCalls))
-	if message := rules.InterruptedMessage(out, p.accounting); message != nil {
+	if message := rules.InterruptedMessage(out, r.Accounting); message != nil {
 		t.keepAnswer(message, nil)
 		t.Parent, t.Answer = t.Answer, ""
 	}

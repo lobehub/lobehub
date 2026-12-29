@@ -103,6 +103,7 @@ export async function buildRunState(
     artboardWorksAccepted: params.acceptsArtboardWorks,
     fileWorksAccepted: params.acceptsFileWorks,
     imageToolErrorCardAccepted: params.acceptsImageToolErrorCard,
+    llmExecutor: params.llmExecutor,
     ...source.inherited,
   };
   const operation = buildOperationParams(

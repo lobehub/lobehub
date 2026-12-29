@@ -4,7 +4,7 @@
  *
  * Volume: production sees about 70k `/api/agent/run` deliveries and roughly 100k steps a day, at
  * about 0.5–1 KB a line, i.e. on the order of 100–200 MB of logs a day with every operation
- * logged. `AGENT_LOOP_LOG_SAMPLE_RATE` (0–1, default 1) keeps that fraction of operations; the
+ * logged. `AGENT_RUNTIME_LOG_SAMPLE_RATE` (0–1, default 1) keeps that fraction of operations; the
  * choice hashes the operation id, so a sampled operation logs every one of its steps, deliveries
  * and its summary, and a per-run view stays complete. A step whose own phases took
  * {@link FORCED_STEP_LOG_OWN_MS} or more is logged regardless (`forced: true`), like the
@@ -13,6 +13,9 @@
  * The lines carry ids, counts, durations, sizes, provider and model names and tool identifiers;
  * never message content, prompts, tool arguments or results.
  */
+import { CURRENT_VERSION } from '@lobechat/const';
+
+import { deploymentId } from '@/server/modules/AgentLoop/deploymentId';
 
 /** Steps whose phases outside `runStep` take this long are logged even when not sampled. */
 export const FORCED_STEP_LOG_OWN_MS = 1000;
@@ -24,10 +27,10 @@ const parseRate = (value: string | undefined): number => {
   return Math.min(1, Math.max(0, rate));
 };
 
-export const getAgentLoopLogSampleRate = () => parseRate(process.env.AGENT_LOOP_LOG_SAMPLE_RATE);
+export const getAgentLoopLogSampleRate = () => parseRate(process.env.AGENT_RUNTIME_LOG_SAMPLE_RATE);
 
 /** FNV-1a over the id with murmur3's finaliser for an even spread, mapped to [0, 1). */
-const unitHash = (id: string) => {
+export const unitHash = (id: string) => {
   let hash = 0x811c9dc5;
   for (let i = 0; i < id.length; i++) {
     hash ^= id.charCodeAt(i);
@@ -47,7 +50,16 @@ export const isOperationSampled = (operationId: string, rate = getAgentLoopLogSa
 
 const write = (line: Record<string, unknown>) => {
   try {
-    console.info(JSON.stringify(line));
+    console.info(
+      JSON.stringify({
+        level: 30,
+        deployment: deploymentId(),
+        engine: 'legacy',
+        service: 'lobehub-server',
+        version: CURRENT_VERSION,
+        ...line,
+      }),
+    );
   } catch (error) {
     console.error('[agentLoopObservation] failed to write a log line:', (error as Error)?.message);
   }

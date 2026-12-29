@@ -1,4 +1,4 @@
-import type { AgentState } from '@lobechat/agent-runtime';
+import type { AgentRunLlmExecutor, AgentState } from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import debug from 'debug';
 import { ModelProvider } from 'model-bank';
@@ -10,9 +10,10 @@ import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFla
 import { getServerFetchOnClientOverride } from '@/server/globalConfig/serverFetchOnClient';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveRuntimeProvider } from '@/server/modules/ModelRuntime';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 
 import type { ClientLlmUnavailableReason } from './errors';
-import { LLM_RELAY_CAPABILITY } from './protocol';
+import { GO_LLM_RELAY_CAPABILITY, LLM_RELAY_CAPABILITY } from './protocol';
 
 const log = debug('lobe-server:agent-runtime:llm-relay:site');
 
@@ -79,6 +80,22 @@ export const resolveProviderRelay = async ({
 };
 
 /**
+ * Whether the client that declared itself can run a call to `provider`. It
+ * hears of the call on the channel of `operationId`, or on the one its
+ * declaration names.
+ */
+export const canExecuteLlmCall = (
+  executor: AgentRunLlmExecutor | undefined,
+  provider: string,
+  operationId?: string,
+): executor is AgentRunLlmExecutor =>
+  !!executor?.clientId &&
+  executor.capabilities.includes(LLM_RELAY_CAPABILITY) &&
+  (!isTurn(executor.channelOperationId ?? operationId) ||
+    executor.capabilities.includes(GO_LLM_RELAY_CAPABILITY)) &&
+  executor.providers.includes(provider);
+
+/**
  * Where one LLM call of a run executes (T-540 §2.1). The server is the
  * authority — the client only declares that it *can* execute
  * (`state.host.llmExecutor`).
@@ -105,11 +122,7 @@ export const resolveLlmExecutionSite = async ({
   if (!relay) return SERVER;
 
   const executor = state?.host?.llmExecutor;
-  const canExecute =
-    !!executor?.clientId &&
-    executor.capabilities.includes(LLM_RELAY_CAPABILITY) &&
-    executor.providers.includes(provider);
-  if (!canExecute) return { reason: 'no_executor', site: 'unavailable' };
+  if (!canExecuteLlmCall(executor, provider)) return { reason: 'no_executor', site: 'unavailable' };
 
   return {
     ...(executor.channelOperationId && { channelOperationId: executor.channelOperationId }),

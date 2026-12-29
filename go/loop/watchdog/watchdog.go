@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // A Check inspects one aspect of the deployment. It reports what it finds
@@ -35,6 +35,8 @@ type Config struct {
 	Store  *store.Store
 	Checks []Check // in addition to the ones in this package
 	Log    *slog.Logger
+	// Metrics is where the numbers go. It makes one of its own unless it is set.
+	Metrics *observe.Registry
 	// patience replaces unclaimed in tests.
 	patience time.Duration
 }
@@ -54,7 +56,7 @@ type runner struct {
 	raised  map[string]bool // in the current run
 	active  map[string]time.Time
 	healthy time.Time
-	cursor  [durable.Partitions]uint64
+	cursor  uint64
 }
 
 // repeatAlert is how often an alert that stays active is logged again.
@@ -63,6 +65,9 @@ const repeatAlert = 5 * time.Minute
 func New(c Config) (*Watchdog, error) {
 	if c.Log == nil {
 		c.Log = slog.Default()
+	}
+	if c.Metrics == nil {
+		c.Metrics = observe.NewRegistry(observe.Info{Service: "watchdog"})
 	}
 	if c.patience == 0 {
 		c.patience = unclaimed
@@ -77,7 +82,11 @@ func New(c Config) (*Watchdog, error) {
 		}
 		w.checks = append(w.checks, &runner{Check: c, active: map[string]time.Time{}, healthy: time.Now()})
 	}
-	return w, nil
+	// A counter that appears with its first event hides that event from rates.
+	for _, name := range []string{"requeued_turns_total", "abandoned_turns_total", "orphaned_turns_total", "lost_turns_total", "traces_requeued_total", "check_errors_total"} {
+		w.counters[name] = 0
+	}
+	return w, c.Metrics.Registerer().Register(w)
 }
 
 // Run repeats all checks until ctx ends. A slow or failing check delays only

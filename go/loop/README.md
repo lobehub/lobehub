@@ -33,8 +33,10 @@ each process with only its own secrets. Never expose them in client config.
 | `AGENT_RUNTIME_GATEWAY_INTERNAL_URL`                         | Worker                                   | Private gateway HTTP(S) base, e.g. `http://127.0.0.1:8081`. The worker sends its output there and calls devices. The host makes the calls of devices when that gateway serves none                                                                                                      |
 | `AGENT_RUNTIME_WORKER_ADDR`                                  | Worker                                   | Listen address, defaults to `:8080`                                                                                                                                                                                                                                                     |
 | `AGENT_RUNTIME_CONCURRENCY`                                  | Worker                                   | Concurrent turns, defaults to 8                                                                                                                                                                                                                                                         |
+| `AGENT_RUNTIME_METRICS_ADDR`                                 | Worker, watchdog, gateway                | Listen address of `GET /metrics`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                                                              |
+| `AGENT_RUNTIME_LOG_SAMPLE_RATE`                              | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                          |
 | `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql)                                                                                                                                                                                         |
-| `AGENT_RUNTIME_RELEASE`                                      | Worker                                   | Equal for all replicas of one rollout. Turns that a replica leaves behind avoid its release for a while                                                                                                                                                                                 |
+| `AGENT_RUNTIME_RELEASE`                                      | Worker, watchdog, gateway                | Equal for all replicas of one rollout. Turns that a worker leaves behind avoid its release for a while. The logs and metrics name it                                                                                                                                                    |
 | `AGENT_RUNTIME_S3_*`                                         | Worker                                   | Private bucket for the recordings of running turns: `ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and optionally `ENABLE_PATH_STYLE`. Recordings expire, so the bucket must hold nothing else                                                                    |
 | `S3_*`                                                       | Worker                                   | The bucket where LobeHub has always kept its traces, with the values and defaults of the host. Finished traces are written there and never removed                                                                                                                                      |
 | `AGENT_RUNTIME_WATCHDOG_ADDR`                                | Watchdog                                 | Listen address, defaults to `:8082`                                                                                                                                                                                                                                                     |
@@ -72,8 +74,8 @@ Use a separate terminal for each service.
 
 ```sh
 go run ./cmd/gateway
-go run ./cmd/loop-worker
-go run ./cmd/loop-watchdog
+AGENT_RUNTIME_METRICS_ADDR=:9091 go run ./cmd/loop-worker
+AGENT_RUNTIME_METRICS_ADDR=:9092 go run ./cmd/loop-watchdog
 ```
 
 After SIGTERM a worker takes no more turns. Answers of models are finished
@@ -134,7 +136,30 @@ promises decides what a failure of Redis costs:
   state is gone. It is not started again. Messages already in PostgreSQL are not
   affected. The service evicts only keys that expire. The keys of a running turn
   do not, but the records of calls to devices do, so do not set a storage limit.
-  Watch the usage with an alert instead.
+  Watch the usage with an alert of the service instead: its `INFO` does not say how
+  much it holds, so the watchdog has no metric of it.
+
+The keys of a turn share one hash slot, and so do those of a device. No script,
+transaction or command uses keys of two slots, so a service in cluster mode with
+a single endpoint works, too. A list that names many turns only reminds the
+workers to look. The record of the turn decides, and the watchdog repairs a list
+that lost an entry.
+
+Redis holds what running turns need and nothing else. A value of 1 MiB or more,
+such as the texts of many files, is compressed. One that is still that large is
+kept in the bucket of `AGENT_RUNTIME_S3_*` under `agent-content/v1/` until its
+turn ends. Without that bucket it stays in Redis. A message that waits for a
+running turn is compressed, but always stays in Redis: the end of the turn
+returns it there, and must not depend on the bucket. Those of a turn may have
+32 MiB together, before they are compressed. A start is refused, to be
+repeated, while its content cannot be stored. A turn that cannot read its
+content is tried again with growing pauses, and can be stopped at any time
+without the bucket.
+
+`Start` accepts up to 128 MiB. A worker allows four times that size for a large
+turn, and takes several of them together only while they fit into two thirds of
+`GOMEMLIMIT`, or of 2 GiB without it. Set that variable below the memory limit
+of the container.
 
 For a disposable local test:
 
@@ -200,12 +225,76 @@ model request or tool write to run again.
 ## Trace storage
 
 The worker records running turns in the bucket of `AGENT_RUNTIME_S3_*` under
-`agent-traces/v1/`, and writes finished ones to the bucket of `S3_*`
+`agent-traces/v1/`, next to the [large contents](#durable-execution), and writes finished ones to the bucket of `S3_*`
 in the format and place LobeHub has always used. Endpoints need HTTPS outside
-loopback. Limit the credentials of the first bucket to that prefix. Use a store
+loopback. Limit the credentials of the first bucket to these two prefixes. They
+need to read, write, list and delete. Use a store
 with atomic `If-None-Match: *` writes and SHA-256 checksums, and configure
 lifecycle expiry as a backstop. Temporary storage failures delay the recording
 while turns continue running.
+
+## Models that only a device reaches
+
+Some providers are called from a device of the user, such as Ollama on the
+laptop. The worker builds the request like any other and sends it to
+`HostService.RelayModelCall`. The host has a client run it, through the same
+relay as the previous engine, and streams the output back. The worker neither
+knows the device nor reads the Redis of LobeHub.
+
+- A request has no limit in total. It fails when nobody takes it within 15
+  seconds, when the first output takes 120 seconds, or when 60 seconds pass
+  without any.
+- Without a client the turn parks as `waiting_for_client` and holds no worker
+  slot. It goes on when a client reports, and ends when the wait is over.
+- After a worker or the host is gone, the call goes out again under a new
+  `call_id`. The host withdraws the one before, and nothing it still says is
+  read.
+- Clients get these calls through the gateway they follow runs at. One without
+  the relay routes for runs of this engine makes the call fail with
+  `relay_unsupported`. Where the settings already show that, new topics start on
+  the previous engine.
+
+## Metrics and logs
+
+The worker, the watchdog and the gateway serve Prometheus metrics at
+`GET /metrics` on port 9090, and nowhere else. It asks for no credential, so let
+only the monitoring reach that port.
+
+| Series                            | Content                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `lobehub_agent_*{engine="go-v1"}` | What means the same in both engines. LobeHub Server exports them with `engine="legacy"`                      |
+| `agent_runtime_worker_*`          | Waiting turns, leases, takeovers, events for the host, traces, and calls to Redis, the database and the host |
+| `agent_runtime_watchdog_*`        | The queue, turns that are not settled, traces that are not written, and what the watchdog repaired or ended  |
+| `agent_runtime_gateway_*`         | Connections, publishers, devices, bridges                                                                    |
+| `agent_runtime_notifications_*`   | Notifications that Redis did not take, from all three. The work goes on, but it is noticed later             |
+| `agent_runtime_build_info`        | 1, with `service`, `deployment`, `release` and `version`. Join it with the others by `instance`              |
+
+[`metrics/shared.json`](metrics/shared.json) names the series and labels that
+both engines have, and [`metrics/stream.json`](metrics/stream.json) what they
+report of the same events. Tests on both sides read them. Do not give one of
+these names to a number that means something else in one engine.
+
+- No label holds an ID or a model. A provider or trigger that is not in the list becomes `other`.
+- `agent_runtime_notifications_failed_total` counts every `PUBLISH` that a Go service sends itself. One in a script fails with its script, and is not in it.
+- `agent_runtime_gateway_running` and `agent_runtime_gateway_retained` count the whole cluster in every replica. Use `max`, not `sum`.
+- A model call that a device answers counts like any other. It is no attempt while it waits for a client, or when the host left it and it goes out again.
+- A human answer continues the same run here and begins a new one in the previous engine, so compare rates of failure rather than numbers of runs.
+
+All three write JSON lines to the standard error output, with the levels of pino
+(20 debug, 30 info, 40 warn, 50 error) and `engine`, `service`, `deployment`,
+`release` and `version`. A line about a run has its ID as `operationId`, which
+is the `operationId` in LobeHub Server's log and the ID in `lh trace op`:
+
+| Message                                                         | From    | Says                                                                                                |
+| --------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                                                 |
+| `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_RUNTIME_LOG_SAMPLE_RATE`                      |
+| `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost. Subject to the same share |
+| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, and how many events                                    |
+| `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                             |
+
+Neither has the text of a conversation, arguments or results of tools, or
+credentials. The query of an address is removed.
 
 ## Optional bridge routes
 

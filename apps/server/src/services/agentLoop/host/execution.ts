@@ -2,6 +2,7 @@ import { fromBinary, toBinary } from '@bufbuild/protobuf';
 import { type ExecuteToolEvent, ExecuteToolEventSchema } from '@lobechat/proto/loop/host';
 
 import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 export const pollMs = 500;
 /** `setTimeout` fires at once for anything longer. */
@@ -125,7 +126,7 @@ export class ToolExecution {
     const index = this.replies.push(event) - 1;
     this.notify();
     await keepReply(this.store, this.id, index, event).catch((error) =>
-      console.error('[AgentLoop] Cannot keep a tool reply', error),
+      loopLog.error('Cannot keep a tool reply', { error }),
     );
     return index;
   }

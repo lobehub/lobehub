@@ -42,9 +42,12 @@ type StartRequest struct {
 	// of the previous engine. An unknown name is refused.
 	Features []string `protobuf:"bytes,15,rep,name=features,proto3" json:"features,omitempty"`
 	// Some hook of the run wants to hear about every step.
-	StepEvents    bool `protobuf:"varint,16,opt,name=step_events,json=stepEvents,proto3" json:"step_events,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	StepEvents bool `protobuf:"varint,16,opt,name=step_events,json=stepEvents,proto3" json:"step_events,omitempty"`
+	// The client that can call models for the run, as it declared itself. Go hands
+	// it back with every such call.
+	LlmExecutorJson string `protobuf:"bytes,17,opt,name=llm_executor_json,json=llmExecutorJson,proto3" json:"llm_executor_json,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *StartRequest) Reset() {
@@ -187,6 +190,13 @@ func (x *StartRequest) GetStepEvents() bool {
 		return x.StepEvents
 	}
 	return false
+}
+
+func (x *StartRequest) GetLlmExecutorJson() string {
+	if x != nil {
+		return x.LlmExecutorJson
+	}
+	return ""
 }
 
 type GatewayRoute struct {
@@ -1337,7 +1347,7 @@ var File_lobehub_loop_v1_turn_proto protoreflect.FileDescriptor
 
 const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
 	"\n" +
-	"\x1alobehub/loop/v1/turn.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\x1a\x1clobehub/loop/v1/signal.proto\"\x91\x06\n" +
+	"\x1alobehub/loop/v1/turn.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\x1a\x1clobehub/loop/v1/signal.proto\"\xbd\x06\n" +
 	"\fStartRequest\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x120\n" +
 	"\x05scope\x18\x02 \x01(\v2\x1a.lobehub.loop.v1.TurnScopeR\x05scope\x12&\n" +
@@ -1356,7 +1366,8 @@ const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
 	"\agateway\x18\x0e \x01(\v2\x1d.lobehub.loop.v1.GatewayRouteR\agateway\x12\x1a\n" +
 	"\bfeatures\x18\x0f \x03(\tR\bfeatures\x12\x1f\n" +
 	"\vstep_events\x18\x10 \x01(\bR\n" +
-	"stepEvents\"\xf0\x01\n" +
+	"stepEvents\x12*\n" +
+	"\x11llm_executor_json\x18\x11 \x01(\tR\x0fllmExecutorJson\"\xf0\x01\n" +
 	"\fGatewayRoute\x12\x16\n" +
 	"\x06engine\x18\x01 \x01(\tR\x06engine\x12\x12\n" +
 	"\x04mode\x18\x02 \x01(\tR\x04mode\x12'\n" +

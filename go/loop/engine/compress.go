@@ -29,6 +29,13 @@ type summary struct {
 	Tried int `json:"tried,omitempty"`
 	// Failed are the strategies of these.
 	Failed []any `json:"failed,omitempty"`
+	// Reply is what the model wrote, until the group has it.
+	Reply *summaryReply `json:"reply,omitempty"`
+}
+
+type summaryReply struct {
+	Text  rawText `json:"text"`
+	Usage object  `json:"usage,omitempty"`
 }
 
 // compress writes a summary that takes the place of older messages. A failure
@@ -66,26 +73,45 @@ func (t *turn) compress(ctx context.Context) error {
 	}
 	cause := errors.New("some of the history may not be read any more")
 	attempts := rules.SummaryAttempts(*t.Compress, t.model(), t.summarizer(), obj(t.plan.materials.Get("payload")).Get("toolChoice"))
+	away := firstAway
 	for s.Tried < len(attempts) {
 		way := attempts[s.Tried]
-		completion, err := t.summarize(ctx, plan, way, messages)
-		if withoutText(completion, err) {
-			err = &failure{thrown("Error", rules.EmptySummaryText)}
+		if s.Reply == nil {
+			completion, failed := t.summarize(ctx, plan, way, messages)
+			if gone := (*hostGoneError)(nil); errors.As(failed, &gone) {
+				if t.goesAgain(gone) {
+					if err = t.hostAway(ctx, &away, gone); err != nil {
+						return err
+					}
+					continue
+				}
+				failed = gone.failed()
+			}
+			if withoutText(completion, failed) {
+				failed = &failure{thrown("Error", rules.EmptySummaryText)}
+			}
+			if err = failed; err == nil {
+				s.Reply = &summaryReply{Text: rawText(completion.Content), Usage: completion.Usage}
+				if err = t.save(ctx, false); err != nil {
+					return err
+				}
+			}
 		}
-		if err == nil {
-			var denied bool
-			if denied, err = t.readsRevoked(ctx, t.summarized(s)); err == nil && !denied {
-				return t.finishSummary(ctx, s, way, completion)
+		if s.Reply != nil {
+			denied, err := t.readsRevoked(ctx, t.summarized(s))
+			if err != nil {
+				return err
 			}
 			if denied {
 				break
 			}
+			return t.finishSummary(ctx, s, way)
 		}
 		if !failedAttempt(err) {
 			return err
 		}
 		s.Failed = append(s.Failed, way.Strategy)
-		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", err)
+		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", provider.Brief(err))
 		s.Tried++
 		cause = err
 		if err = t.save(ctx, false); err != nil {
@@ -260,7 +286,7 @@ func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules
 		return nil, err
 	}
 	request.StartedAt = t.Now()
-	t.Call = &llmCall{ID: t.NewID(), Started: request.StartedAt.UnixMilli(), Epoch: t.claim.Epoch, Model: way.Model}
+	t.Call = t.name(request.Route, llmCall{ID: t.NewID(), Started: request.StartedAt.UnixMilli(), Epoch: t.claim.Epoch, Model: way.Model}, 1)
 	request.LLMCall = t.Call.ID
 	if err := t.commit(ctx); err != nil {
 		t.Call = nil
@@ -272,26 +298,31 @@ func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules
 	} else {
 		t.asked("failed", completion, err, "strategy", way.Strategy)
 	}
+	if gone := (*hostGoneError)(nil); errors.As(err, &gone) {
+		return nil, err
+	}
 	t.Call = nil
 	if err != nil && completion != nil && !errors.Is(err, ErrStopped) {
-		t.log.Warn("a summary broke off", "error", err)
+		t.log.Warn("a summary broke off", "error", provider.Brief(err))
 	}
 	return completion, err
 }
 
-func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt, completion *provider.Completion) error {
-	if completion.Usage != nil {
-		next := rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddModelCall(way.Model.Provider, way.Model.ID, completion.Usage, 1, t.nowText())
+func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt) error {
+	text, usage := string(s.Reply.Text), s.Reply.Usage
+	if usage != nil {
+		next := rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddModelCall(way.Model.Provider, way.Model.ID, usage, 1, t.nowText())
 		t.Usage, t.Cost = next.Usage, next.Cost
 		t.countProgress()
 	}
+	t.BrokenOff = 0
 	took := t.countCompression(s)
 	_, others, err := t.unsummarized(ctx)
 	if err != nil {
 		return err
 	}
-	group := t.groupOf(s.ID, completion.Content, objectOrNil(s.Metadata))
-	t.summed(s, way, completion.Usage, took)
+	group := t.groupOf(s.ID, text, objectOrNil(s.Metadata))
+	t.summed(s, way, usage, took)
 	base := t.talk
 	if t.memory != nil {
 		next := t.memory
@@ -307,7 +338,7 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 	}
 	t.rebase(base.Compress(group, s.Rows, s.Groups))
 	t.Found = nil
-	t.write(write{Summarized: &summaryText{ID: s.ID, Text: completion.Content, Sources: texts(s.Groups)}})
+	t.write(write{Summarized: &summaryText{ID: s.ID, Text: text, Sources: texts(s.Groups)}})
 	t.change.Progress = true
 	t.show("compression_complete", js.Obj("messageGroupId", s.ID, "model", way.Model.ID, "provider", way.Model.Provider, "strategy", way.Strategy))
 	return t.compressed(ctx, orElse(s.Parent, t.Parent))

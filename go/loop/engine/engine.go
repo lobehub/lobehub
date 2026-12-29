@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
@@ -23,11 +24,11 @@ import (
 type Store interface {
 	Claim(ctx context.Context, id string, epoch int64) (store.Turn, error)
 	Heartbeat(ctx context.Context, t store.Turn) error
-	OpenAnswer(ctx context.Context, t store.Turn, a store.NewAnswer) error
-	SaveAnswer(ctx context.Context, t store.Turn, a store.Answer, p *store.Progress, refused []store.NewTool) error
+	OpenAnswer(ctx context.Context, t store.Turn, a store.NewAnswer, p *store.Progress) error
+	SaveAnswer(ctx context.Context, t store.Turn, a store.Answer, p *store.Progress) error
 	DropAnswer(ctx context.Context, t store.Turn, id string) error
 	OpenTools(ctx context.Context, t store.Turn, parent string, tools []store.NewTool) error
-	FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress, next *store.NewAnswer) error
+	FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress) error
 	AddUserMessages(ctx context.Context, t store.Turn, messages []store.UserMessage) error
 	Decide(ctx context.Context, t store.Turn, d store.Decision) error
 	// Summaries are those that messages with these IDs belong to.
@@ -44,6 +45,9 @@ type Store interface {
 type Host interface {
 	ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
 	OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error
+	// RelayModelCall has a device of the user call a model. The call ends with
+	// ctx.
+	RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
 }
 
 // Request is one attempt to call a model.
@@ -113,8 +117,11 @@ type Update struct {
 	Kind string
 	// Answer is the message it belongs to, Call the model request.
 	Answer, Call string
-	Step         int
-	Data         any
+	// Relay names the call for the client whose device answers it. Older ones
+	// leave out what they show already.
+	Relay string
+	Step  int
+	Data  any
 }
 
 // Row is a row that a turn adds to the conversation.
@@ -142,19 +149,24 @@ type Claimed struct {
 
 type Config struct {
 	// Slots is how many turns run here at once.
-	Slots     int
-	Store     Store
-	Host      Host
-	Device    Tools
-	Models    Models
-	Access    Access
-	Snapshots Snapshots
-	Viewer    Viewer
-	Recorder  Recorder
-	Names     rules.ToolNames
-	Log       *slog.Logger
-	Now       func() time.Time
-	NewID     func() string
+	Slots int
+	// LargeStates is how many bytes the states of several large turns may have
+	// together, or 0 for any number. A larger one runs without another beside it.
+	LargeStates int
+	Store       Store
+	Host        Host
+	Device      Tools
+	Models      Models
+	Access      Access
+	Snapshots   Snapshots
+	Viewer      Viewer
+	Recorder    Recorder
+	Names       rules.ToolNames
+	Log         *slog.Logger
+	// Metrics counts what happens here, unless it is nil.
+	Metrics *metrics.Metrics
+	Now     func() time.Time
+	NewID   func() string
 	// Mark returns 24 random hexadecimal digits.
 	Mark func() string
 
@@ -169,6 +181,9 @@ type Config struct {
 	Idle func(turn string, open []Awaited) bool
 	// After is time.After for the pause before a request is sent again.
 	After func(time.Duration) <-chan time.Time
+	// Recorded says that Models has the answers of the user's devices too, so
+	// that none is asked.
+	Recorded bool
 }
 
 // Engine runs the turns that the ledger hands out.

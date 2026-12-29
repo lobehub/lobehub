@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,9 +26,11 @@ import (
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/testdb"
 )
 
@@ -48,6 +52,12 @@ type world struct {
 	// tools run the calls by API name.
 	tools map[string]tool
 	calls []*loopv1.ExecuteToolRequest
+	// devices answer the relayed requests in order, the last one again and again.
+	devices []relayed
+	relays  []*loopv1.RelayModelCallRequest
+	// quick leaves out the pauses before a request is sent again.
+	quick  bool
+	latest *Engine
 	// events are what the host confirmed.
 	events []*loopv1.TurnEvent
 	shown  []Update
@@ -65,6 +75,8 @@ type world struct {
 	power   func()
 	// revive starts another worker after the cut.
 	revive bool
+	// everywhere counts what the worker asks others as well.
+	everywhere bool
 
 	denied    string
 	allowing  func()
@@ -86,31 +98,71 @@ type world struct {
 
 	recorder Recorder
 	traced   func() bool
+	// objects is where large parts of the state go, nil for Redis.
+	objects ledger.Objects
+
+	numbers *observe.Registry
+	counted *metrics.Metrics
+	// lines is what the engines logged, as the service writes it.
+	lines lines
 }
+
+type lines struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(p)
+}
+
+// both sends every record to the log of the test and to the lines.
+type both []slog.Handler
+
+func (b both) Enabled(context.Context, slog.Level) bool { return true }
+
+func (b both) Handle(ctx context.Context, r slog.Record) error {
+	for _, h := range b {
+		if h.Enabled(ctx, r.Level) {
+			_ = h.Handle(ctx, r)
+		}
+	}
+	return nil
+}
+
+func (b both) WithAttrs(attrs []slog.Attr) slog.Handler {
+	out := both{}
+	for _, h := range b {
+		out = append(out, h.WithAttrs(attrs))
+	}
+	return out
+}
+
+func (b both) WithGroup(string) slog.Handler { return b }
 
 type (
 	reply func(ctx context.Context, r *Request) (*provider.Completion, error)
 	tool  func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+
+	relayed    func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
+	completion = provider.Completion
 )
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
 	w := &world{t: t, dep: "engine-" + strings.ToLower(rand.Text()), tools: map[string]tool{}, snapshots: map[string]object{}}
+	w.numbers = observe.NewRegistry(observe.Info{Service: "worker"})
+	w.counted = metrics.New(w.numbers.Registerer())
 	var err error
 	w.redis, err = durable.Open(testredis.URL(t), w.dep, 32)
 	w.ok(err)
 	db := testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	w.sql, w.worker = db.Owner, db.Service(t)
-	t.Cleanup(func() {
-		ctx := context.Background()
-		for i := range durable.Partitions {
-			if keys, _ := w.redis.Keys(ctx, durable.Prefix(w.dep, i)+"*").Result(); len(keys) > 0 {
-				w.redis.Del(ctx, keys...)
-			}
-		}
-		_ = w.redis.Close()
-	})
+	t.Cleanup(func() { _ = w.redis.Close() })
+	testredis.Clean(t, w.redis, w.dep)
 	w.exec(`INSERT INTO users (id) VALUES ('u')`)
 	w.exec(`INSERT INTO topics (id, user_id, status, metadata) VALUES ('tpc', 'u', 'running',
 		'{"runningOperation":{"operationId":"op"},"loopBranch":{"id":"b","activeTurnId":"op","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
@@ -157,6 +209,9 @@ func (w *world) is(want, sql string, args ...any) {
 }
 
 func (w *world) Call(ctx context.Context, r *Request, receive func(provider.Event) error) (*provider.Completion, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	for _, piece := range w.pieces {
 		if err := receive(piece); err != nil {
 			return nil, err
@@ -174,7 +229,13 @@ func (w *world) Call(ctx context.Context, r *Request, receive func(provider.Even
 
 func (w *world) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
 	if r.GetInternal() {
+		if err := w.asked(ctx); err != nil {
+			return err
+		}
 		return w.internal(r, receive)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	w.mu.Lock()
 	w.calls = append(w.calls, r)
@@ -184,6 +245,21 @@ func (w *world) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, r
 		return connect.NewError(connect.CodeNotFound, errors.New("no tool "+r.GetApiName()))
 	}
 	return run(ctx, r, receive)
+}
+
+func (w *world) RelayModelCall(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	w.mu.Lock()
+	next := w.devices[min(len(w.relays), len(w.devices)-1)]
+	w.relays = append(w.relays, r)
+	w.mu.Unlock()
+	return next(ctx, r, receive)
+}
+
+// free reports whether no turn holds the newest worker.
+func (w *world) free() bool {
+	w.latest.mu.Lock()
+	defer w.latest.mu.Unlock()
+	return len(w.latest.running) == 0
 }
 
 // internal is what the host does for the engine itself.
@@ -254,7 +330,10 @@ func (w *world) OnTurnEvent(_ context.Context, event *loopv1.TurnEvent) error {
 	return nil
 }
 
-func (w *world) Allowed(context.Context, *loopv1.StartRequest) (string, error) {
+func (w *world) Allowed(ctx context.Context, _ *loopv1.StartRequest) (string, error) {
+	if err := w.asked(ctx); err != nil {
+		return "", err
+	}
 	if w.allowing != nil {
 		w.allowing()
 	}
@@ -310,7 +389,7 @@ func (w *world) Settle(_ context.Context, ended *loopv1.TurnEvent) error {
 }
 
 func (w *world) ledger(release string) *ledger.Ledger {
-	return ledger.New(w.redis, ledger.Config{Deployment: w.dep, Worker: fmt.Sprintf("w%d", w.engines.Add(1)), Release: release})
+	return ledger.New(w.redis, ledger.Config{Deployment: w.dep, Worker: fmt.Sprintf("w%d", w.engines.Add(1)), Release: release, Objects: w.objects})
 }
 
 type testLog struct{ t *testing.T }
@@ -327,43 +406,53 @@ type frail struct {
 }
 
 func (f *frail) around(ctx context.Context, change func() error) error {
-	hit := func() bool {
-		f.w.mu.Lock()
-		defer f.w.mu.Unlock()
-		f.w.changes++
-		if f.w.changes == f.w.cut {
-			f.w.power()
-			if f.w.revive {
-				go f.w.engine()
-			}
-			return true
-		}
-		return false
-	}
-	if hit() {
+	if f.w.hit() {
 		return ctx.Err()
 	}
 	err := change()
-	if err == nil && hit() {
+	if err == nil && f.w.hit() {
 		return ctx.Err()
 	}
 	return err
 }
 
-func (f *frail) SaveAnswer(ctx context.Context, t store.Turn, a store.Answer, p *store.Progress, r []store.NewTool) error {
-	return f.around(ctx, func() error { return f.Store.SaveAnswer(ctx, t, a, p, r) })
+// hit counts one more moment, and reports whether the power went off in it.
+func (w *world) hit() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.changes++
+	if w.changes != w.cut {
+		return false
+	}
+	w.power()
+	if w.revive {
+		go w.engine()
+	}
+	return true
 }
 
-func (f *frail) OpenAnswer(ctx context.Context, t store.Turn, a store.NewAnswer) error {
-	return f.around(ctx, func() error { return f.Store.OpenAnswer(ctx, t, a) })
+// asked is a moment in which the worker waits for somebody.
+func (w *world) asked(ctx context.Context) error {
+	if ctx.Err() == nil && w.everywhere {
+		w.hit()
+	}
+	return ctx.Err()
+}
+
+func (f *frail) SaveAnswer(ctx context.Context, t store.Turn, a store.Answer, p *store.Progress) error {
+	return f.around(ctx, func() error { return f.Store.SaveAnswer(ctx, t, a, p) })
+}
+
+func (f *frail) OpenAnswer(ctx context.Context, t store.Turn, a store.NewAnswer, p *store.Progress) error {
+	return f.around(ctx, func() error { return f.Store.OpenAnswer(ctx, t, a, p) })
 }
 
 func (f *frail) OpenTools(ctx context.Context, t store.Turn, parent string, tools []store.NewTool) error {
 	return f.around(ctx, func() error { return f.Store.OpenTools(ctx, t, parent, tools) })
 }
 
-func (f *frail) FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress, next *store.NewAnswer) error {
-	return f.around(ctx, func() error { return f.Store.FinishTool(ctx, t, r, p, next) })
+func (f *frail) FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress) error {
+	return f.around(ctx, func() error { return f.Store.FinishTool(ctx, t, r, p) })
 }
 
 func (f *frail) Decide(ctx context.Context, t store.Turn, d store.Decision) error {
@@ -394,15 +483,22 @@ func (f *frail) FinishGroup(ctx context.Context, t store.Turn, id, summary strin
 
 // engine starts a worker. leave drains it, kill ends it like a power cut.
 func (w *world) engine() (leave, kill func()) {
+	var after func(time.Duration) <-chan time.Time
+	if w.quick {
+		after = func(time.Duration) <-chan time.Time { return time.After(0) }
+	}
 	e := New(w.ledger(""), Config{
+		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
 		Names: rules.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
-		Log: slog.New(slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Metrics: w.counted, Log: slog.New(both{
+			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
+		}),
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	w.mu.Lock()
-	w.power = cancel
+	w.power, w.latest = cancel, e
 	w.mu.Unlock()
 	go func() {
 		e.Run(ctx)
@@ -445,9 +541,9 @@ func (w *world) start(r *loopv1.StartRequest) {
 	if w.recorder != nil {
 		r.Trace = &loopv1.TracePolicy{Record: true, Prefix: "agent-traces/v1/" + strings.Repeat("0", 64) + "/" + digestOf(r.GetTurnId()) + "/"}
 	}
-	body, err := proto.Marshal(r)
+	head, content, err := Divide(r)
 	w.ok(err)
-	_, err = w.ledger("").Start(context.Background(), r.GetTurnId(), "tpc", "u", r.GetToolset().GetCatalogHash(), body)
+	_, err = w.ledger("").Start(context.Background(), ledger.Request{Turn: r.GetTurnId(), Owner: "tpc", Group: "u", Catalog: r.GetToolset().GetCatalogHash(), Start: head, Content: content})
 	w.ok(err)
 }
 
@@ -484,6 +580,8 @@ func (w *world) try(s *loopv1.SignalRequest) ledger.Status {
 		}
 	case *loopv1.SignalRequest_ToolResult:
 		kind.Kind, kind.Subject = ledger.Result, k.ToolResult.GetDispatchId()
+	case *loopv1.SignalRequest_ClientReady:
+		kind.Kind, kind.Subject = ledger.Ready, k.ClientReady.GetCallId()
 	case *loopv1.SignalRequest_ToolInput:
 		kind.Kind, kind.Subject = ledger.Input, k.ToolInput.GetDispatchId()
 	default:
@@ -582,7 +680,16 @@ func (w *world) equal(got, want any) {
 }
 
 func digestOf(id string) string {
-	return strings.TrimPrefix(durable.TurnKey("x", id), durable.Prefix("x", durable.Partition(id))+"turn:")
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
+
+// die ends the lease of the turn, as if its worker had been killed long ago.
+func (w *world) die() {
+	w.t.Helper()
+	head := ledger.HeadKey(w.dep, "op")
+	w.ok(w.redis.HSet(context.Background(), head, "leaseUntil", 0).Err())
+	testredis.Due(w.t, w.redis, ledger.Lists(w.redis, w.dep).Key("due"), "due", head, "op", 1)
 }
 
 // rows is everything the turn left in the database, without the times.

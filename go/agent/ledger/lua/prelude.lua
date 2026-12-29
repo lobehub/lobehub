@@ -1,18 +1,26 @@
--- Every key belongs to one partition, so a script can change a turn and the
--- indexes that lead to it together. Nothing a running turn needs expires.
-local head, parts, inbox, steers, events = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
-local due, index, outbox, workers = KEYS[6], KEYS[7], KEYS[8], KEYS[9]
-local trace, items, traces, upload, ongoing, ended, final = KEYS[10], KEYS[11], KEYS[12], KEYS[13], KEYS[15], KEYS[16], KEYS[17]
-local id = ARGV[1]
-local t = redis.call("TIME")
-local now = t[1] * 1000 + math.floor(t[2] / 1000)
+-- All keys belong to one turn, and only its own record decides about it. The
+-- lists "due" and "outbox" follow, see the agenda package. Nothing that a running
+-- turn needs expires.
+local head, parts, inbox, steers, events, trace, items = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7]
+-- What is left of a turn that ended goes by itself when its deletion got lost.
+-- The watchdog renews this while the turn is listed.
+local leftover = 86400000
 local function get(field) return redis.call("HGET", head, field) end
 local function number(field) return tonumber(get(field) or "0") end
 local function set(...) redis.call("HSET", head, ...) end
-local function wake(at) redis.call("ZADD", due, at, id) end
+local function wake(at) remind(head, "due", at) end
 local function announce(event)
   redis.call("RPUSH", events, event)
-  redis.call("ZADD", outbox, "NX", now, id)
+  first(head, "outbox", now)
+end
+local function fade()
+  for _, key in ipairs({head, inbox, steers, events}) do redis.call("PEXPIRE", key, leftover) end
+end
+-- The same change again: the lists may not have followed the first time.
+local function repeated()
+  for _, list in ipairs({"due", "outbox"}) do
+    if (due(head, list) or now + 1) <= now then remind(head, list, now) end
+  end
 end
 -- Whoever took the lease over holds another token and a higher epoch.
 local function owned(token, epoch)

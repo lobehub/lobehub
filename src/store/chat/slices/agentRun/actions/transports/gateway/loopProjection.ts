@@ -4,6 +4,14 @@ import { z } from 'zod';
 const history = z.object({ historyRev: z.number().int().nonnegative() });
 const turn = z.object({ openCalls: z.array(z.string()).optional(), status: z.string().min(1) });
 
+/**
+ * How far a view is within its epoch. The worker that has a turn numbers its
+ * changes. A turn that waits or has ended runs nowhere, so its view has no
+ * number, and it is past everything that epoch showed.
+ */
+export const viewPosition = ({ status, viewSeq }: LoopViewSnapshot) =>
+  viewSeq === 0 && status !== 'running' ? Infinity : viewSeq;
+
 /** A projection is valid for exactly one authorized scope and one snapshot. */
 export class LoopProjection {
   readonly #versions = new Map<string, number>();
@@ -35,7 +43,7 @@ export class LoopProjection {
     )
       return true;
     if (event.generation !== view.generation || event.epoch !== view.epoch) return false;
-    if (event.viewSeq <= view.viewSeq) return true;
+    if (event.viewSeq <= viewPosition(view)) return true;
     if (event.baseRev !== view.historyRev || event.viewSeq !== view.viewSeq + 1) return false;
 
     const versionKey = event.kind + '/' + event.entity;

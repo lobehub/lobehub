@@ -6,7 +6,7 @@ import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { createLoopClient, type LoopClient, LoopRequestError } from '@/services/agentLoop';
 import { closeLoopTiming, loopFrame, loopSocketReady } from '@/utils/loopBrowserTiming';
 
-import { LoopProjection, parseLoopEvent } from './loopProjection';
+import { LoopProjection, parseLoopEvent, viewPosition } from './loopProjection';
 import { LoopText } from './loopText';
 
 const maxPending = 128;
@@ -27,7 +27,7 @@ const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
   if (a.generation !== b.generation) return a.generation < b.generation;
   if (a.epoch !== b.epoch) return a.epoch < b.epoch;
   // A turn that waits no longer reports the revision it reached.
-  return a.viewSeq < b.viewSeq;
+  return viewPosition(a) < viewPosition(b);
 };
 
 /**
@@ -38,6 +38,10 @@ const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
 export class LoopSubscription {
   /** The turn waits for a person. As on the previous engine, nothing more is streamed until then. */
   onParked?: () => void;
+  /** The turn waits for a client that can call its model. It goes on in this stream. */
+  onClientWait?: () => void;
+  /** A model that only a device of the user reaches has to be called, or no longer is. */
+  onModelCall?: (event: AgentStreamEvent) => void;
   /** A call that a window of the user has to run. */
   onToolCall?: (call: LoopOpenCall) => void;
   #projection?: LoopProjection;
@@ -53,6 +57,7 @@ export class LoopSubscription {
   #attempts = 0;
   #resync = false;
   #waits: boolean;
+  #waitsForClient = false;
   /** Calls the view was read for. Reading it again for the same one brings nothing new. */
   readonly #sought = new Set<string>();
 
@@ -78,6 +83,8 @@ export class LoopSubscription {
   dispose = () => {
     closeLoopTiming(this.operationId);
     this.onParked = undefined;
+    this.onClientWait = undefined;
+    this.onModelCall = undefined;
     this.onToolCall = undefined;
     this.#abort.abort();
     clearTimeout(this.#retry);
@@ -114,7 +121,11 @@ export class LoopSubscription {
       if (own && call.success) this.onToolCall?.(call.data);
       return;
     }
-    if (event.type === 'llm_execute') return;
+    // Those of a sub-agent come over the stream of its parent, too.
+    if (event.type === 'llm_execute' || event.type === 'llm_cancel') {
+      this.onModelCall?.(event);
+      return;
+    }
     if (event.operationId && event.operationId !== this.operationId) {
       if (event.type !== 'loop_view') this.emit(event);
       return;
@@ -232,6 +243,9 @@ export class LoopSubscription {
       return;
     }
     if (view?.status === 'waiting_for_human' && this.#waits) this.onParked?.();
+    const waitedForClient = this.#waitsForClient;
+    this.#waitsForClient = view?.status === 'waiting_for_client';
+    if (this.#waitsForClient && !waitedForClient) this.onClientWait?.();
     for (const call of view?.openCalls ?? [])
       if (call.kind === 'tool_execute') this.onToolCall?.(call);
     if (this.#projection?.unknownCalls.some((id) => !this.#sought.has(id))) this.refresh();

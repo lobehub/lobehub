@@ -3,10 +3,13 @@ package device
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strconv"
 
 	"github.com/coder/websocket"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
 // The route contains no raw device ID, bearer token, result or arguments.
@@ -34,20 +37,23 @@ end
 
 var claimRoute = redis.NewScript(connected + `
 local newer = false
+-- What it replaces is told by the caller: here a channel would have to be in the
+-- slot of the device as well.
 each(function(field, raw)
   if not live(field) then redis.call('HDEL', KEYS[1], field, field .. ':until')
-  elseif cjson.decode(raw).Version > tonumber(ARGV[6]) then newer = true end
+  elseif cjson.decode(raw).Version > tonumber(ARGV[4]) then newer = true end
 end)
-if newer then return 0 end
-local current = redis.call('HGET', KEYS[1], ARGV[7])
+if newer then return {} end
+local current = redis.call('HGET', KEYS[1], ARGV[5])
+local replaced = {'', ''}
 if current then
   local old = cjson.decode(current)
-  if old.Epoch >= tonumber(ARGV[2]) then return 0 end
-  redis.call('PUBLISH', ARGV[4] .. old.Hub, ARGV[5] .. ':' .. string.format('%.0f', old.Epoch))
+  if old.Epoch >= tonumber(ARGV[2]) then return {} end
+  replaced = {old.Hub, string.format('%.0f', old.Epoch)}
 end
-redis.call('HSET', KEYS[1], ARGV[7], ARGV[1], ARGV[7] .. ':until', now + tonumber(ARGV[3]))
+redis.call('HSET', KEYS[1], ARGV[5], ARGV[1], ARGV[5] .. ':until', now + tonumber(ARGV[3]))
 redis.call('PEXPIRE', KEYS[1], ARGV[3])
-return 1`)
+return replaced`)
 
 // maintain checks a connection, and renews its lease when it gets one.
 var maintain = redis.NewScript(connected + `
@@ -72,11 +78,13 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 return redis.call('DEL', KEYS[1])`)
 
 func routeID(t Target) string                { return digest(indexKey(t, "")) }
-func (c *replicas) routeKey(t Target) string { return c.cfg.Namespace + "device:{" + routeID(t) + "}" }
+func (c *replicas) routeKey(t Target) string { return deviceKeys{c.cfg.Deployment, t}.of("routes") }
+
+// alias finds the gateway that has a session or a terminal. Whoever knows the ID
+// of a session can use it, so no name shows it.
 func (c *replicas) alias(kind, id string) string {
-	return c.cfg.Namespace + kind + ":" + digest([]byte(id))
+	return keys.Of(keys.Device, c.cfg.Deployment, kind, digest([]byte(id)))
 }
-func (c *replicas) kicks() string { return c.cfg.Namespace + "replace:" }
 
 // kick is what tells a gateway that a session lost its place.
 func (c *replicas) kick(s *session) string {
@@ -133,9 +141,12 @@ func (c *replicas) take(s *session) error {
 	ctx, stop := context.WithTimeout(s.ctx, routeTimeout)
 	defer stop()
 	key := c.routeKey(s.Target)
-	result, err := claimRoute.Run(ctx, c.cfg.DB, []string{key}, c.location(s), s.SessionEpoch, lease.Milliseconds(), c.kicks(), routeID(s.Target), s.RouteVersion, c.field(s)).Int()
-	if err != nil || result != 1 {
+	replaced, err := claimRoute.Run(ctx, c.cfg.DB, []string{key}, c.location(s), s.SessionEpoch, lease.Milliseconds(), s.RouteVersion, c.field(s)).StringSlice()
+	if err != nil || len(replaced) != 2 {
 		return errRouting
+	}
+	if replaced[0] != "" {
+		c.tell(ctx, s.Target, replaced[0], replaced[1])
 	}
 	if s.socket == nil {
 		if err = c.cfg.DB.Set(ctx, c.alias("session", s.id), c.cfg.InstanceID, lease).Err(); err != nil {
@@ -144,6 +155,18 @@ func (c *replicas) take(s *session) error {
 		}
 	}
 	return nil
+}
+
+// tell ends a connection of another gateway whose place was taken. Without this
+// it finds out when it renews its lease. The place is taken already, so a gateway
+// that stops still tells.
+func (c *replicas) tell(parent context.Context, t Target, hub, epoch string) {
+	ctx, stop := context.WithTimeout(context.WithoutCancel(parent), routeTimeout)
+	defer stop()
+	if err := c.cfg.DB.Publish(ctx, keys.Replaced(c.cfg.Deployment, hub), routeID(t)+":"+epoch).Err(); err != nil {
+		c.unheard.Add(1)
+		slog.Warn("cannot tell a gateway that a device connected again", "gateway", hub, "error", err)
+	}
 }
 
 func (h *Hub) current(s *session, renew bool) bool {
@@ -197,7 +220,7 @@ func (h *Hub) startRoutes() {
 	if c == nil {
 		return
 	}
-	events := c.cfg.DB.Subscribe(h.ctx, c.kicks()+c.cfg.InstanceID)
+	events := c.cfg.DB.Subscribe(h.ctx, keys.Replaced(c.cfg.Deployment, c.cfg.InstanceID))
 	start, stop := context.WithTimeout(h.ctx, routeTimeout)
 	_, _ = events.Receive(start)
 	stop()

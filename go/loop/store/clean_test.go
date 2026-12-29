@@ -100,7 +100,7 @@ func TestFilesBelongToTheirMessage(t *testing.T) {
 		('new', 'u', 'image/png', 'a', 1, 'a', 'message', NULL), ('sent', 'u', 'image/png', 'a', 1, 'a', 'message', 'q'),
 		('library', 'u', 'image/png', 'a', 1, 'a', 'library', NULL), ('old', 'u', 'image/png', 'a', 1, 'a', NULL, NULL),
 		('foreign', 'other', 'image/png', 'a', 1, 'a', 'message', NULL)`)
-	check(t, s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Files: []string{"new", "sent", "library", "old", "foreign"}}, &Progress{}, nil))
+	check(t, s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Files: []string{"new", "sent", "library", "old", "foreign"}}, &Progress{}))
 	same(t, s.read(t, `SELECT jsonb_agg(file_id ORDER BY file_id) FROM messages_files WHERE message_id = 'a1'`), `["library","new","old","sent"]`)
 	same(t, s.read(t, `SELECT jsonb_object_agg(id, ref_id) FROM files`), `{"new":"a1","sent":"q","library":null,"old":null,"foreign":null}`)
 }
@@ -122,7 +122,7 @@ func TestAFileWithNoStatedPurposeIsClaimed(t *testing.T) {
 	s.exec(t, `INSERT INTO knowledge_base_files (knowledge_base_id, file_id, user_id) VALUES ('kb', 'base', 'u')`)
 	s.exec(t, `INSERT INTO agents (id, user_id) VALUES ('agt_files', 'u')`)
 	s.exec(t, `INSERT INTO agents_files (agent_id, file_id, user_id) VALUES ('agt_files', 'agent', 'u')`)
-	check(t, s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Files: []string{"fresh", "kept", "chosen", "base", "agent", "folder"}}, &Progress{}, nil))
+	check(t, s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Files: []string{"fresh", "kept", "chosen", "base", "agent", "folder"}}, &Progress{}))
 	same(t, s.read(t, `SELECT jsonb_agg(id) FROM files WHERE ref_id IS NOT NULL OR ref_type <> 'library'`), `["fresh"]`)
 	same(t, s.read(t, `SELECT jsonb_build_array(ref_type, ref_id, metadata) FROM files WHERE id = 'fresh'`), `["message","a1",{"path":"p"}]`)
 }
@@ -138,7 +138,7 @@ func TestCutTextDoesNotFailAWrite(t *testing.T) {
 	check(t, s.SaveAnswer(t.Context(), turn, Answer{
 		ID: "a1", Content: &half, Tools: json.RawMessage(`[{"id":"call\ud83d\u0000","arguments":"\ud83d"}]`),
 		Reasoning: cut, Search: cut, Usage: cut, Error: cut, Metadata: cut,
-	}, &Progress{}, nil))
+	}, &Progress{}))
 	check(t, s.OpenTools(t.Context(), turn, "a1", []NewTool{{
 		ID: "t1", CallID: "call\xed\xa0\xbd\x00", Identifier: half, APIName: half, Arguments: half, Content: half,
 		Metadata: cut, Intervention: cut, State: cut, Error: cut,
@@ -146,7 +146,8 @@ func TestCutTextDoesNotFailAWrite(t *testing.T) {
 	same(t, s.read(t, `SELECT jsonb_agg(tool_call_id = (SELECT tools -> 0 ->> 'id' FROM messages WHERE id = 'a1')) FROM message_plugins`), `[true]`)
 	check(t, s.FinishTool(t.Context(), turn, ToolOutcome{
 		ID: "t1", Content: half, Metadata: cut, State: cut, ReplaceState: true, Error: cut, Intervention: cut,
-	}, Progress{}, &NewAnswer{ID: "a2", ParentID: "t1", Metadata: cut}))
+	}, Progress{}))
+	check(t, s.OpenAnswer(t.Context(), turn, NewAnswer{ID: "a2", ParentID: "t1", Metadata: cut}, nil))
 	same(t, s.read(t, `SELECT jsonb_build_array(p.state, p.error, p.intervention, m.metadata, a.metadata) FROM message_plugins p JOIN messages m USING (id), messages a WHERE a.id = 'a2'`),
 		"["+want+","+want+","+want+","+want+","+want+"]")
 	check(t, s.AddUserMessages(t.Context(), turn, []UserMessage{{ID: "u2", Content: half, Metadata: cut, Editor: cut}}))

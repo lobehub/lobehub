@@ -775,7 +775,7 @@ export class AgentRuntimeService {
     return setupLocalExecutionCallback(this.context, ...args);
   }
 
-  private resolveLlmExecutor(...args: MethodArgs<typeof resolveLlmExecutor>) {
+  resolveLlmExecutor(...args: MethodArgs<typeof resolveLlmExecutor>) {
     return resolveLlmExecutor(this.context, ...args);
   }
 

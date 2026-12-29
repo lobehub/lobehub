@@ -1,10 +1,8 @@
 'use client';
 
-import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import {
   Block,
   confirmModal,
-  copyToClipboard,
   type DropdownItem,
   Flexbox,
   Icon,
@@ -12,49 +10,35 @@ import {
   Text,
   toast,
 } from '@lobehub/ui';
-import {
-  Clock3Icon,
-  Copy,
-  ExternalLink,
-  Folder,
-  Hash,
-  Maximize2,
-  PencilLine,
-  Pin,
-  PinOff,
-  Share2,
-  Trash,
-  Wand2,
-} from 'lucide-react';
+import { Clock3Icon, Maximize2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useParams } from 'react-router';
 
 import { useAuthorInfo } from '@/business/client/hooks/useAuthorInfo';
-import { useTopicBugReportMenuItem } from '@/business/client/hooks/useTopicBugReportMenuItem';
-import { openRenameModal } from '@/components/RenameModal';
 import { DOCUMENT_HISTORY_QUERY_LIST_LIMIT } from '@/const/documentHistory';
-import { isDesktop } from '@/const/version';
-import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
-import { confirmRemoveTopic } from '@/features/DeleteTopicConfirm';
-import { useFavoriteMenuItem } from '@/features/Favorites';
 import { openDocumentCompareModal } from '@/features/PageEditor/History/CompareModal';
 import { formatHistoryAbsoluteTime } from '@/features/PageEditor/History/formatHistoryDate';
+import {
+  useTopicActions,
+  useTopicInspectItems,
+  useTopicMenu,
+  useTopicOpenItems,
+} from '@/features/TopicMenu';
 import type {
   DocumentHistoryListItem,
   DocumentHistorySaveSource,
 } from '@/server/routers/lambda/_schema/documentHistory';
 import { documentService } from '@/services/document';
+import { useAgentStore } from '@/store/agent';
+import { agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useDocumentStore } from '@/store/document';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
-import { isMobileSurface } from '@/utils/mobileSurface';
 
 interface TopicInfoHeaderProps {
   authorName: string;
@@ -83,15 +67,8 @@ const TopicInfoHeader = ({ authorName, title, updatedAtLabel }: TopicInfoHeaderP
   </Block>
 );
 
-interface UseMenuOptions {
-  /**
-   * Share entry for the topic. Passed only where Share is not already a header
-   * button (inside a workspace, where comments take that slot).
-   */
-  share?: { disabled?: boolean; onClick: () => void };
-}
-
-export const useMenu = ({ share }: UseMenuOptions = {}): {
+/** The shared topic menu, plus what applies to the conversation while it is open. */
+export const useMenu = (): {
   menuHeader?: ReactNode;
   menuItems: () => DropdownItem[];
 } => {
@@ -103,20 +80,12 @@ export const useMenu = ({ share }: UseMenuOptions = {}): {
     systemStatusSelectors.wideScreen(s),
     s.toggleWideScreen,
   ]);
-  const openTopicInNewWindow = useGlobalStore((s) => s.openTopicInNewWindow);
 
   const { agentId: activeAgentId, threadId, topicId: routeTopicId } = useAgentContext();
   const activeTopic = useChatStore((s) =>
     routeTopicId ? topicSelectors.getTopicById(routeTopicId)(s) : undefined,
   );
   const workingDirectory = useChatStore(topicSelectors.getTopicWorkingDirectory(routeTopicId));
-  const [autoRenameTopicTitle, favoriteTopic, removeTopic, updateTopicTitle] = useChatStore((s) => [
-    s.autoRenameTopicTitle,
-    s.favoriteTopic,
-    s.removeTopic,
-    s.updateTopicTitle,
-  ]);
-
   const { docId } = useParams<{ docId?: string }>();
   const compareInstanceRef = useRef<ModalInstance | null>(null);
 
@@ -212,30 +181,26 @@ export const useMenu = ({ share }: UseMenuOptions = {}): {
   const authorInfo = useAuthorInfo(activeTopic?.userId);
 
   const topicId = activeTopic?.id;
-  // A guest's Channel run belongs to the guest: nothing here may change, share or delete it.
-  const canEditTopic = !useGuestRun(topicId);
   const topicTitle = activeTopic?.title ?? '';
-  const isFavorite = !!activeTopic?.favorite;
-  // `isFavorite` above is the topic's Pin; this adds it to the home sidebar's
-  // Favorites section. No star button owns the hotkey here, so none is shown.
-  const favoriteMenuItem = useFavoriteMenuItem(
-    topicId && activeAgentId
-      ? {
-          path: AGENT_CHAT_TOPIC_URL(activeAgentId, topicId),
-          snapshotReady: !!topicTitle && topicTitle !== '...',
-          targetId: topicId,
-          title: topicTitle,
-          type: 'topic',
-        }
-      : undefined,
-    { showHotkey: false },
+  const isCompleted = activeTopic?.status === 'completed';
+  const isHeterogeneous = useAgentStore(
+    (s) =>
+      !!activeAgentId &&
+      !!agentSelectors.getAgentConfigById(activeAgentId)(s)?.agencyConfig?.heterogeneousProvider,
   );
 
-  const enableTopicBugReport = useUserStore(labPreferSelectors.enableTopicBugReport);
-  const bugReportItem = useTopicBugReportMenuItem({
+  const actions = useTopicActions({
     agentId: activeAgentId,
+    id: topicId,
+    isCompleted,
+    title: topicTitle,
+  });
+  const { newWindow } = useTopicOpenItems({ agentId: activeAgentId, id: topicId });
+  const inspectItems = useTopicInspectItems({
+    agentId: activeAgentId,
+    id: topicId,
+    isHeterogeneous,
     threadId: threadId ?? undefined,
-    topicId,
   });
 
   const menuHeader = useMemo<ReactNode | undefined>(() => {
@@ -264,185 +229,45 @@ export const useMenu = ({ share }: UseMenuOptions = {}): {
     );
   }, [activeTopic?.updatedAt, authorInfo?.fullName, topicId, t]);
 
-  const menuItems = useCallback((): DropdownItem[] => {
-    const items: DropdownItem[] = [];
-
-    if (topicId && canEditTopic) {
-      items.push(
-        {
-          icon: <Icon icon={isFavorite ? PinOff : Pin} />,
-          key: 'favorite',
-          label: t(isFavorite ? 'actions.unpin' : 'actions.pin', { ns: 'topic' }),
-          onClick: () => {
-            favoriteTopic(topicId, !isFavorite);
-          },
-        },
-        ...(favoriteMenuItem ? [favoriteMenuItem] : []),
-        { type: 'divider' as const },
-        {
-          icon: <Icon icon={Wand2} />,
-          key: 'autoRename',
-          label: t('actions.autoRename', { ns: 'topic' }),
-          onClick: () => {
-            autoRenameTopicTitle(topicId);
-          },
-        },
-        {
-          icon: <Icon icon={PencilLine} />,
-          key: 'rename',
-          label: t('rename', { ns: 'common' }),
-          onClick: () => {
-            openRenameModal({
-              defaultValue: topicTitle,
-              description: t('renameModal.description', { ns: 'topic' }),
-              onSave: async (newTitle) => {
-                await updateTopicTitle(topicId, newTitle);
+  const placeItems = useCallback(
+    (): DropdownItem[] => [
+      ...(pathname.startsWith('/popup') ? [] : newWindow),
+      ...(docId
+        ? [
+            {
+              icon: <Icon icon={Clock3Icon} />,
+              key: 'open-document-compare',
+              label: t('pageEditor.history.compareTitle', { ns: 'file' }),
+              onClick: () => {
+                void openCompareModal();
               },
-              title: t('renameModal.title', { ns: 'topic' }),
-            });
-          },
-        },
-        { type: 'divider' as const },
-      );
+            },
+          ]
+        : []),
+      {
+        checked: wideScreen,
+        icon: <Icon icon={Maximize2} />,
+        key: 'full-width',
+        label: t('viewMode.fullWidth'),
+        onCheckedChange: toggleWideScreen,
+        type: 'switch',
+      },
+      ...inspectItems,
+    ],
+    [docId, inspectItems, newWindow, openCompareModal, pathname, t, toggleWideScreen, wideScreen],
+  );
 
-      if (share) {
-        items.push({
-          disabled: share.disabled,
-          icon: <Icon icon={Share2} />,
-          key: 'share',
-          label: t('share', { ns: 'common' }),
-          onClick: share.onClick,
-        });
-      }
-    }
-
-    if (topicId) {
-      if (isDesktop && activeAgentId && !pathname.startsWith('/popup')) {
-        items.push({
-          icon: <Icon icon={ExternalLink} />,
-          key: 'openInNewWindow',
-          label: t('actions.openInNewWindow', { ns: 'topic' }),
-          onClick: () => {
-            openTopicInNewWindow(activeAgentId, topicId);
-          },
-        });
-      }
-
-      const mobile = isMobileSurface();
-      const hasWorkingDirectoryCopy = isDesktop && Boolean(workingDirectory);
-      const groupCopy = !mobile && hasWorkingDirectoryCopy;
-      const copyItems: DropdownItem[] = [
-        {
-          icon: <Icon icon={Hash} />,
-          key: 'copySessionId',
-          label: groupCopy
-            ? t('actions.copyMenu.topicId', { ns: 'topic' })
-            : t('actions.copySessionId', { ns: 'topic' }),
-          onClick: async () => {
-            await copyToClipboard(topicId);
-            toast.success(t('actions.copySessionIdSuccess', { ns: 'topic' }));
-          },
-        },
-        ...(hasWorkingDirectoryCopy && workingDirectory
-          ? [
-              {
-                icon: <Icon icon={Folder} />,
-                key: 'copyWorkingDirectory',
-                label: groupCopy
-                  ? t('actions.copyMenu.workingDirectory', { ns: 'topic' })
-                  : t('actions.copyWorkingDirectory', { ns: 'topic' }),
-                onClick: async () => {
-                  await copyToClipboard(workingDirectory);
-                  toast.success(t('actions.copyWorkingDirectorySuccess', { ns: 'topic' }));
-                },
-              },
-            ]
-          : []),
-      ];
-
-      items.push(
-        ...(groupCopy
-          ? [
-              {
-                children: copyItems,
-                icon: <Icon icon={Copy} />,
-                key: 'copy',
-                label: t('copy', { ns: 'common' }),
-              },
-            ]
-          : copyItems),
-        ...(enableTopicBugReport && bugReportItem ? [bugReportItem] : []),
-        { type: 'divider' as const },
-      );
-    }
-
-    if (docId) {
-      items.push(
-        {
-          icon: <Icon icon={Clock3Icon} />,
-          key: 'open-document-compare',
-          label: t('pageEditor.history.compareTitle', { ns: 'file' }),
-          onClick: () => {
-            void openCompareModal();
-          },
-        },
-        { type: 'divider' as const },
-      );
-    }
-
-    items.push({
-      checked: wideScreen,
-      icon: <Icon icon={Maximize2} />,
-      key: 'full-width',
-      label: t('viewMode.fullWidth'),
-      onCheckedChange: toggleWideScreen,
-      type: 'switch',
-    });
-
-    if (topicId && canEditTopic) {
-      items.push(
-        { type: 'divider' as const },
-        {
-          danger: true,
-          icon: <Icon icon={Trash} />,
-          key: 'delete',
-          label: t('delete', { ns: 'common' }),
-          onClick: () => {
-            void confirmRemoveTopic({
-              onConfirm: async (removeFiles) => {
-                await removeTopic(topicId, removeFiles);
-              },
-              topicIds: [topicId],
-            });
-          },
-        },
-      );
-    }
-
-    return items;
-  }, [
-    topicId,
-    canEditTopic,
-    topicTitle,
-    bugReportItem,
-    enableTopicBugReport,
-    isFavorite,
-    favoriteMenuItem,
-    share,
-    activeAgentId,
-    pathname,
+  const menuItems = useTopicMenu({
+    actions,
+    agentId: activeAgentId,
+    id: topicId,
+    isCompleted,
+    isPinned: !!activeTopic?.favorite,
+    placeItems,
+    threadId,
+    title: topicTitle,
     workingDirectory,
-    wideScreen,
-    docId,
-    autoRenameTopicTitle,
-    favoriteTopic,
-    openTopicInNewWindow,
-    removeTopic,
-    updateTopicTitle,
-    toggleWideScreen,
-    openCompareModal,
-    t,
-  ]);
+  });
 
   return { menuHeader, menuItems };
 };

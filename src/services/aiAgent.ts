@@ -570,10 +570,11 @@ class AiAgentService {
 
   /** Runs parked in `waiting_for_client`, waiting for a client to run their LLM call. */
   /** Runs parked for a client, narrowed to `providers` (the ones this client can run). */
-  async listClientLlmWaits(providers?: string[]): Promise<ClientLlmWaitItem[]> {
-    return await lambdaClient.aiAgent.listClientLlmWaits.query(
-      providers ? { providers } : undefined,
-    );
+  async listClientLlmWaits(
+    client: Partial<Pick<ExecAgentLlmExecutor, 'capabilities' | 'providers'>> = {},
+  ): Promise<ClientLlmWaitItem[]> {
+    const { capabilities, providers } = client;
+    return await lambdaClient.aiAgent.listClientLlmWaits.query({ capabilities, providers });
   }
 
   /** Continue a run parked in `waiting_for_client`, with this client as its executor. */

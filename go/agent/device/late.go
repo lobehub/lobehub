@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/lobehub/lobehub/go/agent/agenda"
 	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/agent/keys"
 )
 
 func (h *Hub) detach(r record) error {
@@ -33,23 +36,36 @@ func (h *Hub) wakeLate() {
 	}
 }
 
+// lateResults has the list of the results that go to LobeHub on their own. A
+// result is on it before it is recorded, so nobody has to look for lost ones.
+func lateResults(db *redis.Client, deployment string) agenda.Book {
+	return agenda.Book{DB: db, Key: func(list string) string { return keys.Of(keys.Device, deployment, list) }}
+}
+
+// expectTime is when somebody looks whether an expected result was recorded.
+const expectTime = time.Minute
+
+func expectLate(ctx context.Context, lists agenda.Book, late string) error {
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	now, err := lists.DB.Time(ctx).Result()
+	if err != nil {
+		return err
+	}
+	return lists.DB.ZAddNX(ctx, lists.Key("due"), redis.Z{Score: float64(now.Add(expectTime).UnixMilli()), Member: late}).Err()
+}
+
 // Only one replica delivers a callback at a time. The lease is deliberately
 // independent of device session ownership. A failed sender never deletes the
 // callback, including after the original dispatch has expired.
-var leaseReceipt = redis.NewScript(redisNow + `
-local key = ARGV[1]
-if key == '' then
-  key = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', now, 'LIMIT', 0, 1)[1]
-  if not key then return nil end
-end
-local raw = redis.call('HGET', KEYS[1], key)
+var leaseReceipt = agenda.Script("", `
+local raw = redis.call('HGET', KEYS[1], 'result')
 if not raw then return nil end
-local untilMs = tonumber(redis.call('HGET', KEYS[3], key) or '0')
-if untilMs > now then return nil end
-redis.call('HSET', KEYS[3], key, now + ARGV[3])
-redis.call('HSET', KEYS[4], key, ARGV[2])
-redis.call('ZADD', KEYS[2], now + ARGV[3], key)
-return {key,raw}
+if tonumber(redis.call('HGET', KEYS[1], 'until') or '0') > now then return nil end
+if ARGV[3] ~= '1' and (due(KEYS[1], 'due') or 0) > now then return nil end
+redis.call('HSET', KEYS[1], 'until', now + ARGV[2], 'lease', ARGV[1])
+remind(KEYS[1], 'due', now + ARGV[2])
+return raw
 `)
 
 const (
@@ -59,33 +75,31 @@ const (
 
 // A failed delivery waits twice as long each time. The callback itself stays
 // until the host answers.
-var finishReceipt = redis.NewScript(redisNow + `
-if redis.call('HGET', KEYS[4], ARGV[1]) ~= ARGV[2] then return 0 end
-redis.call('HDEL', KEYS[3], ARGV[1])
-redis.call('HDEL', KEYS[4], ARGV[1])
-if ARGV[3] ~= '' and redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then
-  local failures = redis.call('HINCRBY', KEYS[5], ARGV[1], 1)
-  local delay = math.min(tonumber(ARGV[3]) * 2 ^ math.min(failures - 1, 30), tonumber(ARGV[4]))
-  redis.call('ZADD', KEYS[2], now + delay, ARGV[1])
+var finishReceipt = agenda.Script("", `
+if redis.call('HGET', KEYS[1], 'lease') ~= ARGV[1] then return 0 end
+redis.call('HDEL', KEYS[1], 'lease', 'until')
+if ARGV[2] ~= '' then
+  local failures = redis.call('HINCRBY', KEYS[1], 'failures', 1)
+  remind(KEYS[1], 'due', now + math.min(tonumber(ARGV[2]) * 2 ^ math.min(failures - 1, 30), tonumber(ARGV[3])))
 else
-  redis.call('HDEL', KEYS[5], ARGV[1])
-  redis.call('HDEL', KEYS[1], ARGV[1])
-  redis.call('ZREM', KEYS[2], ARGV[1])
+  dismiss(KEYS[1], 'due')
+  redis.call('DEL', KEYS[1])
 end
 return 1
 `)
 
-func (h *Hub) deliverReceipt(prefix, direct string) (string, bool) {
+// deliverReceipt sends a late result unless somebody else does. Without now it
+// must be due.
+func (h *Hub) deliverReceipt(late string, now bool) (string, bool) {
 	token := rand.Text()
-	keys := []string{prefix + "callbacks", prefix + "due", prefix + "leased", prefix + "leases", prefix + "retries"}
-	res, err := leaseReceipt.Run(h.ctx, h.db, keys, direct, token, (handshakeTimeout + 2*durable.Timeout).Milliseconds()).Slice()
-	if err != nil || len(res) != 2 {
+	lists := lateResults(h.db, h.cfg.DeploymentID)
+	reply, err := lists.Run(h.ctx, leaseReceipt, []string{late}, late, token, (handshakeTimeout + 2*durable.Timeout).Milliseconds(), now)
+	if err != nil && !errors.Is(err, agenda.ErrBehind) {
 		return "retry", false
 	}
-	key, ok := res[0].(string)
-	raw, valid := res[1].(string)
+	raw, ok := reply.(string)
 	var rec record
-	if !ok || !valid || json.Unmarshal([]byte(raw), &rec) != nil || h.keys(rec.Target).dispatch(rec.DispatchID) != key || rec.Outcome.Status != "completed" {
+	if !ok || json.Unmarshal([]byte(raw), &rec) != nil || h.keys(rec.Target).late(rec.DispatchID) != late || rec.Outcome.Status != "completed" {
 		return "retry", false
 	}
 	state := h.deliver(rec, rec.Outcome.Result)
@@ -100,27 +114,41 @@ func (h *Hub) deliverReceipt(prefix, direct string) (string, bool) {
 	}
 	// Return a failed callback to the pool during graceful drain too. A
 	// hard crash is recovered through the lease deadline.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(h.ctx), durable.Timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(h.ctx), 2*durable.Timeout)
 	defer cancel()
-	_, _ = finishReceipt.Run(ctx, h.db, keys, key, token, delay, maxReceiptDelay.Milliseconds()).Int()
+	_, _ = lists.Run(ctx, finishReceipt, []string{late}, late, token, delay, maxReceiptDelay.Milliseconds())
 	return state, true
 }
 
 func (h *Hub) deliverNow(r record) string {
-	k := h.keys(r.Target)
-	state, _ := h.deliverReceipt(k.partition, k.dispatch(r.DispatchID))
+	state, _ := h.deliverReceipt(h.keys(r.Target).late(r.DispatchID), true)
 	return state
 }
+
+// lateBatch is how many late results one look at the list takes.
+const lateBatch = 64
 
 func (h *Hub) deliverLate() {
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
+	lists := lateResults(h.db, h.cfg.DeploymentID)
 	for {
-		for i := 0; i < durable.Partitions && h.ctx.Err() == nil; i++ {
-			for range 8 {
-				if _, ok := h.deliverReceipt(h.partition(i), ""); !ok {
-					break
+		for h.ctx.Err() == nil {
+			due, err := lists.Due(h.ctx, "due", lateBatch)
+			if err != nil {
+				break
+			}
+			sent := 0
+			for _, one := range due {
+				if _, ok := h.deliverReceipt(one.Member, false); ok {
+					sent++
+				} else if h.ctx.Err() == nil {
+					// Somebody else has it, or it was never recorded.
+					_, _ = lists.Correct(h.ctx, agenda.Seen{List: "due", Record: one.Member, Member: one.Member, At: one.At})
 				}
+			}
+			if sent == 0 {
+				break
 			}
 		}
 		select {
@@ -133,28 +161,47 @@ func (h *Hub) deliverLate() {
 }
 
 // Undelivered counts the late results that wait for LobeHub, and those among
-// them that it refused at least that often.
+// them that it refused at least that often. It also repairs their list.
 func Undelivered(ctx context.Context, db *redis.Client, deployment string, tries int) (waiting, refused int, err error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
-	defer cancel()
-	var counts [durable.Partitions]*redis.IntCmd
-	var retries [durable.Partitions]*redis.StringSliceCmd
-	if _, err = db.Pipelined(ctx, func(p redis.Pipeliner) error {
-		for i := range durable.Partitions {
-			prefix := durable.Prefix(deployment, i) + "device:"
-			counts[i], retries[i] = p.HLen(ctx, prefix+"callbacks"), p.HVals(ctx, prefix+"retries")
+	const page = 500
+	lists := lateResults(db, deployment)
+	for from := int64(0); ; from += page {
+		found, err := lists.Page(ctx, "due", from, page)
+		if err != nil || len(found) == 0 {
+			return waiting, refused, err
 		}
-		return nil
-	}); err != nil {
-		return 0, 0, err
-	}
-	for i := range durable.Partitions {
-		waiting += int(counts[i].Val())
-		for _, failures := range retries[i].Val() {
+		seen := make([]agenda.Seen, len(found))
+		records := make([]*redis.SliceCmd, len(found))
+		read, cancel := context.WithTimeout(ctx, durable.Timeout)
+		_, err = db.Pipelined(read, func(p redis.Pipeliner) error {
+			for i, one := range found {
+				seen[i] = agenda.Seen{List: "due", Record: one.Member, Member: one.Member, At: one.At}
+				records[i] = p.HMGet(read, one.Member, "at:due", "failures")
+			}
+			return nil
+		})
+		cancel()
+		if err != nil {
+			return 0, 0, err
+		}
+		var wrong []agenda.Seen
+		for i, r := range records {
+			at, recorded := r.Val()[0].(string)
+			if !recorded {
+				// It may be about to be recorded until its time comes.
+				continue
+			}
+			waiting++
+			failures, _ := r.Val()[1].(string)
 			if n, _ := strconv.Atoi(failures); n >= tries {
 				refused++
 			}
+			if at != found[i].At {
+				wrong = append(wrong, seen[i])
+			}
+		}
+		if _, err = lists.Correct(ctx, wrong...); err != nil {
+			return 0, 0, err
 		}
 	}
-	return waiting, refused, nil
 }

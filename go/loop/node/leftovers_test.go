@@ -18,6 +18,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/store"
@@ -25,18 +26,19 @@ import (
 )
 
 // lifetimes are the keys that may stay after the work is done, and for how long
-// at most. The only others are ledger.FixedKeys.
+// at most. There are no others: every list is empty.
 var lifetimes = []struct {
 	name *regexp.Regexp
 	most time.Duration
 }{
 	{regexp.MustCompile(`^agent:catalog:`), 7 * 24 * time.Hour},
 	{regexp.MustCompile(`^agent:context:`), time.Hour},
-	{regexp.MustCompile(`}:workers$`), 10 * time.Minute},
-	{regexp.MustCompile(`}:device-route:`), 24 * time.Hour},
-	{regexp.MustCompile(`}:device:[0-9a-f]{64}$`), 72 * time.Hour},
-	{regexp.MustCompile(`}:device:[0-9a-f]{64}:session:`), 5 * time.Minute},
-	{regexp.MustCompile(`}:device:[0-9a-f]{64}:(dispatch:[0-9a-f]{64}|call:[0-9a-f]{64}|pending)$`), 48 * time.Hour},
+	{regexp.MustCompile(`^agent:exec:v1:[^:]+:workers$`), 10 * time.Minute},
+	{regexp.MustCompile(`^agent:trace:v1:[^:]+:checked$`), time.Minute},
+	{regexp.MustCompile(`^agent:device-route:v1:[^:]+:{[^{}]+}:`), 24 * time.Hour},
+	{regexp.MustCompile(`^agent:device:v1:[^:]+:{[^{}]+}:state$`), 72 * time.Hour},
+	{regexp.MustCompile(`^agent:device:v1:[^:]+:{[^{}]+}:session:`), 5 * time.Minute},
+	{regexp.MustCompile(`^agent:device:v1:[^:]+:{[^{}]+}:(dispatch:[^:]+|call:[^:]+:[^:]+|pending)$`), 48 * time.Hour},
 }
 
 // leftovers are the keys that Redis should not hold, with their time to live.
@@ -47,15 +49,9 @@ func (l *lobehub) leftovers(db *redis.Client) (wrong []string) {
 	if os.Getenv("AGENT_RUNTIME_TEST_REDIS_ALONE") != "" {
 		pattern = "*"
 	}
-	ctx, fixed := context.Background(), ledger.FixedKeys(l.config.Deployment)
+	ctx := context.Background()
 	for keys := db.Scan(ctx, 0, pattern, 1000).Iterator(); keys.Next(ctx); {
 		key := keys.Val()
-		if slices.Contains(fixed, key) {
-			if n, err := db.HLen(ctx, key).Result(); err != nil || n > 2 {
-				wrong = append(wrong, fmt.Sprintf("%s has %d fields: %v", key, n, err))
-			}
-			continue
-		}
 		left := db.PTTL(ctx, key).Val()
 		if left == -2 {
 			continue // It is gone by now.
@@ -83,7 +79,9 @@ func (l *lobehub) watchdogs(db *redis.Client, what string, done func() bool) {
 			l.t.Fatalf("no %s\n%s", what, strings.Join(l.leftovers(db), "\n"))
 		}
 		// It asks a minute after the start whether a trace still has its turn.
-		ok(l.t, db.ZAddXX(context.Background(), ledger.TraceIndex(l.config.Deployment, durable.Partition("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))[3], redis.Z{Member: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"}).Err())
+		if record := ledger.TraceKeys(l.config.Deployment, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")[0]; db.HExists(context.Background(), record, "at:open").Val() {
+			testredis.Due(l.t, db, ledger.Lists(db, l.config.Deployment).Key("open"), "open", record, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", 1)
+		}
 		dog, err := watchdog.New(watchdog.Config{Ledger: turns, Store: rows, Engine: engine.New(turns, engine.Config{Store: rows, Log: quiet}), Log: quiet,
 			Checks: []watchdog.Check{watchdog.Traces(db, l.config.Deployment), watchdog.Receipts(db, l.config.Deployment)}})
 		ok(l.t, err)
@@ -154,8 +152,8 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			}
 		}},
 		{name: "its state is lost", parked: true, status: "abandoned", then: func(l *lobehub, _ *worker, db *redis.Client) {
-			ctx, prefix := context.Background(), durable.Prefix(l.config.Deployment, durable.Partition("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))
-			keys, err := db.Keys(ctx, prefix+"run:*").Result()
+			ctx := context.Background()
+			keys, err := db.Keys(ctx, "agent:exec:v1:"+l.config.Deployment+":{op_1798459200000_agt_a_tpc_1_go_0123456789abcdef}:*").Result()
 			ok(l.t, err)
 			ok(l.t, db.Del(ctx, keys...).Err())
 			// It is looked at once it is a minute old.

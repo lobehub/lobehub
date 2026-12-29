@@ -16,14 +16,14 @@ import (
 func (c *cluster) counts(parent context.Context) (uint64, uint64, error) {
 	ctx, stop := context.WithTimeout(parent, cacheDeadline)
 	defer stop()
-	ids, err := c.db.ZRevRange(ctx, c.prefix+"operations", 0, maxOperations-1).Result()
+	ids, err := c.db.ZRevRange(ctx, c.operations(), 0, maxOperations-1).Result()
 	if err != nil {
 		return 0, 0, err
 	}
 	states := make([]*redis.StringCmd, len(ids))
 	_, err = c.db.Pipelined(ctx, func(p redis.Pipeliner) error {
 		for i, id := range ids {
-			states[i] = p.HGet(ctx, c.prefix+"view:{"+fingerprint(id)+"}", "status")
+			states[i] = p.HGet(ctx, c.keys(id, "")[0], "status")
 		}
 		return nil
 	})
@@ -56,7 +56,7 @@ func (s *Server) clusterOperations(parent context.Context, id string) ([]opInfo,
 	ids := []string{id}
 	if id == "" {
 		var err error
-		ids, err = c.db.ZRevRange(ctx, c.prefix+"operations", 0, maxOperations-1).Result()
+		ids, err = c.db.ZRevRange(ctx, c.operations(), 0, maxOperations-1).Result()
 		if err != nil {
 			return nil, err
 		}
@@ -64,8 +64,7 @@ func (s *Server) clusterOperations(parent context.Context, id string) ([]opInfo,
 	rows := make([]*redis.SliceCmd, len(ids))
 	_, err := c.db.Pipelined(ctx, func(p redis.Pipeliner) error {
 		for i, id := range ids {
-			key := c.prefix + "view:{" + fingerprint(id) + "}"
-			rows[i] = p.HMGet(ctx, key, "init", "status", "publisher", "seq:owner", "seq:visitor")
+			rows[i] = p.HMGet(ctx, c.keys(id, "")[0], "init", "status", "publisher", "seq:owner", "seq:visitor")
 		}
 		return nil
 	})

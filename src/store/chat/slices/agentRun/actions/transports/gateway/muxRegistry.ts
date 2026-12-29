@@ -1,4 +1,4 @@
-import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
+import { GatewayMuxClient, GO_LLM_RELAY_CAPABILITY } from '@lobechat/agent-gateway-client';
 import type { AgentHarness } from '@lobechat/types';
 
 import { getLlmRelayClientId } from '@/services/llmRelay/clientId';
@@ -99,6 +99,9 @@ export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient =>
       // The owner socket uses the id this tab declares as its LLM executor,
       // so the hub can hand `llm_execute` to the tab that started the run.
       ...(!identity.agentShareId && { clientId: getLlmRelayClientId() }),
+      // The first clients on Go ignored `llm_execute`, so the hub hands it only to one that says so.
+      ...(identity.engine === 'go-v1' &&
+        !identity.observedOperationId && { capabilities: [GO_LLM_RELAY_CAPABILITY] }),
       gatewayUrl: identity.gatewayUrl,
       getToken: buildGetToken(identity),
       keepAlive: identity.engine !== 'go-v1' || !identity.observedOperationId,

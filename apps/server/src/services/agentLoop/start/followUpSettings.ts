@@ -14,6 +14,7 @@ export const followUpSettingsOf = (
   acceptsFileWorks: params.acceptsFileWorks,
   acceptsImageToolErrorCard: params.acceptsImageToolErrorCard,
   clientProtocol: params.clientProtocol,
+  llmExecutor: params.llmExecutor,
   userInterventionConfig: params.userInterventionConfig ?? {
     approvalMode: visitor ? 'manual' : 'headless',
   },

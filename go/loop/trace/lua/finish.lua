@@ -1,13 +1,13 @@
--- id, token, how many late results are written
-if get("writer") ~= ARGV[2] then return 0 end
+-- token, how many late results are written
+if get("writer") ~= ARGV[1] then return 0 end
 redis.call("HDEL", record, "writer", "writeUntil", "writeFailures")
-set("written", ARGV[3])
+set("written", ARGV[2])
 if not complete() then
-  redis.call("ZADD", final, now, id)
+  remind(record, "final", now)
   return 1
 end
-redis.call("ZREM", ended, id)
-redis.call("ZREM", final, id)
+dismiss(record, "ended")
+dismiss(record, "final")
 -- The recording has done its duty.
-if not has("purging") then redis.call("ZADD", expiry, now, id) else forget() end
+if not has("purging") then remind(record, "expiry", now) else forget() end
 return 1

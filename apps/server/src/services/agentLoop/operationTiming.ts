@@ -1,6 +1,8 @@
 import { loopBrowserTimingSchema, type LoopOperationTiming } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
+import { loopLog } from '@/server/utils/agentLoopLog';
+
 import type { TracedOperation } from './traceArchive/operation';
 import { traceCalls } from './traceArchive/read';
 
@@ -31,7 +33,10 @@ export async function operationTiming(
   // trace. Without one they stay unknown: the times of steps are no substitute.
   const calls = await traceCalls(operation, page).catch((error) => {
     if (!(error instanceof TRPCError))
-      console.error('[AgentLoop] The times of model calls cannot be read', error);
+      loopLog.error('The times of model calls cannot be read', {
+        error,
+        operationId: operation.id,
+      });
     return { llmCalls: [], nextOffset: undefined };
   });
   return {

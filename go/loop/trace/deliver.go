@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/lobehub/lobehub/go/agent/agenda"
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -30,7 +33,7 @@ func script(name string) *redis.Script {
 		}
 		return string(source)
 	}
-	return redis.NewScript(read("prelude") + read(name))
+	return agenda.Script(read("prelude"), read(name))
 }
 
 var (
@@ -49,12 +52,46 @@ var (
 
 var errLost = errors.New("another worker took over")
 
-// run runs a script on the keys of a turn.
-func run(ctx context.Context, db *redis.Client, deployment string, script *redis.Script, turn string, args ...any) *redis.Cmd {
-	return script.Run(ctx, db, ledger.TraceKeys(deployment, turn), append([]any{turn}, args...)...)
+// reply is what a script returned.
+type reply struct {
+	value any
+	err   error
 }
 
-func (s *Service) run(ctx context.Context, script *redis.Script, turn string, args ...any) *redis.Cmd {
+func (r reply) Err() error { return r.err }
+
+func (r reply) Int() (int, error) {
+	n, ok := r.value.(int64)
+	if r.err == nil && !ok {
+		return 0, errors.New("invalid reply of a script")
+	}
+	return int(n), r.err
+}
+
+func (r reply) StringSlice() ([]string, error) {
+	values, ok := r.value.([]any)
+	if r.err == nil && !ok {
+		return nil, errors.New("invalid reply of a script")
+	}
+	out := make([]string, len(values))
+	for i, value := range values {
+		out[i], _ = value.(string)
+	}
+	return out, r.err
+}
+
+// run runs a script on the keys of a turn. When only the lists did not follow,
+// Check repairs that.
+func run(ctx context.Context, db *redis.Client, deployment string, script *redis.Script, turn string, args ...any) reply {
+	names := append(ledger.TraceKeys(deployment, turn), ledger.HeadKey(deployment, turn))
+	value, err := ledger.Lists(db, deployment).Run(ctx, script, names, turn, args...)
+	if errors.Is(err, agenda.ErrBehind) {
+		err = nil
+	}
+	return reply{value, err}
+}
+
+func (s *Service) run(ctx context.Context, script *redis.Script, turn string, args ...any) reply {
 	return run(ctx, s.db, s.deployment, script, turn, args...)
 }
 
@@ -63,47 +100,23 @@ func short(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), durable.Timeout)
 }
 
-// due returns the turns whose time has come in the given sets of all
-// partitions. It begins with another partition every time.
-func (s *Service) due(ctx context.Context, from, most int, sets ...int) ([]string, error) {
-	now, err := s.db.Time(ctx).Result()
-	if err != nil {
-		return nil, err
-	}
-	var found []*redis.StringSliceCmd
-	if _, err = s.db.Pipelined(ctx, func(p redis.Pipeliner) error {
-		for i := range durable.Partitions {
-			keys := ledger.TraceIndex(s.deployment, (i+from)%durable.Partitions)
-			for _, set := range sets {
-				found = append(found, p.ZRangeArgs(ctx, redis.ZRangeArgs{Key: keys[set], Start: "-inf", Stop: now.UnixMilli(), ByScore: true, Count: int64(most)}))
-			}
+// due returns the turns whose time has come on these lists, each with what the
+// lists show.
+func (s *Service) due(ctx context.Context, lists ...string) (map[string][]agenda.Seen, error) {
+	found := map[string][]agenda.Seen{}
+	for _, list := range lists {
+		// Other workers read the same list, and take some of them.
+		page, err := ledger.Lists(s.db, s.deployment).Due(ctx, list, 64)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}); err != nil {
-		return nil, err
+		for _, one := range page {
+			found[one.Member] = append(found[one.Member], agenda.Seen{
+				List: list, Record: ledger.TraceKeys(s.deployment, one.Member)[0], Member: one.Member, At: one.At,
+			})
+		}
 	}
-	var turns []string
-	for _, page := range found {
-		turns = append(turns, page.Val()...)
-	}
-	return turns, nil
-}
-
-// The places of the sets in ledger.TraceIndex.
-const (
-	dueSet = iota + 1
-	expirySet
-	openSet
-	endedSet
-	finalSet
-)
-
-func (s *Service) uploads(ctx context.Context, from int) ([]string, error) {
-	return s.due(ctx, from, 2*uploaders, dueSet, expirySet)
-}
-
-func (s *Service) finals(ctx context.Context, from int) ([]string, error) {
-	return s.due(ctx, from, 2*writers, finalSet)
+	return found, nil
 }
 
 // ship uploads the next batch of a turn, or cleans up its recording.
@@ -116,23 +129,40 @@ func (s *Service) ship(ctx context.Context, turn string) error {
 	// The lease ends a little later than the work.
 	work, cancel := context.WithTimeout(ctx, s.uploadLease*9/10)
 	defer cancel()
+	started, kind := time.Now(), "upload"
 	if raw[0] == "publish" {
 		err = s.publish(work, turn, token, raw[1:])
 	} else {
+		kind = "clean"
 		err = s.clean(work, turn, token, raw[0], raw[1])
 	}
+	s.tellWork(ctx, kind, started, err)
 	if err != nil && !errors.Is(err, errLost) {
-		s.retry(ctx, turn, token, "upload", err)
+		s.retry(ctx, turn, token, kind, err)
 	}
 	return err
+}
+
+// tellWork reports work that ended. Another worker took over what was lost, a
+// process that stops leaves the rest to others, and what waits for a part has not
+// begun.
+func (s *Service) tellWork(ctx context.Context, work string, started time.Time, err error) {
+	if !errors.Is(err, errLost) && !errors.Is(err, errNotYet) && ctx.Err() == nil {
+		s.worked(work, time.Since(started), err)
+	}
 }
 
 func (s *Service) retry(ctx context.Context, turn, token, work string, cause error) {
 	call, cancel := short(ctx)
 	defer cancel()
-	failures, _ := s.run(call, retryScript, turn, token, work).Int()
-	if ctx.Err() == nil && (failures == 1 || failures%10 == 0) {
-		s.log.Warn("a trace is stored later", "turn", turn, "work", work, "failures", failures, "error", cause)
+	// Uploads and cleanups share their token and their queue.
+	queue, told := work, "a trace is stored later"
+	if work == "clean" {
+		queue, told = "upload", "the recording of a trace is deleted later"
+	}
+	failures, _ := s.run(call, retryScript, turn, token, queue).Int()
+	if ctx.Err() == nil && !errors.Is(cause, errNotYet) && (failures == 1 || failures%10 == 0) {
+		s.log.Warn(told, observe.OperationID, turn, "work", work, "failures", failures, "error", cause)
 	}
 }
 
@@ -160,10 +190,13 @@ func (s *Service) publish(ctx context.Context, turn, token string, raw []string)
 		}
 		u.events = append(u.events, events...)
 	}
+	if err := s.fetch(ctx, u.about, raw[9+attached:]); err != nil {
+		return err
+	}
 	var broken []error
 	u.steps, broken = readQueue(u.about, raw[9+attached:])
 	for _, err := range broken {
-		s.log.Error("a step of a trace cannot be read", "turn", turn, "error", err)
+		s.log.Error("a step of a trace cannot be read", observe.OperationID, turn, "error", err)
 		u.gap = true
 	}
 	objects := s.recordings.leased(func(ctx context.Context) error {
@@ -189,7 +222,7 @@ func (s *Service) publish(ctx context.Context, turn, token string, raw []string)
 		return errLost
 	}
 	if next.State == "incomplete" && u.end != nil {
-		s.log.Warn("a trace is incomplete", "turn", turn, "reason", next.Missing, "steps", next.Received)
+		s.log.Warn("a trace is incomplete", observe.OperationID, turn, "reason", next.Missing, "steps", next.Received)
 	}
 	return nil
 }

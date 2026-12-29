@@ -20,8 +20,9 @@ import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import { sourceBinding } from '@/database/utils/operationSource';
 import { commandKey } from '@/server/services/agentLoop/identity';
-import { startsOnGo } from '@/server/services/agentLoop/start/support';
+import { newTopicOutcome } from '@/server/services/agentLoop/start/support';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
+import { countNewTopic } from '@/server/utils/loopHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import { assertAgentRelayHop } from '../sourceAttribution';
@@ -202,13 +203,15 @@ export const submitWorktreeTurn = async (
   };
   const title = input.title ?? toTitleText(prompt).slice(0, 50);
 
-  const onGo = await startsOnGo(deps, {
+  const outcome = await newTopicOutcome(deps, {
     agentConfig,
     request: { clientCapabilities: input.clientCapabilities, interactiveStart: true },
     starting: snapshot,
   });
 
-  return db.transaction(async (tx) => {
+  const onGo = outcome === 'chosen';
+
+  const { created, ...submitted } = await db.transaction(async (tx) => {
     // The client keeps these ids when retrying an ambiguous HTTP response.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${legacyOperationId}))`);
     const topics = new TopicModel(tx, userId, workspaceId);
@@ -222,7 +225,7 @@ export const submitWorktreeTurn = async (
         existing.userId !== userId
       )
         throw new TRPCError({ code: 'CONFLICT', message: 'This conversation already exists.' });
-      return { topic: existing, userMessageId };
+      return { created: false, topic: existing, userMessageId };
     }
 
     // Deployment parameters of the new topic, asked under the lock once the
@@ -302,6 +305,8 @@ export const submitWorktreeTurn = async (
       userId,
       workspaceId,
     });
-    return { topic, userMessageId };
+    return { created: true, topic, userMessageId };
   });
+  if (created) countNewTopic(outcome);
+  return submitted;
 };

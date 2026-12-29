@@ -48,7 +48,7 @@ func (t *turn) end(e end) {
 			t.Answer = ""
 		}
 	}
-	t.End, t.Next, t.Call = &e, ending, nil
+	t.End, t.Next, t.Call, t.Reply = &e, ending, nil, nil
 }
 
 // fail ends the turn with an error, which its last answer shows.
@@ -255,6 +255,12 @@ func (t *turn) commitEnd(ctx context.Context) error {
 	if err = t.claim.Finish(ctx, event); err != nil {
 		return err
 	}
+	if ended != nil {
+		reason = ended.Status
+	} else {
+		reason = e.Reason
+	}
+	t.stopped(status, reason, e.At)
 	return errSettled
 }
 

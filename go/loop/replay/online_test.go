@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -42,16 +43,9 @@ type online struct {
 	snapshots  map[string]*js.Object
 }
 
-func (o *online) OpenAnswer(_ context.Context, _ store.Turn, a store.NewAnswer) error {
+func (o *online) OpenAnswer(_ context.Context, _ store.Turn, a store.NewAnswer, _ *store.Progress) error {
 	o.answered(a)
 	return nil
-}
-
-func (o *online) FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress, next *store.NewAnswer) error {
-	if next != nil {
-		o.answered(*next)
-	}
-	return o.memory.FinishTool(ctx, t, r, p, next)
 }
 
 func (o *online) answered(a store.NewAnswer) {
@@ -88,6 +82,10 @@ func (o *online) Call(_ context.Context, r *engine.Request, _ func(provider.Even
 		return nil, c.failure
 	}
 	return c.completion, nil
+}
+
+func (o *online) RelayModelCall(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+	return errors.New("no devices here")
 }
 
 func (o *online) ExecuteTool(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
@@ -178,14 +176,8 @@ func TestAReplayMakesTheRequestsOfTheRecordedTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		for i := range durable.Partitions {
-			if keys, _ := db.Keys(context.Background(), durable.Prefix(deployment, i)+"*").Result(); len(keys) > 0 {
-				db.Del(context.Background(), keys...)
-			}
-		}
-		_ = db.Close()
-	})
+	t.Cleanup(func() { _ = db.Close() })
+	testredis.Clean(t, db, deployment)
 	turns := ledger.New(db, ledger.Config{Deployment: deployment, Worker: "w"})
 	o.service = service.New(service.Config{Ledger: turns})
 	e := engine.New(turns, engine.Config{

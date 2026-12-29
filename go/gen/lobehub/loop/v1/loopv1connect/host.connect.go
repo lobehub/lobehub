@@ -37,6 +37,9 @@ const (
 	HostServiceExecuteToolProcedure = "/lobehub.loop.v1.HostService/ExecuteTool"
 	// HostServiceOnTurnEventProcedure is the fully-qualified name of the HostService's OnTurnEvent RPC.
 	HostServiceOnTurnEventProcedure = "/lobehub.loop.v1.HostService/OnTurnEvent"
+	// HostServiceRelayModelCallProcedure is the fully-qualified name of the HostService's
+	// RelayModelCall RPC.
+	HostServiceRelayModelCallProcedure = "/lobehub.loop.v1.HostService/RelayModelCall"
 )
 
 // HostServiceClient is a client for the lobehub.loop.v1.HostService service.
@@ -51,6 +54,11 @@ type HostServiceClient interface {
 	// buf:lint:ignore RPC_REQUEST_STANDARD_NAME
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	OnTurnEvent(context.Context, *v1.TurnEvent) (*v1.TurnEventAck, error)
+	// Has a device of the user call a model that nothing else can reach, and
+	// passes on what the device sends back. The call ends with the connection:
+	// the device is told to stop, and whatever it still sends is dropped.
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	RelayModelCall(context.Context, *v1.RelayModelCallRequest) (*connect.ServerStreamForClient[v1.RelayModelCallEvent], error)
 }
 
 // NewHostServiceClient constructs a client for the lobehub.loop.v1.HostService service. By default,
@@ -76,13 +84,20 @@ func NewHostServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(hostServiceMethods.ByName("OnTurnEvent")),
 			connect.WithClientOptions(opts...),
 		),
+		relayModelCall: connect.NewClient[v1.RelayModelCallRequest, v1.RelayModelCallEvent](
+			httpClient,
+			baseURL+HostServiceRelayModelCallProcedure,
+			connect.WithSchema(hostServiceMethods.ByName("RelayModelCall")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // hostServiceClient implements HostServiceClient.
 type hostServiceClient struct {
-	executeTool *connect.Client[v1.ExecuteToolRequest, v1.ExecuteToolEvent]
-	onTurnEvent *connect.Client[v1.TurnEvent, v1.TurnEventAck]
+	executeTool    *connect.Client[v1.ExecuteToolRequest, v1.ExecuteToolEvent]
+	onTurnEvent    *connect.Client[v1.TurnEvent, v1.TurnEventAck]
+	relayModelCall *connect.Client[v1.RelayModelCallRequest, v1.RelayModelCallEvent]
 }
 
 // ExecuteTool calls lobehub.loop.v1.HostService.ExecuteTool.
@@ -99,6 +114,11 @@ func (c *hostServiceClient) OnTurnEvent(ctx context.Context, req *v1.TurnEvent) 
 	return nil, err
 }
 
+// RelayModelCall calls lobehub.loop.v1.HostService.RelayModelCall.
+func (c *hostServiceClient) RelayModelCall(ctx context.Context, req *v1.RelayModelCallRequest) (*connect.ServerStreamForClient[v1.RelayModelCallEvent], error) {
+	return c.relayModelCall.CallServerStream(ctx, connect.NewRequest(req))
+}
+
 // HostServiceHandler is an implementation of the lobehub.loop.v1.HostService service.
 type HostServiceHandler interface {
 	// Runs one tool that is not a device tool and changes no turn state. A lost
@@ -111,6 +131,11 @@ type HostServiceHandler interface {
 	// buf:lint:ignore RPC_REQUEST_STANDARD_NAME
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	OnTurnEvent(context.Context, *v1.TurnEvent) (*v1.TurnEventAck, error)
+	// Has a device of the user call a model that nothing else can reach, and
+	// passes on what the device sends back. The call ends with the connection:
+	// the device is told to stop, and whatever it still sends is dropped.
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	RelayModelCall(context.Context, *v1.RelayModelCallRequest, *connect.ServerStream[v1.RelayModelCallEvent]) error
 }
 
 // NewHostServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -132,12 +157,20 @@ func NewHostServiceHandler(svc HostServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(hostServiceMethods.ByName("OnTurnEvent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hostServiceRelayModelCallHandler := connect.NewServerStreamHandlerSimple(
+		HostServiceRelayModelCallProcedure,
+		svc.RelayModelCall,
+		connect.WithSchema(hostServiceMethods.ByName("RelayModelCall")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lobehub.loop.v1.HostService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HostServiceExecuteToolProcedure:
 			hostServiceExecuteToolHandler.ServeHTTP(w, r)
 		case HostServiceOnTurnEventProcedure:
 			hostServiceOnTurnEventHandler.ServeHTTP(w, r)
+		case HostServiceRelayModelCallProcedure:
+			hostServiceRelayModelCallHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -153,4 +186,8 @@ func (UnimplementedHostServiceHandler) ExecuteTool(context.Context, *v1.ExecuteT
 
 func (UnimplementedHostServiceHandler) OnTurnEvent(context.Context, *v1.TurnEvent) (*v1.TurnEventAck, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.loop.v1.HostService.OnTurnEvent is not implemented"))
+}
+
+func (UnimplementedHostServiceHandler) RelayModelCall(context.Context, *v1.RelayModelCallRequest, *connect.ServerStream[v1.RelayModelCallEvent]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.loop.v1.HostService.RelayModelCall is not implemented"))
 }

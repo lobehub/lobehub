@@ -14,7 +14,9 @@ import {
 import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
+import { loopAdmissionError } from '../admissionError';
 import type { HostOperation } from '../host/operation';
 import { toolCatalog } from '../toolCatalog';
 import { turnClient } from '../turn/client';
@@ -54,7 +56,7 @@ export const acceptedTurn = ({ metadata }: Pick<HostOperation, 'metadata'>) =>
   metadata?.loop as AcceptedTurn | undefined;
 
 /** The largest Start the engine reads. */
-const mostBytes = 64 * 1024 * 1024;
+const mostBytes = 128 * 1024 * 1024;
 
 /** How long the process that accepted a turn keeps trying. */
 const pausesMs = [500, 1000, 2000, 4000, 8000];
@@ -156,27 +158,34 @@ async function call(client: Client, request: StartRequest) {
 async function send(client: Client, request: StartRequest): Promise<boolean> {
   const { byteLength } = toBinary(StartRequestSchema, request);
   if (byteLength > mostBytes)
-    throw new Refused({ message: 'The conversation is too large to be sent to the model.' });
+    throw new Refused({
+      message: 'The conversation is too large to be sent to the model.',
+      outcome: 'too_large',
+    });
 
   const { turnId } = request;
   for (const pause of [...pausesMs, undefined])
     try {
       await call(client, request);
+      loopLog.info('A turn was handed over', { bytes: byteLength, operationId: turnId });
       return true;
     } catch (cause) {
       const error = ConnectError.from(cause);
       // Its text may quote what was sent, and belongs in no log.
-      const report = { code: Code[error.code], turnId };
+      const report = { code: Code[error.code], operationId: turnId };
       if (refusals.has(error.code)) {
-        console.error('[AgentLoop] A turn was refused', report);
-        throw new Refused({ message: 'The execution service cannot run this turn.' });
+        loopLog.error('A turn was refused', report);
+        throw new Refused({
+          message: 'The execution service cannot run this turn.',
+          outcome: 'refused',
+        });
       }
       if (error.code === Code.AlreadyExists) {
-        console.error('[AgentLoop] A turn belongs to another conversation', report);
+        loopLog.error('A turn belongs to another conversation', report);
         return false;
       }
       if (pause === undefined) {
-        console.error('[AgentLoop] A turn could not be handed over', report);
+        loopLog.error('A turn could not be handed over', report);
         return false;
       }
       await new Promise((resolve) => {
@@ -186,10 +195,11 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
   return false;
 }
 
-const failureOf = (error: unknown): StartFailure =>
-  error instanceof Refused
-    ? error.failure
-    : { message: error instanceof Error ? error.message : 'Unknown error starting agent' };
+const failureOf = (error: unknown): StartFailure => {
+  if (error instanceof Refused) return error.failure;
+  if (error instanceof ConnectError) return { message: loopAdmissionError(error).message };
+  return { message: error instanceof Error ? error.message : 'Unknown error starting agent' };
+};
 
 async function handOver(
   db: LobeChatDatabase,
@@ -220,7 +230,7 @@ export async function launch(
     // Nothing was sent, or the engine said no.
     const failure = failureOf(error);
     if (!(error instanceof Refused))
-      console.error('[AgentLoop] A turn could not be prepared', error);
+      loopLog.error('A turn could not be prepared', { error, operationId: operation.id });
     await endUnstarted(db, operation.id, turnServices(db, deployment).report, { failure });
   }
 }
@@ -260,7 +270,7 @@ export async function restart(
       await fail(error.failure);
       return;
     }
-    console.error('[AgentLoop] A turn could not be prepared again', error);
+    loopLog.error('A turn could not be prepared again', { error, operationId: turnId });
     // Another server may have been faster. An error of this question decides nothing.
     if (age >= giveUpAfterMs && !(await knows())) await fail(failureOf(error));
   }

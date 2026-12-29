@@ -12,14 +12,20 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/lobehub/lobehub/go/agent/agenda"
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/fleet"
 	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -32,6 +38,9 @@ const (
 	Strained   = 2
 	// SteerLimit counts the messages waiting here and in the public queue.
 	SteerLimit = 20
+	// SteerRoom is how large the messages waiting here may be together. A worker
+	// reads all of them at once, so what they take when compressed does not count.
+	SteerRoom = 32 << 20
 )
 
 var (
@@ -57,7 +66,7 @@ func script(name string) *redis.Script {
 	if err = errors.Join(err, err2); err != nil {
 		panic(err)
 	}
-	return redis.NewScript(string(prelude) + string(body))
+	return agenda.Script(string(prelude), string(body))
 }
 
 var (
@@ -69,6 +78,9 @@ var (
 	settleScript = script("settle")
 	dropScript   = script("drop")
 	eventScript  = script("event")
+	forgetScript = script("forget")
+	unreadScript = script("unread")
+	clearScript  = script("clear")
 )
 
 type Config struct {
@@ -77,29 +89,79 @@ type Config struct {
 	// Release is equal for all workers of one rollout. Empty turns off the rule
 	// that a turn leaves the release that is being replaced.
 	Release string
-	// Limit is the number of unfinished turns in one partition.
+	// Limit is about how many unfinished turns there can be.
 	Limit int
+	// Objects takes what is too large for Redis. nil leaves it there.
+	Objects Objects
+	Log     *slog.Logger
 }
 
 type Ledger struct {
-	db  *redis.Client
-	cfg Config
+	db   *redis.Client
+	cfg  Config
+	book agenda.Book
+
+	// others are the workers as of the last report of this one.
+	mu       sync.Mutex
+	others   []fleet.Worker
+	listed   time.Time
+	untraced atomic.Bool
+
+	// clearing removes the objects of finished turns.
+	clearing sync.WaitGroup
+	clearers chan struct{}
 }
 
 func New(db *redis.Client, cfg Config) *Ledger {
 	if cfg.Limit == 0 {
-		cfg.Limit = 4096
+		cfg.Limit = 65536
 	}
-	return &Ledger{db: db, cfg: cfg}
+	if cfg.Log == nil {
+		cfg.Log = slog.Default()
+	}
+	return &Ledger{db: db, cfg: cfg, book: Lists(db, cfg.Deployment), clearers: make(chan struct{}, 8)}
 }
 
 // Deployment names whose turns these are.
 func (l *Ledger) Deployment() string { return l.cfg.Deployment }
 
-// Report tells the scheduler that this worker lives. Leave takes it off the
-// list.
+// Report tells the others that this worker lives, and learns the same about
+// them. Leave takes it off the list.
 func (l *Ledger) Report(ctx context.Context, state fleet.State, free int) error {
-	return fleet.Report(ctx, l.db, l.cfg.Deployment, fleet.Worker{ID: l.cfg.Worker, Release: l.cfg.Release, State: state, Free: free})
+	asked := time.Now()
+	all, err := fleet.Report(ctx, l.db, l.cfg.Deployment, fleet.Worker{ID: l.cfg.Worker, Release: l.cfg.Release, State: state, Free: free})
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	l.others, l.listed = all, asked
+	l.mu.Unlock()
+	full, err := l.db.Exists(ctx, PausedKey(l.cfg.Deployment)).Result()
+	if err == nil {
+		l.untraced.Store(full == 1)
+	}
+	return err
+}
+
+// releases says whether another worker accepts turns on another release, and
+// which releases the workers are leaving. Without a recent report it knows of
+// none, and a turn goes to whoever asks.
+func (l *Ledger) releases() (elsewhere bool, leaving []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Since(l.listed) > fleet.Fresh {
+		return false, nil
+	}
+	for _, w := range l.others {
+		switch {
+		case w.ID == l.cfg.Worker || !w.Alive:
+		case w.State == fleet.Draining:
+			leaving = append(leaving, w.Release)
+		default:
+			elsewhere = elsewhere || w.Release != l.cfg.Release
+		}
+	}
+	return elsewhere, leaving
 }
 
 func (l *Ledger) Leave(ctx context.Context) error {
@@ -117,46 +179,171 @@ func random() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (l *Ledger) index(partition int, name string) string {
-	return durable.Prefix(l.cfg.Deployment, partition) + "run:" + name
+// Lists are the lists of a deployment. "due" has the turns that a worker can
+// claim, "outbox" those with an event for the host. The others are about traces,
+// see TraceKeys.
+func Lists(db *redis.Client, deployment string) agenda.Book {
+	return agenda.Book{DB: db, Key: func(list string) string {
+		switch list {
+		case "due", "outbox":
+			return keys.Of(keys.Exec, deployment, list)
+		}
+		return keys.Of(keys.Trace, deployment, list)
+	}}
 }
 
 func (l *Ledger) key(turn, name string) string {
-	return l.index(durable.Partition(turn), digest(turn)+":"+name)
+	return keys.In(keys.Exec, l.cfg.Deployment, []string{turn}, name)
 }
 
 func (l *Ledger) keys(turn string) []string {
-	p := durable.Partition(turn)
-	return append([]string{
-		l.key(turn, "head"), l.key(turn, "parts"), l.key(turn, "inbox"), l.key(turn, "steers"), l.key(turn, "events"),
-		l.index(p, "due"), l.index(p, "turns"), l.index(p, "outbox"), fleet.Key(l.cfg.Deployment, turn),
-	}, TraceKeys(l.cfg.Deployment, turn)...)
+	return append([]string{l.key(turn, "head"), l.key(turn, "parts"), l.key(turn, "inbox"), l.key(turn, "steers"), l.key(turn, "events")},
+		TraceKeys(l.cfg.Deployment, turn)...)
 }
 
-func (l *Ledger) channel() string { return keys.Signal + digest(l.cfg.Deployment) }
+func (l *Ledger) channel() string { return keys.Signals(l.cfg.Deployment) }
 
-// run returns the status and the rest of a script's reply.
+// run returns the status and the rest of a script's reply. Those come also with
+// agenda.ErrBehind: the change was made, and a list did not follow.
 func (l *Ledger) run(ctx context.Context, s *redis.Script, turn string, args ...any) (string, []any, error) {
 	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
 	defer cancel()
-	reply, err := s.Run(ctx, l.db, l.keys(turn), append([]any{turn}, args...)...).Slice()
-	if err != nil {
-		return "", nil, fmt.Errorf("execution state: %w", err)
+	raw, behind := l.book.Run(ctx, s, l.keys(turn), turn, args...)
+	if behind != nil && !errors.Is(behind, agenda.ErrBehind) {
+		return "", nil, fmt.Errorf("execution state: %w", behind)
 	}
+	reply, _ := raw.([]any)
 	if len(reply) == 0 {
 		return "", nil, errors.New("execution state: empty reply")
 	}
-	status, _ := reply[0].(string)
-	return status, reply[1:], nil
+	return text(reply[0]), reply[1:], behind
+}
+
+// try is run for a change that nobody repeats. The watchdog repairs the lists.
+func (l *Ledger) try(ctx context.Context, s *redis.Script, turn string, args ...any) (string, []any, error) {
+	status, rest, err := l.run(ctx, s, turn, args...)
+	if errors.Is(err, agenda.ErrBehind) {
+		err = nil
+	}
+	return status, rest, err
+}
+
+// call tells the workers to look at a turn. It comes after the lists: one that
+// looks there finds the turn. A worker that misses it looks again by itself.
+func (l *Ledger) call(ctx context.Context, turn string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), durable.Timeout)
+	defer cancel()
+	if err := l.db.Publish(ctx, l.channel(), turn).Err(); err != nil {
+		l.cfg.Log.Warn("the workers were not told to look at a turn", observe.OperationID, turn, "error", err)
+	}
 }
 
 func unexpected(status string) error { return fmt.Errorf("execution state: unexpected %q", status) }
 
-// Start stores a new turn and queues it. owner names the conversation, group
-// shares the workers fairly. catalog is the hash of the catalog that the request
-// refers to, if any. A repeated start keeps the first request.
-func (l *Ledger) Start(ctx context.Context, turn, owner, group, catalog string, request []byte) (duplicate bool, err error) {
-	status, _, err := l.run(ctx, startScript, turn, digest(owner), group, request, l.cfg.Limit, l.channel(), catalog)
+// registerScript puts a turn on the list of all turns, whose only other changes
+// compare the entry: it is new every time.
+var registerScript = redis.NewScript(`
+local old = redis.call("HGET", KEYS[1], ARGV[1])
+local group = ARGV[3]
+if old then
+  group = string.match(old, "^%d+:%x+:(.*)$") or group
+elseif tonumber(ARGV[4]) > 0 and redis.call("HLEN", KEYS[1]) >= tonumber(ARGV[4]) then
+  return 0
+end
+local t = redis.call("TIME")
+redis.call("HSET", KEYS[1], ARGV[1], (t[1] * 1000 + math.floor(t[2] / 1000)) .. ":" .. ARGV[2] .. ":" .. group)
+return 1`)
+
+var unlistScript = redis.NewScript(`
+if redis.call("HGET", KEYS[1], ARGV[1]) == ARGV[2] then return redis.call("HDEL", KEYS[1], ARGV[1]) end
+return 0`)
+
+// turns lists every turn whose state is not removed yet, with the time it was
+// put there and its group. A turn is there before it has a state, and as long as
+// it has one. So nothing is left behind that nobody finds.
+func (l *Ledger) turns() string { return keys.Of(keys.Exec, l.cfg.Deployment, "turns") }
+
+func (l *Ledger) register(ctx context.Context, turn, group string, limit int) error {
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	done, err := registerScript.Run(ctx, l.db, []string{l.turns()}, turn, random(), group, limit).Int()
+	if err == nil && done == 0 {
+		return ErrFull
+	}
+	return err
+}
+
+func (l *Ledger) entry(ctx context.Context, turn string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	entry, err := l.db.HGet(ctx, l.turns(), turn).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	return entry, err
+}
+
+// unlist takes a turn off that list, unless somebody put it there again.
+func (l *Ledger) unlist(ctx context.Context, turn, entry string) error {
+	if entry == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	return unlistScript.Run(ctx, l.db, []string{l.turns()}, turn, entry).Err()
+}
+
+func listed(entry string) (at time.Time, group string) {
+	stamp, rest, _ := strings.Cut(entry, ":")
+	_, group, _ = strings.Cut(rest, ":")
+	ms, _ := strconv.ParseInt(stamp, 10, 64)
+	return time.UnixMilli(ms), group
+}
+
+// Request is a turn to start.
+type Request struct {
+	Turn string
+	// Owner names the conversation, Group shares the workers fairly.
+	Owner, Group string
+	// Catalog is the hash of the catalog that the request refers to, if any.
+	Catalog string
+	// Start is what the end of a turn needs, whatever happens. It is small and
+	// always in Redis. Content is everything else.
+	Start, Content []byte
+}
+
+// The parts that a turn begins with.
+const (
+	StartPart   = "start"
+	ContentPart = "content"
+)
+
+// Start stores a new turn and queues it. A repeated start keeps the first
+// request.
+func (l *Ledger) Start(ctx context.Context, r Request) (duplicate bool, err error) {
+	owner := digest(r.Owner)
+	if len(r.Content) >= large {
+		// Nothing has to be stored for a turn that is there.
+		if status, _, err := l.run(ctx, startScript, r.Turn, owner); err != nil || status != "missing" {
+			return started(status, err)
+		}
+	}
+	if err = l.register(ctx, r.Turn, r.Group, l.cfg.Limit); err != nil {
+		return false, err
+	}
+	content, objects, err := l.pack(ctx, ctx, r.Turn, r.Content, strict)
+	if err != nil {
+		return false, err
+	}
+	status, _, err := l.run(ctx, startScript, r.Turn, owner, r.Group, r.Catalog, len(r.Start)+len(r.Content), objects,
+		StartPart, r.Start, ContentPart, content)
+	if status == "ok" {
+		l.call(ctx, r.Turn)
+	}
+	return started(status, err)
+}
+
+func started(status string, err error) (bool, error) {
 	if err != nil {
 		return false, err
 	}
@@ -165,16 +352,83 @@ func (l *Ledger) Start(ctx context.Context, turn, owner, group, catalog string, 
 		return status == "duplicate", nil
 	case "conflict":
 		return false, ErrOwner
-	case "full":
-		return false, ErrFull
 	}
 	return false, unexpected(status)
 }
 
 // Drop removes a turn, for example one whose operation ended long ago.
 func (l *Ledger) Drop(ctx context.Context, turn string) error {
-	_, _, err := l.run(ctx, dropScript, turn)
-	return err
+	entry, err := l.entry(ctx, turn)
+	if err != nil {
+		return err
+	}
+	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	objects, err := l.db.HExists(read, l.key(turn, "head"), "objects").Result()
+	cancel()
+	if err != nil {
+		return err
+	}
+	if objects {
+		if err := l.deleteObjects(ctx, turn); err != nil {
+			l.cfg.Log.Warn("the content of a turn stays until it expires", observe.OperationID, turn, "error", err)
+		}
+	}
+	if _, _, err = l.try(ctx, dropScript, turn); err != nil {
+		return err
+	}
+	return l.unlist(ctx, turn, entry)
+}
+
+func (l *Ledger) deleteObjects(ctx context.Context, turn string) error {
+	if l.cfg.Objects == nil {
+		return errors.New("no object store is configured")
+	}
+	ctx, cancel := context.WithTimeout(ctx, deleteTime)
+	defer cancel()
+	return l.cfg.Objects.Delete(ctx, l.place(turn))
+}
+
+// over removes what is left of a turn whose end the host has confirmed: the
+// objects, then the state, then the turn from the list of all.
+func (l *Ledger) over(ctx context.Context, turn string, objects bool) {
+	if !objects {
+		l.clear(ctx, turn, nil)
+		return
+	}
+	// The outbox shows the turn again later if nobody has time now.
+	select {
+	case l.clearers <- struct{}{}:
+		l.clearing.Go(func() {
+			defer func() { <-l.clearers }()
+			ctx := context.WithoutCancel(ctx)
+			l.clear(ctx, turn, l.deleteObjects(ctx, turn))
+		})
+	default:
+	}
+}
+
+// Cleared waits until no turn is being removed here.
+func (l *Ledger) Cleared() { l.clearing.Wait() }
+
+// clearAgain is the pause before the objects of a turn are deleted again. After
+// a few times the bucket has to do it, whose objects expire.
+const clearAgain = time.Minute
+
+func (l *Ledger) clear(ctx context.Context, turn string, failed error) {
+	entry, err := l.entry(ctx, turn)
+	if err == nil {
+		wait := time.Duration(0)
+		if failed != nil {
+			wait = clearAgain
+		}
+		var status string
+		if status, _, err = l.try(ctx, clearScript, turn, wait.Milliseconds()); err == nil && status == "ok" {
+			err = l.unlist(ctx, turn, entry)
+		}
+	}
+	if err = errors.Join(failed, err); err != nil {
+		l.cfg.Log.Warn("a turn that ended is not removed yet", observe.OperationID, turn, "error", err)
+	}
 }
 
 // catalogTTL is how long a catalog stays that no unfinished turn refers to. The
@@ -182,7 +436,7 @@ func (l *Ledger) Drop(ctx context.Context, turn string) error {
 const catalogTTL = 7 * 24 * time.Hour
 
 func (l *Ledger) catalogKey(hash string) string {
-	return keys.Catalog + digest(l.cfg.Deployment) + ":" + hash
+	return keys.Of(keys.Catalog, l.cfg.Deployment, hash)
 }
 
 // Catalog returns nil when the catalog is not stored. Reading keeps it alive.

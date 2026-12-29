@@ -18,10 +18,10 @@ func TestCompletionWakesTheTurn(t *testing.T) {
 	f := start(t, cfg)
 	ws, r := f.device(t)
 	turns := ledger.New(f.db, ledger.Config{Deployment: cfg.DeploymentID, Worker: "w"})
-	if _, err := turns.Start(f.ctx, r.OperationID, "owner", "group", "", []byte("start")); err != nil {
+	if _, err := turns.Start(f.ctx, ledger.Request{Turn: r.OperationID, Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
 		t.Fatal(err)
 	}
-	claim, _, err := turns.Next(f.ctx, nil, false)
+	claim, _, err := turns.Next(f.ctx, ledger.Room{})
 	if err != nil || claim == nil {
 		t.Fatal(claim, err)
 	}

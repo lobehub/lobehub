@@ -61,7 +61,7 @@ func (h *Hub) reservePTY(s *session, req Request) error {
 		return errConflict
 	}
 	k := h.keys(req.Target)
-	ok, err := consumeNonce.Run(h.ctx, h.db, []string{k.base, k.session(s.link), k.base + ":nonce:" + digest([]byte(req.DispatchID))}, req.RouteVersion, req.SessionEpoch, req.DeadlineMS).Int()
+	ok, err := consumeNonce.Run(h.ctx, h.db, []string{k.state(), k.session(s.link), k.of("nonce", req.DispatchID)}, req.RouteVersion, req.SessionEpoch, req.DeadlineMS).Int()
 	if err != nil {
 		return err
 	}

@@ -222,14 +222,8 @@ func (w *world) run(request *loopv1.ExecuteToolRequest) reply {
 func (w *world) saved() (all string) {
 	w.t.Helper()
 	ctx := w.t.Context()
-	for i := range durable.Partitions {
-		keys, err := w.routes.Redis.Keys(ctx, durable.Prefix(w.routes.Deployment, i)+"*").Result()
-		if err != nil {
-			w.t.Fatal(err)
-		}
-		for _, key := range keys {
-			all += key + " " + w.routes.Redis.Get(ctx, key).Val() + fmt.Sprintln(w.routes.Redis.HGetAll(ctx, key).Val())
-		}
+	for _, key := range testredis.Names(w.t, w.routes.Redis, w.routes.Deployment) {
+		all += key + " " + w.routes.Redis.Get(ctx, key).Val() + fmt.Sprintln(w.routes.Redis.HGetAll(ctx, key).Val())
 	}
 	return all
 }

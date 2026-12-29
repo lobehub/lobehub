@@ -10,8 +10,10 @@ import {
 export const LOOP_HOST_OBSERVER = Symbol.for('lobehub.loopHostObserver');
 const HOST_PHASE = Symbol.for('lobehub.loopHostPhase');
 
+type StreamPhase = 'model.relay' | 'tool.stream';
+
 type HostPhase =
-  | 'tool.stream'
+  | StreamPhase
   | 'trace.decompress'
   | 'trace.download'
   | 'trace.export'
@@ -20,9 +22,54 @@ type HostPhase =
   | 'trace.read_timing';
 
 type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
+
+/**
+ * What became of a new topic whose agent is set to the Go engine. `chosen` runs there. The others
+ * run on the previous engine. The first reason that applies is counted, in this order. What the Go
+ * engine cannot run comes before the switch, so that `switch_off` are the topics that only the
+ * switch keeps off it.
+ */
+export const newTopicOutcomes = [
+  'chosen',
+  /** This server has no Go engine. */
+  'not_deployed',
+  /** The visitor of a shared agent pays, or is kept apart from its owner. */
+  'visitor',
+  'group',
+  /** Neither the agent nor the caller names a model and its provider. */
+  'no_model',
+  /** The agent is one such as Claude Code, which runs its own engine. */
+  'external_agent',
+  /** The caller starts the turn with a second call. */
+  'no_auto_start',
+  'caller_tools',
+  /** The client does not know the Go engine. */
+  'old_client',
+  'graph_agent',
+  /** Somebody closed the emergency switch. */
+  'switch_off',
+  /** Nobody could read the emergency switch, which counts as closed. */
+  'switch_unreadable',
+  /** Only a device of the user reaches the model, and nothing passes the calls of Go on to it. */
+  'client_relay',
+] as const;
+
+export type NewTopicOutcome = (typeof newTopicOutcomes)[number];
+
+/**
+ * Why a turn ended that this server accepted and the Go engine never had, so the engine reports
+ * nothing of it: it could not be prepared or sent (`failed`), the engine said no (`refused`), its
+ * context is too large to send (`too_large`), or somebody ended it first (`stopped`).
+ */
+export type UnstartedOutcome = 'failed' | 'refused' | 'stopped' | 'too_large';
+
 export interface HostObserver {
+  /** A call of this server to the Go worker. `code` is `ok` or the name of a Connect code. */
+  call?: (method: string, ms: number, code: string) => void;
   duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
   io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
+  newTopic?: (outcome: NewTopicOutcome) => void;
+  unstarted?: (outcome: UnstartedOutcome) => void;
   volume: (kind: 'trace.download', size: number) => void;
 }
 export const hostBridge = globalThis as typeof globalThis & { [LOOP_HOST_OBSERVER]?: HostObserver };
@@ -40,6 +87,19 @@ function report(observe: (observer: HostObserver) => void) {
 export function hostVolume(kind: Parameters<HostObserver['volume']>[0], count: number) {
   if (Number.isSafeInteger(count) && count >= 0) report((o) => o.volume(kind, count));
 }
+
+export const hostCall = (method: string, ms: number, code: string) =>
+  report((o) => o.call?.(method, ms, code));
+
+/**
+ * Counts a new topic once it is stored. Only for agents that are set to the Go engine: a topic
+ * that was never meant to use it has no outcome, and is no fallback.
+ */
+export const countNewTopic = (outcome: NewTopicOutcome | undefined) => {
+  if (outcome) report((o) => o.newTopic?.(outcome));
+};
+
+export const countUnstarted = (outcome: UnstartedOutcome) => report((o) => o.unstarted?.(outcome));
 
 function observeObjectIo(ms: number, bytes?: number) {
   const phase = (currentObservationScope()?.step as HostStep | undefined)?.[HOST_PHASE];
@@ -102,7 +162,7 @@ export function objectIo<T>(
 
 // The Connect handler returns an iterator before performing the work. Observe
 // iteration itself, including cancellation and producer cleanup.
-export async function* hostStream<T>(phase: 'tool.stream', source: AsyncGenerator<T>) {
+export async function* hostStream<T>(phase: StreamPhase, source: AsyncGenerator<T>) {
   if (!hostBridge[LOOP_HOST_OBSERVER]) {
     yield* source;
     return;
