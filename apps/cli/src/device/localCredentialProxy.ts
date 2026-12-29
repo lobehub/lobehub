@@ -3,7 +3,11 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 
-import type { AgentRunClaudeOAuthLocalProxySecret } from '@lobechat/types';
+import type {
+  AgentRunAntigravityOAuthLocalProxySecret,
+  AgentRunClaudeOAuthLocalProxySecret,
+  AgentRunCodexChatGPTLocalProxySecret,
+} from '@lobechat/types';
 
 /** The beta flag Anthropic requires on requests authenticated with a Claude OAuth token. */
 export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
@@ -32,6 +36,27 @@ const GATED_ANTHROPIC_PATHS = new Set(['/v1/messages']);
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
+/** ChatGPT's Codex backend, the upstream a ChatGPT-login Codex run talks to. */
+export const DEFAULT_CODEX_CHATGPT_UPSTREAM = 'https://chatgpt.com/backend-api/codex';
+
+/** Paths (below the provider `base_url`) a proxied Codex run may reach, with their methods. */
+const ALLOWED_CODEX_ROUTES: Record<string, ReadonlySet<string>> = {
+  '/models': new Set(['GET']),
+  '/responses': new Set(['POST']),
+  '/responses/compact': new Set(['POST']),
+};
+const GATED_CODEX_PATHS = new Set(['/responses']);
+
+/** Cloud Code, the upstream `agy` talks to on a Google login (`CLOUD_CODE_URL` overrides it). */
+export const DEFAULT_ANTIGRAVITY_CLOUD_CODE_UPSTREAM = 'https://daily-cloudcode-pa.googleapis.com';
+
+/** Cloud Code's internal RPC surface (`/v1internal:<method>`); anything else is 404. */
+const ANTIGRAVITY_RPC_PATH = /^\/v1internal:[A-Za-z]+$/;
+const GATED_ANTIGRAVITY_RPCS = new Set([
+  '/v1internal:generateContent',
+  '/v1internal:streamGenerateContent',
+]);
+
 /**
  * Request headers never forwarded upstream: the ephemeral run token, any API
  * key header, hop-by-hop headers, and proxy/edge headers.
@@ -50,6 +75,7 @@ const DROPPED_REQUEST_HEADERS = new Set([
   'transfer-encoding',
   'upgrade',
   'x-api-key',
+  'x-goog-api-key',
   'x-real-ip',
 ]);
 const DROPPED_REQUEST_PREFIXES = ['cf-', 'x-forwarded-', 'x-vercel-'];
@@ -460,124 +486,190 @@ const normalizeMaxConcurrency = (value: unknown): number => {
   return Math.min(MAX_LOCAL_PROXY_CONCURRENCY, Math.floor(value));
 };
 
-/**
- * Start an ephemeral per-run loopback (`127.0.0.1`) credential-injecting proxy
- * inside `lh connect`.
- *
- * The real OAuth token stays strictly in this process's closure memory and is
- * never written to disk or passed into the child CLI's environment. The child
- * receives only `runToken` (`ANTHROPIC_AUTH_TOKEN`) and `baseUrl`
- * (`ANTHROPIC_BASE_URL`); every request is verified in constant time, checked
- * against `expiresAt` and the allowed Messages API paths, gated by a shared
- * per-account concurrency semaphore (default 2), stripped of its ephemeral
- * bearer token, injected with the real OAuth token + OAuth beta header, and
- * sent directly upstream from this host's own egress IP. Upstream unified
- * rate-limit headers and 401s are asynchronously reported back to LobeHub when
- * enabled.
- */
-export async function startClaudeOAuthLocalProxy(
-  secret: AgentRunClaudeOAuthLocalProxySecret,
-  options: StartLocalCredentialProxyOptions = {},
-): Promise<LocalCredentialProxyHandle> {
-  const fetchImpl = options.fetch ?? fetch;
-  const now = options.now ?? Date.now;
-  const concurrencyGate = options.concurrencyGate ?? defaultConcurrencyGate;
-  const queueTimeoutMs = options.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS;
-  const maxQueued = options.maxQueued ?? DEFAULT_MAX_QUEUED_PER_ACCOUNT;
-  const rateLimitReportIntervalMs =
-    options.rateLimitReportIntervalMs ?? DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS;
+type ProxyErrorKind = 'auth' | 'invalid' | 'not_found' | 'rate_limit' | 'upstream';
 
-  const trimmedToken = typeof secret.token === 'string' ? secret.token.trim() : '';
+type ProxyErrorWriter = (
+  res: ServerResponse,
+  status: number,
+  kind: ProxyErrorKind,
+  message: string,
+  extraHeaders?: Record<string, string>,
+) => void;
+
+const ANTHROPIC_ERROR_TYPES: Record<ProxyErrorKind, string> = {
+  auth: 'authentication_error',
+  invalid: 'invalid_request_error',
+  not_found: 'not_found_error',
+  rate_limit: 'rate_limit_error',
+  upstream: 'api_error',
+};
+
+const writeJsonError = (
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders?: Record<string, string>,
+) => {
+  if (res.writableEnded || res.destroyed) return;
+  const text = JSON.stringify(body);
+  res.writeHead(status, {
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(text),
+    'content-type': 'application/json',
+    ...extraHeaders,
+  });
+  res.end(text);
+};
+
+const anthropicErrorWriter: ProxyErrorWriter = (res, status, kind, message, extra) =>
+  sendAnthropicError(res, status, ANTHROPIC_ERROR_TYPES[kind], message, extra);
+
+const OPENAI_ERROR_TYPES: Record<ProxyErrorKind, string> = {
+  auth: 'invalid_request_error',
+  invalid: 'invalid_request_error',
+  not_found: 'invalid_request_error',
+  rate_limit: 'rate_limit_exceeded',
+  upstream: 'server_error',
+};
+
+const openAIErrorWriter: ProxyErrorWriter = (res, status, kind, message, extra) =>
+  writeJsonError(
+    res,
+    status,
+    { error: { code: null, message, type: OPENAI_ERROR_TYPES[kind] } },
+    extra,
+  );
+
+const GOOGLE_ERROR_STATUS: Record<ProxyErrorKind, string> = {
+  auth: 'UNAUTHENTICATED',
+  invalid: 'INVALID_ARGUMENT',
+  not_found: 'NOT_FOUND',
+  rate_limit: 'RESOURCE_EXHAUSTED',
+  upstream: 'UNAVAILABLE',
+};
+
+const googleErrorWriter: ProxyErrorWriter = (res, status, kind, message, extra) =>
+  writeJsonError(
+    res,
+    status,
+    { error: { code: status, message, status: GOOGLE_ERROR_STATUS[kind] } },
+    extra,
+  );
+
+/** Copy the child's request headers minus the dropped ones, then apply `inject`. */
+const forwardHeaders = (req: IncomingMessage, inject: Record<string, string>): Headers => {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value === undefined) continue;
+    const key = name.toLowerCase();
+    if (DROPPED_REQUEST_HEADERS.has(key)) continue;
+    if (DROPPED_REQUEST_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
+    headers.set(key, Array.isArray(value) ? value.join(', ') : value);
+  }
+  for (const [name, value] of Object.entries(inject)) headers.set(name, value);
+  return headers;
+};
+
+/** How a request path maps onto the upstream: refused, or forwarded (optionally gated). */
+type ProxyRoute = { gated: boolean; kind: 'forward' } | { kind: 'method' } | { kind: 'missing' };
+
+/** What one provider's loopback proxy needs beyond the shared per-run machinery. */
+interface LoopbackProxyProfile {
+  accountKey: string;
+  buildUpstreamHeaders: (req: IncomingMessage, token: string) => Headers;
+  expiresAtMs: number;
+  maxConcurrency: number;
+  onUpstreamResponse?: (status: number, headers: Headers) => void;
+  route: (method: string, pathname: string) => ProxyRoute;
+  sendError: ProxyErrorWriter;
+  token: string;
+  /** Human-readable name of the upstream, for the 502 message. */
+  upstreamName: string;
+  upstreamOrigin: string;
+}
+
+interface ParsedProxySecret {
+  accountKey: string;
+  expiresAtMs: number;
+  maxConcurrency: number;
+  token: string;
+  upstreamOrigin: string;
+}
+
+/** Validate the fields every local-proxy secret shares; throws a message safe to show. */
+const parseProxySecret = (
+  secret: {
+    accountKey?: unknown;
+    expiresAt?: unknown;
+    maxConcurrency?: unknown;
+    token?: unknown;
+    upstreamBaseUrl?: unknown;
+  },
+  { defaultUpstream, label, now }: { defaultUpstream: string; label: string; now: number },
+): ParsedProxySecret => {
+  const token = typeof secret.token === 'string' ? secret.token.trim() : '';
   const expiresAtMs =
     typeof secret.expiresAt === 'string' ? Date.parse(secret.expiresAt) : Number.NaN;
-  if (!trimmedToken || Number.isNaN(expiresAtMs)) {
-    throw new Error('The Claude Code credential LobeHub sent for this run is malformed.');
+  if (!token || Number.isNaN(expiresAtMs)) {
+    throw new Error(`The ${label} credential LobeHub sent for this run is malformed.`);
   }
   if (
     secret.upstreamBaseUrl !== undefined &&
     !isValidLocalProxyUpstreamBaseUrl(secret.upstreamBaseUrl)
   ) {
     throw new Error(
-      'The Claude Code credential LobeHub sent for this run has an invalid upstream URL.',
+      `The ${label} credential LobeHub sent for this run has an invalid upstream URL.`,
     );
   }
-  if (expiresAtMs <= now()) {
+  if (expiresAtMs <= now) {
     throw new Error(
-      `The Claude Code credential LobeHub sent for this run expired at ${new Date(expiresAtMs).toISOString()}. Contact the LobeHub team to renew it.`,
+      `The ${label} credential LobeHub sent for this run expired at ${new Date(expiresAtMs).toISOString()}. Contact the LobeHub team to renew it.`,
     );
   }
+  return {
+    accountKey:
+      typeof secret.accountKey === 'string' && secret.accountKey.trim()
+        ? secret.accountKey.trim()
+        : `tok:${sha256Hex(token)}`,
+    expiresAtMs,
+    maxConcurrency: normalizeMaxConcurrency(secret.maxConcurrency),
+    token,
+    upstreamOrigin: ((secret.upstreamBaseUrl as string | undefined) ?? defaultUpstream).replace(
+      /\/+$/,
+      '',
+    ),
+  };
+};
 
-  const upstreamOrigin = (secret.upstreamBaseUrl ?? DEFAULT_ANTHROPIC_UPSTREAM).replace(/\/+$/, '');
-  const accountKey =
-    typeof secret.accountKey === 'string' && secret.accountKey.trim()
-      ? secret.accountKey.trim()
-      : `tok:${sha256Hex(trimmedToken)}`;
-  const maxConcurrency = normalizeMaxConcurrency(secret.maxConcurrency);
-  const reportEndpoint =
-    secret.reportRateLimit &&
-    options.reportServerUrl &&
-    options.reportAuthToken &&
-    isValidLocalProxyUpstreamBaseUrl(options.reportServerUrl)
-      ? `${options.reportServerUrl.replace(/\/+$/, '')}${RATE_LIMIT_USAGE_PATH}`
-      : undefined;
-  const reportAuthToken = options.reportAuthToken?.trim();
+/**
+ * The shared per-run loopback server: verifies the run token in constant time, enforces expiry
+ * and the profile's path allowlist, gates upstream calls per account, swaps the run token for the
+ * real one and streams the upstream response back. The real token lives only in this closure.
+ */
+async function startLoopbackCredentialProxy(
+  profile: LoopbackProxyProfile,
+  options: StartLocalCredentialProxyOptions,
+): Promise<LocalCredentialProxyHandle> {
+  const fetchImpl = options.fetch ?? fetch;
+  const now = options.now ?? Date.now;
+  const concurrencyGate = options.concurrencyGate ?? defaultConcurrencyGate;
+  const queueTimeoutMs = options.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS;
+  const maxQueued = options.maxQueued ?? DEFAULT_MAX_QUEUED_PER_ACCOUNT;
+  const { accountKey, expiresAtMs, maxConcurrency, sendError, upstreamOrigin } = profile;
 
-  let oauthToken: string | undefined = trimmedToken;
+  let upstreamToken: string | undefined = profile.token;
   const runToken = randomBytes(32).toString('base64url');
   let expectedRunTokenHash: Buffer | undefined = sha256(runToken);
   let closed = false;
   const inFlight = new Set<AbortController>();
-
-  const maybeReportRateLimit = (upstreamStatus: number, headers: Headers) => {
-    const rateLimit = parseUnifiedRateLimitHeaders(headers);
-    const isUnauthorized = upstreamStatus === 401;
-    if (!rateLimit && !isUnauthorized) return;
-    if (!reportEndpoint && !options.onRateLimitReport) return;
-
-    const urgent = isUnauthorized || rateLimit?.status === 'rejected';
-    if (!shouldEmitRateLimitReport(accountKey, urgent, now(), rateLimitReportIntervalMs)) return;
-
-    const event: LocalProxyRateLimitEvent = {
-      accountKey,
-      ...(rateLimit ? { rateLimit } : {}),
-      upstreamStatus,
-    };
-
-    if (options.onRateLimitReport) {
-      void Promise.resolve(options.onRateLimitReport(event)).catch(() => {});
-    }
-
-    if (reportEndpoint && reportAuthToken) {
-      const payload = {
-        ...rateLimit,
-        ...(isUnauthorized ? { upstreamStatus: 401 } : {}),
-      };
-      void fetchImpl(reportEndpoint, {
-        body: JSON.stringify(payload),
-        headers: {
-          'Authorization': `Bearer ${reportAuthToken}`,
-          'Content-Type': 'application/json',
-        },
-        method: 'POST',
-        signal: AbortSignal.timeout(RATE_LIMIT_REPORT_TIMEOUT_MS),
-      })
-        .then((r) => r.body?.cancel().catch(() => {}))
-        .catch(() => {});
-    }
-  };
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     // Prevent an abrupt child disconnect from surfacing as an unhandled stream error.
     req.on('error', () => {});
     res.on('error', () => {});
 
-    if (closed || !oauthToken || !expectedRunTokenHash) {
-      sendAnthropicError(
-        res,
-        401,
-        'authentication_error',
-        'This LobeHub run has ended; its token no longer works.',
-      );
+    if (closed || !upstreamToken || !expectedRunTokenHash) {
+      sendError(res, 401, 'auth', 'This LobeHub run has ended; its token no longer works.');
       return;
     }
 
@@ -585,32 +677,29 @@ export async function startClaudeOAuthLocalProxy(
     try {
       url = new URL(req.url ?? '/', 'http://127.0.0.1');
     } catch {
-      sendAnthropicError(res, 400, 'invalid_request_error', 'Malformed request URL.');
+      sendError(res, 400, 'invalid', 'Malformed request URL.');
       return;
     }
 
-    if (!ALLOWED_ANTHROPIC_PATHS.has(url.pathname)) {
-      sendAnthropicError(res, 404, 'not_found_error', 'Not found');
+    const method = (req.method ?? 'GET').toUpperCase();
+    const route = profile.route(method, url.pathname);
+    if (route.kind === 'missing') {
+      sendError(res, 404, 'not_found', 'Not found');
       return;
     }
-    if (req.method !== 'POST') {
-      sendAnthropicError(res, 405, 'invalid_request_error', 'Method not allowed');
+    if (route.kind === 'method') {
+      sendError(res, 405, 'invalid', 'Method not allowed');
       return;
     }
 
     const presented = extractRunBearerToken(req);
     if (!presented || !timingSafeEqual(sha256(presented), expectedRunTokenHash)) {
-      sendAnthropicError(res, 401, 'authentication_error', 'Invalid LobeHub run token.');
+      sendError(res, 401, 'auth', 'Invalid LobeHub run token.');
       return;
     }
 
     if (now() >= expiresAtMs) {
-      sendAnthropicError(
-        res,
-        401,
-        'authentication_error',
-        'This LobeHub run credential has expired.',
-      );
+      sendError(res, 401, 'auth', 'This LobeHub run credential has expired.');
       return;
     }
 
@@ -623,7 +712,7 @@ export async function startClaudeOAuthLocalProxy(
 
     let releaseSlot: (() => void) | undefined;
     try {
-      if (GATED_ANTHROPIC_PATHS.has(url.pathname)) {
+      if (route.gated) {
         const acquired = await concurrencyGate.acquire(accountKey, {
           limit: maxConcurrency,
           maxQueued,
@@ -632,10 +721,10 @@ export async function startClaudeOAuthLocalProxy(
         });
         if (!acquired.ok) {
           if (acquired.reason !== 'aborted' && !closed && !res.destroyed) {
-            sendAnthropicError(
+            sendError(
               res,
               429,
-              'rate_limit_error',
+              'rate_limit',
               'Too many concurrent requests on this coding plan account; retry shortly.',
               { 'retry-after': '5' },
             );
@@ -646,26 +735,23 @@ export async function startClaudeOAuthLocalProxy(
       }
 
       // Re-check liveness and expiry in case the request waited in the concurrency queue.
-      if (closed || !oauthToken || res.destroyed || controller.signal.aborted) return;
+      if (closed || !upstreamToken || res.destroyed || controller.signal.aborted) return;
       if (now() >= expiresAtMs) {
-        sendAnthropicError(
-          res,
-          401,
-          'authentication_error',
-          'This LobeHub run credential has expired.',
-        );
+        sendError(res, 401, 'auth', 'This LobeHub run credential has expired.');
         return;
       }
 
+      const hasBody = method !== 'GET' && method !== 'HEAD';
       const upstream = await fetchImpl(`${upstreamOrigin}${url.pathname}${url.search}`, {
-        body: Readable.toWeb(req) as unknown as RequestInit['body'],
-        duplex: 'half',
-        headers: buildUpstreamHeaders(req, oauthToken),
-        method: 'POST',
+        ...(hasBody
+          ? { body: Readable.toWeb(req) as unknown as RequestInit['body'], duplex: 'half' }
+          : {}),
+        headers: profile.buildUpstreamHeaders(req, upstreamToken),
+        method,
         signal: controller.signal,
       } as RequestInit);
 
-      maybeReportRateLimit(upstream.status, upstream.headers);
+      profile.onUpstreamResponse?.(upstream.status, upstream.headers);
 
       if (closed || res.destroyed) {
         await upstream.body?.cancel().catch(() => {});
@@ -705,11 +791,11 @@ export async function startClaudeOAuthLocalProxy(
     } catch {
       if (controller.signal.aborted || closed || res.destroyed) return;
       if (!res.headersSent) {
-        sendAnthropicError(
+        sendError(
           res,
           502,
-          'api_error',
-          'The local credential proxy could not reach Anthropic.',
+          'upstream',
+          `The local credential proxy could not reach ${profile.upstreamName}.`,
         );
       } else if (!res.writableEnded) {
         res.destroy();
@@ -751,7 +837,7 @@ export async function startClaudeOAuthLocalProxy(
     close: () => {
       if (closePromise) return closePromise;
       closed = true;
-      oauthToken = undefined;
+      upstreamToken = undefined;
       expectedRunTokenHash = undefined;
       activeProxies.delete(handle);
       for (const controller of inFlight) controller.abort();
@@ -767,4 +853,171 @@ export async function startClaudeOAuthLocalProxy(
 
   activeProxies.add(handle);
   return handle;
+}
+
+/**
+ * Start an ephemeral per-run loopback (`127.0.0.1`) credential-injecting proxy
+ * inside `lh connect`.
+ *
+ * The real OAuth token stays strictly in this process's closure memory and is
+ * never written to disk or passed into the child CLI's environment. The child
+ * receives only `runToken` (`ANTHROPIC_AUTH_TOKEN`) and `baseUrl`
+ * (`ANTHROPIC_BASE_URL`); every request is verified in constant time, checked
+ * against `expiresAt` and the allowed Messages API paths, gated by a shared
+ * per-account concurrency semaphore (default 2), stripped of its ephemeral
+ * bearer token, injected with the real OAuth token + OAuth beta header, and
+ * sent directly upstream from this host's own egress IP. Upstream unified
+ * rate-limit headers and 401s are asynchronously reported back to LobeHub when
+ * enabled.
+ */
+export async function startClaudeOAuthLocalProxy(
+  secret: AgentRunClaudeOAuthLocalProxySecret,
+  options: StartLocalCredentialProxyOptions = {},
+): Promise<LocalCredentialProxyHandle> {
+  const fetchImpl = options.fetch ?? fetch;
+  const now = options.now ?? Date.now;
+  const rateLimitReportIntervalMs =
+    options.rateLimitReportIntervalMs ?? DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS;
+  const parsed = parseProxySecret(secret, {
+    defaultUpstream: DEFAULT_ANTHROPIC_UPSTREAM,
+    label: 'Claude Code',
+    now: now(),
+  });
+  const { accountKey } = parsed;
+  const reportEndpoint =
+    secret.reportRateLimit &&
+    options.reportServerUrl &&
+    options.reportAuthToken &&
+    isValidLocalProxyUpstreamBaseUrl(options.reportServerUrl)
+      ? `${options.reportServerUrl.replace(/\/+$/, '')}${RATE_LIMIT_USAGE_PATH}`
+      : undefined;
+  const reportAuthToken = options.reportAuthToken?.trim();
+
+  const maybeReportRateLimit = (upstreamStatus: number, headers: Headers) => {
+    const rateLimit = parseUnifiedRateLimitHeaders(headers);
+    const isUnauthorized = upstreamStatus === 401;
+    if (!rateLimit && !isUnauthorized) return;
+    if (!reportEndpoint && !options.onRateLimitReport) return;
+
+    const urgent = isUnauthorized || rateLimit?.status === 'rejected';
+    if (!shouldEmitRateLimitReport(accountKey, urgent, now(), rateLimitReportIntervalMs)) return;
+
+    const event: LocalProxyRateLimitEvent = {
+      accountKey,
+      ...(rateLimit ? { rateLimit } : {}),
+      upstreamStatus,
+    };
+
+    if (options.onRateLimitReport) {
+      void Promise.resolve(options.onRateLimitReport(event)).catch(() => {});
+    }
+
+    if (reportEndpoint && reportAuthToken) {
+      const payload = {
+        ...rateLimit,
+        ...(isUnauthorized ? { upstreamStatus: 401 } : {}),
+      };
+      void fetchImpl(reportEndpoint, {
+        body: JSON.stringify(payload),
+        headers: {
+          'Authorization': `Bearer ${reportAuthToken}`,
+          'Content-Type': 'application/json',
+        },
+        method: 'POST',
+        signal: AbortSignal.timeout(RATE_LIMIT_REPORT_TIMEOUT_MS),
+      })
+        .then((r) => r.body?.cancel().catch(() => {}))
+        .catch(() => {});
+    }
+  };
+
+  return startLoopbackCredentialProxy(
+    {
+      ...parsed,
+      buildUpstreamHeaders,
+      onUpstreamResponse: maybeReportRateLimit,
+      route: (method, pathname) => {
+        if (!ALLOWED_ANTHROPIC_PATHS.has(pathname)) return { kind: 'missing' };
+        if (method !== 'POST') return { kind: 'method' };
+        return { gated: GATED_ANTHROPIC_PATHS.has(pathname), kind: 'forward' };
+      },
+      sendError: anthropicErrorWriter,
+      upstreamName: 'Anthropic',
+    },
+    options,
+  );
+}
+
+/**
+ * Start the per-run loopback proxy for a Codex run on a ChatGPT login. Codex
+ * runs against it as an `openai-relay` provider (`base_url` = `baseUrl`, key =
+ * `runToken`); the proxy forwards only the Responses and model-list calls to
+ * the ChatGPT Codex backend with the real access token and `chatgpt-account-id`.
+ */
+export async function startCodexChatGPTLocalProxy(
+  secret: AgentRunCodexChatGPTLocalProxySecret,
+  options: StartLocalCredentialProxyOptions = {},
+): Promise<LocalCredentialProxyHandle> {
+  const now = options.now ?? Date.now;
+  const parsed = parseProxySecret(secret, {
+    defaultUpstream: DEFAULT_CODEX_CHATGPT_UPSTREAM,
+    label: 'Codex',
+    now: now(),
+  });
+  const accountId = typeof secret.accountId === 'string' ? secret.accountId.trim() : '';
+  if (!accountId) throw new Error('The Codex credential LobeHub sent for this run is malformed.');
+
+  return startLoopbackCredentialProxy(
+    {
+      ...parsed,
+      buildUpstreamHeaders: (req, token) =>
+        forwardHeaders(req, {
+          'authorization': `Bearer ${token}`,
+          'chatgpt-account-id': accountId,
+        }),
+      route: (method, pathname) => {
+        const methods = ALLOWED_CODEX_ROUTES[pathname];
+        if (!methods) return { kind: 'missing' };
+        if (!methods.has(method)) return { kind: 'method' };
+        return { gated: GATED_CODEX_PATHS.has(pathname), kind: 'forward' };
+      },
+      sendError: openAIErrorWriter,
+      upstreamName: 'ChatGPT',
+    },
+    options,
+  );
+}
+
+/**
+ * Start the per-run loopback proxy for an Antigravity run on a Google login.
+ * `agy` reaches it through `CLOUD_CODE_URL` with a placeholder login whose
+ * access token is `runToken`; the proxy forwards only Cloud Code's
+ * `/v1internal:*` RPCs upstream with the real access token.
+ */
+export async function startAntigravityOAuthLocalProxy(
+  secret: AgentRunAntigravityOAuthLocalProxySecret,
+  options: StartLocalCredentialProxyOptions = {},
+): Promise<LocalCredentialProxyHandle> {
+  const now = options.now ?? Date.now;
+  const parsed = parseProxySecret(secret, {
+    defaultUpstream: DEFAULT_ANTIGRAVITY_CLOUD_CODE_UPSTREAM,
+    label: 'Antigravity',
+    now: now(),
+  });
+
+  return startLoopbackCredentialProxy(
+    {
+      ...parsed,
+      buildUpstreamHeaders: (req, token) =>
+        forwardHeaders(req, { authorization: `Bearer ${token}` }),
+      route: (method, pathname) => {
+        if (!ANTIGRAVITY_RPC_PATH.test(pathname)) return { kind: 'missing' };
+        if (method !== 'POST' && method !== 'GET') return { kind: 'method' };
+        return { gated: GATED_ANTIGRAVITY_RPCS.has(pathname), kind: 'forward' };
+      },
+      sendError: googleErrorWriter,
+      upstreamName: 'Google Cloud Code',
+    },
+    options,
+  );
 }
