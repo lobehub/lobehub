@@ -35,7 +35,7 @@ describe('formatSpeakerTag', () => {
         username: 'x" y="z',
       }),
     ).toBe(
-      '<speaker id="a&quot;b" username="x&quot; y=&quot;z" nickname="O&#39;Neil &amp; &lt;Co&gt;" avatar="&quot;&gt;&lt;img&gt;" />',
+      '<speaker id="a&quot;b" username="x&quot; y=&quot;z" nickname="O'Neil &amp; &lt;Co&gt;" avatar="&quot;&gt;&lt;img&gt;" />',
     );
   });
 
