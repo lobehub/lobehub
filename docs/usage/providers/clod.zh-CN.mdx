@@ -1,0 +1,45 @@
+---
+title: 在 LobeHub 中使用 CLōD
+description: >-
+  在 LobeHub 中配置 CLōD，通过一个按量付费、兼容 OpenAI 的 API 使用多家厂商的对话与嵌入模型。
+tags:
+  - LobeHub
+  - CLōD
+  - 服务商配置
+  - 设置指南
+---
+
+# 在 LobeHub 中使用 CLōD
+
+[CLōD](https://clod.io) 是 LōD Technologies 推出的按量付费、兼容 OpenAI 的 AI API。一个端点（`https://api.clod.io/v1`）即可提供多家厂商的对话、嵌入、图像和视频模型，包括 DeepSeek、GLM、Qwen、Gemma、Kimi、MiniMax 和 Seed。实时模型目录和当前价格请参见 [CLōD 模型](https://clod.io/models) 与 [价格](https://clod.io/pricing)。
+
+<Steps>
+  ### 第 1 步：创建 CLōD API 密钥
+
+  - 登录 [app.clod.io](https://app.clod.io) 并创建 API 密钥。
+  - 如需使用付费模型，请先充值。详见 [CLōD 价格](https://clod.io/pricing)。
+
+  ### 第 2 步：在 LobeHub 中配置 CLōD
+
+  - 打开 **设置 → AI 服务商**，选择 **CLōD**。
+  - 启用该服务商并粘贴你的 API 密钥。
+  - **API 代理地址** 留空即可使用默认端点 `https://api.clod.io/v1`。
+  - 点击 **检查**，使用 `clod/qwen3p5-9b` 验证连接。
+
+  ### 第 3 步：选择或获取模型
+
+  - 默认已内置当前的对话和嵌入模型。点击 **获取模型** 可同步 `GET /v1/models` 返回的模型。
+  - 在聊天模型选择器中选择一个 CLōD 模型即可开始对话。
+</Steps>
+
+## 请求路由与服务端配置
+
+- 由于该 API 端点不返回跨域浏览器响应头，CLōD 请求会通过 LobeHub 服务端发送。
+- 自托管部署可以通过 `CLOD_API_KEY` 配置共享密钥，通过 `CLOD_PROXY_URL` 覆盖端点，或通过 `CLOD_MODEL_LIST` 自定义可见模型。参见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider)。
+- LobeHub 通过兼容 OpenAI 的 Chat Completions 端点接入 CLōD。`GET /v1/models` 列出的图像、视频、语音和音乐模型不会出现在聊天模型列表中。
+
+## 故障排查
+
+- **401 Unauthorized**：确认 [app.clod.io](https://app.clod.io) 中的 API 密钥有效，且输入时没有多余空格。
+- **余额不足**：在 [app.clod.io](https://app.clod.io) 充值，或使用 [clod.io/models](https://clod.io/models) 列出的免费模型。
+- **找不到模型**：在服务商设置中点击 **获取模型**，或在 [clod.io/models](https://clod.io/models) 查看实时目录。

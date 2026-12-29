@@ -14,6 +14,7 @@ export enum ModelProvider {
   Bfl = 'bfl',
   Cerebras = 'cerebras',
   ChatGPT = 'chatgpt',
+  CLoD = 'clod',
   Cloudflare = 'cloudflare',
   Cohere = 'cohere',
   CometAPI = 'cometapi',
