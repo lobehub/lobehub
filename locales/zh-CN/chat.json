@@ -2201,6 +2201,8 @@
   "messages.modelCard.pricing.inputTokens": "输入 ${{amount}}/M",
   "messages.modelCard.pricing.outputTokens": "输出 ${{amount}}/M",
   "messages.modelCard.pricing.writeCacheInputTokens": "缓存写入 ${{amount}}/M",
+  "messages.modelFallback.title": "已从 {{from}} 切换",
+  "messages.modelFallback.tooltip": "{{from}} 的上游通道拦截了这次请求，正常内容也可能被误拦。已改由 {{to}} 回答，这个话题后续也会沿用。想换回 {{from}}，请新开一个话题。",
   "messages.tokenDetails.average": "平均单价（每百万 token）",
   "messages.tokenDetails.cacheRate": "缓存率",
   "messages.tokenDetails.cliCredits.title": "{{value}} Credits",

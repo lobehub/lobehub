@@ -220,6 +220,7 @@ const AssistantMessage = memo<AssistantMessageProps>(
               extra={extra}
               id={id}
               model={model!}
+              modelFallback={metadata?.modelFallback}
               performance={performance! || metadata}
               provider={provider!}
               tools={tools}

@@ -4,6 +4,7 @@ import type {
   GroundingSearch,
   MessagePromptCache,
   MessageToolCall,
+  ModelFallback,
   ModelPerformance,
   ModelReasoning,
   ModelUsage,
@@ -126,11 +127,31 @@ export interface LLMRetryInput {
   maxAttempts: number;
 }
 
+export interface LLMFallbackInput {
+  /** The request that failed, so the host can match the modalities it carries. */
+  context: ContextBuildOutput;
+  error: unknown;
+  model: string;
+  provider: string;
+  state: AgentState;
+}
+
+export interface LLMFallbackTarget {
+  model: string;
+  provider: string;
+  reason: ModelFallback['reason'];
+}
+
 export interface LLMRetryPolicy {
   classifyError: (error: unknown) => ClassifiedLLMError;
   maxAttempts: (provider: string) => number;
   onError?: (input: LLMCallErrorInput) => Promise<void> | void;
   onRetry?: (input: LLMRetryInput) => Promise<void> | void;
+  /**
+   * Another model to run a call on after it failed for good without any output. Asked at most
+   * once per run; without an answer the run ends with the error.
+   */
+  resolveFallback?: (input: LLMFallbackInput) => Promise<LLMFallbackTarget | undefined>;
   resolveRetryBudget: (provider: string, error: unknown) => number;
   waitForRetry?: (delayMs: number) => Promise<void>;
 }

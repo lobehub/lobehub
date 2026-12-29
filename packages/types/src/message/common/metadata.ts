@@ -657,6 +657,14 @@ export interface ModelPerformance {
   ttft?: number;
 }
 
+/** A reply that another model wrote because the requested one could not serve the request. */
+export interface ModelFallback {
+  from: { model: string; provider: string };
+  /** `content_screen`: a screening in front of the requested model blocked the request. */
+  reason: 'content_screen';
+  to: { model: string; provider: string };
+}
+
 export interface MessageMetadata {
   // ───────────────────────────────────────────────────────────────
   // Token usage + performance fields — DEPRECATED flat shape.
@@ -827,6 +835,8 @@ export interface MessageMetadata {
    * follow-up from it rather than something the user typed.
    */
   mcpAppSource?: MessageMcpAppSource;
+  /** Set on every reply of a run after it moved to another model; see {@link ModelFallback}. */
+  modelFallback?: ModelFallback;
   /**
    * Orchestration role of the message author within a group conversation.
    * `'supervisor'` = the group's coordinating agent, `'member'` = a delegated

@@ -756,4 +756,177 @@ describe('callLlm executor', () => {
       stepIndex: 0,
     });
   });
+
+  describe('model fallback', () => {
+    const blocked = () => Object.assign(new Error('blocked by the channel'), { code: 'blocked' });
+    const fallback = {
+      from: { model: 'gpt-4', provider: 'openai' },
+      reason: 'content_screen' as const,
+      to: { model: 'glm', provider: 'lobehub' },
+    };
+    const resolveFallback = () =>
+      vi.fn().mockResolvedValue({ model: 'glm', provider: 'lobehub', reason: 'content_screen' });
+
+    it('answers on the model the host names and records the switch', async () => {
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const runAttempt = vi
+        .fn()
+        .mockResolvedValueOnce({ error: blocked(), ok: false, output: createAttemptOutput('') })
+        .mockResolvedValueOnce({ ok: true, output: createAttemptOutput('answer') });
+      const messages = createMessageTransport();
+      const stream = createStreamSink();
+      const context = createContextBuilder();
+      const host = createHost(
+        createCallTransport({ policy, runAttempt }).llm,
+        messages,
+        stream,
+        context,
+      );
+
+      const result = await callLlm(host)(instruction, createState());
+
+      // The context is rebuilt: the other model may support other inputs and parameters.
+      expect(context.build).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: 'glm', provider: 'lobehub' }),
+      );
+      expect(runAttempt).toHaveBeenLastCalledWith(
+        expect.objectContaining({ attempt: 2, model: 'glm', provider: 'lobehub' }),
+      );
+      expect(messages.update).toHaveBeenCalledWith(
+        'assistant-1',
+        expect.objectContaining({
+          content: 'answer',
+          metadata: expect.objectContaining({ modelFallback: fallback }),
+          model: 'glm',
+          provider: 'lobehub',
+        }),
+      );
+      expect(result.newState.modelFallback).toEqual(fallback);
+      expect(result.newState.usage?.llm.apiCalls).toBe(2);
+      expect(stream.publishError).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the run', { ...createState(), modelFallback: fallback }, instruction.payload.messages],
+      [
+        'the latest reply of the conversation',
+        createState(),
+        [
+          { content: 'hello', role: 'user' },
+          { content: 'hi', metadata: { modelFallback: fallback }, role: 'assistant' },
+          { content: 'again', role: 'user' },
+        ],
+      ],
+    ])('stays on the other model once %s moved to it', async (_, state, payloadMessages) => {
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const transport = createCallTransport({ policy });
+      const messages = createMessageTransport();
+
+      await callLlm(createHost(transport.llm, messages))(
+        { payload: { ...instruction.payload, messages: payloadMessages as any }, type: 'call_llm' },
+        state,
+      );
+
+      expect(transport.runAttempt).toHaveBeenCalledTimes(1);
+      expect(transport.runAttempt).toHaveBeenCalledWith(expect.objectContaining({ model: 'glm' }));
+      expect(messages.createAssistantMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'glm', provider: 'lobehub' }),
+        expect.anything(),
+      );
+    });
+
+    it('uses the model the user picked after a switch away from another one, and may switch again', async () => {
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const runAttempt = vi
+        .fn()
+        .mockResolvedValueOnce({ error: blocked(), ok: false, output: createAttemptOutput('') })
+        .mockResolvedValueOnce({ ok: true, output: createAttemptOutput('answer') });
+      const transport = createCallTransport({ policy, runAttempt });
+
+      await callLlm(createHost(transport.llm))(
+        {
+          payload: {
+            ...instruction.payload,
+            messages: [
+              {
+                content: 'hi',
+                metadata: { modelFallback: { ...fallback, from: { model: 'x', provider: 'y' } } },
+                role: 'assistant',
+              },
+              { content: 'again', role: 'user' },
+            ] as any,
+          },
+          type: 'call_llm',
+        },
+        createState(),
+      );
+
+      expect(runAttempt).toHaveBeenNthCalledWith(1, expect.objectContaining({ model: 'gpt-4' }));
+      expect(runAttempt).toHaveBeenNthCalledWith(2, expect.objectContaining({ model: 'glm' }));
+    });
+
+    it('switches once per run', async () => {
+      const error = blocked();
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const runAttempt = vi
+        .fn()
+        .mockResolvedValue({ error, ok: false, output: createAttemptOutput('') });
+      const { llm } = createCallTransport({ policy, runAttempt });
+
+      await expect(
+        callLlm(createHost(llm))(instruction, { ...createState(), modelFallback: fallback }),
+      ).rejects.toBe(error);
+
+      expect(policy.resolveFallback).not.toHaveBeenCalled();
+    });
+
+    it('ends with the first error when the other model fails too', async () => {
+      const error = blocked();
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const runAttempt = vi
+        .fn()
+        .mockResolvedValueOnce({ error, ok: false, output: createAttemptOutput('') })
+        .mockResolvedValue({
+          error: new Error('budget exceeded'),
+          ok: false,
+          output: createAttemptOutput(''),
+        });
+      const { llm } = createCallTransport({ policy, runAttempt });
+
+      await expect(callLlm(createHost(llm))(instruction, createState())).rejects.toBe(error);
+
+      expect(runAttempt).toHaveBeenCalledTimes(2);
+      expect(policy.resolveFallback).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the error when the user already saw a part of the reply', async () => {
+      const error = blocked();
+      const policy = createRetryPolicy({ resolveFallback: resolveFallback() });
+      const runAttempt = vi
+        .fn()
+        .mockResolvedValue({ error, ok: false, output: createAttemptOutput('partial') });
+      const { llm } = createCallTransport({ policy, runAttempt });
+
+      await expect(callLlm(createHost(llm))(instruction, createState())).rejects.toBe(error);
+
+      expect(policy.resolveFallback).not.toHaveBeenCalled();
+    });
+
+    it('keeps the error when the host names no other model or fails to', async () => {
+      for (const lookup of [
+        vi.fn().mockResolvedValue(undefined),
+        vi.fn().mockRejectedValue(new Error('lookup failed')),
+      ]) {
+        const error = blocked();
+        const policy = createRetryPolicy({ resolveFallback: lookup });
+        const runAttempt = vi
+          .fn()
+          .mockResolvedValue({ error, ok: false, output: createAttemptOutput('') });
+        const { llm } = createCallTransport({ policy, runAttempt });
+
+        await expect(callLlm(createHost(llm))(instruction, createState())).rejects.toBe(error);
+        expect(runAttempt).toHaveBeenCalledTimes(1);
+      }
+    });
+  });
 });

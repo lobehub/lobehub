@@ -39,6 +39,12 @@ vi.mock('@/database/models/aiProvider', () => ({
   },
 }));
 
+const resolveModelFallbackMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/business/server/resolveModelFallback', () => ({
+  resolveModelFallback: resolveModelFallbackMock,
+}));
+
 vi.mock('../llmRelay/resolveLlmExecutionSite', () => ({
   resolveLlmExecutionSite: vi.fn(async () => ({ site: 'server' })),
 }));
@@ -1192,5 +1198,75 @@ describe('ServerLLMTransport.streamWithContext · warm-prefix compression', () =
       topicId: 'topic-1',
       trigger: RequestTrigger.ContextCompression,
     });
+  });
+});
+
+describe('ServerLLMTransport.retryPolicy · model fallback', () => {
+  const screened = {
+    error: {
+      code: 'content_policy_violation',
+      message: 'Your request was blocked by our content policy (Policy ID: similarity_match).',
+    },
+    errorType: 'ProviderContentPolicyViolation',
+    provider: 'lobehub',
+  };
+  const resolve = (error: unknown, ctx: Partial<RuntimeExecutorContext> = {}) =>
+    new ServerLLMTransport({
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+      ...ctx,
+    } as RuntimeExecutorContext).retryPolicy.resolveFallback!({
+      context: {
+        messages: [
+          { content: 'be brief', role: 'system' },
+          {
+            content: [
+              { text: 'describe this', type: 'text' },
+              { image_url: { url: 'https://example.com/a.png' }, type: 'image_url' },
+            ],
+            role: 'user',
+          },
+        ],
+      } as any,
+      error,
+      model: 'gemini-4-neon',
+      provider: 'lobehub',
+      state: {} as any,
+    });
+
+  beforeEach(() => {
+    resolveModelFallbackMock.mockReset().mockResolvedValue({ model: 'glm', provider: 'lobehub' });
+  });
+
+  it("asks for another model when a channel's own screening blocked the request", async () => {
+    await expect(resolve(screened)).resolves.toEqual({
+      model: 'glm',
+      provider: 'lobehub',
+      reason: 'content_screen',
+    });
+    expect(resolveModelFallbackMock).toHaveBeenCalledWith({
+      modalities: ['image'],
+      model: 'gemini-4-neon',
+      provider: 'lobehub',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+  });
+
+  it('keeps a refusal by the model or its vendor final', async () => {
+    await expect(
+      resolve({
+        error: { message: 'Gemini blocked the request: PROHIBITED_CONTENT' },
+        errorType: 'ProviderContentPolicyViolation',
+      }),
+    ).resolves.toBeUndefined();
+    expect(resolveModelFallbackMock).not.toHaveBeenCalled();
+  });
+
+  it('never swaps the model a share visitor pays for', async () => {
+    await expect(
+      resolve(screened, { agentShareVisitor: { visitorUserId: 'visitor-1' } as any }),
+    ).resolves.toBeUndefined();
+    expect(resolveModelFallbackMock).not.toHaveBeenCalled();
   });
 });

@@ -393,7 +393,7 @@ const GroupMessage = memo<GroupMessageProps>(
             )}
             {/* Model + token usage rides the action row instead of claiming a
                 band of its own between the answer and the round's artifacts. */}
-            {showMessageUsage && model && (
+            {(showMessageUsage || !!metadata?.modelFallback) && model && (
               <Flexbox
                 horizontal
                 align={'center'}
@@ -401,7 +401,13 @@ const GroupMessage = memo<GroupMessageProps>(
                   compact ? actionBarHolderStyles.usageCompact : actionBarHolderStyles.usageLoose,
                 )}
               >
-                <Usage model={model} performance={performance} provider={provider!} usage={usage} />
+                <Usage
+                  model={model}
+                  modelFallback={metadata?.modelFallback}
+                  performance={performance}
+                  provider={provider!}
+                  usage={usage}
+                />
               </Flexbox>
             )}
           </>

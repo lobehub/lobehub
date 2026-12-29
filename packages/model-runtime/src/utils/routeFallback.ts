@@ -1,8 +1,7 @@
-import { toRecord } from './object';
-
 import { getErrorCodeSpec } from '../errors/specs';
 import { AgentRuntimeErrorType } from '../types/error';
 import { isErrorCausedByContentFilter } from './isErrorCausedByContentFilter';
+import { toRecord } from './object';
 
 const FALLBACK_STATUS_CODES = new Set([401, 403, 404, 408, 409, 423, 425, 429]);
 const FALLBACK_ERROR_CODES = new Set([
@@ -48,6 +47,8 @@ const FALLBACK_MESSAGE_PATTERNS = [
   'too many requests',
   'unauthorized',
 ];
+
+const CHANNEL_CONTENT_SCREEN_PATTERNS = [/\bPolicy ID:\s*similarity_match\b/i];
 
 const IMAGE_DECODING_MESSAGE_PATTERNS = [
   'failed to decode image data',
@@ -170,7 +171,25 @@ export const isImageDecodingRequestError = (error: unknown): boolean => {
   return IMAGE_DECODING_MESSAGE_PATTERNS.some((pattern) => combined.includes(pattern));
 };
 
+/**
+ * Whether the content block came from the screening a relay channel runs in front of the model,
+ * not from the model or its vendor. The screening compares the request with samples it blocked
+ * before, so it also stops harmless requests, and a channel without it can still serve them.
+ *
+ * Keep this list to wordings known to come from a channel. A model refusal or a vendor block
+ * (`SAFETY`, `PROHIBITED_CONTENT`, a bare `content_policy_violation`) must never match: replaying
+ * those on another channel or model would work around a real safety decision.
+ */
+export const isChannelContentScreenError = (error: unknown): boolean =>
+  collectErrorStrings(error).some((value) =>
+    CHANNEL_CONTENT_SCREEN_PATTERNS.some((pattern) => pattern.test(value)),
+  );
+
 export const shouldStopFallbackForError = (error: unknown): boolean => {
+  // Before the error code below: this block is recorded as `ProviderContentPolicyViolation`,
+  // which stops fallback for every other cause.
+  if (isChannelContentScreenError(error)) return false;
+
   const errorStrings = collectErrorStrings(error);
   const normalizedStrings = errorStrings.map((value) => value.toLowerCase());
 
