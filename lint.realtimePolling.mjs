@@ -44,7 +44,6 @@ export const legacyRealtimePollingFiles = [
   'src/features/SubscriptionAccounts/AccountDetailPanel.tsx',
   'src/features/SubscriptionAccounts/QuotaCalendar.tsx',
   'src/store/agentSignal/action.ts',
-  'src/store/chat/slices/aiAgent/actions/groupOrchestration.ts',
   'src/store/chat/slices/topic/topicDetail.ts',
   'src/store/dashboard/store.ts',
   'src/store/device/action.ts',
