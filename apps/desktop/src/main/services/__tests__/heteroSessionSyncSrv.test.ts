@@ -381,6 +381,37 @@ describe('HeteroSessionSyncService', () => {
     });
   });
 
+  it('uploads what a subagent added since the session was imported by hand', async () => {
+    writeSession('s', [record('s', 0), record('s', 1)]);
+    const dir = path.join(projects(), '-repo', 's', 'subagents');
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'agent-1.jsonl');
+    writeFileSync(
+      file,
+      lines([record('s', 10, { isSidechain: true, parentUuid: null, uuid: 'sub-1' })]),
+    );
+    const at = new Date(Date.now() - 40 * MINUTE);
+    utimesSync(file, at, at);
+    mocks.status.mockResolvedValue({
+      imported: [
+        {
+          messageCount: 2,
+          sourceEndAt: record('s', 1).timestamp,
+          topicClientId: 'claude-code-session-s',
+          topicId: 'topic-s',
+        },
+      ],
+      linked: [],
+    });
+    service.start();
+    await enable();
+    await pass(3000);
+    expect(mocks.importSessions).toHaveBeenCalledTimes(1);
+    expect(mocks.importSessions.mock.calls[0][0].sessions[0].threads).toMatchObject([
+      { clientId: 'claude-code-thread-agent-1' },
+    ]);
+  });
+
   it('asks for each account what it already has', async () => {
     writeSession('a', [record('a', 0), record('a', 1)], 20 * MINUTE);
     writeSession('b', [record('b', 0), record('b', 1)], 40 * MINUTE);

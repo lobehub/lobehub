@@ -348,8 +348,10 @@ export default class HeteroSessionSyncService extends ServiceModule {
       const status = await this.getStatus(active.account, target.workspaceId);
       if (status.linked.includes(payload.sessionId)) return { ...remember, skipped: 'linked' };
       const imported = status.imported.find((item) => item.topicClientId === payload.topicClientId);
-      const { sourceEndAt } = fresh.payload;
-      if (imported && sourceEndAt && imported.sourceEndAt === sourceEndAt)
+      const { sourceEndAt, threads } = fresh.payload;
+      // `sourceEndAt` says nothing about subagent threads, so a session with any goes up again:
+      // the server leaves out what it has.
+      if (imported && !threads && sourceEndAt && imported.sourceEndAt === sourceEndAt)
         return { ...remember, position: fresh.position, topicId: imported.topicId };
     }
 
