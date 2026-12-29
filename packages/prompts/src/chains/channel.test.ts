@@ -46,6 +46,7 @@ describe('channel instructions per runtime', () => {
       '--user <userId>',
       'lh channel thread create',
       'lh channel thread list',
+      'lh channel thread gather',
       'lh channel thread rename',
       'lh channel thread archive',
       'lh card render',

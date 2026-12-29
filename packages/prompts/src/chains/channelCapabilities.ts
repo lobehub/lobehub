@@ -63,6 +63,7 @@ export type ChannelCapabilityId =
   | 'readThread'
   | 'readExchange'
   | 'createThread'
+  | 'gatherThread'
   | 'renameThread'
   | 'stopThread'
   | 'archiveThread'
@@ -227,6 +228,15 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       'Open a Thread for one piece of work and start it, e.g. to split work so parts run in parallel, or because the person asks for one or it needs several rounds of discussion. Give a short title and a self-contained request. When you open one for the request you are answering, you answer there in a new run, so here say in one sentence that it continues in that Thread and stop.',
     native: ['createThread'],
     title: 'Open a Thread',
+  },
+  gatherThread: {
+    cli: '`lh channel thread gather --title "<title>"` (add message ids to choose them yourself, and `--requested` when the person asked for it)',
+    cliCommands: ['channel thread gather'],
+    group: 'threads',
+    guide: () =>
+      'Move the exchange you are in from the main timeline into a Thread, when it has turned into longer work that crowds out the others there, or because the person asks. It takes your requester’s latest messages and your answers unless you name others, keeps the first one on the main timeline, and does not interrupt you: keep working, and your answer is posted in that Thread. Your requester sees it and can undo it. Do not use it for a question you are about to finish, and never for what other people said to each other.',
+    native: ['gatherThread'],
+    title: 'Move this exchange into a Thread',
   },
   renameThread: {
     cli: '`lh channel thread rename [threadId] --title "<title>"` (omit `threadId` to rename the Thread you are answering in; add `--channel <channelId>` with your own login)',
