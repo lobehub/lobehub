@@ -100,6 +100,13 @@ const NONE: AgentCredentialSpawnEnv = { kind: 'none' };
 export interface ResolveAgentCredentialSpawnEnvOptions extends AgentCredentialStoreOptions {
   /** Env the agent would inherit; locates the user's own config to seed from. */
   inheritedEnv?: Record<string, string | undefined>;
+  /**
+   * Skip linking host-local content entries (skills, instructions, plugins,
+   * commands, agents, prompts) and host MCP servers into the managed profile,
+   * and unlink stale copies from earlier runs. Used by cross-device Brain-Hand
+   * (`device-exec`) runs.
+   */
+  isolateHostContent?: boolean;
 }
 
 /**
@@ -127,7 +134,11 @@ export const resolveAgentCredentialSpawnEnv = async (
   );
   const label =
     agentType === 'claude-code' ? 'Claude Code' : agentType === 'codex' ? 'Codex' : 'Antigravity';
-  const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
+  const seed = {
+    env: options.inheritedEnv ?? process.env,
+    homeDir: options.homeDir,
+    isolateHostContent: options.isolateHostContent,
+  };
   if (credential.status === 'missing') return NONE;
   if (credential.status === 'invalid') {
     return {
@@ -396,7 +407,11 @@ export const resolveRunCredentialSpawnEnv = async (
     };
   }
 
-  const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
+  const seed = {
+    env: options.inheritedEnv ?? process.env,
+    homeDir: options.homeDir,
+    isolateHostContent: options.isolateHostContent,
+  };
   if (parsed.type === 'gemini-relay') {
     try {
       const geminiDir = await prepareAntigravityRelayGeminiDir(options.rootDir);

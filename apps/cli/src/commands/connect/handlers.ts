@@ -500,6 +500,7 @@ export function bindGatewayClientHandlers(
             credentials,
             cwd: request.cwd,
             denyToolPermissions: request.denyToolPermissions,
+            deviceId: client.currentDeviceId,
             handTools: request.handTools,
             imageList: request.imageList,
             jwt: request.jwt,
