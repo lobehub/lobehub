@@ -266,10 +266,12 @@ export async function finishWaitingRunSlot(
             ? { ...run, claim: undefined, runAt: result.retryAt, updatedAt: nowIso }
             : null,
         } as ChatTopicMetadata,
+        // Thread turns do not install a parent `runningOperation` marker, so only
+        // main-spine dispatches transition the parent topic into `running`.
         status: result.retryAt
           ? row.status
           : row.status === 'scheduled'
-            ? result.success
+            ? result.success && !run.threadId
               ? 'running'
               : 'active'
             : row.status,
