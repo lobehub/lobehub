@@ -42,8 +42,8 @@ func lateResults(db *redis.Client, deployment string) agenda.Book {
 	return agenda.Book{DB: db, Key: func(list string) string { return keys.Of(keys.Device, deployment, list) }}
 }
 
-// lateLife is how long a late result stays that nobody looks after. Whoever tries
-// to deliver it renews that, and so does the watchdog.
+// lateLife is how long a late result stays that LobeHub does not take. It counts
+// from when it was recorded, and nothing renews it.
 const lateLife = 24 * time.Hour
 
 // expectTime is when somebody looks whether an expected result was recorded.
@@ -78,13 +78,12 @@ const (
 )
 
 // A failed delivery waits twice as long each time. The callback itself stays
-// until the host answers.
+// until the host answers, or its time is over.
 var finishReceipt = agenda.Script("", `
 if redis.call('HGET', KEYS[1], 'lease') ~= ARGV[1] then return 0 end
 redis.call('HDEL', KEYS[1], 'lease', 'until')
 if ARGV[2] ~= '' then
   local failures = redis.call('HINCRBY', KEYS[1], 'failures', 1)
-  redis.call('PEXPIRE', KEYS[1], ARGV[4])
   remind(KEYS[1], 'due', now + math.min(tonumber(ARGV[2]) * 2 ^ math.min(failures - 1, 30), tonumber(ARGV[3])))
 else
   dismiss(KEYS[1], 'due')
@@ -121,7 +120,7 @@ func (h *Hub) deliverReceipt(late string, now bool) (string, bool) {
 	// hard crash is recovered through the lease deadline.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(h.ctx), 2*durable.Timeout)
 	defer cancel()
-	_, _ = lists.Run(ctx, finishReceipt, []string{late}, late, token, delay, maxReceiptDelay.Milliseconds(), lateLife.Milliseconds())
+	_, _ = lists.Run(ctx, finishReceipt, []string{late}, late, token, delay, maxReceiptDelay.Milliseconds())
 	return state, true
 }
 
@@ -166,8 +165,7 @@ func (h *Hub) deliverLate() {
 }
 
 // Undelivered counts the late results that wait for LobeHub, and those among
-// them that it refused at least that often. It also repairs their list, and keeps
-// the results that are on it.
+// them that it refused at least that often. It also repairs their list.
 func Undelivered(ctx context.Context, db *redis.Client, deployment string, tries int) (waiting, refused int, err error) {
 	lists := lateResults(db, deployment)
 	err = lists.Each(ctx, "due", 500, func(found []agenda.Item) error {
@@ -177,7 +175,6 @@ func Undelivered(ctx context.Context, db *redis.Client, deployment string, tries
 		if _, err := db.Pipelined(read, func(p redis.Pipeliner) error {
 			for i, one := range found {
 				records[i] = p.HMGet(read, one.Member, "at:due", "failures")
-				p.PExpire(read, one.Member, lateLife)
 			}
 			return nil
 		}); err != nil {

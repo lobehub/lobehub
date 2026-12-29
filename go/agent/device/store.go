@@ -38,6 +38,11 @@ var (
 	errMissing  = errors.New("unregistered")
 )
 
+// late says that LobeHub gets the result on its own, and has not taken it yet.
+func (r record) late() bool {
+	return r.Receipt == "" && r.Outcome.Status == "completed" && (r.Detached || !r.Direct)
+}
+
 func digest(raw []byte) string {
 	d := sha256.Sum256(raw)
 	return hex.EncodeToString(d[:])
@@ -244,8 +249,7 @@ func (h *Hub) find(t Target, id, op, tool string) (record, error) {
 // Compare immutable bytes. A replay retries against the latest version, never
 // overwriting an earlier completion with progress or silently changing scope.
 // A detached response is copied to a record of its own before acknowledging it,
-// which lasts as long as somebody looks after it. Dispatch TTL must not delete an
-// unacknowledged job.
+// which has a day of its own. Dispatch TTL must not delete an unacknowledged job.
 var saveRecord = agenda.Script("", `
 local prior = redis.call('GET', KEYS[1])
 if not prior then return -1 end
@@ -278,6 +282,7 @@ func (h *Hub) update(t Target, id string, change func(*record) error) error {
 		if json.Unmarshal(before, &r) != nil || r.Target != t || r.DispatchID != id {
 			return errConflict
 		}
+		queued := r.late()
 		if err = change(&r); err != nil {
 			return err
 		}
@@ -291,7 +296,8 @@ func (h *Hub) update(t Target, id string, change func(*record) error) error {
 		switch {
 		case r.Receipt != "":
 			mode = "ack"
-		case done && (r.Detached || !r.Direct):
+		case r.late() && !queued:
+			// Only once: a repeated result must not bring back one that expired.
 			mode = "queue"
 			if !r.Direct {
 				// A normal completion has an inline first delivery. On process
