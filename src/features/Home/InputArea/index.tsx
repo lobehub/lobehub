@@ -1,9 +1,8 @@
 import { createStaticStyles, Flexbox } from '@lobehub/ui';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useUploadFiles } from '@/components/DragUploadZone';
-import { useLocalPathReference } from '@/features/Conversation/useLocalPathReference';
+import { type DroppedLocalPath, useUploadFiles } from '@/components/DragUploadZone';
 import { useHomeDailyBrief } from '@/hooks/useHomeDailyBrief';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
@@ -11,7 +10,6 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { useHomeStore } from '@/store/home';
 import { useDensity } from '@/styles/density';
 
 import { HOME_COMPOSER_ATTRIBUTE } from '../composerHandoff';
@@ -80,10 +78,19 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
     model,
     provider,
   });
-  const inputActiveMode = useHomeStore((s) => s.inputActiveMode);
-  const { enableLocalPathReference: agentCanReferenceLocalPaths, handleLocalPaths } =
-    useLocalPathReference(resolvedAgentId, null);
-  const enableLocalPathReference = !inputActiveMode && !!agentId && agentCanReferenceLocalPaths;
+  // Provided by `EditorInput` only once the Home editor itself is mounted and
+  // the current Home chat can read local paths, so drops never silently hit
+  // `InputFallback` or a stale chat editor.
+  const [localPathHandler, setLocalPathHandler] = useState<
+    ((paths: DroppedLocalPath[]) => void) | null
+  >(null);
+  const handleLocalPathHandlerChange = useCallback(
+    (handler: ((paths: DroppedLocalPath[]) => void) | null) => {
+      setLocalPathHandler(() => handler);
+    },
+    [],
+  );
+  const enableLocalPathReference = !!localPathHandler;
 
   // Daily-generated input hint paired with the fixed Home greeting.
   const { currentPair } = useHomeDailyBrief();
@@ -100,6 +107,7 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
         loading={loading}
         placeholder={placeholder}
         send={send}
+        onLocalPathHandlerChange={handleLocalPathHandlerChange}
         onValueChange={onInputValueChange}
       />
     </div>
@@ -113,7 +121,7 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
           radius={HOME_INPUT_METRICS[density].radius}
           style={{ position: 'relative', zIndex: 1 }}
           uploadImagesDirectly={canUploadImage}
-          onLocalPaths={enableLocalPathReference ? handleLocalPaths : undefined}
+          onLocalPaths={localPathHandler ?? undefined}
           onUploadFiles={handleUploadFiles}
         >
           {editorSlot}
