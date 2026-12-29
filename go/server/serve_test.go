@@ -168,3 +168,64 @@ func TestAnIdleConnectionStaysAsLongAsConfigured(t *testing.T) {
 		}
 	}
 }
+
+// Kubernetes takes a pod that does not answer it for a broken one, also while
+// it finishes its last requests.
+func TestTheHealthChecksStopLast(t *testing.T) {
+	free := func() string {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = listener.Close() }()
+		return listener.Addr().String()
+	}
+	health, work := free(), free()
+	started, finish := make(chan struct{}), make(chan struct{})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	stopped := make(chan error, 1)
+	limits := timeouts{read: time.Minute, handle: time.Minute, write: time.Minute, grace: time.Minute}
+	go func() {
+		stopped <- serveAll(ctx, []port{
+			{addr: health, handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), last: true},
+			{addr: work, handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { close(started); <-finish })},
+		}, limits)
+	}()
+	open := func(addr string) bool {
+		conn, err := net.Dial("tcp", addr)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return err == nil
+	}
+	await := func(what string, done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(soon); !done(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	await("the port did not open", func() bool { return open(work) })
+	go func() {
+		if r, err := http.Get("http://" + work); err == nil {
+			_ = r.Body.Close()
+		}
+	}()
+	receive(t, "request", started)
+	stop()
+	await("the port takes new requests", func() bool { return !open(work) })
+	r, err := http.Get("http://" + health)
+	if err != nil {
+		t.Fatalf("while a request is under way: %v", err)
+	}
+	_ = r.Body.Close()
+	close(finish)
+	if err := receive(t, "stop", stopped); err != nil {
+		t.Error(err)
+	}
+	if open(health) {
+		t.Error("still answers")
+	}
+}

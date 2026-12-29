@@ -25,15 +25,22 @@ import (
 )
 
 func TestTokenService(t *testing.T) {
-	const market = "test-token-of-the-market-service"
+	const gateway = "test-token-of-the-gateway-service"
 	env := environment("postgres://unused")
-	env["OIDC_SERVICE_TOKENS"] += ",market=" + market
+	env["OIDC_SERVICE_TOKENS"] += ",agent-runtime-gateway=" + gateway
 	config, err := configure(env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var usages []business.Usage
 	slots := business.Default()
+	slots.TokenTypes = func(d business.Deployment, types map[string]business.TokenType) error {
+		types["not-for-lobehub"] = business.TokenType{
+			Issuer: tokens.InternalIssuer, Purpose: "not-for-lobehub", Keys: d.Keys,
+			TTL: time.Minute, MaxTTL: time.Minute, Callers: []string{"market"},
+		}
+		return nil
+	}
 	slots.Usage = func(_ context.Context, usage business.Usage) { usages = append(usages, usage) }
 	// Internal tokens do not need the database.
 	handlers, err := server.New(slots, config, nil)
@@ -48,7 +55,8 @@ func TestTokenService(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &oidcv1.IssueTokenRequest{Type: "device-exec", Subject: "user_a", Claims: claims}
-	issued, err := verify.Client(http.DefaultClient, s.URL, token).IssueToken(t.Context(), request)
+	main := verify.Client(http.DefaultClient, s.URL, token)
+	issued, err := main.IssueToken(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,28 +64,30 @@ func TestTokenService(t *testing.T) {
 		t.Errorf("expires in %s", left)
 	}
 
-	other := verify.Client(http.DefaultClient, s.URL, market)
+	other := verify.Client(http.DefaultClient, s.URL, gateway)
 	if _, err := other.IssueToken(t.Context(), request); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("another caller: %v", err)
 	}
-	// It may check one, though, with a copy of the keys or by asking.
+	// The table lets the main service in, and the type of the token does not.
+	if _, err := main.IssueToken(t.Context(), &oidcv1.IssueTokenRequest{Type: "not-for-lobehub"}); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("a type of another caller: %v", err)
+	}
+	// The other one may check a token, though, with a copy of the keys.
 	expect := verify.Expect{Purpose: "device-exec", Subject: true, Claims: []string{"device_id"}}
 	if got, err := verify.New(verify.InternalKeys(other)).Verify(t.Context(), issued.GetToken(), expect); err != nil || got.String("device_id") != "device-1" {
 		t.Errorf("got %v, %v", got, err)
 	}
-	for kind, want := range map[string]bool{"device-exec": true, "tunnel-access": false} {
-		got, err := other.CheckToken(t.Context(), &oidcv1.CheckTokenRequest{Type: kind, Token: issued.GetToken()})
-		if err != nil || got.GetActive() != want || want != (got.GetClaims() != nil) {
-			t.Errorf("%s: %v, %v", kind, got, err)
-		}
+	// Nobody asks the service instead.
+	if _, err := main.CheckToken(t.Context(), &oidcv1.CheckTokenRequest{Type: "device-exec", Token: issued.GetToken()}); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("CheckToken: %v", err)
 	}
 
-	login, err := other.GetLoginKeys(t.Context(), &oidcv1.GetLoginKeysRequest{})
+	login, err := main.GetLoginKeys(t.Context(), &oidcv1.GetLoginKeysRequest{})
 	if err != nil || len(login.GetIssuers()) != 1 || login.GetIssuers()[0].GetIssuer() != "https://lobehub.test/oidc" {
 		t.Errorf("got %v, %v", login, err)
 	}
 
-	if _, err := other.ReportTokenUsage(t.Context(), &oidcv1.ReportTokenUsageRequest{Usages: []*oidcv1.TokenUsage{
+	if _, err := main.ReportTokenUsage(t.Context(), &oidcv1.ReportTokenUsageRequest{Usages: []*oidcv1.TokenUsage{
 		{Verifier: "trpc", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:chat"}, ClientId: "lobehub-cli", Count: 3},
 		{Verifier: "trpc", Purpose: "cli-sandbox", Count: 2},
 		{Verifier: "trpc"},

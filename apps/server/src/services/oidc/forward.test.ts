@@ -1,6 +1,8 @@
 // @vitest-environment node
+import type { InternalTls } from '@lobechat/proto/tls';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { OidcServiceTarget } from '@/libs/oidc-provider/service';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { forwardToOidcService } from './forward';
@@ -9,10 +11,12 @@ const mocks = vi.hoisted(() => ({ getUserAuth: vi.fn() }));
 vi.mock('@lobechat/utils/server', () => ({ getUserAuth: mocks.getUserAuth }));
 
 const service = { baseUrl: 'http://oidc.test', token: 'credential' };
-const open = (path: string) =>
+const open = (path: string, target: OidcServiceTarget = service) =>
   forwardToOidcService(
-    new Request(`https://app.test${path}`, { headers: { cookie: 'a=b' } }) as RouteRequest,
-    service,
+    new Request(`https://app.test${path}`, {
+      headers: { 'cookie': 'a=b', 'x-lobe-oidc-credential': 'forged' },
+    }) as RouteRequest,
+    target,
   );
 
 describe('forwardToOidcService', () => {
@@ -47,12 +51,45 @@ describe('forwardToOidcService', () => {
     expect(logged()).not.toContain('session-token');
   });
 
-  it('names a credential that the service does not accept', async () => {
-    const refused = new Response(null, { headers: { 'x-lobe-oidc-refused': '1' }, status: 401 });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(refused));
+  it.each([401, 403])(
+    'hides from the client that the service refuses this server: %s',
+    async (status) => {
+      const refused = () =>
+        Promise.resolve(new Response(null, { headers: { 'x-lobe-oidc-refused': '1' }, status }));
+      vi.stubGlobal('fetch', vi.fn(refused));
 
-    await open('/oidc/token');
+      expect((await open('/oidc/token')).status).toBe(503);
+      expect(logged()).toContain('OIDC_SERVICE_TOKEN');
 
-    expect(logged()).toContain('OIDC_SERVICE_TOKEN');
+      const tls = { fetch: vi.fn(refused) } as unknown as InternalTls;
+      expect((await open('/oidc/token', { baseUrl: 'https://oidc.test', tls })).status).toBe(503);
+      expect(logged()).toContain('certificate');
+    },
+  );
+
+  it('passes on what the service itself answers to a client', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('no', { status: 401 })));
+
+    expect((await open('/oidc/me')).status).toBe(401);
+  });
+
+  it('shows either the certificate or the token', async () => {
+    const answer = () => Promise.resolve(new Response('{}'));
+    const plain = vi.fn(answer);
+    vi.stubGlobal('fetch', plain);
+    const certified = vi.fn(answer);
+    const tls = { fetch: certified } as unknown as InternalTls;
+    const sent = ({ mock }: typeof plain) =>
+      (mock.calls as unknown as [string, { headers: Headers; redirect: string }][]).map(
+        ([url, { headers, redirect }]) => [url, headers.get('x-lobe-oidc-credential'), redirect],
+      );
+
+    await open('/oidc/jwks?a=b', { baseUrl: 'https://oidc.test/', tls });
+    expect(sent(certified)).toEqual([['https://oidc.test/oidc/jwks?a=b', null, 'manual']]);
+    expect(plain).not.toHaveBeenCalled();
+
+    await open('/oidc/jwks');
+    expect(sent(plain)).toEqual([['http://oidc.test/oidc/jwks', 'credential', 'manual']]);
+    expect(certified).toHaveBeenCalledTimes(1);
   });
 });

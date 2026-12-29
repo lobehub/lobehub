@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/internal/v1/access.proto.
  */
 export const file_lobehub_internal_v1_access: GenFile = /*@__PURE__*/
-  fileDesc("CiBsb2JlaHViL2ludGVybmFsL3YxL2FjY2Vzcy5wcm90bxITbG9iZWh1Yi5pbnRlcm5hbC52MSIXChVHZXRBY2Nlc3NUYWJsZVJlcXVlc3QifwoWR2V0QWNjZXNzVGFibGVSZXNwb25zZRIPCgdzZXJ2aWNlGAEgASgJEhMKC2Vudmlyb25tZW50GAIgASgJEg8KB3ZlcnNpb24YAyABKAkSLgoFcnVsZXMYBCADKAsyHy5sb2JlaHViLmludGVybmFsLnYxLkFjY2Vzc1J1bGUiQgoKQWNjZXNzUnVsZRIOCgZtZXRob2QYASABKAkSDwoHY2FsbGVycxgCIAMoCRITCgthbnlfc2VydmljZRgDIAEoCDJ6Cg1BY2Nlc3NTZXJ2aWNlEmkKDkdldEFjY2Vzc1RhYmxlEioubG9iZWh1Yi5pbnRlcm5hbC52MS5HZXRBY2Nlc3NUYWJsZVJlcXVlc3QaKy5sb2JlaHViLmludGVybmFsLnYxLkdldEFjY2Vzc1RhYmxlUmVzcG9uc2VC0gEKF2NvbS5sb2JlaHViLmludGVybmFsLnYxQgtBY2Nlc3NQcm90b1ABWjxnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi9nby9nZW4vbG9iZWh1Yi9hY2Nlc3MvdjE7YWNjZXNzdjGiAgNMSViqAhNMb2JlaHViLkludGVybmFsLlYxygITTG9iZWh1YlxJbnRlcm5hbFxWMeICH0xvYmVodWJcSW50ZXJuYWxcVjFcR1BCTWV0YWRhdGHqAhVMb2JlaHViOjpJbnRlcm5hbDo6VjFiBnByb3RvMw");
+  fileDesc("CiBsb2JlaHViL2ludGVybmFsL3YxL2FjY2Vzcy5wcm90bxITbG9iZWh1Yi5pbnRlcm5hbC52MSIXChVHZXRBY2Nlc3NUYWJsZVJlcXVlc3QifwoWR2V0QWNjZXNzVGFibGVSZXNwb25zZRIPCgdzZXJ2aWNlGAEgASgJEhMKC2Vudmlyb25tZW50GAIgASgJEg8KB3ZlcnNpb24YAyABKAkSLgoFcnVsZXMYBCADKAsyHy5sb2JlaHViLmludGVybmFsLnYxLkFjY2Vzc1J1bGUiewoKQWNjZXNzUnVsZRIOCgZtZXRob2QYASABKAkSDwoHY2FsbGVycxgCIAMoCRITCgthbnlfc2VydmljZRgDIAEoCBI3Cgt0b2tlbl90eXBlcxgEIAMoCzIiLmxvYmVodWIuaW50ZXJuYWwudjEuVG9rZW5UeXBlUnVsZSIuCg1Ub2tlblR5cGVSdWxlEgwKBHR5cGUYASABKAkSDwoHY2FsbGVycxgCIAMoCTJ6Cg1BY2Nlc3NTZXJ2aWNlEmkKDkdldEFjY2Vzc1RhYmxlEioubG9iZWh1Yi5pbnRlcm5hbC52MS5HZXRBY2Nlc3NUYWJsZVJlcXVlc3QaKy5sb2JlaHViLmludGVybmFsLnYxLkdldEFjY2Vzc1RhYmxlUmVzcG9uc2VC0gEKF2NvbS5sb2JlaHViLmludGVybmFsLnYxQgtBY2Nlc3NQcm90b1ABWjxnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi9nby9nZW4vbG9iZWh1Yi9hY2Nlc3MvdjE7YWNjZXNzdjGiAgNMSViqAhNMb2JlaHViLkludGVybmFsLlYxygITTG9iZWh1YlxJbnRlcm5hbFxWMeICH0xvYmVodWJcSW50ZXJuYWxcVjFcR1BCTWV0YWRhdGHqAhVMb2JlaHViOjpJbnRlcm5hbDo6VjFiBnByb3RvMw");
 
 /**
  * @generated from message lobehub.internal.v1.GetAccessTableRequest
@@ -69,7 +69,9 @@ export const GetAccessTableResponseSchema: GenMessage<GetAccessTableResponse> = 
 export type AccessRule = Message<"lobehub.internal.v1.AccessRule"> & {
   /**
    * The full name of an RPC method, such as "lobehub.oidc.v1.HostService/ResolveAccount",
-   * or an HTTP method with a path, such as "GET /internal/v1/route".
+   * or an HTTP method with a path, such as "GET /internal/v1/route". One that ends
+   * in "/*" is for every method and everything below. Only "/oidc/*" is like this:
+   * the sign-in requests of clients that the main service passes on.
    *
    * @generated from field: string method = 1;
    */
@@ -90,6 +92,14 @@ export type AccessRule = Message<"lobehub.internal.v1.AccessRule"> & {
    * @generated from field: bool any_service = 3;
    */
   anyService: boolean;
+
+  /**
+   * Only for the method that issues tokens: which of the callers may ask for which
+   * type of token. Sorted by type.
+   *
+   * @generated from field: repeated lobehub.internal.v1.TokenTypeRule token_types = 4;
+   */
+  tokenTypes: TokenTypeRule[];
 };
 
 /**
@@ -98,6 +108,28 @@ export type AccessRule = Message<"lobehub.internal.v1.AccessRule"> & {
  */
 export const AccessRuleSchema: GenMessage<AccessRule> = /*@__PURE__*/
   messageDesc(file_lobehub_internal_v1_access, 2);
+
+/**
+ * @generated from message lobehub.internal.v1.TokenTypeRule
+ */
+export type TokenTypeRule = Message<"lobehub.internal.v1.TokenTypeRule"> & {
+  /**
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * @generated from field: repeated string callers = 2;
+   */
+  callers: string[];
+};
+
+/**
+ * Describes the message lobehub.internal.v1.TokenTypeRule.
+ * Use `create(TokenTypeRuleSchema)` to create a new message.
+ */
+export const TokenTypeRuleSchema: GenMessage<TokenTypeRule> = /*@__PURE__*/
+  messageDesc(file_lobehub_internal_v1_access, 3);
 
 /**
  * AccessService says who may call a service. Every service with methods for

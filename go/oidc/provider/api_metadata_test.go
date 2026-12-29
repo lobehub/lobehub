@@ -44,7 +44,7 @@ func TestTheMetadataOfTheAPINamesItsAddress(t *testing.T) {
 	} {
 		answer := httptest.NewRecorder()
 		// The main service matches the path with a slash at the end, too.
-		request := httptest.NewRequest("GET", apiMetadataPath+"/", nil)
+		request := httptest.NewRequest("GET", APIMetadataPath+"/", nil)
 		request.Header.Set(EntryHeader, it.host)
 		apiProvider(t, it.public).Forwarded().ServeHTTP(answer, request)
 

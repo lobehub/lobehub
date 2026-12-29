@@ -125,7 +125,7 @@ func (p *Provider) forwardedBase() string {
 func (p *Provider) Forwarded() http.Handler {
 	endpoints := p.endpoints()
 	api := map[string][]endpoint{
-		apiMetadataPath: {{name: "protected_resource", methods: "GET", handle: (*request).describeAPI, cors: corsOpen}},
+		APIMetadataPath: {{name: "protected_resource", methods: "GET", handle: (*request).describeAPI, cors: corsOpen}},
 	}
 	base := p.forwardedBase()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -141,8 +141,8 @@ func (p *Provider) Forwarded() http.Handler {
 			signedIn: signedIn,
 		}
 		path := r.URL.Path
-		if strings.TrimSuffix(path, "/") == apiMetadataPath {
-			request.serve(api, apiMetadataPath)
+		if strings.TrimSuffix(path, "/") == APIMetadataPath {
+			request.serve(api, APIMetadataPath)
 			return
 		}
 		if path == "/.well-known/oauth-authorization-server/oidc" {

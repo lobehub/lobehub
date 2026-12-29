@@ -1,9 +1,9 @@
-import { waitForVerificationKeys } from '@/libs/oidc-provider/tokenKeys';
 import { honoExtensions } from '@/server/router-hono/extensions';
 import { asyncRouter } from '@/server/routers/async';
 import { lambdaRouter } from '@/server/routers/lambda';
 import { mobileRouter } from '@/server/routers/mobile';
 import { toolsRouter } from '@/server/routers/tools';
+import { waitForOidcService } from '@/server/services/oidc/ready';
 
 import { bootstrapServer } from './bootstrap';
 import honoApp, { routeModuleLoaders, routeTemplates } from './index';
@@ -18,7 +18,7 @@ void startStandalone(honoApp, {
   internalRpc: createInternalRpc(),
   internalTlsRpc: createInternalTlsRpc(),
   lifecycle: {
-    readyWhen: waitForVerificationKeys,
+    readyWhen: waitForOidcService,
     routeTemplates,
     trpcRouters: {
       async: topLevelRouters(asyncRouter),

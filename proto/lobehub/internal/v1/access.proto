@@ -24,7 +24,9 @@ message GetAccessTableResponse {
 
 message AccessRule {
   // The full name of an RPC method, such as "lobehub.oidc.v1.HostService/ResolveAccount",
-  // or an HTTP method with a path, such as "GET /internal/v1/route".
+  // or an HTTP method with a path, such as "GET /internal/v1/route". One that ends
+  // in "/*" is for every method and everything below. Only "/oidc/*" is like this:
+  // the sign-in requests of clients that the main service passes on.
   string method = 1;
   // The services that may call it. Without any and without any_service, nobody
   // may.
@@ -32,4 +34,12 @@ message AccessRule {
   // Every service that proves who it is may call it. Only GetAccessTable is open
   // like this.
   bool any_service = 3;
+  // Only for the method that issues tokens: which of the callers may ask for which
+  // type of token. Sorted by type.
+  repeated TokenTypeRule token_types = 4;
+}
+
+message TokenTypeRule {
+  string type = 1;
+  repeated string callers = 2;
 }

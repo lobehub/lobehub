@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/lobehub/lobehub/go/access"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/oidc/store"
@@ -43,6 +44,9 @@ type Slots struct {
 	TokenTypes func(Deployment, map[string]TokenType) error
 	// Routes adds addresses to the two ports.
 	Routes func(Deployment, Mounts) error
+	// Access says who may call what Routes adds to the internal port. The service
+	// does not start when a method has no line, or a line replaces one of its own.
+	Access func() access.Table
 	// Usage receives what is counted to retire old rules. It must not block.
 	Usage func(context.Context, Usage)
 	// Pages returns where people sign in and approve, when that is another domain
@@ -183,6 +187,7 @@ func Default() Slots {
 		Documents:  func() Documents { return Documents{} },
 		TokenTypes: func(Deployment, map[string]TokenType) error { return nil },
 		Routes:     func(Deployment, Mounts) error { return nil },
+		Access:     func() access.Table { return nil },
 		Usage:      func(context.Context, Usage) {},
 	}
 }

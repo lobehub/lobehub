@@ -51,13 +51,15 @@ export const startGoService = async (port: number, env: Record<string, string>) 
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
 
   const url = `http://127.0.0.1:${port}`;
+  // Without tokens, only the port for the metrics answers a request like this.
+  const health = env.OIDC_METRICS_ADDR ? `http://${env.OIDC_METRICS_ADDR}` : url;
   for (let attempt = 0; ; attempt++) {
     if (child.exitCode !== null || attempt > 200) {
       child.kill();
       removeFolder();
       throw new Error(`the Go service did not start:\n${logs.join('')}`);
     }
-    const ready = await fetch(`${url}/readyz`).catch(() => undefined);
+    const ready = await fetch(`${health}/readyz`).catch(() => undefined);
     if (ready?.ok) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

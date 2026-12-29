@@ -23,19 +23,22 @@ type Client struct {
 	rpc oidcv1connect.HostServiceClient
 }
 
-// New takes the address of HostService in the main service and the credential
-// that the main service knows this service by.
-func New(address, token string) *Client {
+// New takes the address of HostService in the main service, and how the main
+// service knows this one: by the token, or without one by the certificate that
+// the transport shows. A nil transport is the usual one.
+func New(address, token string, transport http.RoundTripper) *Client {
 	authorize := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
 			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			r.Header().Set("Authorization", "Bearer "+token)
+			if token != "" {
+				r.Header().Set("Authorization", "Bearer "+token)
+			}
 			return next(ctx, r)
 		}
 	})
 	// A redirect would hand the credential to another address.
-	http := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	http := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &Client{rpc: oidcv1connect.NewHostServiceClient(http, strings.TrimSuffix(address, "/"), connect.WithInterceptors(authorize))}
 }
 

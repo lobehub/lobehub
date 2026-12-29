@@ -1,6 +1,7 @@
 import { getUserAuth } from '@lobechat/utils/server';
 
 import { requestedHost } from '@/libs/oidc-provider/http-adapter';
+import type { OidcServiceTarget } from '@/libs/oidc-provider/service';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 const CREDENTIAL_HEADER = 'x-lobe-oidc-credential';
@@ -46,14 +47,38 @@ const reasonOf = (error: unknown) => {
   return [name, cause?.code].filter(Boolean).join(' ');
 };
 
-const forwardedHeaders = async (req: RouteRequest, token: string) => {
+/** Every request to the service goes through here, so that one of them speaks for all. */
+const send = (
+  { baseUrl, tls, token }: OidcServiceTarget,
+  pathAndSearch: string,
+  { headers, ...init }: RequestInit & { headers: Headers },
+) => {
+  const url = `${baseUrl.replace(/\/$/, '')}${pathAndSearch}`;
+  if (tls) return tls.fetch(url, { ...init, headers, redirect: 'manual' });
+  headers.set(CREDENTIAL_HEADER, token);
+  return fetch(url, { ...init, headers, redirect: 'manual' });
+};
+
+/** The service does not know this server, or does not let it do this. */
+const isRefused = (answer: Response) => !!answer.headers.get('x-lobe-oidc-refused');
+
+/** Throws unless the service answers a request that this server passes on. */
+export const probeOidcService = async (service: OidcServiceTarget) => {
+  const answer = await send(service, '/oidc/jwks', {
+    headers: new Headers(),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  await answer.arrayBuffer();
+  if (!answer.ok) throw new Error(`it answered ${answer.status}`);
+};
+
+const forwardedHeaders = async (req: RouteRequest) => {
   const headers = new Headers();
   req.headers.forEach((value, name) => {
     if (!CONNECTION_HEADERS.has(name) && !name.startsWith(OWN_HEADER_PREFIX) && name !== 'cookie')
       headers.set(name, value);
   });
   headers.set('accept-encoding', 'identity');
-  headers.set(CREDENTIAL_HEADER, token);
   headers.set(
     ENTRY_HEADER,
     requestedHost({
@@ -80,7 +105,7 @@ const forwardedHeaders = async (req: RouteRequest, token: string) => {
  */
 export const forwardToOidcService = async (
   req: RouteRequest,
-  { baseUrl, token }: { baseUrl: string; token: string },
+  service: OidcServiceTarget,
 ): Promise<Response> => {
   const { pathname, search } = new URL(req.url);
   const unavailable = (reason: string) => {
@@ -99,19 +124,20 @@ export const forwardToOidcService = async (
 
   let answer: Response;
   try {
-    answer = await fetch(`${baseUrl.replace(/\/$/, '')}${pathname}${search}`, {
+    answer = await send(service, `${pathname}${search}`, {
       body: req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer(),
-      headers: await forwardedHeaders(req, token),
+      headers: await forwardedHeaders(req),
       method: req.method,
-      redirect: 'manual',
       // The service gives back what it has claimed for a browser that goes away.
       signal: AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
   } catch (error) {
     return unavailable(reasonOf(error));
   }
-  if (answer.status === 401 && answer.headers.get('x-lobe-oidc-refused'))
-    return unavailable('it does not accept OIDC_SERVICE_TOKEN');
+  if (isRefused(answer))
+    return unavailable(
+      `it does not accept ${service.tls ? 'the certificate of this server' : 'OIDC_SERVICE_TOKEN'}`,
+    );
 
   const headers = new Headers();
   answer.headers.forEach((value, name) => {

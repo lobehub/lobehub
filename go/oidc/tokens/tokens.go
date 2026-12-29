@@ -278,3 +278,16 @@ func (r *Registry) Problem(it Accepted, issuers, audiences []string) string {
 	}
 	return ""
 }
+
+// Callers says who may ask for which type.
+func (r *Registry) Callers() map[string][]string {
+	out := map[string][]string{}
+	for name, it := range r.types {
+		for _, variant := range variants(it) {
+			out[name] = append(out[name], variant.Callers...)
+		}
+		slices.Sort(out[name])
+		out[name] = slices.Compact(out[name])
+	}
+	return out
+}

@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/lobehub/lobehub/go/access"
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/connector"
@@ -37,6 +38,9 @@ func main() {
 	slots := business.Default()
 	slots.Clients = func() []clients.Client {
 		return []clients.Client{{ID: "cloud", Name: "Cloud"}}
+	}
+	slots.Access = func() access.Table {
+		return access.Table{"lobehub.cloud/wait": {"lobehub"}}
 	}
 	slots.Routes = func(d business.Deployment, mounts business.Mounts) error {
 		document := connector.Describe(d.AppURL)

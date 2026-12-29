@@ -3,7 +3,7 @@ package provider
 import "github.com/lobehub/lobehub/go/business"
 
 const (
-	apiMetadataPath = "/.well-known/oauth-protected-resource" + apiPath
+	APIMetadataPath = "/.well-known/oauth-protected-resource" + apiPath
 	apiDocs         = "https://lobehub.com/docs/development/api/authentication"
 )
 
