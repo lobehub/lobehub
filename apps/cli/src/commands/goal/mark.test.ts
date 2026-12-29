@@ -15,11 +15,14 @@ const { mockClient, operationToken } = vi.hoisted(() => ({
       retireMark: { mutate: vi.fn() },
     },
   },
-  operationToken: { value: false },
+  operationToken: { callerOnly: false, value: false },
 }));
 
 vi.mock('../../api/client', () => ({ getTrpcClient: vi.fn().mockResolvedValue(mockClient) }));
-vi.mock('./reads', () => ({ hasOperationToken: () => operationToken.value }));
+vi.mock('./reads', () => ({
+  hasOperationToken: () => operationToken.value,
+  usesOperationGoalReads: () => operationToken.value && !operationToken.callerOnly,
+}));
 
 const markId = '11111111-1111-4111-8111-111111111111';
 
@@ -35,6 +38,7 @@ describe('lh goal mark', () => {
     vi.clearAllMocks();
     vi.spyOn(log, 'info').mockImplementation(() => {});
     operationToken.value = false;
+    operationToken.callerOnly = false;
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -77,6 +81,15 @@ describe('lh goal mark', () => {
         verdict: 'refutes',
       });
     });
+  });
+
+  it('lists a named goal through the ordinary route for a caller-only delegation', async () => {
+    operationToken.value = true;
+    operationToken.callerOnly = true;
+    mockClient.goal.marks.query.mockResolvedValue({ data: [] });
+    await run('list', 'goal_1');
+    expect(mockClient.goal.marks.query).toHaveBeenCalledWith({ id: 'goal_1' });
+    expect(mockClient.goal.marksOperation.query).not.toHaveBeenCalled();
   });
 
   describe('with a person’s login', () => {

@@ -83,6 +83,25 @@ describe('goal measured acceptance', () => {
     expect(output.metrics).toEqual(recordedState);
   });
 
+  it('uses ordinary graph/metric reads for a delegated shell without granting writes', async () => {
+    vi.stubEnv(
+      'LOBEHUB_JWT',
+      `x.${Buffer.from(JSON.stringify({ capabilities: ['caller:act', 'work:write'], purpose: 'hetero-operation' })).toString('base64url')}.y`,
+    );
+    mockClient.goal.graph.query.mockResolvedValue({ data: measuredGraph });
+    mockClient.goal.metricState.query.mockResolvedValue({ data: recordedState });
+    await run('show', 'goal-1', '--json');
+    await run('metric', 'list', 'goal-1');
+    expect(mockClient.goal.graph.query).toHaveBeenCalledWith({ id: 'goal-1' });
+    expect(mockClient.goal.metricState.query).toHaveBeenCalledTimes(2);
+    expect(mockClient.goal.graphOperation.query).not.toHaveBeenCalled();
+    expect(mockClient.goal.metricStateOperation.query).not.toHaveBeenCalled();
+    await expect(run('metric', 'record', 'goal-1', 'latency_ms', '5')).rejects.toThrow(
+      /goal owner/,
+    );
+    expect(mockClient.goal.recordObservation.mutate).not.toHaveBeenCalled();
+  });
+
   it('prints each clause with its reading', async () => {
     mockClient.goal.graph.query.mockResolvedValue({ data: measuredGraph });
     mockClient.goal.metricState.query.mockResolvedValue({
