@@ -16,11 +16,15 @@ import type {
 import {
   type AuvRunCommandParams,
   type AuvRunCommandResult,
+  createComputerInUseResult,
+  getAuvForegroundUse,
   normalizeAuvArgv,
   runAuvCommand,
 } from '@lobechat/device-control/computer-use';
+import { powerMonitor } from 'electron';
 
 import type { App } from '@/core/App';
+import { type ForegroundDesktop, ForegroundGate } from '@/modules/computerUse/ForegroundGate';
 import { createLogger } from '@/utils/logger';
 
 import { ServiceModule } from './index';
@@ -70,6 +74,8 @@ export interface AuvConnectionSnapshot {
 }
 
 export interface AuvRuntimeDependencies {
+  /** The desktop to protect from Computer Use, or `undefined` where that is not supported. */
+  createForegroundDesktop: (getClient: () => Promise<AuvClient>) => ForegroundDesktop | undefined;
   hostname: () => string;
   loadSdk: () => Promise<AuvSdkRuntime>;
   resolveBinaryPath: () => Promise<string>;
@@ -122,7 +128,42 @@ const runAuvCli = async ({
   return { stderr, stdout };
 };
 
+const LOCAL_RUNNER_CLASS = 'auv.core.local';
+/** The first read of a daemon loads its native bridge; a busy computer must not hold a command back. */
+const WINDOW_CALL_TIMEOUT_MS = 5000;
+
+/**
+ * Only macOS: this is where it was tried. Electron also reports an idle time on
+ * Linux, but a constant 0 on some desktops, which would block every command.
+ */
+const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop'] = (getClient) => {
+  if (process.platform !== 'darwin') return undefined;
+
+  const getWindows = async () =>
+    (await getClient()).runner({ runnerClass: LOCAL_RUNNER_CLASS }).windows;
+  const callOptions = () => ({ signal: AbortSignal.timeout(WINDOW_CALL_TIMEOUT_MS) });
+
+  return {
+    focusWindow: async (id) => {
+      await (await getWindows()).from(id).setFocus(callOptions());
+    },
+    readFrontWindow: async () => {
+      try {
+        const { id, window } = await (
+          await getWindows()
+        ).resolve({ frontmost: true }, callOptions());
+        return { id, processId: window.processId };
+      } catch (error) {
+        logger.debug('No front window:', error);
+        return undefined;
+      }
+    },
+    readIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+  };
+};
+
 const defaultDependencies: AuvRuntimeDependencies = {
+  createForegroundDesktop,
   hostname: os.hostname,
   loadSdk: () => import('@auv-js/sdk/node'),
   resolveBinaryPath: resolveAuvBinaryPath,
@@ -144,6 +185,7 @@ export default class AuvService extends ServiceModule {
   private connection: AuvConnection | null = null;
   private daemon: AuvDaemon | null = null;
   private binaryPath: string | null = null;
+  private readonly foregroundGate: ForegroundGate | undefined;
   private snapshot: AuvConnectionSnapshot = {
     devices: [],
     runnerClasses: [],
@@ -155,6 +197,8 @@ export default class AuvService extends ServiceModule {
     private readonly dependencies: AuvRuntimeDependencies = defaultDependencies,
   ) {
     super(app);
+    const desktop = dependencies.createForegroundDesktop(() => this.getClient());
+    this.foregroundGate = desktop && new ForegroundGate(desktop);
   }
 
   /** Connect once and return a fresh inventory of the target AUV daemon. */
@@ -182,6 +226,9 @@ export default class AuvService extends ServiceModule {
         // The failed connection path already released any partially-owned handles.
       }
     }
+
+    // Giving the front window back needs the connection that is closed below.
+    if (this.connection) await this.foregroundGate?.release();
 
     const connection = this.connection;
     const daemon = this.daemon;
@@ -224,6 +271,7 @@ export default class AuvService extends ServiceModule {
 
   /**
    * Triggering workflow: AuvCtr / GatewayConnectionCtr `runCommand` -> runCommand
+   * -> {@link ForegroundGate}, which may hold it back while a person uses the computer
    * -> private app-owned CLI invocation; preserve output on nonzero exits.
    */
   async runCommand(params: AuvRunCommandParams): Promise<AuvRunCommandResult> {
@@ -235,15 +283,20 @@ export default class AuvService extends ServiceModule {
     const endpoint = this.daemon?.endpoints[0];
     if (!binaryPath || !credential || !endpoint) throw new Error('AUV is not connected');
 
-    return runAuvCommand(params, argv, (cliArgv) =>
-      this.dependencies.runCli({
-        argv: cliArgv,
-        binaryPath,
-        credential,
-        endpoint,
-        storeRoot: path.join(this.app.appStoragePath, 'auv', 'runs'),
-      }),
-    );
+    const execute = () =>
+      runAuvCommand(params, argv, (cliArgv) =>
+        this.dependencies.runCli({
+          argv: cliArgv,
+          binaryPath,
+          credential,
+          endpoint,
+          storeRoot: path.join(this.app.appStoragePath, 'auv', 'runs'),
+        }),
+      );
+    if (!this.foregroundGate) return execute();
+
+    const run = await this.foregroundGate.run(getAuvForegroundUse(argv), execute);
+    return run.ran ? run.value : createComputerInUseResult(params);
   }
 
   destroy() {

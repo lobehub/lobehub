@@ -1,0 +1,255 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ForegroundGate, type FrontWindow } from './ForegroundGate';
+
+const EDITOR: FrontWindow = { id: 'editor', processId: 1 };
+const WECHAT: FrontWindow = { id: 'wechat', processId: 2 };
+const BROWSER: FrontWindow = { id: 'browser', processId: 3 };
+
+/** A computer on which input, by a person or by AUV, resets one idle clock in whole seconds. */
+const createComputer = () => {
+  let front: FrontWindow | undefined = EDITOR;
+  let lastInputAt = Date.now() - 60_000;
+  const windows = [EDITOR, WECHAT, BROWSER];
+  const input = () => {
+    lastInputAt = Date.now();
+  };
+  const desktop = {
+    focusWindow: vi.fn(async (id: string) => {
+      front = windows.find((window) => window.id === id);
+    }),
+    readFrontWindow: vi.fn(async () => front),
+    readIdleSeconds: () => Math.floor((Date.now() - lastInputAt) / 1000),
+  };
+  /** An AUV command that brings `window` forward and sends input to it. */
+  const act = (window?: FrontWindow) =>
+    vi.fn(async () => {
+      if (window) front = window;
+      await vi.advanceTimersByTimeAsync(250);
+      input();
+      return front?.id;
+    });
+  return {
+    act,
+    desktop,
+    front: () => front?.id,
+    gate: new ForegroundGate(desktop),
+    input,
+    switchTo: (window: FrontWindow) => {
+      input();
+      front = window;
+    },
+  };
+};
+
+/** An AUV command that only reads. */
+const capture = async () => 'picture';
+
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+describe('ForegroundGate', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1_000_000_300 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('runs at once when nobody has touched the computer', async () => {
+    const { act, gate } = createComputer();
+
+    await expect(gate.run('target', act(WECHAT))).resolves.toEqual({ ran: true, value: 'wechat' });
+  });
+
+  it('waits until the person has been quiet for two seconds', async () => {
+    const { act, gate, input } = createComputer();
+    const command = act(WECHAT);
+    input();
+    const run = gate.run('target', command);
+
+    await wait(1500);
+    input();
+    await wait(1900);
+    expect(command).not.toHaveBeenCalled();
+
+    await wait(200);
+    expect(command).toHaveBeenCalledOnce();
+    await run;
+  });
+
+  it('does not run when the person keeps using the computer for thirty seconds', async () => {
+    const { act, front, gate, input } = createComputer();
+    const command = act(WECHAT);
+    const typing = setInterval(input, 300);
+    input();
+    const run = gate.run('target', command);
+
+    await wait(30_200);
+    clearInterval(typing);
+
+    await expect(run).resolves.toEqual({ ran: false });
+    expect(command).not.toHaveBeenCalled();
+    expect(front()).toBe('editor');
+  });
+
+  it('gives up on every waiting command after its own thirty seconds, not one after another', async () => {
+    const { act, gate, input } = createComputer();
+    const typing = setInterval(input, 300);
+    input();
+    const runs = Promise.all([gate.run('target', act()), gate.run('target', act())]);
+
+    await wait(30_300);
+    clearInterval(typing);
+
+    await expect(runs).resolves.toEqual([{ ran: false }, { ran: false }]);
+  });
+
+  it.each(['none', 'view'] as const)('never holds back a "%s" command', async (use) => {
+    const { desktop, gate, input } = createComputer();
+    input();
+
+    await expect(gate.run(use, capture)).resolves.toEqual({ ran: true, value: 'picture' });
+    expect(desktop.focusWindow).not.toHaveBeenCalled();
+  });
+
+  it('does not take its own input for a person’s', async () => {
+    const { act, front, gate } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(5000);
+    const second = act(WECHAT);
+
+    await gate.run('target', second);
+
+    expect(second).toHaveBeenCalledOnce();
+    // Nor does it hand the front back in between: a pop-up would close.
+    expect(front()).toBe('wechat');
+  });
+
+  it('gives the front back when the person returns, and waits for them again', async () => {
+    const { act, front, gate, input } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(4000);
+    expect(front()).toBe('wechat');
+
+    input();
+    await wait(150);
+    expect(front()).toBe('editor');
+
+    const next = act(WECHAT);
+    const run = gate.run('target', next);
+    await wait(1000);
+    expect(next).not.toHaveBeenCalled();
+    await wait(1200);
+    await run;
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('notices a person who returns within a second of its own input', async () => {
+    const { act, front, gate, input } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(500);
+    input();
+    await wait(300);
+    input();
+
+    await wait(600);
+
+    expect(front()).toBe('editor');
+  });
+
+  it('gives the front back once it has had nothing to do for a while', async () => {
+    const { act, front, gate } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(15_000);
+    // A capture between two steps counts as work.
+    await gate.run('view', capture);
+    await wait(15_000);
+    expect(front()).toBe('wechat');
+
+    await wait(5200);
+
+    expect(front()).toBe('editor');
+  });
+
+  it('keeps the front while a long read is still running', async () => {
+    const { act, front, gate } = createComputer();
+    await gate.run('target', act(WECHAT));
+    const read = gate.run('none', () => new Promise((resolve) => setTimeout(resolve, 60_000)));
+
+    await wait(59_000);
+    expect(front()).toBe('wechat');
+    await wait(1000);
+    await read;
+  });
+
+  it('leaves the person where they went themselves', async () => {
+    const { act, desktop, front, gate, switchTo } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(3000);
+
+    switchTo(BROWSER);
+    await wait(500);
+
+    expect(front()).toBe('browser');
+    expect(desktop.focusWindow).not.toHaveBeenCalled();
+  });
+
+  it('types without a target into its own window, not the one it gave back', async () => {
+    const { act, front, gate, input } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(3000);
+    input();
+    await wait(2500);
+    expect(front()).toBe('editor');
+
+    await expect(gate.run('current', act())).resolves.toEqual({ ran: true, value: 'wechat' });
+
+    await wait(1500);
+    input();
+    await wait(150);
+    expect(front()).toBe('editor');
+  });
+
+  it('acts on the screen it has just looked at', async () => {
+    const { act, gate, input } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(3000);
+    input();
+    await wait(2500);
+
+    await gate.run('view', capture);
+
+    await wait(2500);
+    await expect(gate.run('current', act())).resolves.toEqual({ ran: true, value: 'editor' });
+  });
+
+  it('does not run without a target when its own window is gone', async () => {
+    const { act, desktop, gate, input } = createComputer();
+    await gate.run('target', act(WECHAT));
+    await wait(3000);
+    input();
+    await wait(2500);
+    desktop.focusWindow.mockRejectedValueOnce(new Error('NOT_FOUND'));
+    const command = act();
+
+    await expect(gate.run('current', command)).rejects.toThrow('Not run');
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('gives the front back after a failed command too', async () => {
+    const { act, front, gate, input } = createComputer();
+    const fail = act(WECHAT);
+    await expect(
+      gate.run('target', async () => {
+        await fail();
+        throw new Error('timed out');
+      }),
+    ).rejects.toThrow('timed out');
+    await wait(2000);
+
+    input();
+    await wait(150);
+
+    expect(front()).toBe('editor');
+  });
+});

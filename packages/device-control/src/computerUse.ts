@@ -6,6 +6,12 @@
  */
 
 export { attachCapturedImages, type CapturedImageRead } from './computerUseCapture';
+export {
+  type AuvForegroundUse,
+  COMPUTER_IN_USE_EXIT_CODE,
+  createComputerInUseResult,
+  getAuvForegroundUse,
+} from './computerUseForeground';
 
 /**
  * The name of Computer Use between the server and a device: a device lists it in
