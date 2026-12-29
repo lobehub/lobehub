@@ -176,6 +176,8 @@ export interface TopicSkillCaptureState {
 export interface TopicHandDevice {
   /** The device the agent itself runs on, which this machine stands in for. */
   brainDeviceId: string;
+  /** Where the conversation would have worked there; picking another one ends the move. */
+  brainDirectory?: string;
   deviceId: string;
   /** Gateway workspace pool of the machine; absent for a personal device. */
   deviceWorkspaceId?: string;
@@ -275,7 +277,7 @@ export interface ChatTopicMetadata {
    * The machine this conversation's commands run on, when the device its agent
    * runs on was too busy for it. Chosen once, for a new conversation; later
    * turns reuse it because their worktree and files are there. Dropped when the
-   * conversation moves to another device.
+   * conversation moves to another device or directory.
    */
   handDevice?: TopicHandDevice;
   /** Owner of future sends. A topic may move from legacy to go-v1 only. */

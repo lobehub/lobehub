@@ -33,7 +33,7 @@ export const describeRunLoad = (
   load: DeviceLoad | undefined,
   device: NamedDevice | null | undefined,
 ): string | undefined =>
-  load && (load.state === 'busy' || load.state === 'full')
+  load && (load.state === 'busy' || load.state === 'overloaded')
     ? buildDeviceLoadPrompt({ ...load, deviceName: deviceDisplayName(device) })
     : undefined;
 

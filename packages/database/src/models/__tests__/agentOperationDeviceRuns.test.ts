@@ -15,9 +15,6 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 const route = (deviceId: string, deviceWorkspaceId?: string) => ({
   heteroDeviceRoute: { deviceId, deviceWorkspaceId },
 });
-const counts = (runs: Awaited<ReturnType<typeof countRunningByDevice>>) =>
-  Object.fromEntries([...runs].map(([deviceId, { runs }]) => [deviceId, runs]));
-
 beforeAll(async () => {
   await db.insert(users).values([{ id: me }, { id: mate }]);
   await db
@@ -46,7 +43,7 @@ beforeAll(async () => {
       id: 'dr-moved',
       metadata: {
         ...route('shared', workspaceId),
-        heteroHand: { deviceId: 'studio', mode: 'local-system' },
+        heteroHand: { deviceId: 'studio', deviceWorkspaceId: workspaceId, mode: 'local-system' },
       },
       status: 'running',
       userId: me,
@@ -56,6 +53,14 @@ beforeAll(async () => {
       createdAt: minutesAgo(5),
       id: 'dr-personal',
       metadata: route('laptop'),
+      status: 'running',
+      userId: me,
+    },
+    {
+      createdAt: minutesAgo(5),
+      // A personal device under the id of the workspace one.
+      id: 'dr-same-id',
+      metadata: route('shared'),
       status: 'running',
       userId: me,
     },
@@ -102,23 +107,25 @@ afterAll(async () => {
 describe('countRunningByDevice', () => {
   it("counts everyone's workspace runs plus the caller's own, where their commands execute", async () => {
     const runs = await countRunningByDevice(db, { userId: me, workspaceId });
-    expect(counts(runs)).toEqual({ laptop: 1, shared: 2, studio: 1 });
-    // Where to ask for its load: a shared device lives in the workspace's pool.
-    expect(runs.get('shared')?.workspaceId).toBe(workspaceId);
-    expect(runs.get('laptop')?.workspaceId).toBeUndefined();
+    expect(Object.fromEntries(runs)).toEqual({
+      '/laptop': 1,
+      '/shared': 1,
+      [`${workspaceId}/shared`]: 2,
+      [`${workspaceId}/studio`]: 1,
+    });
   });
 
-  it("does not count a workspace's or another member's runs in personal scope", async () => {
+  it("does not count another member's runs in personal scope", async () => {
     const runs = await countRunningByDevice(db, { userId: mate });
-    expect(counts(runs)).toEqual({ 'mate-laptop': 1, 'shared': 1 });
+    expect(Object.fromEntries(runs)).toEqual({ '/mate-laptop': 1, [`${workspaceId}/shared`]: 1 });
   });
 
-  it('counts only the runs that started before the given one', async () => {
+  it('leaves out the run that asks', async () => {
     const runs = await countRunningByDevice(
       db,
       { userId: me, workspaceId },
-      { startedBefore: 'dr-shared-me' },
+      { exceptOperationId: 'dr-shared-me' },
     );
-    expect(counts(runs)).toEqual({ shared: 1 });
+    expect(runs.get(`${workspaceId}/shared`)).toBe(1);
   });
 });

@@ -122,15 +122,14 @@ describe('device command', () => {
   }
 
   describe('list', () => {
-    const load = { cap: 8, deviceId: 'd1', loadPercent: 230, runs: 9, state: 'full' };
+    const load = { deviceId: 'd1', loadPercent: 230, runs: 9, state: 'overloaded' };
 
-    it('shows whether each device can take work, and its runs against the cap', async () => {
+    it('shows whether each device can take work, and how many runs it carries', async () => {
       mockTrpcClient.device.getLoads.query.mockResolvedValue([load]);
       await createProgram().parseAsync(['node', 'test', 'device', 'list']);
       const printed = consoleSpy.mock.calls.flat().join('\n');
       expect(printed).toContain('LOAD');
-      expect(printed).toContain('full 230%');
-      expect(printed).toContain('9/8');
+      expect(printed).toMatch(/overloaded 230%\s+9\s/);
     });
 
     it('adds the load to the JSON of the devices that have one', async () => {

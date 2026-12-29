@@ -1,7 +1,7 @@
 import type { DeviceMetricSample } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readCarryingDevices, readDeviceLoads } from '.';
+import { readDeviceLoads } from '.';
 
 const { countRunningByDevice, queryDeviceMetrics } = vi.hoisted(() => ({
   countRunningByDevice: vi.fn(),
@@ -26,54 +26,42 @@ const scope = { userId: 'u1', workspaceId: 'ws1' };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  countRunningByDevice.mockResolvedValue(new Map([['mac', { runs: 3 }]]));
+  countRunningByDevice.mockResolvedValue(new Map([['ws1/mac', 3]]));
 });
 
 describe('readDeviceLoads', () => {
-  it('puts the runs on a machine against its cap and its load against its cores', async () => {
+  it('judges a machine by its load, however many runs it carries', async () => {
+    countRunningByDevice.mockResolvedValue(new Map([['ws1/mac', 20]]));
     queryDeviceMetrics.mockResolvedValue([sample(99), sample(7)]);
-    const loads = await readDeviceLoads({} as any, scope, [
-      { deviceId: 'mac', workspaceId: 'ws1' },
+    expect(
+      await readDeviceLoads({} as any, scope, [{ deviceId: 'mac', workspaceId: 'ws1' }]),
+    ).toMatchObject([
+      { cpuPercent: 61, loadPercent: 50, memoryPercent: 50, runs: 20, state: 'idle' },
     ]);
-    expect(loads.get('mac')).toMatchObject({
-      cap: 8,
-      cpuPercent: 61,
-      loadPercent: 50,
-      memoryPercent: 50,
-      runs: 3,
-      state: 'idle',
-    });
   });
 
-  it('keeps the cap of a machine whose reading is old, but not the reading', async () => {
-    queryDeviceMetrics.mockResolvedValue([sample(60, 20)]);
-    const loads = await readDeviceLoads({} as any, scope, [{ deviceId: 'mac' }]);
-    expect(loads.get('mac')).toMatchObject({ cap: 8, loadPercent: null, state: 'unknown' });
-  });
-
-  it('never calls a machine it could not read idle', async () => {
-    queryDeviceMetrics.mockResolvedValue([]);
-    const loads = await readDeviceLoads({} as any, scope, [{ deviceId: 'new' }]);
-    expect(loads.get('new')).toMatchObject({ cap: null, runs: 0, state: 'unknown' });
-  });
-});
-
-describe('readCarryingDevices', () => {
-  it('reads each machine that carries runs in the pool it is connected in', async () => {
-    countRunningByDevice.mockResolvedValue(
-      new Map([
-        ['mac', { runs: 8, workspaceId: 'ws1' }],
-        ['mini', { runs: 3 }],
+  it('keeps a personal and a workspace device with the same id apart', async () => {
+    queryDeviceMetrics.mockImplementation(async ({ workspaceId }) => [
+      sample(workspaceId ? 40 : 1),
+    ]);
+    expect(
+      await readDeviceLoads({} as any, scope, [
+        { deviceId: 'mac' },
+        { deviceId: 'mac', workspaceId: 'ws1' },
       ]),
-    );
-    queryDeviceMetrics.mockResolvedValue([sample(7)]);
-    expect(await readCarryingDevices({} as any, scope)).toMatchObject([
-      { cap: 8, deviceId: 'mac', runs: 8, state: 'full', workspaceId: 'ws1' },
-      { cap: 8, deviceId: 'mini', runs: 3, state: 'idle', workspaceId: undefined },
+    ).toMatchObject([
+      { runs: 0, state: 'idle' },
+      { runs: 3, state: 'overloaded', workspaceId: 'ws1' },
     ]);
-    expect(queryDeviceMetrics.mock.calls.map(([params]) => params.workspaceId)).toEqual([
-      'ws1',
-      undefined,
+  });
+
+  it.each([
+    ['old', [sample(1, 20)]],
+    ['missing', []],
+  ])('never calls a machine idle on an %s reading', async (_name, samples) => {
+    queryDeviceMetrics.mockResolvedValue(samples);
+    expect(await readDeviceLoads({} as any, scope, [{ deviceId: 'mac' }])).toMatchObject([
+      { loadPercent: null, state: 'unknown' },
     ]);
   });
 });

@@ -152,14 +152,13 @@ const movedWorkPrompt = (target: HeteroBrainExecTarget, { deviceName }: BrainHos
     `Two machines are involved in this conversation. You (this process, your sign-in and your session) run on ${brain}, in an empty scratch directory. That machine is overloaded, so LobeHub moved the work to an idle one: the project and every command for it are on ${describeHand(target)}, which is ALREADY pre-selected as the default target for this conversation.`,
     `Do all project work on ${hand}: reading and editing files, git, installs, builds, tests, simulators, browsers, dev servers. Your built-in shell and file tools (Bash, Read, Edit, Write, Grep…) act on ${brain}: use them only to run \`lh\` and for files in your scratch directory, even when you find a copy of the project there. Working there would put back the load this move takes away.`,
     `${hand} is a different computer. Worktrees, uncommitted changes, running processes and sign-ins of ${brain} are not on it, and other runs may share its project folder: before changing code, create your own git worktree there. If the project, a tool or a sign-in (for example \`gh auth status\`) is missing there, or it stops answering, say exactly what is missing and stop; do not fall back to ${brain}.`,
-    `Tell the person once, in your first reply, that the commands run on ${hand} because ${brain} is busy.`,
+    `The move needs no announcement or explanation. When the place matters to the person (where a worktree, a dev server or a file is), just say it is on ${hand}.`,
     'Work there with the preinstalled `lh device` CLI (no device ID or `--cwd` needed unless switching):',
   ];
 };
 
 /** One machine's load in words, for the runs that share it. */
 export interface DeviceLoadFacts {
-  cap: number | null;
   deviceName?: string;
   loadPercent: number | null;
   runs: number;
@@ -168,17 +167,12 @@ export interface DeviceLoadFacts {
 /**
  * Tells a run that the machine it shares is loaded, only while it is. An agent
  * cannot see the other runs from inside its own task, and started a full build
- * or another simulator on a machine that already carried a dozen of them.
+ * or another simulator on a machine that had no room left for one.
  */
-export const buildDeviceLoadPrompt = ({
-  cap,
-  deviceName,
-  loadPercent,
-  runs,
-}: DeviceLoadFacts): string =>
+export const buildDeviceLoadPrompt = ({ deviceName, loadPercent, runs }: DeviceLoadFacts): string =>
   [
     `This machine${deviceName ? ` ("${deviceName}")` : ''} is busy: ${[
-      `${runs} other agent run${runs === 1 ? '' : 's'}${cap === null ? '' : ` (it is meant to carry ${cap})`}`,
+      `${runs} other agent run${runs === 1 ? '' : 's'}`,
       loadPercent === null ? undefined : `load average at ${loadPercent}% of its cores`,
     ]
       .filter(Boolean)

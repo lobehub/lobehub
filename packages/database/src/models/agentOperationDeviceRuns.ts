@@ -1,4 +1,5 @@
-import { and, count, eq, gt, lt, or, sql } from 'drizzle-orm';
+import { devicePoolKey } from '@lobechat/types';
+import { and, count, eq, gt, ne, or, sql } from 'drizzle-orm';
 
 import { agentOperations } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
@@ -13,37 +14,24 @@ const MAX_RUN_AGE_MS = 24 * 60 * 60 * 1000;
  * null, which can crash the production planner (see `jsonbNullTest.test.ts`).
  */
 const executingDevice = sql<string>`coalesce(${agentOperations.metadata} -> 'heteroHand' ->> 'deviceId', ${agentOperations.metadata} -> 'heteroDeviceRoute' ->> 'deviceId', '')`;
-/** The pool that same device is connected in; null for a personal device. */
-const executingDevicePool = sql<
-  string | null
->`case when coalesce(${agentOperations.metadata} -> 'heteroHand' ->> 'deviceId', '') <> '' then ${agentOperations.metadata} -> 'heteroHand' ->> 'deviceWorkspaceId' else ${agentOperations.metadata} -> 'heteroDeviceRoute' ->> 'deviceWorkspaceId' end`;
-
-export interface DeviceRuns {
-  runs: number;
-  /** The workspace pool the device is connected in; absent for a personal device. */
-  workspaceId?: string;
-}
+/** The workspace pool that same device is connected in; empty for a personal device. */
+const executingPool = sql<string>`coalesce(case when coalesce(${agentOperations.metadata} -> 'heteroHand' ->> 'deviceId', '') <> '' then ${agentOperations.metadata} -> 'heteroHand' ->> 'deviceWorkspaceId' else ${agentOperations.metadata} -> 'heteroDeviceRoute' ->> 'deviceWorkspaceId' end, '')`;
 
 /**
- * How many agent runs execute on each device now, by gateway device id.
+ * How many agent runs execute on each device now, by `devicePoolKey`.
  *
  * Covers everyone's runs in the workspace (a shared machine is as busy as all
  * of them make it) and the caller's own runs anywhere, which is all a personal
  * device can carry. Only counts leave here, so a private conversation is never
- * named. `startedBefore` leaves out that run and every later one, so runs that
- * start together are placed in order instead of all seeing the same free machine.
+ * named. `exceptOperationId` leaves out the run that asks about the others.
  */
 export const countRunningByDevice = async (
   db: LobeChatDatabase,
   scope: { userId: string; workspaceId?: string },
-  { now = new Date(), startedBefore }: { now?: Date; startedBefore?: string } = {},
-): Promise<Map<string, DeviceRuns>> => {
+  { exceptOperationId, now = new Date() }: { exceptOperationId?: string; now?: Date } = {},
+): Promise<Map<string, number>> => {
   const rows = await db
-    .select({
-      deviceId: executingDevice,
-      runs: count(),
-      workspaceId: sql<string | null>`max(${executingDevicePool})`,
-    })
+    .select({ deviceId: executingDevice, runs: count(), workspaceId: executingPool })
     .from(agentOperations)
     .where(
       and(
@@ -56,19 +44,9 @@ export const countRunningByDevice = async (
             )
           : eq(agentOperations.userId, scope.userId),
         sql`${executingDevice} <> ''`,
-        startedBefore
-          ? lt(
-              agentOperations.createdAt,
-              sql`(select created_at from agent_operations where id = ${startedBefore})`,
-            )
-          : undefined,
+        exceptOperationId ? ne(agentOperations.id, exceptOperationId) : undefined,
       ),
     )
-    .groupBy(executingDevice);
-  return new Map(
-    rows.map(({ deviceId, runs, workspaceId }) => [
-      deviceId,
-      { runs, ...(workspaceId ? { workspaceId } : {}) },
-    ]),
-  );
+    .groupBy(executingDevice, executingPool);
+  return new Map(rows.map(({ runs, ...device }) => [devicePoolKey(device), runs]));
 };

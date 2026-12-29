@@ -230,17 +230,17 @@ describe('dispatchToCliDevice — commands on another machine', () => {
 
   it('tells a run that stays how loaded its machine is, and only while it is', async () => {
     mocks.resolveRunPlacement.mockResolvedValue({
-      load: { cap: 8, loadPercent: 230, runs: 9, state: 'full' },
+      load: { loadPercent: 230, runs: 9, state: 'overloaded' },
     });
     await dispatchHeteroAgent(createDeps(), createCtx(), input);
     expect(dispatched().brainExec).toBeUndefined();
     expect(dispatched().cwd).toBe('/Users/lobehub/app');
-    expect(dispatched().systemContext).toContain('9 other agent runs (it is meant to carry 8)');
+    expect(dispatched().systemContext).toContain('9 other agent runs, load average at 230%');
     expect(dispatched().systemContext).toContain('lh device list');
 
     mocks.dispatchAgentRun.mockClear();
     mocks.resolveRunPlacement.mockResolvedValue({
-      load: { cap: 8, loadPercent: 20, runs: 1, state: 'idle' },
+      load: { loadPercent: 20, runs: 1, state: 'idle' },
     });
     await dispatchHeteroAgent(createDeps(), createCtx(), input);
     expect(dispatched().systemContext ?? '').not.toContain('is busy');

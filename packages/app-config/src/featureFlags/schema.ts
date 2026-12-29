@@ -51,8 +51,8 @@ export const FeatureFlagsSchema = z.object({
 
   /**
    * Move a new conversation's commands to an idle machine of its project when
-   * the device its agent runs on is at its run cap or overloaded, and tell
-   * agents on a device how loaded it is. Off: every run executes on the device
+   * the device its agent runs on is overloaded, and tell agents on a device
+   * how loaded it is. Without an idle machine runs still start as usual. Off: every run executes on the device
    * it is bound to. Server only. Array values are user ids.
    */
   device_load_routing: FeatureFlagValue.optional(),

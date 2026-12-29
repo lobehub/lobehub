@@ -216,9 +216,8 @@ export const registryRouter = router({
     }));
   }),
   /**
-   * How loaded each online device the caller can see is: the agent runs
-   * executing on it against its run cap, and its latest load. A shared
-   * machine's count includes everyone's runs, never whose or which. Read by
+   * How loaded each online device the caller can see is: its latest load and
+   * the number of agent runs executing on it. A shared machine's count includes everyone's runs, never whose or which. Read by
    * `lh device list`, so an agent can pick an idle machine for heavy work.
    */
   getLoads: deviceProcedure.query(async ({ ctx }): Promise<DeviceLoad[]> => {
@@ -235,11 +234,10 @@ export const registryRouter = router({
         .filter(({ deviceId }) => online.has(deviceId))
         .map(({ deviceId }) => ({ deviceId, workspaceId: pool }));
     };
-    const loads = await readDeviceLoads(serverDB, { userId, workspaceId }, [
+    return readDeviceLoads(serverDB, { userId, workspaceId }, [
       ...onlineIn(personal, personalOnline),
       ...onlineIn(workspace, workspaceOnline, workspaceId),
     ]);
-    return [...loads.values()];
   }),
   getDeviceSystemInfo: deviceProcedure
     .input(z.object({ deviceId: z.string() }))

@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   queryDeviceList: vi.fn(),
   readDeviceLoads: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
-  recordHeteroDeviceRoute: vi.fn(),
 }));
 
 vi.mock('@/server/featureFlags', () => ({
@@ -40,7 +39,6 @@ vi.mock('@/database/models/projectWorkingDirectory', () => ({
     return { list: mocks.listDirectories };
   }),
 }));
-vi.mock('./deviceRoute', () => ({ recordHeteroDeviceRoute: mocks.recordHeteroDeviceRoute }));
 
 const BRAIN = 'm4-pro';
 const updateMetadata = vi.fn();
@@ -53,7 +51,6 @@ const deps = {
 const run = { operationId: 'op-1', topicId: 'topic-1' } as any;
 
 const load = (deviceId: string, state: DeviceLoadState, runs = 0): DeviceLoad => ({
-  cap: 8,
   cpuCount: 14,
   cpuPercent: 10,
   deviceId,
@@ -67,15 +64,24 @@ let states: Record<string, DeviceLoad>;
 
 const place = ({
   appContext,
+  brainDirectory = '/Users/lobehub/app',
+  fixedToAgentDirectory = false,
   prepared = {},
   topic = {},
-}: { appContext?: object; prepared?: object; topic?: object } = {}) =>
+}: {
+  appContext?: object;
+  brainDirectory?: string;
+  fixedToAgentDirectory?: boolean;
+  prepared?: object;
+  topic?: object;
+} = {}) =>
   resolveRunPlacement(deps, run, {
     appContext: appContext as any,
     brain: { deviceId: BRAIN, hostname: 'm4.local' } as any,
     brainDeviceId: BRAIN,
+    brainDirectory,
     brainWorkspaceId: 'ws1',
-    heteroType: 'claude-code',
+    fixedToAgentDirectory,
     prepared: {
       heteroParams: {},
       topic: { metadata: {}, projectId: 'prj-1', ...topic },
@@ -85,6 +91,7 @@ const place = ({
 
 const HAND = {
   brainDeviceId: BRAIN,
+  brainDirectory: '/Users/lobehub/app',
   deviceId: 'studio',
   deviceWorkspaceId: 'ws1',
   path: '/Users/me/app',
@@ -93,14 +100,13 @@ const HAND = {
 beforeEach(() => {
   vi.clearAllMocks();
   states = {
-    [BRAIN]: load(BRAIN, 'full', 9),
+    [BRAIN]: load(BRAIN, 'overloaded', 9),
     mini: load('mini', 'idle', 4),
     studio: load('studio', 'idle', 1),
   };
   mocks.flags.mockResolvedValue({ enableDeviceLoadRouting: true });
-  mocks.readDeviceLoads.mockImplementation(
-    async (_db, _scope, devices) =>
-      new Map(devices.map(({ deviceId }: { deviceId: string }) => [deviceId, states[deviceId]])),
+  mocks.readDeviceLoads.mockImplementation(async (_db, _scope, devices) =>
+    devices.map(({ deviceId }: { deviceId: string }) => states[deviceId]),
   );
   mocks.readDeviceSystemInfo.mockResolvedValue({
     ok: true,
@@ -122,7 +128,7 @@ beforeEach(() => {
 });
 
 describe('resolveRunPlacement', () => {
-  it('moves a new conversation off a full device to the project runner with the most room', async () => {
+  it('moves a new conversation off an overloaded device to the project runner with the most room', async () => {
     expect((await place()).hand).toMatchObject({
       brainClientKinds: ['cli'],
       picked: true,
@@ -132,12 +138,22 @@ describe('resolveRunPlacement', () => {
     expect(updateMetadata).toHaveBeenCalledWith('topic-1', { handDevice: HAND });
   });
 
-  it('records the run on its own device before counting, and counts only earlier runs', async () => {
+  it('spreads conversations opened together, before the readings catch up', async () => {
+    // Both machines still report the same load; one was already given five of them.
+    states.studio = load('studio', 'idle', 5);
+    expect((await place()).hand?.target.deviceId).toBe('mini');
+  });
+
+  it('runs on an overloaded device when there is no other machine', async () => {
+    mocks.listDirectories.mockResolvedValue([
+      { deviceId: BRAIN, path: '/Users/lobehub', runnable: true },
+    ]);
+    expect(await place()).toEqual({ load: states[BRAIN] });
+  });
+
+  it('does not count the run itself among the others on its device', async () => {
     await place();
-    expect(mocks.recordHeteroDeviceRoute.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.readDeviceLoads.mock.invocationCallOrder[0],
-    );
-    expect(mocks.readDeviceLoads.mock.calls[0][3]).toEqual({ startedBefore: 'op-1' });
+    expect(mocks.readDeviceLoads.mock.calls[0][3]).toEqual({ exceptOperationId: 'op-1' });
   });
 
   it.each(['idle', 'busy', 'unknown'] as const)(
@@ -156,6 +172,7 @@ describe('resolveRunPlacement', () => {
     ['a sub-agent', { appContext: { isolationThread: true } }],
     ['a conversation outside any project', { topic: { projectId: null } }],
     ['a device chosen by hand', { topic: { metadata: { deviceBindingPinned: true } } }],
+    ['an agent fixed to its directory', { fixedToAgentDirectory: true }],
   ])('never moves %s, but still reports the load', async (_name, input) => {
     expect(await place(input)).toEqual({ load: states[BRAIN] });
   });
@@ -172,7 +189,7 @@ describe('resolveRunPlacement', () => {
         appContext: undefined,
         brain: undefined,
         brainDeviceId: BRAIN,
-        heteroType: 'claude-code',
+        fixedToAgentDirectory: false,
         prepared: { heteroParams: {} } as any,
       }),
     ).toEqual({});
@@ -227,8 +244,10 @@ describe('resolveRunPlacement', () => {
 
   it.each([
     ['the conversation moved to another device', { ...HAND, brainDeviceId: 'old-mac' }, true],
+    ['another directory was picked since', { ...HAND, brainDirectory: '/old/app' }, true],
     ['the requester may no longer run commands there', HAND, false],
   ])('drops the machine when %s', async (_name, handDevice, allowed) => {
+    states[BRAIN] = load(BRAIN, 'idle');
     mocks.isDeviceExecAllowed.mockResolvedValue(allowed);
     expect(await place({ topic: { metadata: { handDevice } } })).toEqual({ load: states[BRAIN] });
     expect(updateMetadata).toHaveBeenCalledWith('topic-1', { handDevice: undefined });

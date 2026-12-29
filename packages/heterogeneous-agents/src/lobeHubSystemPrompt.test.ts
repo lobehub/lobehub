@@ -148,12 +148,10 @@ describe('a run whose commands execute on another machine', () => {
   });
 
   it('states load in numbers and leaves out what is not known', () => {
-    expect(
-      buildDeviceLoadPrompt({ cap: 8, deviceName: 'M4 Pro', loadPercent: 230, runs: 9 }),
-    ).toContain(
-      'This machine ("M4 Pro") is busy: 9 other agent runs (it is meant to carry 8), load average at 230% of its cores.',
+    expect(buildDeviceLoadPrompt({ deviceName: 'M4 Pro', loadPercent: 230, runs: 9 })).toContain(
+      'This machine ("M4 Pro") is busy: 9 other agent runs, load average at 230% of its cores.',
     );
-    expect(buildDeviceLoadPrompt({ cap: null, loadPercent: null, runs: 1 })).toContain(
+    expect(buildDeviceLoadPrompt({ loadPercent: null, runs: 1 })).toContain(
       'This machine is busy: 1 other agent run.',
     );
   });

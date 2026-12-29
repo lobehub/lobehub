@@ -348,6 +348,9 @@ const exec = async (options: ExecOptions): Promise<void> => {
         })
       : undefined;
 
+  // Before any runtime starts, whichever path below launches it.
+  if (resolved.brainExec) bindSessionToHand(resolved.brainExec, options.topic);
+
   // DSH (an `acp`-profile runtime, no CLI descriptor) keeps the CLI agents' surface and
   // identity echo, but drives its ACP session directly on the validated `dsh` + its PATH.
   if (agentType === DSH_AGENT_TYPE) {
@@ -933,7 +936,6 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // a broken `codex` shim shadows PATH — so sandbox/terminal runs no longer
   // ENOENT on a stale global install. Custom commands are used verbatim.
   const resolvedCommand = await resolveHeteroSpawnCommand(agentType, options.command);
-  if (resolved.brainExec) bindSessionToHand(resolved.brainExec, options.topic);
   const fastShim =
     resolved.brainExec?.mode === 'local-system' && resolved.brainExec.handDeviceId
       ? ensureFastDeviceShim({ cliEntry: process.argv[1], execPath: process.execPath })

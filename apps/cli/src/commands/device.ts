@@ -51,18 +51,23 @@ import {
   type RemoteExecCliOptions,
 } from './remoteExec';
 
-const LOAD_COLORS = { busy: pc.yellow, full: pc.red, idle: pc.green, unknown: pc.dim };
+const LOAD_COLORS = {
+  busy: pc.yellow,
+  idle: pc.green,
+  overloaded: pc.red,
+  unknown: pc.dim,
+};
 
 /**
  * The LOAD and RUNS cells: whether the machine can take heavy work, its load
- * average as a share of its cores, and agent runs against its cap.
+ * average as a share of its cores, and how many agent runs it carries.
  */
 export const deviceLoadCells = (load?: DeviceLoad): [string, string] => {
   if (!load) return ['-', '-'];
-  const { cap, loadPercent, runs, state } = load;
+  const { loadPercent, runs, state } = load;
   return [
     LOAD_COLORS[state](loadPercent === null ? state : `${state} ${loadPercent}%`),
-    cap === null ? String(runs) : `${runs}/${cap}`,
+    String(runs),
   ];
 };
 
@@ -158,9 +163,12 @@ export function registerDeviceCommand(program: Command) {
         // Extra columns only: a server without them must not cost the list itself.
         client.device.getLoads.query().catch(() => [] as DeviceLoad[]),
       ]);
-      const loadById = new Map(loads.map((load) => [load.deviceId, load]));
       const all = listed.map((item) => {
-        const load = loadById.get(item.deviceId);
+        // A personal and a workspace device may carry the same id.
+        const load = loads.find(
+          ({ deviceId, workspaceId }) =>
+            deviceId === item.deviceId && !!workspaceId === (item.scope === 'workspace'),
+        );
         return load ? { ...item, load } : item;
       });
 

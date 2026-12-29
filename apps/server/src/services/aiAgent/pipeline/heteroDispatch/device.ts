@@ -363,28 +363,6 @@ export const dispatchToCliDevice = async (
       ? { ...preparedTopic, metadata: restored.metadata ?? undefined }
       : preparedTopic;
 
-  // Which machine this run's commands execute on: this one, or an idle one of the
-  // project while this one is full. The agent process starts here either way.
-  const placement = await traceHeteroStage('device placement', () =>
-    resolveRunPlacement(deps, run, {
-      appContext,
-      brain: boundDevice,
-      brainDeviceId: dispatchDeviceId,
-      brainWorkspaceId: cliDeviceWorkspaceId,
-      heteroType,
-      prepared,
-    }),
-  );
-  const handRun = placement.hand
-    ? await prepareHandRun(deps, run, {
-        agentConfig,
-        brain: boundDevice,
-        hand: placement.hand,
-        heteroType,
-        prepared,
-      })
-    : undefined;
-
   // Resolve the working directory for the run: a topic-level override
   // wins, else the device's user-configured defaultCwd.
   const dispatchWorkspaceId = cliDeviceWorkspaceId;
@@ -415,6 +393,30 @@ export const dispatchToCliDevice = async (
   // A worktree the app created on the first send is where the session starts
   // (`getWorkingDirSessionPath`), so it needs no description.
   const deviceCwd = getWorkingDirSessionPath(deviceCwdConfig);
+
+  // Which machine this run's commands execute on: this one, or an idle one of the
+  // project while this one is overloaded. The agent process starts here either way.
+  const placement = await traceHeteroStage('device placement', () =>
+    resolveRunPlacement(deps, run, {
+      appContext,
+      brain: boundDevice,
+      brainDeviceId: dispatchDeviceId,
+      brainDirectory: deviceCwd,
+      brainWorkspaceId: cliDeviceWorkspaceId,
+      fixedToAgentDirectory,
+      prepared,
+    }),
+  );
+  const handRun = placement.hand
+    ? await prepareHandRun(deps, run, {
+        agentConfig,
+        brain: boundDevice,
+        hand: placement.hand,
+        heteroType,
+        prepared,
+      })
+    : undefined;
+
   const worktreePath = deviceCwdConfig?.git?.activeWorktree;
   const worktreeContext =
     worktreePath && worktreePath !== deviceCwd

@@ -359,8 +359,6 @@ export type ChannelJobBlockCode =
   /** A deferred `followup` waiting for the message's primary responder to settle. */
   | 'awaiting_primary'
   | 'device_approval_pending'
-  /** Its device already carries as many runs as it should; the job starts when one ends. */
-  | 'device_busy'
   | 'device_offline'
   | 'device_required'
   | 'directory_locked'
