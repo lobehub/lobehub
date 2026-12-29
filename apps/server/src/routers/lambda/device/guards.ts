@@ -11,7 +11,11 @@ import {
 } from '@/database/models/device';
 import { DeviceExecGrantModel, resolveExecCallerContext } from '@/database/models/deviceExecGrant';
 
-import { canEditWorkspaceDevice, canOperateWorkspaceDevice } from '../deviceWorkspaceGuard';
+import {
+  canEditWorkspaceDevice,
+  canOperateWorkspaceDevice,
+  HIDDEN_BRAIN_OPERABLE_REFUSAL,
+} from '../deviceWorkspaceGuard';
 
 /**
  * Identity sources a client may claim for itself. The managed cloud device
@@ -69,16 +73,34 @@ export const toRegistrationError = (error: unknown) =>
  * shared infra every member works on, so any member may operate it; a private
  * one stays limited to the enrolling member or a workspace owner.
  */
+export { HIDDEN_BRAIN_OPERABLE_REFUSAL };
+
 /**
- * Refuse any user-initiated operation (terminal, tunnel, file browse, git,
- * CLI maintenance, `lh device exec`) against a hidden coding-plan Brain node.
+ * Refuse any direct device route (including read-only file/git/info queries and
+ * registration edits) that targets a hidden coding-plan Brain node.
  */
-const HIDDEN_BRAIN_OPERABLE_REFUSAL =
-  'This platform-managed Brain node does not allow direct terminal, file, or command access.';
+export const assertDeviceNotHiddenBrain = async (
+  ctx: {
+    deviceModel: DeviceModel;
+    workspaceId?: string;
+  },
+  deviceId: string,
+): Promise<void> => {
+  const row = ctx.workspaceId
+    ? await ctx.deviceModel.findWorkspaceDeviceById?.(deviceId)
+    : await ctx.deviceModel.findPersonalByDeviceId?.(deviceId);
+  if (row && isHiddenBrainDevice(row)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+  }
+};
 
 export const assertDeviceOperable = async (
   ctx: {
     deviceModel: DeviceModel;
+    prefetchedPersonalDevice?: {
+      deviceId: string;
+      row: Awaited<ReturnType<DeviceModel['findPersonalByDeviceId']>>;
+    };
     userId: string;
     workspaceId?: string;
     workspaceRole?: WorkspaceRole;
@@ -87,7 +109,10 @@ export const assertDeviceOperable = async (
   action: string,
 ) => {
   if (!ctx.workspaceId) {
-    const personal = await ctx.deviceModel.findPersonalByDeviceId?.(deviceId);
+    const personal =
+      ctx.prefetchedPersonalDevice?.deviceId === deviceId
+        ? ctx.prefetchedPersonalDevice.row
+        : await ctx.deviceModel.findPersonalByDeviceId?.(deviceId);
     if (personal && isHiddenBrainDevice(personal)) {
       throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
     }

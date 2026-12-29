@@ -1,4 +1,4 @@
-import { workingDirConfigSchema } from '@lobechat/types';
+import { isHiddenBrainDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -10,6 +10,7 @@ import {
 import { DeviceModel } from '@/database/models/device';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 
+import { HIDDEN_BRAIN_OPERABLE_REFUSAL } from './device/guards';
 import { upsertWorkingDir } from './deviceWorkingDirs';
 import { canOperateWorkspaceDevice } from './deviceWorkspaceGuard';
 
@@ -29,6 +30,9 @@ const workingDirProcedure = wsProcedure
     const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
     const row = await model.findWorkspaceDeviceById(deviceId);
     if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+    if (isHiddenBrainDevice(row)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+    }
 
     const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
     if (!canOperateWorkspaceDevice(role, ctx.userId, row)) {
