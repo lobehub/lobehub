@@ -68,7 +68,8 @@ func TestLargeRequestsTakeTurns(t *testing.T) {
 	arrived := make(chan int, 8)
 	leave := make(chan struct{})
 	release := sync.OnceFunc(func() { close(leave) })
-	server := httptest.NewServer(fewLarge(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	waiting := make(chan struct{}, 8)
+	take := fewLarge(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		n, err := io.Copy(io.Discard, r.Body)
 		if err != nil {
 			n = -1
@@ -77,7 +78,11 @@ func TestLargeRequestsTakeTurns(t *testing.T) {
 		if n > light {
 			<-leave
 		}
-	})))
+	}))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = &noticed{ReadCloser: r.Body, large: func() { waiting <- struct{}{} }}
+		take.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	defer release()
 	send := func(ctx context.Context, size int) {
@@ -104,10 +109,18 @@ func TestLargeRequestsTakeTurns(t *testing.T) {
 		if n := next(); n != large {
 			t.Fatal(n)
 		}
+		<-waiting
 	}
 	gone, cancel := context.WithCancel(t.Context())
 	go send(gone, large+32<<20) // More than the connection holds.
 	go send(t.Context(), large)
+	for range 2 { // Who hangs up before they are here is never seen.
+		select {
+		case <-waiting:
+		case <-time.After(10 * time.Second):
+			t.Fatal("nobody waits")
+		}
+	}
 	time.Sleep(200 * time.Millisecond)
 	select {
 	case n := <-arrived:
@@ -126,4 +139,20 @@ func TestLargeRequestsTakeTurns(t *testing.T) {
 	if !slices.Equal(left, []int{-1, large}) {
 		t.Fatal(left)
 	}
+}
+
+// noticed tells when a request turns out to be a large one.
+type noticed struct {
+	io.ReadCloser
+	read  int
+	large func()
+}
+
+func (b *noticed) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.read <= light && b.read+n > light {
+		b.large()
+	}
+	b.read += n
+	return n, err
 }
