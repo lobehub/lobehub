@@ -1888,6 +1888,7 @@ export default {
   'settingAgent.driver.switchOk': 'Switch driver',
   'settingAgent.driver.switchTitle': 'Switch the driver to {{name}}?',
   'settingAgent.driver.switched': 'Switched to {{name}}',
+  'settingAgent.engine.advancedTitle': 'Advanced settings',
   'settingAgent.engine.configDir.desc':
     'Where it keeps settings and sessions ({{key}}). Kept when you switch devices.',
   'settingAgent.engine.envVars.desc':
