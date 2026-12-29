@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cacheScope } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { projectSkillService } from '@/services/projectSkill';
+import { useChatStore } from '@/store/chat';
 import { useToolStore } from '@/store/tool';
 import { initialState as initialToolState } from '@/store/tool/initialState';
 
@@ -115,7 +116,8 @@ describe('useProjectSkills after a reload', () => {
     );
   });
 
-  it('previews a skill from the device it was scanned on', async () => {
+  it('previews a skill from the device it was scanned on, through the open topic', async () => {
+    act(() => useChatStore.setState({ activeTopicId: 'topic-1' }));
     const result = scan('alpha', 'beta');
     result.skills[1] = {
       ...result.skills[1],
@@ -133,6 +135,7 @@ describe('useProjectSkills after a reload', () => {
         allowExternalFile: false,
         deviceId: 'device-1',
         filePath: '/repo/.agents/skills/alpha/SKILL.md',
+        topicId: 'topic-1',
         workingDirectory: '/repo',
       },
       title: 'alpha',
@@ -144,6 +147,7 @@ describe('useProjectSkills after a reload', () => {
         allowExternalFile: true,
         deviceId: 'device-1',
         filePath: '/home/me/.agents/skills/beta/SKILL.md',
+        topicId: 'topic-1',
         workingDirectory: '/home/me/.agents/skills/beta',
       },
       title: 'beta',

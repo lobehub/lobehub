@@ -120,10 +120,15 @@ export const useProjectSkills = (
 
   const onPreviewSkill = useCallback(
     (item: SkillListItem) => {
-      const target = resolveSkillFile(item);
-      if (target) void openProjectSkillModal({ target, title: item.name });
+      const file = resolveSkillFile(item);
+      if (!file) return;
+      // Like `openLocalFile`: a checkout made for the topic is readable only
+      // through that topic, it is not one of the device's own directories.
+      const { activeTopicId } = useChatStore.getState();
+      const target = { ...file, ...(deviceId && activeTopicId && { topicId: activeTopicId }) };
+      void openProjectSkillModal({ target, title: item.name });
     },
-    [resolveSkillFile],
+    [deviceId, resolveSkillFile],
   );
 
   const retry = useCallback(() => {

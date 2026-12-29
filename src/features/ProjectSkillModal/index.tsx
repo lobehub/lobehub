@@ -23,6 +23,8 @@ export const createProjectSkillModal = ({ target, title }: ProjectSkillModalOpti
         overflow: 'hidden',
         padding: 0,
       },
+      // The close button is pinned at a fixed place; this row centres on it.
+      header: { minHeight: 48, paddingBlock: 8 },
     },
     title,
     width: 'min(90vw, 960px)',
