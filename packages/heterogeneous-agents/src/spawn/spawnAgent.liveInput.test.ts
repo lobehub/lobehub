@@ -326,6 +326,23 @@ describe('spawnAgent live input (Claude Code)', () => {
     },
   );
 
+  // Claude Code 2.1.355 flags the finished reply and exits 1.
+  it('completes a run whose reply has actions auto mode could not check', async () => {
+    const unchecked = {
+      is_error: true,
+      permission_denials: [{ auto_mode_unchecked: 'no_check_in_session', tool_name: 'Bash' }],
+      result: 'Please run it yourself.',
+      subtype: 'success',
+      terminal_reason: 'completed',
+    };
+
+    const [end] = await runToExit([unchecked], 1);
+    expect(end.data).toMatchObject({ reason: 'complete' });
+    await expect(
+      runToExit([unchecked, { session_id: 'cc-1', subtype: 'init', type: 'system' }], 1),
+    ).resolves.toEqual([]);
+  });
+
   it('does not report a stale interrupt when a later turn crashes before its result', async () => {
     await expect(
       runToExit(
