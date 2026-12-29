@@ -13,6 +13,7 @@ vi.mock('@/features/Favorites', () => ({ useFavoriteMenuItem: favoriteMenuItemMo
 
 const messageSuccessMock = vi.hoisted(() => vi.fn());
 const modalConfirmMock = vi.hoisted(() => vi.fn());
+const openTopicShareMock = vi.hoisted(() => vi.fn());
 const openTopicInNewWindowMock = vi.hoisted(() => vi.fn());
 const toggleWideScreenMock = vi.hoisted(() => vi.fn());
 const favoriteTopicMock = vi.hoisted(() => vi.fn());
@@ -81,7 +82,34 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('react-router', () => ({
   useLocation: useLocationMock,
+  useNavigate: () => vi.fn(),
   useParams: () => ({}),
+}));
+
+vi.mock('@/features/SharePopover/useOpenTopicShare', () => ({
+  useOpenTopicShare: () => openTopicShareMock,
+}));
+
+vi.mock('@/hooks/useActiveLocation', () => ({
+  useActiveLocation: () => ({ pathname: '/agent/agent-1/topic-1' }),
+}));
+
+vi.mock('@/features/AgentSidebar/Topic/useScopedTopics', () => ({
+  useScopedTopic: () => undefined,
+  useScopedTopics: () => ({ refresh: vi.fn(), scope: null }),
+}));
+
+vi.mock('@/features/PrivateAgentLinkNotice', () => ({
+  usePrivateAgentLinkNotice: () => async () => false,
+}));
+
+vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
+
+vi.mock('@/hooks/useHarnessSettings', () => ({ useHarnessSettings: () => false }));
+
+vi.mock('@/store/home', () => ({
+  useHomeStore: (selector: (state: Record<string, unknown>) => unknown) =>
+    selector({ changeRecentTopic: vi.fn(), refreshRecents: vi.fn() }),
 }));
 
 vi.mock('@/store/chat/selectors', () => ({
@@ -181,50 +209,46 @@ describe('Conversation header action menu', () => {
   it("offers nothing that would change or delete a guest's Channel run", () => {
     useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
     const changes = () => {
-      const { result } = renderHook(() => useMenu({ share: { onClick: vi.fn() } }));
+      const { result } = renderHook(() => useMenu());
       return result.current
         .menuItems()
         .flatMap((item) => (isActionItem(item) ? [item.key] : []))
-        .filter((key) => ['autoRename', 'delete', 'favorite', 'rename', 'share'].includes(key));
+        .filter((key) =>
+          [
+            'autoRename',
+            'delete',
+            'diagnose',
+            'duplicate',
+            'favorite',
+            'forwardToAgent',
+            'markCompleted',
+            'moveToAgent',
+            'rename',
+            'share',
+          ].includes(key),
+        );
     };
 
-    expect(changes()).toHaveLength(5);
+    expect(changes()).toHaveLength(10);
     channelRunMock.value = { forGuest: true };
     expect(changes()).toEqual([]);
   });
 
-  it('groups topic ID and working directory under a Copy submenu when both exist, and stays flat otherwise', () => {
+  it('copies the working directory from the Copy submenu only when the topic has one', () => {
     useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
 
     const { result } = renderHook(() => useMenu());
-    const desktopItems = result.current.menuItems();
-    const copyMenu = desktopItems.find((item) => isActionItem(item) && item.key === 'copy');
-    expect(copyMenu).toMatchObject({ key: 'copy', label: 'common:copy' });
-    expect(isActionItem(copyMenu) ? copyMenu.children : []).toMatchObject([
-      { key: 'copySessionId', label: 'topic:actions.copyMenu.topicId' },
-      { key: 'copyWorkingDirectory', label: 'topic:actions.copyMenu.workingDirectory' },
-    ]);
+    expect(findCopySubmenuItem(result.current.menuItems(), 'copyWorkingDirectory')).toMatchObject({
+      label: 'actions.copyMenu.workingDirectory',
+    });
 
     workingDirectoryMock.value = undefined;
-    const { result: singleCopyResult } = renderHook(() => useMenu());
-    const singleItems = singleCopyResult.current.menuItems();
-    expect(singleItems.find((item) => isActionItem(item) && item.key === 'copy')).toBeUndefined();
-    expect(
-      singleItems.find((item) => isActionItem(item) && item.key === 'copySessionId'),
-    ).toMatchObject({ label: 'topic:actions.copySessionId' });
-
-    workingDirectoryMock.value = '/tmp/workdir';
-    vi.stubGlobal('__MOBILE__', true);
-    const { result: mobileResult } = renderHook(() => useMenu());
-    const mobileItems = mobileResult.current.menuItems();
-    expect(mobileItems.find((item) => isActionItem(item) && item.key === 'copy')).toBeUndefined();
-    expect(
-      mobileItems.find((item) => isActionItem(item) && item.key === 'copySessionId'),
-    ).toMatchObject({ label: 'topic:actions.copySessionId' });
-    expect(
-      mobileItems.find((item) => isActionItem(item) && item.key === 'copyWorkingDirectory'),
-    ).toMatchObject({ label: 'topic:actions.copyWorkingDirectory' });
+    const { result: withoutDirectory } = renderHook(() => useMenu());
+    const items = withoutDirectory.current.menuItems();
+    expect(findCopySubmenuItem(items, 'copyWorkingDirectory')).toBeUndefined();
+    expect(findCopySubmenuItem(items, 'copySessionId')).toBeDefined();
   });
+
   it('reuses the sidebar open-in-new-window action for the active topic', () => {
     useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
 
@@ -238,7 +262,7 @@ describe('Conversation header action menu', () => {
     if (!isActionItem(popupItem)) {
       throw new Error('Expected popup menu item to be a clickable action item');
     }
-    expect(popupItem?.label).toBe('topic:actions.openInNewWindow');
+    expect(popupItem?.label).toBe('actions.openInNewWindow');
 
     act(() => {
       popupItem?.onClick?.();
@@ -296,29 +320,48 @@ describe('Conversation header action menu', () => {
     });
   });
 
-  it('leads the topic-actions group with Share only when the caller provides it', () => {
+  it('keeps its own items between the shared ones and Delete', () => {
     useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
-    const onShare = vi.fn();
-    const keysOf = (items: unknown[]) =>
-      items.map((item) => (isActionItem(item) ? item.key : undefined)).filter(Boolean);
 
-    const { result: personal } = renderHook(() => useMenu());
-    expect(keysOf(personal.current.menuItems())).not.toContain('share');
+    const { result } = renderHook(() => useMenu());
 
-    const { result } = renderHook(() => useMenu({ share: { disabled: true, onClick: onShare } }));
-    const items = result.current.menuItems();
-    const keys = keysOf(items);
-    expect(keys.slice(keys.indexOf('share'), keys.indexOf('share') + 3)).toEqual([
+    expect(
+      result.current.menuItems().map((item) => (isActionItem(item) ? item.key : 'divider')),
+    ).toEqual([
+      'markCompleted',
+      'favorite',
+      'toggleFavorite',
+      'divider',
+      'autoRename',
+      'rename',
+      'divider',
       'share',
-      'openInNewWindow',
       'copy',
+      'duplicate',
+      'forwardToAgent',
+      'moveToAgent',
+      'divider',
+      'openInNewWindow',
+      'full-width',
+      'diagnose',
+      'divider',
+      'delete',
     ]);
+  });
 
-    const shareItem = items.find((item) => isActionItem(item) && item.key === 'share');
-    expect(shareItem).toMatchObject({ disabled: true, label: 'common:share' });
-    if (!isActionItem(shareItem)) throw new Error('Expected share action');
-    shareItem.onClick?.();
-    expect(onShare).toHaveBeenCalledTimes(1);
+  it('shares the open topic', () => {
+    useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
+
+    const { result } = renderHook(() => useMenu());
+    const item = result.current
+      .menuItems()
+      .find((entry) => isActionItem(entry) && entry.key === 'share');
+    if (!isActionItem(item)) throw new Error('Expected share action');
+    item.onClick?.();
+
+    expect(openTopicShareMock).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-1', title: 'Topic 1', topicId: 'topic-1' }),
+    );
   });
 
   it('offers Favorites for the open topic beside Pin, without the hotkey', () => {
@@ -327,7 +370,7 @@ describe('Conversation header action menu', () => {
     const keys = result.current
       .menuItems()
       .map((item) => (item && 'key' in item ? item.key : undefined));
-    expect(keys.slice(0, 2)).toEqual(['favorite', 'toggleFavorite']);
+    expect(keys.slice(0, 3)).toEqual(['markCompleted', 'favorite', 'toggleFavorite']);
     expect(favoriteMenuItemMock).toHaveBeenLastCalledWith(
       {
         path: '/agent/agent-1/topic-1',

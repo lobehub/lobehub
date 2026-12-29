@@ -4,6 +4,8 @@ import type { ChatTopicMetadata, ChatTopicStatus } from './topic';
 export interface RecentItem {
   agentId?: string | null;
   description?: string | null;
+  /** Whether a topic is pinned in its topic list. Set by the `sidebar` feed only. */
+  favorite?: boolean | null;
   icon: string;
   id: string;
   lastAssistantMessage?: string | null;
