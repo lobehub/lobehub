@@ -22,9 +22,16 @@ export const settleQueuedRunSlotResult = async (
   }: { agentShareId?: string; parentOperationId?: string; topicId?: string },
 ): Promise<void> => {
   if (topicId && !agentShareId) {
-    await get()
-      .refreshTopicDetail(topicId, true)
-      .catch((err) => console.error('[Gateway] refreshTopicDetail after queued send failed:', err));
+    await Promise.all([
+      get()
+        .refreshTopic()
+        .catch((err) => console.error('[Gateway] refreshTopic after queued send failed:', err)),
+      get()
+        .refreshTopicDetail(topicId, true)
+        .catch((err) =>
+          console.error('[Gateway] refreshTopicDetail after queued send failed:', err),
+        ),
+    ]);
   }
   if (parentOperationId) get().completeOperation(parentOperationId);
 };

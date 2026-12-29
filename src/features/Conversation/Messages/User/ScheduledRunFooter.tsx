@@ -56,14 +56,16 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
     if (!topicId) return;
     setCancelling(true);
     try {
-      const { context, dbMessages, deleteMessage, editor } = conversationStoreApi.getState();
+      const { context, dbMessages, deleteMessage, editor, updateInputMessage } =
+        conversationStoreApi.getState();
       const outcome = await aiAgentService.cancelQueuedRun(topicId);
+      const chatStore = useChatStore.getState();
       if (outcome.status === 'busy') {
         toast.info(t('input.concurrencyLimit.cancelTooLate'));
-        await useChatStore
-          .getState()
-          .refreshTopicDetail(topicId, true)
-          .catch(() => undefined);
+        await Promise.all([
+          chatStore.refreshTopic().catch(() => undefined),
+          chatStore.refreshTopicDetail(topicId, true).catch(() => undefined),
+        ]);
         return;
       }
       if (outcome.status === 'cancelled') {
@@ -78,16 +80,33 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
           if (isOnlyMessage) {
             saveDraft(messageMapKey({ ...context, topicId: null }), editor.getJSONState());
           } else {
+            updateInputMessage(pendingContent);
             editor.focus();
           }
         }
 
-        const chatStore = useChatStore.getState();
         if (isOnlyMessage) {
           await chatStore.removeTopic(topicId);
+          // Sync ConversationStore's inputMessage after the topic switch so the
+          // restored draft is immediately sendable without waiting for an edit.
+          if (pendingContent) conversationStoreApi.getState().updateInputMessage(pendingContent);
         } else {
+          const currentTopic = topicSelectors.getTopicById(topicId)(chatStore);
+          if (currentTopic) {
+            chatStore.internal_dispatchTopic({
+              id: topicId,
+              type: 'updateTopic',
+              value: {
+                metadata: { ...currentTopic.metadata, scheduledRun: null },
+                status: 'active',
+              },
+            });
+          }
           if (userMessageId) await deleteMessage(userMessageId);
-          await chatStore.refreshTopicDetail(topicId, true).catch(() => undefined);
+          await Promise.all([
+            chatStore.refreshTopic().catch(() => undefined),
+            chatStore.refreshTopicDetail(topicId, true).catch(() => undefined),
+          ]);
         }
         toast.success(t('input.concurrencyLimit.cancelled'));
       }
