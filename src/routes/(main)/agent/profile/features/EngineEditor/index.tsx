@@ -102,8 +102,9 @@ const EngineEditor = memo(() => {
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
 
   const harnessRow = showHarness && !isHeterogeneous && (
-    <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
-      <Flexbox gap={4}>
+    <Flexbox horizontal align={'center'} gap={16} wrap={'wrap'}>
+      {/* The select goes below the text where both do not fit on a line. */}
+      <Flexbox flex={'1 1 260px'} gap={4}>
         <Text weight={500}>{t('settingAgent.newTopicHarness.mode.label')}</Text>
         <Text type={'secondary'}>{t(`${HARNESS_MODES[harnessMode]}Desc`)}</Text>
         {!hasGoEngine && (
@@ -114,7 +115,7 @@ const EngineEditor = memo(() => {
         aria-label={t('settingAgent.newTopicHarness.mode.label')}
         disabled={!canEdit || savingHarness}
         loading={savingHarness}
-        style={{ flexShrink: 0, maxWidth: '100%' }}
+        style={{ maxWidth: '100%', width: 200 }}
         value={harnessMode}
         options={Object.entries(HARNESS_MODES).map(([value, label]) => ({
           label: t(label),
