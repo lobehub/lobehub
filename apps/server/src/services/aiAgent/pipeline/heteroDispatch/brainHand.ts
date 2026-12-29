@@ -497,9 +497,25 @@ export const dispatchBrainHandRun = async (
       heteroHand = { mode: 'none' };
     }
 
-    if (await isStopped?.()) {
-      log('execAgent: op=%s settled before brain-hand gateway dispatch, skipping', operationId);
-      return undefined;
+    if (isStopped) {
+      // Clear `pendingWake` and aim `runningOperation` at the Brain BEFORE the
+      // gateway hop, then re-check `isStopped`: if Stop settled the run while
+      // `pendingWake` was still true, we abort here without launching; if Stop
+      // arrives after this point, it targets the Brain directly.
+      try {
+        await deps.topicModel.patchRunningOperation(topicId, operationId, {
+          deviceId: brainDeviceId,
+          deviceWorkspaceId: brainDeviceWorkspaceId,
+          heteroType,
+          pendingWake: false,
+        });
+      } catch (err) {
+        log('execAgent: failed to clear pendingWake before brain dispatch: %O', err);
+      }
+      if (await isStopped()) {
+        log('execAgent: op=%s settled before brain-hand gateway dispatch, skipping', operationId);
+        return undefined;
+      }
     }
 
     const brainExec: HeteroBrainExecTarget | undefined = isDeviceExecMode
@@ -745,6 +761,18 @@ export const dispatchBrainHandRun = async (
   }
   if (handWakeFailure) {
     return failManagedHandWake(handWakeFailure);
+  }
+
+  // Mark the operation as awaiting managed-device wake BEFORE returning the HTTP
+  // response so a user Stop can settle the run immediately (without sending
+  // `cancelHeteroTask` to an offline Hand or unstarted Brain) and abort the
+  // wake worker below via `isStopped`.
+  try {
+    await deps.topicModel.patchRunningOperation(topicId, operationId, {
+      pendingWake: true,
+    });
+  } catch (err) {
+    log('execAgent: failed to mark runningOperation pendingWake: %O', err);
   }
 
   // Wait for managed Brain/Hand devices to come online in parallel AFTER the response

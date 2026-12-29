@@ -189,12 +189,22 @@ describe('dispatchBrainHandRun async managed wake and preflight degradation', ()
     });
 
     expect(result).toBeUndefined();
+    expect(deps.topicModel.patchRunningOperation).toHaveBeenCalledWith('tpc_1', 'op_1', {
+      pendingWake: true,
+    });
     expect(mocks.wakeManagedDeviceOrReason).toHaveBeenCalledTimes(1);
     expect(mocks.waitForManagedDeviceOnline).not.toHaveBeenCalled();
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
     expect(mocks.afterWork).toHaveLength(1);
 
     await runAfterResponse();
+
+    expect(deps.topicModel.patchRunningOperation).toHaveBeenCalledWith('tpc_1', 'op_1', {
+      deviceId: 'dev_brain_1',
+      deviceWorkspaceId: undefined,
+      heteroType: 'claude-code',
+      pendingWake: false,
+    });
 
     expect(mocks.waitForManagedDeviceOnline).toHaveBeenCalledWith(
       'u_1',
@@ -265,7 +275,7 @@ describe('dispatchBrainHandRun async managed wake and preflight degradation', ()
       expect.objectContaining({ apiName: 'cancelHeteroTask' }),
       10_000,
     );
-    expect(deps.topicModel.patchRunningOperation).not.toHaveBeenCalled();
+    expect(mocks.recordHeteroDeviceRoute).not.toHaveBeenCalled();
   });
 
   it('auto-wakes a sleeping managed cloud Hand, upgrades it to device, and runs live Hand preflight', async () => {

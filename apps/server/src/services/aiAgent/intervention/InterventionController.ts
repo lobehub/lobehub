@@ -213,12 +213,14 @@ export class InterventionController {
             deviceWorkspaceId?: string;
             heteroType?: string;
             operationId?: string;
+            pendingWake?: boolean;
             childOperations?: Array<{
               deviceId?: string;
               deviceUserId?: string;
               deviceWorkspaceId?: string;
               heteroType?: string;
               operationId?: string;
+              pendingWake?: boolean;
             }>;
           }
         | undefined;
@@ -232,6 +234,21 @@ export class InterventionController {
             )) ?? readHeteroDeviceRoute((await readOperationRow())?.metadata);
 
       if (
+        targetOperation &&
+        'pendingWake' in targetOperation &&
+        targetOperation.pendingWake === true &&
+        targetOperation.heteroType &&
+        isLocalHeterogeneousType(targetOperation.heteroType)
+      ) {
+        // No CLI process has been dispatched yet while managed device(s) are
+        // still waking; confirm the stop so the operation settles and the
+        // wake worker aborts via `shouldStop` instead of launching later.
+        log(
+          'interruptTask: operation %s is waiting for managed device wake, confirming stop without device cancel',
+          resolvedOperationId,
+        );
+        deviceCancellationConfirmed = true;
+      } else if (
         targetOperation?.deviceId &&
         targetOperation.heteroType &&
         (isExternalAgentType(targetOperation.heteroType) ||

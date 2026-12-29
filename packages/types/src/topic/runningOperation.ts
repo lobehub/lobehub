@@ -32,6 +32,12 @@ type TopicOperation = {
   hooks?: SerializedAgentHook[];
   operationId: string;
   orchestrationRole?: 'supervisor' | 'member';
+  /**
+   * True while an async managed-device wake is still waiting to come online
+   * before any CLI process has been dispatched. Lets Stop settle the run
+   * without demanding exit confirmation from an offline or unstarted device.
+   */
+  pendingWake?: boolean;
   scope?: string;
   threadId?: string | null;
   turnId?: string;
