@@ -33,6 +33,7 @@ import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 import { loadContextReplays, logContextLoss, revokedContextSources } from '../contextReplay';
 import { FileService } from '../file';
 import { TrashService } from '../trash';
+import { CompressionSourceRevokedError } from './errors';
 import { resolveMessageFileUrls } from './resolveMessageFileUrls';
 
 /** Apply the same error contract to single and batched message writes. */
@@ -655,7 +656,7 @@ export class MessageService {
         userId: access.userId,
         workspaceId: access.workspaceId,
       });
-      throw new Error('Compression source access has been revoked');
+      throw new CompressionSourceRevokedError();
     }
 
     // Prior compression groups already baked their member text into `group.content`
@@ -677,7 +678,7 @@ export class MessageService {
       { concurrency: 5 },
     );
     if (revokedSourceGroupReads.some((ids) => ids.length > 0)) {
-      throw new Error('Compression source access has been revoked');
+      throw new CompressionSourceRevokedError();
     }
 
     // Check reads in `selected`: during `createCompressionGroup` we withhold any
@@ -703,7 +704,7 @@ export class MessageService {
       alreadyWithheldSelectedReads &&
       failedSelectedReads.some((read) => !alreadyWithheldSelectedReads.has(read.documentId))
     ) {
-      throw new Error('Compression source access has been revoked');
+      throw new CompressionSourceRevokedError();
     }
 
     const revokedIdsByMember = new Map<string | undefined, Set<string>>();

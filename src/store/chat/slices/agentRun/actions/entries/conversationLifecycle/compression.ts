@@ -19,6 +19,7 @@ import {
   withPendingCompressedGroup,
 } from '@/store/chat/utils/compression';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { isTrpcErrorCode } from '@/utils/trpcError';
 
 const isAbortError = (error: unknown, abortController?: AbortController) =>
   !!abortController?.signal.aborted ||
@@ -239,6 +240,15 @@ export const executeContextCompression = async (
       (error as { data?: { code?: string } } | null)?.data?.code === 'PRECONDITION_FAILED'
     ) {
       toast.error(t('turn.compact.refresh', { ns: 'chat' }));
+      return false;
+    }
+    // Something in the history is closed to this user: a retry gets the same answer, so offer none.
+    if (isTrpcErrorCode(error, 'UNPROCESSABLE_CONTENT')) {
+      toast.error({
+        description: t('compression.sourceRevoked', { ns: 'chat' }),
+        duration: 0,
+        title: t('compression.failed', { ns: 'chat' }),
+      });
       return false;
     }
     // Keep the toast until dismissed: the conversation looks unchanged after the rollback, so a

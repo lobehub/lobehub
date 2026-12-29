@@ -114,6 +114,19 @@ describe('executeCompression', () => {
       expect.objectContaining({ actions: [expect.anything()], duration: 0 }),
     );
   });
+  it('says that lost access blocks the compaction and offers no retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(messageService.createCompressionGroup).mockRejectedValueOnce(
+      Object.assign(new Error('Compression source access has been revoked'), {
+        data: { code: 'UNPROCESSABLE_CONTENT' },
+      }),
+    );
+    expect(await useChatStore.getState().executeCompression(context, '')).toBe(false);
+    expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);
+    const [options] = vi.mocked(toast.error).mock.calls[0] as [any];
+    expect(options.actions).toBeUndefined();
+    expect(options.description).not.toContain('Compression source access');
+  });
   it('keeps a source-only compaction visible and allows the composer Stop action to cancel it', async () => {
     const prior = {
       id: 'prior-summary',
