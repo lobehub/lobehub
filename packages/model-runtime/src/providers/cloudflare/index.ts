@@ -192,7 +192,7 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
 
     return StreamingResponse(
       responseBody
-        .pipeThrough(new TransformStream(new CloudflareStreamTransformer()))
+        .pipeThrough(new TransformStream(new CloudflareStreamTransformer(options?.onProviderEvent)))
         .pipeThrough(createCallbacksTransformer(options?.callback)),
       { headers: options?.headers },
     );

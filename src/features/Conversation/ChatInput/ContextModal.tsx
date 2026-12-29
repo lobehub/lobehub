@@ -1,12 +1,13 @@
 'use client';
 
 import type { ConversationContext, TurnContext } from '@lobechat/types';
-import { Button, Flexbox, Modal, Spin, Text } from '@lobehub/ui';
+import { Button, Flexbox, Modal, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { type ReactNode, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { useChatInputStore } from '@/features/ChatInput/store';
 import { createTurnClient } from '@/services/goAgentRuntime';
 import { useChatStore } from '@/store/chat';
@@ -197,7 +198,7 @@ const ScopedBudget = ({
         </Button>
       </Flexbox>
     );
-  return data ? children(data) : <Spin />;
+  return data ? children(data) : <RowsSketch />;
 };
 
 const ContextModal = ({
