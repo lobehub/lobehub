@@ -510,6 +510,7 @@ export const findStuckToolError = (
   toolsCalling: ChatToolPayload[],
   staleResults?: NonNullable<AgentState['toolCallRepeatGuard']>['staleResults'],
   novelResults = 0,
+  visibleResultKeys?: ReadonlySet<string>,
 ): { apiName: string; count: number; identifier: string; sameError: boolean } | undefined => {
   if (toolsCalling.length === 0) return undefined;
 
@@ -542,7 +543,8 @@ export const findStuckToolError = (
       firstStuck ??= stuck;
       continue;
     }
-    if (!isKnownStaleToolCall(tool, staleResults, novelResults)) return undefined;
+    if (!isKnownStaleToolCall(tool, staleResults, novelResults, visibleResultKeys))
+      return undefined;
   }
 
   return firstStuck;
@@ -557,6 +559,7 @@ export const findStuckToolNoop = (
   toolsCalling: ChatToolPayload[],
   staleResults?: NonNullable<AgentState['toolCallRepeatGuard']>['staleResults'],
   novelResults = 0,
+  visibleResultKeys?: ReadonlySet<string>,
 ): { apiName: string; count: number; identifier: string; reason: string } | undefined => {
   if (toolsCalling.length === 0) return undefined;
 
@@ -578,7 +581,8 @@ export const findStuckToolNoop = (
       firstStuck ??= stuck;
       continue;
     }
-    if (!isKnownStaleToolCall(tool, staleResults, novelResults)) return undefined;
+    if (!isKnownStaleToolCall(tool, staleResults, novelResults, visibleResultKeys))
+      return undefined;
   }
 
   return firstStuck;

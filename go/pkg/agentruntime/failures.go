@@ -473,8 +473,8 @@ type stuckNoopInfo struct {
 
 // stuck reports when at least one call targets an API at the error stop limit
 // and every other call in the turn is either also at the stop limit or already
-// a known stale repeat.
-func stuck(guard *js.Object, calls []any, staleResults *js.Object, novelResults float64) *stuckFailure {
+// a known visible stale repeat.
+func stuck(guard *js.Object, calls []any, results *resultHistory) *stuckFailure {
 	if len(calls) == 0 {
 		return nil
 	}
@@ -496,7 +496,7 @@ func stuck(guard *js.Object, calls []any, staleResults *js.Object, novelResults 
 			}
 			continue
 		}
-		if !isKnownStaleToolCall(call, staleResults, novelResults) {
+		if !results.isKnownStale(call) {
 			return nil
 		}
 	}
@@ -505,8 +505,8 @@ func stuck(guard *js.Object, calls []any, staleResults *js.Object, novelResults 
 
 // stuckNoop reports when at least one call targets an API at the explicit
 // no-op stop limit and every other call in the turn is either also at the stop
-// limit or already a known stale repeat.
-func stuckNoop(guard *js.Object, calls []any, staleResults *js.Object, novelResults float64) *stuckNoopInfo {
+// limit or already a known visible stale repeat.
+func stuckNoop(guard *js.Object, calls []any, results *resultHistory) *stuckNoopInfo {
 	if len(calls) == 0 {
 		return nil
 	}
@@ -527,7 +527,7 @@ func stuckNoop(guard *js.Object, calls []any, staleResults *js.Object, novelResu
 				continue
 			}
 		}
-		if !isKnownStaleToolCall(call, staleResults, novelResults) {
+		if !results.isKnownStale(call) {
 			return nil
 		}
 	}

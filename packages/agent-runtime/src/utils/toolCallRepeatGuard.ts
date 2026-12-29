@@ -403,16 +403,27 @@ export const buildRepeatGuardAdditionalContext = (
 
 /**
  * True when `toolCalling` already produced the same unchanged result at least
- * once since the last novel result, so pairing it alongside a stuck failing
- * tool in a batch does not count as trying a new avenue.
+ * once since the last novel result AND that cached result is still visible in
+ * the conversation history, so pairing it alongside a stuck failing/no-op tool
+ * in a batch does not count as trying a new avenue. When context compaction
+ * removed the earlier result (`visibleResultKeys` does not contain
+ * `entry.resultKey`), the reread is allowed to restore the missing content.
  */
 export const isKnownStaleToolCall = (
   toolCalling: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>,
   staleResults: NonNullable<AgentState['toolCallRepeatGuard']>['staleResults'],
   novelResults: number,
+  visibleResultKeys?: ReadonlySet<string>,
 ): boolean => {
+  if (!visibleResultKeys) return false;
   const entry = staleResults?.[hashCallSignature(toolCalling)];
-  return !!entry && entry.novel === novelResults && entry.stale >= 1;
+  return (
+    !!entry &&
+    !!entry.resultKey &&
+    visibleResultKeys.has(entry.resultKey) &&
+    entry.novel === novelResults &&
+    entry.stale >= 1
+  );
 };
 
 /**
@@ -604,6 +615,7 @@ export const updateStaleToolCallGuard = (
     staleCalls,
     ...(staleGuidance && { staleGuidance }),
     staleResults,
+    visibleResultKeys: visibleKeys,
   };
 };
 

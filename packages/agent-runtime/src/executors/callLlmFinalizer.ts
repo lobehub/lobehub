@@ -382,12 +382,14 @@ export const finalizeCallLlmTurn = async ({
     output.toolsCalling,
     staleGuard.staleResults,
     staleGuard.novelResults,
+    staleGuard.visibleResultKeys,
   );
   const stuckNoop = findStuckToolNoop(
     state.toolCallRepeatGuard,
     output.toolsCalling,
     staleGuard.staleResults,
     staleGuard.novelResults,
+    staleGuard.visibleResultKeys,
   );
   const aborted = output.finishReason === 'abort';
   const stoppedByRepeatLimit =

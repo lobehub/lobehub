@@ -127,3 +127,68 @@ func TestReplies(t *testing.T) {
 		},
 	})
 }
+
+func TestCompactedRereadAllowedWithStuckCompanion(t *testing.T) {
+	reread := js.Obj("apiName", "read", "arguments", `{"path":"spec.md"}`, "id", "rr0", "identifier", "files")
+	rereadSig := resultKey(reread)
+	visibleMsg := []any{js.Obj(
+		"content", "spec body",
+		"id", "m-spec",
+		"plugin", reread,
+		"role", "tool",
+		"tool_call_id", "rr0",
+	)}
+	staleEntry := js.Obj(
+		rereadSig, js.Obj("hash", hashResult("spec body", nil), "novel", 1.0, "resultKey", "m-spec", "stale", 2.0),
+	)
+
+	cases := []struct {
+		name  string
+		guard *js.Object
+		calls []any
+	}{
+		{
+			name: "error_streak",
+			guard: js.Obj(
+				"counts", js.Obj(),
+				"errorStreaks", js.Obj(`["files","write"]`, js.Obj(
+					"anyCount", 20.0, "anyUninterrupted", 20.0, "count", 20.0, "error", "boom", "uninterrupted", 20.0,
+				)),
+				"novelResults", 1.0,
+				"staleResults", staleEntry,
+			),
+			calls: []any{
+				js.Obj("apiName", "write", "arguments", `{"n":99}`, "id", "w1", "identifier", "files"),
+				js.Obj("apiName", "read", "arguments", `{"path":"spec.md"}`, "id", "rr1", "identifier", "files"),
+			},
+		},
+		{
+			name: "noop_loop",
+			guard: js.Obj(
+				"counts", js.Obj(),
+				"noopStreaks", js.Obj(`["lobe-activator","activateTools"]`, js.Obj(
+					"count", 6.0, "reason", "already_active", "uninterrupted", 6.0,
+				)),
+				"novelResults", 1.0,
+				"staleResults", staleEntry,
+			),
+			calls: []any{
+				js.Obj("apiName", "activateTools", "arguments", `{"n":99}`, "id", "a1", "identifier", "lobe-activator"),
+				js.Obj("apiName", "read", "arguments", `{"path":"spec.md"}`, "id", "rr2", "identifier", "files"),
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stopped := LimitCalls(tc.calls, js.Obj(), tc.guard, visibleMsg, false)
+			if stopped.Stop == "" {
+				t.Fatalf("expected stop while cached read is visible, got none")
+			}
+			allowed := LimitCalls(tc.calls, js.Obj(), tc.guard, nil, false)
+			if allowed.Stop != "" {
+				t.Fatalf("expected compacted reread to bypass stop, got %q", allowed.Stop)
+			}
+		})
+	}
+}

@@ -149,8 +149,8 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		rounds = number(guard.Get("overBudgetRounds")) + 1
 	}
 	var limits Limits
-	failing := stuck(guard, calls, results.entries, results.novel)
-	noopStuck := stuckNoop(guard, calls, results.entries, results.novel)
+	failing := stuck(guard, calls, results)
+	noopStuck := stuckNoop(guard, calls, results)
 	stopTrigger := guard.Get("stopTrigger")
 	stoppedTool := guard.Get("stoppedTool")
 	stoppedReason := guard.Get("stoppedReason")
@@ -303,9 +303,12 @@ func RepeatGuardAdditionalContext(guard *js.Object) *js.Object {
 	)
 }
 
-func isKnownStaleToolCall(call, staleResults *js.Object, novelResults float64) bool {
-	entry := js.AsObject(staleResults.Get(resultKey(call)))
-	return entry != nil && number(entry.Get("novel")) == novelResults && number(entry.Get("stale")) >= 1
+func (h *resultHistory) isKnownStale(call *js.Object) bool {
+	if h == nil {
+		return false
+	}
+	entry := js.AsObject(h.entries.Get(resultKey(call)))
+	return entry != nil && h.isVisible(entry) && number(entry.Get("novel")) == h.novel && number(entry.Get("stale")) >= 1
 }
 
 func number(value any) float64 {

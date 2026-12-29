@@ -589,4 +589,90 @@ describe('repeated tool errors', () => {
     ]);
     expect(recovered?.pendingGuidance).toBeUndefined();
   });
+
+  it('allows a batch pairing a stuck error or no-op call with a reread whose cached result was compacted out of history, while still stopping when visible', async () => {
+    const reread = call('read', { path: 'spec.md' });
+    const rereadSig = hashCallSignature(reread);
+    const rereadHash = hashResultContent('spec body', []);
+    const visibleReadMessage = {
+      content: 'spec body',
+      id: 'tool-read-msg-1',
+      plugin: reread,
+      role: 'tool',
+      tool_call_id: reread.id,
+    };
+
+    // 1. Stuck error streak + companion reread:
+    const errorGuard: AgentState['toolCallRepeatGuard'] = {
+      counts: {},
+      errorStreaks: {
+        '["lobe-browser","fill"]': {
+          anyCount: TOOL_ERROR_STOP_LIMIT,
+          anyUninterrupted: TOOL_ERROR_STOP_LIMIT,
+          count: TOOL_ERROR_STOP_LIMIT,
+          error: 'changed since version #',
+          uninterrupted: TOOL_ERROR_STOP_LIMIT,
+        },
+      },
+      novelResults: 1,
+      staleResults: {
+        [rereadSig]: { hash: rereadHash, novel: 1, resultKey: 'tool-read-msg-1', stale: 2 },
+      },
+    };
+    const errorBatch = [call('fill', { v: 99 }), call('read', { path: 'spec.md' })];
+
+    // When the cached read result is still visible in messages, the companion read is known stale -> stop.
+    const stoppedWhileVisible = await ask(
+      { ...createState(), messages: [visibleReadMessage], toolCallRepeatGuard: errorGuard },
+      errorBatch,
+    );
+    expect(stoppedWhileVisible.stopped).toBe(true);
+    expect(stoppedWhileVisible.state.toolCallRepeatGuard?.stopTrigger).toBe('error_streak');
+
+    // After compaction removes the read row from messages, the reread is permitted to restore missing info.
+    const allowedAfterCompaction = await ask(
+      { ...createState(), messages: [], toolCallRepeatGuard: errorGuard },
+      errorBatch,
+    );
+    expect(allowedAfterCompaction.stopped).toBe(false);
+    expect(allowedAfterCompaction.state.toolCallRepeatGuard?.pendingCallIds).toEqual(
+      errorBatch.map((item) => item.id),
+    );
+
+    // 2. Stuck no-op streak + companion reread:
+    const noopGuard: AgentState['toolCallRepeatGuard'] = {
+      counts: {},
+      noopStreaks: {
+        '["lobe-activator","activateTools"]': {
+          count: TOOL_NOOP_STOP_LIMIT,
+          reason: 'already_active',
+          uninterrupted: TOOL_NOOP_STOP_LIMIT,
+        },
+      },
+      novelResults: 1,
+      staleResults: {
+        [rereadSig]: { hash: rereadHash, novel: 1, resultKey: 'tool-read-msg-1', stale: 2 },
+      },
+    };
+    const noopBatch = [
+      { ...call('activateTools', { identifiers: ['a'] }), identifier: 'lobe-activator' },
+      call('read', { path: 'spec.md' }),
+    ];
+
+    const noopStoppedVisible = await ask(
+      { ...createState(), messages: [visibleReadMessage], toolCallRepeatGuard: noopGuard },
+      noopBatch,
+    );
+    expect(noopStoppedVisible.stopped).toBe(true);
+    expect(noopStoppedVisible.state.toolCallRepeatGuard?.stopTrigger).toBe('noop_loop');
+
+    const noopAllowedAfterCompaction = await ask(
+      { ...createState(), messages: [], toolCallRepeatGuard: noopGuard },
+      noopBatch,
+    );
+    expect(noopAllowedAfterCompaction.stopped).toBe(false);
+    expect(noopAllowedAfterCompaction.state.toolCallRepeatGuard?.pendingCallIds).toEqual(
+      noopBatch.map((item) => item.id),
+    );
+  });
 });

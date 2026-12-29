@@ -265,6 +265,33 @@ const failing = async (steps: number, settings: { calls: () => any[]; result: (c
     let sTurn = 0;
     await simulate(10, { calls: () => [guiScroll(sTurn++ % 2 === 0 ? 12 : -12)], contentOf: () => 'same scroll', news: 0, share: 1, shown: 10 });
     await simulate(12, { calls: () => [{ id: `p${seq++}`, identifier: 'ci', apiName: 'status', arguments: '{}' }], contentOf: () => '{"status":"running","progress":"50%"}', news: 0, share: 1, shown: 12 });
+
+    // 5. Companion reread with a stuck error or no-op tool: stops when visible, allowed after compaction removes the read row.
+    const rereadCall = { id: 'rr0', identifier: 'files', apiName: 'read', arguments: '{"path":"spec.md"}' };
+    const seeded: any = await limits({
+      state: stateOf({ counts: {}, pendingCallIds: ['rr0'] }, [{ id: 'm-spec', role: 'tool', tool_call_id: 'rr0', plugin: rereadCall, content: 'spec body' }]),
+      calls: [rereadCall],
+      finishReason: 'tool_calls',
+    });
+    const staleEntryKey = Object.keys(seeded.guard.staleResults)[0];
+    const companionStale = { [staleEntryKey]: { ...seeded.guard.staleResults[staleEntryKey], stale: 2 } };
+    const visibleMsg = [{ id: 'm-spec', role: 'tool', tool_call_id: 'rr0', plugin: rereadCall, content: 'spec body' }];
+    const errCompanionGuard = {
+      counts: {},
+      errorStreaks: { '["files","write"]': { anyCount: 20, anyUninterrupted: 20, count: 20, error: 'boom', uninterrupted: 20 } },
+      novelResults: seeded.guard.novelResults,
+      staleResults: companionStale,
+    };
+    const noopCompanionGuard = {
+      counts: {},
+      noopStreaks: { '["lobe-activator","activateTools"]': { count: 6, reason: 'already_active', uninterrupted: 6 } },
+      novelResults: seeded.guard.novelResults,
+      staleResults: companionStale,
+    };
+    for (const msgs of [visibleMsg, []]) {
+      await record('limits', { state: stateOf(errCompanionGuard, msgs), calls: [{ ...writeTool, id: 'w-stuck', arguments: '{"n":99}' }, { ...rereadCall, id: 'rr1' }], finishReason: 'tool_calls' }, limits);
+      await record('limits', { state: stateOf(noopCompanionGuard, msgs), calls: [{ ...activate, id: 'a-stuck', arguments: '{"n":99}' }, { ...rereadCall, id: 'rr2' }], finishReason: 'tool_calls' }, limits);
+    }
   }
 
   for (let i = 0; i < rounds * 5; i++) {
