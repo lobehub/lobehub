@@ -37,7 +37,9 @@ func withoutLibraryText(call any, current func(string) string) bool {
 		return false
 	}
 	switch current(tool) {
-	case "builtin-calculator", "lobe-activator", "lobe-user-interaction", "lobe-web-browsing":
+	// The question tool has both names: a host from before its rename does not turn the
+	// former into the current one.
+	case "builtin-calculator", "builtin-user-interaction", "lobe-activator", "lobe-user-interaction", "lobe-web-browsing":
 		return true
 	case "builtin-knowledge-base", "lobe-agent-documents":
 		name, ok := isString(api)
