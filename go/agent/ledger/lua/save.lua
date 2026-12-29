@@ -1,6 +1,6 @@
 -- token, epoch, nonce, rev, seen, current, phase, park, deadline, progress, size
--- of the state, whether it has objects, then six counted lists: fields and values,
--- removed fields, adopted steers, opened dispatches with their executor, events,
+-- of the state, whether it has objects, then six counted lists: removed fields,
+-- fields and values, adopted steers, opened dispatches with their executor, events,
 -- the trace
 if not owned(ARGV[1], ARGV[2]) then return {"stale"} end
 local rev = number("rev")
@@ -26,10 +26,11 @@ local function list()
   at = from + tonumber(ARGV[at])
   return from, at - 1
 end
+-- A removed field can be written anew by the same change.
 local from, to = list()
-for i = from, to, 2 do redis.call("HSET", parts, ARGV[i], ARGV[i + 1]) end
-from, to = list()
 for i = from, to do redis.call("HDEL", parts, ARGV[i]) end
+from, to = list()
+for i = from, to, 2 do redis.call("HSET", parts, ARGV[i], ARGV[i + 1]) end
 from, to = list()
 for i = from, to do
   local state = redis.call("HGET", steers, ARGV[i])

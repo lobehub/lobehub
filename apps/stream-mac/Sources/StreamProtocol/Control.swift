@@ -69,6 +69,10 @@ public enum ControlMessage: Equatable, Sendable {
   public struct WindowTitle: Codable, Equatable, Sendable { public var window: WindowEntry
     public init(window: WindowEntry) { self.window = window } }
   public struct Windows: Codable, Equatable, Sendable {
+    public enum LaunchFailure: String, Codable, Sendable { case missing, failed, noWindow, listFailed }
+    /// Only launch-app replies carry these. Launches can finish out of order on a shared connection.
+    public var launchBundleId: String?
+    public var launchFailure: LaunchFailure?
     public var windows: [WindowEntry]
     /// The main display's frame (global points), to place the windows' frames on its picture.
     public var display: WindowFrame?
@@ -334,7 +338,8 @@ extension ControlMessage: Validated {
     case let .selected(p): p.height > 0 && p.width > 0 && p.source.isValid
     case let .deviceBody(p): p.body.isValid && !p.udid.isEmpty
     case let .windowTitle(p): p.window.isValid
-    case let .windows(p): p.windows.count <= 500 && p.windows.allSatisfy(\.isValid)
+    case let .windows(p):
+      (p.launchBundleId?.within(255, atLeast: 1) ?? true) && p.windows.count <= 500 && p.windows.allSatisfy(\.isValid)
     case let .encoder(p): p.bitrate > 0
     case let .unattendedCredential(p): p.credential.within(128)
     case let .cursor(p):

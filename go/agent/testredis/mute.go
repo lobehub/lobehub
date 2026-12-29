@@ -8,7 +8,10 @@ import (
 )
 
 // Mute makes db a Redis that takes every change and tells nobody of it.
-func Mute(db *redis.Client) { db.AddHook(mute{}) }
+func Mute(db *redis.Client) { db.AddHook(Muted) }
+
+// Muted does that to a client that a test cannot reach.
+var Muted redis.Hook = mute{}
 
 type mute struct{}
 

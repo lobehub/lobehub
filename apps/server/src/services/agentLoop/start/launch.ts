@@ -139,11 +139,23 @@ async function collect(
   });
 }
 
+/** The engine never reads a larger request, however often it is sent. */
+function measure(request: StartRequest): number {
+  const { byteLength } = toBinary(StartRequestSchema, request);
+  if (byteLength > mostBytes)
+    throw new Refused({
+      message: 'The conversation is too large to be sent to the model.',
+      outcome: 'too_large',
+    });
+  return byteLength;
+}
+
 /** Resolves once the engine has the turn, now or from an earlier call. */
 async function call(client: Client, request: StartRequest) {
   const { needCatalog } = await client.start(request, { timeoutMs: callTimeoutMs });
   if (!needCatalog) return;
   request.toolset!.catalogJson = toolCatalog().json;
+  measure(request);
   const again = await client.start(request, { timeoutMs: callTimeoutMs });
   if (again.needCatalog)
     throw new ConnectError('The catalog was not accepted', Code.InvalidArgument);
@@ -156,13 +168,7 @@ async function call(client: Client, request: StartRequest) {
  * @returns whether the engine has it. If not, a later restart finds out.
  */
 async function send(client: Client, request: StartRequest): Promise<boolean> {
-  const { byteLength } = toBinary(StartRequestSchema, request);
-  if (byteLength > mostBytes)
-    throw new Refused({
-      message: 'The conversation is too large to be sent to the model.',
-      outcome: 'too_large',
-    });
-
+  const byteLength = measure(request);
   const { turnId } = request;
   for (const pause of [...pausesMs, undefined])
     try {
@@ -170,6 +176,7 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
       loopLog.info('A turn was handed over', { bytes: byteLength, operationId: turnId });
       return true;
     } catch (cause) {
+      if (cause instanceof Refused) throw cause;
       const error = ConnectError.from(cause);
       // Its text may quote what was sent, and belongs in no log.
       const report = { code: Code[error.code], operationId: turnId };

@@ -303,6 +303,8 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({
     /** The main display's frame, for placing the windows' frames on its picture. */
     display: windowFrame.optional(),
+    launchBundleId: bundleId.optional(),
+    launchFailure: z.enum(['missing', 'failed', 'noWindow', 'listFailed']).optional(),
     type: z.literal('windows'),
     windows: z.array(windowEntry).max(500),
   }),
