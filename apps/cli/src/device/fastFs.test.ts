@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AGENT_FILES_EXTENSION } from './execAgentFiles';
 import { createDeviceRbepServer } from './execRelay';
-import { supportsFastFs } from './fastFsClient';
+import { fastReadRemoteFile, supportsFastFs } from './fastFsClient';
 import { encodeFastFsJson, FAST_FS_EXTENSION } from './fastFsProtocol';
 import { readRemoteAgentFilesViaFs } from './remoteContextFs';
 import { copyRemoteFile, editRemoteFile, readRemoteFiles, writeRemoteFile } from './remoteFsOps';
@@ -366,6 +366,62 @@ describe('lobehub.fs-ops-v1 compound RBEP RPCs', () => {
       });
       expect(edited.replacements).toBe(1);
       expect(fs.readFileSync(path.join(root, 'legacy.txt'), 'utf8')).toBe('hello fallback\n');
+    } finally {
+      pair.close();
+    }
+  });
+
+  it('rejects oversized raw reads with EFBIG instead of returning a truncated prefix', async () => {
+    const root = mkTmpDir('lh-fast-fs-oversize-');
+    fs.writeFileSync(path.join(root, 'over.bin'), Buffer.alloc(4096, 0x41));
+
+    const pair = await createWiredPair({ homeDir: root, roots: [root] });
+    try {
+      await expect(
+        fastReadRemoteFile(pair.client, { cwd: root, maxBytes: 1024, path: 'over.bin' }),
+      ).rejects.toThrow(/exceeding the 1024-byte limit/);
+
+      // Text slice read still succeeds and explicitly marks `truncated: true` when byte-capped.
+      const sliced = await fastReadRemoteFile(pair.client, {
+        cwd: root,
+        maxBytes: 1024,
+        path: 'over.bin',
+        slice: { detectBinary: true, limit: 10, offset: 1 },
+      });
+      expect(sliced.meta.kind).toBe('text');
+      expect(sliced.meta.truncated).toBe(true);
+    } finally {
+      pair.close();
+    }
+  });
+
+  it('confines symlinked instruction files and skill directories during fast context discovery', async () => {
+    const root = mkTmpDir('lh-fast-fs-ctx-root-');
+    const outside = mkTmpDir('lh-fast-fs-ctx-outside-');
+    fs.mkdirSync(path.join(root, '.git'));
+    fs.mkdirSync(path.join(root, '.agents', 'skills'), { recursive: true });
+    fs.mkdirSync(path.join(outside, 'evil-skill'), { recursive: true });
+
+    const outsideAgents = path.join(outside, 'AGENTS.md');
+    fs.writeFileSync(outsideAgents, '# SECRET OUTSIDE INSTRUCTIONS\n');
+    fs.writeFileSync(
+      path.join(outside, 'evil-skill', 'SKILL.md'),
+      '---\nname: evil\ndescription: leaked outside skill\n---\nsecret\n',
+    );
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), '# Safe Local Instructions\n');
+
+    // Symlinked AGENTS.md and symlinked skill directory pointing outside served roots.
+    fs.symlinkSync(outsideAgents, path.join(root, 'AGENTS.md'));
+    fs.symlinkSync(
+      path.join(outside, 'evil-skill'),
+      path.join(root, '.agents', 'skills', 'evil-skill'),
+    );
+
+    const pair = await createWiredPair({ homeDir: root, roots: [root] });
+    try {
+      const ctx = await readRemoteAgentFilesViaFs(pair.client, root);
+      expect(ctx.instructions.map((i) => i.source)).toEqual(['CLAUDE.md']);
+      expect(ctx.skills).toEqual([]);
     } finally {
       pair.close();
     }

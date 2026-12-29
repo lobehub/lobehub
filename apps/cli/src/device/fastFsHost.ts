@@ -267,10 +267,14 @@ const writeBufferAtomically = async (
   }
 };
 
-const readLocalTextOrUndefined = async (filePath: string): Promise<string | undefined> => {
+const readLocalTextOrUndefined = async (
+  filePath: string,
+  canonicalRoots: string[],
+): Promise<string | undefined> => {
   let handle: fsp.FileHandle | undefined;
   try {
-    handle = await fsp.open(filePath, 'r');
+    const { effectiveTarget } = await assertConfinedPath(filePath, canonicalRoots);
+    handle = await fsp.open(effectiveTarget, 'r');
     const stat = await handle.stat();
     if (!stat.isFile()) return undefined;
     const toRead = Math.min(stat.size, MAX_CONTEXT_FILE_BYTES);
@@ -289,7 +293,7 @@ const readLocalTextOrUndefined = async (filePath: string): Promise<string | unde
   }
 };
 
-const scanLocalContextDir = async (dirPath: string) => {
+const scanLocalContextDir = async (dirPath: string, canonicalRoots: string[]) => {
   const hasGit = await fsp
     .stat(path.join(dirPath, '.git'))
     .then(() => true)
@@ -299,7 +303,7 @@ const scanLocalContextDir = async (dirPath: string) => {
     Promise.all(
       INSTRUCTION_FILENAMES.map(async (filename): Promise<AgentFilesInstruction | undefined> => {
         const full = path.join(dirPath, filename);
-        const content = await readLocalTextOrUndefined(full);
+        const content = await readLocalTextOrUndefined(full, canonicalRoots);
         if (content === undefined) return undefined;
         return { content, path: full, source: filename };
       }),
@@ -307,7 +311,15 @@ const scanLocalContextDir = async (dirPath: string) => {
     Promise.all(
       SKILL_SOURCE_PARTS.map(async ([dotDir, skillsDir]): Promise<AgentFilesSkill[]> => {
         const sourceDir = path.join(dirPath, dotDir, skillsDir);
-        const entries = await fsp.readdir(sourceDir, { withFileTypes: true }).catch(() => []);
+        let confinedSourceDir: string;
+        try {
+          confinedSourceDir = (await assertConfinedPath(sourceDir, canonicalRoots)).effectiveTarget;
+        } catch {
+          return [];
+        }
+        const entries = await fsp
+          .readdir(confinedSourceDir, { withFileTypes: true })
+          .catch(() => []);
         const limited = entries
           .filter(
             (entry) =>
@@ -320,7 +332,7 @@ const scanLocalContextDir = async (dirPath: string) => {
         const skills = await Promise.all(
           limited.map(async (entry): Promise<AgentFilesSkill | undefined> => {
             const skillFile = path.join(sourceDir, entry.name, 'SKILL.md');
-            const raw = await readLocalTextOrUndefined(skillFile);
+            const raw = await readLocalTextOrUndefined(skillFile, canonicalRoots);
             if (raw === undefined) return undefined;
             const fields = parseFrontmatterFields(raw);
             const description = fields.description?.trim();
@@ -400,13 +412,21 @@ export class FastFsHost {
 
         let handle: fsp.FileHandle | undefined;
         let bytes: Buffer;
+        let fileSize = 0;
         try {
           handle = await fsp.open(effectiveTarget, 'r');
           const stat = await handle.stat();
           if (stat.isDirectory()) {
             throw new FastFsHostError('EISDIR', `illegal operation on a directory: ${resolved}`);
           }
-          const toRead = Math.min(stat.size, req.maxBytes);
+          fileSize = stat.size;
+          if (!req.slice && fileSize > req.maxBytes) {
+            throw new FastFsHostError(
+              'EFBIG',
+              `File "${resolved}" is ${fileSize} bytes, exceeding the ${req.maxBytes}-byte limit.`,
+            );
+          }
+          const toRead = Math.min(fileSize, req.maxBytes);
           bytes = Buffer.allocUnsafe(toRead);
           let offset = 0;
           while (offset < toRead) {
@@ -449,7 +469,7 @@ export class FastFsHost {
               resolvedPath: resolved,
               startLine: formatted.startLine,
               totalLines: formatted.totalLines,
-              truncated: formatted.truncated,
+              truncated: formatted.truncated || fileSize > req.maxBytes,
             },
             Buffer.from(formatted.content, 'utf8'),
           );
@@ -757,7 +777,7 @@ export class FastFsHost {
             break;
           }
 
-          const result = await scanLocalContextDir(confinedDir);
+          const result = await scanLocalContextDir(confinedDir, this.canonicalRoots);
           scanned.push({ dir: req.path?.trim() ? confinedDir : '.', result });
           if (result.hasGit || !req.path?.trim()) break;
 
