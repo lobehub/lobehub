@@ -116,32 +116,6 @@ describe('StaleToolResultTrimProcessor', () => {
     expect(result.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
   });
 
-  it('drops an old screen capture and its image, and says where the file is', async () => {
-    const T0 = Date.parse('2026-12-20T08:00:00Z');
-    const capture = (path: string) =>
-      toolMessage('builtin-computer-use', 'runCommand', `{"output":"${path}"}`, {
-        pluginState: {
-          images: [{ mediaType: 'image/webp', url: `https://app/f${path}` }],
-          output: { artifacts: [{ file_path: path }] },
-        },
-      });
-    const messages = [
-      capture('/runs/old.webp'),
-      { content: 'filler 1', id: 'f1', role: 'assistant' },
-      { content: 'filler 2', id: 'f2', role: 'assistant' },
-      { content: 'done', createdAt: T0, id: 'prev', role: 'assistant' },
-      { content: 'next', createdAt: T0 + 600_000, id: 'trigger', role: 'user' },
-      capture('/runs/new.webp'),
-    ];
-
-    const result = await createProcessor().process(createContext(messages));
-
-    expect(result.messages[0].content).toContain('still at /runs/old.webp');
-    expect((result.messages[0].pluginState as { images?: unknown }).images).toBeUndefined();
-    expect(result.messages[5].content).toBe('{"output":"/runs/new.webp"}');
-    expect((result.messages[5].pluginState as { images: unknown[] }).images).toHaveLength(1);
-  });
-
   describe('chat images from readMessages', () => {
     const T0 = Date.parse('2026-09-20T08:00:00Z');
     const images = (n: number) =>

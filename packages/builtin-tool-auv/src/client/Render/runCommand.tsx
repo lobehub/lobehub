@@ -1,21 +1,13 @@
 'use client';
 
+import type { AuvRunCommandResult } from '@lobechat/device-control/computer-use';
 import { RunCommandRender } from '@lobechat/shared-tool-ui/renders';
 import { ToolResultImages } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { useTranslation } from 'react-i18next';
 
-import type { AuvCapturedImage } from '../../captureImages';
 import { formatAuvCommand } from '../../commands';
 import type { AuvRunCommandParams } from '../../types';
-
-interface AuvRunCommandState {
-  exitCode?: number;
-  /** Set for a capture command: the picture it took. */
-  images?: AuvCapturedImage[];
-  output?: unknown;
-  stderr?: string;
-}
 
 const formatOutput = (output: unknown): string => {
   if (output === undefined || output === null) return '';
@@ -27,7 +19,7 @@ export const AuvRunCommandRender = ({
   args,
   pluginState,
   ...props
-}: BuiltinRenderProps<Partial<AuvRunCommandParams>, AuvRunCommandState>) => {
+}: BuiltinRenderProps<Partial<AuvRunCommandParams>, Partial<AuvRunCommandResult>>) => {
   const { t } = useTranslation('plugin');
   const images = pluginState?.images?.filter(({ url }) => !!url) ?? [];
   if (images.length > 0)
@@ -47,7 +39,8 @@ export const AuvRunCommandRender = ({
           exitCode: pluginState.exitCode,
           isBackground: false,
           output: formatOutput(pluginState.output),
-          stderr: pluginState.stderr,
+          // Says why a capture has no picture; the command itself succeeded.
+          stderr: pluginState.stderr || pluginState.imageError,
           success: pluginState.exitCode === 0,
         }
       }

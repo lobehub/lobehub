@@ -4,6 +4,7 @@ import debug from 'debug';
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
 import { toEpochMs } from '../utils/toEpochMs';
+import { trimStaleScreenCapture } from './staleScreenCapture';
 import { webResultExcerpt } from './webResultExcerpt';
 
 declare module '../types' {
@@ -259,7 +260,6 @@ const parseToolCallName = (name: unknown): { apiName?: string; identifier?: stri
 const BROWSER = 'lobe-browser';
 const WEB_BROWSING = 'lobe-web-browsing';
 const MESSAGE = 'lobe-message';
-const COMPUTER_USE = 'builtin-computer-use';
 
 export interface CacheEconomics {
   /** Cached-read price relative to the plain input price. */
@@ -1176,18 +1176,8 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       };
     }
 
-    if (identifier === COMPUTER_USE && imageCountOf(message) > 0) {
-      // A screenshot shows the screen of that moment, and a run takes one after every few
-      // actions. The file stays on the device, so an earlier screen can still be opened.
-      const { output } = message.pluginState as {
-        output?: { artifacts?: { file_path?: unknown }[] };
-      };
-      const path = output?.artifacts?.find((artifact) => typeof artifact?.file_path === 'string');
-      return {
-        content: `[screen capture trimmed — the screen may have changed since. Capture again if you need the current screen.${path ? ` The earlier image is still at ${path.file_path}.` : ''}]`,
-        rule: 'staleScreenCapture',
-      };
-    }
+    const staleCapture = trimStaleScreenCapture(identifier, message);
+    if (staleCapture) return { content: staleCapture, rule: 'staleScreenCapture' };
 
     if (
       identifier &&

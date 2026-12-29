@@ -29,7 +29,7 @@ Pass CLI arguments after the executable name, for example:
 inspector and is never a CLI argument.
 The desktop service owns the AUV connection and executes the command over private IPC.
 Use `invoke --help` to discover commands. The capture commands return their image with the result
-(`withCapturedImages`, `state.images`); other image artifact paths can be opened with Local System
+(uploaded by the device, `state.images`); other image artifact paths can be opened with Local System
 `readFile`.
 
 The package root exports the manifest and types. The `/client` entry exports the inspector;

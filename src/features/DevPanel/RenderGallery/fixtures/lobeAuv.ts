@@ -43,6 +43,17 @@ export const lobeAuv = defineFixtures({
         },
       },
       {
+        args: { argv: ['invoke', 'display.capture'], reasoning: 'Check the current screen' },
+        label: 'Capture without its image',
+        pluginState: {
+          argv: ['invoke', 'display.capture'],
+          exitCode: 0,
+          imageError:
+            '[Image: capture.webp] (upload unavailable — not signed in; the model cannot view this image)',
+          output: { status: 'completed' },
+        },
+      },
+      {
         args: { argv: ['invoke', 'input.pressKeys', 'return', '--dry-run'] },
         label: 'Validate without input',
       },

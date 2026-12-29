@@ -15,6 +15,7 @@ import AuvService from '@/services/auvSrv';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import ImessageBridgeService from '@/services/imessageBridgeSrv';
 
+import AuvCtr from '../AuvCtr';
 import GatewayConnectionCtr from '../GatewayConnectionCtr';
 import HeterogeneousAgentCtr from '../HeterogeneousAgentCtr';
 import LocalFileCtr from '../LocalFileCtr';
@@ -391,6 +392,7 @@ const mockApp = {
   getController: vi.fn((Cls) => {
     if (Cls === RemoteServerConfigCtr) return mockRemoteServerConfigCtr;
     if (Cls === LocalFileCtr) return mockLocalFileCtr;
+    if (Cls === AuvCtr) return new AuvCtr(mockApp);
     if (Cls === ShellCommandCtr) return mockShellCommandCtr;
     if (Cls === HeterogeneousAgentCtr) return mockHeterogeneousAgentCtr;
     if (Cls === McpCtr) return mockMcpCtr;
@@ -1309,6 +1311,44 @@ describe('GatewayConnectionCtr', () => {
             exitCode: 0,
             output: { artifacts: [{ file_path: '/tmp/capture.png' }] },
           }),
+          success: true,
+        }),
+      });
+    });
+
+    it('uploads the picture of a capture and returns it with the capture', async () => {
+      const client = await connectAndOpen();
+      const result = {
+        argv: ['invoke', 'display.capture'],
+        exitCode: 0,
+        output: { artifacts: [{ content_type: 'image/webp', file_path: '/runs/a.webp' }] },
+      };
+      vi.mocked(mockAuvSrv.runCommand).mockResolvedValueOnce(result);
+      vi.mocked(mockLocalFileCtr.readFile).mockResolvedValueOnce({
+        content: '[Image: a.webp]',
+        fileType: 'image/webp',
+        imageFileId: 'file-1',
+        imageUrl: 'https://app/f/file-1',
+        isImage: true,
+      } as any);
+
+      client.simulateToolCallRequest(
+        'runCommand',
+        { argv: result.argv },
+        'auv-capture',
+        'lobe-computer-use',
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockLocalFileCtr.readFile).toHaveBeenCalledWith({ path: '/runs/a.webp' });
+      expect(client.sendToolCallResponse).toHaveBeenCalledWith({
+        requestId: 'auv-capture',
+        result: expect.objectContaining({
+          content: expect.stringContaining('is attached to this result'),
+          state: {
+            ...result,
+            images: [{ fileId: 'file-1', mediaType: 'image/webp', url: 'https://app/f/file-1' }],
+          },
           success: true,
         }),
       });

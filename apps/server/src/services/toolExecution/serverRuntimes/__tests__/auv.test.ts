@@ -94,61 +94,6 @@ describe('auvRuntime', () => {
     });
   });
 
-  describe('a screen capture', () => {
-    const state = {
-      argv: ['invoke', 'display.capture'],
-      exitCode: 0,
-      output: { artifacts: [{ content_type: 'image/webp', file_path: '/runs/a.webp' }] },
-    };
-    const captured = { content: JSON.stringify(state), state, success: true };
-    const image = { fileId: 'file-1', mediaType: 'image/webp', url: 'https://app/f/file-1' };
-    const onDevice = (read: unknown) =>
-      executeToolCallMock.mockImplementation(async (_target, { apiName }) =>
-        apiName === 'readFile' ? read : captured,
-      );
-
-    // The device part is what installed desktop apps already do, so they need no update.
-    it('comes back with its image, opened on the client that took it', async () => {
-      onDevice({ content: '[Image: a.webp]', state: { images: [image] }, success: true });
-
-      const runtime = auvRuntime.factory({ ...baseContext, operationId: 'operation-1' });
-      const result = await runtime.runCommand({ argv: state.argv });
-
-      expect(executeToolCallMock).toHaveBeenCalledTimes(2);
-      expect(executeToolCallMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          clientKinds: ['desktop'],
-          deviceId: 'device-1',
-          operationId: 'operation-1',
-        }),
-        {
-          apiName: 'readFile',
-          arguments: JSON.stringify({ path: '/runs/a.webp' }),
-          identifier: 'lobe-local-system',
-        },
-        30_000,
-      );
-      expect(result).toMatchObject({ state: { ...state, images: [image] }, success: true });
-      expect(result.content).toContain('is attached to this result');
-    });
-
-    it('still succeeds when the image cannot be opened, and says why', async () => {
-      onDevice({
-        content: '[Image: a.webp] (upload unavailable — storage is full)',
-        state: { content: '[Image: a.webp] (upload unavailable — storage is full)' },
-        success: true,
-      });
-
-      const result = await auvRuntime
-        .factory(baseContext)
-        .runCommand({ argv: ['invoke', 'display.capture'] });
-
-      expect(result).toMatchObject({ state, success: true });
-      expect(result.content).toContain('is not attached');
-      expect(result.content).toContain('storage is full');
-    });
-  });
-
   it('proxies runCommand to the active desktop device', async () => {
     const context: ToolExecutionContext = {
       ...baseContext,

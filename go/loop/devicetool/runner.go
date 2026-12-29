@@ -521,15 +521,14 @@ func (c *call) finished(ctx context.Context, answer *js.Object, owner Enrollment
 		answer = c.outdated(answer)
 		answer = c.knownFiles().collect(answer, c.id, c.scans())
 		if c.api == "readFile" {
-			args, _ := c.localArguments(signIn{})
-			answer = c.uploadRead(ctx, answer, args, owner)
+			answer = c.uploadImage(ctx, answer, owner)
 		}
 		if command, ok := c.command(); ok {
 			host := js.Obj("deviceId", c.id, "kind", "device", "workspaceId", present(owner.WorkspaceID))
 			answer = answer.With("state", withTask(answer.Get("state"), command, js.AsObject(c.args).Get("description"), host, millis(time.Now())))
 		}
 	case c.usesComputer():
-		return c.withCaptures(ctx, c.withCommands(ctx, withoutReplay(answer), owner), owner)
+		return c.withCommands(ctx, withoutReplay(answer), owner)
 	}
 	return withoutReplay(answer)
 }
@@ -565,9 +564,10 @@ func (c *call) storeScreenshot(ctx context.Context, answer *js.Object) *js.Objec
 
 var notUploaded = js.MustRegexp(`^\[Image: [^\n]*\] \(upload unavailable`, false)
 
-// uploadRead shows the model a picture that a managed device may not upload
-// itself. Without it the text of the device stays. args are those of the read.
-func (c *call) uploadRead(ctx context.Context, answer, args *js.Object, owner Enrollment) *js.Object {
+// uploadImage shows the model a picture that a managed device may not upload
+// itself. Without it the text of the device stays.
+func (c *call) uploadImage(ctx context.Context, answer *js.Object, owner Enrollment) *js.Object {
+	args, _ := c.localArguments(signIn{})
 	path, _ := args.Get("path").(string)
 	state := js.AsObject(answer.Get("state"))
 	content, _ := state.Get("content").(string)
