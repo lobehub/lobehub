@@ -28,7 +28,8 @@ Pass CLI arguments after the executable name, for example:
 `reasoning` is an optional, brief purpose in the user's language. It is displayed in the
 inspector and is never a CLI argument.
 The desktop service owns the AUV connection and executes the command over private IPC.
-Use `invoke --help` to discover commands. Image artifact paths can be opened with Local System
+Use `invoke --help` to discover commands. The capture commands return their image with the result
+(uploaded by the device, `state.images`); other image artifact paths can be opened with Local System
 `readFile`.
 
 The package root exports the manifest and types. The `/client` entry exports the inspector;
