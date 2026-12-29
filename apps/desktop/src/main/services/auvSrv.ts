@@ -176,6 +176,15 @@ const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop']
         processId: app?.processId ?? front?.window.processId,
       };
     },
+    readWindowProcessId: async (id) => {
+      try {
+        const windows = await (await getWindows()).list(callOptions());
+        return windows.find((window) => window.id === id)?.window.processId;
+      } catch (error) {
+        logger.debug('Could not list the windows:', error);
+        return undefined;
+      }
+    },
     readIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     watchForReturn,
   };

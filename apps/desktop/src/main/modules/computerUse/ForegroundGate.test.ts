@@ -24,6 +24,8 @@ const createComputer = () => {
     }),
     readFrontWindow: vi.fn(async () => front),
     readIdleSeconds: () => Math.floor((Date.now() - lastInputAt) / 1000),
+    readWindowProcessId: async (id: string) =>
+      [EDITOR, WECHAT, BROWSER].find((window) => window.id === id)?.processId,
     watchForReturn: vi.fn((_: ReturnWatch) => stopReturnWatch),
   };
   /** An AUV command that brings `window` forward and sends input to it. */
@@ -61,7 +63,7 @@ const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 /** Lets the time pass that a run waits for a window that does not show up. */
 const settle = async <T>(run: Promise<T>) => {
-  for (let step = 0; step < 10; step += 1) await wait(100);
+  for (let step = 0; step < 15; step += 1) await wait(100);
   return run;
 };
 
@@ -294,7 +296,7 @@ describe('ForegroundGate', () => {
     const command = act();
 
     const runs = [gate.run('current', command), gate.run('current', command)];
-    await Promise.all(runs.map((run) => expect(run).rejects.toThrow('Not run')));
+    await settle(Promise.all(runs.map((run) => expect(run).rejects.toThrow('Not run'))));
     await wait(130_000);
     await expect(gate.run('current', command)).rejects.toThrow('Not run');
     expect(command).not.toHaveBeenCalled();
@@ -409,7 +411,7 @@ describe('ForegroundGate', () => {
     ['back to their own window', EDITOR],
     ['to another app', BROWSER],
   ])('does not follow a person who went %s while a command ran', async (_, elsewhere) => {
-    const { act, gate, switchTo } = createComputer();
+    const { act, front, gate, input, switchTo } = createComputer();
     const command = act(WECHAT);
     await settle(
       gate.run(
@@ -426,6 +428,72 @@ describe('ForegroundGate', () => {
 
     await expect(gate.run('current', next)).rejects.toThrow('Not run');
     expect(next).not.toHaveBeenCalled();
+
+    // Nor does it take them away from there.
+    input();
+    await wait(500);
+    expect(front()).toBe(elsewhere.id);
+  });
+
+  it.each([
+    ['its pop-up', WINDOWLESS_WECHAT, 'wechat'],
+    ['another window of its app', { ...WECHAT, id: 'history' }, undefined],
+  ])(
+    'gives the front back after a step in a named window that opened %s',
+    async (_, shown, next) => {
+      const { act, bringForward, front, gate, input } = createComputer();
+      await gate.run('target', async () => bringForward(shown), { windowId: 'wechat' });
+      await wait(2500);
+      const run = gate.run('current', act());
+      if (next) await expect(run).resolves.toMatchObject({ ran: true });
+      else await expect(run).rejects.toThrow('Not run');
+      await wait(1500);
+
+      input();
+      await wait(150);
+
+      expect(front()).toBe('editor');
+    },
+  );
+
+  it('gives the front back at once when its window is gone but its app came forward', async () => {
+    const { act, bringForward, desktop, front, gate, input } = createComputer();
+    await gate.run('target', act(WECHAT), named(WECHAT));
+    await wait(3000);
+    input();
+    await wait(2500);
+    desktop.focusWindow.mockImplementationOnce(async () => {
+      bringForward(WINDOWLESS_WECHAT);
+      throw new Error('NOT_FOUND');
+    });
+
+    await expect(gate.run('current', act())).rejects.toThrow('Not run');
+
+    expect(front()).toBe('editor');
+  });
+
+  it('waits again when the person returns while its window is brought forward', async () => {
+    const { act, desktop, front, gate, input } = createComputer();
+    await gate.run('target', act(WECHAT), named(WECHAT));
+    await wait(3000);
+    input();
+    await wait(2500);
+    expect(front()).toBe('editor');
+    const bring = desktop.focusWindow.getMockImplementation()!;
+    desktop.focusWindow.mockImplementationOnce(async (window) => {
+      await bring(window);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      input();
+    });
+    const command = act();
+    const run = gate.run('current', command);
+
+    await wait(1500);
+    expect(command).not.toHaveBeenCalled();
+    expect(front()).toBe('editor');
+
+    for (let step = 0; step < 20; step += 1) await wait(100);
+    await expect(run).resolves.toEqual({ ran: true, value: 'wechat' });
   });
 
   it('waits for the window it named to show up in front', async () => {
