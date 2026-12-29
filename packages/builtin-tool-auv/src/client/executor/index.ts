@@ -1,3 +1,4 @@
+import { formatAuvContent } from '@lobechat/device-control/computer-use';
 import type { BuiltinToolResult } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
 
@@ -20,7 +21,7 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
       const { electronAuvService } = await import('@/services/electron/auv');
       const result = await electronAuvService.runCommand(params);
       return {
-        content: JSON.stringify(result),
+        content: formatAuvContent(result),
         ...(result.exitCode !== 0 && {
           error: {
             body: result.output,

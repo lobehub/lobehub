@@ -2,8 +2,9 @@ import type { RecentItem } from '@lobechat/types';
 
 import { createReplicaState, type ReplicaState } from '@/libs/replica';
 
-import type { DocsHomeRow } from './projection';
+import type { DocsHomeRow, RecentRow } from './projection';
 
+export type { RecentRow } from './projection';
 export { createRecentQueryKey } from './projection';
 
 /** `${type}:${id}`: ids of different entity types can collide. */
@@ -18,9 +19,9 @@ export interface RecentState {
   docsHomeMap: Record<string, DocsHomeRow[]>;
   docsHomeReplica: ReplicaState<DocsHomeRow[]>;
   /** Recents per query, the view of the `recentList` replica. */
-  recentListMap: Record<string, RecentItem[]>;
+  recentListMap: Record<string, RecentRow[]>;
   /** Replica bookkeeping for `recentListMap`. */
-  recentListReplica: ReplicaState<RecentItem[]>;
+  recentListReplica: ReplicaState<RecentRow[]>;
 }
 
 export const initialRecentState: RecentState = {

@@ -19,7 +19,7 @@
  * `agentLoop.contract.test.ts` holds this file to it. What only this engine has (deliveries, queue
  * lag, the step lock, I/O by phase) keeps its own series without that label.
  */
-import { RequestTrigger } from '@lobechat/types';
+import { RequestTrigger } from '@lobechat/types/agentRuntime';
 import { Counter, Gauge, Histogram, type Registry } from '@prometheus-io/client';
 import { ModelProvider } from 'model-bank/modelProvider';
 

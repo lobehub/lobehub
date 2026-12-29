@@ -34,6 +34,7 @@ import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
 import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 
 import { getConnectorLinkModel, resolveConnectorAccount } from './links';
 import { withReadOnlyHint } from './readOnlyTools';
@@ -230,6 +231,7 @@ const listOnDevice = async (
   if (
     !shouldConnectViaDevice(connectorMcpEndpoint(connector), {
       deviceGatewayConfigured: true,
+      stdioInProcess: isEvalStdioMcpAllowed(),
     })
   )
     return undefined;

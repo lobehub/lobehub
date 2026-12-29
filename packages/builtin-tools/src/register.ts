@@ -29,7 +29,7 @@ import {
   ArtboardManifest,
   ArtboardRenders,
 } from '@lobechat/builtin-tool-artboard/client';
-import { AuvIdentifier, AuvInspectors } from '@lobechat/builtin-tool-auv/client';
+import { AuvIdentifier, AuvInspectors, AuvRenders } from '@lobechat/builtin-tool-auv/client';
 import {
   BrowserInspectors,
   BrowserManifest,
@@ -286,6 +286,7 @@ export const registerBuiltinToolSurfaces = (): void => {
   registerBuiltinRenders({
     [A2uiManifest.identifier]: A2uiRenders as Record<string, BuiltinRender>,
     ...businessBuiltinRenders,
+    [AuvIdentifier]: AuvRenders as Record<string, BuiltinRender>,
     [AgentBuilderManifest.identifier]: AgentBuilderRenders as Record<string, BuiltinRender>,
     [AgentDocumentsManifest.identifier]: {
       ...AgentDocumentsRenders,

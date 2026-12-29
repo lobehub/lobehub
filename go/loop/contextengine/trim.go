@@ -517,6 +517,15 @@ func (r *trimReplay) trimResult(message object, index int, content string) (stri
 		return webExcerpt(content, crawlKeepChars, false, "[... trimmed stale web-browsing result. Search or crawl again if you need the full content.]"), "staleCrawlResult"
 	case identifier == "lobe-message" && (api == "readMessages" || api == "searchMessages") && imageCount(message) > 0:
 		return fmt.Sprintf("%s\n[%d image(s) from this %s result are no longer attached. Call %s again if you need to see them.]", content, imageCount(message), api, api), "staleMessageImages"
+	case identifier == "builtin-computer-use" && imageCount(message) > 0:
+		earlier := ""
+		for _, artifact := range list(obj(obj(message.Get("pluginState")).Get("output")).Get("artifacts")) {
+			if path, ok := obj(artifact).Get("file_path").(string); ok {
+				earlier = " The earlier image is still at " + path + "."
+				break
+			}
+		}
+		return "[screen capture trimmed — the screen may have changed since. Capture again if you need the current screen." + earlier + "]", "staleScreenCapture"
 	case isFileSystem(identifier) && (api == "runCommand" || api == "getCommandOutput" || identifier == cloudSandbox && api == "executeCode") && length > commandKeepChars*2:
 		return fmt.Sprintf("%s\n[... trimmed %d chars of old command output ...]\n%s", js.Head(content, commandKeepChars), length-commandKeepChars*2,
 			js.Slice(content, length-commandKeepChars, length)), "oldCommandOutput"

@@ -12,7 +12,7 @@ export const AuvManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 120_000,
       description:
-        'Use the computer by running a typed AUV CLI invoke command on the active desktop device. Pass arguments after the auv executable, for example ["invoke", "display.list"]. Command names differ between AUV versions: before the first other command, read ["invoke", "--help"] for the names on this device, and never guess one. Use ["invoke", "display.capture", "--help"] for the options of a command. Results include exitCode and parsed output, preserving structured failures on nonzero exits and artifacts[].file_path for captured images. A zero exit code does not verify the intended UI effect.',
+        'Use the computer by running a typed AUV CLI invoke command on the active desktop device. Pass arguments after the auv executable, for example ["invoke", "display.list"]. Command names differ between AUV versions: before the first other command, read ["invoke", "--help"] for the names on this device, and never guess one. Use ["invoke", "display.capture", "--help"] for the options of a command. Results include exitCode and parsed output, preserving structured failures on nonzero exits and, for display.capture, display.captureRegion and window.capture, the captured image itself or, when it is not attached, artifacts[].file_path. A zero exit code does not verify the intended UI effect.',
       humanIntervention: 'required',
       name: AuvApiName.runCommand,
       parameters: {
@@ -41,7 +41,7 @@ export const AuvManifest: BuiltinToolManifest = {
     description:
       "Uses the active desktop device, including from Web through a connected device. Activate builtin-computer-use with activateTools only when the task needs native application controls, mouse or keyboard input, or screenshots, including reading or sending messages in the user's own desktop chat apps (WeChat 微信, QQ, Slack, Feishu 飞书, Telegram and others). Do not activate for ordinary conversation, web research, or file and shell operations.",
     readme:
-      'Interact with desktop applications, use mouse and keyboard controls, enter text, and capture the screen on the active device. View captured images to inspect the result of each step.',
+      'Interact with desktop applications, use mouse and keyboard controls, enter text, and capture the screen on the active device. Captured images come back with the call, to inspect the result of each step.',
     title: 'Computer Use',
   },
   systemRole: systemPrompt,

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mutate } from '@/libs/swr';
 import { topicService } from '@/services/topic';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
+import { getHomeStoreState } from '@/store/home';
 import type { ChatTopic } from '@/types/topic';
 
 import { useChatStore } from '../../../store';
@@ -447,6 +448,28 @@ describe('topic action', () => {
           result.current.internal_updateTopic(topicId, { title: 'New' }),
         ).rejects.toThrow('rename failed');
       });
+    });
+
+    it('carries a new title, and only a title, into Recent', async () => {
+      const sync = vi.spyOn(getHomeStoreState(), 'syncRecentTopicTitle').mockResolvedValue();
+      const { result } = renderHook(() => useChatStore());
+      vi.spyOn(result.current, 'refreshTopic').mockResolvedValue(undefined);
+      vi.spyOn(topicService, 'updateTopic').mockResolvedValue(undefined as never);
+
+      await act(() => result.current.internal_updateTopic('topic-1', { favorite: true }));
+      expect(sync).not.toHaveBeenCalled();
+
+      await act(() => result.current.internal_updateTopic('topic-1', { title: 'Trip plan' }));
+      expect(sync).toHaveBeenCalledExactlyOnceWith('topic-1', 'Trip plan');
+      sync.mockRestore();
+    });
+
+    it('passes a saved message on to Recent', () => {
+      const touch = vi.spyOn(getHomeStoreState(), 'touchRecentTopic').mockResolvedValue();
+      useChatStore.getState().internal_touchRecentTopic('topic-1');
+
+      expect(touch).toHaveBeenCalledExactlyOnceWith('topic-1');
+      touch.mockRestore();
     });
 
     it('propagates a topic change to the sidebar, management page and detail resources', async () => {

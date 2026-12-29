@@ -45,6 +45,7 @@ import {
 } from '@/server/services/deviceGateway/visitorRoute';
 import { relayDeviceViewState } from '@/server/services/mcp/deviceView';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 
 import { type MCPService } from '../mcp';
 import { callCloudMcpTool, runtimeCloudMcpCaller } from '../mcp/cloudTool';
@@ -580,7 +581,10 @@ export class ToolExecutionService {
       // also uses the device when a gateway is configured, while self-hosted
       // servers without one keep connecting in-process.
       if (
-        shouldConnectViaDevice(mcpParams, { deviceGatewayConfigured: deviceGateway.isConfigured })
+        shouldConnectViaDevice(mcpParams, {
+          deviceGatewayConfigured: deviceGateway.isConfigured,
+          stdioInProcess: isEvalStdioMcpAllowed(),
+        })
       ) {
         if (!deviceGateway.isConfigured) {
           const message = `MCP server '${identifier}' uses stdio and must run on your own device, not in the cloud, but this server's device gateway is not configured. Configure a device gateway on the server, then open the ${BRANDING_NAME} desktop app or run \`lh connect\` on the machine that hosts this MCP server, and retry.`;
