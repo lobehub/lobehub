@@ -115,7 +115,7 @@ const EngineEditor = memo(() => {
         aria-label={t('settingAgent.newTopicHarness.mode.label')}
         disabled={!canEdit || savingHarness}
         loading={savingHarness}
-        style={{ maxWidth: '100%', width: 200 }}
+        style={{ maxWidth: '100%', width: 260 }}
         value={harnessMode}
         options={Object.entries(HARNESS_MODES).map(([value, label]) => ({
           label: t(label),
