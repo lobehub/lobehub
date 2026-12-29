@@ -136,7 +136,7 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
         toolCallId,
       });
 
-    it.each(['tool_result', 'agent_runtime_end', 'error', 'finish'])(
+    it.each(['tool_result', 'agent_runtime_end', 'error', 'finish'] as const)(
       'persists automatic closure on %s even after a cold replica reload',
       async (type) => {
         const h = createHarness({ topicAgentId: 'agent-test' });

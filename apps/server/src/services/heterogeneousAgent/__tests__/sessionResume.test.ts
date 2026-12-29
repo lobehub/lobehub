@@ -444,9 +444,9 @@ describe('HeterogeneousAgentService — phase 2c session id persistence + resume
       expect(updateMetadata).toHaveBeenCalledWith('topic-abandon', {
         heteroSessionId: 'cc-live-session',
       });
-      expect('heteroSessionCarryover' in (updateMetadata.mock.calls[0] as unknown[])[1]!).toBe(
-        true,
-      );
+      expect(
+        'heteroSessionCarryover' in ((updateMetadata.mock.calls[0] as unknown[])[1] as object),
+      ).toBe(true);
     });
 
     it('does not re-write when stream_start repeats the same session id', async () => {

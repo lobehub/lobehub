@@ -1,5 +1,6 @@
 import {
   type AgentDeleteImpact,
+  type AgentHarnessMode,
   type AgentItem,
   type AgentPluginEntry,
   type AgentPluginMode,
@@ -274,6 +275,9 @@ class AgentService {
     return lambdaClient.agent.getPluginAgentModes.query({ identifier });
   };
 
+  /** The same for every plugin and skill at once, for a page that lists the whole library. */
+  getAllPluginModes = async () => lambdaClient.agent.getAllPluginModes.query();
+
   /**
    * Sets a plugin or skill's mode on my own agents in one atomic server write.
    * `auto` removes it; `auto` without `agentIds` removes it from every agent
@@ -288,6 +292,13 @@ class AgentService {
       context: { showNotification: false },
     });
   };
+
+  /** The engine of this agent's new topics. No other write to the agent changes it. */
+  setAgentHarness = async (agentId: string, mode: AgentHarnessMode) =>
+    lambdaClient.agent.setAgentHarness.mutate(
+      { agentId, mode },
+      { context: { showNotification: false } },
+    );
 
   updateAgentConfig = async (
     agentId: string,

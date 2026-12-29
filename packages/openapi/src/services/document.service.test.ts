@@ -46,7 +46,7 @@ const editorData = {
         version: 1,
       },
     ],
-    type: 'root',
+    type: 'root' as const,
     version: 1,
   },
 };

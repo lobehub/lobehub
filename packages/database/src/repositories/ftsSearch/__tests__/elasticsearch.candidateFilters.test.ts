@@ -29,7 +29,11 @@ const candidates = (
 });
 
 const sentFilters = (client: ElasticsearchFtsSearchClient) =>
-  vi.mocked(client.search).mock.calls[0][0].body.query.bool.filter;
+  (
+    vi.mocked(client.search).mock.calls[0][0].body as {
+      query: { bool: { filter: Record<string, unknown>[] } };
+    }
+  ).query.bool.filter;
 
 describe('ElasticsearchFtsSearchBackend candidate filters', () => {
   it.each([

@@ -7,5 +7,4 @@ import { MemoryApiName } from '../../types';
  *
  * Intervention components display when human approval is required before tool execution.
  */
-export const MemoryInterventions: Record<string, BuiltinIntervention> = {
-};
+export const MemoryInterventions: Record<string, BuiltinIntervention> = {};

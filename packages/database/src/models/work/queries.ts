@@ -57,6 +57,7 @@ export const listByRootOperation = async (
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationId?: string | null;
   },
@@ -66,6 +67,7 @@ export const listByRootOperation = async (
   const map = await listByRootOperations(ctx, {
     includeArtboardWorks: params.includeArtboardWorks,
     includeFileWorks: params.includeFileWorks,
+    includeLiveReportWorks: params.includeLiveReportWorks,
     limit: params.limit,
     rootOperationIds: [params.rootOperationId],
   });
@@ -74,12 +76,41 @@ export const listByRootOperation = async (
   return map[params.rootOperationId] ?? [];
 };
 
+export const existsByRootOperation = async (
+  ctx: WorkContext,
+  params: {
+    /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
+    includeArtboardWorks?: boolean;
+    includeFileWorks?: boolean;
+    rootOperationId?: string | null;
+  },
+): Promise<boolean> => {
+  if (!params.rootOperationId) return false;
+  const allowedTypes = resolveAllowedWorkTypes(params);
+  if (allowedTypes.length === 0) return false;
+
+  const [row] = await ctx.db
+    .select({ id: workVersions.id })
+    .from(workVersions)
+    .innerJoin(works, and(eq(workVersions.workId, works.id), workOwnership(ctx)))
+    .where(
+      and(
+        eq(workVersions.rootOperationId, params.rootOperationId),
+        inArray(works.type, allowedTypes),
+      ),
+    )
+    .limit(1);
+
+  return Boolean(row);
+};
+
 export const listByRootOperations = async (
   ctx: WorkContext,
   params: {
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationIds?: string[] | null;
   },
@@ -173,6 +204,7 @@ export const listSummariesByRootOperations = async (
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationIds?: string[] | null;
     /**
@@ -254,6 +286,7 @@ export const listByConversation = async (
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     threadId?: string | null;
     topicId?: string | null;
@@ -314,6 +347,7 @@ export interface ListByWorkspaceParams {
   /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
   includeArtboardWorks?: boolean;
   includeFileWorks?: boolean;
+  includeLiveReportWorks?: boolean;
   limit?: number;
   /** Narrow results to Works first produced by one agent. */
   originAgentId?: string | null;

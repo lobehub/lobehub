@@ -121,10 +121,21 @@ const createDeps = () => {
     },
   };
   const topicModel = {
-    findById: vi.fn(mocks.gated('topic', () => ({ metadata: { repos: ['lobehub/lobehub'] } }))),
+    findById: vi.fn<() => Promise<{ metadata?: { repos?: string[] } }>>(
+      mocks.gated('topic', () => ({ metadata: { repos: ['lobehub/lobehub'] } })),
+    ),
   };
   const messageModel = {
-    query: vi.fn(
+    query: vi.fn<
+      () => Promise<
+        Array<{
+          content: string;
+          fileList?: Array<{ name: string; url: string }>;
+          id: string;
+          role: string;
+        }>
+      >
+    >(
       mocks.gated('history', () => [
         { content: 'earlier question', id: 'm-1', role: 'user' },
         { content: 'earlier answer', id: 'm-2', role: 'assistant' },

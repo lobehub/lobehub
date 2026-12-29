@@ -9,17 +9,12 @@ import {
 import { KnowledgeType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { type AgentStoreState } from '@/store/agent/initialState';
-import { initialAgentSliceState } from '@/store/agent/slices/agent/initialState';
-import { initialAgentArtworkSliceState } from '@/store/agent/slices/artwork/initialState';
-import { initialBuiltinAgentSliceState } from '@/store/agent/slices/builtin';
+import { type AgentStoreState, initialState } from '@/store/agent/initialState';
 
 import { agentSelectors, currentAgentConfig } from './selectors';
 
 const createState = (overrides: Partial<AgentStoreState> = {}): AgentStoreState => ({
-  ...initialAgentArtworkSliceState,
-  ...initialAgentSliceState,
-  ...initialBuiltinAgentSliceState,
+  ...initialState,
   ...overrides,
 });
 

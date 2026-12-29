@@ -8,10 +8,10 @@ import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
+import { useUserMemoryStore } from '@/store/userMemory';
 
 import * as helpers from '../helper';
 import { contextEngineering } from './contextEngineering';
-import * as memoryManager from './memoryManager';
 
 vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -689,7 +689,7 @@ describe('contextEngineering', () => {
   });
 
   describe('Process placeholder variables', () => {
-    it('should process placeholder variables in string content', async () => {
+    it('should fill placeholders in the system role and keep conversation text as written', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2023-12-25T14:30:45Z'));
       const messages: UIChatMessage[] = [
@@ -713,18 +713,20 @@ describe('contextEngineering', () => {
         messages,
         model: 'gpt-4',
         provider: 'openai',
+        systemRole: 'Greet {{username}}. Today is {{date}}, {{time}}. Lucky number {{random}}.',
       });
 
-      expect(result[0]).toEqual({
-        content: expect.stringContaining('Current model:'),
-        role: 'system',
-      });
       // Temporal placeholders come from the shared core: the user's timezone,
       // `en-US`, the same rendering a server-mode run produces.
-      expect(result[1].content).toBe(
-        'Hello TestUser, today is Monday, December 25, 2023 and the time is 2:30:45 PM',
+      expect(result[0].role).toBe('system');
+      expect(result[0].content).toContain(
+        'Greet TestUser. Today is Monday, December 25, 2023, 2:30:45 PM. Lucky number 12345.',
       );
-      expect(result[2].content).toBe('Hi there! Your random number is 12345');
+      // What the user and the assistant wrote is sent as written
+      expect(result[1].content).toBe(
+        'Hello {{username}}, today is {{date}} and the time is {{time}}',
+      );
+      expect(result[2].content).toBe('Hi there! Your random number is {{random}}');
     });
 
     it('renders temporal placeholders in the user timezone setting', async () => {
@@ -736,7 +738,7 @@ describe('contextEngineering', () => {
         messages: [
           {
             role: 'user',
-            content: '{{date}} / {{hour}} / {{timezone}}',
+            content: 'hi',
             createdAt: Date.now(),
             id: 'tz-1',
             updatedAt: Date.now(),
@@ -744,9 +746,10 @@ describe('contextEngineering', () => {
         ],
         model: 'gpt-4',
         provider: 'openai',
+        systemRole: '<{{date}} / {{hour}} / {{timezone}}>',
       });
 
-      expect(result.at(-1)?.content).toBe('Tuesday, December 26, 2023 / 08 / Asia/Tokyo');
+      expect(result[0].content).toContain('<Tuesday, December 26, 2023 / 08 / Asia/Tokyo>');
     });
 
     it('renders session_date in the same timezone as the temporal placeholders', async () => {
@@ -760,7 +763,7 @@ describe('contextEngineering', () => {
         messages: [
           {
             role: 'user',
-            content: '{{session_date}} | {{date}}',
+            content: 'hi',
             createdAt: Date.now(),
             id: 'session-date-1',
             updatedAt: Date.now(),
@@ -768,14 +771,15 @@ describe('contextEngineering', () => {
         ],
         model: 'gpt-4',
         provider: 'openai',
+        systemRole: '<{{session_date}} | {{date}}>',
       });
 
-      expect(result.at(-1)?.content).toBe(
-        'Tuesday, December 26, 2023 | Tuesday, December 26, 2023',
+      expect(result[0].content).toContain(
+        '<Tuesday, December 26, 2023 | Tuesday, December 26, 2023>',
       );
     });
 
-    it('should process placeholder variables in array content', async () => {
+    it('should keep placeholders in multimodal user text as written', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2023-12-25T14:30:45Z'));
       const messages = [
@@ -809,86 +813,46 @@ describe('contextEngineering', () => {
       });
       expect(Array.isArray(result[1].content)).toBe(true);
       const content = result[1].content as any[];
-      expect(content[0].text).toBe('Hello TestUser, today is Monday, December 25, 2023');
+      expect(content[0].text).toBe('Hello {{username}}, today is {{date}}');
       expect(content[1].image_url.url).toBe('data:image/png;base64,abc123');
     });
 
-    it('should merge custom memory placeholder variables', async () => {
-      const messages: UIChatMessage[] = [
-        {
-          role: 'system',
-          content:
-            'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}',
-          createdAt: Date.now(),
-          id: 'memory-placeholder-test',
-          updatedAt: Date.now(),
-        },
-        {
-          role: 'user',
-          content: 'Hello',
-          createdAt: Date.now(),
-          id: 'memory-placeholder-user',
-          updatedAt: Date.now(),
-        },
-      ];
-
-      // Mock topic memories and user persona separately
-      vi.spyOn(memoryManager, 'resolveTopicMemories').mockReturnValue({
-        activities: [],
-        contexts: [
-          {
-            accessedAt: new Date('2024-01-01T00:00:00.000Z'),
-            associatedObjects: [],
-            associatedSubjects: [],
-            createdAt: new Date('2024-01-01T00:00:00.000Z'),
-            currentStatus: 'active',
-            description: 'Weekly syncs for LobeHub',
-            id: 'ctx-1',
-            metadata: {},
-            scoreImpact: 0.8,
-            scoreUrgency: 0.5,
-            tags: ['project'],
-            title: 'LobeHub',
-            type: 'project',
-            updatedAt: new Date('2024-01-02T00:00:00.000Z'),
-            userMemoryIds: ['mem-1'],
-          },
-        ],
-        preferences: [],
-      });
-      vi.spyOn(memoryManager, 'resolveUserPersona').mockReturnValue(undefined);
-
-      const result = await contextEngineering({
-        enableUserMemories: true,
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
+    it('should fill in the memory effort without injecting any memory', async () => {
+      const run = async (enableUserMemories: boolean) =>
+        JSON.stringify(
+          await contextEngineering({
+            enableUserMemories,
+            memoryContext: { effort: 'high' },
+            messages: [
+              {
+                content: 'Hello',
+                createdAt: Date.now(),
+                id: 'memory-user',
+                role: 'user',
+                updatedAt: Date.now(),
+              },
+            ],
+            model: 'gpt-4',
+            provider: 'openai',
+            systemRole: 'effort=[{{memory_effort}}]',
+          }),
+        );
+      useUserMemoryStore.setState({
+        persona: { content: 'Builds LobeHub', summary: 'Engineer' } as never,
       });
 
-      // Keep the original system message as-is, followed by the model context
-      expect(result[0].role).toBe('system');
-      expect(result[0].content).toContain(
-        'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}\n\nCurrent model:',
-      );
-      expect(result[0].content).not.toContain('Current date');
-
-      // Memory context is injected as a consolidated user message before the first user message
-      // Note: meta/id fields are removed by the engine cleanup step, so assert via content.
-      const injection = result.find(
-        (m: any) => m.role === 'user' && String(m.content).includes('<user_memory>'),
-      );
-      expect(injection).toBeDefined();
-      expect(injection!.role).toBe('user');
-      expect(injection!.content).toContain('<user_memory>');
-      expect(injection!.content).toContain('<contexts count="1">');
-      expect(injection!.content).toContain('<context id="ctx-1" title="LobeHub">');
+      const enabled = await run(true);
+      expect(enabled).toContain('effort=[high]');
+      expect(enabled).not.toContain('<user_memory>');
+      expect(enabled).not.toContain('Builds LobeHub');
+      expect(await run(false)).toContain('effort=[]');
     });
 
     it('should handle missing placeholder variables gracefully', async () => {
       const messages: UIChatMessage[] = [
         {
           role: 'user',
-          content: 'Hello {{username}}, missing: {{missing_var}}',
+          content: 'hi',
           createdAt: Date.now(),
           id: 'test-placeholder-missing',
           updatedAt: Date.now(),
@@ -899,13 +863,10 @@ describe('contextEngineering', () => {
         messages,
         model: 'gpt-4',
         provider: 'openai',
+        systemRole: 'Hello {{username}}, missing: {{missing_var}}',
       });
 
-      expect(result[0]).toEqual({
-        content: expect.stringContaining('Current model:'),
-        role: 'system',
-      });
-      expect(result[1].content).toBe('Hello TestUser, missing: {{missing_var}}');
+      expect(result[0].content).toContain('Hello TestUser, missing: {{missing_var}}');
     });
 
     it('should not modify messages without placeholder variables', async () => {
@@ -932,7 +893,7 @@ describe('contextEngineering', () => {
       expect(result[1].content).toBe('Hello there, no variables here');
     });
 
-    it('should process placeholder variables combined with other processors', async () => {
+    it('should keep user text as written alongside the other processors', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2023-12-25T14:30:45Z'));
       runtimeFlags.isServerMode = true;
@@ -968,10 +929,8 @@ describe('contextEngineering', () => {
       expect(Array.isArray(result[1].content)).toBe(true);
       const content = result[1].content as any[];
 
-      // Should contain processed placeholder variables in the text content
-      expect(content[0].text).toContain(
-        'Hello TestUser, check this image from Monday, December 25, 2023',
-      );
+      // The user's own text is sent as written
+      expect(content[0].text).toContain('Hello {{username}}, check this image from {{date}}');
 
       // Should also contain file context from MessageContentProcessor
       expect(content[0].text).toContain('SYSTEM CONTEXT');
@@ -1158,7 +1117,7 @@ describe('contextEngineering', () => {
           content: 'Old response',
         },
         {
-          content: 'Processed: Recent input with TestUser',
+          content: 'Processed: Recent input with {{username}}',
           role: 'user',
         },
       ]);

@@ -63,7 +63,7 @@ describe('getDocumentForViewer', () => {
   });
 
   it('stays not found when the document does not exist', async () => {
-    vi.mocked(getResourceMeta).mockResolvedValue(undefined);
+    vi.mocked(getResourceMeta).mockResolvedValue(null);
 
     await expect(getDocumentForViewer(createContext(), 'doc-1')).resolves.toBeUndefined();
     expect(canPerformResourceAction).not.toHaveBeenCalled();

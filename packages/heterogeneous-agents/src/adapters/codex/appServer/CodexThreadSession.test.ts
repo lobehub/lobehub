@@ -7,6 +7,8 @@ import {
   isCodexAppServerCompatibilityError,
 } from './CodexAppServerClient';
 import type { CodexThreadSession } from './CodexThreadSession';
+import type { ToolRequestUserInputParams } from './protocol/experimental/ToolRequestUserInputParams';
+import type { ToolRequestUserInputQuestion } from './protocol/experimental/ToolRequestUserInputQuestion';
 import { createClientHarness, createSession, turn } from './testUtils';
 
 describe('CodexThreadSession', () => {
@@ -80,7 +82,7 @@ describe('CodexThreadSession', () => {
         session.close();
       }
     });
-    const question = {
+    const question: ToolRequestUserInputQuestion = {
       header: 'Database',
       id: 'database',
       isOther: true,
@@ -88,7 +90,9 @@ describe('CodexThreadSession', () => {
       options: [{ description: 'Preserve existing data', label: 'Keep' }],
       question: 'Keep the database?',
     };
-    const request = (questions = [question]) => ({
+    const request = (
+      questions: ToolRequestUserInputQuestion[] = [question],
+    ): ToolRequestUserInputParams => ({
       autoResolutionMs: null,
       isBlocking: true,
       itemId: 'question-1',

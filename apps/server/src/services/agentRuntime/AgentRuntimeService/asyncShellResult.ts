@@ -1,4 +1,4 @@
-import type { ToolRunResult } from '@lobechat/agent-runtime';
+import { toolResultMetadata, type ToolRunResult } from '@lobechat/agent-runtime';
 import {
   observeCommandOutput,
   settleShellBackgroundTask,
@@ -50,16 +50,21 @@ export type DeferredShellResultArchive = (input: {
  * Whether a placeholder that is not there yet can still be written.
  *
  * Only the step that dispatched the command writes it (`parkAsyncShell`), so
- * the answer is `awaiting` only while the operation is alive and a step is
- * executing. Every other value is permanent:
+ * the answer is `awaiting` only while the operation is alive, a step is
+ * executing, and this call has not been missing its placeholder for long.
+ * Every other value is permanent:
  * - `operation_gone`: no runtime state any more (expired or reaped).
  * - `operation_ended`: the run finished, failed or was interrupted.
  * - `no_step_in_flight`: the run is alive but nothing is executing — it is
  *   parked on something else, or the step that should have parked this call
  *   died (e.g. its Pod was replaced mid-step) and released the lock by expiry.
+ * - `wait_expired`: steps are still executing, but this call has had no
+ *   placeholder for longer than a park takes. The step that dispatched it moved
+ *   on without parking it (its `runCommand` reply never made it back, or the
+ *   park was skipped); the steps running now are later ones that never will.
  */
 export type DeferredShellWait =
-  'awaiting' | 'no_step_in_flight' | 'operation_ended' | 'operation_gone';
+  'awaiting' | 'no_step_in_flight' | 'operation_ended' | 'operation_gone' | 'wait_expired';
 
 export interface AsyncShellResultDeps {
   /** Unset in tests that do not exercise the size limit. */
@@ -69,7 +74,7 @@ export interface AsyncShellResultDeps {
    * yet. Unset → always `awaiting`: the completion keeps asking for a resend
    * until the delivery expires.
    */
-  checkDeferredShellWait?: (operationId: string) => Promise<DeferredShellWait>;
+  checkDeferredShellWait?: (operationId: string, toolCallId: string) => Promise<DeferredShellWait>;
   /**
    * A late device result never travels back through `ServerToolTransport`, so
    * this path has to run the same controls before the answer reaches history.
@@ -114,6 +119,8 @@ interface AsyncShellPluginState {
     operationId?: string;
     startedAt?: string;
     timeoutMs?: number;
+    /** Time the parking step had already waited (absent on rows parked before it was recorded). */
+    waitedMs?: number;
   };
   backgroundTask?: ShellBackgroundTask;
   status?: string;
@@ -168,6 +175,20 @@ const timeoutContent = (commandId?: string, timeoutMs?: number): string => {
     `Command did not finish within ${waited}${shell}. ` +
     'It may still be running on the device — use getCommandOutput to check on it, or killCommand to stop it.'
   );
+};
+
+/**
+ * How long the run waited for this command, dispatch to answer, as the server
+ * saw it: the same span `toolExecutionTimeMs` covers for a synchronous call.
+ * The device's own figure is only a floor, for a row that cannot tell.
+ */
+const parkedShellExecutionTime = (
+  asyncShell: NonNullable<AsyncShellPluginState['asyncShell']>,
+  deviceTimeMs = 0,
+): number => {
+  const parkedAt = Date.parse(asyncShell.startedAt ?? '');
+  const parkedMs = Number.isNaN(parkedAt) ? 0 : Math.max(0, Date.now() - parkedAt);
+  return Math.max(parkedMs + (asyncShell.waitedMs ?? 0), deviceTimeMs);
 };
 
 /** What the model sees when the command produced no text of its own. */
@@ -239,7 +260,7 @@ const findPlaceholder = async (
     // answered 503 on every resend until the delivery expired, and the result
     // was lost anyway.
     if (attempt === 0 && deps.checkDeferredShellWait) {
-      const wait = await deps.checkDeferredShellWait(operationId);
+      const wait = await deps.checkDeferredShellWait(operationId, toolCallId);
       if (wait !== 'awaiting') {
         // Look once more: the park writes the row and the pause before its step
         // releases the lock, so a park that finished between the miss above and
@@ -316,7 +337,7 @@ export async function completeDeferredShell(
       (timedOut
         ? { message: 'Command did not finish within its wait window.', type: 'timeout' }
         : undefined),
-    executionTime: result.executionTimeMs,
+    executionTime: parkedShellExecutionTime(pluginState.asyncShell, result.executionTimeMs),
     state: {
       // The device's own command state (stdout/stderr/output files) is what the
       // tool card renders; the park's bookkeeping and the outcome win over it.
@@ -369,6 +390,7 @@ export async function completeDeferredShell(
 
   const backfill = await deps.messageModel.updateToolMessage(plugin.id, {
     content: persistedContent,
+    metadata: toolResultMetadata(controlled.result),
     pluginError: controlled.result.error ?? null,
     pluginState: controlled.result.state,
     onlyIfEmpty: true,

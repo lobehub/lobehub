@@ -80,7 +80,7 @@ sequenceDiagram
 ### 1. 客户端发起请求
 
 用户发送消息后，`sendMessage()`
-（`src/store/chat/slices/agentRun/actions/entries/conversationLifecycle.ts`）
+（`src/store/chat/slices/agentRun/actions/entries/conversationLifecycle/index.ts`）
 创建用户消息和助手消息占位，然后调用 `executeClientAgent()`。
 
 ### 2. Agent Runtime 驱动循环
@@ -88,13 +88,13 @@ sequenceDiagram
 本节描述的客户端 Agent 聊天链路通过 `AgentRuntime.step()` 循环驱动。下文的预设任务直接调用模型，不经过该循环。
 
 **初始化**
-（`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor.ts`）：
+（`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor/index.ts`）：
 
 1. 解析 agent 配置（模型、provider、插件列表等）
-2. 通过 `createAgentToolsEngine()` 创建工具注册表
+2. 通过 `createAgentToolsEngine()`（`src/helpers/toolEngineering/`）创建工具注册表
 3. 创建 `GeneralChatAgent`（"大脑"，决定下一步做什么）
    和 `AgentRuntime`（"引擎"，执行指令）
-4. 通过 `createClientRuntimeExecutors()` 将 package 共享执行器绑定到客户端 transport
+4. 通过 `createClientRuntimeExecutors()`（`src/store/chat/agents/transports/`）将 package 共享执行器绑定到客户端 transport
 
 **执行循环**：
 
@@ -129,9 +129,11 @@ while (state.status !== 'done' && state.status !== 'error') {
 
 ### 4. 后端处理请求
 
-- `src/app/(backend)/webapi/chat/[provider]/route.ts` 接收请求
-- 调用 `initModelRuntimeFromDB` 从数据库读取用户的
-  provider 配置，初始化 ModelRuntime
+- `apps/server/src/routeHandlers/webapi/chat/[provider]/route.ts` 接收请求
+- 调用 `initModelRuntimeForRequest`
+  （`apps/server/src/modules/AgentRuntime/llmRelay/oneShot.ts`），
+  从数据库读取用户的 provider 配置，
+  并通过 `initModelRuntimeFromDB` 初始化 ModelRuntime
 - 同时存在 tRPC 路由
   `apps/server/src/routers/lambda/aiChat.ts`，
   用于服务端消息发送和结构化输出等场景
@@ -305,13 +307,13 @@ Agent Runtime 循环的执行位置取决于场景：
 - **客户端循环**（浏览器）：常规 1:1 对话、继续生成、
   群组编排决策。循环在浏览器中运行，
   入口为 `executeClientAgent()`
-  （`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor.ts`）
+  （`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor/index.ts`）
 - **服务端循环**（队列 / 本地）：群聊 supervisor agent、
   子 agent 任务、API/Cron 触发。循环在服务端运行，
   通过 SSE 流式推送事件到客户端，
   入口为 `AgentRuntimeService.executeStep()`
   （`apps/server/src/services/agentRuntime/AgentRuntimeService/executeStep/index.ts`），
-  tRPC 路由为 `apps/server/src/routers/lambda/aiAgent.ts`
+  tRPC 路由为 `apps/server/src/routers/lambda/aiAgent/`
 
 ## Model Runtime
 

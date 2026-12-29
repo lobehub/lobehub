@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -591,6 +592,79 @@ describe('RecentModel', () => {
     });
 
     describe('combined results', () => {
+      it('limits sidebar recents after filtering to interactive chats', async () => {
+        const agentId = 'sidebar-agent';
+        await serverDB.insert(agents).values({ id: agentId, slug: 'inbox', userId });
+        await serverDB.insert(chatGroups).values({ id: 'sidebar-group', userId });
+        const topic = { agentId, userId, updatedAt: now() };
+        await serverDB.insert(topics).values([
+          { ...topic, id: 'signal', trigger: 'agent_signal' },
+          { ...topic, id: 'api-call', trigger: 'api' },
+          { ...topic, id: 'from-cli', trigger: 'cli', updatedAt: minutesAgo(5) },
+          { ...topic, id: 'scheduled', trigger: 'cron' },
+          // Verification topics store a taskId outside the chat metadata contract.
+          { ...topic, id: 'verification', metadata: sql`jsonb_build_object('taskId', 'task')` },
+          { ...topic, id: 'temporary', mode: 'temp', trigger: 'chat' },
+          { ...topic, id: 'archived', status: 'completed', trigger: 'chat' },
+          { ...topic, id: 'legacy', updatedAt: minutesAgo(4) },
+          { ...topic, id: 'chat', trigger: 'chat', status: 'running', updatedAt: minutesAgo(3) },
+          { groupId: 'sidebar-group', id: 'group-chat', updatedAt: minutesAgo(1), userId },
+        ]);
+        const page = {
+          ...baseDocFields,
+          fileType: 'custom/document',
+          sourceType: 'api' as const,
+          updatedAt: now(),
+          userId,
+        };
+        await serverDB.insert(documents).values([
+          { ...page, fileType: 'agent/plan', id: 'plan' },
+          { ...page, fileType: 'report', id: 'report' },
+          { ...page, createdByAgentId: agentId, id: 'generated' },
+          { ...page, id: 'page', updatedAt: minutesAgo(2) },
+        ]);
+        await serverDB
+          .insert(tasks)
+          .values({ ...baseTaskFields, createdByUserId: userId, id: 'task', identifier: 'TASK-1' });
+
+        // Recent lists conversations only: pages and tasks never reach it.
+        const sidebar = await recentModel.queryRecent(2, 'sidebar');
+        expect(sidebar.map((row) => row.id)).toEqual(['group-chat', 'chat']);
+        expect(sidebar[0].routeGroupId).toBe('sidebar-group');
+        const drawer = await recentModel.queryRecent(50, 'sidebar');
+        expect(drawer.map((row) => row.id)).toEqual(['group-chat', 'chat', 'legacy', 'from-cli']);
+      });
+
+      it('tells which sidebar conversations are running, unread or pinned', async () => {
+        const agentId = 'state-agent';
+        const runStartedAt = minutesAgo(7);
+        await serverDB.insert(agents).values({ id: agentId, slug: 'inbox', userId });
+        const topic = { agentId, trigger: 'chat', userId };
+        await serverDB.insert(topics).values([
+          {
+            ...topic,
+            id: 'running',
+            metadata: { runStartedAt: runStartedAt.toISOString() } as any,
+            status: 'running',
+            updatedAt: minutesAgo(1),
+          },
+          { ...topic, id: 'unread', status: 'unread', updatedAt: minutesAgo(2) },
+          { ...topic, favorite: true, id: 'idle', updatedAt: minutesAgo(3) },
+        ]);
+
+        const sidebar = await recentModel.queryRecent(10, 'sidebar');
+        expect(sidebar.map((row) => [row.id, row.topicStatus, row.runStartedAt])).toEqual([
+          ['running', 'running', runStartedAt],
+          ['unread', 'unread', null],
+          ['idle', 'active', null],
+        ]);
+
+        expect(sidebar.map((row) => !!row.favorite)).toEqual([false, false, true]);
+
+        const [home] = await recentModel.queryRecent(10, ['topic']);
+        expect(home).not.toHaveProperty('topicStatus');
+      });
+
       it('orders all three types by updatedAt desc and applies the limit', async () => {
         await serverDB.insert(agents).values({ id: 'agent-inbox', userId, slug: 'inbox' });
 

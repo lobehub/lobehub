@@ -22,6 +22,35 @@ describe('LobeFunASRAI', () => {
     expect(runtime.client.apiKey).toBe('funasr-local');
   });
 
+  it('lists server presets and custom checkpoints as speech models', async () => {
+    const requests: Request[] = [];
+    const runtime = new LobeFunASRAI({
+      apiKey: 'unrelated-test-key',
+      baseURL: 'https://speech.example.com/asr/v1',
+      fetch: async (input, init) => {
+        if (input === 'data:,') return new Response();
+
+        requests.push(new Request(input, init));
+
+        return Response.json({
+          data: ['sensevoice', 'fun-asr-mlt-nano', 'custom'].map((id) => ({ id, object: 'model' })),
+          object: 'list',
+        });
+      },
+    });
+
+    const models = await runtime.models();
+
+    expect(models).toMatchObject([
+      { displayName: 'SenseVoice Small', id: 'sensevoice', type: 'asr' },
+      { id: 'fun-asr-mlt-nano', type: 'asr' },
+      { id: 'custom', type: 'asr' },
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe('https://speech.example.com/asr/v1/models');
+    expect(requests[0].headers.get('Authorization')).toBe('Bearer funasr-local');
+  });
+
   it('transcribes a file without forwarding an unrelated API key', async () => {
     const requests: Request[] = [];
     const runtime = new LobeFunASRAI({

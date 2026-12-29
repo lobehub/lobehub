@@ -35,7 +35,7 @@ describe('stepChangedCredentials', () => {
     );
   });
 
-  it.each(['lobe-agent', 'lobe-group-management'])(
+  it.each(['lobe-agent', 'builtin-group-management', 'lobe-group-management'])(
     'is true after %s, because a nested run may have saved one',
     (identifier) => {
       expect(stepChangedCredentials(singleCall(identifier, 'anything'))).toBe(true);

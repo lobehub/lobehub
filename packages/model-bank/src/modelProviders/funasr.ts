@@ -15,7 +15,7 @@ const FunASR: ModelProviderCard = {
     sdkType: 'openai',
     showApiKey: false,
     showChecker: false,
-    showModelFetcher: false,
+    showModelFetcher: true,
   },
   url: 'https://www.funasr.com',
 };

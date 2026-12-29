@@ -1,6 +1,7 @@
 import { ReasoningEffortLevelSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
+import { ClientMetadataSchema } from './client-metadata.type';
 import { dateTimeSchema } from './common.type';
 
 // ==================== Path Schemas ====================
@@ -283,6 +284,7 @@ export const CreateRunRequestSchema = z
       }),
     /** Continue an existing conversation instead of starting a new one. */
     topicId: z.string().min(1).optional(),
+    metadata: ClientMetadataSchema.optional(),
   })
   .strict()
   .refine((data) => data.agentId || data.groupId, {
@@ -334,6 +336,10 @@ export const CreateRunRequestSchema = z
   .refine((data) => !data.runtimePrompt || (!data.groupId && !data.scheduledAt), {
     message: 'runtimePrompt is not supported on group or scheduled runs',
     path: ['runtimePrompt'],
+  })
+  .refine((data) => !data.scheduledAt || !data.metadata, {
+    message: 'metadata is not supported on scheduled runs',
+    path: ['metadata'],
   })
   .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length && !data.contexts), {
     message: 'A scheduled run starts a new conversation and takes no function tools or contexts',
@@ -440,6 +446,21 @@ export type ResolveRunInterventionResult = z.infer<typeof ResolveRunIntervention
 
 // ==================== Client tool results ====================
 
+const isoTime = z.iso.datetime({ offset: true });
+
+const optionalTime = isoTime.optional().catch(undefined);
+
+export const ToolResultTimingsSchema = z
+  .object({
+    clientReceivedAt: optionalTime,
+    computeFinishedAt: optionalTime,
+    computeStartedAt: optionalTime,
+  })
+  .meta({
+    description:
+      'When your side received the call, started and finished computing it (ISO 8601). Shown in run traces as the time the run waited on you. Recorded for agents on an external runtime; a malformed or out-of-range time is ignored rather than refused.',
+  });
+
 export const SubmitRunToolResultsRequestSchema = z
   .object({
     results: z
@@ -455,6 +476,7 @@ export const SubmitRunToolResultsRequestSchema = z
             fileIds: z.array(z.string().min(1)).max(8).optional(),
             /** The tool's output, as the model will read it. */
             output: z.string(),
+            timings: ToolResultTimingsSchema.optional().catch(undefined),
           })
           .strict(),
       )

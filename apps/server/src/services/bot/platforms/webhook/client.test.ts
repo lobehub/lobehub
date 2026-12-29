@@ -60,6 +60,8 @@ describe('BotWebhookClient.extractFiles', () => {
       attachments: [attachment(0), attachment(1), attachment(2)],
     } as any);
 
-    expect(files?.map((file) => file.name)).toEqual(['f0.png', 'f2.png']);
+    expect(Array.isArray(files)).toBe(true);
+    if (!Array.isArray(files)) return;
+    expect(files.map((file) => file.name)).toEqual(['f0.png', 'f2.png']);
   });
 });

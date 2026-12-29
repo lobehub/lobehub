@@ -1,7 +1,6 @@
 import type { NetworkProxySettings } from '@lobechat/electron-client-ipc';
 import { fetch, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 
-import { appendVercelCookie } from '@/utils/http-headers';
 import { createLogger } from '@/utils/logger';
 
 import { ProxyDispatcherManager } from './dispatcher';
@@ -43,7 +42,6 @@ export class ProxyConnectionTester {
       const timeoutId = setTimeout(() => controller.abort(), timeout);
 
       const headers: Record<string, string> = { 'User-Agent': 'LobeChat-Desktop/1.0.0' };
-      appendVercelCookie(headers);
       const response = await fetch(url, { headers, signal: controller.signal });
 
       clearTimeout(timeoutId);
@@ -112,7 +110,6 @@ export class ProxyConnectionTester {
 
       try {
         const testHeaders: Record<string, string> = { 'User-Agent': 'LobeChat-Desktop/1.0.0' };
-        appendVercelCookie(testHeaders);
         const response = await fetch(testUrl, {
           dispatcher: agent,
           headers: testHeaders,

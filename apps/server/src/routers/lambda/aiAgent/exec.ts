@@ -54,7 +54,12 @@ import { assertCanUseAgentRunConversation } from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
 import { aiAgentWriteProcedure } from './procedures';
-import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import {
+  acceptsArtboardWorksOf,
+  acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
+  acceptsMemberRuntimeEndOf,
+} from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
@@ -114,6 +119,7 @@ export const bridgeLegacyResumeToSourceIntervention = async (
   options: {
     acceptsArtboardWorks?: boolean;
     acceptsFileWorks?: boolean;
+    acceptsImageToolErrorCard?: boolean;
     acceptsMemberRuntimeEnd?: boolean;
   } = {},
 ): Promise<ExecAgentResult | undefined> => {
@@ -301,6 +307,7 @@ export const execRouter = router({
         {
           acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
         },
       );
@@ -321,6 +328,7 @@ export const execRouter = router({
           ...request,
           acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
           // A non-superseding start waits on the surface like a server-started
           // follow-up, so a thread's live run is refused as well.
@@ -424,7 +432,11 @@ export const execRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
-        return await ctx.aiAgentService.scheduleAgentRun(input);
+        return await ctx.aiAgentService.scheduleAgentRun({
+          ...input,
+          clientCapabilities: ctx.clientCapabilities,
+          interactiveStart: true,
+        });
       } catch (error: any) {
         if (error instanceof TRPCError) throw error;
 
@@ -468,7 +480,7 @@ export const execRouter = router({
             userId: ctx.userId,
             workspaceId,
           },
-          input,
+          { ...input, clientCapabilities: ctx.clientCapabilities },
         );
       } catch (error) {
         // An agent → agent send past the relay bound; nothing was written.
@@ -539,7 +551,18 @@ export const execRouter = router({
 
     log('execAgents: %d tasks, parallel=%s', tasks.length, parallel);
 
-    type TaskResult = {
+    type TaskResult = Partial<
+      Pick<
+        ExecAgentResult,
+        | 'engine'
+        | 'generation'
+        | 'historyRev'
+        | 'turnId'
+        | 'topicId'
+        | 'assistantMessageId'
+        | 'userMessageId'
+      >
+    > & {
       autoStarted?: boolean;
       error?: string;
       operationId?: string;
@@ -587,7 +610,13 @@ export const execRouter = router({
         const result = await ctx.aiAgentService.execAgent({
           acceptsArtboardWorks: acceptsArtboardWorksOf(task.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(task.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(task.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(task.streamFeatures),
+          // Preserve the per-task identity. A batch may contain independent engines.
+          batchStart: true,
+          ...(task.commandId && { commandId: task.commandId }),
+          ...(task.clientCapabilities && { clientCapabilities: task.clientCapabilities }),
+          ...(task.clientIds && !parentMessageId && { clientIds: task.clientIds }),
           clientProtocol: task.clientProtocol,
           includeFinalState: task.includeFinalState,
           llmExecutor: task.llmExecutor,
@@ -598,6 +627,7 @@ export const execRouter = router({
           existingMessageIds,
           // A task that opens a topic carries its deployment parameters too.
           extensions: task.extensions,
+          historyRev: task.historyRev,
           parentMessageId,
           prompt,
           // When parentMessageId is provided, this is a regeneration/continue — skip user message creation
@@ -616,6 +646,15 @@ export const execRouter = router({
         return {
           autoStarted: result.autoStarted,
           operationId: result.operationId,
+          ...(result.engine === 'go-v1' && {
+            engine: result.engine,
+            generation: result.generation,
+            historyRev: result.historyRev,
+            turnId: result.turnId,
+            topicId: result.topicId,
+            assistantMessageId: result.assistantMessageId,
+            userMessageId: result.userMessageId,
+          }),
           success: true,
           taskIndex,
         };

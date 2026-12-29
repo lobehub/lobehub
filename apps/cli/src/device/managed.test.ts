@@ -203,6 +203,25 @@ describe('exchangeManagedDeviceToken', () => {
     });
   });
 
+  it('passes through optional targetCliVersion from the token response', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const result = await call(
+      Response.json({
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        targetCliVersion: '0.1.82',
+        token: 'tok',
+      }),
+    );
+
+    expect(result).toEqual({
+      expiresAt: Date.parse('2030-01-01T00:00:00.000Z'),
+      issuedAt: 1000,
+      status: 'issued',
+      targetCliVersion: '0.1.82',
+      token: 'tok',
+    });
+  });
+
   it('keeps the path prefix of the server URL in the token URL', async () => {
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }));
     await exchangeManagedDeviceToken({ ...CONFIG, serverUrl: 'https://app.example.com/lobe' });

@@ -389,6 +389,8 @@ export class GatewayMuxClient {
   private readonly gatewayUrl: string;
   private readonly getToken: () => Promise<string>;
   private readonly clientId: string;
+  private readonly capabilities: string[];
+  private readonly clientVersion?: string;
   private readonly autoReconnect: boolean;
   private readonly connectTimeoutMs?: number;
   private readonly heartbeatIntervalMs: number;
@@ -399,6 +401,8 @@ export class GatewayMuxClient {
     this.gatewayUrl = options.gatewayUrl;
     this.getToken = options.getToken;
     this.clientId = options.clientId ?? randomClientId();
+    this.capabilities = options.capabilities ?? [];
+    this.clientVersion = options.clientVersion;
     this.autoReconnect = options.autoReconnect ?? true;
     this.connectTimeoutMs = options.connectTimeoutMs;
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL;
@@ -433,14 +437,21 @@ export class GatewayMuxClient {
     if (this.declaredUnavailable)
       return Promise.reject(new Error('GatewayMuxClient is unavailable'));
     if (this._status === 'connected') return Promise.resolve();
-    this.intentionalDisconnect = false;
-    this.installBrowserListeners();
     const promise = new Promise<void>((resolve, reject) => {
       this.connectWaiters.push({ reject, resolve });
     });
+    this.ensureConnection();
+    return promise;
+  }
+
+  /** A channel already owns a lease via its subscription. Only explicit callers
+   * of connect() need a waiter that can outlive the last channel. */
+  private ensureConnection(): void {
+    if (this.declaredUnavailable) return;
+    this.intentionalDisconnect = false;
+    this.installBrowserListeners();
     // A pending backoff timer already owns the next attempt; don't bypass it.
     if (!this.ws && !this.connectInFlight && !this.reconnectTimer) void this.doConnect();
-    return promise;
   }
 
   /**
@@ -476,9 +487,7 @@ export class GatewayMuxClient {
       this.sendSubscribe(subscription);
     } else {
       subscription.notifyStatus(this.reconnectTimer ? 'reconnecting' : 'connecting');
-      this.connect().catch(() => {
-        // Surfaced through `auth_failed` / `error` listeners; nothing to do here.
-      });
+      this.ensureConnection();
     }
     return subscription;
   }
@@ -496,7 +505,7 @@ export class GatewayMuxClient {
         if (this.documentChannels.get(documentId) === handler) handler.onReady();
       });
     } else {
-      this.connect().catch(() => {});
+      this.ensureConnection();
     }
 
     return {
@@ -593,9 +602,19 @@ export class GatewayMuxClient {
 
   // ─── Connection logic ───
 
+  /** A token can settle in the microtask before the idle-close timer fires.
+   * A replacement subscription added synchronously still owns this dial. */
+  private finishTokenRequest(generation: number): boolean {
+    if (generation !== this.connectGeneration) return false;
+    this.connectInFlight = false;
+    if (!this.isIdle()) return true;
+    this.disconnect();
+    return false;
+  }
+
   private async doConnect(): Promise<void> {
     if (this.declaredUnavailable) return;
-    if (this.intentionalDisconnect || this.ws || this.connectInFlight) return;
+    if (this.intentionalDisconnect || this.ws || this.connectInFlight || this.isIdle()) return;
     const generation = ++this.connectGeneration;
     this.connectInFlight = true;
     this.clearReconnectTimer();
@@ -611,8 +630,7 @@ export class GatewayMuxClient {
     try {
       token = await this.getToken();
     } catch (error) {
-      if (generation !== this.connectGeneration) return;
-      this.connectInFlight = false;
+      if (!this.finishTokenRequest(generation)) return;
       this.listeners.emit(
         'error',
         error instanceof Error ? error : new Error('Failed to obtain gateway token'),
@@ -620,9 +638,7 @@ export class GatewayMuxClient {
       this.handleConnectionLost(undefined, true);
       return;
     }
-    // `disconnect()` or a newer attempt superseded this one while awaiting.
-    if (generation !== this.connectGeneration) return;
-    this.connectInFlight = false;
+    if (!this.finishTokenRequest(generation)) return;
 
     try {
       const ws = new WebSocket(this.buildWsUrl(token));
@@ -668,7 +684,10 @@ export class GatewayMuxClient {
   }
 
   private buildWsUrl(token: string): string {
-    const query = `token=${encodeURIComponent(token)}&clientId=${encodeURIComponent(this.clientId)}`;
+    const params = new URLSearchParams({ token, clientId: this.clientId });
+    if (this.clientVersion) params.set('clientVersion', this.clientVersion);
+    if (this.capabilities.length > 0) params.set('capabilities', this.capabilities.join(','));
+    const query = params.toString();
     // If the URL already has a ws/wss protocol, use it directly
     if (this.gatewayUrl.startsWith('ws://') || this.gatewayUrl.startsWith('wss://')) {
       return `${trimTrailingSlashes(this.gatewayUrl)}/v2/ws?${query}`;
@@ -921,8 +940,7 @@ export class GatewayMuxClient {
   private reconnectNow = (): void => {
     if (this.intentionalDisconnect || !this.autoReconnect) return;
     if (this.ws || this.connectInFlight) return;
-    if (!this.keepAlive && this.subscriptions.size === 0 && this.connectWaiters.length === 0)
-      return;
+    if (this.isIdle()) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     this.clearReconnectTimer();
     void this.doConnect();

@@ -51,7 +51,7 @@ const createService = (
     filterUnpublishedEvents: vi.fn((_operationId: string, events: AgentStreamEvent[]) => events),
     finish: vi.fn(async () => undefined),
     ingest: vi.fn(ingest),
-    markEventPublished: vi.fn(),
+    markEventPublished: vi.fn<(_operationId: string, event: AgentStreamEvent) => void>(),
     publishData: vi.fn((_operationId: string, e: AgentStreamEvent) => ({ ...e.data, wire: true })),
   };
   const service = new HeterogeneousAgentService({} as any, 'user-1', {
@@ -151,9 +151,7 @@ describe('heteroIngest publishing', () => {
 
     await expect(ingestBatch()).rejects.toThrow('XADD of event 1 failed');
 
-    const latched = persistenceHandler.markEventPublished.mock.calls.map(
-      ([, e]: [string, AgentStreamEvent]) => e.type,
-    );
+    const latched = persistenceHandler.markEventPublished.mock.calls.map(([, e]) => e.type);
     expect(latched).toEqual(['agent_runtime_end', 'stream_start', 'step_complete']);
   });
 
@@ -168,6 +166,9 @@ describe('heteroIngest publishing', () => {
 });
 
 describe('heteroIngest gateway push drain', () => {
+  // No step begins or calls a tool here, so the drain is the only work a batch can schedule.
+  const midStep = batch.slice(1);
+
   beforeEach(() => {
     scheduled.length = 0;
   });
@@ -182,7 +183,7 @@ describe('heteroIngest gateway push drain', () => {
       publishStreamEvent: vi.fn(async () => 'id'),
     });
 
-    const ack = await ingestBatch();
+    const ack = await ingestBatch(midStep);
 
     expect(ack.accepted).toBe(true);
     expect(drainPushes).not.toHaveBeenCalled();
@@ -196,11 +197,11 @@ describe('heteroIngest gateway push drain', () => {
 
   it('schedules no drain when nothing was published or the manager has none', async () => {
     const withoutDrain = createService({ publishStreamEvent: vi.fn(async () => 'id') });
-    await withoutDrain.ingestBatch();
+    await withoutDrain.ingestBatch(midStep);
 
     const nothingNew = createService({ drainPushes: vi.fn(), publishStreamEvent: vi.fn() });
     nothingNew.persistenceHandler.filterUnpublishedEvents.mockReturnValue([]);
-    await nothingNew.ingestBatch();
+    await nothingNew.ingestBatch(midStep);
 
     expect(scheduled).toHaveLength(0);
   });

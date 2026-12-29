@@ -1,7 +1,10 @@
 import { ChatInput } from '@lobehub/editor/react';
+import { toast } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { useStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { useDensity } from '@/styles/density';
 
 import { useConversationResourceAccess } from '../hooks/useConversationResourceAccess';
@@ -25,7 +28,9 @@ const InterventionBar = memo<InterventionBarProps>(({ interventions }) => {
   const [actionsPortalTarget, setActionsPortalTarget] = useState<HTMLDivElement | null>(null);
   const [approveAllLoading, setApproveAllLoading] = useState(false);
 
+  const { t } = useTranslation('chat');
   const approveAllToolCalls = useConversationStore((s) => s.approveAllToolCalls);
+  const stagedToolArguments = useStagedToolArguments();
   // Workspace topics are shared: a view-only member can be looking at a
   // teammate's run and must not drive its approvals — same gate the per-card
   // actions apply.
@@ -62,17 +67,20 @@ const InterventionBar = memo<InterventionBarProps>(({ interventions }) => {
     setApproveAllLoading(true);
     try {
       await approveAllToolCalls(batch.map((i) => i.toolMessageId));
+    } catch (error) {
+      console.error('[InterventionBar] approving the batch failed:', error);
+      toast.error(t('tool.intervention.submitFailed'));
     } finally {
       setApproveAllLoading(false);
     }
-  }, [approveAllLoading, approveAllToolCalls, batch]);
+  }, [approveAllLoading, approveAllToolCalls, batch, t]);
 
   if (!activeIntervention) return null;
 
   // Tabs still list every pending call so nothing is hidden; only the batch
   // action is scoped to the active turn.
   const hasMultipleCards = interventions.length > 1;
-  const canApproveBatch = canApproveInterventionBatch(batch);
+  const canApproveBatch = canApproveInterventionBatch(batch, stagedToolArguments);
 
   return (
     <ChatInput

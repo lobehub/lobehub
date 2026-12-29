@@ -101,7 +101,9 @@ it('rejects a replay declaration when its final definition differs from the comm
     }),
   });
   expect(create.mock.calls[0][0].tools).toHaveLength(2);
-  expect(create.mock.calls[0][0].messages.some((message) => message.role === 'system')).toBe(false);
+  expect(
+    create.mock.calls[0][0].messages.some((message: { role: string }) => message.role === 'system'),
+  ).toBe(false);
 });
 it('keeps the ordinary payload on an unverified compatible endpoint', async () => {
   const { runtime, create } = capture('https://proxy.example');
@@ -260,4 +262,28 @@ it.each([
   await runtime.chat(payload);
   await runtime.chat(payload, { getToolActivationContext: async () => delta });
   expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+});
+
+it('anchors the addition to a call whose ID another provider gave', async () => {
+  const id = 'functions.activateTools:0';
+  const { runtime, create } = capture();
+  const messages = next.messages.map((message) =>
+    message.role === 'tool'
+      ? { ...message, tool_call_id: id }
+      : message.tool_calls
+        ? { ...message, tool_calls: [{ ...message.tool_calls[0], id }] }
+        : message,
+  );
+  await runtime.chat(
+    { ...next, messages },
+    {
+      getToolActivationContext: async () => ({
+        ...delta,
+        additions: [{ ...delta.additions[0], afterToolCallId: id }],
+      }),
+    },
+  );
+  const [body] = create.mock.calls[0] as any;
+  expect(body.tools.map((item: any) => item.name)).toEqual(['activateTools']);
+  expect(body.messages.at(-1)).toMatchObject({ role: 'system' });
 });

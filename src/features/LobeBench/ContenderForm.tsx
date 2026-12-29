@@ -1,7 +1,17 @@
 'use client';
 
+import { isAlwaysThinkingClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import type { EvalRunChatConfig, LobeAgentChatConfig } from '@lobechat/types';
-import { Button, createModal, Flexbox, Input, Slider, Text, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  createModal,
+  Flexbox,
+  Input,
+  Slider,
+  Switch,
+  Text,
+  useModalContext,
+} from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { t as translate } from 'i18next';
 import { memo, useMemo, useState } from 'react';
@@ -29,7 +39,9 @@ interface ContenderFormProps {
 }
 
 /** The contender settings in a chatConfig patch from the model-params form; nothing else is sent. */
-const pickContenderSettings = (config: Partial<LobeAgentChatConfig>): EvalRunChatConfig =>
+const pickContenderSettings = (
+  config: Partial<LobeAgentChatConfig> & EvalRunChatConfig,
+): EvalRunChatConfig =>
   Object.fromEntries(
     CONTENDER_SETTING_KEYS.filter((key) => config[key] !== undefined && config[key] !== null).map(
       (key) => [key, config[key]],
@@ -45,6 +57,7 @@ const pickContenderSettings = (config: Partial<LobeAgentChatConfig>): EvalRunCha
  */
 const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel }) => {
   const { t } = useTranslation('eval');
+  const { t: tChat } = useTranslation('chat');
   const { close } = useModalContext();
   const [target, setTarget] = useState<{ model: string; provider: string } | undefined>(
     initial && { model: initial.model, provider: initial.provider },
@@ -56,6 +69,12 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
   const enabledModels = useAiInfraStore((s) => s.enabledChatModelList || []);
   const extendParams = useAiInfraStore((s) =>
     target ? aiModelSelectors.modelExtendParams(target.model, target.provider)(s) : undefined,
+  );
+
+  const hasAgentParams = !!extendParams?.some((param) => param !== 'preserveThinking');
+  const hasPreserveThinking = useAiInfraStore(
+    (s) =>
+      !!target && aiModelSelectors.isModelHasPreserveThinking(target.model, target.provider)(s),
   );
 
   const modelInfo = useMemo(() => {
@@ -79,8 +98,11 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
   };
   // A model with a reasoning switch runs with reasoning off until it is turned on
   // (the product default), so the contender says so instead of "default settings".
+  // A Claude model that always thinks has no such default.
   const chatConfig = pickContenderSettings({
-    ...(extendParams?.includes('enableReasoning') && { enableReasoning: false }),
+    ...(target &&
+      extendParams?.includes('enableReasoning') &&
+      !isAlwaysThinkingClaudeModel(target.model) && { enableReasoning: false }),
     ...settings,
   });
   const settingsLabel =
@@ -148,24 +170,40 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
           onChange={(value) => setTopP(value as number)}
         />
       </Flexbox>
-      {target && extendParams && extendParams.length > 0 && (
+      {target && (hasAgentParams || hasPreserveThinking) && (
         <Flexbox gap={6}>
           <Text weight={500}>{t('lobeBench.contender.modelSettings')}</Text>
           {/* The chat form reads its Agent from a chat input; this one edits no Agent. */}
-          <ChatInputStoreProvider createStore={() => createChatInputStore({ agentId: '' })}>
-            <ControlsForm
-              chatConfig={settings}
-              model={target.model}
-              provider={target.provider}
-              onChatConfigChange={async (patch) => {
-                // The form writes back what it was given; an unchanged value must not re-render it.
-                setSettings((previous) => {
-                  const next = { ...previous, ...pickContenderSettings(patch) };
-                  return isEqual(next, previous) ? previous : next;
-                });
-              }}
-            />
-          </ChatInputStoreProvider>
+          {hasAgentParams && (
+            <ChatInputStoreProvider createStore={() => createChatInputStore({ agentId: '' })}>
+              <ControlsForm
+                chatConfig={settings}
+                model={target.model}
+                provider={target.provider}
+                onChatConfigChange={async (patch) => {
+                  // The form writes back what it was given; an unchanged value must not re-render it.
+                  setSettings((previous) => {
+                    const next = { ...previous, ...pickContenderSettings(patch) };
+                    return isEqual(next, previous) ? previous : next;
+                  });
+                }}
+              />
+            </ChatInputStoreProvider>
+          )}
+          {/* In chat this is the user's setting for the model, so the form above has no control for it. */}
+          {hasPreserveThinking && (
+            <Flexbox horizontal align={'center'} justify={'space-between'}>
+              <Text>{tChat('extendParams.preserveThinking.title')}</Text>
+              <Switch
+                aria-label={tChat('extendParams.preserveThinking.title')}
+                checked={!!settings.preserveThinking}
+                size={'small'}
+                onChange={(preserveThinking) =>
+                  setSettings((previous) => ({ ...previous, preserveThinking }))
+                }
+              />
+            </Flexbox>
+          )}
         </Flexbox>
       )}
       <Flexbox gap={6}>

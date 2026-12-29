@@ -4,7 +4,7 @@ import { workspaceMembers, workspaces } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProjectModel } from '@/database/models/project';
+import { ProjectRepository } from '@/database/repositories/project';
 import { ProjectReviewService } from '@/server/services/projectReview';
 
 import { acceptanceRouter } from '../acceptance';
@@ -36,7 +36,7 @@ describe('acceptanceRouter on a site review', () => {
       { role: 'admin', userId: adminId, workspaceId: workspace.id },
       { role: 'member', userId: memberId, workspaceId: workspace.id },
     ]);
-    const project = await new ProjectModel(serverDB, ownerId, workspace.id).create({
+    const project = await new ProjectRepository(serverDB, ownerId, workspace.id).create({
       identifier: 'SITE',
       name: 'Fieldnotes site',
     });

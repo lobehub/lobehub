@@ -5,6 +5,7 @@ import type { RuleGroup } from '@/services/expertise';
 import {
   agentSectionsByCount,
   appendException,
+  archivedReasonKey,
   findMove,
   nextRunsSort,
   revisionAuthorKey,
@@ -33,6 +34,13 @@ describe('appendException', () => {
     expect(appendException('图表内部的间距不算\n打印样式不算', '打印样式不算')).toBe(
       '图表内部的间距不算\n打印样式不算',
     );
+  });
+});
+
+describe('archivedReasonKey', () => {
+  it('does not tell the reader they archived what the nightly upkeep did', () => {
+    expect(archivedReasonKey({ rejectedReason: 'unused' })).toBe('rules.archived.unused');
+    expect(archivedReasonKey({ rejectedReason: null })).toBe('rules.archived.byYou');
   });
 });
 

@@ -1,3 +1,6 @@
+/** Whether an id names a Claude model. Relays prefix it freely (`aws-claude-…`), so any mention counts. */
+export const isClaudeModel = (model: string): boolean => /claude/i.test(model);
+
 export type ClaudeModelIdSource = 'anthropic' | 'bedrock' | 'openRouter';
 export type ClaudeModelVersionSeparator = '-' | '.';
 
@@ -82,6 +85,14 @@ export const parseClaudeModelId = (model: string): ParsedClaudeModelId | undefin
   }
 };
 
+/**
+ * The id from `claude-` on, for relays that put their own prefix first (`aws-claude-…`), which
+ * `parseClaudeModelId` does not read. Everything about replayed thinking goes through this, so a
+ * renamed model is recognized when its reply is stored, replayed and checked, or in none of them.
+ */
+export const withoutClaudeIdPrefix = (model: string): string =>
+  model.slice(Math.max(0, model.toLowerCase().indexOf('claude-')));
+
 const hasMinorVersionAtLeast = (parsed: ParsedClaudeModelId, minorVersion: number): boolean =>
   parsed.minorVersion !== undefined && parsed.minorVersion >= minorVersion;
 
@@ -94,7 +105,9 @@ const inlineToolModels = new Set([
   'claude-opus-4-8',
   'claude-opus-5',
   'claude-opus-5-5',
+  'claude-opus-5-6',
   'claude-sonnet-5-5',
+  'claude-sonnet-5-6',
   'claude-haiku-5-5',
   'claude-fable-5',
   'claude-fable-5-1',
@@ -201,20 +214,32 @@ export const isAlwaysThinkingClaudeModel = (model: string): boolean => {
 };
 
 /**
- * `thinking.display` defaults to `omitted` on these models, so reasoning comes back as thinking
- * blocks with an empty `thinking` field (streaming emits no `thinking_delta`). Anything that
- * surfaces reasoning to users has to opt into `display: 'summarized'` explicitly.
- * @see https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display
+ * Claude 5 and later, and Opus 4.7 / 4.8: the models that changed the thinking contract. Opus 4.6,
+ * Sonnet 4.6 and earlier keep the old one.
  */
-export const isThinkingDisplayOmittedByDefaultModel = (model: string): boolean => {
+const isClaudeOpus47OrLater = (model: string): boolean => {
   const parsed = parseClaudeModelId(model);
   if (!parsed) return false;
 
   if (parsed.majorVersion >= 5) return true;
 
-  // Claude Opus 4.8 / 4.7; Opus 4.6 and earlier still default to `summarized`.
   return parsed.family === 'opus' && parsed.majorVersion === 4 && hasMinorVersionAtLeast(parsed, 7);
 };
+
+/**
+ * A manual budget — `thinking: {type: 'enabled', budget_tokens}` — returns a 400 on these models.
+ * `{type: 'adaptive'}` is their only way to turn thinking on.
+ * @see https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#supported-models
+ */
+export const rejectsManualThinkingBudget = isClaudeOpus47OrLater;
+
+/**
+ * `thinking.display` defaults to `omitted` on these models, so reasoning comes back as thinking
+ * blocks with an empty `thinking` field (streaming emits no `thinking_delta`). Anything that
+ * surfaces reasoning to users has to opt into `display: 'summarized'` explicitly.
+ * @see https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display
+ */
+export const isThinkingDisplayOmittedByDefaultModel = isClaudeOpus47OrLater;
 
 const CLAUDE_COMMON_EFFORT_LEVELS = new Set(['low', 'medium', 'high']);
 const CLAUDE_5_EFFORT_FAMILIES = ['fable', 'mythos', 'opus', 'sonnet'] as const;
@@ -352,4 +377,19 @@ export const shouldDropUnsupportedClaudeAssistantPrefill = (model: string): bool
   if (parsed.majorVersion >= 5) return true;
 
   return parsed.majorVersion === 4 && hasMinorVersionAtLeast(parsed, 6);
+};
+
+/**
+ * Models that check whether a replayed thinking block still matches the
+ * conversation before it: Opus, Sonnet and Haiku 5.5+, Fable and Mythos 5.1+.
+ * @see https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
+ */
+export const isPrefixCheckedClaudeModel = (model: string): boolean => {
+  const parsed = parseClaudeModelId(withoutClaudeIdPrefix(model));
+  if (!parsed) return false;
+
+  const since = isClaudeFamily(parsed, ['fable', 'mythos']) ? 1 : 5;
+  return (
+    parsed.majorVersion > 5 || (parsed.majorVersion === 5 && (parsed.minorVersion ?? 0) >= since)
+  );
 };

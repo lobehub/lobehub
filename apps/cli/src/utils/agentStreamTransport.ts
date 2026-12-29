@@ -1,6 +1,7 @@
 import type { AgentStreamEvent, OperationSubscription } from '@lobechat/agent-gateway-client';
 import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
 
+import { cliVersion } from '../pkg';
 import { log } from './logger';
 
 export interface AgentHistoryPage {
@@ -298,6 +299,7 @@ class GatewayWakeChannel implements WakeChannel {
       if (wsUrl.protocol === 'http:') wsUrl.protocol = 'ws:';
       else if (wsUrl.protocol === 'https:') wsUrl.protocol = 'wss:';
       wsUrl.searchParams.set('operationId', this.options.operationId);
+      wsUrl.searchParams.set('clientVersion', cliVersion);
       socket = new WebSocket(wsUrl.href);
     } catch (error) {
       this.reconnect(toError(error));
@@ -501,6 +503,7 @@ class MuxWakeChannel implements WakeChannel {
   connect() {
     if (this.stopped) return;
     const mux = new GatewayMuxClient({
+      clientVersion: cliVersion,
       // Same per-attempt bound as `/ws`: a token mint that hangs or a socket
       // that never gets `ready` is a failed dial, retried and counted toward
       // the fallback — mirrored member events only ever arrive on this wire.

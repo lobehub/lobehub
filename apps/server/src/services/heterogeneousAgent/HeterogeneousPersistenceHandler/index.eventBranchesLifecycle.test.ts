@@ -59,7 +59,7 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
       const asst = h.messages.get(h.assistantMessageId)!;
       expect(asst.error).toMatchObject({
         message: 'connection timeout',
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       });
     });
 

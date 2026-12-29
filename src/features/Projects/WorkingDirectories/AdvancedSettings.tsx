@@ -5,6 +5,7 @@ import { Button, Flexbox, Form, Text, toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ProjectArchivedChannels } from '@/business/client/channel/ProjectArchivedChannels';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import type { ProjectDetail } from '@/store/project';
@@ -20,8 +21,9 @@ type Project = ProjectDetail['project'];
 
 /**
  * Sites follow the project review role (the server checks it), so every member
- * sees them here. Linear sync and deleting the project need edit permission and
- * stay hidden from viewers; the destructive action comes last.
+ * sees them here, and the archived channels they can still read. Linear sync and
+ * deleting the project need edit permission and stay hidden from viewers; the
+ * destructive action comes last.
  */
 export function AdvancedSettings({ project }: { project: Project }) {
   const canManage = useCanManageProject();
@@ -29,6 +31,7 @@ export function AdvancedSettings({ project }: { project: Project }) {
   return (
     <Flexbox gap={32}>
       <SitesSettings projectId={project.id} />
+      <ProjectArchivedChannels projectId={project.id} />
       {canManage && <ManagementSettings project={project} />}
     </Flexbox>
   );

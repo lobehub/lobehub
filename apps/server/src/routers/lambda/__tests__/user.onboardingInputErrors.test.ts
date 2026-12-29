@@ -78,6 +78,7 @@ describe('userRouter onboarding input validation errors', () => {
       caller.reviseOnboardingUnderstanding({
         feedback: 'a'.repeat(MAX_UNDERSTANDING_FEEDBACK_LENGTH + 1),
         providerIds: ['gmail'],
+        responseLanguage: 'en-US',
         sessionId: 'session-1',
         topicId: 'topic-1',
       }),

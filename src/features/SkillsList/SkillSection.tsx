@@ -1,13 +1,4 @@
-import {
-  Accordion,
-  Center,
-  createStaticStyles,
-  Empty,
-  Flexbox,
-  Icon,
-  Spin,
-  Text,
-} from '@lobehub/ui';
+import { Accordion, Center, createStaticStyles, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { ChevronDownIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
@@ -220,11 +211,7 @@ const Body = memo<BodyProps>(
       );
     }
     if (isLoading) {
-      return (
-        <Center paddingBlock={12}>
-          <Spin size="middle" />
-        </Center>
-      );
+      return <SkeletonList rows={3} />;
     }
     if (isEmpty) {
       return (

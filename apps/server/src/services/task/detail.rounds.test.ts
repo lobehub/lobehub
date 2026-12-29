@@ -138,7 +138,7 @@ describe('TaskDetailService.getTaskDetail round trips', () => {
     expect(detail?.dependencies).toEqual([
       { dependsOn: 'T-5', dependsOnId: 'task_dep', name: 'Dep', type: 'blocks' },
     ]);
-    expect(detail?.subtasks.map((s) => s.identifier)).toEqual(['T-11']);
+    expect(detail?.subtasks?.map((s) => s.identifier)).toEqual(['T-11']);
   });
 
   it('does not read the task row again when the caller already has it', async () => {

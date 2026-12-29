@@ -16,6 +16,7 @@ export const BUILTIN_AGENT_SLUGS = {
   pageAgent: 'page-agent',
   selfFeedbackIntent: 'self-feedback-intent',
   selfReflection: 'self-reflection',
+  skillCurator: 'skill-curator',
   skillManagement: 'skill-management',
   taskAgent: 'task-agent',
   verifyAgent: 'verify-agent',

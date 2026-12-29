@@ -1,3 +1,4 @@
+import { isPreserveThinkingConfigurable } from '@lobechat/mecha/preserveThinking';
 import {
   ActionIcon,
   confirmModal,
@@ -63,6 +64,7 @@ const ModelItem = memo<ModelItemProps>(
     source,
     contextWindowTokens,
     abilities,
+    settings,
     type,
   }) => {
     const { t } = useTranslation(['modelProvider', 'components', 'models', 'common']);
@@ -117,22 +119,34 @@ const ModelItem = memo<ModelItemProps>(
       />
     ) : null;
 
+    const canEditModel = modelEditable && canManageProvider;
+    // Personal settings need no right to edit the model itself.
+    const hasPreferences =
+      type === 'chat' &&
+      isPreserveThinkingConfigurable({
+        extendParams: settings?.extendParams,
+        model: id,
+        provider: activeAiProvider ?? '',
+        reasoning: abilities?.reasoning,
+      });
+    const canConfigure = canEditModel || hasPreferences;
+
     const Actions =
-      modelEditable &&
+      (modelEditable || hasPreferences) &&
       ((style?: React.CSSProperties) => (
         <Flexbox horizontal className={stylex.props(styles.config).className} style={style}>
           <ActionIcon
-            disabled={!canManageProvider}
+            disabled={!canConfigure}
             icon={LucidePencil}
             size={'small'}
-            title={canManageProvider ? t('providerModels.item.config') : reason}
+            title={canConfigure ? t('providerModels.item.config') : reason}
             onClick={(e) => {
               e.stopPropagation();
-              if (!canManageProvider) return;
-              createModelConfigModal({ id, showDeployName });
+              if (!canConfigure) return;
+              createModelConfigModal({ id, preferencesOnly: !canEditModel, showDeployName });
             }}
           />
-          {source !== AiModelSourceEnum.Builtin && (
+          {modelEditable && source !== AiModelSourceEnum.Builtin && (
             <ActionIcon
               disabled={!canManageProvider}
               icon={TrashIcon}

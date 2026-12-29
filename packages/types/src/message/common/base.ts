@@ -51,6 +51,10 @@ export interface ChatErrorDispatchContext {
   agentType: string;
   /** The sender may not use the agent's device, so the run fell back to the cloud sandbox. */
   deviceAccessDenied?: boolean;
+  /** Machine code the sandbox service refused the spawn with, e.g. `ECONNRESET`. Never its text. */
+  errorCode?: string;
+  /** HTTP status of the refused spawn request. */
+  httpStatus?: number;
   /** Environment-variable name of a credential the sandbox reported missing — never its value. */
   missingCredential?: string;
   stage: 'sandbox_spawn';
@@ -74,6 +78,11 @@ export interface ChatMessageError {
   body?: any;
   /** Semantic bucket for slicing (auth / quota / capacity / …). */
   category?: string;
+  /**
+   * Finer code behind `type`: the raw device-gateway code of a failed dispatch, or the dedicated
+   * code of a refusal whose `type` stays the numeric 403 that shipped clients pick a card from.
+   */
+  code?: string;
   /** Whether this counts toward operational failure metrics. */
   countAsFailure?: boolean;
   /** Namespaced support reference, e.g. H2001 for an external agent. */
@@ -88,7 +97,7 @@ export interface ChatMessageError {
    */
   isFallback?: boolean;
   message?: string;
-  /** Stable `E<numericId>` reference for docs / support tickets. */
+  /** Digits of the stable `E1001` / `C2002` (Cloud-only) reference; `type` tells which series. */
   numericId?: number;
   /** Transport-level retryability hint. */
   retryable?: boolean;
@@ -101,6 +110,7 @@ export const ChatMessageErrorSchema = z.object({
   body: z.any().optional(),
   errorRef: z.string().optional(),
   category: z.string().optional(),
+  code: z.string().optional(),
   countAsFailure: z.boolean().optional(),
   httpStatus: z.number().optional(),
   isFallback: z.boolean().optional(),

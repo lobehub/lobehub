@@ -255,7 +255,7 @@ export async function invalidateBotAfterUpdate(
   // time — a flip needs a runtime stop so the reconcile pass reconnects with
   // the fresh capability. Same-presence keyword edits don't need it. Scoped
   // tightly to where that reconnect actually exists:
-  //  - only when the external message gateway is in use (local/Vercel
+  //  - only when the external message gateway is in use (in-process
   //    runtimes have no reconcile loop, a stop there is plain downtime — and
   //    they don't consume the capability anyway);
   //  - only for non-webhook modes (reconciliation skips webhook providers;
@@ -279,7 +279,7 @@ export async function invalidateBotAfterUpdate(
     monitoringFlipped;
 
   if (shouldStopRuntime) {
-    await service.stopClient(existing.platform, existing.applicationId, existing.userId);
+    await service.stopClient(existing.platform, existing.applicationId);
   }
 
   await getBotMessageRouter().invalidateBot(existing.platform, existing.applicationId);

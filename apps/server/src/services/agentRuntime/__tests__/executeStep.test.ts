@@ -1392,7 +1392,7 @@ describe('AgentRuntimeService.executeStep - error-path snapshot finalize ()', ()
     expect(failedStep).toBeDefined();
     expect(failedStep.events?.[0]).toMatchObject({ type: 'error' });
 
-    expect(snapshotStore.removePartial).toHaveBeenCalledWith('op-fatal-1');
+    expect(snapshotStore.removePartial).toHaveBeenCalledWith('op-fatal-1', []);
 
     dispatchSpy.mockRestore();
   });

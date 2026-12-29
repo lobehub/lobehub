@@ -33,7 +33,6 @@ import * as stylex from '@stylexjs/stylex';
 import {
   CheckIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   LoaderCircleIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -179,11 +178,15 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
 
     // The persisted id can be an opaque tuple (DeepSeek Harness). Show the
     // catalog label when it is loaded, otherwise derive a readable name.
-    const triggerModelLabel =
+    const resolvedModelLabel =
       currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
         ? t('heteroAgent.modelSelector.default')
         : (data?.models.find((item) => item.id === currentModel)?.label ??
           getModelLabel(currentModel, t('heteroAgent.modelSelector.default')));
+    const standaloneTriggerLabel =
+      currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
+        ? t('heteroAgent.modelSelector.defaultModel')
+        : resolvedModelLabel;
 
     const handleOpenChangeComplete = useCallback(
       (nextOpen: boolean) => {
@@ -198,10 +201,10 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
         {...stylex.props(styles.trigger, disabled && styles.triggerDisabled)}
         aria-label={t('heteroAgent.cliModel.ariaLabel', {
           name: agentName,
-          model: triggerModelLabel,
+          model: resolvedModelLabel,
         })}
       >
-        <span {...stylex.props(styles.triggerLabel)}>{triggerModelLabel}</span>
+        <span {...stylex.props(styles.triggerLabel)}>{standaloneTriggerLabel}</span>
         <Icon icon={ChevronDownIcon} />
       </div>
     );
@@ -348,11 +351,9 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
                 </DropdownMenuItemLabel>
               )}
               <DropdownMenuItemExtra className={stylex.props(styles.submenuMeta).className}>
-                {triggerModelLabel}
+                {resolvedModelLabel}
               </DropdownMenuItemExtra>
-              <DropdownMenuSubmenuArrow>
-                <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} />
-              </DropdownMenuSubmenuArrow>
+              <DropdownMenuSubmenuArrow />
             </DropdownMenuItemContent>
           </DropdownMenuSubmenuTrigger>
           <DropdownMenuPortal>

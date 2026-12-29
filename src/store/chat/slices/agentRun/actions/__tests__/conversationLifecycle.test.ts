@@ -118,7 +118,7 @@ afterEach(() => {
 // Helper to create context for testing
 const createTestContext = (agentId: string = TEST_IDS.SESSION_ID) => ({
   agentId,
-  topicId: null,
+  topicId: null as string | null,
   threadId: null,
 });
 
@@ -1888,7 +1888,7 @@ describe('ConversationLifecycle actions', () => {
             loaded = true;
           },
         );
-        vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({
+        vi.spyOn(aiModelSelectors, 'modelReasoningPin').mockReturnValue(() => ({
           reasoningEffort: 'high',
         }));
         const newTopicId = TEST_IDS.NEW_TOPIC_ID;

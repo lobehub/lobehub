@@ -48,6 +48,8 @@ export interface HeterogeneousAgentStatusGuideProps {
   schedule?: HeterogeneousAgentScheduleState;
   /** Continue a rate-limited run on another account; shown in place of the hand-off action. */
   switchAccountAction?: ReactNode;
+  /** Buy a larger allowance than the one a rate-limited run used up; shown first. */
+  upgradeAction?: ReactNode;
   variant?: HeterogeneousAgentStatusGuideVariant;
   /**
    * Present when the missing directory is a deleted worktree the conversation
@@ -79,6 +81,7 @@ export interface HeterogeneousAgentGuideStateProps {
   onRetry?: () => void;
   schedule?: HeterogeneousAgentScheduleState;
   switchAccountAction?: ReactNode;
+  upgradeAction?: ReactNode;
   variant: HeterogeneousAgentStatusGuideVariant;
   workingDirectoryReset?: HeterogeneousAgentWorkingDirectoryResetState;
 }

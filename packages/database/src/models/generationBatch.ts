@@ -224,6 +224,13 @@ export class GenerationBatchModel {
         ]);
 
         const batchUser = (batch as GenerationBatchWithGenerations & { user?: BatchUser }).user;
+        const requestedModelId = batch.generations
+          .map((gen) => {
+            const raw = (gen.asyncTask?.metadata as { requestedModelId?: unknown } | null)
+              ?.requestedModelId;
+            return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
+          })
+          .find(Boolean);
         return {
           config,
           createdAt: batch.createdAt,
@@ -239,6 +246,7 @@ export class GenerationBatchModel {
           model: batch.model,
           prompt: batch.prompt,
           provider: batch.provider,
+          ...(requestedModelId ? { requestedModelId } : {}),
           width: batch.width,
         };
       }),
@@ -313,8 +321,7 @@ export class GenerationBatchModel {
     const last = page.at(-1);
     return {
       items,
-      nextCursor:
-        rows.length > limit && last ? { createdAt: last.createdAt, id: last.id } : null,
+      nextCursor: rows.length > limit && last ? { createdAt: last.createdAt, id: last.id } : null,
     };
   }
 

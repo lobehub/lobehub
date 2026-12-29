@@ -572,13 +572,17 @@ const gatherAgentManagementContext = async (
   }
 
   if (isEnabled) {
-    const [enabledProviders, customPlugins] = await Promise.all([
+    const [enabledProviders, customPlugins, gatedToolIds] = await Promise.all([
       attempt('enabledProviders', () => providers.listEnabledProviders?.()),
       attempt('customPlugins', () => providers.listCustomPlugins?.()),
+      attempt('gatedTools', () => providers.listGatedToolIds?.()),
     ]);
     context = {
       ...context,
-      availablePlugins: [...listAvailablePlugins(request.features), ...(customPlugins ?? [])],
+      availablePlugins: [
+        ...listAvailablePlugins(request.features, new Set(gatedToolIds)),
+        ...(customPlugins ?? []),
+      ],
       availableProviders: prioritizeDefaultProvider(enabledProviders ?? []).slice(
         0,
         AVAILABLE_PROVIDERS_LIMIT,

@@ -4,6 +4,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, timeAgo, truncate } from '../utils/format';
 import { log } from '../utils/logger';
 import { uploadLocalFile } from '../utils/uploadLocalFile';
@@ -224,48 +225,60 @@ export function registerKbCommand(program: Command) {
       console.log(`${pc.green('✓')} Deleted knowledge base ${pc.bold(id)}`);
     });
 
-  // ── add-files ─────────────────────────────────────────
+  // ── file ──────────────────────────────────────────────
 
-  kb.command('add-files <knowledgeBaseId>')
-    .description('Add files to a knowledge base')
-    .requiredOption('--ids <ids...>', 'File IDs to add')
-    .action(async (knowledgeBaseId: string, options: { ids: string[] }) => {
-      const client = await getTrpcClient();
-      await client.knowledgeBase.addFilesToKnowledgeBase.mutate({
-        ids: options.ids,
-        knowledgeBaseId,
-      });
-      console.log(
-        `${pc.green('✓')} Added ${options.ids.length} file(s) to knowledge base ${pc.bold(knowledgeBaseId)}`,
-      );
-    });
+  const kbFile = kb.command('file').description('Manage files in a knowledge base');
 
-  // ── remove-files ──────────────────────────────────────
+  registerCommandWithAliases(
+    kbFile,
+    'add <knowledgeBaseId>',
+    (cmd) =>
+      cmd
+        .description('Add files to a knowledge base')
+        .requiredOption('--ids <ids...>', 'File IDs to add')
+        .action(async (knowledgeBaseId: string, options: { ids: string[] }) => {
+          const client = await getTrpcClient();
+          await client.knowledgeBase.addFilesToKnowledgeBase.mutate({
+            ids: options.ids,
+            knowledgeBaseId,
+          });
+          console.log(
+            `${pc.green('✓')} Added ${options.ids.length} file(s) to knowledge base ${pc.bold(knowledgeBaseId)}`,
+          );
+        }),
+    [{ nameAndArgs: 'add-files <knowledgeBaseId>', parent: kb }],
+  );
 
-  kb.command('remove-files <knowledgeBaseId>')
-    .description('Remove files from a knowledge base')
-    .requiredOption('--ids <ids...>', 'File IDs to remove')
-    .option('--yes', 'Skip confirmation prompt')
-    .action(async (knowledgeBaseId: string, options: { ids: string[]; yes?: boolean }) => {
-      if (!options.yes) {
-        const confirmed = await confirm(
-          `Remove ${options.ids.length} file(s) from knowledge base?`,
-        );
-        if (!confirmed) {
-          console.log('Cancelled.');
-          return;
-        }
-      }
+  registerCommandWithAliases(
+    kbFile,
+    'remove <knowledgeBaseId>',
+    (cmd) =>
+      cmd
+        .description('Remove files from a knowledge base')
+        .requiredOption('--ids <ids...>', 'File IDs to remove')
+        .option('--yes', 'Skip confirmation prompt')
+        .action(async (knowledgeBaseId: string, options: { ids: string[]; yes?: boolean }) => {
+          if (!options.yes) {
+            const confirmed = await confirm(
+              `Remove ${options.ids.length} file(s) from knowledge base?`,
+            );
+            if (!confirmed) {
+              console.log('Cancelled.');
+              return;
+            }
+          }
 
-      const client = await getTrpcClient();
-      await client.knowledgeBase.removeFilesFromKnowledgeBase.mutate({
-        ids: options.ids,
-        knowledgeBaseId,
-      });
-      console.log(
-        `${pc.green('✓')} Removed ${options.ids.length} file(s) from knowledge base ${pc.bold(knowledgeBaseId)}`,
-      );
-    });
+          const client = await getTrpcClient();
+          await client.knowledgeBase.removeFilesFromKnowledgeBase.mutate({
+            ids: options.ids,
+            knowledgeBaseId,
+          });
+          console.log(
+            `${pc.green('✓')} Removed ${options.ids.length} file(s) from knowledge base ${pc.bold(knowledgeBaseId)}`,
+          );
+        }),
+    [{ nameAndArgs: 'remove-files <knowledgeBaseId>', parent: kb }],
+  );
 
   // ── mkdir ───────────────────────────────────────────
 
@@ -285,32 +298,42 @@ export function registerKbCommand(program: Command) {
       console.log(`${pc.green('✓')} Created folder ${pc.bold((result as any).id)}`);
     });
 
-  // ── create-doc ──────────────────────────────────────
+  // ── doc ─────────────────────────────────────────────
 
-  kb.command('create-doc <knowledgeBaseId>')
-    .description('Create a document in a knowledge base')
-    .requiredOption('-t, --title <title>', 'Document title')
-    .option('-c, --content <content>', 'Document content (text)')
-    .option('--parent <parentId>', 'Parent folder ID')
-    .action(
-      async (
-        knowledgeBaseId: string,
-        options: { content?: string; parent?: string; title: string },
-      ) => {
-        const client = await getTrpcClient();
-        const buildUrl = await resolveAppUrlBuilder(client);
-        const result = await client.document.createDocument.mutate({
-          content: options.content,
-          fileType: 'custom/document',
-          knowledgeBaseId,
-          parentId: options.parent,
-          title: options.title,
-        });
-        const url = buildUrl(resourcePath.document({ id: (result as any).id, knowledgeBaseId })!);
-        console.log(`${pc.green('✓')} Created document ${pc.bold((result as any).id)}`);
-        console.log(`${pc.bold('document')}: ${url}`);
-      },
-    );
+  const kbDoc = kb.command('doc').description('Manage documents in a knowledge base');
+
+  registerCommandWithAliases(
+    kbDoc,
+    'create <knowledgeBaseId>',
+    (cmd) =>
+      cmd
+        .description('Create a document in a knowledge base')
+        .requiredOption('-t, --title <title>', 'Document title')
+        .option('-c, --content <content>', 'Document content (text)')
+        .option('--parent <parentId>', 'Parent folder ID')
+        .action(
+          async (
+            knowledgeBaseId: string,
+            options: { content?: string; parent?: string; title: string },
+          ) => {
+            const client = await getTrpcClient();
+            const buildUrl = await resolveAppUrlBuilder(client);
+            const result = await client.document.createDocument.mutate({
+              content: options.content,
+              fileType: 'custom/document',
+              knowledgeBaseId,
+              parentId: options.parent,
+              title: options.title,
+            });
+            const url = buildUrl(
+              resourcePath.document({ id: (result as any).id, knowledgeBaseId })!,
+            );
+            console.log(`${pc.green('✓')} Created document ${pc.bold((result as any).id)}`);
+            console.log(`${pc.bold('document')}: ${url}`);
+          },
+        ),
+    [{ nameAndArgs: 'create-doc <knowledgeBaseId>', parent: kb }],
+  );
 
   // ── move ────────────────────────────────────────────
 

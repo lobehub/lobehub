@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceChannel, DeviceListItem } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,9 +7,16 @@ import {
   getTerminalConnection,
 } from './availability';
 
+const channel = (name: string): DeviceChannel => ({
+  channel: name,
+  connectedAt: '',
+  hostname: null,
+  platform: null,
+});
+
 const device = (overrides: Partial<DeviceListItem> = {}) =>
   ({
-    channels: [{ channel: 'cli' }],
+    channels: [channel('cli')],
     deviceId: 'dev-1',
     lastSeen: '',
     online: true,
@@ -29,12 +36,12 @@ describe('getTerminalAvailability', () => {
 
   it('tells a desktop without terminal support apart from an offline device', () => {
     // An older desktop connects but does not advertise the terminal capability.
-    expect(getTerminalAvailability(device({ channels: [{ channel: 'desktop' }] }), 'ready')).toBe(
+    expect(getTerminalAvailability(device({ channels: [channel('desktop')] }), 'ready')).toBe(
       'unsupported',
     );
     expect(
       getTerminalAvailability(
-        device({ channels: [{ channel: 'desktop' }], metadata: { terminal: '1' } }),
+        device({ channels: [channel('desktop')], metadata: { terminal: '1' } }),
         'ready',
       ),
     ).toBe('ready');

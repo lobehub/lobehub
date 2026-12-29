@@ -15,17 +15,13 @@ export type LabStage = 'alpha' | 'beta';
  */
 type LabFeatureI18nKey =
   | 'agentGraphConfig'
-  | 'agentIdentity'
-  | 'artifactDeployment'
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
-  | 'deviceTunnel'
-  | 'evalCapture'
+  | 'deviceStreaming'
+  | 'harnessSettings'
   | 'imessage'
-  | 'oauthApps'
   | 'pageCollab'
-  | 'projects'
   | 'selfLearning'
   | 'topicBugReport';
 
@@ -58,15 +54,15 @@ export interface LabFeatureItem {
 
 const ALL_LAB_FEATURES: LabFeatureItem[] = [
   {
-    flag: 'enableAgentGraphConfig',
-    i18nKey: 'agentGraphConfig',
-    searchKeywords: ['agent graph', 'graph runtime'],
+    flag: 'showHarnessSettings',
+    i18nKey: 'harnessSettings',
+    searchKeywords: ['agent harness', 'execution engine', 'topic'],
     stage: 'alpha',
   },
   {
-    flag: 'enableAgentIdentity',
-    i18nKey: 'agentIdentity',
-    searchKeywords: ['agent identity', 'agent mail', 'inbox', 'address'],
+    flag: 'enableAgentGraphConfig',
+    i18nKey: 'agentGraphConfig',
+    searchKeywords: ['agent graph', 'graph runtime'],
     stage: 'alpha',
   },
   {
@@ -85,41 +81,11 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableEvalCapture',
-    i18nKey: 'evalCapture',
-    searchKeywords: ['eval', 'test case', 'capture', 'regression', 'benchmark'],
-    stage: 'alpha',
-  },
-  {
     businessOnly: true,
     flag: 'enableTopicBugReport',
     i18nKey: 'topicBugReport',
     searchKeywords: ['bug', 'report', 'feedback', 'issue', 'support'],
     stage: 'alpha',
-  },
-  {
-    flag: 'enableDeviceTunnel',
-    i18nKey: 'deviceTunnel',
-    searchKeywords: ['tunnel', 'port forwarding', 'dev server', 'localhost'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableProjects',
-    i18nKey: 'projects',
-    searchKeywords: ['project', 'workspace'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableOAuthApps',
-    i18nKey: 'oauthApps',
-    searchKeywords: ['oauth', 'oauth apps'],
-    stage: 'beta',
-  },
-  {
-    flag: 'enableArtifactDeployment',
-    i18nKey: 'artifactDeployment',
-    searchKeywords: ['artifact', 'deploy', 'publish'],
-    stage: 'beta',
   },
   {
     businessOnly: true,
@@ -134,6 +100,13 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     flag: 'enableDesktopSplitView',
     i18nKey: 'desktopSplitView',
     searchKeywords: ['split view', 'split tab'],
+    stage: 'alpha',
+  },
+  {
+    desktopOnly: true,
+    flag: 'enableDeviceStreaming',
+    i18nKey: 'deviceStreaming',
+    searchKeywords: ['remote view', 'screen sharing', 'simulator', 'streaming', 'remote desktop'],
     stage: 'alpha',
   },
   {

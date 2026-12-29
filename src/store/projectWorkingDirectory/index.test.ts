@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { realtimeHub } from '@/libs/realtime';
 import { mutate, useClientDataSWR } from '@/libs/swr';
 import { projectWorkingDirectoryService } from '@/services/projectWorkingDirectory';
 
@@ -157,6 +158,33 @@ describe('projectWorkingDirectory store', () => {
       expect(syncCall()?.[2]).toMatchObject({ refreshInterval: PROJECT_TOPICS_POLL_INTERVAL });
     });
 
+    it('re-reads when a run ends while a conversation is in flight', () => {
+      const subscribe = vi.spyOn(realtimeHub, 'subscribe');
+      const swrMutate = vi.fn();
+      vi.mocked(useClientDataSWR).mockReturnValue({
+        isValidating: false,
+        mutate: swrMutate,
+      } as any);
+      useProjectDirectoryStore.setState({
+        projectTopicsMap: { 'project-1': [{ status: 'running' } as any] },
+      });
+      renderHook(() => useProjectDirectoryStore.getState().useFetchProjectTopics('project-1'));
+
+      const listening = subscribe.mock.calls.find(([topic]) => topic.kind === 'operation');
+      expect(listening).toBeDefined();
+      listening![1]({ kind: 'resync' });
+      expect(swrMutate).toHaveBeenCalled();
+    });
+
+    it('does not listen to runs while nothing is in flight', () => {
+      const subscribe = vi.spyOn(realtimeHub, 'subscribe');
+      useProjectDirectoryStore.setState({
+        projectTopicsMap: { 'project-1': [{ status: 'completed' } as any] },
+      });
+      renderTopicList();
+      expect(subscribe.mock.calls.some(([topic]) => topic.kind === 'operation')).toBe(false);
+    });
+
     it('does not poll before anything is loaded', () => {
       renderTopicList();
 
@@ -257,7 +285,11 @@ describe('projectWorkingDirectory store', () => {
 });
 
 describe('findProjectDirectory', () => {
-  const stale = { id: 'dir-1', permission: 'read', projectId: 'project-1' } as ProjectDirectory;
+  const stale = {
+    id: 'dir-1',
+    permission: 'read',
+    projectId: 'project-1',
+  } as unknown as ProjectDirectory;
   const fresh = { ...stale, permission: 'readWrite' } as ProjectDirectory;
 
   afterEach(() => {

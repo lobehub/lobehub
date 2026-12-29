@@ -33,7 +33,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 
 const userId = 'work-artboard-share-user';
 const projectId = 'prj_work_artboard_share';
-const caller = () => workRouter.createCaller({ serverDB, userId });
+const caller = () => workRouter.createCaller({ userId });
 
 const publishedArtboardWork = async (publisherUserId = userId) => {
   const board = await new ArtboardModel(serverDB, userId).create({
@@ -94,5 +94,41 @@ describe('workRouter.deleteWork · published artboard', () => {
     expect(unpublishCanvasSite).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'work-artboard-share-publisher' }),
     );
+  });
+});
+
+describe('workRouter.registerArtboard', () => {
+  const provenance = {
+    changeType: 'created' as const,
+    rootOperationId: 'op_1',
+    toolIdentifier: 'builtin-artboard',
+    toolName: 'createArtboard',
+  };
+
+  it('registers a board from its own row, ignoring a title or project the client sends', async () => {
+    const board = await new ArtboardModel(serverDB, userId).create({
+      projectId,
+      title: '头像风格',
+    });
+
+    const work = await caller().registerArtboard({
+      ...provenance,
+      artboardId: board.id,
+      projectId: 'prj_someone_else',
+      title: 'Forged',
+    } as Parameters<ReturnType<typeof caller>['registerArtboard']>[0]);
+
+    expect(work).toMatchObject({ resourceId: board.id, title: '头像风格', type: 'artboard' });
+  });
+
+  it("refuses a board the caller cannot open, so nobody lists another person's work", async () => {
+    const other = 'work-artboard-other-user';
+    await serverDB.insert(users).values({ id: other });
+    const board = await new ArtboardModel(serverDB, other).create({ title: 'Private' });
+
+    await expect(
+      caller().registerArtboard({ ...provenance, artboardId: board.id }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await new WorkModel(serverDB, userId).findArtboardWork(board.id)).toBeNull();
   });
 });

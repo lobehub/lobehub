@@ -57,6 +57,7 @@ vi.mock('react-i18next', () => ({
 
 const failedSong = (detail: string): Generation => ({
   asset: null,
+  asyncTaskId: 'task-1',
   createdAt: new Date(),
   id: 'gen-1',
   seed: null,

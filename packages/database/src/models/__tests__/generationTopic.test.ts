@@ -419,11 +419,11 @@ describe('GenerationTopicModel', () => {
       const query = serverDB.query.generationTopics.findFirst.bind(serverDB.query.generationTopics);
       const spy = vi
         .spyOn(serverDB.query.generationTopics, 'findFirst')
-        .mockImplementationOnce(async (...args) => {
+        .mockImplementationOnce((async (...args: Parameters<typeof query>) => {
           const snapshot = await query(...args);
           await serverDB.delete(generationTopics).where(eq(generationTopics.id, topic.id));
           return snapshot;
-        });
+        }) as unknown as typeof query);
       try {
         await expect(generationTopicModel.delete(topic.id)).resolves.toBeUndefined();
       } finally {
@@ -775,14 +775,18 @@ describe('GenerationTopicModel guards', () => {
       provider: 'test-provider',
       userId,
     });
-    await serverDB
-      .insert(generations)
-      .values({ asset: { url: 'image.png' }, generationBatchId: 'guard-batch', userId });
+    await serverDB.insert(generations).values({
+      asset: { type: 'image', url: 'image.png' },
+      generationBatchId: 'guard-batch',
+      userId,
+    });
 
     const result = await generationTopicModel.delete(topic.id);
 
     expect(result?.deletedTopic.id).toBe(topic.id);
     expect(result?.deletedTopic.coverUrl).toBeNull();
-    expect(result?.generations).toEqual([{ asset: { url: 'image.png' }, fileId: null }]);
+    expect(result?.generations).toEqual([
+      { asset: { type: 'image', url: 'image.png' }, fileId: null },
+    ]);
   });
 });

@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS "channel_credential_grants_live_scope_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "channel_credential_grants_live_scope_unique" ON "channel_credential_grants" USING btree ("grantor_id",coalesce("requester_id" = "grantor_id", false),coalesce("workspace_id", ''),"agent_id","key","scope",coalesce("channel_id", ''),coalesce("thread_id", '')) WHERE "channel_credential_grants"."revoked_at" IS NULL AND "channel_credential_grants"."scope" <> 'once';

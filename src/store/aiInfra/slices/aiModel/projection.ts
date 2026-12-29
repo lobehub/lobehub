@@ -1,6 +1,11 @@
-import type { AiModelReasoningConfig, AiProviderModelListItem } from 'model-bank';
+import type { AiModelChatConfig, AiProviderModelListItem } from 'model-bank';
 
-import { arrayEntity, defineReplica, identityOnlyScope, type ReplicaEntityAdapter } from '@/libs/replica';
+import {
+  arrayEntity,
+  defineReplica,
+  identityOnlyScope,
+  type ReplicaEntityAdapter,
+} from '@/libs/replica';
 
 import { modelReasoningConfigKey } from './initialState';
 
@@ -35,7 +40,7 @@ export interface AiModelReasoningConfigParams {
  * (`{ value: undefined }`) stays a confirmed value instead of an absent entry.
  */
 export interface AiModelReasoningConfigEntry {
-  value?: AiModelReasoningConfig;
+  value?: AiModelChatConfig;
 }
 
 /**

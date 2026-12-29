@@ -253,7 +253,11 @@ describe('ProjectModel coverage', () => {
       const taken = new ProjectIdentifierTakenError('LOBE');
 
       await expect(
-        new ProjectModel(failingDB(taken), userId).create({ identifier: 'LOBE', name: 'Taken' }),
+        new ProjectModel(failingDB(taken), userId).create({
+          coordinatorAgentId: 'agent-1',
+          identifier: 'LOBE',
+          name: 'Taken',
+        }),
       ).rejects.toBe(taken);
     });
 
@@ -268,6 +272,7 @@ describe('ProjectModel coverage', () => {
 
       await expect(
         new ProjectModel(failingDB(driverError), userId).create({
+          coordinatorAgentId: 'agent-1',
           identifier: ' lobe ',
           name: 'Duplicate',
         }),

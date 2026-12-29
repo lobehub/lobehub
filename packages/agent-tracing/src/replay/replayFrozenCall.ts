@@ -8,6 +8,7 @@ import {
   type FrozenCall,
   type ModelTarget,
 } from './payload';
+import { goReplayRequest, replayChatUrl, type ReplayUsage, replayUsage } from './transport';
 
 const JUDGE_THRESHOLD = 0.6;
 
@@ -15,14 +16,16 @@ export interface ReplayAttempt {
   content: string;
   durationMs: number;
   error?: string;
-  judge?: { passed: boolean; reason?: string; score: number };
+  judge?: { passed: boolean; reason?: string; score: number; usage?: ReplayUsage };
   model: string;
   toolCalls: Array<{ arguments?: string; name: string }>;
-  usage?: { completionTokens?: number; promptTokens?: number };
+  usage?: ReplayUsage;
 }
 
 /** How a caller reaches `/webapi/chat/<provider>` — CLIs differ only in auth. */
 export interface ReplayConnection {
+  /** Transport to use; defaults to the global `fetch`. */
+  fetch?: typeof fetch;
   headers: Record<string, string>;
   serverUrl: string;
 }
@@ -49,14 +52,16 @@ export const replayFrozenCall = async ({
   temperature,
   withTools = true,
 }: ReplayFrozenCallParams): Promise<ReplayAttempt> => {
-  const request = buildReplayRequest({ call, maxTokens, target, temperature, withTools });
   const startedAt = Date.now();
 
+  const fetchImpl = connection.fetch ?? fetch;
   try {
-    const res = await fetch(`${connection.serverUrl}/webapi/chat/${target.provider}`, {
+    const request = buildReplayRequest({ call, maxTokens, target, temperature, withTools });
+    const res = await fetchImpl(replayChatUrl(connection.serverUrl, target.provider), {
       body: JSON.stringify(request),
       headers: connection.headers,
       method: 'POST',
+      ...(call.byGo && goReplayRequest),
     });
 
     if (!res.ok) {
@@ -78,10 +83,12 @@ export const replayFrozenCall = async ({
       durationMs: Date.now() - startedAt,
       model: target.label,
       toolCalls: extractToolCalls(body),
-      usage: {
-        completionTokens: body?.usage?.completion_tokens,
-        promptTokens: body?.usage?.prompt_tokens,
-      },
+      usage: call.byGo
+        ? replayUsage(body?.usage)
+        : {
+            completionTokens: body?.usage?.completion_tokens,
+            promptTokens: body?.usage?.prompt_tokens,
+          },
     };
   } catch (error) {
     return {
@@ -96,6 +103,8 @@ export const replayFrozenCall = async ({
 
 export interface JudgeReplayParams {
   actual: string;
+  /** The judged call was recorded by the Go engine: report what the judge used. */
+  byGo?: boolean;
   connection: ReplayConnection;
   criteria: string;
   /** Reference output, shown to the judge as `[Expected]`. */
@@ -114,7 +123,9 @@ export const judgeReplay = async ({
   criteria,
   expected,
   judgeModel,
+  byGo,
 }: JudgeReplayParams): Promise<ReplayAttempt['judge']> => {
+  let usage: ReplayUsage | undefined;
   const result = await match(
     {
       actual,
@@ -129,8 +140,20 @@ export const judgeReplay = async ({
         weight: 1,
       },
     },
-    createJudgeContext({ ...connection, judgeModel }),
+    createJudgeContext({
+      ...connection,
+      judgeModel,
+      byGo,
+      reportUsage: (value) => {
+        if (byGo) usage = value;
+      },
+    }),
   );
 
-  return { passed: result.passed, reason: result.reason, score: result.score };
+  return {
+    passed: result.passed,
+    reason: result.reason,
+    score: result.score,
+    ...(usage ? { usage } : {}),
+  };
 };

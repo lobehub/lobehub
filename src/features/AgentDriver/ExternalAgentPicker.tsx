@@ -33,6 +33,7 @@ import { useAgentScan } from '@/features/ConnectAgent/useAgentScan';
 import { useDeviceList } from '@/store/device';
 
 import { pickableExternalAgentDevices } from './pickableDevices';
+import { getTileStyle } from './tileStyle';
 
 /** The external agent a person picked, ready for the driver switch. */
 export interface ExternalAgentPick {
@@ -84,15 +85,8 @@ const OptionTile = memo<{
     aria-disabled={disabled}
     gap={10}
     role={'radio'}
+    style={getTileStyle({ disabled, selected })}
     tabIndex={disabled ? -1 : 0}
-    style={{
-      background: selected ? cssVar.colorFillTertiary : 'transparent',
-      border: `1px solid ${selected ? cssVar.colorText : cssVar.colorBorderSecondary}`,
-      borderRadius: 10,
-      cursor: disabled ? 'not-allowed' : 'pointer',
-      opacity: disabled ? 0.5 : 1,
-      padding: '10px 12px',
-    }}
     onClick={() => {
       if (!disabled) onChoose();
     }}

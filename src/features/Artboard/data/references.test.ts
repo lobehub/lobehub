@@ -32,7 +32,7 @@ const board = buildBoardModel(
     phase: 'discuss',
     revision: 1,
   } as unknown as ArtboardItem,
-  {},
+  null,
 );
 
 describe('boardReference', () => {

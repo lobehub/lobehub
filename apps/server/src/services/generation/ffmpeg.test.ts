@@ -49,17 +49,7 @@ describe('execFfmpeg', () => {
     ).rejects.toMatchObject({ code: 1, stderr: 'Duration: 00:00:05.00' });
   });
 
-  it('tells a Vercel deployment to deploy with Docker when ffmpeg is missing', async () => {
-    vi.stubEnv('VERCEL', '1');
-    vi.stubEnv('FFMPEG_PATH', MISSING_FFMPEG);
-
-    await expect(execFfmpeg(['-version'])).rejects.toThrow(
-      'Vercel deployments do not include it. Deploy LobeHub with Docker',
-    );
-  });
-
-  it('tells other hosts to install ffmpeg or set FFMPEG_PATH when it is missing', async () => {
-    vi.stubEnv('VERCEL', undefined);
+  it('tells the host to install ffmpeg or set FFMPEG_PATH when it is missing', async () => {
     vi.stubEnv('FFMPEG_PATH', MISSING_FFMPEG);
 
     const error = await execFfmpeg(['-version']).catch((error: Error) => error);
@@ -78,12 +68,11 @@ describe('assertFfmpegAvailable', () => {
   });
 
   it('rejects while ffmpeg is missing and remembers only a successful check', async () => {
-    vi.stubEnv('VERCEL', '1');
     vi.stubEnv('FFMPEG_PATH', MISSING_FFMPEG);
 
-    await expect(assertFfmpegAvailable()).rejects.toThrow('Deploy LobeHub with Docker');
+    await expect(assertFfmpegAvailable()).rejects.toThrow('deploy LobeHub with Docker');
     // A failed check is not remembered: the next call tries again.
-    await expect(assertFfmpegAvailable()).rejects.toThrow('Deploy LobeHub with Docker');
+    await expect(assertFfmpegAvailable()).rejects.toThrow('deploy LobeHub with Docker');
 
     // A stand-in that accepts `ffmpeg -hide_banner -version` and exits 0.
     const dir = await mkdtemp(path.join(os.tmpdir(), 'lobehub-ffmpeg-'));

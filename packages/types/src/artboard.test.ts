@@ -19,7 +19,7 @@ const board = (id: string, patch: Partial<ArtboardBoardView> = {}): ArtboardBoar
   pageId: 'abp_1',
   rect,
   roundId: null,
-  source: { canvasId: 'cvs_1', kind: 'canvas', version: 1 },
+  source: { hash: 'h_1', kind: 'file', path: `pages/${id}.html` },
   title: id,
   type: 'html',
   ...patch,
@@ -130,7 +130,16 @@ describe('checkFinalizeReadiness', () => {
   it('blocks on a round that is still open and on an unresolved agent question', () => {
     const issues = checkFinalizeReadiness(
       content({
-        questions: [{ boardId: null, content: 'Skip?', groupId: null, id: 'c1', pageId: 'abp_1' }],
+        questions: [
+          {
+            answered: false,
+            boardId: null,
+            content: 'Skip?',
+            groupId: null,
+            id: 'c1',
+            pageId: 'abp_1',
+          },
+        ],
         rounds: [
           {
             batchId: null,

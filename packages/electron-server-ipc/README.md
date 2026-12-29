@@ -4,7 +4,7 @@ IPC (Inter-Process Communication) module between LobeHub's Electron application 
 
 ## 📝 Introduction
 
-`@lobechat/electron-server-ipc` is a core component of LobeHub's desktop application, responsible for handling communication between the Electron main process and Next.js server. It provides a simple yet robust API for passing data and executing remote method calls across different processes.
+`@lobechat/electron-server-ipc` is a core component of LobeHub's desktop application, responsible for handling communication between the Electron main process and the LobeHub server. It provides a simple yet robust API for passing data and executing remote method calls across different processes.
 
 ## 🛠️ Core Features
 
@@ -37,7 +37,7 @@ server.start();
 
 ### IPC Client (ElectronIpcClient)
 
-Responsible for connecting to the server and sending requests, typically used in the server (such as Next.js service):
+Responsible for connecting to the server and sending requests, typically used in a server process that calls into the Electron main process:
 
 ```typescript
 import { ElectronIPCMethods, ElectronIpcClient } from '@lobechat/electron-server-ipc';

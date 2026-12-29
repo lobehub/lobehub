@@ -12,7 +12,10 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
-import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
+import {
+  buildDeviceLhEnv,
+  signDeviceRunToken,
+} from '@/server/services/toolExecution/preprocessLhCommand';
 
 import {
   buildAgentFileScanRequest,
@@ -24,6 +27,7 @@ import { uploadDeviceImageRead } from './deviceImageRead';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
+import { buildUnboundedSearchResult, detectUnboundedSearch } from './unboundedSearch';
 import { withoutDeviceReplay } from './withoutDeviceReplay';
 
 /**
@@ -112,6 +116,19 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         ) {
           return runWithDeviceCredential(context, args);
         }
+        // A home- or system-wide search holds the run for minutes and the
+        // approval blacklist does not stop it in an auto-run session, so it
+        // is answered here, before it reaches the device.
+        if (api.name === LocalSystemApiName.runCommand && typeof args?.command === 'string') {
+          const search = detectUnboundedSearch(args.command, {
+            workingDirectory: context.workingDirectory,
+          });
+          if (search) {
+            return buildUnboundedSearchResult(search, {
+              workingDirectory: context.workingDirectory,
+            });
+          }
+        }
         // Inject the device-bound cwd/scope when the model didn't supply one
         // or explicitly passed `.` (a relative reference that resolves to
         // process.cwd() on the device side — the LobeHub install directory on
@@ -166,9 +183,23 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             topicId: context.topicId,
             agentId: context.agentId,
           };
+          const contentWorkspaceId = await getContentWorkspaceId();
           const lhEnv = buildDeviceLhEnv({
+            agentId: context.agentId,
+            deviceId: context.activeDeviceId,
+            model: context.model,
             operationId: context.operationId,
-            workspaceId: await getContentWorkspaceId(),
+            provider: context.provider,
+            // Inside a run `lh` uses only the run's own sign-in, never the device's login.
+            runToken: await signDeviceRunToken({
+              deviceId: context.activeDeviceId,
+              operationId: context.operationId,
+              shareVisitor: !!context.agentShareVisitor || !!context.answersSomeoneElse,
+              userId: context.userId,
+              workspaceId: contentWorkspaceId,
+            }),
+            topicId: context.topicId,
+            workspaceId: contentWorkspaceId,
           });
           if (lhEnv) finalArgs = { ...finalArgs, env: { ...lhEnv, ...finalArgs.env } };
 
@@ -193,8 +224,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // A file tool or command entering a directory the run has not scanned
         // asks the device, in the same call, for that directory's agent files.
         // See `agentFileDiscovery`.
+        // Not for a visitor behind the fence: the agent files there are the visitor's own or the
+        // owner's shared material, neither of them this run's project.
         const scanRequest = buildAgentFileScanRequest({
-          agentFiles: context.agentFiles,
+          agentFiles: context.agentShareVisitor?.visitorFence ? undefined : context.agentFiles,
           apiName: api.name,
           args: finalArgs,
           workingDirectory: context.workingDirectory,
@@ -217,6 +250,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
               deviceId: context.activeDeviceId!,
               operationId: context.operationId,
               userId: context.userId!,
+              visitor: context.agentShareVisitor,
               // Workspace devices live under the `workspace:<id>` principal in
               // the gateway, so the relay needs the workspaceId to address the
               // right DO pool. Personal device runs resolve to undefined.
@@ -273,6 +307,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             getContentWorkspaceId,
             serverDB: context.serverDB,
             userId: context.userId!,
+            visitor: context.agentShareVisitor,
           });
 
         return withoutDeviceReplay(result);

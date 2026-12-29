@@ -88,6 +88,21 @@ describe('resolveRunAgentConfig', () => {
     expect(agentConfig.chatConfig?.toolMode).toBe('agent');
   });
 
+  it.each([true, false, null, undefined])(
+    'carries a preserveThinking override of %s on the run snapshot',
+    async (preserveThinkingOverride) => {
+      const { agentConfig } = await resolveRunAgentConfig(
+        { ...deps, resolveAgentConfigOrThrow: async () => builtinRow() },
+        {
+          identifier: 'agent-task-recommender',
+          preserveThinkingOverride,
+          throwIfExecutionAborted: async () => {},
+        },
+      );
+      expect(agentConfig.preserveThinkingOverride).toBe(preserveThinkingOverride);
+    },
+  );
+
   it('keeps a builtin runtime execution target over a saved member device override', async () => {
     // A workspace member pinned this agent to their local device …
     getPreference.mockResolvedValue({
@@ -126,6 +141,33 @@ describe('resolveRunAgentConfig', () => {
 
     expect(getInfoForAIGeneration).toHaveBeenCalledWith(expect.anything(), 'visitor-1');
     expect(agentConfig.systemRole).toContain('Preferred reply language: ja-JP');
+  });
+
+  it('reads the reply language from the shared settings row, per user', async () => {
+    const userSettings = vi.fn(async (userId: string) => ({
+      general: { responseLanguage: userId === 'visitor-1' ? 'fr-FR' : 'en-US' },
+    }));
+
+    const { agentConfig } = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
+        runFacts: { userSettings: userSettings as never },
+      },
+      {
+        identifier: 'agent-regular',
+        shareVisitorUserId: 'visitor-1',
+        throwIfExecutionAborted: async () => {},
+      },
+    );
+
+    // The visitor's own settings supply the language; the owner's row is
+    // never consulted for it, and the users join is not read at all.
+    expect(userSettings).toHaveBeenCalledWith('visitor-1');
+    expect(userSettings).not.toHaveBeenCalledWith('member-1');
+    expect(getInfoForAIGeneration).not.toHaveBeenCalled();
+    expect(agentConfig.systemRole).toContain('Preferred reply language: fr-FR');
   });
 
   it('reads the reply language for the caller on an ordinary run', async () => {

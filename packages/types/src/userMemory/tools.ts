@@ -257,5 +257,32 @@ export interface UpdateIdentityMemoryResult extends MemoryToolBaseResult {
   identityId?: string;
 }
 
+export interface UpdateContextMemoryResult extends MemoryToolBaseResult {
+  contextId?: string;
+}
+
+export interface RemoveContextMemoryResult extends MemoryToolBaseResult {
+  contextId?: string;
+  reason?: string;
+}
+
+export interface UpdatePreferenceMemoryResult extends MemoryToolBaseResult {
+  preferenceId?: string;
+}
+
+export interface RemovePreferenceMemoryResult extends MemoryToolBaseResult {
+  preferenceId?: string;
+  reason?: string;
+}
+
+export interface UpdateActivityMemoryResult extends MemoryToolBaseResult {
+  activityId?: string;
+}
+
+export interface RemoveActivityMemoryResult extends MemoryToolBaseResult {
+  activityId?: string;
+  reason?: string;
+}
+
 export type RetrieveMemoryParams = SearchMemoryParams;
 export type RetrieveMemoryResult = SearchMemoryResult;

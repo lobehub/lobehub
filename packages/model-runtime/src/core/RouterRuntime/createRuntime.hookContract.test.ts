@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GenerateObjectOptions, GenerateObjectPayload } from '../../types';
 import type { LobeRuntimeAI } from '../BaseAI';
-import { createRouterRuntime } from './createRuntime';
+import { createRouterRuntime, type RouteAttemptResult } from './createRuntime';
 
 /**
  * Cloud health handling runs from `onRouteAttempt` only when `completionPending` is
@@ -19,7 +19,7 @@ const createRuntime = (failingChannels: string[]) => {
   }
 
   const hooks = {
-    onRouteAttempt: vi.fn(async () => {}),
+    onRouteAttempt: vi.fn<(result: RouteAttemptResult) => Promise<void>>(async () => {}),
     onRouteSuccess: vi.fn(async () => {}),
     scheduleRouteRequestSettled: vi.fn(),
   };

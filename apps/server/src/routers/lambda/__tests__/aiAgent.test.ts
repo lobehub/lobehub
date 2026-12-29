@@ -116,6 +116,13 @@ vi.mock('@/libs/trpc/utils/internalJwt', async (importOriginal) => ({
   signUserJWT: (...args: any[]) => mockSignUserJWT(...args),
 }));
 
+// The tickets for the Go gateway are signed too.
+vi.mock('@/envs/auth', async (original) =>
+  (await import('@/server/modules/GoAgentRuntime/tickets.testHelper')).signsTickets(
+    await original(),
+  ),
+);
+
 // Mock model-bank with dynamic import to preserve other exports
 vi.mock('model-bank', async (importOriginal) => {
   const actual = await importOriginal<typeof ModelBankModule>();
@@ -280,6 +287,28 @@ describe('AI Agent Router Integration Tests', () => {
       await caller.execAgents({ tasks: [{ agentId: testAgentId, prompt: 'undeclared' }] });
       expect(createOperationCalls()).toEqual([false, false]);
     });
+
+    it.each([
+      [undefined, false],
+      [['file_works'], false],
+      [['image_tool_error_card'], true],
+    ])(
+      'forwards image_tool_error_card opt-in on single and batch runs: %j',
+      async (streamFeatures, accepted) => {
+        const { AgentRuntimeService } = await import('@/server/services/agentRuntime');
+        const caller = aiAgentRouter.createCaller(createTestContext());
+        vi.mocked(AgentRuntimeService).mockClear();
+        await caller.execAgent({ agentId: testAgentId, prompt: 'single', streamFeatures });
+        await caller.execAgents({
+          tasks: [{ agentId: testAgentId, prompt: 'batch', streamFeatures }],
+        });
+        const capabilities = vi
+          .mocked(AgentRuntimeService)
+          .mock.results.flatMap((result) => (result.value as any).createOperation.mock.calls)
+          .map(([params]) => params.acceptsImageToolErrorCard);
+        expect(capabilities).toEqual([accepted, accepted]);
+      },
+    );
 
     // Answering the same finished run twice concurrently: both sends resolve the
     // row as ownable and dispatch, but only the first can reopen it — the second
@@ -661,6 +690,34 @@ describe('AI Agent Router Integration Tests', () => {
   });
 
   describe('issueGatewayUserToken', () => {
+    it('returns the selected Go gateway with the user ticket and never falls back to legacy', async () => {
+      const config = {
+        INTERNAL_RPC_PORT: '3313',
+        INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
+        JWKS_KEY: 'configured',
+        AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+        AGENT_RUNTIME_GATEWAY_URL: 'https://gateway.example.test/',
+        AGENT_RUNTIME_SERVICE_TOKEN: 'w'.repeat(32),
+        AGENT_RUNTIME_WORKER_URL: 'https://worker.example.test/',
+      };
+      try {
+        for (const [key, value] of Object.entries(config)) vi.stubEnv(key, value);
+        const caller = aiAgentRouter.createCaller(createTestContext());
+        await expect(caller.issueGatewayUserToken({ engine: 'go-v1' })).resolves.toEqual({
+          engine: 'go-v1',
+          gatewayUrl: 'https://gateway.example.test',
+          token: expect.any(String),
+        });
+        vi.stubEnv('AGENT_RUNTIME_GATEWAY_URL', '');
+        await expect(caller.issueGatewayUserToken({ engine: 'go-v1' })).rejects.toMatchObject({
+          code: 'PRECONDITION_FAILED',
+        });
+        expect(mockSignUserJWT).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     // Protocol v2: one Gateway WebSocket per user. The token is bound to the
     // caller's identity only — no topic / running-operation precondition like
     // `refreshGatewayToken`, because the hub authorizes each `subscribe`
@@ -742,6 +799,39 @@ describe('AI Agent Router Integration Tests', () => {
       await expect(caller.refreshGatewayToken({ topicId })).rejects.toMatchObject({
         code: 'FORBIDDEN',
       });
+      expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
+
+    it('has nothing to watch of a Go turn once the engine is gone', async () => {
+      const topicId = await seedRunningTopic(userId);
+      await serverDB
+        .update(topics)
+        .set({
+          metadata: {
+            harness: 'go-v1',
+            runningOperation: {
+              assistantMessageId: 'msg-1',
+              engine: 'go-v1',
+              operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+              startedAt: new Date().toISOString(),
+            },
+          },
+        })
+        .where(eq(topics.id, topicId));
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+
+      await expect(caller.refreshGatewayToken({ topicId })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
+
+    it('does not issue a main ticket when the client requests a missing Go thread', async () => {
+      const topicId = await seedRunningTopic(userId);
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+      await expect(
+        caller.refreshGatewayToken({ topicId, thread: { threadId: 'gone', operationId: 'old' } }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
       expect(mockSignUserJWT).not.toHaveBeenCalled();
     });
 

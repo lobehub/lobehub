@@ -56,10 +56,10 @@ describe('isNearListEnd', () => {
 });
 
 describe('useAutoLoadMoreTopics', () => {
-  let loadMoreTopics: ReturnType<typeof vi.fn>;
+  let loadMoreTopics: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
   beforeEach(() => {
-    loadMoreTopics = vi.fn().mockResolvedValue(undefined);
+    loadMoreTopics = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     state.current = { hasMore: true, isLoadingMore: false, loadMoreTopics };
   });
 

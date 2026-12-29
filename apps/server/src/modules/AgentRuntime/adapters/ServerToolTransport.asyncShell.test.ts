@@ -26,7 +26,7 @@ vi.mock('@/server/services/queue/impls', () => ({ isQueueAgentRuntimeEnabled: ()
 vi.mock('@/libs/qstash', () => ({ OtelQstashClient: class {} }));
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
-    getAgentVisibility = async () => 'private';
+    getRunAgentAccess = async () => ({ answersSomeoneElse: false, visibility: 'private' });
   },
 }));
 vi.mock('../executorHelpers', () => ({
@@ -56,7 +56,7 @@ const stillRunning = {
   success: true,
 };
 
-function setup() {
+function setup(stateOverrides: Partial<AgentState> = {}) {
   const execute = vi.fn().mockResolvedValue(stillRunning);
   const rows: Record<string, unknown>[] = [];
   const state = {
@@ -85,6 +85,7 @@ function setup() {
       tools: { byTool: [], totalCalls: 0, totalTimeMs: 0 },
     },
     userInterventionConfig: { approvalMode: 'auto-run' },
+    ...stateOverrides,
   } as AgentState;
   const transport = new ServerToolTransport({
     hookDispatcher: new HookDispatcher(),
@@ -161,6 +162,22 @@ describe('async shell on the device-gateway path', () => {
     expect(result.newState.status).toBe('waiting_for_async_tool');
     // The parked call writes no tool row now: the completion fills the placeholder.
     expect(fixture.rows).toHaveLength(0);
+  });
+
+  // The local-system runtime exports these to the device command as
+  // LOBEHUB_MODEL / LOBEHUB_PROVIDER, so a tool the command starts can name the
+  // model that drove it.
+  it('hands the run model and provider to the tool runtime', async () => {
+    const fixture = setup({
+      modelRuntimeConfig: { model: 'claude-sonnet-5-5', provider: 'anthropic' },
+    });
+
+    await fixture.step();
+
+    expect(fixture.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ apiName: 'runCommand' }),
+      expect.objectContaining({ model: 'claude-sonnet-5-5', provider: 'anthropic' }),
+    );
   });
 
   it('keeps the normal answer when the park declines', async () => {

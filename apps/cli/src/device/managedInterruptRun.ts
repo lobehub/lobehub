@@ -1,3 +1,5 @@
+import { cliFetch } from '../api/fetch';
+
 const INTERRUPT_PATH = 'api/device/managed/interrupt-run';
 // The server waits up to 10s for this device to confirm the process gone.
 const INTERRUPT_TIMEOUT_MS = 30_000;
@@ -23,10 +25,13 @@ export const interruptManagedRun = async (
   operationId: string,
 ): Promise<ManagedInterruptRunResult> => {
   // Relative to the server URL with a trailing slash, so a path prefix is kept.
-  const response = await fetch(new URL(INTERRUPT_PATH, `${serverUrl}/`).href, {
+  const response = await cliFetch(new URL(INTERRUPT_PATH, `${serverUrl}/`).href, {
     body: JSON.stringify({ operationId }),
     cache: 'no-store',
-    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(INTERRUPT_TIMEOUT_MS),

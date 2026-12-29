@@ -159,6 +159,10 @@ export const ExecAgentExtensionsSchema = z
  */
 export const ExecAgentFieldsSchema = z.object({
   includeFinalState: z.boolean().optional(),
+  /** Stable across retries of one send. Never used as an authorization token. */
+  commandId: z.string().min(1).max(128).optional(),
+  /** Negotiation only. The server owns the topic's execution engine. */
+  clientCapabilities: z.array(z.string().min(1).max(64)).max(32).optional(),
   /**
    * Gateway stream features the calling client handles. `member_runtime_end`:
    * a group member's terminal arrives on the supervisor's channel under that
@@ -230,6 +234,8 @@ export const ExecAgentFieldsSchema = z.object({
   autoStart: z.boolean().optional().default(true),
   /** Client-minted row ids, honoured verbatim (see `execAgentClientIdsSchema`). */
   clientIds: execAgentClientIdsSchema,
+  /** Optional optimistic guard for a previously read conversation branch. */
+  historyRev: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   /** Explicit device ID to bind to the topic and activate for this run */
   deviceId: z.string().optional(),
   /**
@@ -432,6 +438,9 @@ export const ExecGroupAgentSchema = z.object({
   topicId: z.string().nullish(),
 });
 
+/** Most tasks a single execAgents batch may carry */
+export const MAX_EXEC_AGENTS_TASKS = 20;
+
 /**
  * Schema for execAgents - batch execution of multiple agents
  */
@@ -439,7 +448,7 @@ export const ExecAgentsSchema = z.object({
   /** Whether to execute tasks in parallel (default: true) */
   parallel: z.boolean().optional().default(true),
   /** Array of agent tasks to execute */
-  tasks: z.array(ExecAgentSchema).min(1),
+  tasks: z.array(ExecAgentSchema).min(1).max(MAX_EXEC_AGENTS_TASKS),
 });
 
 /**

@@ -2,7 +2,7 @@
 
 import { type IEditor, type SlashOptions } from '@lobehub/editor';
 import type { ChatInputActionsProps, Editor, EditorProps } from '@lobehub/editor/react';
-import { type CSSProperties, type ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { memo } from 'react';
 
 import SafeBoundary from '@/components/ErrorBoundary';
@@ -131,6 +131,12 @@ export interface EditorCanvasProps {
   /** Resolve the portal host used by slash and mention menus. */
   getPopupContainer?: EditorProps['getPopupContainer'];
 
+  /**
+   * Shown while the body loads, in place of the page editor's skeleton: for hosts whose own
+   * loading state is drawn differently (documentId mode only).
+   */
+  loading?: ReactNode;
+
   /** Structured @mention configuration forwarded to the editor. */
   mentionOption?: EditorProps['mentionOption'];
 
@@ -192,6 +198,13 @@ export interface EditorCanvasProps {
   style?: CSSProperties;
 
   /**
+   * Save nothing the editor reports, nor on the save hotkey: a surface where the document is only
+   * being read. `editable={false}` alone keeps saving, for pages that change without the user
+   * typing (documentId mode only).
+   */
+  suspendSave?: boolean;
+
+  /**
    * Extra items to add to the floating toolbar (e.g., "Ask Copilot" button)
    */
   toolbarExtraItems?: ChatInputActionsProps['items'];
@@ -206,6 +219,20 @@ export interface EditorCanvasProps {
    * Unsaved changes guard for documentId mode.
    */
   unsavedChangesGuard?: UnsavedChangesGuardOptions;
+
+  /**
+   * `@lobehub/editor` layout. `default` is the document layout, sized by the
+   * editor's own width (article from 720px, panel below); composers and
+   * comment boxes pass `chat` to keep the compact chat scale at any width.
+   */
+  variant?: EditorProps['variant'];
+
+  /**
+   * Render the body on the virtualized surface: only the blocks near the viewport
+   * are mounted, measured against `scrollContainer` (default: the nearest scrolling
+   * ancestor). Decide it once per document; switching later remounts every block.
+   */
+  virtualized?: { scrollContainer?: RefObject<HTMLElement | null> | null };
 }
 
 export interface EditorCanvasWithEditorProps extends EditorCanvasProps {

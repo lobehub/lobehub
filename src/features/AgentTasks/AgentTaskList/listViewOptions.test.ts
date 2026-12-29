@@ -16,6 +16,7 @@ import {
   isTaskHiddenByCompletedFilter,
   normalizeTaskGroupBy,
   normalizeTaskListViewOptions,
+  type TaskListViewOptions,
   toStoredTaskListViewOptions,
 } from './listViewOptions';
 

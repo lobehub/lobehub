@@ -1,3 +1,5 @@
+import { redeemOwnRunCredentials } from '@lobechat/device-control/run-credentials';
+
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 /**
@@ -49,21 +51,67 @@ export const postAgentNotify = async (
   });
 };
 
+/** The saved keys the signed-in person allowed a run on this computer to use. */
+export const redeemRunCredentials = (ticket: string, { serverUrl, token }: ServerAuth) => {
+  const headers: Record<string, string> = {};
+  setDesktopUserAgentHeader(headers);
+  return redeemOwnRunCredentials({ headers, serverUrl, ticket, token });
+};
+
+/** `errorData.code` the server sends when the plan's own-device slots are all taken. */
+const OWN_DEVICE_LIMIT_REACHED = 'OwnDeviceLimitReached';
+
+/**
+ * The server refused to register this machine: the account already has as many
+ * own devices as its plan allows. Unlike other registration failures this one
+ * must stop the connection, since the device may not be used.
+ */
+export class OwnDeviceLimitReachedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OwnDeviceLimitReachedError';
+  }
+}
+
+/** The tRPC error of a failed call, when its body carries one. */
+const readTrpcError = async (
+  response: Response,
+): Promise<{ code?: unknown; message?: unknown } | undefined> => {
+  try {
+    const body = (await response.json()) as {
+      error?: { json?: { data?: { errorData?: { code?: unknown } }; message?: unknown } };
+    };
+    const error = body?.error?.json;
+    return error && { code: error.data?.errorData?.code, message: error.message };
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * Persist this device to the server registry via `device.register`.
  * Fire-and-forget from the connect path: a failure must not block the WS
  * connection, the device just won't appear in the offline list until the
- * next successful connect.
+ * next successful connect. The one exception is a full plan, which throws
+ * {@link OwnDeviceLimitReachedError}.
  */
 export const postDeviceRegistration = async (
   info: { deviceId: string; hostname: string; identitySource: string; platform: string },
   { serverUrl, token }: ServerAuth,
 ): Promise<void> => {
-  await fetch(`${serverUrl}/trpc/lambda/device.register`, {
+  const response = await fetch(`${serverUrl}/trpc/lambda/device.register`, {
     body: JSON.stringify({ json: info }),
     headers: authedHeaders(token),
     method: 'POST',
   });
+  if (response.ok || response.status !== 403) return;
+
+  const error = await readTrpcError(response);
+  if (error?.code === OWN_DEVICE_LIMIT_REACHED) {
+    throw new OwnDeviceLimitReachedError(
+      typeof error.message === 'string' ? error.message : 'Device limit reached',
+    );
+  }
 };
 
 /**
@@ -85,18 +133,44 @@ export const requestWorktreeCleanupDrain = async (
   if (!response.ok) throw new Error(`Worktree cleanup drain failed: HTTP ${response.status}`);
 };
 
-/** Call an authed lambda mutation (`router.procedure`), in a workspace when given. */
-export const postLambdaMutation = async (
+const fetchLambdaMutation = async (
   procedure: string,
   input: unknown,
   { serverUrl, token }: ServerAuth,
   workspaceId?: string,
-): Promise<void> => {
+  timeoutMs = 15_000,
+): Promise<Response> => {
   const response = await fetch(`${serverUrl}/trpc/lambda/${procedure}`, {
     body: JSON.stringify({ json: input }),
     headers: authedHeaders(token, workspaceId),
     method: 'POST',
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`${procedure} failed: HTTP ${response.status}`);
+  return response;
+};
+
+/** Call an authed lambda mutation (`router.procedure`), in a workspace when given. */
+export const postLambdaMutation = async (
+  procedure: string,
+  input: unknown,
+  auth: ServerAuth,
+  workspaceId?: string,
+): Promise<void> => {
+  await fetchLambdaMutation(procedure, input, auth, workspaceId);
+};
+
+/**
+ * {@link postLambdaMutation}, answering with the procedure's result. Allows
+ * 30s: a device-run stop waits up to 10s on the device's own confirmation.
+ */
+export const callLambdaMutation = async <T>(
+  procedure: string,
+  input: unknown,
+  auth: ServerAuth,
+  workspaceId?: string,
+): Promise<T | undefined> => {
+  const response = await fetchLambdaMutation(procedure, input, auth, workspaceId, 30_000);
+  const payload = (await response.json()) as { result?: { data?: { json?: T } } };
+  return payload.result?.data?.json;
 };

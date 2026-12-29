@@ -1,3 +1,5 @@
+import { cliFetch } from '../api/fetch';
+
 const DRAIN_PATH = 'api/device/managed/drain-worktree-cleanups';
 const DRAIN_TIMEOUT_MS = 10_000;
 
@@ -13,7 +15,7 @@ export const drainManagedWorktreeCleanups = async (
   token: string,
 ): Promise<void> => {
   // Relative to the server URL with a trailing slash, so a path prefix is kept.
-  const response = await fetch(new URL(DRAIN_PATH, `${serverUrl}/`).href, {
+  const response = await cliFetch(new URL(DRAIN_PATH, `${serverUrl}/`).href, {
     cache: 'no-store',
     headers: { Authorization: `Bearer ${token}` },
     method: 'POST',

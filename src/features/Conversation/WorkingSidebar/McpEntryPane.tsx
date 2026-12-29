@@ -40,6 +40,7 @@ export const McpEntryPane = ({
   }, [id, identifier, scope, title]);
   // Opened by the user (the open menu, or the buttons below), never by mounting
   const state = useMcpAppStore(mcpAppSelectors.entry(id));
+  const link = useMcpAppStore(mcpAppSelectors.link(id));
   const open = () => {
     setUnsupported(false);
     if (identifier && toolName)
@@ -76,6 +77,7 @@ export const McpEntryPane = ({
       arguments={'{}'}
       fallback={<Text>{t('mcpApp.entrypoint.error')}</Text>}
       identifier={entry.identifier}
+      link={link}
       linkId={linkId}
       relayDeviceId={app.relayDeviceId}
       relayWorkspaceId={app.relayWorkspaceId}

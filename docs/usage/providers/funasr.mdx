@@ -17,7 +17,7 @@ Use [FunASR](https://github.com/modelscope/FunASR) to turn voice messages into t
 These steps assume that LobeHub and FunASR run on the same host and share a network namespace. Install FFmpeg and matching versions of PyTorch and TorchAudio. Start the server in a Python environment with access to the model downloads.
 
 ```bash
-python -m pip install funasr==1.4.29 fastapi uvicorn python-multipart
+python -m pip install funasr fastapi uvicorn python-multipart
 funasr-server --model sensevoice --device cpu --host 127.0.0.1 --port 8000
 ```
 
@@ -36,6 +36,8 @@ Look for a JSON `text` field containing `滨海新区`. The first request may ne
 1. In **Settings → Provider → FunASR**, set the endpoint to `http://127.0.0.1:8000/v1`. Include `/v1` and leave off `/audio/transcriptions`. The local server needs no API key.
 2. Enable FunASR and check that **SenseVoice Small** is enabled in its speech recognition models.
 3. Open **Settings → Service model → Voice → Voice message transcription** and select **SenseVoice Small** under FunASR. Send a short voice message to a text-only external agent.
+
+To use a model outside the built-in list, select **Fetch models** in the FunASR provider settings. Enable the model returned by your server and select it for voice message transcription. For example, a server started with `--model-path` advertises your local checkpoint as `custom`. Fetching the list calls `GET /v1/models`. To see which weights are already loaded, check `GET /health` on the same host.
 
 To check the server connection independently of the microphone, sign in to the same LobeHub server in the CLI and run the following command.
 

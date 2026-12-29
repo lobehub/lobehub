@@ -8,10 +8,12 @@ import { createRootResolver, ExecutorServer } from 'boxide';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocketClient, { type WebSocket, WebSocketServer } from 'ws';
 
+import { cliClientHeaders } from '../constants/clientIdentity';
 import {
   buildExecRelayWebSocketOptions,
   handleExecSessionOpen,
   openDirectExecRelayConnection,
+  openExecRelayConnection,
   runRemoteDeviceContext,
   runRemoteDeviceExec,
 } from './execRelay';
@@ -202,7 +204,7 @@ describe('execRelay end-to-end (client <-> relay <-> device)', () => {
       { HTTPS_PROXY: 'http://proxy.internal:3128' },
     );
     expect(withProxy.agent).toBeInstanceOf(http.Agent);
-    expect(withProxy.headers).toEqual({ Authorization: 'Bearer client-tok' });
+    expect(withProxy.headers).toEqual({ ...cliClientHeaders, Authorization: 'Bearer client-tok' });
 
     const withoutProxy = buildExecRelayWebSocketOptions(
       'wss://device-gateway.lobehub.com/ws/exec/sess-1?role=client',
@@ -420,6 +422,47 @@ describe('execRelay native RBEP extensions & openFs context', () => {
       expect(relay.textFrames).toEqual([]);
     } finally {
       await relay.close();
+    }
+  });
+
+  it('sends CLI version headers on POST /api/exec/open and surfaces 426 upgrade guidance cleanly', async () => {
+    let seenHeaders: http.IncomingHttpHeaders | undefined;
+    const server = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/api/exec/open') {
+        seenHeaders = req.headers;
+        res.writeHead(426, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            code: 'CLIENT_VERSION_TOO_LOW',
+            error:
+              'Client version 0.0.500 is below the minimum required version 0.0.520 for /api/exec/open.',
+            minimumVersion: '0.0.520',
+            upgradeCommand: 'npm i -g @lobehub/cli@latest',
+          }),
+        );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as net.AddressInfo).port;
+
+    try {
+      await expect(
+        openExecRelayConnection({
+          deviceId: 'test-dev',
+          gatewayUrl: `http://127.0.0.1:${port}`,
+          token: 'fake-jwt',
+        }),
+      ).rejects.toThrow(
+        'Upgrade required (426): Client version 0.0.500 is below the minimum required version 0.0.520 for /api/exec/open. Run: npm i -g @lobehub/cli@latest',
+      );
+      expect(seenHeaders?.['user-agent']).toBe(cliClientHeaders['User-Agent']);
+      expect(seenHeaders?.['x-lobe-client-version']).toBe(
+        cliClientHeaders['x-lobe-client-version'],
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

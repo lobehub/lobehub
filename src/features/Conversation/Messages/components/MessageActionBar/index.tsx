@@ -1,16 +1,20 @@
 import type { ActionIconGroupEvent, ActionIconGroupItemType } from '@lobehub/ui';
 import { ActionIconGroup, Block } from '@lobehub/ui';
+import isEqual from 'fast-deep-equal';
 import type { ReactNode } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 
 import { usePermission } from '@/hooks/usePermission';
 
+import { dataSelectors, useConversationStore } from '../../../store';
 import { type MessageActionItem, type MessageActionItemOrDivider } from '../../../types';
+import { withIdGroup } from './idGroup';
 import { resolveSlots } from './resolveSlots';
 import { type MessageActionContext, type MessageActionSlot } from './types';
 import { useBuildActions } from './useBuildActions';
 
 const VIEWER_BAR: MessageActionSlot[] = ['copy', 'comments'];
+const EMPTY_MENU: MessageActionSlot[] = [];
 
 /**
  * Prepares an item for `ActionIconGroup`, which owns dispatch for the items it
@@ -56,20 +60,31 @@ interface MessageActionBarProps {
   ctx: MessageActionContext;
   /** Custom control rendered first inside the shared action container */
   leading?: ReactNode;
-  /** Menu slots (shown in the overflow dropdown); defaults to `bar` when omitted */
+  /** Menu slots (shown in the overflow dropdown), without the ids — those are added here */
   menu?: MessageActionSlot[];
 }
 
 /**
  * Universal action bar. Resolves declarative slot keys (`'copy'`, `'edit'`,
  * `'divider'`, ...) against the registry and renders an ActionIconGroup.
+ *
+ * Owns the copy-id entries of every message menu: directly in the menu when the
+ * reply failed or stopped on a tool call (what gets reported), under Advanced
+ * otherwise. A caller that empties both `bar` and `menu` gets no ids either.
  */
 export const MessageActionBar = memo<MessageActionBarProps>(({ ctx, bar, leading, menu }) => {
   const built = useBuildActions(ctx);
   const { allowed: canEdit } = usePermission('edit_own_content');
 
   const effectiveBar = canEdit ? bar : VIEWER_BAR;
-  const effectiveMenu = canEdit ? menu : undefined;
+  const isBarHidden = bar.length === 0 && !menu?.length;
+  const { endsWithTool, failed } = useConversationStore(dataSelectors.getRowTail(ctx.id), isEqual);
+  const flat = failed || endsWithTool;
+  // Copying an id changes nothing, so viewers keep that part of the menu.
+  const effectiveMenu = useMemo(() => {
+    if (isBarHidden) return;
+    return withIdGroup((canEdit && menu) || EMPTY_MENU, { flat });
+  }, [canEdit, flat, isBarHidden, menu]);
   const [barSlots, menuSlots] = useMemo(() => {
     const shouldPromoteComments =
       Boolean(built.comments) &&

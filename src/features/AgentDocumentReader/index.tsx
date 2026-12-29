@@ -9,7 +9,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import ContentLoading from '@/components/Loading/ContentLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import {
   agentDocumentActions,
   agentDocumentSelectors,
@@ -82,9 +82,7 @@ const AgentDocumentReader = memo<AgentDocumentReaderProps>(({ agentId, documentI
       </Flexbox>
       <div className={styles.body}>
         {!error && isLoading ? (
-          <Center height={'100%'}>
-            <ContentLoading />
-          </Center>
+          <ArticleSketch style={{ marginInline: 'auto', maxWidth: 800 }} />
         ) : error ? (
           <Center gap={16} height={'100%'} padding={24}>
             <Text type={'secondary'}>{error.message}</Text>

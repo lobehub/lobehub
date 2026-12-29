@@ -118,12 +118,12 @@ describe('resolveMcpDeviceFeatures', () => {
     );
   });
 
-  it('reports none for an older client, or one that does not answer', async () => {
+  it('reports none for an older client, and nothing for one that does not answer', async () => {
     const target = { clientKinds: ['desktop' as const], deviceId: 'device-1' };
     readDeviceSystemInfoMock.mockResolvedValueOnce({ ok: true, systemInfo: {} });
     await expect(resolveMcpDeviceFeatures('user-1', target)).resolves.toEqual([]);
 
     readDeviceSystemInfoMock.mockResolvedValueOnce({ ok: false, reason: 'TIMEOUT' });
-    await expect(resolveMcpDeviceFeatures('user-1', target)).resolves.toEqual([]);
+    await expect(resolveMcpDeviceFeatures('user-1', target)).resolves.toBeUndefined();
   });
 });

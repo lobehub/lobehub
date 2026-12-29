@@ -25,6 +25,11 @@ export default {
     'This shared agent reached the monthly usage limit its creator set. It will be available again next month.',
   'receipt.errorUnavailable':
     'No detailed reason was recorded. Check the agent’s model and device settings before sending again.',
+  'receipt.errorVisitorBillingUnavailable':
+    'The agent couldn’t reply. Check the credits and permissions in your current space and make sure the agent is authorized.',
+  'visitorBilling.personal': 'Uses your personal credits',
+  'visitorBilling.unconfirmed': 'Couldn’t verify which credits to use. Refresh before sending.',
+  'visitorBilling.workspace': 'Uses credits from the “{{name}}” workspace',
   'shareRefusal.addOwner': 'Add contact',
   'shareRefusal.added': 'Added as a contact',
   'shareRefusal.alreadyContact': 'Already your contact',
@@ -227,6 +232,8 @@ export default {
   'blocked.topic_awaiting_human': 'Its current task is waiting for someone to respond',
   'blocked.topic_busy': 'Will reply after its current task',
   'blocked.unavailable': 'Agent unavailable',
+  'blocked.workspace_busy':
+    'This workspace is running as many tasks as it can. Starts when one finishes.',
   'blocked.workspace_changed': 'Workspace changed',
   'activity.many': '{{count}} members are replying…',
   'activity.one': '{{name}} · {{status}}',
@@ -281,9 +288,15 @@ export default {
     'Archive “{{title}}”? Replies in progress will stop and the channel will take no new messages. Members can still read its history, and an owner or administrator can unarchive it at any time.',
   'archiveForbidden': 'Only the channel owner or an administrator can archive or unarchive.',
   'archiveSuccess': 'Channel archived',
+  'archiveSuccessInProject': 'Channel archived. Find it in Project Settings › Advanced.',
   'archiveThread': 'Archive thread',
   'archiveThreadSuccess': 'Thread archived',
+  'gatherThread': 'Move to a thread',
+  'renameThread': 'Rename thread',
   'archived': 'Archived',
+  'archivedChannels.description':
+    'Archived channels leave the sidebar. Their history stays readable.',
+  'archivedChannels.title': 'Archived channels',
   'archivedGroup': 'Archived · {{count}}',
   'archivedNotice':
     'This channel is archived. Its history stays readable, but it takes no new messages.',
@@ -315,11 +328,12 @@ export default {
   'settings.reply.pace.balanced': 'Balanced',
   'settings.reply.pace.active': 'Active',
   'settings.reply.pace.custom': 'Custom',
-  'settings.reply.paceHint.calm': 'Rarely joins, and stays quiet while you are active.',
+  'settings.reply.paceHint.calm':
+    'Follows up for 2 minutes after replying, and rarely joins in otherwise.',
   'settings.reply.paceHint.balanced':
-    'Follows up for 5 minutes after replying, and stays quiet for 2 minutes after you speak.',
+    'Follows up for 5 minutes after replying, and tries not to cut in while people talk to each other.',
   'settings.reply.paceHint.active':
-    'Follows up for 10 minutes after replying, even while you are active.',
+    'Follows up for 10 minutes after replying, and may join in while people talk to each other.',
   'settings.reply.paceHint.custom':
     'Uses values that were tuned by hand. Choose a pace to replace them.',
   'settings.reply.instructions': 'Custom instructions',
@@ -329,11 +343,33 @@ export default {
     'Replies in progress stop and the channel stops taking messages. History stays readable.',
   'settings.danger.unarchiveHint': 'Members can send messages in this channel again.',
   'settings.danger.trashHint': 'You can restore the channel and its history from the trash.',
+  'settings.records.agent': 'Agent',
+  'settings.records.agentHint': 'Each agent decides for itself whether to join in.',
+  'settings.records.empty':
+    'Records show up here once someone sends a message that @mentions no one. A message that @mentions or replies to an agent always reaches it, so it is not listed.',
+  'settings.records.humanExchangeOnly': 'Between people only',
+  'settings.records.intro':
+    'Messages from the last 30 days that @mentioned no one: whether this agent joined in, and why. Mark the ones it got wrong.',
+  'settings.records.noAgents': 'No agents in this channel yet',
+  'settings.records.openConversation': 'Open the conversation',
+  'settings.tab.records': 'Wake records',
   'settings.tab.general': 'General',
   'settings.tab.members': 'Members',
   'settings.tab.reply': 'Replies',
   'settings.general.nameDescription': 'Shown in the channel list and at the top of the channel.',
   'settings.general.nameLimit': 'Up to {{count}} characters.',
+  'settings.instructions.title': 'Agent instructions',
+  'settings.instructions.hint':
+    'Every agent in this channel follows them when it replies, in threads too. All members can read them.',
+  'settings.instructions.readonlyHint':
+    'Set by the channel owner or an administrator. Every agent in this channel follows them when it replies, in threads too.',
+  'settings.instructions.placeholder':
+    'For example: always reply in English; open a PR before changing code',
+  'settings.instructions.count': '{{count}} / {{max}}',
+  'settings.instructions.tooLong': 'Too long: {{count}} / {{max}} characters. Shorten it to save.',
+  'settings.instructions.saveFailed': 'The instructions were not saved. Try again.',
+  'settings.instructions.forbidden':
+    'Only the channel owner or an administrator can change the agent instructions.',
   'settings.members.description': 'Agents and people who can read and reply in this channel.',
   'settings.reply.instructionsLimit': 'Up to {{count}} characters.',
   'settings.tab.advanced': 'Advanced',

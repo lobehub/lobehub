@@ -1,5 +1,6 @@
 import { isOfficialProvider, OFFICIAL_PROVIDER_DISABLE_ERROR } from '@lobechat/business-const';
 import { and, asc, count, desc, eq, ilike, or } from 'drizzle-orm';
+import { trimAiProviderAddresses } from 'model-bank/aiProvider';
 
 import type { AiProviderSelectItem } from '@/database/schemas';
 import { aiModels, aiProviders } from '@/database/schemas';
@@ -204,7 +205,9 @@ export class ProviderService extends BaseService {
         throw this.createBusinessError(`Provider "${request.id}" 已存在`);
       }
 
-      const encryptedKeyVaults = await this.encryptKeyVaults(request.keyVaults);
+      const encryptedKeyVaults = await this.encryptKeyVaults(
+        request.keyVaults && trimAiProviderAddresses(request.keyVaults),
+      );
       const now = new Date();
 
       const [createdProvider] = await this.db
@@ -278,7 +281,7 @@ export class ProviderService extends BaseService {
         encryptedKeyVaults = null;
       } else {
         const existingKeyVaults = await this.decryptKeyVaults(existing.keyVaults);
-        const mergedKeyVaults = { ...existingKeyVaults, ...keyVaults };
+        const mergedKeyVaults = { ...existingKeyVaults, ...trimAiProviderAddresses(keyVaults) };
 
         encryptedKeyVaults = await this.encryptKeyVaults(mergedKeyVaults);
       }

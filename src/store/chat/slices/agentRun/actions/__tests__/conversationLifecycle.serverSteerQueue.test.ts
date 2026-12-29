@@ -68,7 +68,7 @@ describe('sendMessage behind a running Gateway run', () => {
     const { result } = renderHook(() => useChatStore());
     const append = vi
       .spyOn(aiAgentService, 'appendQueuedFollowUp')
-      .mockResolvedValue({ id: 'x', length: 1, queued: true });
+      .mockResolvedValue({ id: 'x', length: 1, queued: true, state: 'queued' });
 
     await act(async () => {
       await result.current.sendMessage({ context, message: 'also check the tests' });
@@ -95,7 +95,7 @@ describe('sendMessage behind a running Gateway run', () => {
     const { result } = renderHook(() => useChatStore());
     const append = vi
       .spyOn(aiAgentService, 'appendQueuedFollowUp')
-      .mockResolvedValue({ id: 'x', length: 1, queued: true });
+      .mockResolvedValue({ id: 'x', length: 1, queued: true, state: 'queued' });
 
     await act(async () => {
       await result.current.sendMessage({
@@ -200,6 +200,7 @@ describe('sendMessage behind a running Gateway run', () => {
       id: 'x',
       length: 2,
       queued: true,
+      state: 'queued',
     });
     const serverRequest = {
       agentId: TEST_IDS.SESSION_ID,
@@ -276,7 +277,7 @@ describe('sendMessage while the topic names a hetero run this tab no longer foll
   it('steers the live run through the server queue and re-attaches its stream', async () => {
     const append = vi
       .spyOn(aiAgentService, 'appendQueuedFollowUp')
-      .mockResolvedValue({ id: 'x', length: 1, queued: true });
+      .mockResolvedValue({ id: 'x', length: 1, queued: true, state: 'queued' });
     const { result } = renderHook(() => useChatStore());
 
     await act(async () => {

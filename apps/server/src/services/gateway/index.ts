@@ -7,8 +7,7 @@ import { AgentBotProviderModel } from '@/database/models/agentBotProvider';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type { BotRuntimeStatusSnapshot } from '@/types/botRuntimeStatus';
 
-import { type ConnectionMode, platformRegistry, resolveConnectionMode } from '../bot/platforms';
-import { BOT_CONNECT_QUEUE_EXPIRE_MS, BotConnectQueue } from './botConnectQueue';
+import { platformRegistry, resolveConnectionMode } from '../bot/platforms';
 import { createGatewayManager, getGatewayManager } from './GatewayManager';
 import {
   buildMessageGatewayRefusalStatus,
@@ -31,8 +30,6 @@ import type { UserMessengerConnectionParams } from './userMessenger';
 import * as userMessenger from './userMessenger';
 
 const log = debug('lobe-server:service:gateway');
-
-const isVercel = !!process.env.VERCEL_ENV;
 
 export class GatewayService {
   /**
@@ -114,58 +111,6 @@ export class GatewayService {
 
     if (this.useMessageGateway) {
       return this.startClientViaGateway(platform, applicationId, userId);
-    }
-
-    // ─── Legacy: in-process connection management ───
-    if (isVercel) {
-      // Load the provider so we can resolve per-provider connection mode.
-      // The platform default is only a fallback — Slack/Feishu (default websocket)
-      // can be configured for webhook mode per provider, and vice versa.
-      const definition = platformRegistry.getPlatform(platform);
-      const serverDB = await getServerDB();
-      const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
-      const provider = await AgentBotProviderModel.findEnabledByPlatformAndAppId(
-        serverDB,
-        platform,
-        applicationId,
-        gateKeeper,
-      );
-
-      const connectionMode = resolveConnectionMode(definition, provider?.settings);
-
-      if (provider) {
-        await assertBotFeatureAccess({
-          action: 'manage',
-          applicationId,
-          platform,
-          userId: provider.userId,
-          workspaceId: provider.workspaceId ?? undefined,
-        });
-      }
-
-      if (connectionMode !== 'webhook') {
-        // Persistent platforms (e.g. Discord gateway or WeChat long-polling) cannot run in a
-        // serverless function — queue for the long-running cron gateway.
-        const queue = new BotConnectQueue();
-        await queue.push(platform, applicationId, userId);
-        await updateBotRuntimeStatus(
-          {
-            applicationId,
-            platform,
-            status: BOT_RUNTIME_STATUSES.queued,
-          },
-          {
-            ttlMs: BOT_CONNECT_QUEUE_EXPIRE_MS,
-          },
-        );
-        log('Queued connect %s:%s', platform, applicationId);
-        return 'queued';
-      }
-
-      const manager = createGatewayManager({ definitions: platformRegistry.listPlatforms() });
-      await manager.startClient(platform, applicationId);
-      log('Started client %s:%s (direct)', platform, applicationId);
-      return 'started';
     }
 
     let manager = getGatewayManager();
@@ -273,36 +218,9 @@ export class GatewayService {
     }
   }
 
-  async stopClient(platform: string, applicationId: string, userId?: string): Promise<void> {
+  async stopClient(platform: string, applicationId: string): Promise<void> {
     if (this.useMessageGateway) {
       return this.stopClientViaGateway(platform, applicationId);
-    }
-
-    // ─── Legacy: in-process connection management ───
-    if (isVercel) {
-      // Without a userId we cannot resolve per-provider settings; fall back to the
-      // platform default to decide if a queue cleanup is even worth attempting.
-      // queue.remove is a no-op for absent keys, so a stale check is harmless.
-      let connectionMode: ConnectionMode;
-      const definition = platformRegistry.getPlatform(platform);
-      if (userId) {
-        const serverDB = await getServerDB();
-        const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
-        const provider = await AgentBotProviderModel.findEnabledByPlatformAndAppId(
-          serverDB,
-          platform,
-          applicationId,
-          gateKeeper,
-        );
-        connectionMode = resolveConnectionMode(definition, provider?.settings);
-      } else {
-        connectionMode = resolveConnectionMode(definition, undefined);
-      }
-
-      if (connectionMode !== 'webhook') {
-        const queue = new BotConnectQueue();
-        await queue.remove(platform, applicationId);
-      }
     }
 
     const manager = getGatewayManager();

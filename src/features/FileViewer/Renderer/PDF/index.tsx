@@ -1,7 +1,6 @@
 'use client';
 
-import { Spin } from '@lobehub/ui';
-import { memo } from 'react';
+import { type ComponentProps, memo } from 'react';
 
 import { toSameOriginFileProxyUrl } from '../../fileProxyUrl';
 import HighlightLayer from './HighlightLayer';
@@ -19,17 +18,30 @@ export interface PDFViewerProps {
   url: string | null;
 }
 
-const PDFViewer = memo<PDFViewerProps>(({ url, fileId, showChunkHighlights = true }) => {
-  const dataSource = useChunkHighlights(fileId, showChunkHighlights);
+// A disabled tRPC query still reads its provider. Only library previews mount this component.
+const HighlightedDocument = ({
+  fileId,
+  ...props
+}: ComponentProps<typeof PdfDocument> & { fileId: string }) => {
+  const dataSource = useChunkHighlights(fileId);
 
   return (
     <PdfDocument
-      file={url && toSameOriginFileProxyUrl(url)}
-      loading={<Spin size="large" />}
+      {...props}
       renderOverlay={(pageNumber, width) => (
         <HighlightLayer dataSource={dataSource} pageNumber={pageNumber} width={width} />
       )}
     />
+  );
+};
+
+const PDFViewer = memo<PDFViewerProps>(({ url, fileId, showChunkHighlights = true }) => {
+  const file = url && toSameOriginFileProxyUrl(url);
+
+  return showChunkHighlights ? (
+    <HighlightedDocument file={file} fileId={fileId} />
+  ) : (
+    <PdfDocument file={file} />
   );
 });
 

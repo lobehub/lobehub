@@ -1,6 +1,6 @@
 import { CLIENT_VERSION_HEADER } from '@lobechat/const';
 
-export type ClientType = 'desktop' | 'mobile' | 'unknown' | 'web';
+export type ClientType = 'cli' | 'desktop' | 'mobile' | 'unknown' | 'web';
 /** Which product a desktop client is. Lobot ships its own version line. */
 export type DesktopClientApp = 'lobehub' | 'lobot';
 export type MobileClientPlatform = 'android' | 'ios';
@@ -13,6 +13,7 @@ export interface ClientMetadata {
 }
 
 const MAX_CLIENT_VERSION_LENGTH = 128;
+const CLI_USER_AGENT_PATTERN = /@lobehub\/cli\/(\S+)/i;
 const DESKTOP_USER_AGENT_PATTERN = /\bLobeHub Desktop\/(\S+)/i;
 const LOBOT_DESKTOP_USER_AGENT_PATTERN = /\bLobot Desktop\/(\S+)/i;
 const MOBILE_USER_AGENT_PATTERN = /\bLobeHub-Mobile\/(android|ios)-v(\S+)/i;
@@ -28,6 +29,14 @@ const normalizeVersion = (version: string | null | undefined) => {
 
 export const parseClientMetadata = (headers: Headers): ClientMetadata => {
   const userAgent = headers.get('user-agent') || '';
+
+  const cliMatch = userAgent.match(CLI_USER_AGENT_PATTERN);
+  if (cliMatch) {
+    return {
+      type: 'cli',
+      version: normalizeVersion(cliMatch[1]),
+    };
+  }
 
   const mobileMatch = userAgent.match(MOBILE_USER_AGENT_PATTERN);
   if (mobileMatch) {

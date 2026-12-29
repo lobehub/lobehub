@@ -2,6 +2,7 @@ import { index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/p
 
 import { createNanoId } from '../../utils/idGenerator';
 import { timestamps, timestamptz, varchar255 } from '../_helpers';
+import { documents } from '../file';
 import { users } from '../user';
 
 // TODO(@nekomeowww): add a comment/annotation layer for personas.
@@ -18,6 +19,9 @@ export const userPersonaDocuments = pgTable(
       .primaryKey(),
 
     userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    documentId: varchar255('document_id').references(() => documents.id, {
+      onDelete: 'set null',
+    }),
     profile: varchar255('profile').default('default').notNull(),
 
     tagline: text('tagline'),
@@ -35,6 +39,7 @@ export const userPersonaDocuments = pgTable(
   (table) => [
     uniqueIndex('user_persona_documents_user_id_profile_unique').on(table.userId, table.profile),
     index('user_persona_documents_user_id_index').on(table.userId),
+    index('user_persona_documents_document_id_index').on(table.documentId),
   ],
 );
 

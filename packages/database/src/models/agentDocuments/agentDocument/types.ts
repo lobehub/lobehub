@@ -15,6 +15,8 @@ export interface AgentDocumentQueryOptions {
 
 export interface AgentDocumentCreateParams {
   createdAt?: Date;
+  /** Set when the agent itself wrote the document; a user can add one to its space by hand. */
+  createdByAgentId?: string;
   editorData?: Record<string, any>;
   fileId?: string;
   fileType?: string;
@@ -26,6 +28,11 @@ export interface AgentDocumentCreateParams {
   policyLoad?: PolicyLoad;
   source?: string;
   sourceType?: AgentDocumentSourceType;
+  /**
+   * A body already copied into object storage under `id`, for a copy of a
+   * document whose body lives there; the backing row is inserted with that id.
+   */
+  storedBody?: { bodyBytes: number; bodyKey: string; id: string };
   templateId?: string;
   title?: string;
   updatedAt?: Date;
@@ -65,6 +72,7 @@ export interface AgentDocumentListQueryRow {
   id: string;
   parentId: string | null;
   policy: unknown;
+  policyLoad: string;
   sourceType: AgentDocumentSourceType;
   templateId: string | null;
   title: string | null;

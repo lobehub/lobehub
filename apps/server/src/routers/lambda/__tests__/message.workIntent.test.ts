@@ -50,7 +50,7 @@ const message = {
   role: 'tool',
   content: 'truncated result',
   metadata: { toolWorkRegistration: intent, toolResultSuccess: true },
-} as UIChatMessage;
+} as unknown as UIChatMessage;
 
 beforeEach(() => {
   vi.clearAllMocks();

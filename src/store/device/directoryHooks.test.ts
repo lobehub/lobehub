@@ -29,11 +29,17 @@ const page = (
 const wrapper = ({ children }: PropsWithChildren) =>
   createElement(SWRConfig, { value: { provider: () => new Map(), dedupingInterval: 0 } }, children);
 
+const mockBrowse = (
+  impl: (
+    input: Parameters<typeof deviceService.browseDirectory>[0],
+  ) => Promise<DeviceDirectoryBrowseResult | null>,
+) => vi.spyOn(deviceService, 'browseDirectory').mockImplementation(impl as never);
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('useFetchDeviceDirectory', () => {
   it('shows the canonical home directory and appends subsequent pages', async () => {
-    vi.spyOn(deviceService, 'browseDirectory').mockImplementation(async ({ cursor, path }) => {
+    mockBrowse(async ({ cursor, path }) => {
       if (!cursor) return page({ nextCursor: '1', truncated: true });
       return path === '/home' ? page({ entries: [folder('work')] }) : null;
     });
@@ -64,7 +70,7 @@ describe('useFetchDeviceDirectory', () => {
 
   it('retains loaded folders when pagination fails and retries the missing page', async () => {
     let fail = true;
-    vi.spyOn(deviceService, 'browseDirectory').mockImplementation(async ({ cursor }) => {
+    mockBrowse(async ({ cursor }) => {
       if (!cursor) return page({ nextCursor: '1', truncated: true });
       if (fail) throw new Error('Disconnected');
       return page({ entries: [folder('work')] });
@@ -86,7 +92,7 @@ describe('useFetchDeviceDirectory', () => {
   });
 
   it('does not show the previous directory while a new location loads or fails', async () => {
-    vi.spyOn(deviceService, 'browseDirectory').mockImplementation(async ({ path }) => {
+    mockBrowse(async ({ path }) => {
       if (path === '/missing') throw new Error('Permission denied');
       return page();
     });
@@ -103,7 +109,7 @@ describe('useFetchDeviceDirectory', () => {
 
   it('ignores a late response from the previous location', async () => {
     let resolveOld!: (result: DeviceDirectoryBrowseResult) => void;
-    vi.spyOn(deviceService, 'browseDirectory').mockImplementation(async ({ path }) => {
+    mockBrowse(async ({ path }) => {
       if (path === '/slow')
         return new Promise((resolve) => {
           resolveOld = resolve;
@@ -126,7 +132,7 @@ describe('useFetchDeviceDirectory', () => {
   });
 
   it('resets pagination when navigating to another directory', async () => {
-    vi.spyOn(deviceService, 'browseDirectory').mockImplementation(async ({ path, cursor }) => {
+    mockBrowse(async ({ path, cursor }) => {
       if (path === '/next')
         return page({ path: '/next', entries: [folder('next')], nextCursor: '1', truncated: true });
       return page({
@@ -155,9 +161,7 @@ describe('useFetchDeviceDirectory', () => {
       '/home': page({ entries: [folder('projects')], path: '/home' }),
       '/home/projects': page({ entries: [], parentPath: '/home', path: '/home/projects' }),
     };
-    const browse = vi
-      .spyOn(deviceService, 'browseDirectory')
-      .mockImplementation(async ({ path }) => listings[path ?? '/home']);
+    const browse = mockBrowse(async ({ path }) => listings[path ?? '/home']);
     const homeRequests = () => browse.mock.calls.filter(([input]) => input.path === '/home');
     const { result, rerender } = renderHook(({ path }) => useFetchDeviceDirectory('device', path), {
       initialProps: { path: '/home' },
@@ -187,9 +191,9 @@ describe('useFetchDeviceDirectory', () => {
       .mockResolvedValueOnce(page())
       .mockImplementation(
         () =>
-          new Promise((resolve) => {
+          new Promise<DeviceDirectoryBrowseResult>((resolve) => {
             resolveRefresh = resolve;
-          }),
+          }) as never,
       );
     const { result } = renderHook(() => useFetchDeviceDirectory('device', '/home'), { wrapper });
     await waitFor(() => expect(result.current.directory?.path).toBe('/home'));
@@ -217,9 +221,7 @@ describe('useFetchDeviceDirectory', () => {
       '/home': page({ entries: [folder('projects')], path: '/home' }),
       '/home/new': page({ entries: [], parentPath: '/home', path: '/home/new' }),
     };
-    const browse = vi
-      .spyOn(deviceService, 'browseDirectory')
-      .mockImplementation(async ({ path }) => listings[path ?? '/home']);
+    const browse = mockBrowse(async ({ path }) => listings[path ?? '/home']);
     const { result, rerender } = renderHook(({ path }) => useFetchDeviceDirectory('device', path), {
       initialProps: { path: '/home' },
       wrapper,

@@ -46,7 +46,9 @@ describe('sendMessage from a blank conversation that carried a model over', () =
       useChatStore.setState({
         activeAgentId: agentId,
         activeTopicId: undefined,
-        executeGatewayAgent,
+        executeGatewayAgent: executeGatewayAgent as unknown as ReturnType<
+          typeof useChatStore.getState
+        >['executeGatewayAgent'],
         isGatewayModeEnabled: () => true,
         mainInputEditor: null,
         pendingNewTopicModel: staged,
@@ -91,7 +93,12 @@ describe('sendMessage from a blank conversation that carried a model over', () =
     const submit = vi
       .spyOn(aiAgentService, 'submitWorktreeTurn')
       .mockRejectedValue(new Error('offline'));
-    const worktree = { deviceId: 'device-1', path: '/repo', repoType: 'git' as const };
+    const worktree = {
+      deviceId: 'device-1',
+      path: '/repo',
+      repoType: 'git' as const,
+      sourcePath: '/repo',
+    };
     act(() => {
       useChatStore.setState({
         activeAgentId: agentId,

@@ -32,6 +32,7 @@ const setup = async () => {
   await write('desktop/dist/preload/index.js');
   await write('desktop/dist/renderer/index.html');
   await write('desktop/dist/renderer/assets/app.js');
+  await write('desktop/dist/streamHost/streamHost.js');
   await write('desktop/resources/tray.png');
   await write('desktop/resources/sounds/ping.mp3');
   await write('desktop/resources/bin/auv');
@@ -76,6 +77,7 @@ describe('assembleCore', () => {
       'dist/preload/index.js',
       'dist/renderer/assets/app.js',
       'dist/renderer/index.html',
+      'dist/streamHost/streamHost.js',
       'node_modules/electron-log/main.js',
       'node_modules/electron-log/package.json',
       'package.json',

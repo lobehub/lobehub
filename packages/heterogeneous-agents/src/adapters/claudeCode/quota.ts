@@ -9,7 +9,11 @@ import type { QuotaAccountIdentity, QuotaLimitReading } from '../../quota/types'
  * (region / missing proxy) before checking the login.
  */
 export type ClaudeCodeQuotaUnavailableReason =
-  'credentials-expired' | 'credentials-not-found' | 'external-auth' | 'request-blocked';
+  | 'credentials-expired'
+  | 'credentials-not-found'
+  | 'external-auth'
+  | 'request-blocked'
+  | 'unsupported-client';
 
 export interface ClaudeCodeScopedWeekly {
   /** Display name of the model the window is scoped to, e.g. "Fable". */

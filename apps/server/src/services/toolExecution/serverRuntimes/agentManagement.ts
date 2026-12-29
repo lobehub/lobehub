@@ -14,9 +14,11 @@ import {
 import { buildBackgroundSubAgentReceipt } from '@lobechat/builtin-tool-lobe-agent';
 import { isOnDemandBuiltinTool } from '@lobechat/builtin-tools';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { searchAgentsResultsPrompt } from '@lobechat/prompts';
+import { agentIdentityLines, searchAgentsResultsPrompt } from '@lobechat/prompts';
 import {
+  agentDisplayName,
   type HeterogeneousProviderConfig,
+  parseAgentProfileArgument,
   parsePluginEntry,
   setBuiltinPluginMode,
   upsertConnectorEnabled,
@@ -27,6 +29,7 @@ import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
 import { PluginModel } from '@/database/models/plugin';
+import { getResourceConfigAccess } from '@/server/routers/lambda/_helpers/resourceConfigGuard';
 import { AgentService } from '@/server/services/agent';
 import {
   installMarketplaceMcpConnector,
@@ -35,6 +38,7 @@ import {
 } from '@/server/services/connector/marketplaceInstall';
 import { DiscoverService } from '@/server/services/discover';
 import { FileService } from '@/server/services/file';
+import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
 import { type ToolExecutionContext, type ToolExecutionResult } from '../types';
 import { startBackgroundSubAgent } from './backgroundSubAgent';
@@ -49,6 +53,11 @@ import { type ServerRuntimeRegistration } from './types';
 const handleError = (error: unknown, message: string): ToolExecutionResult => {
   const err = error as Error;
   return { content: `${message}: ${err.message}`, success: false };
+};
+
+const noPermissionResult = (action: string, agentId: string): ToolExecutionResult => {
+  const message = `No permission to ${action} agent "${agentId}".`;
+  return { content: message, error: { message, type: 'Forbidden' }, success: false };
 };
 
 /** Max results per searchAgent call (mirrored in the tool manifest: "max: 20") */
@@ -81,6 +90,37 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
       userId: context.userId,
       workspaceId: context.workspaceId,
     };
+    /**
+     * Prompts, tools and other config are edit-level, the same as the agent
+     * settings page: `full` for members who may edit the agent, `profile` for
+     * those who may only use or view it. Outside a workspace it is `full`.
+     */
+    const getConfigAccess = (agentId: string) =>
+      getResourceConfigAccess(
+        { db: context.serverDB!, userId: context.userId!, workspaceId: context.workspaceId },
+        'agent',
+        agentId,
+      );
+
+    /**
+     * Same rule as deleting an agent from the agent list: its creator or the
+     * workspace owner. `undefined` when the agent is not in this workspace.
+     */
+    const canDeleteAgent = async (agentId: string): Promise<boolean | undefined> => {
+      if (!context.workspaceId) return true;
+      const meta = await getResourceMeta(context.serverDB!, 'agent', agentId);
+      if (!meta || meta.workspaceId !== context.workspaceId) return undefined;
+      return canPerformResourceAction({
+        action: 'delete',
+        db: context.serverDB!,
+        meta,
+        resourceId: agentId,
+        resourceType: 'agent',
+        userId: context.userId!,
+        workspaceId: context.workspaceId,
+      });
+    };
+
     const installMarketplaceConnector = (
       identifier: string,
       manifest: MarketMcpManifest,
@@ -213,9 +253,9 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               ? {}
               : { agencyConfig: { executionTarget: 'auto' as const } }),
             avatar: params.avatar,
-            backgroundColor: params.backgroundColor,
             description: params.description,
             model: params.model,
+            name: params.name,
             openingMessage: params.openingMessage,
             openingQuestions: parseArrayParam(params.openingQuestions),
             plugins: parseArrayParam(params.plugins),
@@ -226,7 +266,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           });
 
           return {
-            content: `Successfully created agent "${params.title}" with ID: ${agent.id}`,
+            content: `Successfully created agent "${agentDisplayName(params)}" with ID: ${agent.id}`,
             state: { agentId: agent.id, success: true },
             success: true,
           };
@@ -237,6 +277,11 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
 
       deleteAgent: async (params: DeleteAgentParams): Promise<ToolExecutionResult> => {
         try {
+          const canDelete = await canDeleteAgent(params.agentId);
+          if (canDelete === undefined) {
+            return { content: `Agent "${params.agentId}" not found.`, success: false };
+          }
+          if (!canDelete) return noPermissionResult('delete', params.agentId);
           const { releasedFiles } = await agentModel.delete(params.agentId, {
             removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
           });
@@ -276,8 +321,9 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
       getAgentDetail: async (params: GetAgentDetailParams): Promise<ToolExecutionResult> => {
         try {
           const agent = await agentModel.getAgentConfigById(params.agentId);
+          const access = agent ? await getConfigAccess(params.agentId) : 'none';
 
-          if (!agent) {
+          if (!agent || access === 'none') {
             // searchAgent can surface marketplace agents (short-code ids) that
             // have no local agents row; read their detail through the market
             // fallback instead of reporting a false "not found" (same behavior
@@ -299,32 +345,42 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
             return mode === 'pinned' ? identifier : `${identifier} (${mode})`;
           });
 
+          // Members who may only use or view the agent see its profile, not its
+          // prompt or tools.
+          const canReadConfig = access === 'full';
           const detail = {
             config: {
               model: agent.model,
               openingMessage: agent.openingMessage,
               openingQuestions: agent.openingQuestions,
-              plugins: pluginSummaries,
+              plugins: canReadConfig ? pluginSummaries : undefined,
               provider: agent.provider,
-              systemRole: agent.systemRole,
+              speakingStyle: canReadConfig ? agent.chatConfig?.speakingStyle : undefined,
+              systemRole: canReadConfig ? agent.systemRole : undefined,
             },
             meta: {
               avatar: agent.avatar,
               backgroundColor: agent.backgroundColor,
               description: agent.description,
+              name: agent.name ?? undefined,
               tags: agent.tags,
               title: agent.title,
             },
+            profile: agent.profile ?? undefined,
           };
 
           const parts: string[] = [];
-          if (detail.meta.title) parts.push(`**${detail.meta.title}**`);
+          parts.push(...agentIdentityLines(detail.meta));
           if (detail.meta.description) parts.push(detail.meta.description);
+          if (detail.profile)
+            parts.push(`Character card (profile): ${JSON.stringify(detail.profile)}`);
           if (detail.config.model)
             parts.push(`Model: ${detail.config.provider || ''}/${detail.config.model}`);
           if (detail.config.plugins?.length) {
             parts.push(`Plugins: ${detail.config.plugins.join(', ')}`);
           }
+          if (detail.config.speakingStyle)
+            parts.push(`Speaking style: ${detail.config.speakingStyle}`);
           if (detail.config.systemRole) parts.push(`System Prompt: ${detail.config.systemRole}`);
 
           return {
@@ -343,6 +399,9 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           const agent = await agentModel.getAgentConfigById(agentId);
           if (!agent) {
             return { content: `Agent "${agentId}" not found.`, success: false };
+          }
+          if ((await getConfigAccess(agentId)) !== 'full') {
+            return noPermissionResult('edit', agentId);
           }
 
           // Pin only an id the runtime can load: a builtin, a connector, or an
@@ -397,6 +456,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
             heteroType?: HeterogeneousProviderConfig['type'];
             id: string;
             isMarket?: boolean;
+            name?: string | null;
             title?: string | null;
           }> = [];
 
@@ -454,6 +514,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               heteroType: a.heteroType,
               id: a.id,
               isMarket: a.isMarket,
+              name: a.name ?? undefined,
               title: a.title ?? undefined,
             })),
             hasMore,
@@ -489,6 +550,8 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
         try {
           const { agentId } = params;
           let { config, meta } = params;
+          // Rejects a malformed card before anything is written
+          const profile = parseAgentProfileArgument(params.profile);
 
           // Existence guard: a Drizzle UPDATE on a missing/foreign agent row is a
           // silent 0-row no-op, so writes would "succeed" without persisting
@@ -499,6 +562,9 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           const exists = await agentModel.existsById(agentId);
           if (!exists) {
             return { content: `Agent "${agentId}" not found.`, success: false };
+          }
+          if ((await getConfigAccess(agentId)) !== 'full') {
+            return noPermissionResult('edit', agentId);
           }
 
           // Guard against LLM double-encoding: parse strings if needed
@@ -529,6 +595,15 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
             updatedParts.push(`meta: ${Object.keys(meta).join(', ')}`);
           }
 
+          // The character card is authored as a whole: send every field to keep,
+          // and write it through the same config path as the profile studio so
+          // artwork files are bound and the write lock is respected. An empty card
+          // is a real write: it clears the stored one.
+          if (profile) {
+            await agentService.updateAgentConfig(agentId, { profile });
+            updatedParts.push(Object.keys(profile).length > 0 ? 'profile' : 'profile (cleared)');
+          }
+
           if (updatedParts.length === 0) {
             return { content: 'No fields to update.', state: { success: true }, success: true };
           }
@@ -552,6 +627,9 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           const exists = await agentModel.existsById(agentId);
           if (!exists) {
             return { content: `Agent "${agentId}" not found.`, success: false };
+          }
+          if ((await getConfigAccess(agentId)) !== 'full') {
+            return noPermissionResult('edit', agentId);
           }
 
           await agentModel.update(agentId, { editorData: null, systemRole: prompt } as Record<

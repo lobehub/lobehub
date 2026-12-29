@@ -1,13 +1,22 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
+import { getFixedAgentWorkingDirectory, hasFixedWorkingDirectoryPolicy } from '@lobechat/types';
+import { Icon, Tooltip } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
+import { LockIcon } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   resolveAgentWorkingDirectorySource,
   resolveTargetDeviceId,
 } from '@/helpers/agentWorkingDirectory';
-import { getWorkingDirectoryPathString } from '@/helpers/workingDirectoryPath';
+import {
+  getWorkingDirectoryName,
+  getWorkingDirectoryPathString,
+} from '@/helpers/workingDirectoryPath';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
@@ -20,10 +29,39 @@ import { authSelectors } from '@/store/user/selectors';
 import { useTopicId } from '../hooks/useTopicId';
 import { useCommitWorkingDirectory } from './useCommitWorkingDirectory';
 import { useMigrateDeviceRecents } from './useMigrateDeviceRecents';
+import { workingDirectoryChipStyles } from './workingDirectoryChipStyles';
 import { WorkingDirectoryMenu } from './WorkingDirectoryMenu';
+
+/**
+ * The author fixed the directory for members: every run lands in the agent's
+ * own directory and the server ignores any pick, so offer none. A use-only
+ * member does not receive the path itself, so the chip then names the lock.
+ */
+const FixedWorkingDirectoryChip = memo<{ path?: string }>(({ path }) => {
+  const { t } = useTranslation('device');
+  return (
+    <Tooltip
+      title={
+        path
+          ? `${t('workingDirectory.fixedTooltip')} · ${path}`
+          : t('workingDirectory.fixedTooltip')
+      }
+    >
+      <div aria-disabled {...stylex.props(workingDirectoryChipStyles.chip)}>
+        <Icon icon={LockIcon} size={ICON_SIZE.xs} />
+        <span {...stylex.props(workingDirectoryChipStyles.label)}>
+          {path ? (getWorkingDirectoryName(path) ?? path) : t('workingDirectory.fixed')}
+        </span>
+      </div>
+    </Tooltip>
+  );
+});
+FixedWorkingDirectoryChip.displayName = 'FixedWorkingDirectoryChip';
 
 interface WorkingDirectoryPickerProps {
   agentId: string;
+  /** Label shown on the chip when no directory is selected. */
+  emptyLabel?: string;
 }
 
 /**
@@ -38,7 +76,7 @@ interface WorkingDirectoryPickerProps {
  * promoted to the default from its hover actions — so the fallback the agent
  * runs in when nothing is picked is never invisible.
  */
-const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) => {
+const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId, emptyLabel }) => {
   const topicId = useTopicId();
   // Populate the device store (SWR dedupes across callers). Devices sit behind an
   // authed lambda procedure, so only fetch once signed in (desktop always fetches).
@@ -99,9 +137,17 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
   );
 
   const { clear, commit } = useCommitWorkingDirectory(agentId, topicId);
+
+  // Read from the policy summary, not the full check: a use-only member's
+  // config has the device binding redacted, yet the server still holds them
+  // to the author's directory.
+  if (hasFixedWorkingDirectoryPolicy(agencyConfig))
+    return <FixedWorkingDirectoryChip path={getFixedAgentWorkingDirectory(agencyConfig)} />;
+
   return (
     <WorkingDirectoryMenu
       deviceDefaultCwd={deviceDefaultCwd}
+      emptyLabel={emptyLabel}
       isLocalDevice={isLocalDevice}
       selectedDir={selectedDir}
       targetDeviceId={targetDeviceId}

@@ -125,7 +125,7 @@ describe('headless editor worker', () => {
       },
     });
     const headingId = litexml!.match(/<h1 id="([^"]+)"/)![1];
-    const job = {
+    const job: Extract<HeadlessEditorJob, { kind: 'applyLiteXML' }> = {
       kind: 'applyLiteXML',
       params: {
         editorData,
@@ -134,7 +134,7 @@ describe('headless editor worker', () => {
           { action: 'insert', afterId: headingId, litexml: '<p>Inserted paragraph</p>' },
         ],
       },
-    } as const;
+    };
 
     const [inThread, inWorker] = [await inline(job), await pool.run(job)];
 
@@ -145,10 +145,10 @@ describe('headless editor worker', () => {
 
   it('rejects an edit the editor refuses with the same error as the request thread', async () => {
     const { editorData } = await inline({ content: MARKDOWN, kind: 'markdownToSnapshot' });
-    const job = {
+    const job: Extract<HeadlessEditorJob, { kind: 'applyLiteXML' }> = {
       kind: 'applyLiteXML',
       params: { editorData, operations: [{ action: 'remove', id: 'no-such-node' }] },
-    } as const;
+    };
 
     const inThread = await inline(job).catch((error) => error);
     const inWorker = await pool.run(job).catch((error) => error);

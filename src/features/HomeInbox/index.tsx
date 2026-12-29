@@ -40,7 +40,7 @@ import { type RailContentState, resolveRailContentState } from './railContentSta
 import { ownsRailSections } from './railSectionPlacement';
 import RunningTasksCard from './RunningTasksCard';
 import { filterMyInboxTopics } from './scopeTogglePlacement';
-import { arrangeDayNews, splitBriefs } from './splitBriefs';
+import { arrangeDayNews, groupNewsByTask, splitBriefs } from './splitBriefs';
 import UnreadTopicList from './UnreadTopicList';
 import { useHomeInboxTopics } from './useHomeInboxTopics';
 
@@ -104,8 +104,9 @@ interface InboxSection {
  *   last reply so the answer is right there.
  * - **Running** — collapsed to one line, showing who is working; a healthy run
  *   needs nothing from you.
- * - **News** — `insight` + `result` briefs (reports of finished work); read them
- *   or don't.
+ * - **News** — `insight` + `result` briefs (reports of finished work) with
+ *   something new in them, one row per task and day; read them or don't. Routine
+ *   runs with nothing new are only on the task page, among its runs.
  * In a workspace this page stays the viewer's own: everyone's runs live on the
  * team tab of Home (`HomeTeamBoard`).
  *
@@ -227,6 +228,7 @@ const HomeInbox = memo<HomeInboxProps>((props) => {
   // Urgent briefs already waiting in "Needs you" leave the digest; the rest
   // lead with urgent, then normal, then info.
   const news = useMemo(() => arrangeDayNews(dayNews ?? [], briefs), [dayNews, briefs]);
+  const newsGroups = useMemo(() => groupNewsByTask(news), [news]);
 
   // Topics are workspace-wide from the server; this page only shows the
   // viewer's own, and the team tab owns everyone's.
@@ -464,7 +466,7 @@ const HomeInbox = memo<HomeInboxProps>((props) => {
       // Mid-paging (or on an empty day) the arrows are the section's only
       // controls — they must not vanish when the pointer leaves the header.
       actionAlwaysVisible: shownNewsOffset > 0 || news.length === 0,
-      count: news.length || undefined,
+      count: newsGroups.length || undefined,
       key: 'news',
       label: newsLabel,
       node:
@@ -473,7 +475,11 @@ const HomeInbox = memo<HomeInboxProps>((props) => {
             {t(shownNewsOffset === 0 ? 'inbox.news.emptyToday' : 'inbox.news.emptyDay')}
           </span>
         ) : (
-          <NewsList bare={isRail} news={news} showTime={shouldShowNewsItemTime(shownNewsOffset)} />
+          <NewsList
+            bare={isRail}
+            groups={newsGroups}
+            showTime={shouldShowNewsItemTime(shownNewsOffset)}
+          />
         ),
       subtitle: t('inbox.news.subtitle'),
     });

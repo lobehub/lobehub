@@ -7,20 +7,30 @@ import type {
   DataSyncConfig,
   MarketAuthorizationParams,
 } from '@lobechat/electron-client-ipc';
+import { AUTHORIZATION_LOCAL_NETWORK_DENIED } from '@lobechat/electron-client-ipc';
 import { BrowserWindow, shell } from 'electron';
 
 import { isDev } from '@/const/env';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { openAuthorizationUrl } from '@/utils/authorizationUrl';
-import { appendVercelCookie } from '@/utils/http-headers';
+import { isLanHost, isLocalNetworkDenial } from '@/utils/localNetworkDenial';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
+import { getOidcBaseUrl } from '@/utils/oidcBaseUrl';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 import { ControllerModule, IpcMethod } from './index';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:AuthCtr');
+
+class LocalNetworkDeniedError extends Error {
+  constructor() {
+    super(AUTHORIZATION_LOCAL_NETWORK_DENIED);
+  }
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const MAX_POLL_TIME = 2 * 60 * 1000; // 2 minutes (reduced from 5 minutes for better UX)
 const POLL_INTERVAL = 3000; // 3 seconds
@@ -57,6 +67,9 @@ export default class AuthCtr extends ControllerModule {
   private pollingInterval: NodeJS.Timeout | null = null;
   private cachedRemoteUrl: string | null = null;
 
+  /** Where the current authorization began. Its code is exchanged there too. */
+  private oidcBaseUrl: string | null = null;
+
   /**
    * Auto-refresh timer
    */
@@ -89,6 +102,16 @@ export default class AuthCtr extends ControllerModule {
     logger.info(
       `Requesting OAuth authorization, storageMode:${config.storageMode} server URL: ${remoteUrl}`,
     );
+    // Reaching a server on the LAN is what makes macOS ask for Local Network access, so ask it
+    // here, while LobeHub is in front, rather than from the poll once the browser has taken over.
+    // An answer already given as "Don't Allow" fails at once, and a browser sign-in would then
+    // end in a poll that can never reach the server.
+    if (await this.isBlockedFromServer(remoteUrl)) {
+      this.clearAuthorizationState();
+      this.broadcastAuthorizationFailed(AUTHORIZATION_LOCAL_NETWORK_DENIED);
+      return { error: AUTHORIZATION_LOCAL_NETWORK_DENIED, success: false };
+    }
+
     try {
       // Generate PKCE parameters
       logger.debug('Generating PKCE parameters');
@@ -101,7 +124,8 @@ export default class AuthCtr extends ControllerModule {
       logger.debug(`Generated state parameter: ${this.authRequestState}`);
 
       // Construct authorization URL with new redirect_uri
-      const authUrl = new URL('/oidc/auth', remoteUrl);
+      this.oidcBaseUrl = await getOidcBaseUrl(remoteUrl);
+      const authUrl = new URL(`${this.oidcBaseUrl}/auth`);
       const redirectUri = this.constructRedirectUri(remoteUrl);
 
       logger.info('redirectUri', redirectUri);
@@ -142,6 +166,19 @@ export default class AuthCtr extends ControllerModule {
     } catch (error) {
       logger.error('Authorization request failed:', error);
       return { error: error.message, success: false };
+    }
+  }
+
+  /** Whether macOS Local Network privacy refuses a request to this LAN server. */
+  private async isBlockedFromServer(remoteUrl: string) {
+    if (process.platform !== 'darwin' || !isLanHost(new URL(remoteUrl).hostname)) return false;
+    try {
+      await netFetch(remoteUrl, { method: 'HEAD' });
+      return false;
+    } catch (error) {
+      const blocked = isLocalNetworkDenial(errorMessage(error), remoteUrl);
+      if (blocked) logger.warn(`macOS Local Network privacy blocks ${remoteUrl}`);
+      return blocked;
     }
   }
 
@@ -264,7 +301,11 @@ export default class AuthCtr extends ControllerModule {
       } catch (error) {
         logger.error('Error during credential polling:', error);
         this.clearAuthorizationState();
-        this.broadcastAuthorizationFailed('Polling error: ' + error.message);
+        this.broadcastAuthorizationFailed(
+          error instanceof LocalNetworkDeniedError
+            ? AUTHORIZATION_LOCAL_NETWORK_DENIED
+            : 'Polling error: ' + error.message,
+        );
       }
     }, POLL_INTERVAL);
   }
@@ -289,6 +330,7 @@ export default class AuthCtr extends ControllerModule {
     this.codeVerifier = null;
     this.authRequestState = null;
     this.cachedRemoteUrl = null;
+    this.oidcBaseUrl = null;
   }
 
   /**
@@ -375,7 +417,6 @@ export default class AuthCtr extends ControllerModule {
 
       // Use Electron net.fetch to respect system CA store (self-signed/private CA certs)
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      appendVercelCookie(headers);
       setDesktopUserAgentHeader(headers);
       const response = await netFetch(url.toString(), { headers, method: 'GET' });
 
@@ -408,6 +449,8 @@ export default class AuthCtr extends ControllerModule {
 
       return null;
     } catch (error) {
+      if (isLocalNetworkDenial(errorMessage(error), this.cachedRemoteUrl ?? undefined))
+        throw new LocalNetworkDeniedError();
       logger.debug('Polling attempt failed (this is normal):', error.message);
       return null;
     }
@@ -470,15 +513,15 @@ export default class AuthCtr extends ControllerModule {
    * Exchange authorization code for token
    */
   private async exchangeCodeForToken(code: string, codeVerifier: string) {
-    if (!this.cachedRemoteUrl) {
+    if (!this.cachedRemoteUrl || !this.oidcBaseUrl) {
       throw new Error('No cached remote URL available for token exchange');
     }
 
     const remoteUrl = this.cachedRemoteUrl;
     logger.info('Starting to exchange authorization code for token');
     try {
-      const tokenUrl = new URL('/oidc/token', remoteUrl);
-      logger.debug(`Constructed token exchange URL: ${tokenUrl.toString()}`);
+      const tokenUrl = `${this.oidcBaseUrl}/token`;
+      logger.debug(`Constructed token exchange URL: ${tokenUrl}`);
 
       // Construct request body
       const body = querystring.stringify({
@@ -494,9 +537,8 @@ export default class AuthCtr extends ControllerModule {
       const tokenHeaders: Record<string, string> = {
         'Content-Type': 'application/x-www-form-urlencoded',
       };
-      appendVercelCookie(tokenHeaders);
       setDesktopUserAgentHeader(tokenHeaders);
-      const response = await netFetch(tokenUrl.toString(), {
+      const response = await netFetch(tokenUrl, {
         body,
         headers: tokenHeaders,
         method: 'POST',

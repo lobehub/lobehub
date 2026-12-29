@@ -3,6 +3,7 @@
  */
 import type * as LobechatConstModule from '@lobechat/const';
 import type * as ElectronClientIpcModule from '@lobechat/electron-client-ipc';
+import type { DeviceListItem } from '@lobechat/types';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openQuotaCalendarModal } from '@/features/AgentQuotaCalendar';
 import { cacheScope } from '@/libs/replica';
 import { hashQuotaSourceKey, quotaPanelResource } from '@/store/agentQuota/projection';
+import { DEVICE_LIST_KEY } from '@/store/device/projection';
+import { useDeviceStore } from '@/store/device/store';
 import { useElectronStore } from '@/store/electron';
 
 import ClaudeCodeQuotaMenu from './ClaudeCodeQuotaMenu';
@@ -1025,5 +1028,126 @@ describe('ClaudeCodeQuotaMenu', () => {
     });
 
     expect(mockService.getClaudeCodeQuota).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops focus and popover revalidation when the device reports unsupported-client', async () => {
+    mockLambdaClaudeQuota.mockResolvedValue({
+      error: null,
+      provider: 'claude-code',
+      reason: 'unsupported-client',
+      scopedWeekly: null,
+      session: null,
+      status: 'unavailable',
+      updatedAt: Date.now() - 5 * 60_000,
+      weekly: null,
+    });
+
+    render(<ClaudeCodeQuotaMenu deviceId="dev-old" />);
+
+    await waitFor(() => expect(mockLambdaClaudeQuota).toHaveBeenCalledTimes(1));
+    await waitForQuotaIdle();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    fireEvent.click(screen.getByTestId('quota-trigger'));
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mockLambdaClaudeQuota).toHaveBeenCalledTimes(1);
+
+    // Manual refresh click is still permitted
+    fireEvent.click(screen.getByTestId('refresh'));
+    await waitFor(() => expect(mockLambdaClaudeQuota).toHaveBeenCalledTimes(2));
+  });
+
+  it('skips remote live RPC and auto-revalidation when the device is confirmed offline, while allowing manual refresh', async () => {
+    act(() => {
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            {
+              channels: [],
+              deviceId: 'dev-offline',
+              lastSeen: '',
+              online: false,
+              onlineUnknown: false,
+            } as unknown as DeviceListItem,
+          ],
+        },
+      });
+    });
+
+    mockLambdaClaudeQuota.mockResolvedValue(
+      claudeSnapshot({ session: { resetsAt: null, usedPercent: 20, windowMinutes: 300 } }),
+    );
+
+    render(<ClaudeCodeQuotaMenu deviceId="dev-offline" />);
+    await waitForQuotaIdle();
+
+    // Neither initial load, focus, nor popover open fires a remote RPC while offline
+    expect(mockLambdaClaudeQuota).not.toHaveBeenCalled();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    fireEvent.click(screen.getByTestId('quota-trigger'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mockLambdaClaudeQuota).not.toHaveBeenCalled();
+
+    // Manual refresh still fires with force: true
+    fireEvent.click(screen.getByTestId('refresh'));
+    await waitFor(() => expect(mockLambdaClaudeQuota).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      useDeviceStore.setState({ deviceListMap: {} });
+    });
+  });
+
+  it('preserves a persisted quota snapshot on cold mount when the device is confirmed offline', async () => {
+    vi.spyOn(cacheScope, 'canPersist').mockReturnValue(true);
+    const storage = quotaPanelResource.storage!;
+    const sourceKey = createQuotaSourceKey(
+      'claude-code',
+      'agent-1',
+      'dev-offline-cached',
+      undefined,
+    );
+    const row = { queryKey: hashQuotaSourceKey(sourceKey), scope: cacheScope.get() };
+    await storage.set(row, {
+      data: claudeSnapshot({ session: { resetsAt: null, usedPercent: 42, windowMinutes: 300 } }),
+      updatedAt: 1,
+    });
+
+    act(() => {
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            {
+              channels: [],
+              deviceId: 'dev-offline-cached',
+              lastSeen: '',
+              online: false,
+              onlineUnknown: false,
+            } as unknown as DeviceListItem,
+          ],
+        },
+      });
+    });
+
+    const { unmount } = render(<ClaudeCodeQuotaMenu deviceId="dev-offline-cached" />);
+    await waitForQuotaIdle();
+
+    // No remote RPC fired and the persisted 42% snapshot survived both on screen and in storage
+    expect(mockLambdaClaudeQuota).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getAllByText('heteroAgent.quota.used:42').length).toBeGreaterThan(0),
+    );
+    expect(screen.queryByText('heteroAgent.quota.unavailable')).toBeNull();
+    expect(await storage.get(row)).toMatchObject({ data: { status: 'ok' } });
+
+    unmount();
+    act(() => {
+      useDeviceStore.setState({ deviceListMap: {} });
+    });
   });
 });

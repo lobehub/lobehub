@@ -7,6 +7,7 @@ import pMap from 'p-map';
 import type { AgentItem } from '../../schemas';
 import { agents, agentsToSessions, sessions } from '../../schemas';
 import { getNewAgentPlugins } from '../../utils/agentConfig';
+import { keepStoredHarness, withoutHarness } from '../../utils/agentEngine';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspacePayload } from '../../utils/workspace';
@@ -48,6 +49,7 @@ export const create = async (
         {
           ...config,
           agencyConfig,
+          ...(config.chatConfig && { chatConfig: withoutHarness(config.chatConfig) }),
           model: typeof config.model === 'string' ? config.model : null,
           plugins: getNewAgentPlugins(config),
         },
@@ -99,6 +101,7 @@ export const batchCreate = async (
           { userId: ctx.userId, workspaceId: ctx.workspaceId },
           {
             ...config,
+            ...(config.chatConfig && { chatConfig: withoutHarness(config.chatConfig) }),
             model: typeof config.model === 'string' ? config.model : null,
             plugins: getNewAgentPlugins(config),
           },
@@ -159,7 +162,7 @@ export const duplicate = async (
           agencyConfig,
           avatar: sourceAgent.avatar,
           backgroundColor: sourceAgent.backgroundColor,
-          chatConfig: sourceAgent.chatConfig,
+          chatConfig: withoutHarness(sourceAgent.chatConfig),
           description: sourceAgent.description,
           fewShots: sourceAgent.fewShots,
           model: sourceAgent.model,
@@ -245,7 +248,7 @@ export const getBuiltinAgent = async (
     if (persistConfig?.chatConfig) {
       const [updated] = await ctx.db
         .update(agents)
-        .set({ chatConfig: persistConfig.chatConfig })
+        .set({ chatConfig: keepStoredHarness(persistConfig.chatConfig) })
         .where(eq(agents.id, existing.id))
         .returning();
       return normalizeInboxAgentMeta(updated ?? existing, { slug: existing.slug });

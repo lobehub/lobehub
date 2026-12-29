@@ -12,6 +12,7 @@ import { agentQuotaService } from '@/services/agentQuota';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 import { fetchClaudeCodeQuotaSnapshot } from '@/services/heteroAgentQuota';
 import { getAgentQuotaStoreState } from '@/store/agentQuota';
+import { useIsDeviceRpcEnabled } from '@/store/device';
 import { getElectronStoreState } from '@/store/electron';
 
 import { useSelectedHeteroModel } from '../../HeteroModel/useEffectiveHeteroProvider';
@@ -88,6 +89,10 @@ const resolvePinnedSampleEnv = async (
 
 const isRateLimitError = (quota: ClaudeCodeQuotaSnapshot) => quota.error?.includes('429') ?? false;
 
+const shouldStopPolling = (quota: ClaudeCodePanelSnapshot | null) =>
+  (quota?.status === 'unavailable' && quota.reason === 'unsupported-client') ||
+  quota?.refreshUnavailableReason === 'unsupported-client';
+
 interface ClaudeCodeQuotaMenuProps {
   /** Bound execution device to sample instead of the local desktop login. */
   deviceId?: string;
@@ -97,6 +102,7 @@ interface ClaudeCodeQuotaMenuProps {
 const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) => {
   const { t } = useTranslation('chat');
   const agentId = useAgentId();
+  const rpcEnabled = useIsDeviceRpcEnabled(deviceId);
   const selectedModel = useSelectedHeteroModel();
   const sourceKey = createQuotaSourceKey('claude-code', agentId, deviceId ?? 'local', env);
   // A persisted account becomes eligible for a device only after this mounted
@@ -150,14 +156,18 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       let readings = account ? await quotaStore.readQuotaReadings(account.id).catch(() => []) : [];
 
       // 2) Throttled live refresh + ingest. Paint the persisted windows before
-      // awaiting the live fetch so the panel never blocks on it.
+      // awaiting the live fetch so the panel never blocks on it. When targeting
+      // a confirmed-offline remote device, skip automatic live RPC so DB-persisted
+      // quota still renders without firing guaranteed-to-fail gateway RPCs.
       let live: ClaudeCodeQuotaSnapshot | null = null;
       let liveFailed = false;
+      const allowLiveFetch = !deviceId || rpcEnabled || force;
       if (
-        force ||
-        options?.revalidate ||
-        (deviceId && !trustedExternalAccountId) ||
-        isQuotaStale(account?.updatedAt, Date.now(), QUOTA_REFRESH_MS)
+        allowLiveFetch &&
+        (force ||
+          options?.revalidate ||
+          (deviceId && !trustedExternalAccountId) ||
+          isQuotaStale(account?.updatedAt, Date.now(), QUOTA_REFRESH_MS))
       ) {
         if (account && readings.length > 0) {
           const interim = buildClaudePanelSnapshot(account, readings, null);
@@ -232,12 +242,15 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
           ? { ...merged, refreshUnavailableReason: live.reason }
           : merged;
       }
-      // A failed live fetch with nothing to show still reads as "unavailable",
-      // but flagged, so the panel keeps the last snapshot it already shows.
-      if (!live && liveFailed) return { ...unavailableSnapshot(), sampleFailed: true };
+      // A failed or offline-skipped live fetch with nothing to show still reads
+      // as "unavailable", but flagged, so the panel keeps the last snapshot it
+      // already shows (including a persisted snapshot hydrating from storage).
+      if (!live && (liveFailed || !allowLiveFetch)) {
+        return { ...unavailableSnapshot(), sampleFailed: true };
+      }
       return live ?? merged ?? unavailableSnapshot();
     },
-    [agentId, deviceId, env, trustedDeviceAccounts],
+    [agentId, deviceId, env, rpcEnabled, trustedDeviceAccounts],
   );
 
   const getWindows = useCallback(
@@ -340,6 +353,8 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       getStaleNotice={getStaleNotice}
       getUnavailableText={getUnavailableText}
       getWindows={getWindows}
+      paused={!rpcEnabled}
+      shouldStopPolling={shouldStopPolling}
       sourceKey={sourceKey}
       title={t('heteroAgent.claudeQuota.title')}
       tooltip={t('heteroAgent.claudeQuota.tooltip')}

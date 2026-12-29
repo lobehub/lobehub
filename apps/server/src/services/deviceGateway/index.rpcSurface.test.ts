@@ -53,6 +53,7 @@ interface RpcCase {
   success?: unknown;
 }
 
+const FENCE = { agentId: 'agt_1', sharedPaths: ['/data'], visitorUserId: 'visitor' };
 const UNDEFINED: FailureMode = { kind: 'undefined' };
 const errorResult = (defaultError: string): FailureMode => ({
   defaultError,
@@ -347,6 +348,74 @@ const cases: RpcCase[] = [
       method: 'prepareSkillDirectory',
       params: { forceRefresh: true, url: 'https://x', zipHash: 'h' },
     },
+  },
+  {
+    address: address(60_000),
+    call: (g) => g.prepareSkillDirectory({ ...base, fence: FENCE, url: 'https://x', zipHash: 'h' }),
+    failure: {
+      defaultError: 'prepareSkillDirectory failed',
+      kind: 'errorResult',
+      unconfigured: 'Device Gateway is not configured',
+    },
+    name: 'prepareSkillDirectory for a visitor',
+    payload: {
+      method: 'runVisitorFencedRpc',
+      params: {
+        fence: FENCE,
+        method: 'prepareSkillDirectory',
+        params: { url: 'https://x', zipHash: 'h' },
+      },
+    },
+  },
+  {
+    address: address(30_000),
+    call: (g) =>
+      g.readExternalAssetForPublish({
+        ...base,
+        fence: FENCE,
+        path: 'a.png',
+        workingDirectory: '.',
+      }),
+    failure: errorResult('Failed to read external publish asset'),
+    name: 'readExternalAssetForPublish for a visitor',
+    payload: {
+      method: 'runVisitorFencedRpc',
+      params: {
+        fence: FENCE,
+        method: 'readExternalAssetForPublish',
+        params: { path: 'a.png', workingDirectory: '.' },
+      },
+    },
+  },
+  {
+    address: address(30_000),
+    call: (g) =>
+      g.listVisitorDirectories({ ...base, agentId: 'agt_1', sharedPaths: ['/data/shared'] }),
+    failure: fileThrow('Failed to list visitor directories'),
+    name: 'listVisitorDirectories',
+    payload: {
+      method: 'listVisitorDirectories',
+      params: { agentId: 'agt_1', sharedPaths: ['/data/shared'] },
+    },
+  },
+  {
+    address: address(15_000),
+    call: (g) => g.endVisitorSessions({ ...base, agentId: 'agt_1' }),
+    failure: fileThrow('Failed to end the visitor sessions'),
+    name: 'endVisitorSessions',
+    payload: { method: 'endVisitorSessions', params: { agentId: 'agt_1' } },
+    success: undefined,
+  },
+  {
+    address: address(60_000),
+    call: (g) => g.removeVisitorDirectory({ ...base, agentId: 'agt_1', visitorUserId: 'visitor' }),
+    failure: fileThrow('Failed to remove the visitor directory'),
+    name: 'removeVisitorDirectory',
+    payload: {
+      method: 'removeVisitorDirectory',
+      params: { agentId: 'agt_1', visitorUserId: 'visitor' },
+    },
+    success: undefined,
   },
   {
     address: { deviceId: 'device-1', timeout: 30_000, userId: 'user-1' },
@@ -660,6 +729,32 @@ describe('DeviceGateway RPC surface', () => {
     await expectFailure(c.call(new DeviceGateway()), c.failure, NET_DOWN);
   });
 
+  describe('runManagedCredentialCommand', () => {
+    const run = () => new DeviceGateway().runManagedCredentialCommand(base, 'ticket-1');
+
+    it('returns a fixed code, never the words of the device, when it refuses', async () => {
+      configureGateway();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockClient.invokeRpc.mockResolvedValue({
+        error: 'This is not a managed device: secret-value',
+        success: false,
+      });
+
+      expect(await run()).toEqual({ reason: 'unmanaged', success: false });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-value');
+    });
+
+    it('passes the answer of the device through', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({
+        data: { exitCode: 0, success: true },
+        success: true,
+      });
+
+      expect(await run()).toEqual({ exitCode: 0, success: true });
+    });
+  });
+
   describe('PR actions with an explicit URL', () => {
     const url = 'https://github.com/owner/repo/pull/5';
     const run = () =>
@@ -777,6 +872,72 @@ describe('DeviceGateway RPC surface', () => {
     });
   });
 
+  describe('agent CLI jobs', () => {
+    const params = { ...base, type: 'claude-code' };
+    const start = { ...params, action: 'install' as const };
+    const job = { action: 'install', agentType: 'claude-code', startedAt: 1, status: 'running' };
+
+    it('relays only the agent type and the action, never a command', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ data: job, success: true });
+
+      await expect(new DeviceGateway().startAgentCliJob(start)).resolves.toEqual({
+        job,
+        status: 'ok',
+      });
+      expect(mockClient.invokeRpc).toHaveBeenLastCalledWith(address(15_000), {
+        method: 'startHeterogeneousAgentCliJob',
+        params: { action: 'install', type: 'claude-code' },
+      });
+
+      await expect(new DeviceGateway().getAgentCliJob(params)).resolves.toEqual({
+        job,
+        status: 'ok',
+      });
+      expect(mockClient.invokeRpc).toHaveBeenLastCalledWith(address(15_000), {
+        method: 'getHeterogeneousAgentCliJob',
+        params: { type: 'claude-code' },
+      });
+    });
+
+    it('reports a device that has run none yet as no job', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ data: null, success: true });
+
+      await expect(new DeviceGateway().getAgentCliJob(params)).resolves.toEqual({
+        job: null,
+        status: 'ok',
+      });
+    });
+
+    it.each([
+      ['an outdated client', 'Unknown device RPC method: x', 'unsupported'],
+      ['a device error', 'boom', 'unavailable'],
+    ])('reports %s', async (_label, error, status) => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ error, success: false });
+
+      await expect(new DeviceGateway().startAgentCliJob(start)).resolves.toEqual({
+        message: error,
+        status,
+      });
+    });
+
+    it('reports an unconfigured gateway or a transport failure as unavailable', async () => {
+      await expect(new DeviceGateway().startAgentCliJob(start)).resolves.toEqual({
+        message: 'Device Gateway is not configured',
+        status: 'unavailable',
+      });
+
+      configureGateway();
+      mockClient.invokeRpc.mockRejectedValue(new Error(NET_DOWN));
+      await expect(new DeviceGateway().getAgentCliJob(params)).resolves.toEqual({
+        message: NET_DOWN,
+        status: 'unavailable',
+      });
+    });
+  });
+
   describe('dispatchAgentRun', () => {
     const params = {
       agentType: 'codex' as const,
@@ -812,6 +973,28 @@ describe('DeviceGateway RPC surface', () => {
       await expect(new DeviceGateway().dispatchAgentRun(params)).resolves.toEqual({
         error: NET_DOWN,
         success: false,
+      });
+    });
+  });
+
+  describe('claudeCodeQuota unsupported-client classification', () => {
+    it.each([
+      ['Unknown device RPC method: getClaudeCodeQuota'],
+      ['This device is connected for external agents only'],
+      ['Disabled in lh connect external mode'],
+    ])('returns an unsupported-client unavailable snapshot for %s', async (error) => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ error, success: false });
+
+      await expect(new DeviceGateway().claudeCodeQuota({ ...base })).resolves.toEqual({
+        error: null,
+        provider: 'claude-code',
+        reason: 'unsupported-client',
+        scopedWeekly: null,
+        session: null,
+        status: 'unavailable',
+        updatedAt: expect.any(Number),
+        weekly: null,
       });
     });
   });

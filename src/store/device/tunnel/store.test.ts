@@ -47,7 +47,7 @@ const wrapper = ({ children }: PropsWithChildren) =>
     children,
   );
 
-const pending = () => new Promise<never>(() => {});
+const pending = () => new Promise<never>(() => {}) as never;
 
 const DEVICE = 'device-1';
 const TUNNELS = { deviceId: DEVICE };

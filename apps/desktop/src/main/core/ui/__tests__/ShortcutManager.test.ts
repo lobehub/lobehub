@@ -583,4 +583,28 @@ describe('ShortcutManager', () => {
       );
     });
   });
+
+  describe('suspend / resume', () => {
+    it('lets go of every global shortcut and registers the configured ones again', () => {
+      mockStoreManager.get.mockReturnValue({
+        openSettings: 'CommandOrControl+,',
+        quickComposer: 'Alt+Shift+Space',
+      });
+      shortcutManager.initialize();
+      vi.mocked(globalShortcut.register).mockClear();
+      vi.mocked(globalShortcut.unregisterAll).mockClear();
+
+      shortcutManager.suspend();
+      expect(globalShortcut.unregisterAll).toHaveBeenCalledTimes(1);
+      expect(globalShortcut.register).not.toHaveBeenCalled();
+
+      shortcutManager.resume();
+      expect(
+        vi
+          .mocked(globalShortcut.register)
+          .mock.calls.map(([accelerator]) => accelerator)
+          .sort(),
+      ).toEqual(['Alt+Shift+Space', 'CommandOrControl+,']);
+    });
+  });
 });

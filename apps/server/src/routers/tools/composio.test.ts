@@ -77,6 +77,12 @@ vi.mock('@/server/services/mcp', () => ({
   MCPService: { processToolCallResult: mocks.processToolCallResult },
 }));
 
+const connectorRow = (id: string, connectedAccountId: string) => ({
+  createdAt: new Date(),
+  id,
+  metadata: { composio: { connectedAccountId } },
+  userId: 'user-1',
+});
 const caller = () => composioToolsRouter.createCaller({ userId: 'user-1' } as any);
 const input = { identifier: 'gmail', toolArgs: { to: 'a@b.c' }, toolSlug: 'GMAIL_SEND_EMAIL' };
 
@@ -106,7 +112,7 @@ beforeEach(() => {
 describe('composioToolsRouter.executeAction', () => {
   it('resolves connectedAccountId from connector metadata (new path)', async () => {
     mocks.connectorResolveByIdentifiers.mockResolvedValue([
-      { id: 'conn-gmail', metadata: { composio: { connectedAccountId: 'ca-connector' } } },
+      connectorRow('conn-gmail', 'ca-connector'),
     ]);
 
     await caller().executeAction(input);
@@ -129,7 +135,7 @@ describe('composioToolsRouter.executeAction', () => {
       code: 'CONNECTED_ACCOUNT_NOT_FOUND',
     });
     mocks.connectorResolveByIdentifiers.mockResolvedValue([
-      { id: 'conn-gmail', metadata: { composio: { connectedAccountId: 'ca-connector' } } },
+      connectorRow('conn-gmail', 'ca-connector'),
     ]);
     mocks.toolsExecute.mockRejectedValue(notFound);
     mocks.markComposioUnavailable.mockResolvedValue(true);
@@ -153,7 +159,7 @@ describe('composioToolsRouter.executeAction', () => {
     // Tool actions can return 404 for the target resource while their connected account is healthy.
     // Only Composio's explicit connected-account-not-found error may update connector health here.
     mocks.connectorResolveByIdentifiers.mockResolvedValue([
-      { id: 'conn-gmail', metadata: { composio: { connectedAccountId: 'ca-connector' } } },
+      connectorRow('conn-gmail', 'ca-connector'),
     ]);
     mocks.toolsExecute.mockRejectedValue(
       Object.assign(new Error('message not found'), { status: 404 }),
@@ -224,7 +230,7 @@ describe('composioToolsRouter.executeAction', () => {
     // the shared account of the same app. The scope proof (the caller's own private agent and
     // its own direct topic) stays in SQL, in `connectorRunScope`.
     mocks.connectorResolveByIdentifiers.mockResolvedValue([
-      { id: 'conn-private', metadata: { composio: { connectedAccountId: 'ca-private' } } },
+      connectorRow('conn-private', 'ca-private'),
     ]);
 
     await caller().executeAction({ ...input, agentId: 'agt-private', topicId: 'tpc-direct' });
@@ -252,9 +258,7 @@ describe('composioToolsRouter.executeAction', () => {
     // an agent made private since ran its agent-owned Composio account with any tool and
     // arguments. Connector calls check the agent first (`resolveConnectorForRun`).
     mocks.agentExistsById.mockResolvedValue(false);
-    mocks.connectorResolveByIdentifiers.mockResolvedValue([
-      { id: 'conn-agent', metadata: { composio: { connectedAccountId: 'ca-agent' } } },
-    ]);
+    mocks.connectorResolveByIdentifiers.mockResolvedValue([connectorRow('conn-agent', 'ca-agent')]);
 
     await expect(
       caller().executeAction({ ...input, agentId: 'agt-hidden', topicId: 'tpc-any' }),
@@ -276,7 +280,7 @@ describe('composioToolsRouter.executeAction', () => {
     // who could resolve a workspace agent's Composio account ran any provider action under its
     // owner's account. The synced tool rows are the full list the runtime offers.
     mocks.connectorResolveByIdentifiers.mockResolvedValue([
-      { id: 'conn-gmail', metadata: { composio: { connectedAccountId: 'ca-connector' } } },
+      connectorRow('conn-gmail', 'ca-connector'),
     ]);
 
     await expect(

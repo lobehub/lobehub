@@ -24,7 +24,9 @@ const runOnTestDB = async (text: string, values: unknown[], arrayMode: boolean) 
     return client.query(text, values, { rowMode: arrayMode ? 'array' : 'object' });
   }
 
-  return client.query({ rowMode: arrayMode ? 'array' : undefined, text, values });
+  return arrayMode
+    ? client.query({ rowMode: 'array', text, values })
+    : client.query({ text, values });
 };
 
 /**

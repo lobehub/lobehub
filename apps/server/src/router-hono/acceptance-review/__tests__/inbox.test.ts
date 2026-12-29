@@ -13,12 +13,13 @@ import {
   workspaces,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
+import type { AcceptanceReviewMark } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AcceptanceReviewModel } from '@/database/models/acceptanceReview';
-import { ProjectModel } from '@/database/models/project';
 import { ProjectMemberModel } from '@/database/models/projectReview';
+import { ProjectRepository } from '@/database/repositories/project';
 import {
   cleanupTestUser,
   createTestUser,
@@ -83,7 +84,7 @@ const submitRound = async (
   },
 ) => {
   const review = await model.createDraft({ projectId, siteId: site.id, userId, workspaceId });
-  const marks = [];
+  const marks: AcceptanceReviewMark[] = [];
   for (const [index, content] of contents.entries())
     marks.push((await model.addMark(review.id, mark(`m${index}`, content, `/page-${index}`)))!);
   await model.markSubmitted(review.id);
@@ -199,7 +200,7 @@ beforeEach(async () => {
     { role: 'member', userId: memberId, workspaceId },
   ]);
   projectId = (
-    await new ProjectModel(serverDB, ownerId, workspaceId).create({
+    await new ProjectRepository(serverDB, ownerId, workspaceId).create({
       identifier: 'SITE',
       name: 'Site',
     })

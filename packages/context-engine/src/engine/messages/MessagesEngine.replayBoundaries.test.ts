@@ -47,7 +47,13 @@ it('adds one state update after a complete parallel tool batch without a new use
     toolsConfig: {
       tools: ['test'],
       manifests: [
-        { identifier: 'test', api: [], systemRole: 'directory: {{dir}}', type: 'builtin' as const },
+        {
+          identifier: 'test',
+          api: [],
+          meta: {},
+          systemRole: 'directory: {{dir}}',
+          type: 'builtin' as const,
+        },
       ],
     },
     variableGenerators: { dir: () => dir },
@@ -86,7 +92,13 @@ it('resolves tool placeholders before committing them and never rerenders histor
     toolsConfig: {
       tools: ['test'],
       manifests: [
-        { identifier: 'test', api: [], systemRole: 'directory: {{dir}}', type: 'builtin' as const },
+        {
+          identifier: 'test',
+          api: [],
+          meta: {},
+          systemRole: 'directory: {{dir}}',
+          type: 'builtin' as const,
+        },
       ],
     },
   };
@@ -114,7 +126,7 @@ it('keeps invocation ownership when an assistant group is flattened', async () =
       role: 'assistantGroup',
       content: '',
       children: [answer('a1', first.metadata.contextReplaySnapshot!)],
-    } as UIChatMessage,
+    } as unknown as UIChatMessage,
     user('u2'),
   ]);
   expect(next.messages[0]).toEqual(first.messages[0]);

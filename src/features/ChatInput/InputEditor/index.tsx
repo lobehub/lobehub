@@ -38,6 +38,7 @@ import {
   userGeneralSettingsSelectors,
   userProfileSelectors,
 } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useAgentId } from '../hooks/useAgentId';
 import { useChatInputDraft } from '../hooks/useChatInputDraft';
@@ -46,6 +47,7 @@ import { useChatInputResourceAccess } from '../hooks/useChatInputResourceAccess'
 import { useChatInputUploadKey } from '../hooks/useChatInputUpload';
 import { useEffectiveModel } from '../hooks/useEffectiveModel';
 import { useLargeFileLocalPath } from '../hooks/useLargeFileLocalPath';
+import { useNextMessageGhost } from '../hooks/useNextMessageGhost';
 import { useChatInputStore, useStoreApi } from '../store';
 import {
   INSERT_ACTION_TAG_COMMAND,
@@ -66,6 +68,7 @@ import {
   SKILL_PRECEDING_IDS,
 } from './mentionMenuSections';
 import { mentionPlainClassName } from './mentionStyle';
+import NextMessageGhost from './NextMessageGhost';
 import Placeholder, { type PlaceholderVariant } from './Placeholder';
 import { createChatInputRichPlugins } from './plugins';
 import { INSERT_REFER_TOPIC_COMMAND } from './ReferTopic';
@@ -148,6 +151,8 @@ const InputEditor = memo<{
     isComposingRef,
     scope: inputHistoryScope,
   });
+
+  const nextMessage = useNextMessageGhost({ editor, isComposingRef, isEmpty: state.isEmpty });
 
   // --- Category-based mention system ---
   const { categories, market } = useMentionCategories();
@@ -572,7 +577,7 @@ const InputEditor = memo<{
   );
 
   const plugins = useMemo(() => {
-    const basePlugins = createChatInputRichPlugins({ linkPlugin: false });
+    const basePlugins = createChatInputRichPlugins({ inputSlots: true, linkPlugin: false });
 
     return autoCompletePlugin ? [...basePlugins, autoCompletePlugin] : basePlugins;
   }, [autoCompletePlugin]);
@@ -602,9 +607,10 @@ const InputEditor = memo<{
   // the input. `autoFocus` calls a plain `focus()`, so the browser brings the input
   // back into view. On Home this editor replaces a loading placeholder once its
   // chunk arrives, and a page the user had already scrolled jumped back to the top.
+  // A phone never focuses it: the keyboard would open over the chat.
   const autoFocusedRef = useRef(false);
   useEffect(() => {
-    if (autoFocusedRef.current) return;
+    if (autoFocusedRef.current || isMobileSurface()) return;
     const root = editor?.getRootElement();
     if (!root) return;
     autoFocusedRef.current = true;
@@ -640,7 +646,11 @@ const InputEditor = memo<{
         type={'text'}
         variant={'chat'}
         placeholder={
-          ghostMarkdown === undefined ? (
+          ghostMarkdown !== undefined ? (
+            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
+          ) : nextMessage.text ? (
+            <NextMessageGhost text={nextMessage.text} />
+          ) : (
             (placeholder ?? (
               <Placeholder
                 heterogeneousName={heterogeneousName}
@@ -648,8 +658,6 @@ const InputEditor = memo<{
                 variant={placeholderVariant}
               />
             ))
-          ) : (
-            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
           )
         }
         style={{
@@ -668,6 +676,7 @@ const InputEditor = memo<{
         }}
         onCompositionStart={({ event }) => {
           compositionProps.onCompositionStart(event);
+          nextMessage.handleCompositionStart();
           // Clear autocomplete placeholder nodes before IME composition starts —
           // composing next to placeholder inline nodes freezes the editor.
           if (isAutoCompleteEnabled) {
@@ -691,6 +700,7 @@ const InputEditor = memo<{
         }}
         onKeyDown={({ event }) => {
           if (inputHistory.handleKeyDown(event)) return true;
+          if (nextMessage.handleKeyDown(event)) return true;
         }}
         onPressEnter={({ event: e }) => {
           // While the history popup is open, Enter confirms the highlighted entry

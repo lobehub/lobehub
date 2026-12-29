@@ -42,6 +42,7 @@ export type StepGuardsDeps = Pick<
 export async function runLockFreeDelivery(
   deps: StepGuardsDeps,
   params: AgentExecutionParams,
+  { knownRunning }: { /** The durable row was just seen `running`. */ knownRunning?: boolean } = {},
 ): Promise<AgentExecutionResult | undefined> {
   const {
     asyncToolVerifyAttempt,
@@ -87,11 +88,9 @@ export async function runLockFreeDelivery(
   // marked that operation interrupted. ACK it without touching the old
   // topic; otherwise the abandoned attempt can finish concurrently with its
   // replacement and submit a second Acceptance run.
-  const durableTerminalStatus = await loadTerminalDurableStatus(
-    deps.agentOperationModel,
-    operationId,
-    stepIndex,
-  );
+  const durableTerminalStatus = knownRunning
+    ? undefined
+    : await loadTerminalDurableStatus(deps.agentOperationModel, operationId, stepIndex);
   if (durableTerminalStatus) {
     log(
       '[%s][%d] Skipping delivery for terminal durable operation (%s)',
@@ -432,9 +431,8 @@ export async function skipUnrunnableStep(
   // (potentially very long) lifetime, and the visitor's own Stop button
   // has already stopped working (it re-resolves the now-private share and
   // gets FORBIDDEN). Re-checking here means a revocation cannot survive a
-  // step boundary. See `AgentShareModel.isRunStillAuthorized`'s JSDoc for
-  // why one query covers every revocation path (visibility flip — which
-  // is what turning sharing off does — share delete, agent delete).
+  // step boundary, whichever way access was withdrawn (visibility flip —
+  // which is what turning sharing off does — share delete, agent delete).
   if (
     await isShareRunRevoked(
       deps.delegate.verifyShareRunStillAuthorized,

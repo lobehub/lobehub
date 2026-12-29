@@ -1,5 +1,8 @@
 import type { AgentRuntimeContext, AgentState } from '@lobechat/agent-runtime';
-import { findCurrentTurnPendingToolMessages } from '@lobechat/agent-runtime';
+import {
+  findCurrentTurnPendingToolMessages,
+  resetToolCallRepeatGuardOnSteer,
+} from '@lobechat/agent-runtime';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import type { ConversationContext, MessageMetadata } from '@lobechat/types';
 import { COMPOSER_USER_MESSAGE_METADATA_KEYS } from '@lobechat/types';
@@ -136,6 +139,7 @@ export const steerQueuedFollowUps = async (
         ...state.messages,
         { ...message, createdAt: now, updatedAt: now } as AgentState['messages'][number],
       ],
+      toolCallRepeatGuard: resetToolCallRepeatGuardOnSteer(state.toolCallRepeatGuard),
     },
   };
 };

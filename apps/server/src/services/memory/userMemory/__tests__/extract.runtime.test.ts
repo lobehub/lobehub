@@ -24,6 +24,7 @@ const createRuntimeState = (models: EnabledAiModel[], keyVaults: Record<string, 
 const createExecutor = (privateOverrides?: Partial<MemoryExtractionPrivateConfig>) => {
   const basePrivateConfig: MemoryExtractionPrivateConfig = {
     agentBenchmarkLoCoMo: { model: 'benchmark-1', provider: 'provider-b' },
+    agentConsolidation: { model: 'persona-1', provider: 'provider-s' },
     agentGateKeeper: { model: 'gate-2', provider: 'provider-b' },
     agentLayerExtractor: {
       contextLimit: 2048,

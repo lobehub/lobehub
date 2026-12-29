@@ -14,6 +14,7 @@ export interface SettingsSearchContext {
   enableBusinessFeatures: boolean;
   enableChannels: boolean;
   enableComposio: boolean;
+  enableNextMessageSuggestion: boolean;
   /** Whether the signed-in user has an email on their profile */
   hasEmail: boolean;
   hideDocs: boolean;
@@ -289,6 +290,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     visible: (ctx) => ctx.isLogin && !ctx.isDesktop && !ctx.disableEmailPassword,
   },
   {
+    anchor: 'profile-passkey',
+    keywords: ['passkey', 'webauthn', 'touch id', 'face id', 'fingerprint', 'security key'],
+    labelKey: 'profile.passkey.title',
+    ns: 'auth',
+    tab: SettingsTabs.Profile,
+    visible: (ctx) => ctx.isLogin && !ctx.isDesktop && !ctx.disableEmailPassword,
+  },
+  {
     anchor: 'profile-email',
     keywords: ['email', 'email address', 'update email', 'change email'],
     labelKey: 'profile.email',
@@ -461,6 +470,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     tab: SettingsTabs.Conversation,
   },
   {
+    anchor: 'conversation-nextMessageSuggestion',
+    descKey: 'systemAgent.nextMessageSuggestion.modelDesc',
+    keywords: ['next message', 'predict', 'suggestion', 'tab'],
+    labelKey: 'systemAgent.nextMessageSuggestion.title',
+    tab: SettingsTabs.Conversation,
+    visible: (ctx) => ctx.enableNextMessageSuggestion && !ctx.isMobile,
+  },
+  {
     anchor: 'conversation-followUpAction',
     descKey: 'systemAgent.followUpAction.modelDesc',
     keywords: ['follow up', 'suggestion', 'chips'],
@@ -589,6 +606,15 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
         : {}),
     }),
   ),
+  // Memory
+  {
+    anchor: 'memory-nightly-review',
+    descKey: 'memory.nightlyReview.desc',
+    keywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
+    labelKey: 'memory.nightlyReview.title',
+    tab: SettingsTabs.Memory,
+    visible: (ctx) => ctx.enableBusinessFeatures,
+  },
   // Service Model
   {
     anchor: 'service-model-assignments',

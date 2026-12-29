@@ -155,9 +155,9 @@ describe('TrashAction', () => {
     it('marks rows as loading while the call is in flight', async () => {
       let resolve!: () => void;
       vi.mocked(trashService.restore).mockReturnValue(
-        new Promise((r) => {
+        new Promise<Awaited<ReturnType<typeof trashService.restore>>>((r) => {
           resolve = () => r({ failed: [], restored: [] });
-        }),
+        }) as ReturnType<typeof trashService.restore>,
       );
       const pending = useTrashStore.getState().restore(['trash_1']);
       expect(trashSelectors.isLoading('trash_1')(useTrashStore.getState())).toBe(true);
@@ -228,12 +228,16 @@ describe('TrashAction', () => {
         },
       });
       vi.mocked(trashService.emptyTrash)
-        .mockImplementationOnce(async () => {
+        .mockImplementationOnce(() => {
           // The user switches to another project (and type) while batches run.
           useTrashStore
             .getState()
             .setFilter({ projectId: null, resourceType: 'agent' }, 'u1:personal');
-          return { blocked: 0, hasMore: true, purged: 50 };
+          return Promise.resolve<Awaited<ReturnType<typeof trashService.emptyTrash>>>({
+            blocked: 0,
+            hasMore: true,
+            purged: 50,
+          }) as ReturnType<typeof trashService.emptyTrash>;
         })
         .mockResolvedValueOnce({ blocked: 0, hasMore: false, purged: 1 });
 
@@ -264,7 +268,7 @@ describe('TrashAction', () => {
           [trashListKey(other)]: view([buildItem({ id: 'in_b' })]),
         },
       });
-      vi.mocked(trashService.purge).mockResolvedValue({ purged: 1 });
+      vi.mocked(trashService.purge).mockResolvedValue({ blocked: [], purged: 1 });
 
       await useTrashStore.getState().purge(['in_a']);
       // Other views' counts are unknown now (not stale numbers); their rows stay.
@@ -284,9 +288,13 @@ describe('TrashAction', () => {
       let scope = 'u1:personal';
       vi.spyOn(cacheScope, 'get').mockImplementation(() => scope);
       seed([buildItem()], { projectId: null });
-      vi.mocked(trashService.emptyTrash).mockImplementationOnce(async () => {
+      vi.mocked(trashService.emptyTrash).mockImplementationOnce(() => {
         scope = 'u1:ws_2';
-        return { blocked: 0, hasMore: true, purged: 50 };
+        return Promise.resolve<Awaited<ReturnType<typeof trashService.emptyTrash>>>({
+          blocked: 0,
+          hasMore: true,
+          purged: 50,
+        }) as ReturnType<typeof trashService.emptyTrash>;
       });
 
       await expect(useTrashStore.getState().emptyTrash({ projectId: null })).rejects.toBeInstanceOf(

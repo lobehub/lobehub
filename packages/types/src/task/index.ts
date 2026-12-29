@@ -1,9 +1,12 @@
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
+import type { TaskCredentialAllowance } from './credential';
 import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
+import { readTaskChannelDelivery } from './delivery';
 import type { TaskLabelRef } from './label';
 
 export * from './archive';
+export * from './credential';
 export * from './delivery';
 export * from './execution';
 export * from './label';
@@ -377,12 +380,18 @@ export const TASK_RUN_SKIPPED_STATUS = 'skipped';
 
 /**
  * Whether a successful scheduled run notifies the owner, from
- * `config.schedule.notifyOnSuccess`. Missing = on; failure notifications are
- * not affected by this switch.
+ * `config.schedule.notifyOnSuccess`. Missing = on when results only reach the
+ * creator's Topic, off when the task has a Channel delivery (`config.delivery`)
+ * because the run's answer is already posted there. An explicit value always
+ * wins. Failure notifications are not affected by this switch.
  */
-export const readScheduleNotifyOnSuccess = (config: unknown): boolean =>
-  (config as { schedule?: { notifyOnSuccess?: unknown } } | null | undefined)?.schedule
-    ?.notifyOnSuccess !== false;
+export const readScheduleNotifyOnSuccess = (config: unknown): boolean => {
+  const notifyOnSuccess = (
+    config as { schedule?: { notifyOnSuccess?: unknown } } | null | undefined
+  )?.schedule?.notifyOnSuccess;
+  if (typeof notifyOnSuccess === 'boolean') return notifyOnSuccess;
+  return !readTaskChannelDelivery(config);
+};
 
 // ── Task list item (shared between router response and client) ──
 
@@ -412,6 +421,8 @@ export interface TaskItem {
   createdAt: Date;
   createdByAgentId: string | null;
   createdByUserId: string;
+  /** Saved credentials the Task's own ticks may use; key names only. See `TaskCredentialAllowance`. */
+  credentialAllowance?: TaskCredentialAllowance | null;
   currentTopicId: string | null;
   description: string | null;
   editorData: unknown;
@@ -518,6 +529,7 @@ export interface NewTask {
   createdAt?: Date;
   createdByAgentId?: string | null;
   createdByUserId: string;
+  credentialAllowance?: TaskCredentialAllowance | null;
   currentTopicId?: string | null;
   description?: string | null;
   editorData?: unknown;
@@ -800,7 +812,8 @@ export interface TaskDetailData {
     maxExecutions?: number | null;
     /**
      * `config.schedule.notifyOnSuccess`: whether a successful scheduled run notifies the
-     * owner. Failures always notify. Missing in config = on.
+     * owner. Failures always notify. Missing = on, unless the task has a Channel
+     * delivery (`channelDelivery`), then off.
      */
     notifyOnSuccess?: boolean;
     pattern?: string | null;

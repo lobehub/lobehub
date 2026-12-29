@@ -24,7 +24,7 @@ import {
   fileSearchBinaries,
   runtimeEnvironmentBinaries,
 } from '@/modules/binaries';
-import { generateCliWrapper, getCliWrapperDir } from '@/modules/cliEmbedding';
+import { generateCliWrapper, getCliWrapperDir, prepareCliEntry } from '@/modules/cliEmbedding';
 import { syncDebugLogging } from '@/modules/debugLogging';
 import { PermissionGuide } from '@/modules/permissionGuide/PermissionGuide';
 import { applyRemoteDebuggingSwitch } from '@/modules/remoteDebugging';
@@ -39,6 +39,7 @@ import { refreshShellPath } from '@/utils/shellPath';
 import { BrowserManager } from './browser/BrowserManager';
 import { backendProxyProtocolManager } from './infrastructure/BackendProxyProtocolManager';
 import { BinaryManager } from './infrastructure/BinaryManager';
+import { CliUpdateManager } from './infrastructure/cliOta/CliUpdateManager';
 import { CoreUpdateManager } from './infrastructure/coreOta/CoreUpdateManager';
 import { I18nManager } from './infrastructure/I18nManager';
 import { IoCContainer } from './infrastructure/IoCContainer';
@@ -77,6 +78,7 @@ export class App {
   protocolManager: ProtocolManager;
   rendererUrlManager: RendererUrlManager;
   coreUpdateManager: CoreUpdateManager;
+  cliUpdateManager: CliUpdateManager;
   localFileProtocolManager: LocalFileProtocolManager;
   binaryManager: BinaryManager;
   screenCaptureManager: ScreenCaptureManager;
@@ -181,6 +183,15 @@ export class App {
 
     this.coreUpdateManager = new CoreUpdateManager(this);
     this.coreUpdateManager.initialize();
+    try {
+      prepareCliEntry();
+    } catch (error) {
+      logger.warn('Failed to prepare the CLI entry:', error);
+    }
+    this.cliUpdateManager = new CliUpdateManager(this);
+    void this.cliUpdateManager
+      .initialize()
+      .catch((error) => logger.warn('CLI OTA initialization failed:', error));
     app.on('web-contents-created', (_event, webContents) => {
       webContents.on('render-process-gone', () => {
         this.coreUpdateManager.handleRendererCrash();
@@ -399,6 +410,7 @@ export class App {
     // Initialize updater manager
     await this.updaterManager.initialize();
     this.coreUpdateManager.startScheduledChecks();
+    this.cliUpdateManager.startScheduledChecks();
     this.screenCaptureManager.prewarmPermissionCheck();
 
     logger.info('Post-first-frame initialization completed');

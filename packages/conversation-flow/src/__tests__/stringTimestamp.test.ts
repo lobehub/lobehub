@@ -13,7 +13,9 @@ import type { Message } from '../types/shared';
  * bottom of the list. All ordering sites now coerce through `toTime`.
  */
 const iso = (minutesAgo: number) =>
-  new Date(Date.UTC(2026, 9, 10, 12, 0, 0) - minutesAgo * 60_000).toISOString();
+  new Date(
+    Date.UTC(2026, 9, 10, 12, 0, 0) - minutesAgo * 60_000,
+  ).toISOString() as unknown as number;
 
 const base = (overrides: Partial<Message> & { id: string }): Message =>
   ({
@@ -76,8 +78,20 @@ describe('string createdAt payloads', () => {
           { id: 'tool-2', type: 'default', apiName: 'y', identifier: 'p', arguments: '{}' },
         ],
       },
-      base({ id: 'tool-1', createdAt: iso(34), role: 'tool', parentId: 'a1', tool_call_id: 'tool-1' }),
-      base({ id: 'tool-2', createdAt: iso(33), role: 'tool', parentId: 'a1', tool_call_id: 'tool-2' }),
+      base({
+        id: 'tool-1',
+        createdAt: iso(34),
+        role: 'tool',
+        parentId: 'a1',
+        tool_call_id: 'tool-1',
+      }),
+      base({
+        id: 'tool-2',
+        createdAt: iso(33),
+        role: 'tool',
+        parentId: 'a1',
+        tool_call_id: 'tool-2',
+      }),
       base({
         id: 'cont-new',
         createdAt: iso(25),

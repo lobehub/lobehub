@@ -1,16 +1,24 @@
 /**
  * @vitest-environment happy-dom
  */
+import { TOPIC_DRAG_MIME } from '@lobechat/const';
+import type { ChannelRunTopicSource } from '@lobechat/types';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { DragEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import * as gatewayMode from '@/helpers/gatewayMode';
+import { useBriefStore } from '@/store/brief';
+import type { BriefItem } from '@/store/brief/types';
 
 import { TopicListScopeContext } from '../../TopicListScope';
 import TopicItem from './index';
 import type * as MetaCardData from './metaCardData';
 
 const scopedTopicMock = vi.hoisted(() => ({
-  value: undefined as { agentId: string; agentAvatar: string; agentName: string } | undefined,
+  value: undefined as
+    { agentId: string; agentAvatar?: string | null; agentName: string } | undefined,
 }));
 const useTopicNavigationMock = vi.hoisted(() => vi.fn());
 const prefetchMessagesMock = vi.hoisted(() => vi.fn());
@@ -73,11 +81,13 @@ vi.mock('@/features/NavPanel/components/NavItem', () => ({
     actions,
     active,
     description,
+    draggable,
     extra,
     href,
     icon,
     onClick,
     onDoubleClick,
+    onDragStart,
     onKeyDown,
     onPointerEnter,
     slots,
@@ -88,11 +98,13 @@ vi.mock('@/features/NavPanel/components/NavItem', () => ({
     actions?: ReactNode | (() => ReactNode);
     active?: boolean;
     description?: ReactNode;
+    draggable?: boolean;
     extra?: ReactNode;
     href?: string;
     icon?: ReactNode;
     onClick?: (event: MouseEvent) => void;
     onDoubleClick?: (event: MouseEvent) => void;
+    onDragStart?: (event: DragEvent) => void;
     onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
     onPointerEnter?: () => void;
     tabIndex?: number;
@@ -105,9 +117,11 @@ vi.mock('@/features/NavPanel/components/NavItem', () => ({
       data-href={href}
       data-testid="nav-item"
       data-topic-row={(rest as Record<string, unknown>)['data-topic-row'] as string | undefined}
+      draggable={draggable}
       tabIndex={tabIndex}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
+      onDragStart={onDragStart}
       onKeyDown={onKeyDown}
       onPointerEnter={onPointerEnter}
     >
@@ -163,7 +177,16 @@ vi.mock('@/store/user/selectors', () => ({
   userProfileSelectors: { userId: () => currentUserIdMock.value },
 }));
 vi.mock('@/hooks/useTopicOnlyMine', () => ({ useTopicOnlyMine: () => onlyMineMock.value }));
+vi.mock('@/features/ChannelRunTopics/RequesterAvatar', () => ({
+  default: ({ name }: { name: string }) => <span data-testid="requester-avatar">{name}</span>,
+}));
 vi.mock('@/features/TopicCreatorAvatar', () => ({
+  AvatarCornerBadge: ({ children, corner }: { children: ReactNode; corner?: ReactNode }) => (
+    <span>
+      {children}
+      {corner}
+    </span>
+  ),
   default: ({ corner, userId }: { corner?: ReactNode; userId?: string }) => (
     <div data-testid="creator-avatar" data-user-id={userId}>
       {corner}
@@ -194,7 +217,7 @@ vi.mock('@/store/chat/selectors', () => ({
 }));
 vi.mock('@/store/electron', () => {
   const state = () => ({ ...electronTabMocks, activeTabId: undefined, tabs: [] });
-  const useElectronStore = (selector: (state: ReturnType<typeof state>) => unknown) =>
+  const useElectronStore = (selector: (s: ReturnType<typeof state>) => unknown) =>
     selector(state());
   useElectronStore.getState = state;
   return { useElectronStore };
@@ -257,6 +280,7 @@ describe('TopicItem active state', () => {
     runningStartTimeMock.value = undefined;
     topicUnreadCompletedMock.value = false;
     topicMetaCardMock.value = undefined;
+    useBriefStore.setState({ briefListMap: {} });
     onlyMineMock.value = false;
     currentUserIdMock.value = 'user-1';
     showRunningTimeMock.value = true;
@@ -380,6 +404,25 @@ describe('TopicItem active state', () => {
     );
   });
 
+  it('marks a conversation with an open decision until its agent works again', () => {
+    useBriefStore.setState({
+      briefListMap: {
+        unresolved: [
+          { id: 'brf_1', topicId: 'tpc_test', type: 'decision' },
+        ] as unknown as BriefItem[],
+      },
+    });
+    const icon = TOPIC_STATUS_VISUALS.waitingForHuman.icon.displayName!;
+    const marks = () => screen.queryAllByTestId('topic-item-icon').map((node) => node.dataset.icon);
+
+    const { rerender } = render(<TopicItem id="tpc_test" title="Topic" />);
+    expect(marks()).toContain(icon);
+
+    rerender(<TopicItem id="tpc_test" status="running" title="Topic" />);
+    expect(marks()).not.toContain(icon);
+    expect(screen.getByTestId('ring-loading')).toBeInTheDocument();
+  });
+
   it('shows running elapsed time in the nav item extra slot', () => {
     vi.useFakeTimers();
     const now = Date.UTC(2026, 0, 1, 0, 0, 33);
@@ -455,6 +498,34 @@ describe('TopicItem active state', () => {
 
     expect(screen.getByTestId('ring-loading')).toBeInTheDocument();
     expect(screen.getByText('01:05')).toBeInTheDocument();
+  });
+
+  // Nothing in such a deployment would ever end that run.
+  it('does not keep spinning for a run of Go where Go is not deployed', () => {
+    const config = vi.spyOn(gatewayMode, 'getGatewayServerConfig');
+    const row = (
+      <TopicItem
+        id="tpc_test"
+        status="running"
+        title="Topic"
+        metadata={{
+          runningOperation: {
+            assistantMessageId: 'msg',
+            engine: 'go-v1',
+            operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+          },
+        }}
+      />
+    );
+    config.mockReturnValue({ goAgentGatewayUrl: 'https://go.example' } as never);
+    const { unmount } = render(row);
+    expect(screen.getByTestId('ring-loading')).toBeInTheDocument();
+    unmount();
+
+    config.mockReturnValue({} as never);
+    render(row);
+    expect(screen.queryByTestId('ring-loading')).not.toBeInTheDocument();
+    config.mockRestore();
   });
 
   it('does not trust a run marker the server found no live run behind', () => {
@@ -985,5 +1056,93 @@ describe('TopicItem keyboard', () => {
     fireEvent.keyDown(focusRow(), { key: 'Enter' });
 
     expect(navigateToTopic).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TopicItem Channel run', () => {
+  const run: ChannelRunTopicSource = {
+    channel: { id: 'chn_1', projectId: null, title: 'Dataset' },
+    preview: 'Set up the studio',
+    requester: { avatar: null, id: 'u1', name: 'Mina', type: 'user' },
+    thread: { id: 'cht_1', title: 'Studio' },
+  };
+  const guestRun = { ...run, forGuest: true };
+
+  beforeEach(() => {
+    renameMock.canRename = true;
+    useTopicNavigationMock.mockReturnValue({
+      focusTopicPopup: vi.fn(),
+      isInAgentSubRoute: false,
+      isInTopicContextRoute: false,
+      navigateToTopic: vi.fn(),
+      routeTopicId: undefined,
+      urlTopicId: undefined,
+    });
+  });
+
+  it.each([
+    ['an ordinary topic', undefined],
+    ['a Channel run', run],
+    ["a guest's Channel run", guestRun],
+  ])('drags %s as a topic and links to its own page', (_name, channelRun) => {
+    render(<TopicItem channelRun={channelRun} id="tpc_test" title="Topic" />);
+    const row = screen.getByTestId('nav-item');
+    const setData = vi.fn();
+
+    fireEvent.dragStart(row, { dataTransfer: { setData, setDragImage: vi.fn() } });
+
+    expect(row).toHaveAttribute('draggable', 'true');
+    expect(setData).toHaveBeenCalledWith(
+      TOPIC_DRAG_MIME,
+      JSON.stringify({ topicId: 'tpc_test', topicTitle: 'Topic' }),
+    );
+    expect(row).toHaveAttribute('data-href', '/team/agent/agt_test/tpc_test');
+  });
+
+  it('leads with the requester and a # badge naming the Channel and Thread', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" title="Topic" userId="user-1" />);
+
+    const badge = screen.getByTestId('channel-run-badge');
+    expect(badge).toHaveAttribute('aria-label', '# Dataset › Studio');
+    expect(badge).toHaveTextContent('Mina');
+    expect(within(badge).getByTestId('topic-item-icon')).toHaveAttribute('data-icon', 'Hash');
+    expect(screen.queryByTestId('creator-avatar')).not.toBeInTheDocument();
+  });
+
+  it('shows the running state on the badge', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" status="running" title="Topic" />);
+
+    expect(
+      within(screen.getByTestId('channel-run-badge')).getByTestId('ring-loading'),
+    ).toBeInTheDocument();
+  });
+
+  it('leaves the unread mark to the Channel', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" status="unread" title="Topic" />);
+
+    expect(
+      within(screen.getByTestId('channel-run-badge')).getByTestId('topic-item-icon'),
+    ).toHaveAttribute('data-icon', 'Hash');
+  });
+
+  it('names a run without a title by its request', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" title="" />);
+
+    expect(screen.getByTestId('nav-item-title')).toHaveTextContent('Set up the studio');
+  });
+
+  it("renames a Channel run in place, but not a guest's", () => {
+    const { unmount } = render(<TopicItem channelRun={run} id="tpc_test" title="Topic" />);
+    fireEvent.doubleClick(screen.getByTestId('nav-item'));
+    expect(screen.getByRole('textbox')).toHaveValue('Topic');
+    unmount();
+
+    render(<TopicItem channelRun={guestRun} id="tpc_test" title="Topic" />);
+    fireEvent.doubleClick(screen.getByTestId('nav-item'));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByTestId('topic-actions')).toHaveAttribute(
+      'data-show-inline-archive',
+      'false',
+    );
   });
 });

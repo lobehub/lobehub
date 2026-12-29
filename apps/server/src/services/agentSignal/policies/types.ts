@@ -5,6 +5,7 @@ import type {
   SourceRuntimeAfterStep,
   SourceRuntimeBeforeStep,
 } from '@lobechat/agent-signal/source';
+import type { OperationFeedbackLabels } from '@lobechat/types';
 
 /** Server-owned built-in AgentSignal policy identifiers. */
 export const AGENT_SIGNAL_POLICIES = {
@@ -48,6 +49,21 @@ export type AgentSignalPolicySignalType = ValueOf<typeof AGENT_SIGNAL_POLICY_SIG
 
 /** Server-owned built-in AgentSignal action type union. */
 export type AgentSignalPolicyActionType = ValueOf<typeof AGENT_SIGNAL_POLICY_ACTION_TYPES>;
+
+/**
+ * One conversation a skill-management run reads to extract a workflow. The run
+ * pages through it with `readTopicTrajectory`, so the whole run is evidence, not
+ * a prefix of it.
+ */
+export interface AgentSignalSkillSourceRef {
+  /** Read from this message (inclusive), e.g. the user message that began the turn. */
+  sinceMessageId?: string;
+  /** Thread the run happened in; omitted for the topic's main line. */
+  threadId?: string;
+  topicId: string;
+  /** Read up to this message (inclusive), e.g. the turn's final assistant reply. */
+  untilMessageId?: string;
+}
 
 export type AgentSignalFeedbackSatisfactionResult = 'neutral' | 'not_satisfied' | 'satisfied';
 
@@ -100,7 +116,10 @@ export interface AgentSignalFeedbackEvidence {
 export interface AgentSignalFeedbackSatisfactionStagePayload {
   confidence: number;
   evidence: AgentSignalFeedbackEvidence[];
+  /** What the user's message did and how it sounded; stored with the judged turn. */
+  labels: OperationFeedbackLabels;
   reason: string;
+  /** What learning should make of it, derived from `labels`. Not the stored satisfaction result. */
   result: AgentSignalFeedbackSatisfactionResult;
 }
 
@@ -338,6 +357,12 @@ export interface AgentSignalPolicyActionPayloadMap {
     reason?: string;
     serializedContext?: string;
     sourceHints?: AgentSignalFeedbackSourceHints;
+    /**
+     * Conversations the skill-management run reads in full through
+     * `readTopicTrajectory`. When present the run gets its own topic and the
+     * prompt carries these references instead of an embedded transcript.
+     */
+    sources?: AgentSignalSkillSourceRef[];
     topicId?: string;
     /** Message that initiated the source or run, usually the user message. */
     triggerMessageId?: string;

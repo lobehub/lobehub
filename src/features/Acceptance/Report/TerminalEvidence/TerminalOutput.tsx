@@ -2,11 +2,12 @@
 
 import { downloadFile } from '@lobechat/utils/client/downloadFile';
 import { terminalTextFromStream } from '@lobechat/utils/verify/terminalEvidence';
-import { ActionIcon, CopyButton, Input, Spin } from '@lobehub/ui';
+import { ActionIcon, CopyButton, Input } from '@lobehub/ui';
 import { Download, Search } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import CodeSketch from '@/components/Skeleton/Sketch/Code';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useTextFileLoader } from '@/features/FileViewer/hooks/useTextFileLoader';
 
@@ -150,8 +151,8 @@ const TerminalTextPanel = memo<{
   let body: ReactNode;
   if (loaded.status === 'loading')
     body = (
-      <div className={styles.outputState}>
-        <Spin size={'large'} />
+      <div className={styles.outputBox}>
+        <CodeSketch style={{ paddingInline: 12 }} variant={'terminal'} />
       </div>
     );
   else if (loaded.status === 'tooLarge')

@@ -1,8 +1,9 @@
 import type { HeteroSessionImportPayload } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
+import { TopicModel } from '../../../models/topic';
 import {
   agents,
   messagePlugins,
@@ -369,6 +370,111 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
     const [updated] = await serverDB.select().from(topics).where(eq(topics.id, first.topicId));
     expect((updated.metadata as any).workingDirectory).toBe('/repo/worktree');
     expect((updated.metadata as any).heteroSessionId).toBe('s1');
+  });
+
+  describe('topic metadata on re-import', () => {
+    const importOnce = async () => {
+      const [{ topicId }] = await new HeteroSessionImporterRepo(serverDB, userId).importSessions({
+        agentId,
+        sessions: [basePayload()],
+      });
+      return topicId;
+    };
+    const readMetadata = async (topicId: string) => {
+      const [topic] = await serverDB.select().from(topics).where(eq(topics.id, topicId));
+      return topic.metadata as Record<string, any>;
+    };
+    const reimport = () =>
+      new HeteroSessionImporterRepo(serverDB, userId).importSessions({
+        agentId,
+        sessions: [
+          {
+            ...basePayload(),
+            sourceEndAt: '2026-07-02T00:00:00.000Z',
+            workingDirectory: '/repo/next',
+          },
+        ],
+      });
+
+    /** Commits `write` after the next import has read the topic and before it updates the row. */
+    const writeDuringImport = (write: (db: LobeChatDatabase) => Promise<unknown>) => {
+      const transaction = serverDB.transaction.bind(serverDB);
+      vi.spyOn(serverDB, 'transaction').mockImplementationOnce((run: any) =>
+        transaction(async (tx: any) => {
+          vi.spyOn(tx, 'update').mockImplementationOnce((table: any) => ({
+            set: (values: any) => ({
+              where: async (condition: any) => {
+                // PGlite has a single connection, held by this transaction.
+                await write(process.env.TEST_SERVER_DB === '1' ? serverDB : tx);
+                return tx.update(table).set(values).where(condition);
+              },
+            }),
+          }));
+          return run(tx);
+        }),
+      );
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('keeps what a live run writes while the import is under way', async () => {
+      const topicId = await importOnce();
+      await new TopicModel(serverDB, userId).updateMetadata(topicId, {
+        runningOperation: { assistantMessageId: 'm1', operationId: 'op-1' } as any,
+      });
+
+      writeDuringImport(async (db) => {
+        const model = new TopicModel(db, userId);
+        await model.takeRunningOperation(topicId, 'op-1');
+        await model.updateMetadata(topicId, { heteroSessionId: 's1-resumed' });
+      });
+      await reimport();
+
+      expect(await readMetadata(topicId)).toMatchObject({
+        heteroSessionId: 's1-resumed',
+        heteroSourceEndAt: '2026-07-02T00:00:00.000Z',
+        // The run settled during the import; its marker must not come back.
+        runningOperation: null,
+        workingDirectory: '/repo/next',
+      });
+    });
+
+    it('changes only the keys of the source, at the top level', async () => {
+      const topicId = await importOnce();
+      const metadata = {
+        heteroSourceEndAt: '2026-07-01T00:00:02.000Z',
+        nested: { empty: null, list: [1, { a: 'b' }], workingDirectory: '/nested' },
+        runningOperation: null,
+        workingDirectory: '/repo',
+      };
+      await serverDB
+        .update(topics)
+        .set({ metadata: metadata as any })
+        .where(eq(topics.id, topicId));
+
+      await reimport();
+
+      // A key the topic no longer has (`importedFrom`) is not brought back.
+      expect(await readMetadata(topicId)).toEqual({
+        ...metadata,
+        heteroSourceEndAt: '2026-07-02T00:00:00.000Z',
+        workingDirectory: '/repo/next',
+      });
+    });
+
+    it('starts from an empty object when the topic has no metadata', async () => {
+      const topicId = await importOnce();
+      await serverDB.update(topics).set({ metadata: null }).where(eq(topics.id, topicId));
+
+      await reimport();
+
+      expect(await readMetadata(topicId)).toEqual({
+        heteroSourceEndAt: '2026-07-02T00:00:00.000Z',
+        workingDirectory: '/repo/next',
+      });
+    });
   });
 
   it('scopes lookups to the active workspace and rejects cross-scope re-imports', async () => {

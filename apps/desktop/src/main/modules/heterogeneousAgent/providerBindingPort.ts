@@ -84,7 +84,13 @@ export const getServerDefaultEndpoint = async (auth: RemoteServerAuth): Promise<
 
 export const settleServerDefaultOperation = async (
   auth: RemoteServerAuth,
-  input: { cancelled?: boolean; operationId: string; result?: 'done' | 'error' },
+  input: {
+    cancelled?: boolean;
+    /** Why the run failed; the server has no other source for it. */
+    error?: { message: string };
+    operationId: string;
+    result?: 'done' | 'error';
+  },
 ): Promise<ServerDefaultOperationSettlement> => {
   const server = await getAuthenticatedServer(auth);
   return callLambdaMutation<ServerDefaultOperationSettlement>(
@@ -94,6 +100,10 @@ export const settleServerDefaultOperation = async (
       : 'aiAgent.finishServerDefaultHeterogeneousOperation',
     input.cancelled
       ? { operationId: input.operationId }
-      : { operationId: input.operationId, result: input.result ?? 'error' },
+      : {
+          ...(input.error && { error: { message: input.error.message.slice(0, 4000) } }),
+          operationId: input.operationId,
+          result: input.result ?? 'error',
+        },
   );
 };

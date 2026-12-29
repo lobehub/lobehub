@@ -4,7 +4,7 @@ import type { PartialDeep } from 'type-fest';
 /**
  * Agent Builder Tool Identifier
  */
-export const AgentBuilderIdentifier = 'lobe-agent-builder';
+export const AgentBuilderIdentifier = 'builtin-agent-builder';
 
 /**
  * Agent Builder API Names

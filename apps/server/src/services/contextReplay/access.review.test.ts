@@ -5,7 +5,6 @@ import type * as AgentDocumentsModule from '@/database/models/agentDocuments';
 import { revokedContextSources } from './index';
 
 const mocks = vi.hoisted(() => ({
-  bindings: vi.fn(),
   canPerform: vi.fn(),
   document: vi.fn(),
   file: vi.fn(),
@@ -14,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   topic: vi.fn(),
   memory: vi.fn(),
   topicConstructor: vi.fn(),
+  unreadable: vi.fn(),
 }));
 vi.mock('@/server/services/agentDocuments', () => ({
   AgentDocumentsService: class {
@@ -23,7 +23,7 @@ vi.mock('@/server/services/agentDocuments', () => ({
 vi.mock('@/database/models/agentDocuments', async (importOriginal) => ({
   ...(await importOriginal<typeof AgentDocumentsModule>()),
   AgentDocumentModel: class {
-    listBindingStatesByRefs = mocks.bindings;
+    listUnreadableRefs = mocks.unreadable;
   },
 }));
 vi.mock('@/database/models/file', () => ({
@@ -60,36 +60,25 @@ vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({
 const ctx = { db: {} as never, userId: 'owner', agentId: 'agent' };
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.bindings.mockResolvedValue([
-    { id: 'doc', documentId: 'docs_doc', accessSelf: 0, deletedAt: null },
-  ]);
+  mocks.unreadable.mockResolvedValue([]);
   mocks.memory.mockResolvedValue(undefined);
 });
-it('revokes a bound document when READ is removed without deleting its binding', async () => {
-  expect(await revokedContextSources(ctx, ['document:doc'])).toEqual(['document:doc']);
-});
 it('checks every bound document of an agent in one query', async () => {
-  mocks.bindings.mockResolvedValue([
-    { id: 'b1', documentId: 'docs_1', accessSelf: 31, deletedAt: null },
-    { id: 'b2', documentId: 'docs_2', accessSelf: 31, deletedAt: new Date() },
-  ]);
+  mocks.unreadable.mockResolvedValue(['gone']);
   expect(await revokedContextSources(ctx, ['document:b1', 'document:b2', 'document:gone'])).toEqual(
     ['document:gone'],
   );
-  expect(mocks.bindings).toHaveBeenCalledTimes(1);
-  expect(mocks.bindings).toHaveBeenCalledWith('agent', ['b1', 'b2', 'gone']);
+  expect(mocks.unreadable).toHaveBeenCalledTimes(1);
+  expect(mocks.unreadable).toHaveBeenCalledWith('agent', ['b1', 'b2', 'gone']);
 });
-it('keeps a document the agent removed itself, so the history is not reset', async () => {
-  mocks.bindings.mockResolvedValue([
-    { id: 'bootstrap', documentId: 'docs_bootstrap', accessSelf: 31, deletedAt: new Date() },
-  ]);
-  expect(await revokedContextSources(ctx, ['document:bootstrap'])).toEqual([]);
+it('never treats a failed document check as allowed', async () => {
+  mocks.unreadable.mockRejectedValue(new Error('connection reset'));
+  await expect(revokedContextSources(ctx, ['document:b1'])).rejects.toThrow('connection reset');
 });
-it('still revokes a removed document whose READ access was taken away', async () => {
-  mocks.bindings.mockResolvedValue([
-    { id: 'doc', documentId: 'docs_doc', accessSelf: 0, deletedAt: new Date() },
+it('revokes every document when no agent is known to hold it', async () => {
+  expect(await revokedContextSources({ ...ctx, agentId: undefined }, ['document:b1'])).toEqual([
+    'document:b1',
   ]);
-  expect(await revokedContextSources(ctx, ['document:doc'])).toEqual(['document:doc']);
 });
 it('keeps a workspace knowledge base a member may use but not browse', async () => {
   mocks.resourceMeta.mockResolvedValue({

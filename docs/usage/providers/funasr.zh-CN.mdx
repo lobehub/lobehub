@@ -17,7 +17,7 @@ tags:
 以下示例假设 LobeHub 和 FunASR 在同一台机器上运行，且共用网络环境。先安装 FFmpeg 和版本匹配的 PyTorch、TorchAudio。首次运行需要下载模型。
 
 ```bash
-python -m pip install funasr==1.4.29 fastapi uvicorn python-multipart
+python -m pip install funasr fastapi uvicorn python-multipart
 funasr-server --model sensevoice --device cpu --host 127.0.0.1 --port 8000
 ```
 
@@ -36,6 +36,8 @@ curl -fsS http://127.0.0.1:8000/v1/audio/transcriptions \
 1. 打开**设置 → AI 服务商 → FunASR**，将地址填为 `http://127.0.0.1:8000/v1`。保留 `/v1`，省略 `/audio/transcriptions`。本地服务无需密钥。
 2. 开启 FunASR，在语音识别模型列表里确认 **SenseVoice Small** 已启用。
 3. 打开**设置 → 服务模型 → 语音 → 语音消息转写**，在 FunASR 下选择 **SenseVoice Small**。向只接受文字的外部 Agent 发送一条短语音。
+
+使用内置列表以外的模型时，在 FunASR 服务商设置里点击**获取模型列表**。启用服务端返回的模型，再到语音消息转写设置中选中它。例如，用 `--model-path` 指定本地权重后，对应的模型名为 `custom`。获取列表会请求 `GET /v1/models`。要查看已经加载的权重，访问同一服务的 `GET /health`。
 
 也可以在命令行登录同一台 LobeHub 服务器，直接转写文件，用来排除麦克风问题。
 

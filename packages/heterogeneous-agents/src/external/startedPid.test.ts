@@ -1,10 +1,13 @@
+import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import { waitForExternalAgentPid } from './startedPid';
 
-const makeChild = (pid: number | undefined) => Object.assign(new EventEmitter(), { pid });
+const makeChild = (pid: number | undefined) =>
+  Object.assign(new EventEmitter(), { pid }) as unknown as EventEmitter &
+    Pick<ChildProcess, 'on' | 'pid'>;
 
 describe('waitForExternalAgentPid', () => {
   it('turns a failed spawn into a thrown reason instead of an unhandled error event', async () => {

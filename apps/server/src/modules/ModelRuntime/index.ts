@@ -12,6 +12,8 @@ import {
 import { isResponsesAPIModel } from '@lobechat/model-runtime/providers/openai/modelId';
 import { LobeVertexAI } from '@lobechat/model-runtime/vertexai';
 import {
+  type AiProviderConfig,
+  type AiProviderSettings,
   type AWSBedrockKeyVault,
   type AzureOpenAIKeyVault,
   ChatErrorType,
@@ -227,7 +229,11 @@ const canUseServerProviderConfig = (provider: string, payload: ClientSecretPaylo
  * @param payload - The JWT payload.
  * @returns The options object.
  */
-const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) => {
+const getParamsFromPayload = (
+  provider: string,
+  payload: ClientSecretPayload,
+  pick: (keys?: string) => string = (keys) => apiKeyManager.pick(keys),
+) => {
   const useServerConfig = canUseServerProviderConfig(provider, payload);
   const llmConfig = (useServerConfig ? getLLMConfig() : {}) as Record<string, any>;
   const runtimeProvider = payload.runtimeProvider ?? provider;
@@ -244,7 +250,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     default: {
       const upperProvider = runtimeProvider.toUpperCase();
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || llmConfig[`${upperProvider}_API_KEY`]);
+      const apiKey = pick(payload?.apiKey || llmConfig[`${upperProvider}_API_KEY`]);
       const baseURL =
         payload?.baseURL ||
         (useServerConfig ? process.env[`${upperProvider}_PROXY_URL`] : undefined);
@@ -261,7 +267,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
 
     case ModelProvider.Azure: {
       const { AZURE_API_KEY, AZURE_ENDPOINT } = llmConfig;
-      const apiKey = apiKeyManager.pick(payload?.apiKey || AZURE_API_KEY);
+      const apiKey = pick(payload?.apiKey || AZURE_API_KEY);
       const baseURL = payload?.baseURL || AZURE_ENDPOINT;
       return { apiKey, baseURL };
     }
@@ -286,7 +292,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
         return {
           accessKeyId: payload.awsAccessKeyId,
           accessKeySecret: payload.awsSecretAccessKey,
-          apiKey: apiKeyManager.pick(payload.apiKey),
+          apiKey: pick(payload.apiKey),
           region: payload.awsRegion || AWS_REGION,
           sessionToken: payload.awsSessionToken,
         };
@@ -303,7 +309,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.Cloudflare: {
       const { CLOUDFLARE_API_KEY, CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || CLOUDFLARE_API_KEY);
+      const apiKey = pick(payload?.apiKey || CLOUDFLARE_API_KEY);
       const baseURLOrAccountID =
         payload.cloudflareBaseURLOrAccountID || CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID;
 
@@ -325,12 +331,12 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
       const credentials = hasUserCredentials
         ? {
             accessToken: payload.doubaoSpeechAccessToken,
-            apiKey: apiKeyManager.pick(payload.apiKey),
+            apiKey: pick(payload.apiKey),
             appId: payload.doubaoSpeechAppId,
           }
         : {
             accessToken: llmConfig.DOUBAOSPEECH_ACCESS_TOKEN,
-            apiKey: apiKeyManager.pick(llmConfig.DOUBAOSPEECH_API_KEY),
+            apiKey: pick(llmConfig.DOUBAOSPEECH_API_KEY),
             appId: llmConfig.DOUBAOSPEECH_APP_ID,
           };
 
@@ -397,7 +403,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.GiteeAI: {
       const { GITEE_AI_API_KEY } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || GITEE_AI_API_KEY);
+      const apiKey = pick(payload?.apiKey || GITEE_AI_API_KEY);
 
       return { apiKey };
     }
@@ -405,7 +411,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.Github: {
       const { GITHUB_TOKEN } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || GITHUB_TOKEN);
+      const apiKey = pick(payload?.apiKey || GITHUB_TOKEN);
 
       return { apiKey };
     }
@@ -413,7 +419,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.OllamaCloud: {
       const { OLLAMA_CLOUD_API_KEY } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || OLLAMA_CLOUD_API_KEY);
+      const apiKey = pick(payload?.apiKey || OLLAMA_CLOUD_API_KEY);
 
       return { apiKey };
     }
@@ -421,7 +427,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.TencentCloud: {
       const { TENCENT_CLOUD_API_KEY } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || TENCENT_CLOUD_API_KEY);
+      const apiKey = pick(payload?.apiKey || TENCENT_CLOUD_API_KEY);
 
       return { apiKey };
     }
@@ -548,6 +554,98 @@ export const initModelRuntimeWithUserPayload = (
   return new ModelRuntime(runtime, hooks);
 };
 
+/** A provider as an engine outside this process reaches it. */
+export interface ProviderConnection {
+  /** What decrypts to an account. Only ever sent encrypted. */
+  account: Record<string, string>;
+  /** Settings of the deployment and of the runtime, none of them secret. */
+  options: Record<string, string | true>;
+}
+
+const textFields = (fields: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(fields).flatMap(([name, value]) =>
+      value === undefined || value === null || value === '' ? [] : [[name, String(value)]],
+    ),
+  );
+
+/**
+ * The endpoint and account `initModelRuntimeWithUserPayload` would use, for a
+ * caller that does not run the provider here. All keys of a list are kept: who
+ * sends the request picks one. An address a user typed goes with the account,
+ * so that connections to it are guarded. One the deployment configured is an option.
+ */
+export const describeProviderConnection = (
+  provider: string,
+  payload: ClientSecretPayload,
+): ProviderConnection => {
+  const runtimeProvider = payload.runtimeProvider ?? provider;
+  if (runtimeProvider === ModelProvider.VertexAI) {
+    // `buildVertexOptions` without its checks, which belong to whoever connects.
+    // The endpoint follows from the region, and the runtime ignores a base URL.
+    const env: Partial<NodeJS.ProcessEnv> = canUseServerProviderConfig(provider, payload)
+      ? process.env
+      : {};
+    const credentials = payload.apiKey || env.VERTEXAI_CREDENTIALS;
+    const owned = safeParseJSON<Record<string, string>>(credentials ?? '')?.project_id;
+    return {
+      account: textFields({ apiKey: credentials }),
+      options: {
+        ...textFields({
+          location: payload.vertexAIRegion || env.VERTEXAI_LOCATION,
+          project: owned ? undefined : env.VERTEXAI_PROJECT,
+        }),
+        // Only the deployment may use the account of the machine, or any kind of
+        // Google credential.
+        ...(canUseServerProviderConfig(provider, payload) &&
+          !payload.apiKey && { deploymentCredential: true as const }),
+      },
+    };
+  }
+
+  const params: Record<string, unknown> = getParamsFromPayload(
+    provider,
+    payload,
+    (keys) => keys ?? '',
+  );
+  return {
+    account: textFields({
+      apiKey: params.apiKey ?? params.apikey,
+      awsAccessKeyId: params.accessKeyId,
+      awsSecretAccessKey: params.accessKeySecret,
+      awsSessionToken: params.sessionToken,
+      baseURL: payload.baseURL,
+      baseURLOrAccountID: payload.cloudflareBaseURLOrAccountID,
+      ...(runtimeProvider === ModelProvider.GithubCopilot && {
+        apiKey: undefined,
+        copilotToken: params.bearerToken,
+        copilotTokenExpiresAt: params.bearerTokenExpiresAt,
+        githubToken: params.oauthAccessToken || params.apiKey,
+      }),
+    }),
+    options: textFields({
+      baseURL: payload.baseURL ? undefined : params.baseURL,
+      baseURLOrAccountID: payload.cloudflareBaseURLOrAccountID
+        ? undefined
+        : params.baseURLOrAccountID,
+      region: params.region,
+    }),
+  };
+};
+
+/**
+ * Raw provider configuration read once by a caller such as the agent LLM
+ * transport. `keyVaults` stays encrypted until `initModelRuntimeFromDB` needs
+ * it, so a shared read does not keep decrypted secrets in memory.
+ */
+export interface ProviderConfigSnapshot {
+  config?: AiProviderConfig | null;
+  keyVaults?: string | null;
+  settings?: AiProviderSettings | null;
+}
+
+export type ProviderConfigReader = () => Promise<ProviderConfigSnapshot | undefined>;
+
 /**
  * Initialize ModelRuntime by reading user's provider configuration from database
  *
@@ -571,24 +669,39 @@ export const initModelRuntimeFromDB = async (
   userId: string,
   provider: string,
   workspaceId?: string,
+  readProviderConfig?: ProviderConfigReader,
 ): Promise<ModelRuntime> => {
-  // 1. Get user's provider configuration from database
+  // 1. Get user's provider configuration from database, or use the caller's
+  // shared read of the same provider row.
   const aiProviderModel = new AiProviderModel(db, userId, workspaceId);
 
-  // Use getAiProviderById with KeyVaultsGateKeeper.getUserKeyVaults as decryptor
-  const providerConfig = await aiProviderModel.getAiProviderById(
-    provider,
-    KeyVaultsGateKeeper.getUserKeyVaults,
-  );
+  let sdkType: string | undefined;
+  let keyVaults: ProviderKeyVaults;
+
+  if (readProviderConfig) {
+    const providerConfig = await readProviderConfig();
+    sdkType = providerConfig?.settings?.sdkType;
+    keyVaults = providerConfig?.keyVaults
+      ? ((await KeyVaultsGateKeeper.getUserKeyVaults(providerConfig.keyVaults, userId).catch(
+          () => ({}),
+        )) as ProviderKeyVaults)
+      : {};
+  } else {
+    // Use getAiProviderById with KeyVaultsGateKeeper.getUserKeyVaults as decryptor
+    const providerConfig = await aiProviderModel.getAiProviderById(
+      provider,
+      KeyVaultsGateKeeper.getUserKeyVaults,
+    );
+    sdkType = providerConfig?.settings?.sdkType;
+    keyVaults = (providerConfig?.keyVaults || {}) as ProviderKeyVaults;
+  }
 
   // 2. Resolve the runtime provider for custom providers
   // For custom providers, use sdkType from settings (defaults to 'openai')
-  const sdkType = providerConfig?.settings?.sdkType;
   const runtimeProvider = resolveRuntimeProvider(provider, sdkType);
 
   // 3. Build ClientSecretPayload from keyVaults based on runtimeProvider
   // This ensures provider-specific fields (e.g., cloudflareBaseURLOrAccountID) are included
-  let keyVaults = (providerConfig?.keyVaults || {}) as ProviderKeyVaults;
 
   // 3.5. OAuth device-flow providers with rotating refresh tokens (e.g.
   // SuperGrok): proactively refresh + persist the token pair before building
@@ -642,11 +755,12 @@ export const resolveProviderResponseApiMode = async (
   userId: string,
   provider: string,
   workspaceId?: string,
+  readProviderConfig?: ProviderConfigReader,
 ): Promise<ProviderResponseApiMode | undefined> => {
   try {
-    const providerConfig = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
-      provider,
-    );
+    const providerConfig = readProviderConfig
+      ? await readProviderConfig()
+      : await new AiProviderModel(db, userId, workspaceId).getAiProviderById(provider);
 
     const enableResponseApi = providerConfig?.config?.enableResponseApi;
 

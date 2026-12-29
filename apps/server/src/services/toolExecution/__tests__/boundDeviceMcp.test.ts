@@ -119,4 +119,26 @@ describe('ToolExecutionService — MCP bound to a device', () => {
     expect((result.error as any)?.code).toBe('MCP_BOUND_DEVICE_UNAVAILABLE');
     expect(result.content).toContain('"Office NAS", which is offline');
   });
+
+  // An MCP server is the owner's own process on the machine: no fence holds it.
+  it('refuses the call for a visitor behind a fence, device grant or not', async () => {
+    const result = await makeService().executeTool(
+      mcpPayload,
+      contextWith(
+        { ...stdio, boundDevice: { deviceId: 'nas-box' } },
+        {
+          agentShareVisitor: {
+            agentId: 'agent-1',
+            canUseDevice: true,
+            shareId: 'share-1',
+            visitorFence: { deviceId: 'nas-box', sharedPaths: [] },
+            visitorUserId: 'visitor',
+          },
+        },
+      ),
+    );
+
+    expect((result.error as any)?.code).toBe('SHARE_GATE_BLOCKED');
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
 });

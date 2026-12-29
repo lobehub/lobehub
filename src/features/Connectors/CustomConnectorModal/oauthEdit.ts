@@ -30,8 +30,8 @@ export const saveOAuthConnectorEdit = async (
   await get().updateConnector(id, patch);
 
   try {
-    const authorizationUrl = await get().startConnectorOAuth(id);
-    await waitForConnectorOAuth(popup, id, authorizationUrl);
+    const authorization = await get().startConnectorOAuth(id);
+    await waitForConnectorOAuth(popup, id, authorization);
   } catch (error) {
     if (!(await isConnectedAfterDismiss(error, id, get))) {
       await restoreConnector(previous, get).catch((restoreError) => {

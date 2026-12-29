@@ -1,5 +1,6 @@
 import type { GoalAdvanceEffect } from '@lobechat/agent-tracing';
 import { DEVICE_OFFLINE_RUN_STATUS } from '@lobechat/const/goal';
+import { isGoOperation } from '@lobechat/const/operationId';
 import type {
   ChatTopicMetadata,
   GoalGraphSnapshot,
@@ -13,6 +14,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 
+import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { readDeviceDispatchRoute } from '../../aiAgent/helpers/heteroErrors';
 import { deviceGateway } from '../../deviceGateway';
 import { isOrphanedRun, readRunTopicMetadata, stopStaleRun } from '../abandonedRun';
@@ -94,6 +96,9 @@ export const recoverAbandonedTask = async (
     };
   }
 
+  // Go owns its lease and terminal delivery, including quiet parked turns.
+  if (isGoOperation(operationId)) return undefined;
+
   // A run that may still be writing must not get a replacement beside it; only
   // a device known to be offline is left to the offline-device recovery below.
   const latestUsage = await new AgentRuntimeCoordinator().getOperationMetadata(operationId);
@@ -138,6 +143,16 @@ export const recoverAbandonedTask = async (
     return true;
   });
   if (!reclaimed) return undefined;
+  // In a Workspace the run can belong to another member than the goal's owner.
+  const operation = await new AgentOperationModel(ctx.db, ctx.userId, ctx.workspaceId).findById(
+    operationId,
+  );
+  await endRunMeter({
+    lost: true,
+    operationId,
+    reason: 'abandoned',
+    userId: operation?.userId ?? ctx.userId,
+  });
 
   return ctx.recoverLostRun(graph, nodeId, task, effects);
 };

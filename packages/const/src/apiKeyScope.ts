@@ -186,6 +186,7 @@ export const API_KEY_SCOPES = [
  * - `acceptance:*` — the acceptance and verify surfaces
  * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
+ * - `database:*` — the hosted databases of an agent and the user's data in them
  * - `device:exec` — minting the per-device ticket `lh device exec` opens a
  *   workspace device's remote shell with
  * - `device:wake` — starting one of the user's sleeping cloud devices
@@ -201,6 +202,8 @@ export const INTERNAL_API_KEY_SCOPES = [
   'artboard:read',
   'artboard:write',
   'bot:message',
+  'database:read',
+  'database:write',
   'device:exec',
   'device:wake',
   'emoji:write',
@@ -213,7 +216,7 @@ export type ApiKeyScope =
 /**
  * The scopes of a device run's `caller:act` token, which acts as the user who
  * started the run (`oidcAuth`). Limited to the work an agent does through `lh`
- * — tasks, documents, files, acceptance, artboards, bot messages, custom
+ * — tasks, documents, files, its agent's databases, acceptance, artboards, bot messages, custom
  * emojis, picking a device, waking a sleeping cloud device, running commands on
  * a workspace device the user may operate and reading traces —
  * so the run cannot reach the account's high-risk surfaces: workspace ownership
@@ -227,6 +230,7 @@ export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'artboard:write',
   'bot:message',
   'chat:write',
+  'database:write',
   'device:exec',
   'device:read',
   'device:wake',
@@ -448,6 +452,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // a bot's wake records: channel message previews and the owner's marks, read through the same
   // bot lookup as agentBotProvider
   agentBotWake: 'blocked',
+  // `database:*` is internal, so restricted keys stay out: "may read agents" must not come to mean
+  // the user's own data in an agent's databases
+  agentDatabase: rw('database:read', 'database:write'),
   agentDocument: rw('knowledge:read', 'knowledge:write'),
   agentEval: 'blocked',
   agentEvalExternal: 'blocked',
@@ -456,6 +463,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // the REST inbox, `/api/v1/agent/inbox`)
   agentInbox: 'blocked',
   agentLabel: rw('agent:read', 'agent:write'),
+  // what a window shows of a turn and does to it, client-side tools and their results included.
+  // Only following a turn is granted, in TRPC_PROCEDURE_SCOPE_GRANTS; stopping, approving and
+  // steering one go through `aiAgent` and `agentSteerQueue`, as for any other run
+  goAgentRuntime: rw(null, null),
   agentNotify: rw('agent:read', 'agent:write'),
   agentQuota: rw('agent:read', null),
   // share management toggles a public entry point and monthly spend caps
@@ -504,6 +515,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   contact: 'blocked',
   chunk: rw('knowledge:read', 'knowledge:write'),
   comfyui: rw('model:read', 'model:write'),
+  // Signs the user in to their own ChatGPT account and keeps that login
+  codexHostedLogin: 'blocked',
   // third-party integrations hold external credentials
   composio: 'blocked',
   config: 'open',
@@ -513,7 +526,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   dashboard: rw('agent:read', null),
   // device reads include other devices' files, git state and terminals, so
   // the namespace stays closed; only `device.listDevices`,
-  // `device.wakeManagedDevice` and `device.mintDeviceExecToken` are granted below
+  // `device.wakeManagedDevice`, `device.mintDeviceExecToken` and the exec
+  // request pair are granted below
   device: rw(null, null),
   deviceMetric: 'blocked',
   document: rw('knowledge:read', 'knowledge:write'),
@@ -529,6 +543,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // Personal sidebar shortcuts, like other per-user preferences.
   favorite: rw('user:read', 'user:write'),
   file: rw('file:read', 'file:write'),
+  // reads and writes the same files as `file`, with an editor for their kind
+  fileEditor: rw('file:read', 'file:write'),
   // a link share opens one file to anyone holding the link — the same authority
   // as the file itself
   fileShare: rw('file:read', 'file:write'),
@@ -556,6 +572,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   linear: 'blocked',
   // Public posts only; nothing of the user's.
   linkPreview: 'open',
+  // live surface runs execute scripts in a sandbox, so restricted keys may read
+  // surfaces and run snapshots but not mutate or trigger refreshes
+  liveSurface: rw('agent:read', null),
   llmGenerationTracing: 'blocked',
   market: rw('agent:read', 'agent:write'),
   // tool execution inside a chat run
@@ -680,6 +699,8 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   // a desktop-local external agent run holds and settles a real run fee
   'aiAgent.beginLocalHeteroRunFee': AGENT_RUN_SCOPES,
   'aiAgent.finishLocalHeteroRunFee': AGENT_RUN_SCOPES,
+  'aiAgent.heartbeatLocalHeteroRun': AGENT_RUN_SCOPES,
+  'aiAgent.measureLocalHeteroRun': AGENT_RUN_SCOPES,
   'aiAgent.scheduleAgentRun': AGENT_RUN_SCOPES,
   'aiAgent.startExecution': AGENT_RUN_SCOPES,
   'aiAgent.submitWorktreeTurn': AGENT_RUN_SCOPES,
@@ -690,6 +711,9 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   'agentSteerQueue.remove': ['chat:write'],
   // returns the queued prompts and attachments, i.e. conversation content
   'agentSteerQueue.list': ['chat:read'],
+  // what a turn puts out is conversation content too: its text, its tool calls and their results
+  'goAgentRuntime.ticket': ['chat:read'],
+  'goAgentRuntime.view': ['chat:read'],
   // thread/message state writes without starting a run
   'aiAgent.cancelWorktreeTurn': ['chat:write'],
   'aiAgent.createClientGroupAgentTaskThread': ['chat:write'],
@@ -804,6 +828,16 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // the machine the run is on. `device:exec` is internal, so restricted keys
   // stay blocked
   'device.mintDeviceExecToken': 'device:exec',
+  // when the ticket is refused for want of a grant, `lh device exec` asks the
+  // device's managers for one and waits on it; both procedures act only on the
+  // caller's own request
+  'device.getDeviceExecRequest': 'device:exec',
+  'device.requestDeviceExec': 'device:exec',
+  // `lh agent run` following a turn of the Go engine, as `aiAgent.getOperationStreamHistory` lets
+  // it follow any other run: the same content, behind the same check that the caller may see the
+  // run, and `chat:read` on top (TRPC_PROCEDURE_EXTRA_SCOPES). The ticket opens the output of that one run and is not accepted by this server
+  'goAgentRuntime.ticket': 'agent:read',
+  'goAgentRuntime.view': 'agent:read',
   // a member's workspace title and responsibilities — the procedure still
   // requires self or Admin, while invite / remove / role changes stay closed
   'workspaceMember.updateProfile': 'workspace:write',
@@ -833,6 +867,11 @@ export const TRPC_BLOCKED_PATH_PREFIXES: string[] = [
   // third-party accounts, and authorize / refresh / revoke those links —
   // connector management, same class as `market.creds.` and composio
   'market.connect',
+  // Market MCP publisher & GitHub-binding management: authorizes/revokes the
+  // user's personal GitHub OAuth connection and publishes/unpublishes/deletes
+  // public Marketplace listings — account-level publisher authority, never
+  // granted to restricted API keys or device agent runs (`caller:act`).
+  'market.mcp.',
   // the GitHub picker reads the user's connected GitHub account (private
   // repositories and branches) through their OAuth grant — connector data
   // outside the agent domain the rest of `environment` belongs to

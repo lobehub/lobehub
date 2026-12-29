@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // The consent screen shows these names to the person signing in, so they name
 // the deployment's own app rather than the upstream product.
-const loadClientNames = async (branding?: Partial<typeof BusinessConst>) => {
+const loadClientNames = async (branding?: { BRANDING_NAME?: string }) => {
   vi.resetModules();
   if (branding) {
     vi.doMock('@lobechat/business-const', async (importOriginal) => ({

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 
 import { AgentRuntimeService } from '..';
+import { DEFERRED_SHELL_MISS_GRACE_MS } from '../constants';
 import { setUpService } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
@@ -120,7 +121,9 @@ describe('AgentRuntimeService.checkDeferredShellWait', () => {
     });
 
   it('is gone when the operation has no runtime state', async () => {
-    await expect(service.checkDeferredShellWait('op_missing')).resolves.toBe('operation_gone');
+    await expect(service.checkDeferredShellWait('op_missing', 'call_1')).resolves.toBe(
+      'operation_gone',
+    );
   });
 
   it.each(['done', 'error', 'interrupted'])('is over once the run is %s', async (status) => {
@@ -128,14 +131,16 @@ describe('AgentRuntimeService.checkDeferredShellWait', () => {
     // Even while the last step still holds the lock: a finished run never parks.
     await coordinator.tryClaimStep('op_end', 2, 60, 'owner');
 
-    await expect(service.checkDeferredShellWait('op_end')).resolves.toBe('operation_ended');
+    await expect(service.checkDeferredShellWait('op_end', 'call_1')).resolves.toBe(
+      'operation_ended',
+    );
   });
 
   it('awaits while a step is executing', async () => {
     await saveStatus('op_live', 'running');
     await coordinator.tryClaimStep('op_live', 2, 60, 'owner');
 
-    await expect(service.checkDeferredShellWait('op_live')).resolves.toBe('awaiting');
+    await expect(service.checkDeferredShellWait('op_live', 'call_1')).resolves.toBe('awaiting');
   });
 
   it('awaits an approved call whose resume step runs before the status is saved', async () => {
@@ -144,14 +149,16 @@ describe('AgentRuntimeService.checkDeferredShellWait', () => {
     await saveStatus('op_approved', 'waiting_for_human');
     await coordinator.tryClaimStep('op_approved', 2, 60, 'owner');
 
-    await expect(service.checkDeferredShellWait('op_approved')).resolves.toBe('awaiting');
+    await expect(service.checkDeferredShellWait('op_approved', 'call_1')).resolves.toBe('awaiting');
   });
 
   it('gives up on a parked run with no step executing', async () => {
     // Parked on something else: its pause names no placeholder for this call.
     await saveStatus('op_parked', 'waiting_for_async_tool');
 
-    await expect(service.checkDeferredShellWait('op_parked')).resolves.toBe('no_step_in_flight');
+    await expect(service.checkDeferredShellWait('op_parked', 'call_1')).resolves.toBe(
+      'no_step_in_flight',
+    );
   });
 
   it('gives up on a running run whose step died', async () => {
@@ -163,7 +170,36 @@ describe('AgentRuntimeService.checkDeferredShellWait', () => {
       updatedAt: new Date(Date.now() - 10 * 60_000),
     } as any);
 
-    await expect(service.checkDeferredShellWait('op_dead')).resolves.toBe('no_step_in_flight');
+    await expect(service.checkDeferredShellWait('op_dead', 'call_1')).resolves.toBe(
+      'no_step_in_flight',
+    );
+  });
+
+  describe('a call no running step parks', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('stops asking for resends once the grace window from the first miss is over', async () => {
+      // The step that dispatched the command moved on without parking it, and
+      // later steps of the same run keep the lock: the run is busy, but nothing
+      // will ever write this call's placeholder.
+      vi.useFakeTimers({ now: new Date('2026-12-18T00:00:00Z'), toFake: ['Date'] });
+      await saveStatus('op_busy', 'running');
+      await coordinator.tryClaimStep('op_busy', 2, 3600, 'owner');
+
+      await expect(service.checkDeferredShellWait('op_busy', 'call_1')).resolves.toBe('awaiting');
+
+      vi.setSystemTime(Date.now() + DEFERRED_SHELL_MISS_GRACE_MS - 1000);
+      await expect(service.checkDeferredShellWait('op_busy', 'call_1')).resolves.toBe('awaiting');
+
+      vi.setSystemTime(Date.now() + 2000);
+      await expect(service.checkDeferredShellWait('op_busy', 'call_1')).resolves.toBe(
+        'wait_expired',
+      );
+      // Bounded per call: another call of the same run gets its own window.
+      await expect(service.checkDeferredShellWait('op_busy', 'call_2')).resolves.toBe('awaiting');
+    });
   });
 
   it('awaits a step admitted without a lock while its lease is fresh', async () => {
@@ -175,6 +211,6 @@ describe('AgentRuntimeService.checkDeferredShellWait', () => {
       updatedAt: new Date(),
     } as any);
 
-    await expect(service.checkDeferredShellWait('op_unlocked')).resolves.toBe('awaiting');
+    await expect(service.checkDeferredShellWait('op_unlocked', 'call_1')).resolves.toBe('awaiting');
   });
 });

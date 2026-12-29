@@ -12,7 +12,10 @@ const kbDoc = {
 const setup = (
   documents: Record<
     string,
-    Partial<typeof kbDoc> & { knowledgeBaseId?: string | null; parentId?: string | null }
+    Omit<Partial<typeof kbDoc>, 'knowledgeBaseId'> & {
+      knowledgeBaseId?: string | null;
+      parentId?: string | null;
+    }
   > = {
     docs_a: kbDoc,
   },
@@ -21,7 +24,11 @@ const setup = (
   const documentService = {
     createDocument: vi.fn(),
     getDocumentById: vi.fn(async (id: string) => documents[id] as any),
-    updateDocument: vi.fn(async ({ id }: { id: string }) => ({ id })),
+    updateDocument: vi.fn(
+      async ({ id }: { content?: string; id: string; parentId?: string; title?: string }) => ({
+        id,
+      }),
+    ),
   };
   const knowledgeBaseService = {
     addFilesToKnowledgeBase: vi.fn(),
@@ -52,7 +59,7 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const result = await runtime.updateDocument({ content: '# v2\nbody', documentId: 'docs_a' });
 
     expect(result.success).toBe(true);
-    expect(result.state).toEqual({ id: 'docs_a' });
+    expect(result.state).toMatchObject({ id: 'docs_a', title: 'Roadmap' });
     expect(result.content).toContain('content replaced (9 characters)');
     expect(documentService.updateDocument).toHaveBeenCalledWith({
       content: '# v2\nbody',
@@ -197,6 +204,38 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
       parentId: 'docs_folder',
       title: undefined,
     });
+  });
+
+  it('moves and renames a folder, which has no content to replace', async () => {
+    const folder = (id: string, parentId: string | null = null) => ({
+      ...kbDoc,
+      fileType: 'custom/folder',
+      id,
+      parentId,
+    });
+    const { documentService, runtime } = setup({
+      docs_archive: folder('docs_archive'),
+      docs_inner: folder('docs_inner', 'docs_reports'),
+      docs_reports: folder('docs_reports'),
+    });
+
+    const moved = await runtime.updateDocument({
+      documentId: 'docs_reports',
+      parentId: 'docs_archive',
+    });
+    const renamed = await runtime.updateDocument({ documentId: 'docs_reports', title: 'Reports' });
+    expect([moved.success, renamed.success]).toEqual([true, true]);
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(2);
+
+    // A folder still cannot go under one of its own, nor take a body.
+    const looped = await runtime.updateDocument({
+      documentId: 'docs_reports',
+      parentId: 'docs_inner',
+    });
+    const written = await runtime.updateDocument({ content: 'x', documentId: 'docs_reports' });
+    expect([looped.success, written.success]).toEqual([false, false]);
+    expect(written.content).toContain('is a folder');
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a parent from another knowledge base or the document itself', async () => {

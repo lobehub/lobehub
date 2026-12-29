@@ -175,6 +175,9 @@ const workTypeKey = (item: WorkSummaryItem) => {
     case 'link': {
       return 'work.type.link';
     }
+    case 'live_report': {
+      return 'work.type.liveReport';
+    }
     case 'task': {
       return 'work.type.task';
     }

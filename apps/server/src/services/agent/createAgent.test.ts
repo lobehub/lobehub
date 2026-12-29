@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentModel } from '@/database/models/agent';
+import * as skillEnsure from '@/server/services/skill/ensure';
 
 import { AgentService } from './index';
 
@@ -48,5 +49,29 @@ describe('AgentService.createAgent execution target default', () => {
     expect((await created(config)).agencyConfig).toEqual(
       (config as { agencyConfig?: unknown }).agencyConfig,
     );
+  });
+
+  it('ensures Market skills referenced in plugins in the target scope without failing creation', async () => {
+    const ensureSpy = vi
+      .spyOn(skillEnsure, 'ensureAgentPluginMarketSkills')
+      .mockResolvedValue([{ identifier: 'minimax-ai-skills-pptx-generator', status: 'installed' }]);
+
+    const db = {} as any;
+    await expect(
+      new AgentService(db, 'user-1', 'ws-1').createAgent({
+        config: {
+          plugins: ['minimax-ai-skills-pptx-generator'],
+          title: 'PPT designer',
+        } as any,
+      }),
+    ).resolves.toEqual({ agentId: 'agt_new' });
+
+    expect(ensureSpy).toHaveBeenCalledWith({
+      db,
+      plugins: ['minimax-ai-skills-pptx-generator'],
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+    ensureSpy.mockRestore();
   });
 });

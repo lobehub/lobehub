@@ -133,6 +133,25 @@ describe('VideoGenerationExecutionRuntime', () => {
     expect(result.content).toContain('Copy this value to generateVideo.estimatedDurationMs.');
   });
 
+  it('titles the topic with the user request without sending it to the video service', async () => {
+    const service = createService();
+    const runtime = new VideoGenerationExecutionRuntime(service);
+
+    await runtime.generateVideo({
+      prompt: 'Cinematic drone shot of a paper airplane over a miniature city at golden hour',
+      userRequest: ' make a paper airplane video ',
+      waitUntilComplete: false,
+    });
+
+    expect(service.createGenerationTopic).toHaveBeenCalledWith(
+      'video',
+      'make a paper airplane video',
+    );
+    expect(service.createVideo).toHaveBeenCalledWith(
+      expect.not.objectContaining({ userRequest: expect.anything() }),
+    );
+  });
+
   it('selects an enabled model, creates a video topic, and returns a background task', async () => {
     const service = createService();
     const runtime = new VideoGenerationExecutionRuntime(service);

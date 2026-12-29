@@ -2,14 +2,18 @@ import type { ExportedTopic, ImportedMessage } from '@lobechat/types';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 
+import { newTopicMetadata } from '../../models/topic/create';
 import { messagePlugins, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
+import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
 
 export interface ImportTopicParams {
   agentId: string;
   /** JSON string or parsed object */
   data: ExportedTopic | ImportedMessage[] | string;
+  /** See `CreateTopicParams.followAgentEngine`. */
+  followAgentEngine?: boolean;
   groupId?: string | null;
 }
 
@@ -67,7 +71,7 @@ export class TopicImporterRepo {
    * Import messages as a new topic
    */
   importTopic = async (params: ImportTopicParams): Promise<ImportTopicResult> => {
-    const { agentId, groupId, data } = params;
+    const { agentId, followAgentEngine, groupId, data } = params;
 
     // Parse data if it's a string
     const parsedData = typeof data === 'string' ? JSON.parse(data) : data;
@@ -98,6 +102,10 @@ export class TopicImporterRepo {
         agentId,
         groupId: groupId || null,
         id: topicId,
+        metadata: newTopicMetadata(
+          { userId: this.userId, workspaceId: this.workspaceId },
+          { agentId, followAgentEngine, groupId },
+        ),
         title: title || 'Imported Topic',
         userId: this.userId,
         workspaceId: this.workspaceId ?? null,
@@ -199,7 +207,7 @@ export class TopicImporterRepo {
         createdAt: new Date(msg.timestamp),
         error: msg.error || null,
         id: msg.newId,
-        metadata: msg.metadata || null,
+        metadata: importedMessageMetadata(msg.metadata),
         model: msg.model || null,
         parentId,
         provider: msg.provider || null,

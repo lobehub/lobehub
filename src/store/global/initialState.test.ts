@@ -19,6 +19,12 @@ afterEach(() => {
 });
 
 describe('createInitialSystemStatus', () => {
+  it('uses the saved sidebar recents count on first paint, defaulting to ten', () => {
+    expect(createInitialSystemStatus().recentPageSize).toBe(10);
+    seed({ recentPageSize: 5 });
+    expect(createInitialSystemStatus().recentPageSize).toBe(5);
+  });
+
   it('restores the shell-defining preferences synchronously', () => {
     seed({ leftPanelWidth: 360, showHomeRail: false, showLeftPanel: false });
 

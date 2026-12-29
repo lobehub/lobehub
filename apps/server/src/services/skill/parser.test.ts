@@ -121,6 +121,10 @@ description: A test skill
 Content`;
 
       expect(() => parser.parseSkillMd(content)).toThrow(SkillManifestError);
+      // The message names the field, not just "expected string, received undefined"
+      expect(() => parser.parseSkillMd(content)).toThrow(
+        'Invalid skill manifest: name: Invalid input: expected string, received undefined',
+      );
     });
 
     it('should throw SkillManifestError for missing required description', () => {

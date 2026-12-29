@@ -13,6 +13,10 @@ import {
 } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
+import PdfPageSkeleton, {
+  PDF_PAGE_MAX_WIDTH,
+  PdfSheetSkeleton,
+} from '@/components/Skeleton/PdfPage';
 import { Document, type DocumentProps, Page, pdfjs } from '@/libs/pdfjs';
 
 import { styles } from './style';
@@ -24,11 +28,10 @@ const options = {
 
 interface PdfDocumentProps {
   file: DocumentProps['file'];
-  loading: ReactNode;
   renderOverlay?: (pageNumber: number, width: number) => ReactNode;
 }
 
-const PdfDocument = memo<PdfDocumentProps>(({ file, loading, renderOverlay }) => {
+const PdfDocument = memo<PdfDocumentProps>(({ file, renderOverlay }) => {
   const container = useRef<HTMLDivElement>(null);
   const list = useRef<VListHandle>(null);
   const anchor = useRef<{ index: number; offset: number } | null>(null);
@@ -41,7 +44,7 @@ const PdfDocument = memo<PdfDocumentProps>(({ file, loading, renderOverlay }) =>
     let applied = 0;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
-      const next = Math.min(1200, Math.floor(entry.contentRect.width) - 32);
+      const next = Math.min(PDF_PAGE_MAX_WIDTH, Math.floor(entry.contentRect.width) - 32);
       if (next <= 0 || next === previous) return;
 
       // Paint immediately on open, then wait for a panel drag to settle.
@@ -93,12 +96,13 @@ const PdfDocument = memo<PdfDocumentProps>(({ file, loading, renderOverlay }) =>
       <Document
         className={stylex.props(styles.document).className}
         file={file}
-        loading={loading}
+        loading={<PdfPageSkeleton />}
         options={options}
         onItemClick={onItemClick}
         onLoadSuccess={onLoadSuccess}
       >
-        {width > 0 && pages.length > 0 && (
+        {/* The page count arrives an effect after the document: hold the sheet until then. */}
+        {width > 0 && pages.length > 0 ? (
           <VList
             bufferSize={estimatedHeight}
             data={pages}
@@ -115,7 +119,7 @@ const PdfDocument = memo<PdfDocumentProps>(({ file, loading, renderOverlay }) =>
               >
                 <Page
                   className={stylex.props(styles.page).className}
-                  loading={<div style={{ height: estimatedHeight }} />}
+                  loading={<PdfSheetSkeleton blank={pageNumber > 1} />}
                   pageNumber={pageNumber}
                   width={width}
                 >
@@ -124,6 +128,8 @@ const PdfDocument = memo<PdfDocumentProps>(({ file, loading, renderOverlay }) =>
               </div>
             )}
           </VList>
+        ) : (
+          <PdfPageSkeleton />
         )}
       </Document>
     </div>

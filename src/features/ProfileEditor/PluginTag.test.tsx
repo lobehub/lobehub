@@ -19,6 +19,12 @@ const mocks = vi.hoisted(() => ({
     authorizedByAvatar?: string | null;
     authorizedByName?: string | null;
     identifier: string;
+    name?: string;
+    tools?: Array<{
+      description: string | null;
+      displayName: string | null;
+      toolName: string;
+    }>;
   }>,
   connectorList: [] as Array<{
     authorizedByAvatar?: string | null;
@@ -27,7 +33,7 @@ const mocks = vi.hoisted(() => ({
   }>,
   marketplaceConnectors: [] as Array<Record<string, unknown>>,
   agentSkills: [] as Array<{ identifier: string; source: 'market' | 'user' }>,
-  builtinList: [] as Array<{ identifier: string; meta: { avatar: string; title: string } }>,
+  builtinList: [] as Array<{ identifier: string; meta: { avatar?: string; title: string } }>,
   marketSkillDetail: undefined as { icon?: string } | undefined,
   fetchSkillDetail: vi.fn(() => ({ queryKey: 'market-skill' })),
 }));
@@ -105,7 +111,11 @@ vi.mock('@/store/tool/selectors', () => ({
   pluginSelectors: { installedPluginMetaList: () => [], isPluginInstalled: () => () => false },
 }));
 vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: { enableComposio: () => false, enableLobehubSkill: () => false },
+  serverConfigSelectors: {
+    enableAgentKnowledgeSpace: () => false,
+    enableComposio: () => false,
+    enableLobehubSkill: () => false,
+  },
   useServerConfigStore: (sel: (s: unknown) => unknown) => sel({}),
 }));
 vi.mock('@/store/discover', () => ({
@@ -235,6 +245,12 @@ describe('PluginTag row variant', () => {
       expect(panel.queryAllByText(identifier)).toHaveLength(isSkill ? 0 : 1);
     },
   );
+
+  it('uses the default skill icon for a built-in skill without an avatar', () => {
+    mocks.builtinList = [{ identifier: 'desk-app', meta: { title: 'Desk App' } }];
+    render(<PluginTag isSkill pluginId="desk-app" variant="row" />);
+    expect(screen.getByTestId('default-skill-icon')).toBeInTheDocument();
+  });
 
   it('shows the publisher icon for a community skill on the skill settings page', () => {
     mocks.agentSkills = [{ identifier: 'writing', source: 'market' }];

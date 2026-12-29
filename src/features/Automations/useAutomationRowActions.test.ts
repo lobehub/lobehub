@@ -31,12 +31,17 @@ vi.mock('./RenameAutomationModal', () => ({ openRenameAutomationModal: mocks.ope
 const row = (patch: Partial<InboundWebhookItem> = {}): InboundWebhookItem => ({
   agent: { avatar: null, backgroundColor: null, id: 'agt_1', title: 'Release bot' },
   canCheck: true,
+  canConfigure: true,
   canManage: true,
+  channel: null,
   connector: { agentId: null, avatar: null, id: 'con_1', identifier: 'github', name: 'GitHub' },
   createdAt: '2026-11-13T08:00:00.000Z',
   creatorId: 'user_1',
+  endpoint: null,
   expiresAt: null,
   id: 'wh_1',
+  identifier: 'check_run.failed',
+  instructions: null,
   kind: 'mcp_events',
   lastDeliveryAt: null,
   lastError: 'delivery_suspended',
@@ -175,7 +180,7 @@ describe('useAutomationRowActions rename', () => {
   it("renames the creator's subscription, with the event as the fallback name", async () => {
     const renamed = row({ name: 'Web bugs' });
     mocks.update.mockResolvedValue(renamed);
-    const { hook, onChecked } = setup(row({ canConfigure: true } as never));
+    const { hook, onChecked } = setup(row({ canConfigure: true }));
     expect(hook.result.current.canRename).toBe(true);
 
     act(() => hook.result.current.rename());
@@ -189,7 +194,7 @@ describe('useAutomationRowActions rename', () => {
 
   it('keeps the dialog open with a message when the rename fails', async () => {
     mocks.update.mockRejectedValue(new Error('boom'));
-    const { hook, onChecked } = setup(row({ canConfigure: true } as never));
+    const { hook, onChecked } = setup(row({ canConfigure: true }));
     act(() => hook.result.current.rename());
     const options = mocks.openRename.mock.calls[0][0] as RenameOptions;
     await expect(options.onSubmit('x')).resolves.toBe('automations.rename.failed');
@@ -197,6 +202,6 @@ describe('useAutomationRowActions rename', () => {
   });
 
   it('offers no rename to anyone but its creator', () => {
-    expect(setup(row({ canConfigure: false } as never)).hook.result.current.canRename).toBe(false);
+    expect(setup(row({ canConfigure: false })).hook.result.current.canRename).toBe(false);
   });
 });

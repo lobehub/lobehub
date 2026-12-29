@@ -69,6 +69,13 @@ const emptyResolvedAttachments = {
   warnings: [],
 };
 
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginExpiredError: class extends Error {},
+  CodexHostedLoginService: class {
+    getAccount = async () => ({ id: 'acc-1' });
+    issueRunSecret = async () => ({ accountId: 'chatgpt-1', token: 'access-1' });
+  },
+}));
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {};
@@ -98,6 +105,7 @@ vi.mock('@/database/models/message', () => ({
       getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
       query: mockMessageQuery,
       update: mockMessageUpdate,
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
     };
   }),
 }));
@@ -478,9 +486,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 
@@ -516,9 +524,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
     expect(args).not.toContain('gpt-4o-mini');
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 
@@ -1070,25 +1078,29 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     },
   );
 
-  it('should pass resolved Codex model and reasoning effort args to sandbox dispatch', async () => {
+  const codexOnDevice = (provider: object) =>
+    ({
+      boundDeviceId: 'device-1',
+      executionTarget: 'device',
+      heterogeneousProvider: { type: 'codex', ...provider },
+    }) as any;
+
+  it('should pass resolved Codex model and reasoning effort args to device dispatch', async () => {
     heteroAgentConfig.model = 'codex';
     heteroAgentConfig.provider = 'codex';
-    heteroAgentConfig.agencyConfig.heterogeneousProvider = {
-      effort: 'xhigh',
-      model: 'gpt-5.5',
-      type: 'codex',
-    } as any;
+    heteroAgentConfig.agencyConfig = codexOnDevice({ effort: 'xhigh', model: 'gpt-5.5' });
 
     await service.execAgent({
       agentId: 'agent-1',
       prompt: 'Use the selected Codex model',
     });
 
-    expect(mockSpawnHeteroSandbox).toHaveBeenCalledWith(
-      expect.objectContaining({
-        args: ['--model', 'gpt-5.5', '--effort', 'xhigh'],
-      }),
-    );
+    expect(mockDispatchAgentRun.mock.calls[0][0].args).toEqual([
+      '--model',
+      'gpt-5.5',
+      '--effort',
+      'xhigh',
+    ]);
   });
 
   it("snapshots the Agent's Codex speed on a server-created topic", async () => {
@@ -1119,11 +1131,7 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
   });
 
   it("applies an existing topic's Standard speed over the Agent's Fast default", async () => {
-    heteroAgentConfig.agencyConfig.heterogeneousProvider = {
-      model: 'gpt-5.5',
-      speed: 'fast',
-      type: 'codex',
-    } as any;
+    heteroAgentConfig.agencyConfig = codexOnDevice({ model: 'gpt-5.5', speed: 'fast' });
     topicMock.findById.mockResolvedValue({
       agentId: 'agent-1',
       id: 'topic-standard',
@@ -1138,14 +1146,11 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       prompt: 'Continue at Standard speed',
     } as any);
 
-    expect(mockSpawnHeteroSandbox.mock.calls[0][0].args).not.toContain('--speed');
+    expect(mockDispatchAgentRun.mock.calls[0][0].args).not.toContain('--speed');
   });
 
   it("does not run a callAgent callee at the caller topic's speed", async () => {
-    heteroAgentConfig.agencyConfig.heterogeneousProvider = {
-      model: 'gpt-5.5',
-      type: 'codex',
-    } as any;
+    heteroAgentConfig.agencyConfig = codexOnDevice({ model: 'gpt-5.5' });
     topicMock.findById.mockResolvedValue({
       agentId: 'caller-agent',
       id: 'caller-topic',
@@ -1160,7 +1165,7 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       prompt: 'Run as the callee',
     } as any);
 
-    const { args } = mockSpawnHeteroSandbox.mock.calls[0][0];
+    const { args } = mockDispatchAgentRun.mock.calls[0][0];
     expect(args).not.toContain('--speed');
     expect(args).not.toContain('--effort');
   });
@@ -1194,22 +1199,21 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     expect(resumeFallbackSystemContext).not.toContain('Continue in cloud');
   });
 
-  it('should encode native Codex args before forwarding them to sandbox lh hetero exec', async () => {
+  it('should encode native Codex args before forwarding them to lh hetero exec', async () => {
     heteroAgentConfig.model = 'codex';
     heteroAgentConfig.provider = 'codex';
-    heteroAgentConfig.agencyConfig.heterogeneousProvider = {
+    heteroAgentConfig.agencyConfig = codexOnDevice({
       args: ['-c', 'model = "gpt-5.4"'],
       effort: 'xhigh',
       model: 'gpt-5.5',
-      type: 'codex',
-    } as any;
+    });
 
     await service.execAgent({
       agentId: 'agent-1',
       prompt: 'Use existing native Codex args',
     });
 
-    expect(mockSpawnHeteroSandbox).toHaveBeenCalledWith(
+    expect(mockDispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
         args: ['--agent-arg=-c', '--agent-arg=model = "gpt-5.4"', '--effort', 'xhigh'],
       }),

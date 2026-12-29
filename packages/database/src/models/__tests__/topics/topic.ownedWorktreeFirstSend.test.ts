@@ -359,9 +359,9 @@ describe('owned worktree helpers', () => {
   });
 
   it('finds only the anonymous cleanups that are still pending or running', async () => {
-    const entry = (cleanup: string, extra: Record<string, unknown> = {}) => ({
+    const entry = (cleanup: 'removed' | 'running'): ChatTopicMetadata => ({
       ownedWorktrees: [
-        { cleanup: { at: 'x', state: cleanup as never }, createdAt: 'y', path: WT, ...extra },
+        { cleanup: { at: 'x', state: cleanup }, createdAt: 'y', path: WT, sourcePath: SOURCE },
       ],
     });
     await insert('anon-running', entry('running'));

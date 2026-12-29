@@ -53,7 +53,7 @@ describe('useArtboardRevisionWatch', () => {
     await act(() => vi.advanceTimersByTimeAsync(4000));
     expect(checkArtboardRevision).toHaveBeenCalledTimes(3);
 
-    run('success');
+    run('completed');
     // The run-end check fires once; no more polling after it.
     expect(checkArtboardRevision).toHaveBeenCalledTimes(4);
     await act(() => vi.advanceTimersByTimeAsync(10_000));

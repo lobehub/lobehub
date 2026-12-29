@@ -105,7 +105,7 @@ type ResponsesRequest = {
 };
 
 const captureRun = async (
-  runtime: LobeOpenAI | LobeChatGPTAI | LobeAzureOpenAI,
+  runtime: InstanceType<typeof LobeOpenAI> | InstanceType<typeof LobeChatGPTAI> | LobeAzureOpenAI,
   model: string,
 ): Promise<ResponsesRequest[]> => {
   const create = vi

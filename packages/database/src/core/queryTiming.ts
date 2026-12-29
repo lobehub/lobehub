@@ -2,6 +2,7 @@
  * Times the statements of a database connection, for pool metrics and the slow query log.
  * Kept free of driver imports so any pool of either driver can use it.
  */
+import { AsyncResource } from 'node:async_hooks';
 
 /** How a statement ended: a result (`ok`) or an error from the server or the connection. */
 export type QueryOutcome = 'error' | 'ok';
@@ -40,11 +41,14 @@ export const measureQueries = (
   const query = client.query;
   client.query = function (this: unknown, ...args: unknown[]) {
     const start = performance.now();
-    const done = (error: unknown) =>
+    const settle = (error: unknown) =>
       safely(() => observe(error ? 'error' : 'ok', secondsSince(start), args[0]));
     const last = args.length - 1;
     const callback = args[last];
     if (typeof callback === 'function') {
+      // The driver calls back from the connection's async context; observe in the caller's, so an
+      // observer reading AsyncLocalStorage (the agent step phase) sees who issued the statement.
+      const done = AsyncResource.bind(settle);
       args[last] = function (this: unknown, ...result: unknown[]) {
         done(result[0]);
         return (callback as Callback).apply(this, result);
@@ -57,11 +61,11 @@ export const measureQueries = (
     // as an unhandled rejection; observing a branch of `result` would mark it handled.
     return result.then(
       (value) => {
-        done(undefined);
+        settle(undefined);
         return value;
       },
       (error: unknown) => {
-        done(true);
+        settle(true);
         throw error;
       },
     );

@@ -88,16 +88,17 @@ LobeHub 在部署时提供了一些额外的配置项，你可以使用环境变
 
 可配置的系统助手及其作用：
 
-| 系统助手   | 键名                | 作用描述                             |
-| ------ | ----------------- | -------------------------------- |
-| 主题生成   | `topic`           | 根据聊天内容自动生成主题名称和摘要                |
-| 翻译     | `translation`     | 文本翻译使用的助手                        |
-| 元数据生成  | `agentMeta`       | 为助手生成描述性信息和元数据                   |
-| 分支对话   | `thread`          | 自动生成分支对话的标题                      |
-| 图片生成命名 | `generationTopic` | AI 图片自动命名话题                      |
-| 输入自动补全 | `inputCompletion` | 输入自动补全建议（类似 GitHub Copilot 幽灵文本） |
-| 提示词重写  | `promptRewrite`   | 生成前优化提示词                         |
-| 图片生成命名 | `generationTopic` | AI 图片自动命名话题                      |
+| 系统助手   | 键名                      | 作用描述                             |
+| ------ | ----------------------- | -------------------------------- |
+| 主题生成   | `topic`                 | 根据聊天内容自动生成主题名称和摘要                |
+| 翻译     | `translation`           | 文本翻译使用的助手                        |
+| 元数据生成  | `agentMeta`             | 为助手生成描述性信息和元数据                   |
+| 分支对话   | `thread`                | 自动生成分支对话的标题                      |
+| 图片生成命名 | `generationTopic`       | AI 图片自动命名话题                      |
+| 输入自动补全 | `inputCompletion`       | 输入自动补全建议（类似 GitHub Copilot 幽灵文本） |
+| 下一句建议  | `nextMessageSuggestion` | 回复结束后，在空输入框里猜用户的下一句              |
+| 提示词重写  | `promptRewrite`         | 生成前优化提示词                         |
+| 图片生成命名 | `generationTopic`       | AI 图片自动命名话题                      |
 
 ### `FEATURE_FLAGS`
 
@@ -158,6 +159,20 @@ LobeHub 在部署时提供了一些额外的配置项，你可以使用环境变
 - 描述：桌面端和 CLI 自动获取的设备网关地址。不配置时可在客户端手动指定。使用不带 `/ws` 后缀的 HTTP 或 HTTPS 地址，不含账号密码、查询参数或 `#` 片段。
 - 默认值：-
 - 示例：`https://device-gateway.example.com` 或 `http://your_server_ip:8788`
+
+### `GATEWAY_REQUEST_SECRET`
+
+- 类型：可选
+- 描述：服务端请求 Agent 网关、设备网关和消息网关时，会在 `x-lobe-gateway-secret` 请求头中带上这个值。网关前面的代理或 WAF 需要识别本服务端的请求时配置，例如让这些请求不受限流影响。它不能代替网关的服务令牌，请单独生成一个随机值。
+- 默认值：-
+- 示例：`openssl rand -hex 32` 的输出
+
+### `EDGE_URL`
+
+- 类型：可选
+- 描述：边缘函数使用的公开地址，这个域名只提供边缘函数，不提供完整应用。文件链接（`/f/:id`）会优先用它拼接，所以它的 `/f/:id` 必须直接返回文件本身。优先级高于 `LOBEHUB_URL`。
+- 默认值：`LOBEHUB_URL`
+- 示例：`https://edge.example.com`
 
 ### `LOBEHUB_URL`
 
@@ -243,27 +258,6 @@ SSRF_ALLOW_IP_ADDRESS_LIST=192.168.1.100,10.0.0.50
 - 允许访问内网 API 网关：`10.0.0.50`
 - 允许访问内网文档服务器：`172.16.0.10`
 
-### `ASSET_BASE_URL`
-
-- 类型：可选
-- 描述：构建产物（Next.js 静态资源与 SPA 包）的基础 URL。设置为 CDN 或对象存储的域名，即可让构建产物不再由应用自身分发。它对应 Next.js 的 [assetPrefix](https://nextjs.org/docs/app/api-reference/config/next-config-js/assetPrefix)。不设置时，所有资源仍由应用同源提供。
-- 默认值：-
-- 示例：`https://cdn.example.com`
-
-<Callout type={'warning'}>
-  当它指向与应用不同的域名时，该资源域名**必须**返回覆盖应用域名的 `Access-Control-Allow-Origin`
-  响应头。一旦配置了资源基础 URL，LobeHub 会在生成的 `<script>` 与 `<link>` 标签上带出
-  `crossorigin`；缺少该响应头会让浏览器拒绝执行这些资源，页面直接白屏。它同时也让这些文件的脚本报错能带着真实堆栈进入错误监控，而不是一条无信息的
-  `Script error.`。
-</Callout>
-
-### `NEXT_PUBLIC_ASSET_PREFIX`
-
-- 类型：可选，**已废弃** —— 请改用 `ASSET_BASE_URL`
-- 描述：`ASSET_BASE_URL` 的旧名称。在未设置 `ASSET_BASE_URL` 时仍会作为回退生效，并且同样受上述跨域要求约束。
-- 默认值：-
-- 示例：`https://cdn.example.com`
-
 ## 多模态理解
 
 ### `MULTIMODAL_UNDERSTANDING_PROVIDER`
@@ -320,7 +314,7 @@ MULTIMODAL_UNDERSTANDING_IMAGE_FORMATS=png,jpeg,webp
 - 默认值：`ffmpeg`（Docker 镜像中为 `/usr/local/bin/ffmpeg`）
 - 示例：`/usr/bin/ffmpeg`
 
-Docker 镜像自带 ffmpeg 并已设置此变量。自行运行服务端的其他部署方式需要自行安装 ffmpeg。Vercel 部署无法运行 ffmpeg，视频生成会失败并提示改用 Docker 部署。
+Docker 镜像自带 ffmpeg 并已设置此变量。自行运行服务端的其他部署方式需要自行安装 ffmpeg。
 
 ## 插件服务
 

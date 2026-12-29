@@ -134,9 +134,10 @@ const formatCursor = (message: any) =>
 
 /**
  * One page of a mail list, whether it came from `list` or `search`: the same
- * columns, the same next-page hint, so the two commands stay interchangeable.
+ * columns, with the next-page flag accepted by the calling command.
  */
 const printMessagePage = (
+  flag: '--before' | '--cursor',
   messages: any[],
   limit: number,
   nextCursor?: string,
@@ -157,10 +158,10 @@ const printMessagePage = (
   printTable(rows, ['ID', '', 'FROM', 'SUBJECT', 'RECEIVED']);
 
   if (nextCursor) {
-    console.log(`\nNext page: ${pc.dim(`--cursor ${nextCursor}`)}`);
+    console.log(`\nNext page: ${pc.dim(`${flag} ${nextCursor}`)}`);
   } else if (messages.length === limit) {
     // A host that predates `nextCursor` still pages: the last row is the keyset.
-    console.log(`\nNext page: ${pc.dim(`--cursor ${formatCursor(messages.at(-1))}`)}`);
+    console.log(`\nNext page: ${pc.dim(`${flag} ${formatCursor(messages.at(-1))}`)}`);
   }
 };
 
@@ -546,12 +547,11 @@ export function registerAgentAccountCommand(agent: Command) {
 
 /** Everything under `lh agent email`, registered once per group name. */
 const registerEmailSubcommands = (email: Command) => {
-
   // ── list ───────────────────────────────────────────────
 
   email
     .command('list [agentId]')
-    .description("List received mail for the agent, newest first")
+    .description('List received mail for the agent, newest first')
     .option('-s, --slug <slug>', 'Agent slug')
     .option('--account <accountId>', 'Only messages delivered to this account')
     .option('-u, --unread', 'Only unread messages')
@@ -600,6 +600,7 @@ const registerEmailSubcommands = (email: Command) => {
         }
 
         printMessagePage(
+          '--before',
           messages,
           limit,
           undefined,
@@ -684,6 +685,7 @@ const registerEmailSubcommands = (email: Command) => {
         }
 
         printMessagePage(
+          '--cursor',
           page?.messages ?? [],
           limit,
           page?.nextCursor ? formatCursor(page.nextCursor) : undefined,
@@ -884,7 +886,7 @@ const registerEmailSubcommands = (email: Command) => {
   email
     .command('read [messageIds...]')
     .description('Mark messages as read (or every message of an agent with --all)')
-    .option('--all <agentId>', "Mark everything the agent has received as read")
+    .option('--all <agentId>', 'Mark everything the agent has received as read')
     .action(async (messageIds: string[], options: { all?: string }) => {
       const client = await getTrpcClient();
 

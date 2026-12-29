@@ -186,7 +186,9 @@ describe.each(CASES)('$name list replica', (list) => {
   it('keeps one entry per search / sort, independent of the page size', () => {
     expect(memoryListKey({ pageSize: 12 })).toBe(memoryListKey({ q: '' }));
     expect(memoryListKey({ q: 'foo' })).not.toBe(memoryListKey({}));
-    expect(memoryListKey({ sort: list.sort })).not.toBe(memoryListKey({}));
+    expect(
+      memoryListKey<{ pageSize?: number; q?: string; sort?: string }>({ sort: list.sort }),
+    ).not.toBe(memoryListKey({}));
   });
 
   it('paints the persisted head page before the network answers', async () => {

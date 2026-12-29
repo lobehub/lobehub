@@ -8,7 +8,7 @@ type MarkedPrototype = TableObserver & { [INSTALLED]?: true };
 
 /**
  * Backports facebook/lexical#9074 (released in 0.50.0) onto the `@lexical/table`
- * 0.42.0 that `@lobehub/editor` pins. Remove once the editor ships lexical >= 0.50.
+ * 0.46.0 that `@lobehub/editor` pins. Remove once the editor ships lexical >= 0.50.
  *
  * `TableObserver.trackTable()` watches the table element with a MutationObserver
  * that nothing ever disconnects. Once the table node has left the editor (the

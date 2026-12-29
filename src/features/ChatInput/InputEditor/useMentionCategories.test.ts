@@ -44,6 +44,7 @@ const makeAgent = (id: string, overrides: Partial<SidebarAgentItem> = {}): Sideb
   pinned: false,
   title: `Agent ${id}`,
   type: 'agent',
+  updatedAt: new Date(0),
   ...overrides,
 });
 
@@ -107,7 +108,8 @@ describe('useMentionCategories', () => {
     expected.delete('agent-current');
 
     expect(ids).toEqual(expected);
-    expect(ids.has(oldest.id)).toBe(true);
+    expect(oldest).toBeDefined();
+    expect(ids.has(oldest!.id)).toBe(true);
   });
 
   describe('private agents', () => {

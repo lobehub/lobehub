@@ -1,5 +1,7 @@
 import { type MatchContext } from '@lobechat/eval-rubric';
 
+import { goReplayRequest, replayChatUrl, type ReplayUsage, replayUsage } from './transport';
+
 const JUDGE_SCHEMA_NAME = 'eval_judge_score';
 
 /**
@@ -8,16 +10,23 @@ const JUDGE_SCHEMA_NAME = 'eval_judge_score';
  * transport is local.
  */
 export const createJudgeContext = ({
+  fetch: fetchImpl = fetch,
   headers,
   judgeModel,
+  byGo,
+  reportUsage,
   serverUrl,
 }: {
+  fetch?: typeof fetch;
   headers: Record<string, string>;
   judgeModel: { model: string; provider: string };
+  /** The judged call was recorded by the Go engine. */
+  byGo?: boolean;
+  reportUsage?: (value: ReplayUsage) => void;
   serverUrl: string;
 }): MatchContext => ({
   generateObject: async ({ messages, schema }) => {
-    const res = await fetch(`${serverUrl}/webapi/chat/${judgeModel.provider}`, {
+    const res = await fetchImpl(replayChatUrl(serverUrl, judgeModel.provider), {
       body: JSON.stringify({
         messages,
         model: judgeModel.model,
@@ -30,6 +39,7 @@ export const createJudgeContext = ({
       }),
       headers,
       method: 'POST',
+      ...(byGo && goReplayRequest),
     });
 
     if (!res.ok) throw new Error(`Judge request failed: ${res.status} ${await res.text()}`);
@@ -37,7 +47,10 @@ export const createJudgeContext = ({
     const body = (await res.json()) as {
       choices?: Array<{ message?: { content?: unknown } }>;
       content?: Array<{ text?: unknown }>;
+      usage?: unknown;
     };
+    const measured = replayUsage(body?.usage);
+    if (measured) reportUsage?.(measured);
     const raw =
       (typeof body?.choices?.[0]?.message?.content === 'string'
         ? (body.choices[0].message.content as string)

@@ -2,14 +2,18 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ClaudeCodeLiveInput, resolveClaudeCodeLiveRuntimeEnd } from './liveInput';
+import {
+  ClaudeCodeLiveInput,
+  type ClaudeCodeLiveInputOptions,
+  resolveClaudeCodeLiveRuntimeEnd,
+} from './liveInput';
 
 const userLine = (text: string) =>
   `${JSON.stringify({ message: { content: [{ text, type: 'text' }], role: 'user' }, type: 'user' })}\n`;
 
 const line = (message: Record<string, unknown>) => `${JSON.stringify(message)}\n`;
 
-const setup = (options?: { idleCloseMs?: number }) => {
+const setup = (options?: ClaudeCodeLiveInputOptions) => {
   const stdin = new PassThrough();
   const written: any[] = [];
   stdin.on('data', (chunk: Buffer) => {
