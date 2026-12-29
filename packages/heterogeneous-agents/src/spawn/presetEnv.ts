@@ -29,6 +29,10 @@ const HETEROGENEOUS_AGENT_PRESET_ENV: Partial<Record<string, Readonly<Record<str
    * `MCP_CONNECTION_NONBLOCKING=false`, and without it AskUserQuestion can be
    * missing from the first call. Builds predating the variable (2.1.274) ignore
    * it. https://code.claude.com/docs/en/env-vars
+   *
+   * A live run with `mcpStartupWait` (`lh hetero exec`) turns the variable
+   * back to `true` and waits itself, so it can show which server it waits for
+   * and let the user skip; see `waitForClaudeCodeMcpStartup`.
    */
   'claude-code': { CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '0', MCP_CONNECTION_NONBLOCKING: 'false' },
   /** A one-shot print-mode process cannot reliably service background tasks. */

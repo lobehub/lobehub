@@ -21,7 +21,9 @@ import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { prewarmHeteroAgent } from '@/server/services/aiAgent/heteroPrewarm';
 import { reportRunAccount } from '@/server/services/aiAgent/pipeline/heteroDispatch/runAccountRecord';
 import {
   createFollowUpModeResolver,
@@ -39,6 +41,7 @@ import {
   takeHeteroControl,
 } from '@/server/services/aiAgent/steerQueue/heteroControl';
 import { setHeteroPermissionMode } from '@/server/services/aiAgent/steerQueue/heteroPermissionMode';
+import { skipHeteroMcpStartup } from '@/server/services/aiAgent/steerQueue/heteroSkipMcpStartup';
 import { stopHeteroBackgroundTask } from '@/server/services/aiAgent/steerQueue/heteroStopTask';
 import { HeterogeneousAgentService } from '@/server/services/heterogeneousAgent';
 import {
@@ -49,7 +52,11 @@ import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAge
 import { HeteroToolBridge, HeteroToolBridgeError } from '@/server/services/heteroToolBridge';
 import { SteerQueueUnavailableError } from '@/server/services/redis/steerQueue';
 
-import { assertCanUseOperationAgent, resolveHeteroTopicWorkspace } from './guards';
+import {
+  assertCanUseAgentRunConversation,
+  assertCanUseOperationAgent,
+  resolveHeteroTopicWorkspace,
+} from './guards';
 import {
   publishClaimedHeteroIntervention,
   submitHeteroInterventionAs,
@@ -195,6 +202,20 @@ const WaitHeteroSteerSchema = z.object({
 const StopHeteroBackgroundTaskSchema = z.object({
   operationId: z.string().min(1),
   taskId: z.string().min(1).max(256),
+});
+
+/** Schema for `aiAgent.prewarmHeteroAgent` — start Claude Code on the device before a send. */
+const PrewarmHeteroAgentSchema = z.object({
+  agentId: z.string().min(1),
+  deviceId: z.string().min(1),
+  /** The mode the new-topic chip shows; ignored for an existing topic, whose metadata has it. */
+  permissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
+  topicId: z.string().min(1).optional(),
+});
+
+/** Schema for `aiAgent.skipHeteroMcpStartup` — stop waiting for Claude Code's MCP servers. */
+const SkipHeteroMcpStartupSchema = z.object({
+  operationId: z.string().min(1),
 });
 
 /** Schema for `aiAgent.setHeteroPermissionMode` — switch a running Claude Code's mode. */
@@ -944,6 +965,34 @@ export const heteroRouter = router({
     .mutation(async ({ input, ctx }) => {
       await assertControlsHeteroRun(ctx, input.operationId);
       return stopHeteroBackgroundTask(input.operationId, input.taskId);
+    }),
+  /**
+   * The composer of a device-run Claude Code agent opened or is being typed
+   * in: have the device start a Claude Code the next send can claim, so the
+   * run skips Claude Code's start-up. Best-effort; a skip means a cold start.
+   */
+  prewarmHeteroAgent: aiAgentWriteProcedure
+    .input(PrewarmHeteroAgentSchema)
+    .mutation(async ({ input, ctx }) => {
+      const scope = {
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      };
+      await assertCanUseWorkspaceAgent({ ...scope, agentId: input.agentId });
+      await assertCanUseAgentRunConversation({ ...scope, topicId: input.topicId });
+      return prewarmHeteroAgent(scope, input);
+    }),
+  /**
+   * Send the first message of a Claude Code run hosted by `lh hetero exec`
+   * now, instead of waiting for its remaining MCP servers (the chat's
+   * "skip" on the startup wait). Rides the run's control channel.
+   */
+  skipHeteroMcpStartup: aiAgentWriteProcedure
+    .input(SkipHeteroMcpStartupSchema)
+    .mutation(async ({ input, ctx }) => {
+      await assertControlsHeteroRun(ctx, input.operationId);
+      return skipHeteroMcpStartup(input.operationId);
     }),
   /**
    * Switch the permission mode of a running Claude Code hosted by

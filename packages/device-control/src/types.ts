@@ -7,6 +7,10 @@
  */
 
 import type {
+  PrewarmHeteroAgentParams,
+  PrewarmHeteroAgentResult,
+} from '@lobechat/heterogeneous-agents/protocol';
+import type {
   CheckAgentCredentialResult,
   DeviceClient,
   DeviceCliRestartParams,
@@ -543,6 +547,11 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   listMcpTools?: (params: ListMcpToolsParams) => Promise<ListedMcpServerTool[]>;
   /** What each share visitor of an Agent stores on this device (`lh connect` only). */
   listVisitorDirectories?: (params: VisitorDirectoriesParams) => Promise<VisitorDirectoriesResult>;
+  /**
+   * Start a Claude Code the next dispatch of an agent can claim (someone is
+   * typing to it). Optional: a client without it never prewarms.
+   */
+  prewarmHeteroAgent?: (params: PrewarmHeteroAgentParams) => Promise<PrewarmHeteroAgentResult>;
   /** Read raw bytes after the user explicitly approved an external publish closure. */
   readExternalAssetForPublish?: (
     params: ExternalAssetForPublishParams,

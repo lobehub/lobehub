@@ -16,6 +16,7 @@ import {
   resolveCallerToolResponse,
   supportsCallerTools,
 } from './callerTools';
+import type { ClaimedPrewarm } from './prewarm';
 import type { ResolvedPrompt } from './prompt';
 
 // MCP and native Codex share the desktop's AskUserBridge. Requests flow
@@ -27,12 +28,17 @@ export const startInterventionRelay = async ({
   agentType,
   codexAppServer,
   operationId,
+  prewarmed,
   resolved,
   serverIngester,
 }: {
   agentType: string;
   codexAppServer?: boolean;
   operationId: string;
+  prewarmed?: Pick<
+    ClaimedPrewarm,
+    'askBridge' | 'askMcpConfigPath' | 'askOperationId' | 'askServer' | 'bridgeEvents'
+  >;
   resolved: Pick<ResolvedPrompt, 'builtinTools' | 'callerTools' | 'handTools'>;
   serverIngester?: CoalescingBatchIngester;
 }) => {
@@ -60,7 +66,10 @@ export const startInterventionRelay = async ({
       ? agentType
       : undefined;
   if (serverIngester && (mcpAskUserProvider || nativeAskUserProvider)) {
-    if (nativeAskUserProvider) {
+    if (prewarmed) {
+      // Mounted before the claim, and already in the running agent's MCP config.
+      ({ askBridge, askMcpConfigPath, askServer } = prewarmed);
+    } else if (nativeAskUserProvider) {
       askBridge = new AskUserBridge(operationId, {
         identifier: nativeAskUserProvider === 'cursor' ? 'claude-code' : nativeAskUserProvider,
         provider: nativeAskUserProvider,
@@ -86,7 +95,7 @@ export const startInterventionRelay = async ({
     // Cloud from `resolving` to terminal. Persistence de-dupes transitions by
     // (operationId, toolCallId, transition).
     void (async () => {
-      for await (const event of askBridge!.events()) {
+      for await (const event of prewarmed ? prewarmed.bridgeEvents() : askBridge!.events()) {
         serverIngester!.push(event as AgentStreamEvent);
       }
     })();
@@ -154,7 +163,7 @@ export const startInterventionRelay = async ({
   const dispose = async () => {
     askPollAbort.abort();
     if (askServer) {
-      askServer.unregisterOperation(operationId);
+      askServer.unregisterOperation(prewarmed?.askOperationId ?? operationId);
       await askServer.stop().catch(() => {});
     } else askBridge?.cancelAll('session_ended');
     if (askMcpConfigPath) await unlink(askMcpConfigPath).catch(() => {});

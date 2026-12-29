@@ -1,5 +1,7 @@
 import {
+  buildClaudeCodeEntrypointEnv,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
+  stripAllRunIdentity,
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 
@@ -50,4 +52,19 @@ export const buildLhHeteroExecEnv = (params: LhHeteroExecEnvParams) => ({
   // workspace topic 404s (empty assistant, topic stuck `running`).
   ...(params.workspaceId ? { LOBEHUB_WORKSPACE_ID: params.workspaceId } : {}),
   ...params.accountEnv,
+});
+
+/**
+ * Env for a prewarmed embedded `lh hetero exec`: the dispatch env without any
+ * run identity (the claim brings it) and on the desktop's own login.
+ */
+export const buildLhHeteroExecSpareEnv = (params: {
+  claudeCodeEntrypoint?: string;
+  proxyEnv: Record<string, string>;
+}) => ({
+  ...withEmbeddedCliEnv(stripAllRunIdentity(process.env)),
+  ...params.proxyEnv,
+  ELECTRON_RUN_AS_NODE: '1',
+  [HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV]: '1',
+  ...buildClaudeCodeEntrypointEnv(params.claudeCodeEntrypoint),
 });

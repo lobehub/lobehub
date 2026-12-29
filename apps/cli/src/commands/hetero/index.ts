@@ -7,14 +7,12 @@ import {
   isLocalHeterogeneousType,
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
   type LocalHeterogeneousAgentType,
-  usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
 import {
   type CodexHostedLogin,
   takeCodexHostedLogin,
 } from '@lobechat/heterogeneous-agents/codexHostedLogin';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
-import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
   createPiRpcAgentHandle,
   type PiRpcStartupControl,
@@ -27,13 +25,12 @@ import type {
 import {
   classifyHeteroProcessFailure,
   createCodexAgentHandle,
-  createFileStoreImageUploader,
   isHeteroStatusGuideErrorData,
   resolveDshSpawnCommand,
   spawnAgent,
   spawnDshAcpSession,
 } from '@lobechat/heterogeneous-agents/spawn';
-import type { Command } from 'commander';
+import { type Command, Option } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { cliVersion } from '../../pkg';
@@ -45,16 +42,17 @@ import { createOperationHeartbeat } from '../../utils/OperationHeartbeat';
 import { createOperationTokenRenewal } from '../../utils/OperationTokenRenewal';
 import { createLocalTraceStore } from '../../utils/traceStore';
 import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
+import { buildAgentProcessEnv } from './agentProcessEnv';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
-import { buildExtraArgs } from './buildExtraArgs';
-import { callerToolSpawnArgs, callerToolSpawnEnv, resolveBrainScratchCwd } from './callerTools';
-import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { startInterventionRelay } from './interventionRelay';
-import { type ResolvedPrompt, resolvePrompt } from './prompt';
+import { createLambdaImageUploader } from './lambdaImageUploader';
+import { waitForPrewarmClaim } from './prewarm';
+import { type ResolvedPrompt, resolvePrompt, resolvePromptFromInput } from './prompt';
 import { RawStreamDump } from './rawStreamDump';
 import { isAgentOutputEvent, shouldRetryWithoutResume } from './resumeRetry';
 import { reportRoutedAccount } from './routedAccount';
 import { isSelfInterruptedEnd, resolveRunOutcome } from './runOutcome';
+import { buildHeteroSpawnOptions } from './spawnOptions';
 
 const DSH_AGENT_TYPE = 'deepseek-harness';
 export const SUPPORTED_AGENT_TYPES = new Set<string>([
@@ -62,32 +60,6 @@ export const SUPPORTED_AGENT_TYPES = new Set<string>([
   DSH_AGENT_TYPE,
 ]);
 
-/**
- * Extra env for the spawned agent process.
- *
- * In server-ingest mode the run's operation and conversation arrive as CLI
- * arguments, not env, so the agent's own shell could not name them. Commands it
- * runs on behalf of this conversation — `lh goal create --conversation` for
- * `/goal`, evidence ingests — read `LOBEHUB_OPERATION_ID` / `LOBEHUB_TOPIC_ID`,
- * so they are echoed into the child. A standalone run has no server identity
- * and passes none.
- */
-export const buildAgentProcessEnv = ({
-  operationId,
-  pathEnv,
-  topicId,
-}: {
-  operationId?: string;
-  pathEnv?: string;
-  topicId?: string;
-}): Record<string, string> | undefined => {
-  const env: Record<string, string> = {
-    ...(pathEnv ? { PATH: pathEnv } : {}),
-    ...(operationId ? { LOBEHUB_OPERATION_ID: operationId } : {}),
-    ...(topicId ? { LOBEHUB_TOPIC_ID: topicId } : {}),
-  };
-  return Object.keys(env).length > 0 ? env : undefined;
-};
 const SUPPORTED_AGENT_TITLES = [
   ...HETEROGENEOUS_AGENT_CONFIGS.map(({ title }) => title),
   'DeepSeek Harness',
@@ -175,6 +147,10 @@ interface ExecOptions extends HeteroCliArgumentOptions {
   image?: string[];
   inputJson?: string;
   operationId?: string;
+  /** Start Claude Code now and wait on stdin for the run (`waitForPrewarmClaim`). */
+  prewarm?: boolean;
+  prewarmPermissionMode?: string;
+  prewarmTtlMs?: string;
   prompt?: string;
   /**
    * When set, persist the agent process's RAW stdout/stderr (pre-adapter
@@ -219,9 +195,15 @@ const exec = async (options: ExecOptions): Promise<void> => {
   if (hostedLogin && !options.codexAppServer) {
     throw new Error('The hosted Codex login requires --codex-app-server');
   }
+  // A prewarmed wrapper learns its run (ids, prompt) only from the claim.
+  const prewarmed = options.prewarm ? await waitForPrewarmClaim(options) : undefined;
+  if (prewarmed) {
+    options.operationId = prewarmed.identity.operationId;
+    options.topic = prewarmed.identity.topicId;
+  }
   let resolved: ResolvedPrompt;
   try {
-    resolved = await resolvePrompt(options);
+    resolved = prewarmed ? resolvePromptFromInput(prewarmed.input) : await resolvePrompt(options);
   } catch (err) {
     log.error(err instanceof Error ? err.message : String(err));
     process.exit(2);
@@ -313,15 +295,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       abortForIngestLoss?.(error);
     });
 
-    uploadImage = createFileStoreImageUploader(async () => {
-      const lambda = await getTrpcClient();
-      return {
-        abortS3Upload: (input) => lambda.upload.abortS3Upload.mutate(input),
-        checkFileHash: (input) => lambda.file.checkFileHash.mutate(input),
-        createFile: (input) => lambda.file.createFile.mutate(input),
-        createS3PreSignedUrl: (input) => lambda.upload.createS3PreSignedUrl.mutate(input),
-      };
-    });
+    uploadImage = createLambdaImageUploader();
   }
 
   const operationHeartbeat =
@@ -508,6 +482,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     agentType,
     codexAppServer: options.codexAppServer,
     operationId,
+    prewarmed,
     resolved,
     serverIngester: serverIngest ? serverIngester : undefined,
   });
@@ -578,6 +553,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
     spawnOpts: Parameters<typeof spawnAgent>[0],
     interceptResumeErrors: boolean,
     runLabel: string,
+    /** The prewarmed agent to hand this prompt to instead of spawning one. */
+    startPrewarmed?: NonNullable<typeof prewarmed>['start'],
   ): Promise<{
     cancelled: boolean;
     code: number | null;
@@ -687,21 +664,26 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // missing --image paths, decode errors, a start-up cancel). pi runs over
     // RPC, everything else one-shot; same handle shape.
     try {
-      handle = await spawnAgentOrRuntime(
-        { ...spawnOpts, signal: startupAbort.signal },
-        dumpAttempt?.writeStdout,
-        (control) => {
-          startupControl = control;
-          // `control.cancel` is protocol-level (session abort), not an OS signal
-          // — replay any cancellation received before the control bound, even
-          // when the process group already delivered the signal itself.
-          if (cancellationSignal) cancelStartup(control, cancellationSignal);
-        },
-        options.codexAppServer && {
-          hostedLogin,
-          onProcessGroupChange: credentialRun.setProcessGroup,
-        },
-      );
+      handle = startPrewarmed
+        ? await startPrewarmed(spawnOpts.prompt, {
+            onRawStdout: dumpAttempt?.writeStdout,
+            signal: startupAbort.signal,
+          })
+        : await spawnAgentOrRuntime(
+            { ...spawnOpts, signal: startupAbort.signal },
+            dumpAttempt?.writeStdout,
+            (control) => {
+              startupControl = control;
+              // `control.cancel` is protocol-level (session abort), not an OS signal
+              // — replay any cancellation received before the control bound, even
+              // when the process group already delivered the signal itself.
+              if (cancellationSignal) cancelStartup(control, cancellationSignal);
+            },
+            options.codexAppServer && {
+              hostedLogin,
+              onProcessGroupChange: credentialRun.setProcessGroup,
+            },
+          );
       if (cancellationSignal && !startupControl) {
         // Same split as `applyCancellation`: when the wrapper does not own
         // signal delivery the process group already signaled the agent, but
@@ -917,51 +899,21 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // ─── First run (with --resume if provided) ───────────────────────────────
 
   const interceptResume = !!options.resume;
-  const extraArgs = [
-    ...(buildExtraArgs(options) ?? []),
-    // Point the supported CLI at the lobe_cc AskUserQuestion MCP server we just mounted.
-    ...(askMcpConfigPath ? ['--mcp-config', askMcpConfigPath] : []),
-    ...callerToolSpawnArgs(options.type, resolved),
-  ];
-  // Resolve the CLI binary once, up front, and reuse it for both the initial
-  // run and the resume-retry. For each provider's default bare command
-  // this finds the validated binary — including an app-bundled Codex CLI when
-  // a broken `codex` shim shadows PATH — so sandbox/terminal runs no longer
-  // ENOENT on a stale global install. Custom commands are used verbatim.
-  const resolvedCommand = await resolveHeteroSpawnCommand(agentType, options.command);
-  const processEnv = buildAgentProcessEnv({
-    operationId: serverIngest ? operationId : undefined,
-    pathEnv: resolvedCommand.pathEnv,
-    topicId: options.topic,
-  });
-  const toolEnv = callerToolSpawnEnv(options.type, resolved);
-  const commandEnv = Object.keys(toolEnv).length > 0 ? { ...processEnv, ...toolEnv } : processEnv;
-  const spawnCwd =
-    resolved.handTools || resolved.brainExec
-      ? resolveBrainScratchCwd(options.topic)
-      : options.cwd || process.cwd();
-  const spawnOptions = {
-    agentType: options.type,
-    askUserBridge: askBridge,
-    command: resolvedCommand.command,
-    commandVersion: resolvedCommand.version,
-    cwd: spawnCwd,
-    detached: process.env[HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV] !== '1',
-    env: commandEnv,
-    extraArgs,
-    // Device and sandbox executions are observed through the same gateway stream as native
-    // server agents. Ask Claude Code for content-block deltas so the current conversation
-    // receives text while the process is running, not only the terminal assistant snapshot.
-    includePartialMessages: options.type === 'claude-code',
-    initialModel: usesHeterogeneousSessionInitialModel(options.type) ? options.model : undefined,
-    // Keep Claude Code's stdin open while it can still use input: closing it
-    // early makes print mode kill background tasks after 10 minutes.
-    liveInput: options.type === 'claude-code',
+  const { spawnOptions } = await buildHeteroSpawnOptions({
+    askBridge,
+    askMcpConfigPath,
+    conversation: serverIngest,
+    identityEnv: buildAgentProcessEnv({
+      operationId: serverIngest ? operationId : undefined,
+      topicId: options.topic,
+    }),
+    modes: resolved,
     operationId,
-    // Claude Code permission mode, Codex Plan switch.
-    ...dispatchedModeSpawnOptions(options.type, resolved),
+    options,
+    resolvedCommand: prewarmed?.resolvedCommand,
+    topicId: options.topic,
     uploadImage,
-  };
+  });
 
   // Before the agent reads the credential, so a replacement can see this run.
   const credentialRun = trackAgentCredentialRun({
@@ -987,6 +939,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     { ...spawnOptions, prompt: resolved.prompt, resumeSessionId: options.resume },
     interceptResume,
     'attempt-1',
+    prewarmed?.start,
   );
 
   // ─── Auto-retry without --resume when the session cannot be used ─────────
@@ -1131,6 +1084,9 @@ export function registerHeteroCommand(program: Command) {
       'Read full multimodal prompt as JSON content blocks from a file. Use `-` for stdin.',
     )
     .option('--codex-app-server', 'Run Codex through its native app-server protocol')
+    .addOption(new Option('--prewarm').hideHelp())
+    .addOption(new Option('--prewarm-permission-mode <mode>').hideHelp())
+    .addOption(new Option('--prewarm-ttl-ms <ms>').hideHelp())
     .option('-r, --resume <sessionId>', 'Resume an existing agent session by its native id')
     .option('-d, --cwd <path>', 'Working directory for the spawned agent (default: process.cwd())')
     .option('--mode <mode>', 'Forward a resolved Amp agent mode selection to the agent CLI')

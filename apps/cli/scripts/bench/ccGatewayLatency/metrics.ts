@@ -26,7 +26,15 @@ export interface ReceivedEvent {
   type: string;
 }
 
-export type ScenarioName = 'approve' | 'followUp' | 'hello' | 'image' | 'long' | 'reject';
+export type ScenarioName =
+  | 'approve'
+  | 'followUp'
+  | 'hello'
+  | 'image'
+  | 'long'
+  | 'prewarmFollowUp'
+  | 'prewarmHello'
+  | 'reject';
 
 export interface TurnRecord {
   /** The tool row the approval card resolved; its own update is not the agent continuing. */
