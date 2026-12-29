@@ -1,10 +1,11 @@
 import { BRANDING_PROVIDER, ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
-import { isLobeHubModelAvailable } from '@lobechat/business-model-bank/model-config';
+import { isLobeHubModelAvailable, loadModels } from '@lobechat/business-model-bank/model-config';
 import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
 import { ChatErrorType } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { and, eq } from 'drizzle-orm';
+import { isAiModelVisible } from 'model-bank/aiModel';
 import pMap from 'p-map';
 import { z } from 'zod';
 
@@ -54,6 +55,7 @@ import {
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
+  hasExplicitImageSize,
   NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS,
   normalizeDynamicImageReferenceParams,
   sanitizeDynamicImageParamValues,
@@ -181,9 +183,11 @@ export const imageRouter = router({
         return enabledProviderModelsPromise;
       };
       const referenceImageCount = countReferenceImages(params);
+      const hasExplicitSize = hasExplicitImageSize(params);
 
       const businessSelection = await resolveBusinessImageModel({
         getEnabledProviderModels,
+        hasExplicitSize,
         hasReferenceImage: referenceImageCount > 0,
         model,
         prompt: params.prompt,
@@ -244,11 +248,52 @@ export const imageRouter = router({
       // declared schema (e.g. custom ids) are passed through unchanged.
       const cards =
         managedModels ?? (await aiInfraRepos.getAiProviderModelList(provider, { type: 'image' }));
-      const modelCard = cards.find((item) => item.id === model);
+      let modelCard: { id: string; parameters?: object } | undefined = cards.find(
+        (item) => item.id === model,
+      );
+      if (!modelCard && isDynamicallyRouted) {
+        if (visitor) {
+          if (provider === BRANDING_PROVIDER) {
+            const allManagedModels = await loadVisitorGenerationModels(userId, 'image', {
+              includeInvisible: true,
+            });
+            modelCard = allManagedModels.find((item) => item.id === model);
+          }
+        } else {
+          const catalog = await loadModels();
+          modelCard = catalog.find(
+            (item) =>
+              item.providerId === provider &&
+              item.type === 'image' &&
+              item.enabled !== false &&
+              item.id === model,
+          );
+        }
+      } else if (!modelCard && !visitor && provider === BRANDING_PROVIDER) {
+        // Hidden catalog image models are omitted from `getAiProviderModelList`; reject explicit
+        // caller selection so they stay unreachable outside server-side routing while leaving
+        // unlisted custom model ids untouched.
+        const catalog = await loadModels();
+        const hiddenCard = catalog.find(
+          (item) =>
+            item.providerId === provider &&
+            item.type === 'image' &&
+            (item.id === model || item.id === resolvedModelId) &&
+            !isAiModelVisible(item),
+        );
+        if (hiddenCard) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `Image model ${model} is not directly selectable.`,
+          });
+        }
+      }
       if (visitor && (!modelCard || provider !== BRANDING_PROVIDER))
         throw new TRPCError({ code: 'FORBIDDEN' });
       const parametersSchema =
-        modelCard && 'parameters' in modelCard ? modelCard.parameters : undefined;
+        modelCard && 'parameters' in modelCard
+          ? (modelCard.parameters as Record<string, unknown> | undefined)
+          : undefined;
       if (parametersSchema) {
         if (isDynamicallyRouted) {
           params = normalizeDynamicImageReferenceParams(params, parametersSchema);

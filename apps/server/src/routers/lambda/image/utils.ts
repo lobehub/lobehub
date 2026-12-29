@@ -100,6 +100,23 @@ export const NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS = new Set([
   'layerCount',
 ]);
 
+const isExplicitStringOption = (value: unknown): boolean => {
+  if (typeof value !== 'string') return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized.length > 0 && normalized !== 'auto';
+};
+
+/**
+ * Whether the caller explicitly requested a concrete output size, aspect ratio,
+ * resolution, or pixel dimensions rather than leaving sizing automatic or unset.
+ */
+export const hasExplicitImageSize = (params: Record<string, unknown>): boolean =>
+  isExplicitStringOption(params.size) ||
+  isExplicitStringOption(params.aspectRatio) ||
+  isExplicitStringOption(params.resolution) ||
+  (typeof params.width === 'number' && Number.isFinite(params.width) && params.width > 0) ||
+  (typeof params.height === 'number' && Number.isFinite(params.height) && params.height > 0);
+
 /**
  * Distinct non-empty reference image URLs across `imageUrl` and `imageUrls`, counted the way
  * `normalizeDynamicImageReferenceParams` merges them for a routed model.

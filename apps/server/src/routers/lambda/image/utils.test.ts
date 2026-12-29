@@ -5,6 +5,7 @@ import {
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
+  hasExplicitImageSize,
   sanitizeDynamicImageParamValues,
   validateNoUrlsInConfig,
 } from './utils';
@@ -578,5 +579,32 @@ describe('findUnsupportedLookupPricingParam', () => {
 
     getModelPricingMock.mockRejectedValue(new Error('boom'));
     expect(await findUnsupportedLookupPricingParam({ resolution: 'x' }, 'm', 'p')).toBeUndefined();
+  });
+});
+
+describe('hasExplicitImageSize', () => {
+  it('returns false when sizing is omitted, blank, or set to auto', () => {
+    expect(hasExplicitImageSize({})).toBe(false);
+    expect(hasExplicitImageSize({ prompt: 'a cat' })).toBe(false);
+    expect(hasExplicitImageSize({ size: 'auto' })).toBe(false);
+    expect(hasExplicitImageSize({ size: '  AUTO  ' })).toBe(false);
+    expect(hasExplicitImageSize({ aspectRatio: 'auto' })).toBe(false);
+    expect(hasExplicitImageSize({ resolution: 'auto' })).toBe(false);
+    expect(hasExplicitImageSize({ size: '   ', aspectRatio: '', resolution: ' ' })).toBe(false);
+  });
+
+  it('returns false for non-positive or non-finite numeric dimensions', () => {
+    expect(hasExplicitImageSize({ width: 0, height: 0 })).toBe(false);
+    expect(hasExplicitImageSize({ width: -1024 })).toBe(false);
+    expect(hasExplicitImageSize({ height: Number.NaN })).toBe(false);
+    expect(hasExplicitImageSize({ width: Number.POSITIVE_INFINITY })).toBe(false);
+  });
+
+  it('returns true for explicit size, aspectRatio, resolution, width, or height', () => {
+    expect(hasExplicitImageSize({ size: '1536x1024' })).toBe(true);
+    expect(hasExplicitImageSize({ aspectRatio: '16:9' })).toBe(true);
+    expect(hasExplicitImageSize({ resolution: '2K' })).toBe(true);
+    expect(hasExplicitImageSize({ width: 1920 })).toBe(true);
+    expect(hasExplicitImageSize({ height: 1080 })).toBe(true);
   });
 });

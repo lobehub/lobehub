@@ -2,6 +2,8 @@ import type { EnabledImageProviderModels } from '@/utils/defaultImageModel';
 
 export interface ResolveBusinessImageModelParams {
   getEnabledProviderModels: () => Promise<EnabledImageProviderModels[]>;
+  /** Whether the caller explicitly requested a non-auto size, aspect ratio, resolution, or pixel dimensions. */
+  hasExplicitSize?: boolean;
   hasReferenceImage: boolean;
   model?: string;
   prompt: string;
