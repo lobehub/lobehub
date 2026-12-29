@@ -6,7 +6,7 @@ import { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
-import Loading from '@/components/Loading/CircleLoading';
+import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { skillLocationPath } from '@/features/SkillCenter/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
@@ -34,7 +34,7 @@ const SkillPage = memo(() => {
         <Empty description={t('agentOwnedSkill.detail.notFound')} icon={SkillsIcon} />
       </Center>
     );
-  return <Loading />;
+  return <RouteLoading />;
 });
 
 SkillPage.displayName = 'SkillPage';

@@ -8,6 +8,7 @@ import { type LobeRuntimeAI } from '../../core/BaseAI';
 import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
 import { transformResponseAPIToStream } from '../../core/openaiCompatible';
 import { withAnthropicBeta } from '../../core/protocols/anthropicMessages/betaHeaders';
+import { withProviderEvents } from '../../core/protocols/anthropicMessages/providerEvents';
 import { AnthropicStream } from '../../core/protocols/anthropicMessages/stream';
 import {
   resolveDropMismatchedThinking,
@@ -260,7 +261,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           debugPayload(finalPayload);
         }
 
-        const response = await anthropicClient.messages.create(
+        const responsePromise = anthropicClient.messages.create(
           {
             ...finalPayload,
             metadata: options?.user ? { user_id: options.user } : undefined,
@@ -271,6 +272,11 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
               : options?.requestHeaders,
             signal: options?.signal,
           },
+        );
+        const response = withProviderEvents(
+          await responsePromise,
+          await responsePromise.asResponse?.(),
+          options?.onProviderEvent,
         );
 
         const pricing = await getModelPricing(

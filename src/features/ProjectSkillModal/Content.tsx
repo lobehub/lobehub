@@ -4,7 +4,7 @@ import { Button, Center, Empty } from '@lobehub/ui';
 import { FileWarningIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import SkillViewer from '@/features/SkillViewer';
 import {
   type LocalFilePreviewTarget,
@@ -37,7 +37,7 @@ const ProjectSkillModalContent = ({ target }: ProjectSkillModalContentProps) => 
       />
     );
 
-  if (isLoading) return <Loading />;
+  if (isLoading) return <ArticleSketch />;
 
   return (
     <Center flex={1} gap={12}>

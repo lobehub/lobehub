@@ -54,6 +54,20 @@ describe('cloudflareHelpers', () => {
         expect(chunks[0]).toBe('event: text\n');
         expect(chunks[1]).toBe('data: "data: a"\n\n');
       });
+
+      it('tells of every event, and passes on only those with text', () => {
+        const onEvent = vi.fn();
+        const watched = new CloudflareStreamTransformer(onEvent);
+
+        watched['parseChunk']('data: {"response":""}', controller);
+        watched['parseChunk']('data: {"tool_calls":[{"name":"a"}]}', controller);
+        expect(onEvent).toHaveBeenCalledTimes(2);
+        expect(chunks).toEqual([]);
+
+        watched['parseChunk']('data: {"response":"a"}', controller);
+        expect(onEvent).toHaveBeenCalledTimes(3);
+        expect(chunks).toEqual(['event: text\n', 'data: "a"\n\n']);
+      });
     });
 
     describe('transform', () => {

@@ -93,6 +93,7 @@ export class LobeAzureAI implements LobeRuntimeAI {
 
     try {
       const response = this.client.path('/chat/completions').post({
+        abortSignal: options?.signal,
         body: requestBody,
       });
 
