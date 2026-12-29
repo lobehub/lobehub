@@ -505,7 +505,7 @@ const VENDORS: Record<string, string[]> = {
   vendors: [
     'ai21', 'ai302', 'ai360', 'akashchat', 'antgroup', 'baichuan', 'bailiancodingplan', 'cerebras', 'cohere', 'cometapi', 'fireworksai', 'giteeai', 'github',
     'glmcodingplan', 'groq', 'higress', 'hunyuan', 'infiniai', 'internlm', 'jina', 'lmstudio', 'longcat', 'magpie', 'minimaxcodingplan', 'mistral', 'modelscope',
-    'nebius', 'novita', 'nvidia', 'ollamacloud', 'openrouter', 'perplexity', 'ppio', 'qiniu', 'sambanova', 'search1api', 'sensenova', 'siliconcloud', 'spark',
+    'nebius', 'novita', 'nvidia', 'ollamacloud', 'openrouter', 'perplexity', 'ppio', 'qiniu', 'sambanova', 'search1api', 'sensenova', 'siliconcloud', 'spark', 'sparkmaas',
     'stepfun', 'straico', 'streamlake', 'taichu', 'tencentcloud', 'togetherai', 'unsloth', 'upstage', 'v0', 'vercelaigateway', 'vllm', 'volcenginecodingplan',
     'wenxin', 'xinference', 'zeroone',
   ],

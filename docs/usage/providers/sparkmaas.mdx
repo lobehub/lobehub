@@ -1,0 +1,31 @@
+---
+title: Using SparkMaaS in LobeHub
+description: Configure SparkMaaS to use Spark-X2.6 and Spark-X2.6-4B with a separate API key.
+tags:
+  - LobeHub
+  - SparkMaaS
+  - API Key
+---
+
+# Using SparkMaaS in LobeHub
+
+[SparkMaaS](https://maas.xfyun.cn/modelSquare) provides API access to tokenspark's Spark models. LobeHub includes **Spark-X2.6** and **Spark-X2.6-4B**, with text generation, reasoning, and tool calling.
+
+## Set up the provider
+
+1. Visit the [SparkMaaS website](https://maas.xfyun.cn), apply for API access, and obtain an API key for the models you want to use. Free token pricing does not remove the service activation requirement.
+2. Open **App Settings → AI Providers → SparkMaaS**, enable the provider, and enter your SparkMaaS API key.
+3. Use **Spark-X2.6-4B** to check the connection. Ensure that this model is enabled for your account. If the check fails, inspect the error details and verify your key and model permissions.
+4. Select either model in your assistant and start a conversation. Use the existing thinking control to select enabled, disabled, or automatic thinking.
+
+SparkMaaS has its own settings. The existing **Spark** provider remains available for users of the older platform. Configure each provider with its corresponding credentials.
+
+The default API base URL is `https://maas-api.cn-huabei-1.xf-yun.com/v2`. This integration uses **Chat Completions**. Temperature and top-p are fixed by the service and are not adjustable.
+
+## Pricing
+
+As of December 9, 2026, Spark-X2.6-4B input and output tokens are free. Spark-X2.6 promotional rates are CNY 0.9 for input, CNY 0.08 for cached input, and CNY 3.6 for output, per million tokens. The offer ends on **December 31, 2026 at 10:00 Beijing time (UTC+8)**. Check the [model catalog](https://maas.xfyun.cn/modelSquare) for current prices and account availability.
+
+## Self-hosting
+
+Set `SPARKMAAS_API_KEY` to configure a server-side key, or let users supply their own key through settings. Optional `SPARKMAAS_PROXY_URL` and `SPARKMAAS_MODEL_LIST` follow the standard provider conventions described in the [environment variable reference](/docs/self-hosting/environment-variables/model-provider#sparkmaas).

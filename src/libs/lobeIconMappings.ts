@@ -1,4 +1,4 @@
-import { Codex, LobeBase, providerMappings } from '@lobehub/icons';
+import { Codex, LobeBase, providerMappings, Spark } from '@lobehub/icons';
 import type { ComponentProps } from 'react';
 import { createElement } from 'react';
 
@@ -9,7 +9,10 @@ import { createElement } from 'react';
  * the id it must resolve and is skipped once the package maps that id itself;
  * drop the entry after the installed release does.
  */
-const LOCAL_PROVIDER_MAPPINGS = [{ Icon: LobeBase, keywords: ['lobebase'], probe: 'lobebase' }];
+const LOCAL_PROVIDER_MAPPINGS = [
+  { Icon: LobeBase, keywords: ['lobebase'], probe: 'lobebase' },
+  { Icon: Spark, keywords: ['sparkmaas'], probe: 'sparkmaas' },
+];
 
 type CodexCombineProps = ComponentProps<typeof Codex.Combine>;
 

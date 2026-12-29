@@ -721,6 +721,28 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：-
 - 示例：`xxxxxx...xxxxxx`
 
+## SparkMaaS
+
+### `SPARKMAAS_API_KEY`
+
+- 类型：可选，用户也可在设置中填写自己的密钥
+- 描述：SparkMaaS API 密钥。配置非空值后启用服务端服务商配置，与 `SPARK_API_KEY` 独立。
+- 默认值：-
+- 示例：`your-sparkmaas-api-key`
+
+### `SPARKMAAS_PROXY_URL`
+
+- 类型：可选
+- 描述：覆盖服务端配置使用的 SparkMaaS Chat Completions API 基址，包含版本路径，不包含 `/chat/completions`。
+- 默认值：`https://maas-api.cn-huabei-1.xf-yun.com/v2`
+- 示例：`https://your-relay.example/v2`
+
+### `SPARKMAAS_MODEL_LIST`
+
+- 类型：可选
+- 描述：使用通用模型列表语法调整可选模型。例如 `-all,+spark-x2.6-4b` 仅显示免费 4B 模型；此配置不会授予模型调用权限。
+- 默认值：-
+
 ## A21 AI
 
 ### `AI21_API_KEY`

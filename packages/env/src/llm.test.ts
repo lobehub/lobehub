@@ -5,6 +5,26 @@ import { getLLMConfig } from './llm';
 
 afterEach(() => vi.unstubAllEnvs());
 
+describe('SparkMaaS credentials', () => {
+  it('keeps the old Spark and SparkMaaS credentials independent', () => {
+    vi.stubEnv('SPARK_API_KEY', 'synthetic-legacy-key');
+    vi.stubEnv('SPARKMAAS_API_KEY', 'synthetic-maas-key');
+    expect(getLLMConfig()).toMatchObject({
+      ENABLED_SPARK: true,
+      ENABLED_SPARKMAAS: true,
+      SPARK_API_KEY: 'synthetic-legacy-key',
+      SPARKMAAS_API_KEY: 'synthetic-maas-key',
+    });
+  });
+
+  it.each([undefined, ''])('does not enable SparkMaaS using a legacy key (%s)', (key) => {
+    vi.stubEnv('SPARK_API_KEY', 'synthetic-legacy-key');
+    vi.stubEnv('SPARKMAAS_API_KEY', key);
+    expect(getLLMConfig().ENABLED_SPARKMAAS).toBe(false);
+    expect(getLLMConfig().ENABLED_SPARK).toBe(true);
+  });
+});
+
 describe('TypeSafe deployment credentials', () => {
   it('exposes the configured key to model runtime and enables the provider', () => {
     vi.stubEnv('TYPESAFE_API_KEY', 'test-typesafe-key');

@@ -53,6 +53,7 @@ var compatible = map[string]openAIRuntime{
 	"sensenova":            {baseURL: "https://token.sensenova.cn/v1", payload: senseNovaPayload},
 	"siliconcloud":         {baseURL: "https://api.siliconflow.cn/v1", payload: siliconPayload, refuse: siliconFailure, bareErrors: true},
 	"spark":                {baseURL: "https://spark-api-open.xf-yun.com/v1", payload: sparkPayload, chat: sparkChat, noUser: true, rebase: sparkAddress},
+	"sparkmaas":            {baseURL: "https://maas-api.cn-huabei-1.xf-yun.com/v2", payload: sparkMaaSPayload, noUser: true},
 	"stepfun":              {baseURL: "https://api.stepfun.com/v1", payload: stepfunPayload},
 	"straico":              {baseURL: "https://api.straico.com/v0", payload: straicoPayload},
 	"streamlake":           {baseURL: "https://wanqing.streamlakeapi.com/api/gateway/v1/endpoints", payload: streamLakePayload},
@@ -625,6 +626,15 @@ func sparkPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	}
 	return payload.Without("deploymentName", "enabledSearch", "model", "thinking", "tools").Set("model", deployment(payload)).
 		Set("thinking", js.Obj("type", js.AsObject(payload.Get("thinking")).Get("type"))).Set("tools", tools), nil
+}
+
+func sparkMaaSPayload(_ *conversion, payload *js.Object) (*js.Object, error) {
+	body := payload.Without("apiMode", "enabledSearch", "reasoning_effort", "thinking", "top_k").
+		Set("stream", defaultStream(payload)).Set("temperature", 1.0)
+	if typ := js.AsObject(payload.Get("thinking")).Get("type"); js.Truthy(typ) {
+		body.Set("thinking", js.Obj("type", typ))
+	}
+	return body.Set("top_p", 0.95), nil
 }
 
 func stepfunPayload(_ *conversion, payload *js.Object) (*js.Object, error) {

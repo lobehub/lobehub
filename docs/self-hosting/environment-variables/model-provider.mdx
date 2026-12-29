@@ -663,6 +663,28 @@ If you need to use Azure OpenAI to provide model services, you can refer to the 
 - Default: -
 - Example: `xxxxxx...xxxxxx`
 
+## SparkMaaS
+
+### `SPARKMAAS_API_KEY`
+
+- Type: Optional when users configure their own keys in settings
+- Description: SparkMaaS API key. A non-empty value enables the server-configured provider. This is separate from `SPARK_API_KEY`.
+- Default: -
+- Example: `your-sparkmaas-api-key`
+
+### `SPARKMAAS_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the SparkMaaS Chat Completions API base URL for server-configured requests. Include the API version path, without `/chat/completions`.
+- Default: `https://maas-api.cn-huabei-1.xf-yun.com/v2`
+- Example: `https://your-relay.example/v2`
+
+### `SPARKMAAS_MODEL_LIST`
+
+- Type: Optional
+- Description: Adjusts the provider's model list using the shared model-list syntax. For example, `-all,+spark-x2.6-4b` shows only the free 4B model; it does not grant model access.
+- Default: -
+
 ## A21 AI
 
 ### `AI21_API_KEY`

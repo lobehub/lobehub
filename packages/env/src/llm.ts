@@ -158,6 +158,8 @@ export const getLLMConfig = () => {
 
       ENABLED_SPARK: z.boolean(),
       SPARK_API_KEY: z.string().optional(),
+      ENABLED_SPARKMAAS: z.boolean(),
+      SPARKMAAS_API_KEY: z.string().optional(),
 
       ENABLED_AI21: z.boolean(),
       AI21_API_KEY: z.string().optional(),
@@ -438,6 +440,8 @@ export const getLLMConfig = () => {
 
       ENABLED_SPARK: !!process.env.SPARK_API_KEY,
       SPARK_API_KEY: process.env.SPARK_API_KEY,
+      ENABLED_SPARKMAAS: !!process.env.SPARKMAAS_API_KEY,
+      SPARKMAAS_API_KEY: process.env.SPARKMAAS_API_KEY,
 
       ENABLED_AI21: !!process.env.AI21_API_KEY,
       AI21_API_KEY: process.env.AI21_API_KEY,
