@@ -90,6 +90,7 @@ func incomplete(b []byte) int {
 func (s *modelStream) googleEvents(yield func(document any)) *ModelError {
 	var held, buffer []byte
 	started, scanned := false, 0
+	s.body.source.events = true
 	for {
 		read, lost := s.body.source.next()
 		if lost != nil {
@@ -135,6 +136,7 @@ func (s *modelStream) googleEvents(yield func(document any)) *ModelError {
 			if err != nil {
 				return &ModelError{Name: "SyntaxError", Message: err.Error()}
 			}
+			s.body.source.event()
 			if thrown := try(func() { yield(document) }); thrown != nil {
 				if thrown.observed {
 					return thrown
