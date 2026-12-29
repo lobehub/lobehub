@@ -296,4 +296,78 @@ describe('MessageModel.queryTopicPreviewMessages', () => {
     expect(matched?.content.length).toBeLessThanOrEqual(1502);
     expect(matched?.content).toContain('target-keyword');
   });
+
+  it('hydrates sender and compact sender metadata for user messages only', async () => {
+    const topicId = 'topic-preview-sender-hydration';
+    const base = new Date('2026-12-07T00:00:00.000Z').getTime();
+    await serverDB
+      .update(users)
+      .set({ avatar: null, fullName: 'Alice Owner', username: 'alice' })
+      .where(inArray(users.id, [userId]));
+    await serverDB
+      .update(users)
+      .set({
+        avatar: 'https://example.com/bob.png',
+        fullName: 'Bob Teammate',
+        username: 'bob',
+      })
+      .where(inArray(users.id, [otherUserId]));
+
+    await serverDB.insert(topics).values({ id: topicId, title: 'Senders', userId });
+    await serverDB.insert(messages).values([
+      {
+        content: 'hello from avatar-less user',
+        createdAt: new Date(base + 1000),
+        id: 'tp-sender-user',
+        metadata: {
+          botSender: {
+            avatar: 'https://example.com/feishu.png',
+            fullName: 'Feishu Caller',
+            id: 'ou_1',
+            platform: 'feishu',
+          },
+          trigger: 'bot',
+          usage: { totalTokens: 999 },
+        },
+        role: 'user',
+        topicId,
+        userId,
+      },
+      {
+        content: 'hello from assistant',
+        createdAt: new Date(base + 2000),
+        id: 'tp-sender-assistant',
+        metadata: {
+          trigger: 'bot',
+          usage: { totalTokens: 123 },
+        },
+        role: 'assistant',
+        topicId,
+        userId,
+      },
+    ]);
+
+    const model = new MessageModel(serverDB, userId);
+    const result = await model.queryTopicPreviewMessages({ topicId });
+    const userMsg = result.items.find((item) => item.id === 'tp-sender-user');
+    const assistantMsg = result.items.find((item) => item.id === 'tp-sender-assistant');
+
+    expect(userMsg?.sender).toEqual({
+      avatar: null,
+      fullName: 'Alice Owner',
+      id: userId,
+      username: 'alice',
+    });
+    expect(userMsg?.metadata).toEqual({
+      botSender: {
+        avatar: 'https://example.com/feishu.png',
+        fullName: 'Feishu Caller',
+        id: 'ou_1',
+        platform: 'feishu',
+      },
+      trigger: 'bot',
+    });
+    expect(assistantMsg?.sender).toBeNull();
+    expect(assistantMsg?.metadata).toBeNull();
+  });
 });

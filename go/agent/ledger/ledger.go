@@ -31,10 +31,9 @@ import (
 const (
 	// Lease is how long a silent worker keeps a turn.
 	Lease = 20 * time.Second
-	// MaxCrashes workers lost in a row without a completed step end a turn, as
-	// in the previous engine. From Strained on a process holds one such turn.
-	// claim.lua uses the same number.
-	MaxCrashes = 3
+	// MaxCrashes workers lost in a row without a completed step end a turn. From
+	// Strained on a process holds one such turn.
+	MaxCrashes = 6
 	Strained   = 2
 	// SteerLimit counts the messages waiting here and in the public queue.
 	SteerLimit = 20
@@ -42,6 +41,12 @@ const (
 	// reads all of them at once, so what they take when compressed does not count.
 	SteerRoom = 32 << 20
 )
+
+// waits is how long a turn waits before each new try. What killed its worker may
+// go away by itself, and the previous engine tried for about as long. The try after
+// the last wait ends the turn. If even that fails, it is tried again after the last
+// wait each time.
+var waits = [MaxCrashes - 1]time.Duration{0, 30 * time.Second, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute}
 
 var (
 	// ErrLost means that another worker may own the turn now. The caller stops
@@ -80,6 +85,8 @@ var (
 	eventScript  = script("event")
 	forgetScript = script("forget")
 	unreadScript = script("unread")
+	brokeScript  = script("broke")
+	excuseScript = script("excuse")
 	clearScript  = script("clear")
 )
 
@@ -91,6 +98,9 @@ type Config struct {
 	Release string
 	// Limit is about how many unfinished turns there can be.
 	Limit int
+	// Waits is how long a turn waits after each worker it lost, nil for the usual
+	// times.
+	Waits []time.Duration
 	// Objects takes what is too large for Redis. nil leaves it there.
 	Objects Objects
 	Log     *slog.Logger
@@ -116,6 +126,9 @@ func New(db *redis.Client, cfg Config) *Ledger {
 	if cfg.Limit == 0 {
 		cfg.Limit = 65536
 	}
+	if cfg.Waits == nil {
+		cfg.Waits = waits[:]
+	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
@@ -124,6 +137,15 @@ func New(db *redis.Client, cfg Config) *Ledger {
 
 // Deployment names whose turns these are.
 func (l *Ledger) Deployment() string { return l.cfg.Deployment }
+
+// pauses are the waits as the scripts read them.
+func (l *Ledger) pauses() string {
+	var out strings.Builder
+	for _, wait := range l.cfg.Waits {
+		fmt.Fprintf(&out, "%d ", wait.Milliseconds())
+	}
+	return out.String()
+}
 
 // Report tells the others that this worker lives, and learns the same about
 // them. Leave takes it off the list.

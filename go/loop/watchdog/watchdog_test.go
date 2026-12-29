@@ -70,7 +70,7 @@ func (w *world) read(sql string) (out string) {
 }
 
 func (w *world) ledger(worker string) *ledger.Ledger {
-	return ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: worker})
+	return ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: worker, Waits: []time.Duration{}})
 }
 
 func (w *world) watchdog(checks ...Check) *Watchdog {
@@ -188,7 +188,7 @@ func TestATurnThatKeepsLosingItsWorkerEnds(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog()
 	w.turn("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "running", `{"generation":1}`, true)
-	for range 2 {
+	for range ledger.MaxCrashes - 1 {
 		w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		w.die("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		if alerts := scan(dog); strings.Contains(alerts, "crash-loop") {
@@ -196,7 +196,7 @@ func TestATurnThatKeepsLosingItsWorkerEnds(t *testing.T) {
 		}
 	}
 	w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
-	// The third worker still lives.
+	// The last worker still lives.
 	if alerts := scan(dog); strings.Contains(alerts, "crash-loop") || w.read(`SELECT status FROM agent_operations`) != "running" {
 		t.Fatal(alerts)
 	}
@@ -386,16 +386,8 @@ func TestProbesAndMetrics(t *testing.T) {
 		return broken
 	}})
 	scan(dog)
-	server := httptest.NewServer(dog.Handler())
-	defer server.Close()
-	get := func(path string) int {
-		reply, err := http.Get(server.URL + path)
-		w.ok(err)
-		reply.Body.Close()
-		return reply.StatusCode
-	}
-	if get("/healthz") != 200 || get("/readyz") != 200 || get("/metrics") != 404 || get("/internal/v1/metrics") != 404 {
-		t.Fatal("wrong probes")
+	if !dog.Ready(t.Context()) {
+		t.Fatal("not ready")
 	}
 	out := httptest.NewRecorder()
 	dog.Metrics.Handler().ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -410,7 +402,7 @@ func TestProbesAndMetrics(t *testing.T) {
 	}
 	// A check that never succeeds makes the replica unready.
 	dog.checks[len(dog.checks)-1].healthy = time.Now().Add(-2 * time.Minute)
-	if get("/readyz") != 503 {
+	if dog.Ready(t.Context()) {
 		t.Fatal("still ready")
 	}
 }

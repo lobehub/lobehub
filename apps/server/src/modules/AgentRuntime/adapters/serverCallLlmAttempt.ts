@@ -45,6 +45,11 @@ import {
 import type { RuntimeExecutorContext } from '../context';
 import { isOperationInterrupted, log, timing } from '../executorHelpers';
 import {
+  isDocumentRequest,
+  type ModelResponseWatch,
+  watchModelResponse,
+} from './modelResponseWatch';
+import {
   createServerCallLlmStreamSink,
   type ServerCallLlmStreamSink,
 } from './serverCallLlmStreamSink';
@@ -110,6 +115,12 @@ interface CreateServerCallLlmAttemptInput extends Omit<SpendOrigin, 'trigger'> {
   trigger?: unknown;
   /** User agent of the originating request, forwarded into the LLM-call metadata for auditing and spend attribution. */
   userAgent?: string;
+  /**
+   * Stop the call when its provider stops answering (see `watchModelResponse`).
+   * Off for relayed attempts and for the platform's own provider: both wait for
+   * more than one channel, with limits of their own.
+   */
+  watchResponse?: boolean;
 }
 
 /** Wrap a stream `error` event payload into a throwable Error that keeps its code. */
@@ -152,6 +163,8 @@ export class ServerCallLlmAttempt {
   private usage?: ModelUsage;
   private deadline?: InvocationDeadlineSignal;
   private readonly enforceInvocationDeadline: boolean;
+  private watch?: ModelResponseWatch;
+  private readonly watchResponse: boolean;
 
   constructor({
     agentShare,
@@ -177,12 +190,14 @@ export class ServerCallLlmAttempt {
     topicId,
     trigger,
     userAgent,
+    watchResponse,
   }: CreateServerCallLlmAttemptInput) {
     this.attempt = attempt;
     this.chatPayload = chatPayload;
     this.getToolActivationContext = getToolActivationContext;
     this.ctx = ctx;
     this.enforceInvocationDeadline = !!enforceInvocationDeadline;
+    this.watchResponse = !!watchResponse;
     this.executionModel = executionModel;
     this.maxAttempts = maxAttempts;
     this.messageCount = messageCount;
@@ -222,9 +237,27 @@ export class ServerCallLlmAttempt {
           minMs: LLM_STEP_DEADLINE_MIN_MS,
         })
       : undefined;
+    this.watch = this.watchResponse
+      ? watchModelResponse({
+          isDocument: () => isDocumentRequest(this.chatPayload, this.runtimeDiagnostics),
+          outputSize: () => this.getOutputSize(),
+          provider: this.provider,
+          stopped: this.resolveSignal(),
+        })
+      : undefined;
     try {
       await this.executeModelCall();
     } catch (error) {
+      const timeout = this.watch?.error;
+      if (timeout) {
+        log('[%s] LLM call stopped: %O', this.operationLogId, timeout.error);
+        await this.recordCompletionFailure(
+          timeout.error.stage === 'first_chunk' ? 'provider_error' : 'stream_error',
+          timeout,
+        );
+        throw timeout;
+      }
+
       if (isInvocationDeadlineAbort(this.deadline?.signal)) {
         log(
           '[%s] LLM call stopped before the invocation deadline (content: %d chars, reasoning: %d chars)',
@@ -251,6 +284,7 @@ export class ServerCallLlmAttempt {
 
       throw error;
     } finally {
+      this.watch?.dispose();
       this.deadline?.dispose();
     }
   }
@@ -366,6 +400,7 @@ export class ServerCallLlmAttempt {
       diagnostics: this.runtimeDiagnostics,
       getToolActivationContext: this.getToolActivationContext,
       metadata: this.runtimeMetadata,
+      onProviderEvent: this.watch?.heard,
       signal: this.resolveSignal(),
       user: this.ctx.agentShareVisitor?.visitorScope
         ? this.ctx.agentShareVisitor.visitorUserId
@@ -374,7 +409,7 @@ export class ServerCallLlmAttempt {
     const response = await this.modelRuntime.chat(this.chatPayload, chatOptions);
 
     try {
-      await consumeStreamUntilDone(response);
+      await consumeStreamUntilDone(response, this.watch?.heard);
 
       if (this.streamError) throw createStreamExecutionError(this.streamError);
     } catch (error) {
@@ -384,6 +419,9 @@ export class ServerCallLlmAttempt {
     // Some streams end cleanly on abort instead of throwing; a cut-off answer
     // or half-streamed tool call must not pass as a completed turn.
     if (isInvocationDeadlineAbort(this.deadline?.signal)) throw this.deadline!.signal.reason;
+    if (this.watch?.error) throw this.watch.error;
+    // The provider is done. What follows is our own work.
+    this.watch?.dispose();
 
     await this.streamSink.flushTextBuffer();
     await this.streamSink.flushReasoningBuffer();
@@ -399,9 +437,22 @@ export class ServerCallLlmAttempt {
     this.logResult();
   }
 
-  /** The user-stop signal, and the invocation deadline when the host declared one. */
+  private getOutputSize() {
+    const { content, hasContentImages, hasReasoningImages, thinkingContent } = this.streamSink;
+    if (hasContentImages || hasReasoningImages || this.base64ImageEvents.length > 0)
+      return Infinity;
+    return this.toolCalls.reduce(
+      (size, call) => size + (call.function?.arguments?.length ?? 0),
+      content.length + thinkingContent.length,
+    );
+  }
+
+  /**
+   * The user-stop signal, the invocation deadline when the host declared one, and
+   * the watch on the provider.
+   */
   private resolveSignal(): AbortSignal | undefined {
-    const signals = [this.ctx.abortSignal, this.deadline?.signal].filter(
+    const signals = [this.ctx.abortSignal, this.deadline?.signal, this.watch?.signal].filter(
       (signal): signal is AbortSignal => !!signal,
     );
     return signals.length > 1 ? AbortSignal.any(signals) : signals[0];
@@ -442,7 +493,7 @@ export class ServerCallLlmAttempt {
     if (error instanceof ModelEmptyError || error instanceof ModelRefusalError) return;
     if (this.runtimeDiagnostics.providerResponse?.aborted) return;
     // Our own stop, settled by `execute()`; not a provider failure to report.
-    if (isInvocationDeadlineAbort(this.deadline?.signal)) return;
+    if (isInvocationDeadlineAbort(this.deadline?.signal) || this.watch?.error) return;
     if (await isOperationInterrupted(this.ctx)) return;
 
     await this.modelRuntime.handleChatStreamError(error, { options, payload: this.chatPayload });

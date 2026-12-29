@@ -50,6 +50,7 @@ import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
 import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 
@@ -316,7 +317,9 @@ export const useErrorContent = (error: any) => {
     const finalErrorType = businessErrorType ?? messageError.type;
     const translatedMessage = hideMessage
       ? undefined
-      : getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
+      : (finalErrorType === AgentRuntimeErrorType.ProviderResponseTimeout &&
+          getResponseTimeoutMessage(t, messageError.body, providerName)) ||
+        getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
 
     return {
       message: businessMessage || translatedMessage || rawErrorMessage,

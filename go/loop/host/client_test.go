@@ -46,7 +46,7 @@ func serve(t *testing.T, f *fake) *Client {
 	mux.Handle("/rpc"+path, http.StripPrefix("/rpc", handler))
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	return New(server.URL+"/rpc", "secret")
+	return New(server.URL+"/rpc", "secret", nil)
 }
 
 func accepted() *loopv1.ExecuteToolEvent {
@@ -170,7 +170,7 @@ func TestErrorsKeepTheirMeaning(t *testing.T) {
 	if err := c.OnTurnEvent(t.Context(), &loopv1.TurnEvent{}); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatal(err)
 	}
-	if err := New("http://127.0.0.1:1", "secret").OnTurnEvent(t.Context(), &loopv1.TurnEvent{}); connect.CodeOf(err) != connect.CodeUnavailable {
+	if err := New("http://127.0.0.1:1", "secret", nil).OnTurnEvent(t.Context(), &loopv1.TurnEvent{}); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatal(err)
 	}
 }

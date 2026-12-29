@@ -166,7 +166,10 @@ async function spawnWithCredentialResolution(
     params.runCredential.secret.type === 'claude-oauth-local-proxy'
   ) {
     try {
-      localProxy = await startClaudeOAuthLocalProxy(params.runCredential.secret);
+      localProxy = await startClaudeOAuthLocalProxy(params.runCredential.secret, {
+        reportAuthToken: params.jwt,
+        reportServerUrl: params.serverUrl,
+      });
       effectiveRunCredential = {
         provider: 'claude-code',
         secret: {

@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -50,19 +49,10 @@ func TestNoGatewayIsTold(t *testing.T) {
 		member := b.scopedSocket(t, "member", "workspace", "op1")
 		write(t, member, sub)
 		receiveKind(t, member, "resume_complete")
-		req, _ := http.NewRequestWithContext(t.Context(), "POST", a.url+"/internal/v1/revoke", strings.NewReader(`{"operationId":"op1","userId":"member"}`))
-		req.Header.Set("Authorization", "Bearer "+a.cfg.ServiceToken)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res.Body.Close()
-		if res.StatusCode != http.StatusNoContent {
-			t.Fatal(res.StatusCode)
-		}
+		revokePeer(t, a.Server, "op1", "member")
 		ctx, stop := context.WithTimeout(t.Context(), 7*time.Second)
 		defer stop()
-		for err = nil; err == nil; {
+		for err := error(nil); err == nil; {
 			_, _, err = member.Read(ctx)
 		}
 		if ctx.Err() != nil {

@@ -20,7 +20,8 @@ if cmd == 'open' then
   end
   redis.call('HSET',meta,'init',init,'epoch',epoch,'stream',stream,'publisher',publisher)
   refresh()
-  local fresh, retired = old[1] and '' or '1', ''
+  -- Whoever began the turn may have stopped before it told the others.
+  local fresh, retired = redis.call('HEXISTS',meta,'announced') == 1 and '' or '1', ''
   if old[4] and old[4] ~= publisher then retired = old[4] end
   -- Fence the previous publisher and snapshot both independent lanes
   -- atomically. The mux replay sequence has a different lifetime.
@@ -31,6 +32,10 @@ if cmd == 'open' then
   end
   if ARGV[10] == 'visitor' then return {'','0',cursor('visitor'),fresh,retired} end
   return {'',cursor('owner'),cursor('workspace'),fresh,retired}
+end
+if cmd == 'announced' then
+  if redis.call('EXISTS',meta) == 1 then redis.call('HSET',meta,'announced','1') end
+  return ''
 end
 if cmd == 'release' then
   if redis.call('HGET',meta,'publisher') == ARGV[3] then

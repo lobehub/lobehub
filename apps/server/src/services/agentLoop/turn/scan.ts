@@ -21,6 +21,7 @@ import { restart, restartAfterMs } from '../start/launch';
 import { drainDeleted, noteDeleted } from './deletion';
 import { type TurnServices, turnServices } from './services';
 import { reportUnstarted } from './unstarted';
+import { tellEnd, type UntoldEnd, untoldEnds } from './untoldEnds';
 
 export const scanEveryMs = 60_000;
 /** As far back as the reaper of the previous engine looks, for the same index. */
@@ -36,6 +37,7 @@ interface ScanOptions {
   report: TurnServices['report'];
   restart: (turnId: string) => Promise<void>;
   store: TurnServices['store'];
+  tellEnd: (end: UntoldEnd) => Promise<void>;
 }
 
 const isOfDeployment = (deploymentId: string) =>
@@ -112,10 +114,14 @@ async function inParallel<T>(items: T[], width: number, work: (item: T) => Promi
 }
 
 /** A turn that fails is tried again by the next scan, and holds up no other. */
-const repair = (turns: { id: string }[], what: string, work: (id: string) => Promise<unknown>) =>
-  inParallel(turns, 4, ({ id }) =>
-    work(id).catch((error) =>
-      loopLog.error(`Could not ${what} a turn`, { error, operationId: id }),
+const repair = <T extends { id: string }>(
+  turns: T[],
+  what: string,
+  work: (turn: T) => Promise<unknown>,
+) =>
+  inParallel(turns, 4, (turn) =>
+    work(turn).catch((error) =>
+      loopLog.error(`Could not ${what} a turn`, { error, operationId: turn.id }),
     ),
   );
 
@@ -148,14 +154,24 @@ async function keepAlive(db: LobeChatDatabase, deploymentId: string) {
  * server calls it once a minute, and one of them does the work. Doing it twice
  * changes nothing.
  */
-export async function scanTurns({ db, deploymentId, report, restart, store }: ScanOptions) {
+export async function scanTurns({
+  db,
+  deploymentId,
+  report,
+  restart,
+  store,
+  tellEnd,
+}: ScanOptions) {
   if (!(await store.setNew('turn:scan', String(Date.now()), scanEveryMs))) return;
   const results = await Promise.allSettled([
     keepAlive(db, deploymentId),
-    waitingTurns(db, deploymentId).then((turns) => repair(turns, 'restart', restart)),
-    unreportedTurns(db, deploymentId).then((turns) =>
-      repair(turns, 'report', (id) => reportUnstarted(db, id, report)),
+    waitingTurns(db, deploymentId).then((turns) =>
+      repair(turns, 'restart', ({ id }) => restart(id)),
     ),
+    unreportedTurns(db, deploymentId).then((turns) =>
+      repair(turns, 'report', ({ id }) => reportUnstarted(db, id, report)),
+    ),
+    untoldEnds(db, deploymentId).then((ends) => repair(ends, 'tell the end of', tellEnd)),
   ]);
   for (const result of results) if (result.status === 'rejected') throw result.reason;
 }
@@ -193,6 +209,7 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
         report,
         restart: (turnId) => restart(db, turnId, deployment),
         store,
+        tellEnd: (end) => tellEnd(db, end),
       });
     },
     (error) => loopLog.error('The scan of running turns failed', { error }),

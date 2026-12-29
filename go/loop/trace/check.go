@@ -56,17 +56,8 @@ func Check(ctx context.Context, db *redis.Client, deployment string) (Report, er
 	}
 	// A trace is on one of these as long as it has a record.
 	for _, list := range []string{"open", "ended", "expiry"} {
-		for from := int64(0); ; from += checkPage {
-			page, err := c.Page(ctx, list, from, checkPage)
-			if err == nil {
-				err = c.look(ctx, list, page)
-			}
-			if err != nil {
-				return c.Report, err
-			}
-			if len(page) < checkPage {
-				break
-			}
+		if err = c.Each(ctx, list, checkPage, func(page []agenda.Item) error { return c.look(ctx, list, page) }); err != nil {
+			return c.Report, err
 		}
 	}
 	if c.Bytes > mostBytes {

@@ -27,7 +27,7 @@ func TestLookupManyOnDemand(t *testing.T) {
 	var opens, checks atomic.Int64
 	test := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		opens.Add(1)
-		workerRPC(t.Context(), w, r, token, func(ctx context.Context, p packet) response {
+		workerRPC(t.Context(), w, r, func(ctx context.Context, p packet) response {
 			checks.Add(1)
 			target := p.Request.Target
 			if p.Type != "lookup" || target.UserID != "user" || target.WorkspaceID != "workspace" || len(p.Request.Arguments) > 0 || len(p.Request.CandidateIDs) != 0 {

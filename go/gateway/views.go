@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -102,10 +101,6 @@ func (op *operation) revoked(b *browser) bool {
 // Revoke detaches a subject and fences replay of previously issued tickets.
 // The host is still responsible for checking access on every ticket refresh.
 func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte("Bearer "+s.cfg.ServiceToken), []byte(r.Header.Get("Authorization"))) != 1 {
-		http.Error(w, "unauthorized", 401)
-		return
-	}
 	var req struct {
 		OperationID string `json:"operationId"`
 		UserID      string `json:"userId"`

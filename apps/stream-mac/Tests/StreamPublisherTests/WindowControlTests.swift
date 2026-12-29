@@ -47,6 +47,8 @@ func aStreamedWindowIsResizedAndClosedThroughAccessibility() async throws {
   let windows = try TestWindows(count: 1)
   defer { windows.stop() }
   let id = try #require(windows.ids.first)
+  // The window server can assign an ID before Accessibility exposes the new window.
+  try await eventually { frame(id) != nil }
   let before = try #require(frame(id))
 
   #expect(WindowControl.resize(.init(windowId: id, width: 620, height: 410)))

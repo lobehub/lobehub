@@ -46,7 +46,8 @@ const (
 	putTries = 3
 	// storeTime limits one request to the object store.
 	storeTime = 45 * time.Second
-	// stopCheck is how often an upload looks whether its turn was stopped.
+	// stopCheck is how often a wait for the object store looks whether its turn was
+	// stopped.
 	stopCheck = 500 * time.Millisecond
 	// deleteTime is how long the objects of a turn may take to go.
 	deleteTime = 30 * time.Second

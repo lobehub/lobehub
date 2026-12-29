@@ -15,9 +15,12 @@ const header = "X-Lobe-Gateway-Secret"
 // Headers are what every request to a gateway carries. A proxy in front of the
 // gateways can match on the secret to exempt this server from the rules for
 // outside clients. It does not authenticate: gateways check the service token
-// and ignore the secret.
+// and ignore the secret. There is no token for one that gets a certificate.
 func Headers(serviceToken, secret string) http.Header {
-	h := http.Header{"Authorization": {"Bearer " + serviceToken}}
+	h := http.Header{}
+	if serviceToken != "" {
+		h.Set("Authorization", "Bearer "+serviceToken)
+	}
 	if secret != "" {
 		h.Set(header, secret)
 	}

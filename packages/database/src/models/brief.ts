@@ -211,7 +211,7 @@ export class BriefModel {
 
   /** Not marked `metadata.noChange`; most rows have no metadata at all, hence the NULL-safe test. */
   private hasSomethingNew = (): SQL =>
-    sql`${briefs.metadata} ->> 'noChange' IS DISTINCT FROM 'true'`;
+    sql`COALESCE(${briefs.metadata} ->> 'noChange', '') <> 'true'`;
 
   private enrichedSelection = () => ({
     agentAvatar: agents.avatar,

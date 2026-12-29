@@ -33,7 +33,8 @@ const deploymentSchema = z.object({
    * bridged to Go, unless a deployment lets them reach the Go gateway itself.
    */
   AGENT_RUNTIME_GATEWAY_URL: endpoint,
-  AGENT_RUNTIME_SERVICE_TOKEN: secret,
+  /** Not needed for a worker that is shown a certificate. */
+  AGENT_RUNTIME_SERVICE_TOKEN: secret.optional(),
   AGENT_RUNTIME_WORKER_URL: endpoint,
 });
 
@@ -94,6 +95,7 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
   const result = deploymentSchema.safeParse({
     ...env,
     AGENT_RUNTIME_GATEWAY_URL: env.AGENT_RUNTIME_GATEWAY_URL || env.AGENT_GATEWAY_URL,
+    AGENT_RUNTIME_SERVICE_TOKEN: env.AGENT_RUNTIME_SERVICE_TOKEN || undefined,
   });
   const problems = new Set(result.error?.issues.map(({ path }) => String(path[0])));
   for (const name of separateSecrets) {
@@ -111,11 +113,20 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
   // Nobody could connect to the gateway: the OIDC service signs its tickets, or this server.
   if (!env.OIDC_SERVICE_URL?.trim() && !env.JWKS_KEY?.trim()) problems.add('JWKS_KEY');
 
-  // The engine calls back on that port. Without it turns would start whose tools have nobody to run
-  // them.
-  if (!env.INTERNAL_RPC_PORT?.trim()) problems.add('INTERNAL_RPC_PORT');
   const callers = internalCallers(env);
-  if (![...callers.values()].includes('agent-runtime')) problems.add('INTERNAL_RPC_TOKENS');
+  const hasCertificate = !!env.INTERNAL_TLS_DIR?.trim();
+  // The address of the worker decides what it is shown.
+  if (
+    !env.AGENT_RUNTIME_SERVICE_TOKEN &&
+    !(hasCertificate && /^https:/i.test(env.AGENT_RUNTIME_WORKER_URL ?? ''))
+  )
+    problems.add('AGENT_RUNTIME_SERVICE_TOKEN');
+  // The engine calls back on the port for certificates, or on this one. Without either, turns would
+  // start whose tools have nobody to run them.
+  if (!hasCertificate) {
+    if (!env.INTERNAL_RPC_PORT?.trim()) problems.add('INTERNAL_RPC_PORT');
+    if (![...callers.values()].includes('agent-runtime')) problems.add('INTERNAL_RPC_TOKENS');
+  }
   if (env.AGENT_RUNTIME_SERVICE_TOKEN && callers.has(env.AGENT_RUNTIME_SERVICE_TOKEN))
     problems.add('AGENT_RUNTIME_SERVICE_TOKEN');
   return {

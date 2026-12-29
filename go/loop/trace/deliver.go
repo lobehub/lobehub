@@ -83,12 +83,18 @@ func (r reply) StringSlice() ([]string, error) {
 // run runs a script on the keys of a turn. When only the lists did not follow,
 // Check repairs that.
 func run(ctx context.Context, db *redis.Client, deployment string, script *redis.Script, turn string, args ...any) reply {
-	names := append(ledger.TraceKeys(deployment, turn), ledger.HeadKey(deployment, turn))
-	value, err := ledger.Lists(db, deployment).Run(ctx, script, names, turn, args...)
+	value, err := follow(ctx, db, deployment, script, turn, args...)
 	if errors.Is(err, agenda.ErrBehind) {
 		err = nil
 	}
 	return reply{value, err}
+}
+
+// follow is like run, but fails with agenda.ErrBehind when only the lists did not
+// follow.
+func follow(ctx context.Context, db *redis.Client, deployment string, script *redis.Script, turn string, args ...any) (any, error) {
+	names := append(ledger.TraceKeys(deployment, turn), ledger.HeadKey(deployment, turn))
+	return ledger.Lists(db, deployment).Run(ctx, script, names, turn, args...)
 }
 
 func (s *Service) run(ctx context.Context, script *redis.Script, turn string, args ...any) reply {

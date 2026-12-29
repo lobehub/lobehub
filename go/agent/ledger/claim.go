@@ -190,7 +190,7 @@ func (l *Ledger) correct(ctx context.Context, seen []agenda.Seen) {
 func (l *Ledger) claim(ctx context.Context, turn string, room Room) (*Claim, string, error) {
 	token, leased := random(), time.Now()
 	elsewhere, leaving := l.releases()
-	args := []any{l.cfg.Worker, l.cfg.Release, token, Lease.Milliseconds(), room.Strained, room.Most, elsewhere}
+	args := []any{l.cfg.Worker, l.cfg.Release, token, Lease.Milliseconds(), room.Strained, room.Most, elsewhere, MaxCrashes, l.pauses()}
 	for _, release := range leaving {
 		args = append(args, release)
 	}
@@ -263,42 +263,46 @@ func (c *Claim) open(ctx context.Context, here bool) error {
 
 // Stopped reports whether a request to stop waits that Signals has not returned.
 func (c *Claim) Stopped(ctx context.Context) bool {
+	return c.stoppedAfter(ctx, c.Read)
+}
+
+func (c *Claim) stoppedAfter(ctx context.Context, signal uint64) bool {
 	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
 	defer cancel()
 	seq, err := c.l.db.HGet(ctx, c.l.key(c.Turn, "head"), "stop").Uint64()
-	return err == nil && seq > c.Read
+	return err == nil && seq > signal
+}
+
+// untilStopped ends when a request to stop arrives after the signal.
+func (c *Claim) untilStopped(ctx context.Context, signal uint64) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(stopCheck):
+			}
+			if c.stoppedAfter(ctx, signal) {
+				cancel()
+			}
+		}
+	}()
+	return ctx, cancel
 }
 
 // uploads ends as soon as the user stops the turn: its end must not wait for the
 // object store. Without anything large there are none.
 func (c *Claim) uploads(ctx context.Context, set map[string][]byte) (context.Context, context.CancelFunc) {
-	uploads, cancel := context.WithCancel(ctx)
 	if c.l.cfg.Objects == nil || !slices.ContainsFunc(slices.Collect(maps.Values(set)), func(value []byte) bool { return len(value) >= large }) {
-		return uploads, cancel
+		return context.WithCancel(ctx)
 	}
-	stopped := func() bool {
-		ctx, cancel := context.WithTimeout(uploads, durable.Timeout)
-		defer cancel()
-		seq, err := c.l.db.HGet(ctx, c.l.key(c.Turn, "head"), "stop").Uint64()
-		return err == nil && seq > 0
-	}
-	if stopped() {
+	if c.stoppedAfter(ctx, 0) {
+		uploads, cancel := context.WithCancel(ctx)
 		cancel()
 		return uploads, cancel
 	}
-	go func() {
-		for {
-			select {
-			case <-uploads.Done():
-				return
-			case <-time.After(stopCheck):
-			}
-			if stopped() {
-				cancel()
-			}
-		}
-	}()
-	return uploads, cancel
+	return c.untilStopped(ctx, 0)
 }
 
 // Loaded lets go of the values that Open read. The names stay.
@@ -326,14 +330,39 @@ func (c *Claim) Forget(ctx context.Context) error {
 }
 
 // Unread gives back a turn whose state could not be read this time. That is no
-// crash. Whoever claims it next comes later every time, and at once when the turn
-// is to stop. It returns how often this happened in a row.
+// crash. Whoever claims it next comes later every time, but soon when the turn is
+// to stop. It returns how often this happened in a row.
 func (c *Claim) Unread(ctx context.Context) (int, error) {
 	r, err := c.retry(ctx, unreadScript, c.token, c.Epoch)
 	if err != nil {
 		return 0, err
 	}
 	return int(number(r[0])), nil
+}
+
+// Broke gives back a turn on which this worker failed in a way that counts as a
+// crash: one that always fails like this has to end some day.
+func (c *Claim) Broke(ctx context.Context) error {
+	_, err := c.retry(ctx, brokeScript, c.token, c.Epoch, c.l.pauses())
+	return err
+}
+
+// Excuse tells that this worker lives although it lost its lease, for example
+// because Redis was out of reach. What another worker counted as a crash is taken
+// back. It repeats that until Redis answers or ctx ends.
+func (c *Claim) Excuse(ctx context.Context) error {
+	for wait := 100 * time.Millisecond; ; wait = min(2*wait, 2*time.Second) {
+		_, _, err := c.l.try(ctx, excuseScript, c.Turn, c.token)
+		if err == nil {
+			c.l.call(ctx, c.Turn)
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
 }
 
 // Expires is when the lease ends unless it is renewed.
@@ -381,15 +410,20 @@ func (c *Claim) Signals(ctx context.Context) ([]Received, error) {
 		seqs = append(seqs, seq)
 	}
 	skip := stop > c.Read
+	var reads context.Context
 	if skip {
 		// What the object store does not return at once does not matter to a turn
 		// that is stopped.
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 2*durable.Timeout)
-		defer cancel()
+		reads, cancel = context.WithTimeout(ctx, 2*durable.Timeout)
+	} else {
+		reads, cancel = c.untilStopped(ctx, c.Read)
 	}
+	defer cancel()
 	// A withdrawn steer leaves a gap.
-	out, err := c.l.bodies(ctx, c.Turn, seqs, skip)
+	out, err := c.l.bodies(reads, c.Turn, seqs, skip)
+	if err != nil && !skip && reads.Err() != nil && ctx.Err() == nil {
+		return c.Signals(ctx) // The stop is one of them now.
+	}
 	if err == nil {
 		c.Read = accepted
 	}
@@ -402,8 +436,9 @@ func (c *Claim) Steers(ctx context.Context) ([]Received, error) { return c.l.pen
 type Dispatch struct{ ID, Executor string }
 
 type Change struct {
-	Set    map[string][]byte
+	// Delete happens first, so Set may write the same names anew.
 	Delete []string
+	Set    map[string][]byte
 	// Adopt takes steers into the turn. They cannot be withdrawn afterwards. One
 	// that was withdrawn before refuses the change.
 	Adopt []string
@@ -449,11 +484,11 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 		set = append(set, k, stored)
 	}
 	args := []any{c.token, c.Epoch, random(), c.rev, c.Read, change.Current, string(change.phase), change.park, deadline, change.Progress, total(sizes), objects}
-	args = append(append(args, len(set)), set...)
 	args = append(args, len(change.Delete))
 	for _, k := range change.Delete {
 		args = append(args, k)
 	}
+	args = append(append(args, len(set)), set...)
 	args = append(args, len(change.Adopt))
 	for _, id := range change.Adopt {
 		args = append(args, id)
@@ -486,11 +521,11 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 	}
 	c.measure(sizes)
 	c.Objects = c.Objects || objects
-	for k := range change.Set {
-		c.Parts[k] = []byte{}
-	}
 	for _, k := range change.Delete {
 		delete(c.Parts, k)
+	}
+	for k := range change.Set {
+		c.Parts[k] = []byte{}
 	}
 	return nil
 }

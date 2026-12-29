@@ -1,6 +1,6 @@
 -- token, epoch, nonce, rev, seen, current, phase, park, deadline, progress, size
--- of the state, whether it has objects, then six counted lists: fields and values,
--- removed fields, adopted steers, opened dispatches with their executor, events,
+-- of the state, whether it has objects, then six counted lists: removed fields,
+-- fields and values, adopted steers, opened dispatches with their executor, events,
 -- the trace
 if not owned(ARGV[1], ARGV[2]) then return {"stale"} end
 local rev = number("rev")
@@ -26,10 +26,11 @@ local function list()
   at = from + tonumber(ARGV[at])
   return from, at - 1
 end
+-- A removed field can be written anew by the same change.
 local from, to = list()
-for i = from, to, 2 do redis.call("HSET", parts, ARGV[i], ARGV[i + 1]) end
-from, to = list()
 for i = from, to do redis.call("HDEL", parts, ARGV[i]) end
+from, to = list()
+for i = from, to, 2 do redis.call("HSET", parts, ARGV[i], ARGV[i + 1]) end
 from, to = list()
 for i = from, to do
   local state = redis.call("HGET", steers, ARGV[i])
@@ -109,6 +110,6 @@ set("rev", rev, "nonce", ARGV[3], "seen", math.max(seen, next - 1), "size", ARGV
 if ARGV[12] == "1" then set("objects", 1) end
 if ARGV[7] ~= "" then set("phase", ARGV[7], "park", ARGV[8], "deadline", ARGV[9]) end
 -- Lost workers only add up while no step completes in between.
-if ARGV[10] == "1" then set("crashes", 0, "unread", 0) end
+if ARGV[10] == "1" then set("crashes", 0, "blamed", "", "unread", 0) end
 if untraced == 1 then set("untraced", rev) end
 return {"ok", rev, untraced}

@@ -262,6 +262,7 @@ describe('spec coverage', () => {
     'RemoteServerCertInvalid',
     'RemoteServerConnectionRefused',
     'RemoteServerDNSFailed',
+    'RemoteServerLocalNetworkDenied',
     'RemoteServerOffline',
     'RemoteServerTimeout',
     'RemoteServerUnreachable',

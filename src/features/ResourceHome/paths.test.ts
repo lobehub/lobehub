@@ -6,6 +6,7 @@ import {
   docsFilePath,
   docsPagePath,
   driveCategoryPath,
+  isDocsPath,
   resolveDocsSection,
   resolveResourceRoute,
 } from './paths';
@@ -146,5 +147,14 @@ describe('resolveResourceRoute — opened items', () => {
 
   it('keeps the bare legacy /resource/page going home', () => {
     expect(route('/resource/page')).toEqual({ kind: 'redirect', to: '/resource' });
+  });
+});
+
+describe('isDocsPath', () => {
+  it('matches the page and what is under it, with or without a workspace prefix', () => {
+    expect(isDocsPath('/resource/reports', '/resource/reports')).toBe(true);
+    expect(isDocsPath('/team/resource/reports/1/', '/resource/reports')).toBe(true);
+    expect(isDocsPath('/resource/reports-old', '/resource/reports')).toBe(false);
+    expect(isDocsPath('/reports', '/resource/reports')).toBe(false);
   });
 });

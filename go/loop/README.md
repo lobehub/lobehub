@@ -22,6 +22,7 @@ each process with only its own secrets. Never expose them in client config.
 
 | Variable                                                     | Used by                                  | Meaning                                                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INTERNAL_TLS_DIR`, `INTERNAL_TLS_PORT`                      | Host, worker, gateway                    | The certificates by which these three know each other, instead of tokens. See [below](#certificates)                                                                                                                                                                                    |
 | `AGENT_RUNTIME_SERVICE_TOKEN`                                | Host, worker                             | What the host shows the worker, and the worker shows the model gateway of a deployment that pays for models                                                                                                                                                                             |
 | `AGENT_RUNTIME_HOST_RPC_URL`, `AGENT_RUNTIME_HOST_RPC_TOKEN` | Worker                                   | The host's port for internal calls, e.g. `http://127.0.0.1:3313`, and the credential for it. The host has them as `INTERNAL_RPC_PORT`, and as `agent-runtime` in `INTERNAL_RPC_TOKENS`. Without both it does not offer the engine. See [the other services](../README.md#configuration) |
 | `AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN`                        | Worker, gateway                          | Publish to this gateway only                                                                                                                                                                                                                                                            |
@@ -29,17 +30,16 @@ each process with only its own secrets. Never expose them in client config.
 | `JWKS_KEY`                                                   | Host                                     | Signs these tickets in a deployment without the OIDC service                                                                                                                                                                                                                            |
 | `AGENT_RUNTIME_GATEWAY_JWKS_URL`                             | Gateway                                  | Where the gateway then gets the public keys, e.g. `http://127.0.0.1:3010/oidc/jwks`                                                                                                                                                                                                     |
 | `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR`                          | Gateway                                  | Second listener, with only the routes of clients and devices. Point the public ingress at it                                                                                                                                                                                            |
-| `AGENT_RUNTIME_HOST_URL`                                     | Worker, local device gateway             | The host's application port, e.g. `http://127.0.0.1:3010`: the model gateway, and the receipts of devices                                                                                                                                                                               |
+| `AGENT_RUNTIME_HOST_URL`                                     | Worker, local device gateway             | The host's application port, e.g. `http://127.0.0.1:3010`: the model gateway, and the receipts of devices. A worker with a certificate does not need it: it finds the model gateway at `AGENT_RUNTIME_HOST_RPC_URL`                                                                     |
 | `AGENT_RUNTIME_GATEWAY_INTERNAL_URL`                         | Worker                                   | Private gateway HTTP(S) base, e.g. `http://127.0.0.1:8081`. The worker sends its output there and calls devices. The host makes the calls of devices when that gateway serves none                                                                                                      |
-| `AGENT_RUNTIME_WORKER_ADDR`                                  | Worker                                   | Listen address, defaults to `:8080`                                                                                                                                                                                                                                                     |
+| `AGENT_RUNTIME_WORKER_ADDR`                                  | Worker                                   | Listen address for callers with a token, defaults to `:8080`. Closed in a worker that has a certificate and no `AGENT_RUNTIME_SERVICE_TOKEN`                                                                                                                                            |
 | `AGENT_RUNTIME_CONCURRENCY`                                  | Worker                                   | Concurrent turns, defaults to 8                                                                                                                                                                                                                                                         |
-| `AGENT_RUNTIME_METRICS_ADDR`                                 | Worker, watchdog, gateway                | Listen address of `GET /metrics`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                                                              |
+| `AGENT_RUNTIME_METRICS_ADDR`                                 | Worker, watchdog, gateway                | Listen address of `GET /metrics`, `GET /healthz` and `GET /readyz`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                            |
 | `AGENT_RUNTIME_LOG_SAMPLE_RATE`                              | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                          |
 | `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql)                                                                                                                                                                                         |
 | `AGENT_RUNTIME_RELEASE`                                      | Worker, watchdog, gateway                | Equal for all replicas of one rollout. Turns that a worker leaves behind avoid its release for a while. The logs and metrics name it                                                                                                                                                    |
 | `AGENT_RUNTIME_S3_*`                                         | Worker                                   | Private bucket for the recordings of running turns: `ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and optionally `ENABLE_PATH_STYLE`. Recordings expire, so the bucket must hold nothing else                                                                    |
 | `S3_*`                                                       | Worker                                   | The bucket where LobeHub has always kept its traces, with the values and defaults of the host. Finished traces are written there and never removed                                                                                                                                      |
-| `AGENT_RUNTIME_WATCHDOG_ADDR`                                | Watchdog                                 | Listen address, defaults to `:8082`                                                                                                                                                                                                                                                     |
 | `AGENT_RUNTIME_GATEWAY_ADDR`                                 | Gateway                                  | Private listen address with every route, defaults to `:8081`                                                                                                                                                                                                                            |
 | `AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS`                      | Gateway                                  | Comma-separated exact browser origins including scheme and port                                                                                                                                                                                                                         |
 | `AGENT_RUNTIME_GATEWAY_URL`                                  | Host                                     | Where clients follow turns, only when they reach this gateway themselves. By default they use `AGENT_GATEWAY_URL`, which has to be bridged to it                                                                                                                                        |
@@ -60,13 +60,14 @@ worker does not start unless `S3_*` is complete and names another bucket.
 `loop/upstream` sends the model requests and reads variables of the
 LobeHub server. Give the worker the values the host has:
 
-| Variable                                                      | Meaning                                                                                                                                                                                                      |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `KEY_VAULTS_SECRET`, `KEY_VAULTS_FALLBACK_SECRET`             | Open the sealed credentials of a route                                                                                                                                                                       |
-| `SSRF_ALLOW_PRIVATE_IP_ADDRESS`, `SSRF_ALLOW_IP_ADDRESS_LIST` | Private addresses that endpoints and links typed by users may reach. A deployment that serves strangers needs `SSRF_ALLOW_PRIVATE_IP_ADDRESS=0`: without a value endpoints may be private, and links may not |
-| `NODE_USE_ENV_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | HTTP proxy. Most providers use it only when the first one is `1` or `NODE_ENV` is `development`                                                                                                              |
-| `API_KEY_SELECT_MODE`                                         | How one of several comma-separated keys is chosen                                                                                                                                                            |
-| `ANTHROPIC_CLIENT_TIMEOUT`                                    | How long an Anthropic endpoint may take to start its answer                                                                                                                                                  |
+| Variable                                                                                | Meaning                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `KEY_VAULTS_SECRET`, `KEY_VAULTS_FALLBACK_SECRET`                                       | Open the sealed credentials of a route                                                                                                                                                                       |
+| `SSRF_ALLOW_PRIVATE_IP_ADDRESS`, `SSRF_ALLOW_IP_ADDRESS_LIST`                           | Private addresses that endpoints and links typed by users may reach. A deployment that serves strangers needs `SSRF_ALLOW_PRIVATE_IP_ADDRESS=0`: without a value endpoints may be private, and links may not |
+| `NODE_USE_ENV_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`                           | HTTP proxy. Most providers use it only when the first one is `1` or `NODE_ENV` is `development`                                                                                                              |
+| `API_KEY_SELECT_MODE`                                                                   | How one of several comma-separated keys is chosen                                                                                                                                                            |
+| `ANTHROPIC_CLIENT_TIMEOUT`                                                              | How long an Anthropic endpoint may take to start its answer                                                                                                                                                  |
+| `MODEL_FIRST_CHUNK_TIMEOUT`, `MODEL_STREAM_IDLE_TIMEOUT`, `MODEL_SLOW_RESPONSE_TIMEOUT` | How long a provider of a user may be silent, or answer with next to nothing, before the call is stopped                                                                                                      |
 
 The host offers the engine once `AGENT_RUNTIME_WORKER_URL` and the other settings are
 there. Without that address every conversation runs on the TypeScript engine.
@@ -85,8 +86,12 @@ elsewhere. The watchdog puts turns that nobody works on back into the queue,
 ends those that cannot go on, and logs an alert for every condition that needs
 a person. Run at least two replicas of it.
 
-Each service exposes `GET /healthz` and `GET /readyz`. Restrict worker
-Connect RPCs to the private network. The gateway accepts
+Each service answers `GET /healthz` and `GET /readyz` next to its metrics, from
+before it takes work until the last of it is done. Point probes there. With
+service tokens the worker and the gateway answer them on their main port as
+well; with certificates only, the main port of the gateway has just `/healthz`,
+for a load balancer. Restrict worker Connect RPCs to the
+private network. The gateway accepts
 browser subscriptions on `/v2/ws` and authenticated worker connections on
 `/internal/v1/publish`. Do not log request queries containing tickets.
 
@@ -95,7 +100,7 @@ version=$(jq -r .version ../package.json)
 docker build --build-arg "LOBEHUB_VERSION=$version" -t agent-runtime .
 docker run --env-file worker.env -p 8080:8080 agent-runtime /worker
 docker run --env-file gateway.env -p 8081:8081 agent-runtime /gateway
-docker run --env-file watchdog.env -p 8082:8082 agent-runtime /watchdog
+docker run --env-file watchdog.env -p 9090:9090 agent-runtime /watchdog
 ```
 
 Some providers are told the version of LobeHub Server, so the image has to be
@@ -112,6 +117,21 @@ database and backups as sensitive application data. They can contain
 messages and tool results. A worker publishes a terminal event after the end
 of the turn is stored. The separate gateway keeps a
 bounded replay window. A gap requires a fresh authorized host view.
+
+### Certificates
+
+The host, the worker and the gateway can know each other by
+[certificates](../README.md#certificates-instead-of-tokens) instead of tokens.
+Give each its own `INTERNAL_TLS_DIR`, in the names of `lobehub`, `agent-runtime`
+and `agent-runtime-gateway`, and use `https://` in `AGENT_RUNTIME_WORKER_URL`,
+`AGENT_RUNTIME_HOST_RPC_URL` and `AGENT_RUNTIME_GATEWAY_INTERNAL_URL`, with the
+port where callers show a certificate. Then these can go:
+`AGENT_RUNTIME_SERVICE_TOKEN`, `AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN`,
+`AGENT_RUNTIME_HOST_RPC_TOKEN`, and `INTERNAL_RPC_PORT` and `INTERNAL_RPC_TOKENS`
+of the host. The watchdog calls none of them and needs no certificate.
+
+A service that still has its tokens takes both kinds of callers, each on its own
+port, so the addresses can change one after the other.
 
 ## Durable execution
 
@@ -257,8 +277,9 @@ knows the device nor reads the Redis of LobeHub.
 ## Metrics and logs
 
 The worker, the watchdog and the gateway serve Prometheus metrics at
-`GET /metrics` on port 9090, and nowhere else. It asks for no credential, so let
-only the monitoring reach that port.
+`GET /metrics` on port 9090, and nowhere else. The port also has the health
+checks. It asks for no credential, so let only the monitoring and the platform
+reach it.
 
 | Series                            | Content                                                                                                      |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------ |

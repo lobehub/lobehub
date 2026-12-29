@@ -406,7 +406,7 @@ func TestALargeTurnWaitsForRoom(t *testing.T) {
 		t.Fatalf("got %s with %d", c.Turn, c.Size())
 	}
 	// Only to end it takes little.
-	for range 3 {
+	for range MaxCrashes - 1 {
 		f.lose(l, "large")
 		if c, err = l.Take(f.ctx, "large"); err != nil {
 			t.Fatal(err)

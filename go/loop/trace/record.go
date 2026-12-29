@@ -99,7 +99,7 @@ type item struct {
 
 	saved []byte
 	// name is set for a part that goes to the bucket by itself.
-	name []byte
+	name string
 	// last is part of the trace only when its save succeeds.
 	last bool
 }
@@ -147,7 +147,7 @@ func (r *record) write() {
 		}
 		if len(saved) >= largeBody && one.part.End == nil {
 			if r.service.bodies.reserve(len(saved)) {
-				one.name = r.service.refer(saved)
+				one.name = bodyName(saved)
 			} else {
 				r.service.log.Warn("a part of a trace was left out, too many are being stored", observe.OperationID, r.turn, "step", one.part.Step, "bytes", len(saved))
 				saved, r.gap, r.lost = nil, true, true
@@ -209,7 +209,7 @@ func (r *record) Pending(last ...engine.Part) *ledger.Trace {
 	// These were part of a save that did not happen. Nothing refers to them.
 	if n := len(r.items); r.taken > 0 {
 		r.items = slices.DeleteFunc(r.items, func(one *item) bool {
-			if one.last && one.name != nil {
+			if one.last && one.name != "" {
 				r.service.bodies.free(len(one.saved))
 			}
 			return one.last
@@ -237,8 +237,8 @@ func (r *record) Pending(last ...engine.Part) *ledger.Trace {
 			out.End = one.saved
 		} else if one.saved != nil || one.part.Last {
 			body := one.saved
-			if one.name != nil {
-				body = one.name
+			if one.name != "" {
+				body = r.service.refer(one.name, len(one.saved))
 			}
 			out.Items = append(out.Items, ledger.TraceItem{Step: one.part.Step, Last: one.part.Last, Body: body})
 		}
@@ -254,7 +254,7 @@ func (r *record) Saved(kept bool) {
 	defer r.mu.Unlock()
 	for _, one := range r.items[:r.taken] {
 		switch {
-		case one.name == nil:
+		case one.name == "":
 		case kept:
 			r.service.store(r.turn, r.root, one.saved)
 		default:
@@ -272,7 +272,7 @@ func (r *record) Close() {
 	defer r.mu.Unlock()
 	r.closed = true
 	for _, one := range r.items {
-		if one.name != nil {
+		if one.name != "" {
 			r.service.bodies.free(len(one.saved))
 		}
 	}

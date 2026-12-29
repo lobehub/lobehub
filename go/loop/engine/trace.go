@@ -492,10 +492,9 @@ func (t *turn) pausing() []Part {
 		}
 	}
 	event := js.Obj("canResume", true, "interruptedAt", t.nowText(), "reason", reason, "type", "interrupted")
-	return []Part{
-		{Step: s.Step, Fields: js.Obj("events", []any{event})},
-		t.closing(modelStep, js.Obj("toolsResult", nil, "loop", js.Obj("waitsFor", pending))),
-	}
+	// The step after this one has the next number.
+	last := Part{Step: s.Step, Fields: js.Obj("events", []any{event})}
+	return []Part{last, t.closing(modelStep, js.Obj("toolsResult", nil, "loop", js.Obj("waitsFor", pending)))}
 }
 
 // ended describes how the turn ends.

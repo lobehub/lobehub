@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -79,7 +81,7 @@ func TestMetricsNameTheEngine(t *testing.T) {
 	}
 }
 
-func TestMetricsHaveAPortOfTheirOwn(t *testing.T) {
+func TestMetricsAndProbesHaveAPortOfTheirOwn(t *testing.T) {
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -87,20 +89,30 @@ func TestMetricsHaveAPortOfTheirOwn(t *testing.T) {
 	addr := free.Addr().String()
 	free.Close()
 	r, log := NewRegistry(Info{}), slog.New(slog.DiscardHandler)
-	stop, err := r.Listen(addr, log)
+	var ready atomic.Bool
+	isReady := func(context.Context) bool { return ready.Load() }
+	stop, err := r.Listen(addr, isReady, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, err := http.Get("http://" + addr + "/metrics")
-	if err != nil {
-		t.Fatal(err)
+	status := func(path string) int {
+		t.Helper()
+		reply, err := http.Get("http://" + addr + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply.Body.Close()
+		return reply.StatusCode
 	}
-	reply.Body.Close()
-	if reply.StatusCode != http.StatusOK {
-		t.Error(reply.Status)
+	if a, b, c := status("/metrics"), status("/healthz"), status("/readyz"); a != 200 || b != 200 || c != 503 {
+		t.Error("before it is ready:", a, b, c)
+	}
+	ready.Store(true)
+	if a, b := status("/healthz"), status("/readyz"); a != 200 || b != 200 {
+		t.Error("ready:", a, b)
 	}
 	// A second program on this computer learns what to change.
-	if _, err = r.Listen(addr, log); err == nil || !strings.Contains(err.Error(), Addr) {
+	if _, err = r.Listen(addr, isReady, log); err == nil || !strings.Contains(err.Error(), Addr) {
 		t.Error(err)
 	}
 	stop()

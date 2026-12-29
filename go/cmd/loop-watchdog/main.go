@@ -3,16 +3,12 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
-	"errors"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
@@ -31,15 +27,17 @@ var about = observe.Info{
 
 func main() {
 	slog.SetDefault(observe.NewLogger(os.Stderr, about))
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	if err := run(ctx, observe.NewRegistry(about)); err != nil {
 		slog.Error("watchdog stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+// run watches until ctx ends. It has no port but the one for metrics and probes.
+func run(ctx context.Context, registry *observe.Registry) error {
 	deployment := settings.DeploymentID()
-	registry := observe.NewRegistry(about)
 	counted := metrics.NewWatchdog(registry.Registerer())
 	pool, err := node.OpenDatabase(os.Getenv("DATABASE_URL"), 0, counted)
 	if err != nil {
@@ -59,33 +57,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	quiet, err := registry.Listen(os.Getenv(observe.Addr), slog.Default())
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), w.Ready, slog.Default())
 	if err != nil {
 		return err
 	}
 	defer quiet()
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
-	server := &http.Server{
-		Addr: cmp.Or(os.Getenv("AGENT_RUNTIME_WATCHDOG_ADDR"), ":8082"), Handler: w.Handler(),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, MaxHeaderBytes: 32 << 10,
-	}
-	failed := make(chan error, 1)
-	go func() {
-		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			failed <- err
-			stop()
-		}
-	}()
-	slog.Info("starting watchdog", "addr", server.Addr)
+	slog.Info("starting watchdog")
 	w.Run(ctx)
-	limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err = server.Shutdown(limit)
-	select {
-	case cause := <-failed:
-		return errors.Join(cause, err)
-	default:
-		return err
-	}
+	return nil
 }

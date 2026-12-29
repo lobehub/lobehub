@@ -49,9 +49,9 @@ func (b *bodies) free(size int) { b.bytes.Add(-int64(size)) }
 
 func bodyName(body []byte) string { return fingerprint(body) + ".zst" }
 
-// refer is what the queue has instead of a part.
-func (s *Service) refer(body []byte) []byte {
-	return fmt.Appendf(nil, "@%s:%d:%d", bodyName(body), len(body), s.now().UnixMilli())
+// refer is what the queue has instead of a part whose upload begins now.
+func (s *Service) refer(name string, size int) []byte {
+	return fmt.Appendf(nil, "@%s:%d:%d", name, size, s.now().UnixMilli())
 }
 
 // store uploads a part in the background. Its turn goes on meanwhile.

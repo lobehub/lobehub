@@ -22,6 +22,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -179,11 +180,15 @@ func (b Book) Until(ctx context.Context, list string, end time.Time, most int) (
 	return out, nil
 }
 
-// Page returns the members from a place on, whatever their time.
-func (b Book) Page(ctx context.Context, list string, from, most int64) ([]Item, error) {
+// First returns the first members of a list, whatever their time.
+func (b Book) First(ctx context.Context, list string, most int64) ([]Item, error) {
+	return b.from(ctx, list, "-inf", most)
+}
+
+func (b Book) from(ctx context.Context, list, at string, most int64) ([]Item, error) {
 	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
 	defer cancel()
-	found, err := b.DB.ZRangeWithScores(ctx, b.Key(list), from, from+most-1).Result()
+	found, err := b.DB.ZRangeByScoreWithScores(ctx, b.Key(list), &redis.ZRangeBy{Min: at, Max: "+inf", Count: most}).Result()
 	if err != nil {
 		return nil, err
 	}
@@ -192,6 +197,42 @@ func (b Book) Page(ctx context.Context, list string, from, most int64) ([]Item, 
 		out[i] = item(z)
 	}
 	return out, nil
+}
+
+// Each shows look all members of a list, whatever their time, a page at a time
+// and each of them once. Look may move them or take them off. That shifts the
+// places of the others, so this goes on from a time and not from a place.
+func (b Book) Each(ctx context.Context, list string, page int64, look func([]Item) error) error {
+	shown := map[string]bool{}
+	at, most := "-inf", page
+	for {
+		found, err := b.from(ctx, list, at, most)
+		if err != nil {
+			return err
+		}
+		more := int64(len(found)) == most
+		if more {
+			// Those with this time come again, and as many others.
+			at, most = found[len(found)-1].At, page
+			for _, one := range found {
+				if one.At == at {
+					most++
+				}
+			}
+		}
+		found = slices.DeleteFunc(found, func(one Item) bool { return shown[one.Member] })
+		for _, one := range found {
+			shown[one.Member] = true
+		}
+		if len(found) > 0 {
+			if err = look(found); err != nil {
+				return err
+			}
+		}
+		if !more {
+			return nil
+		}
+	}
 }
 
 // Seen is what a list shows for a member, next to its record.

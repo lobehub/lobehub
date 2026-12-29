@@ -31,6 +31,8 @@ const (
 	// deliverTime is how long the host may take for one event.
 	deliverTime = time.Minute
 	mostDelay   = time.Minute
+	// excuseTime is how long a worker tries to tell that it did not crash.
+	excuseTime = 15 * time.Minute
 	// stepTries is how often a report about a step is sent again.
 	stepTries = 5
 )
@@ -267,20 +269,34 @@ func (t *turn) live(process context.Context) error {
 	case errors.Is(err, ledger.ErrLost), errors.Is(context.Cause(ctx), ledger.ErrLost):
 		t.Metrics.BrokeOff("lost")
 		t.log.Warn("another worker takes the turn over", "error", err)
+		go t.excuse(process)
 	case errors.As(err, &unread):
 		t.Metrics.BrokeOff("unreadable")
 		t.putBack(context.WithoutCancel(process), err)
 	default:
-		// Another worker tries again once the lease ends, and counts this as a
-		// crash: a turn that always fails like this has to end some day.
+		// This counts as a crash: a turn that always fails like this has to end
+		// some day.
 		cause := "error"
 		if errors.Is(err, errPanic) {
 			cause = "panic"
 		}
 		t.Metrics.BrokeOff(cause)
 		t.log.Error("the turn broke off", "error", provider.Brief(err))
+		if err := t.claim.Broke(context.WithoutCancel(process)); err != nil && !errors.Is(err, ledger.ErrLost) {
+			t.log.Warn("the turn could not be released", "error", err)
+		}
 	}
 	return err
+}
+
+// excuse says that this process still runs, so that nobody takes the lost lease
+// for a crash. Redis may be what is out of reach.
+func (t *turn) excuse(process context.Context) {
+	ctx, cancel := context.WithTimeout(process, excuseTime)
+	defer cancel()
+	if err := t.claim.Excuse(ctx); err != nil && process.Err() == nil {
+		t.log.Warn("the turn counts a crash that was none", "error", err)
+	}
 }
 
 var errPanic = errors.New("panic")

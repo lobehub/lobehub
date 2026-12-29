@@ -19,6 +19,7 @@ import (
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/picture"
 	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/mtls"
 )
 
 type Config struct {
@@ -29,6 +30,8 @@ type Config struct {
 	// HostURL is LobeHub Server with the model gateway, and ServiceToken the key
 	// for it. Without them a billed route is refused.
 	HostURL, ServiceToken string
+	// Certificate is shown instead of the key when HostURL begins with https://.
+	Certificate *mtls.Certificate
 	// Vaults may be nil where nobody connects ChatGPT or SuperGrok.
 	Vaults Vaults
 	Log    *slog.Logger
@@ -50,11 +53,12 @@ type Upstream struct {
 	turns    *lru[*counter]
 	renewals *lru[*sync.Mutex]
 	// moved are the routes a gateway chose, by turn and the route it had.
-	moved  *lru[*loopv1.ModelRoute]
-	media  *media
-	plans  plans
-	sleep  func(context.Context, time.Duration) error
-	random func() float64
+	moved    *lru[*loopv1.ModelRoute]
+	media    *media
+	plans    plans
+	sleep    func(context.Context, time.Duration) error
+	random   func() float64
+	patience patience
 	// googleClient gets tokens for the deployment. It may reach the metadata
 	// server of the machine, which connections to users' addresses may not.
 	googleClient *http.Client
@@ -69,7 +73,7 @@ func New(c Config) (*Upstream, error) {
 	if c.Version == "" {
 		return nil, errors.New("the version of LobeHub is required")
 	}
-	if (c.HostURL == "") != (c.ServiceToken == "") {
+	if (c.HostURL == "") != (c.ServiceToken == "") && !c.Certificate.ShownTo(c.HostURL) {
 		return nil, errors.New("the model gateway needs both an address and a service token")
 	}
 	if c.Env == nil {
@@ -87,8 +91,13 @@ func New(c Config) (*Upstream, error) {
 	if err != nil {
 		return nil, err
 	}
+	connections := newWeb(c.Env)
+	if c.Certificate.ShownTo(c.HostURL) {
+		c.ServiceToken = ""
+		connections.host.Transport = c.Certificate.TransportLike(transport(nil, nil))
+	}
 	u := &Upstream{
-		Config: c, vault: vault, web: newWeb(c.Env), sleep: pause, random: rand.Float64,
+		Config: c, vault: vault, web: connections, patience: newPatience(c.Env), sleep: pause, random: rand.Float64,
 		copilots: newLRU[*provider.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
 		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*loopv1.ModelRoute](accounts),
 		googleClient: &http.Client{Timeout: 30 * time.Second},
@@ -185,6 +194,9 @@ func (u *Upstream) convert(ctx context.Context, request *engine.Request, ch *cha
 
 // exchange sends a converted request and reads the answer.
 func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *channel, r *provider.Request, emit func(provider.Event) error) (*provider.Completion, error) {
+	if !r.Streams() {
+		ch.watch.document()
+	}
 	answer, err := u.send(ctx, ch, r)
 	if err != nil {
 		return nil, u.unanswered(ctx, ch, r, err)
@@ -195,7 +207,7 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 
 func (u *Upstream) reading(request *engine.Request, ch *channel) provider.ReadOptions {
 	return provider.ReadOptions{
-		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now,
+		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now, Heard: ch.watch.heard,
 	}
 }
 

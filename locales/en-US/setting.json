@@ -2148,6 +2148,7 @@
   "settingAgent.driver.switchOk": "Switch driver",
   "settingAgent.driver.switchTitle": "Switch the driver to {{name}}?",
   "settingAgent.driver.switched": "Switched to {{name}}",
+  "settingAgent.engine.advancedTitle": "Advanced settings",
   "settingAgent.engine.configDir.desc": "Where it keeps settings and sessions ({{key}}). Kept when you switch devices.",
   "settingAgent.engine.configTitle": "{{name}} settings",
   "settingAgent.engine.envVars.desc": "Passed to {{name}} when it starts. Kept when you switch devices.",

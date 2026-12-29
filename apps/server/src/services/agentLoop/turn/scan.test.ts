@@ -2,12 +2,13 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { agentOperations, workspaces } from '@/database/schemas';
+import { agentOperations, messagePlugins, workspaces } from '@/database/schemas';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment, ids, seed } from '../host/host.testHelper';
 import { scanTurns, workingTurns } from './scan';
 import { fakeTurn } from './turn.testHelper';
+import type { UntoldEnd } from './untoldEnds';
 
 const meter = vi.hoisted(() => ({ renew: vi.fn(), renewWorkspace: vi.fn(), signal: vi.fn() }));
 vi.mock('@/business/server/agent-run/runConcurrency', async (original) => ({
@@ -48,7 +49,9 @@ const ended = (minutesAgo: number): Row => ({
 const setup = () => {
   const { report, store } = fakeTurn(db);
   const restart = vi.fn(async (_turnId: string) => {});
-  return { report, restart, scan: () => scanTurns({ db, deploymentId, report, restart, store }) };
+  const tellEnd = vi.fn(async (_end: UntoldEnd) => {});
+  const scan = () => scanTurns({ db, deploymentId, report, restart, store, tellEnd });
+  return { report, restart, scan, tellEnd };
 };
 
 beforeEach(async () => {
@@ -189,4 +192,33 @@ it('is done by one server a minute', async () => {
   const { restart, scan } = setup();
   await Promise.all([scan(), scan(), scan()]);
   expect(restart).toHaveBeenCalledTimes(1);
+});
+
+it('tells again how a child ended, once', async () => {
+  const child = 'op_1798459200000_agt_a_tpc_scan_external';
+  const parent = 'op_1798459200000_agt_a_tpc_asks_go_0123456789abcdef';
+  const body = { parentOperationId: parent, threadId: 'thread', toolMessageId: ids.tool };
+  const hook = { id: 'sub-agent-bridge', type: 'onComplete', webhook: { body, url: '/' } };
+  await add('asks', 9, working, { status: 'waiting_for_async_tool' });
+  await db
+    .update(messagePlugins)
+    .set({ state: { status: 'pending' } })
+    .where(eq(messagePlugins.id, ids.tool));
+  await add(
+    'unused',
+    9,
+    {},
+    {
+      ...ended(6),
+      id: child,
+      metadata: { _hooks: [hook] } as never,
+      parentOperationId: parent,
+    },
+  );
+
+  const { scan, tellEnd } = setup();
+  await scan();
+  expect(tellEnd.mock.calls).toEqual([
+    [expect.objectContaining({ bridge: { ...body, operationId: child, reason: 'interrupted' } })],
+  ]);
 });

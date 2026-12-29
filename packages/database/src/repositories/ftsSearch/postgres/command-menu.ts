@@ -1,5 +1,6 @@
 import type { SQLWrapper } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import {
   agents,
@@ -10,14 +11,16 @@ import {
   knowledgeBases,
   messages,
   topics,
+  users,
 } from '../../../schemas';
 import {
   libraryOwnedFile,
   libraryVisibleFileSource,
   notAgentShareFileReference,
 } from '../../../utils/fileVisibility';
-import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
+import { normalizeInboxAgentMeta } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
+import { extractMessageSenderMetadata } from '../../../utils/messageSenderMetadata';
 import {
   notAutomatedPromptMessageRef,
   notHiddenSystemTopic,
@@ -27,6 +30,7 @@ import {
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
 import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
+import { buildFtsSearchAgentMeta, resolveFtsMessageAgent } from '../messageIdentity';
 import type {
   FtsSearchAgentResult,
   FtsSearchBackendResponse,
@@ -46,6 +50,8 @@ import { timeRangeWhere } from './timeRange';
 
 /** Topics and messages are displayed by recency after a larger scored candidate pool is fetched. */
 const RECENCY_CANDIDATE_MULTIPLIER = 4;
+
+const messageTopicAgents = alias(agents, 'pg_search_message_topic_agents');
 
 /**
  * Searchable fields per table. Field order is part of the emitted BM25 SQL, and
@@ -251,16 +257,13 @@ export async function searchTopics(
 
   return buildSelectedResponse(scoredRows, sortedRows, (row) => ({
     agent: row.agentMatchedId
-      ? {
-          avatar: normalizeInboxAgentMeta(
-            { avatar: row.agentAvatar, title: row.agentTitle },
-            { slug: row.agentSlug },
-          ).avatar,
+      ? buildFtsSearchAgentMeta({
+          avatar: row.agentAvatar,
           backgroundColor: row.agentBackgroundColor,
-          title: normalizeInboxAgentTitle(row.agentTitle, {
-            slug: row.agentSlug,
-          }),
-        }
+          name: row.agentName,
+          slug: row.agentSlug,
+          title: row.agentTitle,
+        })
       : null,
     agentId: row.agentId,
     createdAt: row.createdAt,
@@ -297,12 +300,14 @@ export async function searchMessages(
       createdAt: messages.createdAt,
       groupId: messages.groupId,
       id: messages.id,
+      metadata: messages.metadata,
       model: messages.model,
       role: messages.role,
       score: score.as('score'),
       summary: messages.summary,
       topicId: messages.topicId,
       updatedAt: messages.updatedAt,
+      userId: messages.userId,
       workspaceId: messages.workspaceId,
     })
     .from(messages)
@@ -338,7 +343,10 @@ export async function searchMessages(
 
   const rows = await db
     .select({
+      agentAvatar: agents.avatar,
+      agentBackgroundColor: agents.backgroundColor,
       agentId: hits.agentId,
+      agentMatchedId: agents.id,
       agentName: agents.name,
       agentSlug: agents.slug,
       agentTitle: agents.title,
@@ -346,19 +354,42 @@ export async function searchMessages(
       createdAt: hits.createdAt,
       groupId: hits.groupId,
       id: hits.id,
+      metadata: hits.metadata,
       model: hits.model,
       role: hits.role,
       score: hits.score,
+      sender: {
+        // `id` MUST be the first selected field so Drizzle does not collapse
+        // avatar-less senders to `null` on a left join.
+        id: users.id,
+        avatar: users.avatar,
+        fullName: users.fullName,
+        username: users.username,
+      },
+      topicAgentAvatar: messageTopicAgents.avatar,
+      topicAgentBackgroundColor: messageTopicAgents.backgroundColor,
+      topicAgentMatchedId: messageTopicAgents.id,
+      topicAgentName: messageTopicAgents.name,
+      topicAgentSlug: messageTopicAgents.slug,
+      topicAgentTitle: messageTopicAgents.title,
       topicId: hits.topicId,
       topicTitle: topics.title,
       updatedAt: hits.updatedAt,
     })
     .from(hits)
-    .leftJoin(agents, eq(hits.agentId, agents.id))
+    .leftJoin(agents, and(eq(hits.agentId, agents.id), buildWorkspaceWhere(context.scope, agents)))
     // Keep parent visibility outside the isolated BM25 scan so ParadeDB can
     // still use TopN. A topic-less message is valid; a topic-backed message is
     // visible only when its ownership-scoped parent remains live.
     .leftJoin(topics, and(eq(hits.topicId, topics.id), buildWorkspaceWhere(context.scope, topics)))
+    .leftJoin(
+      messageTopicAgents,
+      and(
+        eq(topics.agentId, messageTopicAgents.id),
+        buildWorkspaceWhere(context.scope, messageTopicAgents),
+      ),
+    )
+    .leftJoin(users, eq(hits.userId, users.id))
     .where(
       and(
         context.liftedScopeWhere(hits.workspaceId),
@@ -381,25 +412,50 @@ export async function searchMessages(
     )
     .slice(0, limit);
 
-  return buildSelectedResponse(scoredRows, sortedRows, (row) => ({
-    agentId: row.agentId,
-    content: row.content || '',
-    createdAt: row.createdAt,
-    description:
-      normalizeInboxAgentTitle(row.agentTitle, {
-        slug: row.agentSlug,
-      }) || 'General Chat',
-    groupId: row.groupId,
-    id: row.id,
-    model: row.model,
-    relevance: row.relevance,
-    role: row.role,
-    title: truncate(row.content) || '',
-    topicId: row.topicId,
-    topicTitle: row.topicTitle ?? null,
-    type: 'message' as const,
-    updatedAt: row.updatedAt,
-  }));
+  return buildSelectedResponse(scoredRows, sortedRows, (row) => {
+    const { agent, description } = resolveFtsMessageAgent(
+      row.agentMatchedId
+        ? {
+            avatar: row.agentAvatar,
+            backgroundColor: row.agentBackgroundColor,
+            id: row.agentMatchedId,
+            name: row.agentName,
+            slug: row.agentSlug,
+            title: row.agentTitle,
+          }
+        : null,
+      row.topicAgentMatchedId
+        ? {
+            avatar: row.topicAgentAvatar,
+            backgroundColor: row.topicAgentBackgroundColor,
+            id: row.topicAgentMatchedId,
+            name: row.topicAgentName,
+            slug: row.topicAgentSlug,
+            title: row.topicAgentTitle,
+          }
+        : null,
+    );
+
+    return {
+      agent,
+      agentId: row.agentId,
+      content: row.content || '',
+      createdAt: row.createdAt,
+      description,
+      groupId: row.groupId,
+      id: row.id,
+      metadata: row.role === 'user' ? extractMessageSenderMetadata(row.metadata) : null,
+      model: row.model,
+      relevance: row.relevance,
+      role: row.role,
+      sender: row.role === 'user' && row.sender?.id ? row.sender : null,
+      title: truncate(row.content) || '',
+      topicId: row.topicId,
+      topicTitle: row.topicTitle ?? null,
+      type: 'message' as const,
+      updatedAt: row.updatedAt,
+    };
+  });
 }
 
 /** Search files by name. */

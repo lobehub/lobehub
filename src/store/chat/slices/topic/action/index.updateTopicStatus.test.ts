@@ -80,4 +80,34 @@ describe('updateTopicStatus', () => {
       { runOperationId: 'server-op-1' },
     );
   });
+
+  it('releases the optimistic running pin when the server drops a late runOperationId write', async () => {
+    const topicId = 'status-dropped-late-run';
+    seedActiveTopic(topicId);
+    vi.spyOn(topicService, 'updateTopic').mockResolvedValue([] as any);
+
+    await act(() =>
+      useChatStore.getState().updateTopicStatus({
+        agentId: 'agent-1',
+        runOperationId: 'server-op-settled',
+        status: 'running',
+        topicId,
+      }),
+    );
+
+    // Server returned [] (dropped because `lastSettledOperationId === 'server-op-settled'`),
+    // so the optimistic 'running' pin must be released rather than blocking subsequent
+    // status reconciliation (such as `internal_settleTopicRead` clearing an 'unread' row).
+    const key = topicMapKey({ agentId: 'agent-1' });
+    useChatStore.setState({
+      topicDataMap: {
+        [key]: { items: [{ id: topicId, status: 'unread' } as ChatTopic] } as any,
+      },
+    });
+    act(() => {
+      useChatStore.getState().internal_settleTopicRead({ status: 'active', topicId });
+    });
+
+    expect(useChatStore.getState().topicDataMap[key]?.items[0].status).toBe('active');
+  });
 });

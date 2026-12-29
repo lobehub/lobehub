@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '@/store/chat';
 
 import ErrorMessageExtra, { useErrorContent } from './index';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 
 const navigateMock = vi.fn();
 const updateMessageErrorMock = vi.fn();
@@ -563,6 +564,33 @@ describe('ErrorMessageExtra', () => {
     );
 
     expect(screen.getByText('dynamic')).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ elapsedMs: 180_000, stage: 'first_chunk', timeoutMs: 180_000 }, 'FirstChunk', 3],
+    // The answer ran for a while first: only the silence counts.
+    [{ elapsedMs: 480_000, stage: 'stream_idle', timeoutMs: 180_000 }, 'StreamIdle', 3],
+    [{ elapsedMs: 660_000, stage: 'too_slow', timeoutMs: 600_000 }, 'TooSlow', 11],
+  ])('says what the provider failed to do: %o', (body, stage, minutes) => {
+    const t = vi.fn((key: string) => key);
+    expect(getResponseTimeoutMessage(t as any, body, 'Nvidia')).toBe(
+      `ProviderResponseTimeout${stage}`,
+    );
+    expect(t).toHaveBeenCalledWith(expect.any(String), {
+      minutes,
+      ns: 'modelRuntime',
+      provider: 'Nvidia',
+    });
+
+    const error = { body, type: AgentRuntimeErrorType.ProviderResponseTimeout };
+    render(<ErrorMessageWithContent data={{ error, id: 'msg-silent' }} />);
+    expect(screen.getByText(`ProviderResponseTimeout${stage}`)).toBeInTheDocument();
+  });
+
+  it('keeps the general text when the stage of a response timeout is unknown', () => {
+    const error = { type: AgentRuntimeErrorType.ProviderResponseTimeout };
+    render(<ErrorMessageWithContent data={{ error, id: 'msg-silent' }} />);
+    expect(screen.getByText('modelRuntime:ProviderResponseTimeout')).toBeInTheDocument();
   });
 
   it.each(['owner', 'share', 'ordinary'])(

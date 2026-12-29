@@ -2147,6 +2147,7 @@
   "settingAgent.driver.switchOk": "切换驱动",
   "settingAgent.driver.switchTitle": "把驱动换成 {{name}}？",
   "settingAgent.driver.switched": "已切换到 {{name}}",
+  "settingAgent.engine.advancedTitle": "高级设置",
   "settingAgent.engine.configDir.desc": "存放设置和会话的目录（{{key}}），换设备后仍然生效。",
   "settingAgent.engine.configTitle": "{{name}} 设置",
   "settingAgent.engine.envVars.desc": "启动 {{name}} 时传入，换设备后仍然生效。",

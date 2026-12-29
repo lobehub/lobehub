@@ -7,7 +7,7 @@ if not has("end") and not has("purging") or complete() then
 end
 if later("final") then return {} end
 if number("writeUntil") > now then
-  remind(record, "final", get("writeUntil"))
+  remind(record, "final", number("writeUntil"))
   return {}
 end
 -- The first one waits for the last segment.

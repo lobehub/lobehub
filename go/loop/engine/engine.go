@@ -150,6 +150,9 @@ type Claimed struct {
 type Config struct {
 	// Slots is how many turns run here at once.
 	Slots int
+	// Outage is how long the host may be out of reach while it runs a call, 10
+	// minutes by default.
+	Outage time.Duration
 	// LargeStates is how many bytes the states of several large turns may have
 	// together, or 0 for any number. A larger one runs without another beside it.
 	LargeStates int
@@ -194,6 +197,9 @@ type Engine struct {
 }
 
 func New(l *ledger.Ledger, c Config) *Engine {
+	if c.Outage == 0 {
+		c.Outage = outageTime
+	}
 	c.Now = orFunc(c.Now, time.Now)
 	c.NewID = orFunc(c.NewID, rand.Text)
 	c.Mark = orFunc(c.Mark, func() string {

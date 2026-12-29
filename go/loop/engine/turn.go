@@ -349,6 +349,10 @@ func (t *turn) resume(ctx context.Context) error {
 	}
 	// Nobody knows what became of a request that the last worker made.
 	t.asked("unknown", nil, nil)
+	if t.claim.Crashes > 0 && t.Reply == nil {
+		// The step starts over, and may fail as often as the first time.
+		t.Failed = 0
+	}
 	if (t.incomplete || t.claim.Crashes >= ledger.MaxCrashes) && t.Next != ending {
 		return t.giveUp(ctx)
 	}

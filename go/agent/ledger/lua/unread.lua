@@ -3,6 +3,5 @@
 if not owned(ARGV[1], ARGV[2]) then return {"stale"} end
 local times = redis.call("HINCRBY", head, "unread", 1)
 set("token", "", "leaseUntil", 0, "worker", "")
-if number("stop") > 0 then wake(now)
-else wake(now + math.min(60000, 1000 * 2 ^ math.min(times - 1, 10))) end
+wake(now + soon(math.min(60000, 1000 * 2 ^ math.min(times - 1, 10))))
 return {"ok", times}

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import StreamGateway
 import StreamLink
@@ -509,10 +510,15 @@ private final class SomeoneHere: @unchecked Sendable {
 private final class BundledTestWindows: @unchecked Sendable {
   let bundleId = "com.lobehub.test.sound-\(UUID().uuidString.prefix(6).lowercased())"
   let windows: TestWindows
-  private let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lh-app-\(UUID().uuidString.prefix(6))")
+  private let dir: URL
+  let app: URL
 
-  init() throws {
-    let app = dir.appendingPathComponent("Sound Probe.app")
+  init(installed: Bool) throws {
+    // Launch Services won't resolve applications inside the system temporary directory by ID.
+    let root = installed ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+                         : FileManager.default.temporaryDirectory
+    dir = root.appendingPathComponent("lh-app-\(UUID().uuidString)")
+    app = dir.appendingPathComponent("Sound Probe.app")
     try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
     let binary = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent(".build/debug/LobeHubTestWindows")
@@ -523,13 +529,13 @@ private final class BundledTestWindows: @unchecked Sendable {
   }
 
   func stop() {
-    windows.stop()
+    if windows.process.isRunning { windows.stop() }
     try? FileManager.default.removeItem(at: dir)
   }
 }
 
-@Test func anAppsSoundGoesToThatAppsProxyOnly() async throws {
-  let probe = try BundledTestWindows()
+private func withProxyPair(installed: Bool = false, _ body: (BundledTestWindows, UInt32, FrameSocket, Received, FrameSocket, Received) async throws -> Void) async throws {
+  let probe = try BundledTestWindows(installed: installed)
   defer { probe.stop() }
   let w1 = UInt32(try #require(probe.windows.ids.first))
   let relay = FakeRelay()
@@ -554,7 +560,6 @@ private final class BundledTestWindows: @unchecked Sendable {
     app.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false, bundleId: bundle).frame())
     return (app, received)
   }
-  func audio(_ received: Received) -> Int { received.all.filter { if case .audio = $0 { true } else { false } }.count }
   let (a, ra) = try connect("probe-proxy", bundle: probe.bundleId)
   defer { a.close() }
   try await eventually(15) { ra.messages.contains { $0.type == "control-open" } }
@@ -562,13 +567,79 @@ private final class BundledTestWindows: @unchecked Sendable {
   defer { b.close() }
   try await eventually(10) { rb.messages.contains { $0.type == "control-open" } }
   a.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"windows":true}"#.utf8))).frame())
-  a.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"open-window","windowId":\#(w1)}"#.utf8))).frame())
-  try await eventually(15) { windowFrames(ra, w1).contains { $0.key } }
-  // The window's app gets an audio SSRC of its own, named for it.
-  try await eventually(5) {
-    ra.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"app-audio""#) }
+  try await body(probe, w1, a, ra, b, rb)
+}
+
+@Test func anAppsSoundGoesToThatAppsProxyOnly() async throws {
+  try await withProxyPair { _, w1, a, ra, _, rb in
+    func audio(_ received: Received) -> Int { received.all.filter { if case .audio = $0 { true } else { false } }.count }
+    a.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"open-window","windowId":\#(w1)}"#.utf8))).frame())
+    try await eventually(15) { windowFrames(ra, w1).contains { $0.key } }
+    // The window's app gets an audio SSRC of its own, named for it.
+    try await eventually(5) {
+      ra.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"app-audio""#) }
+    }
+    // Its sound (silence, from a silent app) reaches its proxy and not the other app's.
+    try await eventually(10) { audio(ra) > 5 }
+    #expect(audio(rb) == 0)
   }
-  // Its sound (silence, from a silent app) reaches its proxy and not the other app's.
-  try await eventually(10) { audio(ra) > 5 }
-  #expect(audio(rb) == 0)
+}
+
+@Test func launchRepliesReachTheirOwnProxiesEvenWhenTheDesktopListsWindowsMeanwhile() {
+  let session = HelperViewerSession(id: "test", peer: "mac", relayOnly: false)
+  let slow = NSObject(), missing = NSObject(), desktop = NSObject()
+  session.windowsAskers = [(ObjectIdentifier(slow), "slow"), (ObjectIdentifier(missing), "missing"), (ObjectIdentifier(desktop), nil)]
+  #expect(session.takeAsker(for: "missing") == ObjectIdentifier(missing))
+  #expect(session.takeAsker(for: nil) == ObjectIdentifier(desktop))
+  #expect(session.takeAsker(for: "unrelated") == nil)
+  #expect(session.takeAsker(for: "slow") == ObjectIdentifier(slow))
+}
+
+@Test func dockLaunchStartsAWindowOnlySessionAndReportsMissingAppsToTheirOwnProxy() async throws {
+  try await withProxyPair(installed: true) { probe, w1, a, ra, b, rb in
+    func launch(_ socket: FrameSocket, _ bundle: String) {
+      let command = ControlMessage.launchApp(.init(bundleId: bundle))
+      socket.send(ViewerLinkMessage(type: "control", message: JSONObject(StreamProtocol.encode(command))).frame())
+    }
+    func replies(_ received: Received) -> [ControlMessage.Windows] {
+      received.messages.compactMap {
+        guard let data = $0.message?.data, case let .windows(list) = StreamProtocol.parseControl(data) else { return nil }
+        return list
+      }
+    }
+    launch(a, probe.bundleId)
+    try await eventually(10) { !replies(ra).isEmpty }
+    let result = try #require(replies(ra).first)
+    #expect(result.launchBundleId == probe.bundleId)
+    #expect(result.windows.map(\.id) == [Int(w1)])
+    let open = ControlMessage.openWindow(.init(windowId: Int(w1)))
+    a.send(ViewerLinkMessage(type: "control", message: JSONObject(StreamProtocol.encode(open))).frame())
+    try await eventually(15) { windowFrames(ra, w1).contains { $0.key } }
+    launch(b, "com.lobehub.test.other")
+    try await eventually(10) { !replies(rb).isEmpty }
+    #expect(replies(rb).first?.launchFailure == .missing)
+    #expect(replies(ra).count == 1)
+
+    // Leave the temporary app installed, but quit its process. A second launch must return fresh IDs.
+    // The fixture starts its executable directly, bypassing Launch Services.
+    try #require(LSRegisterURL(probe.app as CFURL, true) == noErr)
+    probe.windows.stop()
+    try await eventually(5) { !probe.windows.process.isRunning }
+    defer {
+      for app in NSRunningApplication.runningApplications(withBundleIdentifier: probe.bundleId) { app.terminate() }
+    }
+    launch(a, probe.bundleId)
+    try await eventually(15) { replies(ra).count == 2 }
+    let reopened = try #require(replies(ra).last)
+    #expect(reopened.launchFailure == nil)
+    #expect(!reopened.windows.isEmpty)
+    #expect(!reopened.windows.contains { $0.id == Int(w1) })
+
+    for app in NSRunningApplication.runningApplications(withBundleIdentifier: probe.bundleId) { app.terminate() }
+    try await eventually(5) { NSRunningApplication.runningApplications(withBundleIdentifier: probe.bundleId).isEmpty }
+    try FileManager.default.removeItem(at: probe.app)
+    launch(a, probe.bundleId)
+    try await eventually(10) { replies(ra).count == 3 }
+    #expect(replies(ra).last?.launchFailure == .missing)
+  }
 }

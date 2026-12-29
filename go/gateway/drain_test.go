@@ -27,7 +27,7 @@ func TestDrainRejectsNewWorkAndFinishesAcceptedStreams(t *testing.T) {
 	p := s.publisher(t, s.init)
 	other := s.init
 	other.OperationID = "op2"
-	if _, err := Open(t.Context(), s.url, cfg.ServiceToken, "", other); err == nil {
+	if _, err := Open(t.Context(), s.url, cfg.ServiceToken, "", nil, other); err == nil {
 		t.Fatal("publisher capacity not enforced")
 	}
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
@@ -50,7 +50,7 @@ func TestDrainRejectsNewWorkAndFinishesAcceptedStreams(t *testing.T) {
 	if s.stats()["active_publish_streams"] != 0 || s.stats()["rejected"] < 2 {
 		t.Fatal(s.stats())
 	}
-	if _, err := Open(t.Context(), s.url, cfg.ServiceToken, "", other); err == nil {
+	if _, err := Open(t.Context(), s.url, cfg.ServiceToken, "", nil, other); err == nil {
 		t.Fatal("draining publisher opened")
 	}
 	write(t, browser, request{Type: "heartbeat"})
@@ -61,7 +61,7 @@ func TestRoutingRejectsAWrongRevision(t *testing.T) {
 	cfg := Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys()}
 	cfg.AgentRouteVersion = 2
 	s := replica(t, cfg)
-	if _, err := Open(t.Context(), s.url, cfg.ServiceToken, "", s.init); err == nil {
+	if _, err := Open(t.Context(), s.url, cfg.ServiceToken, "", nil, s.init); err == nil {
 		t.Fatal("old route admitted")
 	}
 	next := s.init
@@ -70,7 +70,7 @@ func TestRoutingRejectsAWrongRevision(t *testing.T) {
 	publish(t, p, "start", event("stream_start", ""))
 	cfg.AgentBridge = &bridge.Config{URL: "ws://127.0.0.1:1", Version: 2, Role: "agent", Token: rand.Text() + rand.Text()}
 	hybrid := replica(t, cfg)
-	if _, err := Open(t.Context(), hybrid.url, cfg.ServiceToken, "", next); err == nil {
+	if _, err := Open(t.Context(), hybrid.url, cfg.ServiceToken, "", nil, next); err == nil {
 		t.Fatal("failed bridge fell back to local")
 	}
 	if hybrid.stats()["retained"] != 0 {

@@ -267,6 +267,8 @@ export default {
     'The connection to the server timed out. This usually indicates a local network problem — please check your network quality, proxy, or VPN settings and try again.',
   'response.RemoteServerDNSFailed':
     'The server address could not be resolved. This usually indicates a local network or DNS problem — please check your network, DNS, or VPN settings and try again.',
+  'response.RemoteServerLocalNetworkDenied':
+    'macOS is keeping LobeHub off the local network this server is on. Turn on LobeHub under System Settings › Privacy & Security › Local Network. If it is already on, restart LobeHub.',
   'response.RemoteServerConnectionRefused':
     'The connection to the server was refused or reset. This usually indicates a local network problem — please check your firewall, proxy, or VPN settings and try again.',
   'response.RemoteServerCertInvalid':

@@ -18,6 +18,7 @@ import { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { internalModelGateway } from '@/server/router-hono/agentLoop';
 import { loopAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
 import { createStandaloneServer } from '@/server/router-hono/standaloneServer';
 import { ToolExecutionService } from '@/server/services/toolExecution';
@@ -48,6 +49,7 @@ beforeAll(async () => {
   deployment = { ...base, AGENT_RUNTIME_WORKER_URL: `http://127.0.0.1:${portOf(worker)}` };
   const answer = createRpcHandler({
     credentials: [{ name: 'agent-runtime', token: 'host' }],
+    routes: [internalModelGateway],
     services: [
       rpcService(HostService, {
         implementation: hostService(db, deployment),

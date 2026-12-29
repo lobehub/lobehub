@@ -7,13 +7,24 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { Code, ConnectError } from '@connectrpc/connect';
 import { buildLlmRelayChannelId, llmRelayChannelScope } from '@lobechat/agent-gateway-client';
 import { countRequestPayloadTokens } from '@lobechat/context-engine';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
 import { and, asc, eq } from 'drizzle-orm';
 import Redis from 'ioredis';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { TopicModel } from '@/database/models/topic';
 import {
@@ -54,6 +65,7 @@ import {
   runProducedMcpCall,
 } from '../../../../../../packages/device-mcp/src';
 import type { HostOperation } from '../host/operation';
+import { ToolHost } from '../host/toolHost';
 import { openAsk } from '../start/ask';
 import { acceptedTurn } from '../start/launch';
 import { openVendor } from '../start/vendor.testHelper';
@@ -356,18 +368,64 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
     expect(await listFollowUps({ db }, scope)).toEqual([]);
   });
 
+  const subAgent = {
+    args: { agentId, description: 'Look it up', instruction: 'Look up the color.' },
+    id: 'call_1',
+    name: 'lobe-agent____callSubAgent',
+  };
+  const activate = {
+    args: { identifiers: ['lobe-agent'] },
+    id: 'call_0',
+    name: 'lobe-activator____activateTools',
+  };
+
+  it('gets the answer of the one sub-agent whose server died while it started it', async () => {
+    const attempts: number[] = [];
+    const { execute } = ToolHost.prototype;
+    const spy = vi.spyOn(ToolHost.prototype, 'execute').mockImplementation(async function* (
+      this: ToolHost,
+      request,
+      signal,
+    ) {
+      const events = execute.call(this, request, signal);
+      if (request.apiName !== 'callSubAgent') return yield* events;
+      attempts.push(JSON.parse(request.runtimeJson).step.attempt);
+      for await (const event of events) {
+        // The sub-agent is stored and runs. Nobody hears of it but the next server.
+        if (attempts.length === 1 && event.kind.case !== 'accepted')
+          throw new ConnectError('The process that ran the tool is gone', Code.Aborted);
+        yield event;
+      }
+    });
+    onTestFinished(() => spy.mockRestore());
+    vendor.plan([
+      { calls: [activate] },
+      { calls: [subAgent] },
+      { text: 'The color is red.' },
+      { text: 'It is red.' },
+    ]);
+    const turnId = await send('Which color is it?');
+    await ended(turnId);
+
+    expect(attempts).toEqual([1, 2]);
+    const runs = await db.select().from(agentOperations).where(eq(agentOperations.userId, userId));
+    expect(runs.map(({ parentOperationId, status }) => [parentOperationId, status])).toEqual(
+      expect.arrayContaining([
+        [null, 'done'],
+        [turnId, 'done'],
+      ]),
+    );
+    expect(runs).toHaveLength(2);
+    expect(vendor.requests).toHaveLength(4);
+    expect(body(3).messages.at(-1)).toMatchObject({
+      content: expect.stringContaining('The color is red.'),
+      role: 'tool',
+    });
+    expect((await rows()).at(-1)!.content).toBe('It is red.');
+  });
+
   it('takes the sub-agent it waits for with it when it is stopped', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
-    const subAgent = {
-      args: { agentId, description: 'Look it up', instruction: 'Look up the color.' },
-      id: 'call_1',
-      name: 'lobe-agent____callSubAgent',
-    };
-    const activate = {
-      args: { identifiers: ['lobe-agent'] },
-      id: 'call_0',
-      name: 'lobe-activator____activateTools',
-    };
     vendor.plan([{ calls: [activate] }, { calls: [subAgent] }, { hold: promise, text: 'Red' }]);
     const turnId = await send('What can you do?');
     await asked(3);

@@ -34,9 +34,9 @@ type Config struct {
 	RouteVersion uint64
 	Cluster      *ClusterConfig
 	// Keys check the tickets of devices and terminals.
-	Keys                                                                              *verify.Verifier
-	CheckpointRedisURL, DeploymentID, HostURL, ServiceToken, ReceiptToken, GrantToken string
-	AllowedOrigins                                                                    []string
+	Keys                                                                *verify.Verifier
+	CheckpointRedisURL, DeploymentID, HostURL, ReceiptToken, GrantToken string
+	AllowedOrigins                                                      []string
 }
 
 type Stats struct{ Devices, Terminals, Dispatches, Receipts, Pending, Unheard uint64 }
@@ -182,13 +182,13 @@ func New(cfg Config) (*Hub, error) {
 	if cfg.Keys == nil {
 		return nil, errors.New("the device gateway has no keys to check tickets with")
 	}
-	keys := []string{cfg.ServiceToken, cfg.ReceiptToken}
+	keys := []string{cfg.ReceiptToken}
 	if cfg.GrantToken != "" {
 		keys = append(keys, cfg.GrantToken)
 	}
 	for i, key := range keys {
 		if len(key) < 32 || strings.TrimSpace(key) != key || slices.Contains(keys[:i], key) {
-			return nil, errors.New("configure distinct gateway, device receipt and grant secrets of at least 32 bytes")
+			return nil, errors.New("configure distinct device receipt and grant secrets of at least 32 bytes")
 		}
 	}
 	peers, err := newReplicas(cfg.Cluster)
@@ -211,11 +211,18 @@ func New(cfg Config) (*Hub, error) {
 	return h, nil
 }
 
-func (h *Hub) Register(m *http.ServeMux) {
+// Routes takes handlers, as http.ServeMux does.
+type Routes interface {
+	HandleFunc(route string, handler func(http.ResponseWriter, *http.Request))
+}
+
+// Register adds what devices and terminals connect to. What LobeHub's other
+// services call goes to internal, which has to know who they are.
+func (h *Hub) Register(m, internal Routes) {
 	routes := map[string]http.HandlerFunc{
 		"GET /ws":                              h.connect,
-		"GET " + rpcPath:                       h.serveWorker,
-		"POST " + presencePath:                 h.presence,
+		"GET " + WorkerPath:                    h.serveWorker,
+		"POST " + OnlinePath:                   h.presence,
 		"POST /loop/v1/devices/{id}/sessions":  h.newSession,
 		"GET /loop/v1/devices/{id}/tasks":      h.nativeTasks,
 		"POST /loop/v1/devices/{id}/heartbeat": h.nativeHeartbeat,
@@ -230,15 +237,19 @@ func (h *Hub) Register(m *http.ServeMux) {
 		routes["POST "+peerPath] = h.peer
 	}
 	for route, handler := range routes {
-		waiting := &h.requests
+		waiting, to := &h.requests, m
 		switch route {
+		case "GET " + WorkerPath:
+			to = internal
+		case "POST " + OnlinePath:
+			// Our own services, which must not wait behind devices.
+			waiting, to = nil, internal
+		case "POST " + peerPath:
+			waiting = nil
 		case "POST /loop/v1/devices/{id}/sessions":
 			waiting = &h.handshakes
-		case "POST " + presencePath, "POST " + peerPath:
-			// Our own services, which must not wait behind devices.
-			waiting = nil
 		}
-		m.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+		to.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			h.mu.Lock()
 			if h.ctx.Err() != nil {
 				h.mu.Unlock()
@@ -295,6 +306,10 @@ func (h *Hub) RedisConnections() (total, idle uint64) {
 	p := h.db.PoolStats()
 	return uint64(p.TotalConns + p.PubSubStats.Active), uint64(p.IdleConns)
 }
+
+// CountNotifications lets a hook see the calls to Redis, so that it can count the
+// workers that could not be told of news.
+func (h *Hub) CountNotifications(hook redis.Hook) { h.db.AddHook(hook) }
 
 func (h *Hub) Stats() Stats {
 	h.mu.Lock()
