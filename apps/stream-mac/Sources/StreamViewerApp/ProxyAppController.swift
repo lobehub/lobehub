@@ -19,6 +19,7 @@ public final class ProxyAppController: NSObject {
   /// Where popped-out windows start (screen points, top left): where they were in the viewer.
   private var anchors: [Int: CGPoint]
   private var started = false
+  private var launch = ProxyLaunch()
   /// Windows the person closed here: a list that still has them (closing takes a moment) does not reopen them.
   private var closedHere: Set<Int> = []
   private var state = ProxyState()
@@ -79,7 +80,31 @@ public final class ProxyAppController: NSObject {
   }
 
   /// The Dock icon was clicked with no window here: bring the app up there (it opens a window).
-  public func reopen() { send(.launchApp(.init(bundleId: bundleId))) }
+  public func reopen() {
+    guard started, launch.begin() else { return }
+    // An explicit Dock click may take back windows previously returned to the desktop.
+    closedHere.removeAll()
+    send(.launchApp(.init(bundleId: bundleId)))
+  }
+
+  private func showFailure(_ failure: ControlMessage.Windows.LaunchFailure) {
+    let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? bundleId
+    let alert = NSAlert()
+    alert.messageText = String(localized: "Couldn’t open “\(name)”")
+    switch failure {
+    case .missing:
+      alert.informativeText = String(localized: "The app couldn’t be found on the other Mac. Check whether it’s still installed there.")
+    case .failed:
+      alert.informativeText = String(localized: "The other Mac couldn’t launch the app. Try opening it directly on that Mac.")
+    case .noWindow:
+      alert.informativeText = String(localized: "There’s no window to stream yet. Open a window on the other Mac, then try again.")
+    case .listFailed:
+      alert.informativeText = String(localized: "Couldn’t get the window list. Check screen recording access on the other Mac.")
+    }
+    alert.addButton(withTitle: String(localized: "Try Again"))
+    alert.addButton(withTitle: String(localized: "Cancel"))
+    if alert.runModal() == .alertFirstButtonReturn { reopen() }
+  }
 
   /// ⌘Q: quits the remote app, then this one.
   public func quitRemote() {
@@ -115,7 +140,12 @@ public final class ProxyAppController: NSObject {
   private func control(_ message: ControlMessage) {
     switch message {
     case let .windows(list):
-      let mine = list.windows.filter { $0.bundleId == bundleId }
+      guard let result = launch.receive(list, for: bundleId) else { return }
+      if let failure = result.failure, fusion.isEmpty {
+        showFailure(failure)
+        return
+      }
+      let mine = result.windows
       closedHere.formIntersection(mine.map(\.id))
       for window in mine where fusion[window.id] == nil && !closedHere.contains(window.id) { open(window.id, title: window.title) }
     case let .windowOpened(opened) where opened.window.bundleId == bundleId:
@@ -231,5 +261,25 @@ struct ProxyState {
     if busy { return String(localized: "Someone is using that Mac: its windows are not brought forward for you") }
     if limited { return String(localized: "No virtual display there: pointing may reach the window in front") }
     return nil
+  }
+}
+
+/// Coalesce repeated Dock clicks until the publisher answers. Older publishers only return
+/// a window list, so an empty result cannot reliably tell us the app was removed.
+struct ProxyLaunch {
+  private var pending = false
+
+  mutating func begin() -> Bool {
+    guard !pending else { return false }
+    pending = true
+    return true
+  }
+
+  mutating func receive(_ list: ControlMessage.Windows, for bundleId: String)
+    -> (windows: [WindowEntry], failure: ControlMessage.Windows.LaunchFailure?)? {
+    guard pending, list.launchBundleId == nil || list.launchBundleId == bundleId else { return nil }
+    pending = false
+    let windows = list.windows.filter { $0.bundleId == bundleId }
+    return (windows, windows.isEmpty ? list.launchFailure ?? .noWindow : nil)
   }
 }

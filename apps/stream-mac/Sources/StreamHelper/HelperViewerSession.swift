@@ -25,8 +25,16 @@ final class HelperViewerSession {
   var windowLinks: [UInt32: Set<ObjectIdentifier>] = [:]
   /// Which window each window stream's SSRC carries (window-stream).
   var ssrcWindow: [UInt32: UInt32] = [:]
-  /// Links waiting for a window list (list-windows, launch-app), in order: each list goes to the next.
-  var windowsAskers: [ObjectIdentifier] = []
+  var windowsAskers: [(link: ObjectIdentifier, bundleId: String?)] = []
+
+  func takeAsker(for bundleId: String?) -> ObjectIdentifier? {
+    // An untagged reply can also come from a publisher predating tagged launches.
+    if let index = windowsAskers.firstIndex(where: { $0.bundleId == bundleId }) {
+      return windowsAskers.remove(at: index).link
+    }
+    guard bundleId == nil, !windowsAskers.isEmpty else { return nil }
+    return windowsAskers.removeFirst().link
+  }
   /// The app each proxy link stands for (open's bundleId), and which audio SSRC is which app's.
   var linkBundles: [ObjectIdentifier: String] = [:]
   var audioBundles: [UInt32: String] = [:]

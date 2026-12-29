@@ -237,15 +237,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       }
     case let .launchApp(app):
       guard hello?.windows == true else { return }
-      // Opening a proxy app from the Dock: the app comes up there, then its windows are listed.
-      withConsent { [self] in
-        guard WindowControl.launch(bundleId: app.bundleId) else {
-          sendError("app_unavailable", "That app is not on the streamed Mac.")
-          sendWindows()
-          return
-        }
-        queue.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.sendWindows() }
-      }
+      withConsent { [self] in resolveLaunch(app.bundleId) }
     default: break
     }
   }
@@ -514,24 +506,66 @@ public final class DesktopPublisher: @unchecked Sendable {
     if !closed { options.onPublishing?(hello?.viewerName ?? "", nil) }
   }
 
-  /// Window titles are the desktop's content: listed only once the desktop is allowed.
-  private func sendWindows() {
-    guard desktopAllowed else {
-      session.sendControl(.windows(.init(windows: [])))
+  /// A Dock launch attaches to existing windows first. Only ask Launch Services once, then
+  /// wait for the app to create a capturable window without blocking the control queue.
+  private func resolveLaunch(_ bundleId: String, attemptsLeft: Int? = nil) {
+    guard !closed, desktopAllowed else { return }
+    let pids = WindowControl.runningPIDs(bundleId: bundleId)
+    let matches: [WindowEntry]
+    do {
+      matches = pids.isEmpty ? [] : try windowList { pids.contains($0.pid) && $0.bundleId == bundleId }.windows
+    } catch {
+      finishLaunch(bundleId, failure: .listFailed)
       return
     }
+    if !matches.isEmpty {
+      finishLaunch(bundleId, windows: matches)
+    } else if let attemptsLeft {
+      guard attemptsLeft > 0 else {
+        finishLaunch(bundleId, failure: .noWindow)
+        return
+      }
+      queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        self?.resolveLaunch(bundleId, attemptsLeft: attemptsLeft - 1)
+      }
+    } else {
+      WindowControl.launch(bundleId: bundleId) { [weak self] failure in
+        self?.queue.async { [weak self] in
+          guard let self, !self.closed else { return }
+          if let failure { self.finishLaunch(bundleId, failure: failure) }
+          else { self.resolveLaunch(bundleId, attemptsLeft: 20) }
+        }
+      }
+    }
+  }
+
+  private func finishLaunch(_ bundleId: String, windows: [WindowEntry] = [], failure: ControlMessage.Windows.LaunchFailure? = nil) {
+    var result = ControlMessage.Windows(windows: windows)
+    result.launchBundleId = bundleId
+    result.launchFailure = failure
+    session.sendControl(.windows(result))
+  }
+
+  /// Window titles are the desktop's content: listed only once the desktop is allowed.
+  private func sendWindows() {
     do {
-      let windows = try LHWindows.list()
-      let display = ScreenCapture.mainDisplayFrame
-      session.sendControl(.windows(.init(windows: windows.map {
-        var entry = Self.entry(app: $0.app, id: Int($0.windowId), title: $0.title, bundleId: $0.bundleId)
-        entry.frame = WindowFrame(x: $0.frame.minX, y: $0.frame.minY, width: $0.frame.width, height: $0.frame.height)
-        return entry
-      }, display: WindowFrame(x: display.minX, y: display.minY, width: display.width, height: display.height))))
+      let list = desktopAllowed ? try windowList() : .init(windows: [])
+      session.sendControl(.windows(list))
     } catch {
       session.sendControl(.windows(.init(windows: [])))
       sendError("windows_unavailable", error.localizedDescription)
     }
+  }
+
+  private func windowList(matching include: (LHWindowInfo) -> Bool = { _ in true }) throws -> ControlMessage.Windows {
+    let windows = try LHWindows.list().filter(include)
+    let display = ScreenCapture.mainDisplayFrame
+    let entries = windows.map {
+      var entry = Self.entry(app: $0.app, id: Int($0.windowId), title: $0.title, bundleId: $0.bundleId)
+      entry.frame = WindowFrame(x: $0.frame.minX, y: $0.frame.minY, width: $0.frame.width, height: $0.frame.height)
+      return entry
+    }
+    return .init(windows: entries, display: WindowFrame(x: display.minX, y: display.minY, width: display.width, height: display.height))
   }
 
   static func entry(app: String, id: Int, title: String, bundleId: String? = nil) -> WindowEntry {

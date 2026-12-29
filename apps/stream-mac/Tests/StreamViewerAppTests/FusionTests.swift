@@ -46,3 +46,35 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   #expect(FusionWindow.family(of: 9, parents: parents) == [4, 9])
   #expect(FusionWindow.family(of: 5, parents: parents) == [5])
 }
+
+@Test func dockReopenCoalescesClicksAndAllowsRetryAfterReinstall() {
+  var launch = ProxyLaunch()
+  let first = launch.begin()
+  let repeated = launch.begin()
+  #expect(first)
+  #expect(!repeated)
+  var reply = ControlMessage.Windows(windows: [])
+  reply.launchBundleId = "other"
+  reply.launchFailure = .missing
+  let unrelated = launch.receive(reply, for: "mine")
+  #expect(unrelated == nil)
+  reply.launchBundleId = "mine"
+  let missing = launch.receive(reply, for: "mine")
+  #expect(missing?.failure == .missing)
+  let retry = launch.begin()
+  #expect(retry)
+  let legacy = ControlMessage.Windows(windows: [
+    .init(app: "Other", id: 1, title: "", bundleId: "other"),
+    .init(app: "Mine", id: 2, title: "", bundleId: "mine"),
+  ])
+  let opened = launch.receive(legacy, for: "mine")
+  #expect(opened?.windows.map(\.id) == [2])
+  #expect(opened?.failure == nil)
+}
+
+@Test func anEmptyLegacyWindowListDoesNotImplyUninstall() {
+  var launch = ProxyLaunch()
+  _ = launch.begin()
+  let result = launch.receive(.init(windows: []), for: "mine")
+  #expect(result?.failure == .noWindow)
+}
