@@ -967,4 +967,39 @@ describe('Topic Router Integration Tests', () => {
       expect(hasTopicsAfter).toBe(false); // count !== 0
     });
   });
+
+  describe('importHeteroSessions', () => {
+    const session = {
+      messages: [{ clientId: 'claude-code-u1', content: 'hello', role: 'user' as const }],
+      sessionId: 's1',
+      source: 'claude-code' as const,
+      topicClientId: 'claude-code-session-s1',
+    };
+
+    it('refuses a background sync into an agent that is gone', async () => {
+      const caller = topicRouter.createCaller(createTestContext(userId));
+
+      await expect(
+        caller.importHeteroSessions({ agentId: 'gone', automatic: {}, sessions: [session] }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+      const [created] = await caller.importHeteroSessions({
+        agentId: testAgentId,
+        automatic: {},
+        sessions: [session],
+      });
+      expect(created).toMatchObject({ created: true, insertedMessages: 1 });
+    });
+
+    it('tells a background sync when the topic it follows was deleted', async () => {
+      const caller = topicRouter.createCaller(createTestContext(userId));
+
+      const [result] = await caller.importHeteroSessions({
+        agentId: testAgentId,
+        automatic: { continues: true },
+        sessions: [session],
+      });
+      expect(result).toMatchObject({ created: false, skippedReason: 'trashed' });
+    });
+  });
 });

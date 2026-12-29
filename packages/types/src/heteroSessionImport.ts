@@ -95,8 +95,12 @@ export interface HeteroSessionImportResult {
   insertedThreads: number;
   sessionId: string;
   skippedMessages: number;
-  /** set when the whole session was skipped instead of imported */
-  skippedReason?: 'trashed';
+  /**
+   * Set when the whole session was skipped instead of imported. An automatic import also
+   * skips one that went on in LobeHub (`continued`) and one that already is another
+   * topic (`linked`).
+   */
+  skippedReason?: 'continued' | 'linked' | 'trashed';
   topicId: string;
 }
 

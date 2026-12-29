@@ -274,6 +274,8 @@ export const createRouter = router({
     .input(
       z.object({
         agentId: z.string(),
+        /** Sent by the desktop app's background sync, see `findAutomaticImportSkip`. */
+        automatic: z.object({ continues: z.boolean().optional() }).optional(),
         groupId: z.string().nullish(),
         sessions: z.array(heteroSessionImportPayloadSchema),
       }),
@@ -283,8 +285,13 @@ export const createRouter = router({
         { agentId: input.agentId, groupId: input.groupId },
       ]);
 
+      // Nobody is there to see the topics of an agent that is gone.
+      if (input.automatic && !(await ctx.agentModel.existsById(input.agentId)))
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+
       return ctx.heteroSessionImporterRepo.importSessions({
         agentId: input.agentId,
+        automatic: input.automatic,
         followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
         groupId: input.groupId,
         sessions: input.sessions as HeteroSessionImportPayload[],

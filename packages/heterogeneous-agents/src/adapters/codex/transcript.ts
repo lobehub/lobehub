@@ -104,11 +104,11 @@ export interface ParsedCodexSession {
 }
 
 /**
- * Parse a Codex rollout into normalized import messages.
+ * Parse a Codex rollout (its text, or records already read from it) into normalized import messages.
  * Returns null when the rollout contains no importable conversation.
  */
-export const parseCodexSession = (content: string): ParsedCodexSession | null => {
-  const records = parseJsonlRecords(content);
+export const parseCodexSession = (transcript: string | any[]): ParsedCodexSession | null => {
+  const records = typeof transcript === 'string' ? parseJsonlRecords(transcript) : transcript;
   if (records.length === 0) return null;
 
   const meta = records.find((r) => r.type === 'session_meta')?.payload;
@@ -275,8 +275,10 @@ export const parseCodexSession = (content: string): ParsedCodexSession | null =>
 /**
  * Build the full normalized import payload for a Codex session.
  */
-export const buildCodexImportPayload = (content: string): HeteroSessionImportPayload | null => {
-  const parsed = parseCodexSession(content);
+export const buildCodexImportPayload = (
+  transcript: string | any[],
+): HeteroSessionImportPayload | null => {
+  const parsed = parseCodexSession(transcript);
   if (!parsed) return null;
 
   return {

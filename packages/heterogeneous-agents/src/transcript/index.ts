@@ -1,3 +1,4 @@
+export { CLAUDE_CODE_ENTRYPOINT } from '../adapters/claudeCode/entrypoint';
 export type {
   ParseClaudeCodeOptions,
   ParsedClaudeCodeSession,
@@ -25,4 +26,6 @@ export {
   parseCodexSession,
   parseCodexSessionDigest,
 } from '../adapters/codex/transcript';
+export type { TranscriptHead } from './records';
+export { isProgrammaticSession, readTranscriptHead, slimTranscriptRecord } from './records';
 export { parseJsonlRecords, stripNulDeep, truncateTitle } from './utils';

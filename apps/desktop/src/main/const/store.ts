@@ -38,6 +38,7 @@ export const STORE_DEFAULTS: ElectronMainStore = {
   gatewayKeepAwake: true,
   gatewayWorkspaceEnrollmentsByAccount: {},
   heteroSessionDirPrefs: {},
+  heteroSessionSync: {},
   heteroTracingEnabled: false,
   imessageBridgeConfigs: [],
   lastWorkspaceSlugByAccount: {},

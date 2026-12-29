@@ -5,8 +5,9 @@ import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
+import { isUnderRoot } from '@/modules/heteroSession/files';
 
-import HeteroSessionCtr, { isUnderRoot } from '../HeteroSessionCtr';
+import HeteroSessionCtr from '../HeteroSessionCtr';
 
 const { ipcMainHandleMock, homedirMock } = vi.hoisted(() => ({
   homedirMock: vi.fn(),
@@ -16,6 +17,9 @@ const { ipcMainHandleMock, homedirMock } = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   ipcMain: { handle: ipcMainHandleMock },
 }));
+
+const dirPrefsChanged = vi.fn();
+vi.mock('@/services/heteroSessionSyncSrv', () => ({ default: class {} }));
 
 vi.mock('node:os', async (importOriginal) => {
   const actual: Record<string, unknown> = await importOriginal();
@@ -147,6 +151,7 @@ afterAll(() => {
 
 const storeData: Record<string, any> = { heteroSessionDirPrefs: {} };
 const mockApp = {
+  getService: () => ({ dirPrefsChanged }),
   storeManager: {
     get: vi.fn((key: string, fallback?: any) => storeData[key] ?? fallback),
     set: vi.fn((key: string, value: any) => {
@@ -282,6 +287,8 @@ describe('HeteroSessionCtr', () => {
     it('sets, persists and clears preferences', async () => {
       await controller.setDirPref({ key: 'codex::/repo/main', pref: 'watched' });
       expect(await controller.getDirPrefs()).toEqual({ 'codex::/repo/main': 'watched' });
+      // the background sync leaves ignored directories out
+      expect(dirPrefsChanged).toHaveBeenCalled();
 
       await controller.setDirPref({ key: 'codex::/repo/main', pref: null });
       expect(await controller.getDirPrefs()).toEqual({});

@@ -1,3 +1,7 @@
+import type {
+  HeteroSessionSyncState,
+  HeteroSessionSyncUpdate,
+} from '@lobechat/electron-client-ipc';
 import {
   type HeteroSessionDirPref,
   type HeteroSessionImportPayload,
@@ -34,6 +38,19 @@ class ElectronHeteroSessionService {
 
   async setDirPref(params: { key: string; pref: HeteroSessionDirPref | null }): Promise<void> {
     return this.ipc.heteroSession.setDirPref(params);
+  }
+
+  /** The background sync of this computer's sessions, for the signed-in account. */
+  async getSyncState(): Promise<HeteroSessionSyncState> {
+    return this.ipc.heteroSession.getSyncState();
+  }
+
+  async updateSyncConfig(update: HeteroSessionSyncUpdate): Promise<HeteroSessionSyncState> {
+    return this.ipc.heteroSession.updateSyncConfig(update);
+  }
+
+  async retrySync(): Promise<void> {
+    return this.ipc.heteroSession.retrySync();
   }
 }
 
