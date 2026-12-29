@@ -357,6 +357,17 @@ export default {
   'settings.tab.reply': 'Replies',
   'settings.general.nameDescription': 'Shown in the channel list and at the top of the channel.',
   'settings.general.nameLimit': 'Up to {{count}} characters.',
+  'settings.instructions.title': 'Agent instructions',
+  'settings.instructions.hint':
+    'Every Agent here follows them when it replies, in threads too. All members can read them.',
+  'settings.instructions.readonlyHint':
+    'Set by the channel admins. Every Agent here follows them when it replies, in threads too.',
+  'settings.instructions.placeholder':
+    'For example: always reply in English; open a PR before changing code',
+  'settings.instructions.count': '{{count}} / {{max}}',
+  'settings.instructions.tooLong': 'Too long: {{count}} / {{max}} characters. Shorten it to save.',
+  'settings.instructions.saveFailed': 'The instructions were not saved. Try again.',
+  'settings.instructions.forbidden': 'Only channel admins can change the Agent instructions.',
   'settings.members.description': 'Agents and people who can read and reply in this channel.',
   'settings.reply.instructionsLimit': 'Up to {{count}} characters.',
   'settings.tab.advanced': 'Advanced',
