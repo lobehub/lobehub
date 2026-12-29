@@ -2,15 +2,23 @@ import { runsExternalAgent } from '@lobechat/const';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
+import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
+import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { clientUpgradeMessage } from '../admissionError';
-import { needsClientRelay } from './serverProvider';
 
 type EngineRequest = Pick<
   InternalExecAgentParams,
-  'autoStart' | 'clientCapabilities' | 'functionTools' | 'interactiveStart' | 'loopSource'
+  | 'autoStart'
+  | 'clientCapabilities'
+  | 'functionTools'
+  | 'interactiveStart'
+  | 'llmExecutor'
+  | 'loopSource'
 >;
 type EngineAgent = Pick<RunAgent['agentConfig'], 'agencyConfig' | 'chatConfig'>;
 
@@ -42,6 +50,16 @@ export function unsupportedRequest(
     return 'Graph agents cannot run in this conversation.';
 }
 
+/**
+ * Whether a device can run the models of this engine: clients follow it through a gateway that
+ * hands the calls over, and the one that asks knows them. The previous engine serves the others.
+ */
+function relaysFor({ llmExecutor }: EngineRequest) {
+  const deployment = readLoopDeployment();
+  if (!deployment || !isGoLlmRelayReady(deployment)) return false;
+  return !llmExecutor || llmExecutor.capabilities.includes(GO_LLM_RELAY_CAPABILITY);
+}
+
 interface NewTopic {
   agentConfig: EngineAgent;
   groupId?: string | null;
@@ -66,5 +84,7 @@ export async function startsOnGo(
   if (groupId || !model || !provider) return false;
   if (runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model })) return false;
   if (unsupportedRequest(request, agentConfig) || !(await admitsNewTopics())) return false;
-  return !(await needsClientRelay(owner, provider, shareGate));
+  // A visitor uses what this server reaches.
+  if (shareGate || !(await resolveProviderRelay({ ...owner, provider }))) return true;
+  return relaysFor(request);
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
 	"github.com/lobehub/lobehub/go/loop/transcript"
@@ -57,9 +58,11 @@ type turn struct {
 	clock  *clock
 	// trial is set when the request is only measured.
 	trial *trial
-	// partial is set when some of the state is gone or out of reach. The turn is
+	// incomplete is set when some of the state is gone or out of reach. The turn is
 	// only ended then.
-	partial bool
+	incomplete bool
+	// partial is the newest piece of an answer whose device vanished.
+	partial *provider.Completion
 	// alarm wakes the turn when its parent does not wait any longer.
 	alarm *time.Timer
 	// signaled receives when a signal arrived.
@@ -328,7 +331,7 @@ func (t *turn) resume(ctx context.Context) error {
 	}
 	// Nobody knows what became of a request that the last worker made.
 	t.asked("unknown", nil, nil)
-	if (t.partial || t.claim.Crashes >= ledger.MaxCrashes) && t.Next != ending {
+	if (t.incomplete || t.claim.Crashes >= ledger.MaxCrashes) && t.Next != ending {
 		return t.giveUp(ctx)
 	}
 	if t.claim.Phase == ledger.Parking {
@@ -370,6 +373,9 @@ func (t *turn) abandon() {
 func (t *turn) step(ctx context.Context) error {
 	if t.Stop != nil && t.Next != ending && !t.owes() {
 		return t.halt(ctx)
+	}
+	if t.Next == asking && t.Waiting != nil && t.Waiting.Client != nil {
+		return t.awaitClient(ctx)
 	}
 	switch t.Next {
 	case asking:
@@ -432,7 +438,7 @@ func (t *turn) hear(ctx context.Context) error {
 	if last := t.plan.start.GetLimits().GetStopMs(); last > 0 && t.millis() >= last && t.Stop == nil && t.End == nil {
 		t.Stop = &stopped{Reason: outOfTime, At: last}
 	}
-	if lost && t.Stop == nil && t.End == nil && !t.partial {
+	if lost && t.Stop == nil && t.End == nil && !t.incomplete {
 		return unreadable(errors.New("a message to it is gone"))
 	}
 	return nil
@@ -482,11 +488,16 @@ func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from led
 		}
 	case *loopv1.SignalRequest_Decision:
 		t.Decisions, t.Decided = append(t.Decisions, decided{Part: fmt.Sprintf("%s%08d", decisionPrefix, from.Seq), body: body}), from.Seq
+		t.Executor = orElse(kind.Decision.GetPlan().GetLlmExecutorJson(), t.Executor)
 		if kind.Decision.GetPlan() != nil && t.amend.Model != nil {
 			// The plan knows the model that was chosen before. One that is
 			// chosen from now on counts after it.
 			t.amend.Model = nil
 			return t.keepPlan()
+		}
+	case *loopv1.SignalRequest_ClientReady:
+		if w := t.Waiting; w != nil && w.Client != nil && w.Client.Call == kind.ClientReady.GetCallId() && t.Next == asking {
+			w.Client.Ready, t.Executor = true, orElse(kind.ClientReady.GetLlmExecutorJson(), t.Executor)
 		}
 	case *loopv1.SignalRequest_ToolResult:
 		t.received(kind.ToolResult.GetDispatchId(), body)
@@ -642,7 +653,7 @@ func (t *turn) showAs(kind, answer string, data any) {
 func (t *turn) update(kind, answer string, data any) Update {
 	u := Update{Kind: kind, Answer: answer, Step: max(t.Steps-1, 0), Data: data}
 	if t.Call != nil {
-		u.Call = t.Call.ID
+		u.Call, u.Relay = t.Call.ID, t.Call.Relay
 	}
 	return u
 }

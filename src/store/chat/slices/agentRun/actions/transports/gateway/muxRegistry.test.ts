@@ -71,6 +71,30 @@ describe('muxRegistry', () => {
     expect(shareChatService.issueGatewayUserToken).not.toHaveBeenCalled();
   });
 
+  it('tells the gateway of Go that this tab runs model requests, except as a mere viewer', async () => {
+    vi.mocked(aiAgentService.issueGatewayUserToken).mockResolvedValue({
+      engine: 'go-v1',
+      gatewayUrl: GATEWAY_URL,
+      token: 'jwt',
+    });
+    const said = async (identity: object) => {
+      void getGatewayMux({ gatewayUrl: GATEWAY_URL, ...identity })
+        .connect()
+        .catch(() => {});
+      await flushMicrotasks();
+      return new URL(InertWebSocket.dial.mock.lastCall![0]).searchParams.get('capabilities');
+    };
+    expect(await said({ engine: 'go-v1' })).toBe('go_llm_relay@1');
+    expect(
+      await said({
+        engine: 'go-v1',
+        observedOperationId: 'op_1798459200000_agt_a_tpc_a_go_0123456789abcdef',
+      }),
+    ).toBeNull();
+    // The previous engine asks every tab.
+    expect(await said({})).toBeNull();
+  });
+
   it('isolates Go credentials from legacy even behind the same reverse proxy', async () => {
     const identity = { engine: 'go-v1' as const, gatewayUrl: GATEWAY_URL };
     vi.mocked(aiAgentService.issueGatewayUserToken).mockResolvedValueOnce({

@@ -42,15 +42,16 @@ Go has the stages in the order of the TypeScript pipeline, but groups them by wh
 
 ## Model calls
 
-| Behavior                                          | TypeScript                                                                                                                        | Go                                                                     |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Effort, thinking and other model parameters       | `packages/mecha/src/modelParams`                                                                                                  | `go/loop/contextengine/modelparams.go`                                 |
-| A protocol: Chat Completions, Responses, Messages | `packages/model-runtime/src/core/protocols`, `packages/model-runtime/src/core/openaiCompatible`                                   | `go/loop/provider`: `openai*.go`, `anthropic*.go`                      |
-| A vendor                                          | `packages/model-runtime/src/providers`                                                                                            | A row in `go/loop/provider/vendors.go`, or a `vendor_*.go` of its own  |
-| Reading streams, usage, costs, errors             | `packages/model-runtime/src/core/streams`, `packages/model-runtime/src/core/usageConverters`, `packages/model-runtime/src/errors` | `go/loop/provider`: `stream_*.go`, `usage.go`, `cost.go`, `failure.go` |
-| Repeating a request, trying the next channel      | the vendors' SDKs, `packages/model-runtime/src/core/RouterRuntime`                                                                | `go/loop/upstream`                                                     |
-| Keys and addresses of users                       | `apps/server/src/modules/ModelRuntime`, `packages/ssrf-safe-fetch`                                                                | `go/loop/upstream`                                                     |
-| Making images smaller                             | `apps/server/src/modules/ModelRuntime/inlineImageNormalizer.ts`                                                                   | `go/loop/picture`                                                      |
+| Behavior                                          | TypeScript                                                                                                                                          | Go                                                                     |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Effort, thinking and other model parameters       | `packages/mecha/src/modelParams`                                                                                                                    | `go/loop/contextengine/modelparams.go`                                 |
+| A protocol: Chat Completions, Responses, Messages | `packages/model-runtime/src/core/protocols`, `packages/model-runtime/src/core/openaiCompatible`                                                     | `go/loop/provider`: `openai*.go`, `anthropic*.go`                      |
+| A vendor                                          | `packages/model-runtime/src/providers`                                                                                                              | A row in `go/loop/provider/vendors.go`, or a `vendor_*.go` of its own  |
+| Reading streams, usage, costs, errors             | `packages/model-runtime/src/core/streams`, `packages/model-runtime/src/core/usageConverters`, `packages/model-runtime/src/errors`                   | `go/loop/provider`: `stream_*.go`, `usage.go`, `cost.go`, `failure.go` |
+| Repeating a request, trying the next channel      | the vendors' SDKs, `packages/model-runtime/src/core/RouterRuntime`                                                                                  | `go/loop/upstream`                                                     |
+| Keys and addresses of users                       | `apps/server/src/modules/ModelRuntime`, `packages/ssrf-safe-fetch`                                                                                  | `go/loop/upstream`                                                     |
+| Making images smaller                             | `apps/server/src/modules/ModelRuntime/inlineImageNormalizer.ts`                                                                                     | `go/loop/picture`                                                      |
+| A model that only a device of the user reaches    | `apps/server/src/modules/AgentRuntime/llmRelay`, used by both engines; `apps/server/src/services/agentRuntime/AgentRuntimeService/clientLlmWait.ts` | `go/loop/engine/relay.go`, `go/loop/provider/relayed.go`               |
 
 ## Devices and live view
 
@@ -64,4 +65,4 @@ Go has the stages in the order of the TypeScript pipeline, but groups them by wh
 
 ## Only in TypeScript, for both engines
 
-`apps/server/src/services/agentLoop` is the side of LobeHub Server for a run in Go: `start` hands a turn over, `host` runs the tools on the server and what follows the end of a turn, `turn` passes on stops, queued messages and approvals.
+`apps/server/src/services/agentLoop` is the side of LobeHub Server for a run in Go: `start` hands a turn over, `host` runs the tools on the server, passes model requests on to a device of the user and does what follows the end of a turn, `turn` passes on stops, queued messages and approvals.

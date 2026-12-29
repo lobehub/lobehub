@@ -80,7 +80,7 @@ func (t *turn) open(ctx context.Context) error {
 			return &unreadError{err}
 		}
 	}
-	t.partial = true
+	t.incomplete = true
 	err := t.claim.OpenHere(ctx)
 	if errors.Is(err, ledger.ErrGone) || err == nil && (t.claim.Skipped[statePart] || t.claim.Skipped[writesPart]) {
 		// The database says what is left of the turn.
@@ -153,7 +153,7 @@ func (t *turn) giveUp(ctx context.Context) error {
 			return err
 		}
 	}
-	if t.partial {
+	if t.incomplete {
 		if err := t.hear(ctx); err != nil {
 			return err
 		}

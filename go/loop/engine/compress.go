@@ -73,10 +73,20 @@ func (t *turn) compress(ctx context.Context) error {
 	}
 	cause := errors.New("some of the history may not be read any more")
 	attempts := rules.SummaryAttempts(*t.Compress, t.model(), t.summarizer(), obj(t.plan.materials.Get("payload")).Get("toolChoice"))
+	away := firstAway
 	for s.Tried < len(attempts) {
 		way := attempts[s.Tried]
 		if s.Reply == nil {
 			completion, failed := t.summarize(ctx, plan, way, messages)
+			if gone := (*hostGoneError)(nil); errors.As(failed, &gone) {
+				if t.goesAgain(gone) {
+					if err = t.hostAway(ctx, &away, gone); err != nil {
+						return err
+					}
+					continue
+				}
+				failed = gone.failed()
+			}
 			if withoutText(completion, failed) {
 				failed = &failure{thrown("Error", rules.EmptySummaryText)}
 			}
@@ -276,7 +286,7 @@ func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules
 		return nil, err
 	}
 	request.StartedAt = t.Now()
-	t.Call = &llmCall{ID: t.NewID(), Started: request.StartedAt.UnixMilli(), Epoch: t.claim.Epoch, Model: way.Model}
+	t.Call = t.name(request.Route, llmCall{ID: t.NewID(), Started: request.StartedAt.UnixMilli(), Epoch: t.claim.Epoch, Model: way.Model}, 1)
 	request.LLMCall = t.Call.ID
 	if err := t.commit(ctx); err != nil {
 		t.Call = nil
@@ -287,6 +297,9 @@ func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules
 		t.asked("completed", completion, nil, "strategy", way.Strategy)
 	} else {
 		t.asked("failed", completion, err, "strategy", way.Strategy)
+	}
+	if gone := (*hostGoneError)(nil); errors.As(err, &gone) {
+		return nil, err
 	}
 	t.Call = nil
 	if err != nil && completion != nil && !errors.Is(err, ErrStopped) {
@@ -302,6 +315,7 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt)
 		t.Usage, t.Cost = next.Usage, next.Cost
 		t.countProgress()
 	}
+	t.BrokenOff = 0
 	took := t.countCompression(s)
 	_, others, err := t.unsummarized(ctx)
 	if err != nil {

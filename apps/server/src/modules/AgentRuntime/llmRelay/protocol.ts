@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { LlmRelayDeadlines } from '@lobechat/agent-gateway-client';
 import {
   CLIENT_LLM_WAIT_CAPABILITY,
+  GO_LLM_RELAY_CAPABILITY,
   LLM_RELAY_CAPABILITY,
   LLM_RELAY_LEASE_HEADER,
 } from '@lobechat/agent-gateway-client';
@@ -21,7 +22,12 @@ import {
  * - `llm_relay:stream:{callId}`   Redis Stream of uploaded batches (`seq`, `body`)
  */
 
-export { CLIENT_LLM_WAIT_CAPABILITY, LLM_RELAY_CAPABILITY, LLM_RELAY_LEASE_HEADER };
+export {
+  CLIENT_LLM_WAIT_CAPABILITY,
+  GO_LLM_RELAY_CAPABILITY,
+  LLM_RELAY_CAPABILITY,
+  LLM_RELAY_LEASE_HEADER,
+};
 
 /** Upper bound of the whole attempt; keeps it inside a 600s step invocation. */
 const MAX_TOTAL_MS = 540_000;
@@ -33,6 +39,19 @@ export const DEFAULT_LLM_RELAY_DEADLINES: LlmRelayDeadlines = {
   idleMs: 60_000,
   totalMs: MAX_TOTAL_MS,
 };
+
+/**
+ * For a caller that no invocation limits. A request may then take as long as the
+ * device keeps answering. Clients set a timer to the total, and a timer cannot
+ * hold more than 2^31 - 1 ms, so this stands for no limit.
+ */
+export const UNLIMITED_LLM_RELAY_DEADLINES: LlmRelayDeadlines = {
+  ...DEFAULT_LLM_RELAY_DEADLINES,
+  totalMs: 24 * 24 * 60 * 60_000,
+};
+
+/** How long the keys of such a call live without a sign of the process that serves it. */
+export const LLM_RELAY_RENEWED_KEY_TTL_MS = 180_000;
 
 /**
  * Room left before the invocation's kill time for cancelling and cleaning up

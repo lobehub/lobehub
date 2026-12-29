@@ -389,6 +389,7 @@ export class GatewayMuxClient {
   private readonly gatewayUrl: string;
   private readonly getToken: () => Promise<string>;
   private readonly clientId: string;
+  private readonly capabilities: string[];
   private readonly clientVersion?: string;
   private readonly autoReconnect: boolean;
   private readonly connectTimeoutMs?: number;
@@ -400,6 +401,7 @@ export class GatewayMuxClient {
     this.gatewayUrl = options.gatewayUrl;
     this.getToken = options.getToken;
     this.clientId = options.clientId ?? randomClientId();
+    this.capabilities = options.capabilities ?? [];
     this.clientVersion = options.clientVersion;
     this.autoReconnect = options.autoReconnect ?? true;
     this.connectTimeoutMs = options.connectTimeoutMs;
@@ -684,6 +686,7 @@ export class GatewayMuxClient {
   private buildWsUrl(token: string): string {
     const params = new URLSearchParams({ token, clientId: this.clientId });
     if (this.clientVersion) params.set('clientVersion', this.clientVersion);
+    if (this.capabilities.length > 0) params.set('capabilities', this.capabilities.join(','));
     const query = params.toString();
     // If the URL already has a ws/wss protocol, use it directly
     if (this.gatewayUrl.startsWith('ws://') || this.gatewayUrl.startsWith('wss://')) {

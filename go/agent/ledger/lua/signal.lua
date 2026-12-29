@@ -111,7 +111,7 @@ if kind == "stop" then
   -- Also when the turn waits to be tried again.
   if number("leaseUntil") <= now and (due(head, "due") or 0) > now then wake(now) end
 end
-if kind == "stop" or kind == "decision" or kind == "result" or kind == "input" then
+if kind == "stop" or kind == "decision" or kind == "result" or kind == "input" or kind == "ready" or kind == "switch" then
   set("wake", seq)
   if phase == "parked" then wake(now) end
 end

@@ -11,7 +11,7 @@ import (
 
 // modelReply is what a model answered, with what the prompt says about it.
 type modelReply struct {
-	Completion *completion `json:"completion"`
+	Completion *savedCompletion `json:"completion"`
 	// Calls are the calls of the reply under the names people know.
 	Calls js.Array `json:"calls,omitempty"`
 	// Offered are the tools the model could call.
@@ -22,19 +22,20 @@ type modelReply struct {
 	Stopped bool `json:"stopped,omitempty"`
 }
 
-// completion is a provider.Completion that can be saved. Its texts can end in
+// savedCompletion is a provider.Completion that can be saved. Its texts can end in
 // the middle of a character, which the encoder of Go would replace.
-type completion provider.Completion
+type savedCompletion provider.Completion
 
-func (c *completion) MarshalJSON() ([]byte, error) {
+func (c *savedCompletion) MarshalJSON() ([]byte, error) {
 	return js.Stringify(js.Obj(
 		"content", c.Content, "thinking", c.Thinking, "contentParts", savedParts(c.ContentParts), "reasoningParts", savedParts(c.ReasoningParts),
 		"toolCalls", append([]any{}, boxed(c.ToolCalls)...), "usage", objectOrNil(c.Usage), "speed", objectOrNil(c.Speed), "grounding", objectOrNil(c.Grounding),
 		"finishReason", c.FinishReason, "reasoning", objectOrNil(c.Reasoning), "cacheSeconds", c.CacheSeconds, "answerFromThinking", c.AnswerFromThinking,
+		"usageEstimated", c.UsageEstimated,
 	)), nil
 }
 
-func (c *completion) UnmarshalJSON(data []byte) error {
+func (c *savedCompletion) UnmarshalJSON(data []byte) error {
 	value, err := js.Parse(string(data))
 	if err != nil {
 		return err
@@ -48,6 +49,7 @@ func (c *completion) UnmarshalJSON(data []byte) error {
 	c.Usage, c.Speed, c.Grounding, c.Reasoning = obj(from.Get("usage")), obj(from.Get("speed")), obj(from.Get("grounding")), obj(from.Get("reasoning"))
 	c.CacheSeconds, _ = from.Get("cacheSeconds").(float64)
 	c.AnswerFromThinking = from.Get("answerFromThinking") == true
+	c.UsageEstimated = from.Get("usageEstimated") == true
 	return nil
 }
 
@@ -69,7 +71,7 @@ func partsOf(value any) (out []provider.Part) {
 // replyOf is a completion with what the next worker could not find out again.
 func (t *turn) replyOf(p *prompt, c *provider.Completion, stopped bool) *modelReply {
 	return &modelReply{
-		Completion: (*completion)(c), Calls: js.Array(named(t.Names, c.ToolCalls, p, obj(t.plan.tools.Get("executorMap")))),
+		Completion: (*savedCompletion)(c), Calls: js.Array(named(t.Names, c.ToolCalls, p, obj(t.plan.tools.Get("executorMap")))),
 		Offered: p.offer.Names(), Accounting: p.accounting, Replays: p.replays, Stopped: stopped,
 	}
 }

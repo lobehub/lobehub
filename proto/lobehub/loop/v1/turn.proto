@@ -43,6 +43,9 @@ message StartRequest {
   repeated string features = 15;
   // Some hook of the run wants to hear about every step.
   bool step_events = 16;
+  // The client that can call models for the run, as it declared itself. Go hands
+  // it back with every such call.
+  string llm_executor_json = 17;
 }
 
 message GatewayRoute {

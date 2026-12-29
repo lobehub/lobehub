@@ -109,7 +109,7 @@ func (p *player) play(ctx context.Context) error {
 	e := engine.New(turns, engine.Config{
 		Slots: 1, Store: p.rows, Host: p, Device: p, Models: p, Access: p, Snapshots: p, Names: rules.ParseToolNames(p.in.names), Log: log,
 		Now: p.now, NewID: func() string { return p.nextID("id_%d") }, Mark: func() string { return p.nextID("%024x") },
-		RowID: p.rowID, Idle: p.idle, After: p.after,
+		RowID: p.rowID, Idle: p.idle, After: p.after, Recorded: true,
 	})
 
 	started, err := p.service.Start(ctx, p.in.start)
@@ -470,6 +470,12 @@ func (p *player) Call(ctx context.Context, request *engine.Request, _ func(provi
 		return c.completion, c.failure
 	}
 	return c.completion, nil
+}
+
+// RelayModelCall is never asked for, because the engine is told that Call has
+// the answers of devices as well.
+func (p *player) RelayModelCall(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+	return errors.New("a recording has no devices")
 }
 
 // ExecuteTool answers a call. The recording has one result for a call, however

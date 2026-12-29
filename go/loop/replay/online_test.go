@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -81,6 +82,10 @@ func (o *online) Call(_ context.Context, r *engine.Request, _ func(provider.Even
 		return nil, c.failure
 	}
 	return c.completion, nil
+}
+
+func (o *online) RelayModelCall(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+	return errors.New("no devices here")
 }
 
 func (o *online) ExecuteTool(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
