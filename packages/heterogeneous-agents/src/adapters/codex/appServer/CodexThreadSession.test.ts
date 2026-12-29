@@ -805,6 +805,59 @@ describe('CodexThreadSession', () => {
     expect(statuses).toEqual(['starting', 'closed']);
   });
 
+  it('skips a prompt stopped during thread startup and reuses the thread for the next prompt', async () => {
+    const harness = createClientHarness({ delayThreadStart: true });
+    const { events, run, session, statuses } = createSession(harness);
+    const running = run('operation-1', 'cancel me');
+    await vi.waitFor(() =>
+      expect(harness.requests.some(({ method }) => method === 'thread/start')).toBe(true),
+    );
+
+    await session.interrupt();
+    harness.resolveThreadStart();
+    await running;
+
+    expect(harness.requests.map(({ method }) => method)).toEqual(['thread/start']);
+    expect(statuses).toEqual(['starting', 'idle']);
+    expect(events).toEqual([
+      expect.objectContaining({
+        data: { reason: 'interrupted' },
+        operationId: 'operation-1',
+        type: 'agent_runtime_end',
+      }),
+    ]);
+
+    await run('operation-2', 'continue');
+    expect(harness.requests.map(({ method }) => method)).toEqual(['thread/start', 'turn/start']);
+    expect(harness.requests.at(-1)?.params).toMatchObject({
+      input: [{ text: 'continue' }],
+      threadId: 'thread-1',
+    });
+    session.close();
+  });
+
+  it('does not let the host replay a stopped prompt through exec when startup fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const harness = createClientHarness({ delayThreadStart: true, malformedThreadStart: true });
+    const { events, run, session, statuses } = createSession(harness);
+    const running = run('operation-1', 'cancel me');
+    await vi.waitFor(() =>
+      expect(harness.requests.some(({ method }) => method === 'thread/start')).toBe(true),
+    );
+
+    await session.interrupt();
+    harness.resolveThreadStart();
+
+    // The host falls back to exec only when the run rejects.
+    await expect(running).resolves.toBeUndefined();
+    expect(statuses).toEqual(['starting', 'idle']);
+    expect(events).toEqual([
+      expect.objectContaining({ data: { reason: 'interrupted' }, type: 'agent_runtime_end' }),
+    ]);
+    session.close();
+    consoleError.mockRestore();
+  });
+
   it('interrupts the active turn through turn/interrupt', async () => {
     const harness = createClientHarness({ autoComplete: false });
     const { events, run, session } = createSession(harness);
