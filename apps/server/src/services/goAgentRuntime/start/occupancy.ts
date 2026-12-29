@@ -61,12 +61,13 @@ export async function lockTopic(
   // A child goes on with the round of its parent, whatever was chosen since.
   if (params.turnSource?.kind !== 'child') {
     const choice = chooseTopicHarness(setting, topic);
-    if (choice.harness !== 'go-v1')
+    // Nor does a round that was reserved here before that, which its id tells for good.
+    if (choice.harness !== 'go-v1' && !params.reservedOperationId)
       throw new TRPCError({
         code: 'CONFLICT',
         message: 'The engine of the conversation changed. Retry this send.',
       });
-    if (metadata?.harness !== 'go-v1')
+    if (choice.harness === 'go-v1' && metadata?.harness !== 'go-v1')
       await topicModel.recordHarness(appContext!.topicId!, roundOf(choice, topic.agentId));
   }
   if (!mainSpine) return;

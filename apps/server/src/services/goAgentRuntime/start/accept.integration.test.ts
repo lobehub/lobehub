@@ -959,6 +959,19 @@ describe('a turn whose operation was written before', () => {
     });
   });
 
+  it('starts although the topic was switched back since, and leaves that choice', async () => {
+    await bindTopic({ trigger: 'channel' });
+    await reserve();
+    const change = { at: new Date().toISOString(), by: userId, source: 'user' as const };
+    await topicModel.switchHarness(topicId, 'legacy', change);
+    await expect(send(reserved)).resolves.toMatchObject({ operationId });
+    const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
+    expect(topic.metadata?.harnessUpgrade).toMatchObject({ to: 'legacy' });
+    await expect(send({ ...inTopic, commandId: 'next' })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+  });
+
   it.each([
     ['ended', { status: 'interrupted' }],
     ['belongs to another topic', { topicId: null }],

@@ -84,6 +84,8 @@ export const roundOf = (choice: HarnessChoice, agentId?: string | null): RoundHa
 type Judge = (
   topic: TopicEngineFacts,
   options?: {
+    /** The setting of the agent, for a caller that learns it only under the lock. */
+    setting?: AgentHarnessSetting | null;
     /** For a round in a thread, which has a branch of its own. */
     threadRanOnGo?: boolean;
   },
@@ -98,8 +100,8 @@ type Judge = (
  */
 export async function engineJudge(setting?: AgentHarnessSetting | null): Promise<Judge> {
   const closed = await newTopicsClosed();
-  return (topic, { threadRanOnGo } = {}) => {
-    const choice = chooseTopicHarness(setting, topic);
+  return (topic, { setting: given = setting, threadRanOnGo } = {}) => {
+    const choice = chooseTopicHarness(given, topic);
     const chosen = { choice, engine: choice.harness, round: roundOf(choice, topic.agentId) };
     if (choice.harness !== 'go-v1' || !closed) return chosen;
     if (closed === 'switch_unreadable' && (threadRanOnGo ?? ranOnGo(topic.metadata))) return chosen;
@@ -111,7 +113,7 @@ export async function engineJudge(setting?: AgentHarnessSetting | null): Promise
 export async function nextEngineOf(
   db: LobeChatDatabase,
   topic: TopicEngineFacts,
-  { setting, ...options }: { setting?: AgentHarnessSetting | null; threadRanOnGo?: boolean } = {},
+  { setting, ...options }: Parameters<Judge>[1] = {},
 ): Promise<NextEngine> {
   const known =
     setting === undefined && !topic.groupId ? await readHarnessSetting(db, topic.agentId) : setting;

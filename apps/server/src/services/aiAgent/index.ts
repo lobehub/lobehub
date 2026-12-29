@@ -99,7 +99,7 @@ import {
 } from './pipeline/groupMemberApproval';
 import { resolveNewThread } from './pipeline/newThread';
 import { createGroupAgentTopic, type PrecreatedTopicDeps } from './pipeline/precreatedTopic';
-import { resolveRunEngine, type RunEngine } from './pipeline/runEngine';
+import { resolveRunEngine, type RunEngine, startsReservedOnGo } from './pipeline/runEngine';
 import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
 import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
@@ -657,7 +657,7 @@ export class AiAgentService {
       );
       // Go owns admission, thread creation and interruption. A retry must
       // reach its receipt before any legacy reservation or supersession.
-      if (topic && (await concernsGo(this.db, topic))) {
+      if (topic && (startsReservedOnGo(inputParams) || (await concernsGo(this.db, topic)))) {
         const { signal } = inputParams;
         const run = await resolveRunEngine(this.execAgentTurnDeps, inputParams, {
           runFacts,

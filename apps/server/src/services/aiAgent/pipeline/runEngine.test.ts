@@ -376,6 +376,22 @@ describe('resolveRunEngine', () => {
     });
   });
 
+  it('starts what was reserved on the Go engine there, whatever was chosen since', async () => {
+    const reservedOperationId = `op_1798459200000_agt_a_tpc_b_go_${'a'.repeat(32)}`;
+    const back = { at: '2026-12-29T00:00:00.000Z', by: 'u', source: 'user', to: 'legacy' };
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({
+      model: 'gpt-4o',
+      topic: { metadata: { harness: 'go-v1', harnessUpgrade: back } },
+    } as never);
+    expect(await engineOf({})).toBe('legacy');
+    expect(await engineOf({ reservedOperationId })).toBe('go-v1');
+    vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
+    expect(await engineOf({ reservedOperationId })).toBe('go-v1');
+    // Without the engine there is nobody else to run it.
+    vi.unstubAllEnvs();
+    expect(await engineOf({ reservedOperationId })).toBe('legacy');
+  });
+
   it('gives a bound topic back only when it was created ahead of a turn that Go cannot run', async () => {
     const old = { interactiveStart: true };
     expect(await engineOf(old)).toBe('go-v1');

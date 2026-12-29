@@ -79,6 +79,12 @@ const goesOnWithLegacy = ({
   isAnswer(params as InternalExecAgentParams) ||
   [parentOperationId, reservedOperationId].some((id) => id && !isGoOperation(id));
 
+/** Whether a run starts an operation that was reserved on the Go engine, which this server has. */
+export const startsReservedOnGo = ({
+  reservedOperationId,
+}: Pick<InternalExecAgentParams, 'reservedOperationId'>) =>
+  !!reservedOperationId && isGoOperation(reservedOperationId) && !!readGoAgentRuntimeDeployment();
+
 /**
  * Resolve the agent of a run and the engine that executes it.
  *
@@ -149,6 +155,9 @@ export const resolveRunEngine = async (
       !topic.agentId || topic.agentId === resolvedAgentId
         ? (agentConfig.chatConfig ?? null)
         : ((await readHarnessSetting(db, topic.agentId)) ?? null);
+    const onGo: RunEngine = { agent, engine: 'go-v1', replayOnly: false, setting };
+    // So does a round that was given to the Go engine and waited for its device or its Channel.
+    if (startsReservedOnGo(params)) return onGo;
     const next = await nextEngineOf(db, topic, {
       setting,
       threadRanOnGo:
@@ -157,7 +166,6 @@ export const resolveRunEngine = async (
           : undefined,
     });
     if (next.engine === 'go-v1') {
-      const onGo: RunEngine = { agent, engine: 'go-v1', replayOnly: false, setting };
       const isMovedByAgent = next.choice.by === 'agent' && topic.metadata?.harness !== 'go-v1';
       if (isMovedByAgent) {
         if ((await judged()) === 'chosen') return onGo;
