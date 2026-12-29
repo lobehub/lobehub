@@ -101,15 +101,17 @@ func TestARelayedCallEndsWithItsReader(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	text := ""
-	err := serve(t, f).RelayModelCall(ctx, &loopv1.RelayModelCallRequest{PayloadJson: large}, func(e *loopv1.RelayModelCallEvent) error {
+	text, heard := "", ""
+	c := serve(t, f)
+	c.Called = func(method string, _ time.Duration, err error) { heard = method + " " + connect.CodeOf(err).String() }
+	err := c.RelayModelCall(ctx, &loopv1.RelayModelCallRequest{PayloadJson: large}, func(e *loopv1.RelayModelCallEvent) error {
 		text = e.GetChunks().GetChunks()[0].GetDataJson()
 		cancel()
 		return nil
 	})
 	<-over
-	if connect.CodeOf(err) != connect.CodeCanceled || text != large || f.seen[0] != "Bearer secret" {
-		t.Fatalf("%v, %d bytes, %v", err, len(text), f.seen)
+	if connect.CodeOf(err) != connect.CodeCanceled || text != large || f.seen[0] != "Bearer secret" || heard != "RelayModelCall canceled" {
+		t.Fatalf("%v, %d bytes, %v, %s", err, len(text), f.seen, heard)
 	}
 }
 

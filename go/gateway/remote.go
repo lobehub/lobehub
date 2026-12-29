@@ -73,6 +73,8 @@ func (s *Server) forwardPublisher(ctx context.Context, ws *websocket.Conn, versi
 			stream.Close()
 		}
 	}()
+	seen := broadcast{authority: "edge"}
+	defer seen.over()
 	for {
 		wait := publisherIdle
 		if stream == nil {
@@ -105,16 +107,21 @@ func (s *Server) forwardPublisher(ctx context.Context, ws *websocket.Conn, versi
 				return ""
 			}) != "" {
 				err = bridge.ErrProtocol
+				break
 			}
+			seen.open(init)
 		case stream != nil && f.Init == nil && (f.Type == "publish" || f.Type == "end") && validID(f.EventID):
 			err = stream.Call(send, "batch", []frame{f}, nil)
 		default:
 			err = bridge.ErrProtocol
 		}
 		cancel()
+		code := ""
 		if err != nil {
-			reply = response{Type: "reject", Code: "bridge_rejected"}
+			code = "bridge_rejected"
+			reply = response{Type: "reject", Code: code}
 		}
+		seen.heard(f, code)
 		write, done := context.WithTimeout(ctx, writeTimeout)
 		writeErr := wsjson.Write(write, ws, reply)
 		done()

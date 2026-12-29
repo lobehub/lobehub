@@ -155,3 +155,34 @@ func TestAWorkerThatFailsCountsAtOnce(t *testing.T) {
 		t.Fatalf("waits %ds", left)
 	}
 }
+
+// Orphan tells a turn that lost its worker from one that was handed over, also
+// when it had to wait before it could be claimed.
+func TestATurnThatLostItsWorkerIsAnOrphan(t *testing.T) {
+	f := setup(t)
+	l := New(f.db, Config{Deployment: f.dep, Worker: "w", Waits: []time.Duration{0, time.Hour, time.Hour}})
+	is := func(c *Claim, want bool) *Claim {
+		t.Helper()
+		if c.Orphan != want {
+			t.Fatalf("orphan: %t, want %t", c.Orphan, want)
+		}
+		return c
+	}
+	f.start(l, "t")
+	is(f.claimed(l), false)
+	f.lose(l, "t")
+	is(f.claimed(l), true)
+	f.lose(l, "t")
+	if f.next(l) != nil {
+		t.Fatal("claimed at once")
+	}
+	f.dueAt(l, "due", "t", 1)
+	c := is(f.claimed(l), true)
+	f.ok(c.Release(f.ctx, 0, false))
+	c = is(f.claimed(l), false)
+	f.ok(c.Broke(f.ctx))
+	f.dueAt(l, "due", "t", 1)
+	c = is(f.claimed(l), true)
+	f.ok(c.Excuse(f.ctx))
+	is(f.claimed(l), true)
+}

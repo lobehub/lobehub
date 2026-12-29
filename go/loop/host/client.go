@@ -28,6 +28,14 @@ type Client struct {
 	host    loopv1connect.HostServiceClient
 	token   string
 	silence time.Duration
+	// Called hears of every call that ended, unless it is nil.
+	Called func(method string, took time.Duration, err error)
+}
+
+func (c *Client) called(method string, started time.Time, err error) {
+	if c.Called != nil {
+		c.Called(method, time.Since(started), err)
+	}
 }
 
 // New returns a client for the port of LobeHub Server for internal calls.
@@ -60,7 +68,9 @@ func (c *Client) authorize(ctx context.Context) context.Context {
 }
 
 // ExecuteTool passes on what the host reports until the call has a result.
-func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) (err error) {
+	started := time.Now()
+	defer func() { c.called("ExecuteTool", started, err) }()
 	stream, err := c.host.ExecuteTool(c.authorize(ctx), request)
 	if err != nil {
 		return err
@@ -76,7 +86,9 @@ func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 
 // RelayModelCall passes on what a device of the user answers. The host has the
 // device stop when ctx ends.
-func (c *Client) RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+func (c *Client) RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) (err error) {
+	started := time.Now()
+	defer func() { c.called("RelayModelCall", started, err) }()
 	ctx, hangUp := context.WithCancelCause(ctx)
 	defer hangUp(nil)
 	silent := connect.NewError(connect.CodeUnavailable, errors.New("the host fell silent"))
@@ -101,6 +113,8 @@ func (c *Client) RelayModelCall(ctx context.Context, request *loopv1.RelayModelC
 }
 
 func (c *Client) OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error {
+	started := time.Now()
 	_, err := c.host.OnTurnEvent(c.authorize(ctx), event)
+	c.called("OnTurnEvent", started, err)
 	return err
 }

@@ -4,6 +4,7 @@ import type { SignalResponse } from '@lobechat/proto/loop/signal';
 import { TurnService } from '@lobechat/proto/loop/turn';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { hostCall } from '@/server/utils/loopHostObservation';
 
 /**
  * The text of an error may name an internal address or quote what was sent, and
@@ -29,6 +30,8 @@ export const turnClient = (deployment: LoopDeployment) =>
   createGoClient(TurnService, {
     baseUrl: deployment.AGENT_RUNTIME_WORKER_URL,
     interceptors: [conceal],
+    onCall: (method, ms, error) =>
+      hostCall(method, ms, error === undefined ? 'ok' : Code[ConnectError.from(error).code]),
     timeoutMs: 15_000,
     token: deployment.AGENT_RUNTIME_SERVICE_TOKEN,
   });

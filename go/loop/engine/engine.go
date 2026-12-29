@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
@@ -165,8 +166,10 @@ type Config struct {
 	Recorder    Recorder
 	Names       rules.ToolNames
 	Log         *slog.Logger
-	Now         func() time.Time
-	NewID       func() string
+	// Metrics counts what happens here, unless it is nil.
+	Metrics *metrics.Metrics
+	Now     func() time.Time
+	NewID   func() string
 	// Mark returns 24 random hexadecimal digits.
 	Mark func() string
 

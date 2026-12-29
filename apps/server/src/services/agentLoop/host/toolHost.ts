@@ -8,6 +8,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import type { HostKey } from '@/server/services/redis/loopHost';
 import type { McpInteraction, McpQuestion } from '@/server/services/toolExecution/types';
+import { loopLog } from '@/server/utils/agentLoopLog';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
 import type { ChildLauncher } from './children';
@@ -113,7 +114,7 @@ export class ToolHost {
       if (error instanceof ConnectError) throw error;
       // A tool's own failure is a result. This is a lost database or Redis,
       // and Go would take any other code for a refusal.
-      console.error('[AgentLoop] Cannot serve a tool call', error);
+      loopLog.error('Cannot serve a tool call', { dispatchId: request.dispatchId, error });
       throw new ConnectError('Cannot serve the call now', Code.Unavailable);
     }
   }
@@ -310,7 +311,9 @@ export class ToolHost {
     // but the process does, until the result was handed over.
     holdUntilSettled(
       this.run(execution, call)
-        .catch((error) => console.error('[AgentLoop] Tool call failed', error))
+        .catch((error) =>
+          loopLog.error('Tool call failed', { dispatchId: request.dispatchId, error }),
+        )
         .finally(() => {
           // Not before the reply is kept: whoever waits would take the call for lost.
           over.abort();
@@ -329,7 +332,7 @@ export class ToolHost {
     while (!over.aborted) {
       await store
         .set(aliveKey(id), '1', aliveMs)
-        .catch((error) => console.warn('[AgentLoop] Cannot say that a tool still runs', error));
+        .catch((error) => loopLog.warn('Cannot say that a tool still runs', { error }));
       await wait(beatMs, over);
     }
   }
@@ -344,7 +347,7 @@ export class ToolHost {
     try {
       event = await this.perform(execution, call, startedAt);
     } catch (error) {
-      console.error('[AgentLoop] Tool call failed', error);
+      loopLog.error('Tool call failed', { dispatchId: request.dispatchId, error });
       const message = error instanceof Error ? error.message : String(error);
       event = resultEvent(request.dispatchId, startedAt, {
         aborted: execution.signal.aborted || undefined,
@@ -566,7 +569,7 @@ export class ToolHost {
       try {
         answers = readAnswers(continuation.requests, request.answerJson);
       } catch (error) {
-        console.error('[AgentLoop] Invalid MCP answer', error);
+        loopLog.error('Invalid MCP answer', { dispatchId: request.dispatchId, error });
       }
     if (await readReply(store, id, index)) return;
     const taken = await handAnswer(store, id, continuation.index, { answers, deadlineMs });
@@ -614,7 +617,7 @@ async function untilDone(name: string, work: () => Promise<void>) {
     try {
       return await work();
     } catch (error) {
-      console.error(`[AgentLoop] Cannot ${name} yet`, error);
+      loopLog.error(`Cannot ${name} yet`, { error });
       await wait(delayMs);
     }
   }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/device"
@@ -31,12 +32,14 @@ import (
 	"github.com/lobehub/lobehub/go/loop/devicetool"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/host"
+	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/service"
 	"github.com/lobehub/lobehub/go/loop/store"
 	"github.com/lobehub/lobehub/go/loop/trace"
 	"github.com/lobehub/lobehub/go/loop/upstream"
 	"github.com/lobehub/lobehub/go/loop/view"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 type Config struct {
@@ -61,6 +64,9 @@ type Config struct {
 	// Slots is how many turns run at once.
 	Slots int
 	Log   *slog.Logger
+	// Metrics is where the worker registers what it counts. It makes one of its
+	// own unless it is set.
+	Metrics *observe.Registry
 	// Env looks up the settings that belong to a part, os.LookupEnv unless set.
 	Env func(name string) (string, bool)
 	// recheck replaces trace.Config.Recheck in tests.
@@ -114,11 +120,15 @@ func New(c Config) (*Node, error) {
 	if err := c.check(); err != nil {
 		return nil, err
 	}
+	if c.Metrics == nil {
+		c.Metrics = observe.NewRegistry(observe.Info{Service: "worker", Deployment: c.Deployment, Release: c.Release, Version: c.Version})
+	}
+	counted := metrics.New(c.Metrics.Registerer())
 	recordings, finished, err := trace.FromEnv(func(name string) string { value, _ := c.Env(name); return value })
 	if err != nil {
 		return nil, err
 	}
-	pool, err := OpenDatabase(c.DatabaseURL, c.Slots)
+	pool, err := OpenDatabase(c.DatabaseURL, c.Slots, counted)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +145,8 @@ func New(c Config) (*Node, error) {
 		pool.Close()
 		return nil, err
 	}
+	shared.AddHook(counted.Redis())
+	shared.AddHook(observe.Notifications(c.Metrics.Registerer(), observe.NotifyTurn, observe.NotifyView))
 	worker := rand.Text()
 	kept := ledger.Config{Deployment: c.Deployment, Worker: worker, Release: c.Release, Log: c.Log}
 	if recordings != nil {
@@ -154,6 +166,7 @@ func New(c Config) (*Node, error) {
 		return nil, err
 	}
 	server := host.New(c.RPCURL, c.RPCToken)
+	server.Called = counted.Called
 	snapshots := service.NewSnapshots(shared, c.Deployment)
 	peers := service.NewPeers(shared, c.Deployment, worker, views, c.Log)
 	devices := devicetool.Config{
@@ -161,13 +174,13 @@ func New(c Config) (*Node, error) {
 		Gateway: device.Client{BaseURL: c.GatewayURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret}, Absent: gate.noDevices,
 	}
 	runs := engine.Config{
-		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log,
+		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
 		LargeStates: LargeStates(),
 	}
-	calls := service.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Callers: callers, Log: c.Log}
+	calls := service.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Callers: callers, Log: c.Log, Metrics: counted}
 	n := &Node{cfg: c, redis: shared, sql: pool, turns: turns, views: views, peers: peers}
 	if recordings != nil {
-		if n.traces, err = trace.New(trace.Config{Redis: shared, Deployment: c.Deployment, Recordings: *recordings, Snapshots: *finished, Finished: db.TracePath, Log: c.Log, Recheck: c.recheck}); err != nil {
+		if n.traces, err = trace.New(trace.Config{Redis: shared, Deployment: c.Deployment, Recordings: *recordings, Snapshots: *finished, Finished: db.TracePath, Log: c.Log, Worked: counted.Trace, Recheck: c.recheck}); err != nil {
 			return nil, errors.Join(err, n.Close())
 		}
 		runs.Recorder, calls.Traces = n.traces, n.traces
@@ -175,6 +188,7 @@ func New(c Config) (*Node, error) {
 	n.engine = engine.New(turns, runs)
 	calls.Engine = n.engine
 	n.service = service.New(calls)
+	n.measure(c.Metrics.Registerer())
 	return n, nil
 }
 
@@ -199,7 +213,7 @@ func (c *Config) names() rules.ToolNames {
 
 // OpenDatabase does not connect yet. The address may set pool_max_conns, and
 // default_query_exec_mode for a pooler that knows no prepared statements.
-func OpenDatabase(address string, users int) (*pgxpool.Pool, error) {
+func OpenDatabase(address string, users int, counted *metrics.Metrics) (*pgxpool.Pool, error) {
 	c, err := pgxpool.ParseConfig(address)
 	if address == "" || err != nil {
 		// The cause may quote the password.
@@ -211,6 +225,7 @@ func OpenDatabase(address string, users int) (*pgxpool.Pool, error) {
 	if c.ConnConfig.ConnectTimeout == 0 {
 		c.ConnConfig.ConnectTimeout = 5 * time.Second
 	}
+	c.ConnConfig.Tracer = counted.Database()
 	return pgxpool.NewWithConfig(context.Background(), c)
 }
 
@@ -267,23 +282,21 @@ func (n *Node) Handler() http.Handler {
 	return mux
 }
 
-// metrics are for the port of their own that they get. This one has none.
-func (n *Node) metrics() string {
-	var b strings.Builder
-	gauge := func(name string, value any) {
-		fmt.Fprintf(&b, "# TYPE agent_runtime_worker_%s gauge\nagent_runtime_worker_%s %v\n", name, name, value)
+// measure registers what the parts of this process say about themselves.
+func (n *Node) measure(to prometheus.Registerer) {
+	gauge := func(name, help string, value func() float64) {
+		metrics.Gauge(to, "agent_runtime_worker_"+name, help, value)
 	}
-	draining := 0
-	if n.draining.Load() {
-		draining = 1
-	}
-	pool := n.sql.Stat()
-	gauge("active_turns", n.engine.Running())
-	gauge("slots", n.cfg.Slots)
-	gauge("draining", draining)
-	gauge("database_connections", pool.TotalConns())
-	gauge("database_connections_busy", pool.AcquiredConns())
-	gauge("redis_connections", n.redis.PoolStats().TotalConns)
-	gauge("unheard_notices", n.turns.Unheard())
-	return b.String()
+	gauge("active_turns", "Turns that this process works on.", func() float64 { return float64(n.engine.Running()) })
+	gauge("slots", "Turns that this process can work on at once.", func() float64 { return float64(n.cfg.Slots) })
+	gauge("draining", "1 while this process leaves.", func() float64 {
+		if n.draining.Load() {
+			return 1
+		}
+		return 0
+	})
+	gauge("redis_connections", "Connections to Redis.", func() float64 { return float64(n.redis.PoolStats().TotalConns) })
+	// The name that the previous engine gives this number.
+	metrics.Gauge(to, "lobehub_agent_runs_executing", "Runs that a process works on now.", func() float64 { return float64(n.engine.Running()) })
+	metrics.Pool(to, "agent_runtime_worker", n.sql.Stat)
 }

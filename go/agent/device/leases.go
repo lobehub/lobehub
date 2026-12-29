@@ -86,9 +86,6 @@ func (c *replicas) alias(kind, id string) string {
 	return keys.Of(keys.Device, c.cfg.Deployment, kind, digest([]byte(id)))
 }
 
-// kicks is the channel of a gateway without its ID.
-func (c *replicas) kicks() string { return keys.Of(keys.Device, c.cfg.Deployment, "replace") + ":" }
-
 // kick is what tells a gateway that a session lost its place.
 func (c *replicas) kick(s *session) string {
 	return routeID(s.Target) + ":" + strconv.FormatUint(s.SessionEpoch, 10)
@@ -166,7 +163,7 @@ func (c *replicas) take(s *session) error {
 func (c *replicas) tell(parent context.Context, t Target, hub, epoch string) {
 	ctx, stop := context.WithTimeout(context.WithoutCancel(parent), routeTimeout)
 	defer stop()
-	if err := c.cfg.DB.Publish(ctx, c.kicks()+hub, routeID(t)+":"+epoch).Err(); err != nil {
+	if err := c.cfg.DB.Publish(ctx, keys.Replaced(c.cfg.Deployment, hub), routeID(t)+":"+epoch).Err(); err != nil {
 		c.unheard.Add(1)
 		slog.Warn("cannot tell a gateway that a device connected again", "gateway", hub, "error", err)
 	}
@@ -223,7 +220,7 @@ func (h *Hub) startRoutes() {
 	if c == nil {
 		return
 	}
-	events := c.cfg.DB.Subscribe(h.ctx, c.kicks()+c.cfg.InstanceID)
+	events := c.cfg.DB.Subscribe(h.ctx, keys.Replaced(c.cfg.Deployment, c.cfg.InstanceID))
 	start, stop := context.WithTimeout(h.ctx, routeTimeout)
 	_, _ = events.Receive(start)
 	stop()

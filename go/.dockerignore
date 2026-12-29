@@ -5,6 +5,7 @@
 !gateway/
 !gen/
 !loop/
+!observe/
 !oidc/
 !verify/
 !go.mod

@@ -22,7 +22,8 @@ if token ~= "" then
     avoid = last
     set("avoid", last, "avoidUntil", now + 30000)
   end
-  set("token", "", "draining", "")
+  -- The one that gets it may come later.
+  set("token", "", "draining", "", "orphan", 1)
   if not drained and phase ~= "sealed" then
     -- The owner may live after all and say that it was not to blame.
     set("blamed", token)
@@ -37,10 +38,10 @@ if crashes >= 2 and strained then return {"busy"} end
 -- A turn too large for what is left here waits for a worker with more room. One
 -- that lost too many workers is ended, which takes little.
 if room > 0 and crashes < tonumber(ARGV[8]) and number("size") > room then return {"busy"} end
-local epoch = number("epoch") + 1
+local epoch, orphan = number("epoch") + 1, number("orphan")
 local woken = phase == "parked" and 1 or 0
 if phase == "queued" or phase == "parked" then phase = "running" end
 set("phase", phase, "epoch", epoch, "worker", worker, "release", release, "token", ARGV[3],
-  "leaseUntil", now + ARGV[4], "draining", "", "avoid", "", "avoidUntil", 0)
+  "leaseUntil", now + ARGV[4], "draining", "", "avoid", "", "avoidUntil", 0, "orphan", 0)
 wake(now + ARGV[4])
-return {"ok", phase, epoch, number("rev"), number("seen"), crashes, woken, get("park") or "", get("group") or "", number("size"), get("objects") or "", number("stop") > 0 and 1 or 0}
+return {"ok", phase, epoch, number("rev"), number("seen"), crashes, woken, get("park") or "", get("group") or "", number("size"), get("objects") or "", number("stop") > 0 and 1 or 0, orphan}

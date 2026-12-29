@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -66,7 +67,7 @@ func (s *Service) store(turn, root string, body []byte) {
 			}
 			select {
 			case <-ctx.Done():
-				s.log.Error("a part of a trace could not be stored", "turn", turn, "bytes", len(body), "error", err)
+				s.log.Error("a part of a trace could not be stored", observe.OperationID, turn, "bytes", len(body), "error", err)
 				return
 			case <-time.After(wait):
 			}

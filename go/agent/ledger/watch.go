@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/agenda"
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/fleet"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // LostPart is set in a turn whose execution state is gone.
@@ -218,6 +220,31 @@ func (l *Ledger) Overdue(ctx context.Context, wait time.Duration) (count int, ol
 	return count, oldest, nil
 }
 
+// Load is how much there is to do.
+type Load struct {
+	// Due are turns that no worker has and that could go on, Oldest is how long
+	// the first of them waits.
+	Due    int64
+	Oldest time.Duration
+	// Unfinished are all turns with an execution state, Unconfirmed those with
+	// an event that the host has not confirmed.
+	Unfinished, Unconfirmed int64
+}
+
+func (l *Ledger) Load(ctx context.Context) (Load, error) {
+	due, oldest, err := l.Overdue(ctx, 0)
+	if err != nil {
+		return Load{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	turns, events := l.db.HLen(ctx, l.turns()), l.db.ZCard(ctx, l.book.Key("outbox"))
+	if err := cmp.Or(turns.Err(), events.Err()); err != nil {
+		return Load{}, err
+	}
+	return Load{Due: int64(due), Oldest: oldest, Unfinished: turns.Val(), Unconfirmed: events.Val()}, nil
+}
+
 // Refused lists turns whose oldest event the host did not take that often.
 func (l *Ledger) Refused(ctx context.Context, tries int64, most int64) ([]string, error) {
 	found, err := l.book.Page(ctx, "outbox", 0, most)
@@ -272,7 +299,7 @@ func (l *Ledger) Missing(ctx context.Context, turns []string) ([]string, error) 
 			if err := l.register(ctx, id, text(head[1]), 0); err != nil {
 				return nil, err
 			}
-			l.cfg.Log.Warn("a turn was not on the list of all turns", "turn", id)
+			l.cfg.Log.Warn("a turn was not on the list of all turns", observe.OperationID, id)
 		}
 	}
 	return out, nil

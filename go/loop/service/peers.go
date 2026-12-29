@@ -54,7 +54,7 @@ func NewPeers(db *redis.Client, deployment, worker string, views Views, log *slo
 
 // channel is where a worker gets questions and answers.
 func (p *Peers) channel(worker string) string {
-	return keys.Of(keys.Exec, p.deployment, "view", worker)
+	return keys.Views(p.deployment, worker)
 }
 
 // Run answers the others until ctx ends.

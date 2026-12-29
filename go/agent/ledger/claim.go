@@ -38,6 +38,8 @@ type Claim struct {
 	Crashes int
 	// Woken is set when the turn was parked until now.
 	Woken bool
+	// Orphan is set when the last worker did not give the turn back.
+	Orphan bool
 	// Park identifies the wait that is being entered.
 	Park string
 	// Parts is the saved state once Open has read it. After Loaded only the names
@@ -207,7 +209,7 @@ func (l *Ledger) claim(ctx context.Context, turn string, room Room) (*Claim, str
 		Turn: turn, l: l, token: token, leased: leased, Phase: Phase(text(r[0])), Epoch: uint64(number(r[1])),
 		rev: uint64(number(r[2])), Seen: uint64(number(r[3])), Read: uint64(number(r[3])),
 		Crashes: int(number(r[4])), Woken: number(r[5]) == 1, Park: text(r[6]),
-		Objects: text(r[9]) == "1", Stopping: number(r[10]) == 1,
+		Objects: text(r[9]) == "1", Stopping: number(r[10]) == 1, Orphan: number(r[11]) == 1,
 	}
 	c.size.Store(number(r[8]))
 	return c, text(r[7]), nil

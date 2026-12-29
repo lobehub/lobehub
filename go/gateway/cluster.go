@@ -85,7 +85,7 @@ func newCluster(cfg ClusterConfig) (*cluster, error) {
 	opt.ReadTimeout = cacheDeadline
 	opt.WriteTimeout = cacheDeadline
 	opt.PoolTimeout = cacheDeadline
-	c := &cluster{db: redis.NewClient(opt), deployment: cfg.DeploymentID, channel: keys.Of(keys.Gateway, cfg.DeploymentID, "changed")}
+	c := &cluster{db: redis.NewClient(opt), deployment: cfg.DeploymentID, channel: keys.Changes(cfg.DeploymentID)}
 	for i := range c.workers {
 		c.workers[i] = make(chan notice, 512)
 	}

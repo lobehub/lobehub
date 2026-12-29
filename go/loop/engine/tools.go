@@ -993,9 +993,14 @@ func countsAsRun(r *run) bool { return !r.Refused && !outside(r) }
 // finishCalls adds up a step whose calls are all settled.
 func (t *turn) finishCalls(s *step) {
 	order := make([]int, len(s.Runs))
+	took := 0.0
 	for i, r := range s.Runs {
 		order[r.Order] = i
+		if !outside(r) {
+			took += r.Millis
+		}
 	}
+	t.Metrics.Tools(time.Duration(took * float64(time.Millisecond)))
 	var done []rules.ToolDone
 	var outcomes []rules.ToolOutcome
 	for _, i := range order {

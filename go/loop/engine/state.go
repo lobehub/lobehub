@@ -405,6 +405,9 @@ func (t *turn) freshChange() { t.change = ledger.Change{Set: map[string][]byte{}
 
 // saved follows a successful save.
 func (t *turn) saved() {
+	if t.record != nil && t.claim.Untraced {
+		t.Metrics.TraceGap()
+	}
 	if t.record != nil {
 		t.record.Saved(!t.claim.Untraced)
 	}

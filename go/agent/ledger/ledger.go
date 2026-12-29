@@ -25,6 +25,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/fleet"
 	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -113,7 +114,6 @@ type Ledger struct {
 	others   []fleet.Worker
 	listed   time.Time
 	untraced atomic.Bool
-	unheard  atomic.Uint64
 
 	// clearing removes the objects of finished turns.
 	clearing sync.WaitGroup
@@ -221,7 +221,7 @@ func (l *Ledger) keys(turn string) []string {
 		TraceKeys(l.cfg.Deployment, turn)...)
 }
 
-func (l *Ledger) channel() string { return keys.Of(keys.Exec, l.cfg.Deployment, "signal") }
+func (l *Ledger) channel() string { return keys.Signals(l.cfg.Deployment) }
 
 // run returns the status and the rest of a script's reply. Those come also with
 // agenda.ErrBehind: the change was made, and a list did not follow.
@@ -254,13 +254,9 @@ func (l *Ledger) call(ctx context.Context, turn string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), durable.Timeout)
 	defer cancel()
 	if err := l.db.Publish(ctx, l.channel(), turn).Err(); err != nil {
-		l.unheard.Add(1)
-		l.cfg.Log.Warn("the workers were not told to look at a turn", "turn", turn, "error", err)
+		l.cfg.Log.Warn("the workers were not told to look at a turn", observe.OperationID, turn, "error", err)
 	}
 }
-
-// Unheard counts the times the workers could not be told to look at a turn.
-func (l *Ledger) Unheard() uint64 { return l.unheard.Load() }
 
 func unexpected(status string) error { return fmt.Errorf("execution state: unexpected %q", status) }
 
@@ -394,7 +390,7 @@ func (l *Ledger) Drop(ctx context.Context, turn string) error {
 	}
 	if objects {
 		if err := l.deleteObjects(ctx, turn); err != nil {
-			l.cfg.Log.Warn("the content of a turn stays until it expires", "turn", turn, "error", err)
+			l.cfg.Log.Warn("the content of a turn stays until it expires", observe.OperationID, turn, "error", err)
 		}
 	}
 	if _, _, err = l.try(ctx, dropScript, turn); err != nil {
@@ -451,7 +447,7 @@ func (l *Ledger) clear(ctx context.Context, turn string, failed error) {
 		}
 	}
 	if err = errors.Join(failed, err); err != nil {
-		l.cfg.Log.Warn("a turn that ended is not removed yet", "turn", turn, "error", err)
+		l.cfg.Log.Warn("a turn that ended is not removed yet", observe.OperationID, turn, "error", err)
 	}
 }
 

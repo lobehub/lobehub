@@ -3,7 +3,7 @@
 local phase = get("phase")
 if not phase then return {"missing"} end
 if ARGV[1] == get("token") then
-  set("token", "", "leaseUntil", 0, "worker", "", "draining", "")
+  set("token", "", "leaseUntil", 0, "worker", "", "draining", "", "orphan", 1)
 elseif ARGV[1] == get("blamed") then
   set("blamed", "", "crashes", math.max(0, number("crashes") - 1))
 else

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -294,6 +295,32 @@ func TestTheRecordingGoesOnceTheSnapshotIsThere(t *testing.T) {
 		t.Fatal("not swept")
 	}
 	f.gone(p.id)
+}
+
+// A recording that stays longer than it has to is no trace that is missing, and
+// the numbers and the log tell them apart.
+func TestAFailedCleanupIsToldApart(t *testing.T) {
+	f := setup(t)
+	s := f.service()
+	told := map[string]int{}
+	s.worked = func(work string, _ time.Duration, err error) { told[fmt.Sprint(work, " ", err == nil)]++ }
+	p := f.ended(s, "op_go_1")
+	f.upload(s, p.id)
+	f.store(s, p.id)
+	f.s3.Break(func(s3test.Request) *s3test.Fault { return &s3test.Fault{Status: 500, Code: "InternalError"} })
+	short, cancel := context.WithTimeout(f.ctx, 300*time.Millisecond)
+	defer cancel()
+	if s.ship(short, p.id) == nil {
+		t.Fatal("deleted")
+	}
+	f.s3.Break(nil)
+	f.clean(s, p.id)
+	if want := map[string]int{"upload true": 1, "final true": 1, "clean false": 1, "clean true": 1}; !maps.Equal(told, want) {
+		t.Errorf("told %v", told)
+	}
+	if log := f.log.String(); strings.Contains(log, "stored later") || !strings.Contains(log, `msg="the recording of a trace is deleted later" operationId=op_go_1 work=clean failures=1`) {
+		t.Errorf("logged %s", log)
+	}
 }
 
 func TestAResultAfterTheCleanup(t *testing.T) {
