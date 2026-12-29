@@ -287,4 +287,28 @@ describe('CLI maintenance under systemd', () => {
     child.value.emit('message', { type: 'ready-to-restart' });
     expect(shutdown).toHaveBeenCalledWith(75);
   });
+
+  it('honors pinned server target version in managed mode including rollback below current version', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    const shutdown = vi.fn().mockResolvedValue(undefined);
+    const maintenance = new CliMaintenance({
+      daemon: false,
+      getServerTargetVersion: () => '0.0.1',
+      managed: true,
+      restartArgs: ['connect', '--managed'],
+      shutdown,
+      work: createWork(),
+    });
+
+    const checked = await maintenance.check();
+    expect(checked.latestVersion).toBe('0.0.1');
+
+    await maintenance.restart({ requestId: id, update: true });
+    const written = await readConfig();
+    expect(written.managedOverlay).toMatchObject({
+      pinned: true,
+      version: '0.0.1',
+    });
+    expect(written.operation.targetVersion).toBe('0.0.1');
+  });
 });

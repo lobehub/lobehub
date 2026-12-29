@@ -25,7 +25,10 @@ import { type MaintenanceConfig, writeMaintenanceState } from './maintenanceWork
 import {
   buildManagedInstallCommand,
   buildManagedOverlayConfig,
+  managedCliBaseVersion,
+  managedCliDistTag,
   managedCliEntryPath,
+  readPinnedManagedTargetVersion,
 } from './managedCli';
 import { getLogPath } from './manager';
 import type { WorkKind, WorkQueue } from './workQueue';
@@ -55,6 +58,7 @@ export class CliMaintenance {
   constructor(
     private readonly options: {
       daemon: boolean;
+      getServerTargetVersion?: () => string | undefined;
       managed?: boolean;
       restartArgs: string[];
       shutdown: (exitCode: number) => Promise<void>;
@@ -137,6 +141,22 @@ export class CliMaintenance {
 
   check = async (): Promise<DeviceCliUpdateState> => {
     if (this.options.work.closed) return this.getState();
+    if (this.options.managed) {
+      const pinned = readPinnedManagedTargetVersion(this.options.getServerTargetVersion?.());
+      if (pinned) {
+        this.latestVersion = pinned.version !== cliVersion ? pinned.version : undefined;
+        await rm(this.statePath, { force: true });
+        return this.getState();
+      }
+      const distTag = managedCliDistTag();
+      const latest = await fetchLatestVersion(cliPackageName, distTag);
+      if (!semver.valid(latest))
+        throw new Error('The package registry returned an invalid CLI version.');
+      if (this.options.work.closed) return this.getState();
+      this.latestVersion = latest !== cliVersion ? latest : undefined;
+      await rm(this.statePath, { force: true });
+      return this.getState();
+    }
     const latest = await fetchLatestVersion(cliPackageName, 'latest');
     if (!semver.valid(latest))
       throw new Error('The package registry returned an invalid CLI version.');
@@ -184,9 +204,20 @@ export class CliMaintenance {
       const worker = path.join(this.directory, `${requestId}.mjs`);
       const configPath = path.join(this.directory, `${requestId}.config.json`);
       await copyFile(await this.workerPath(), worker);
+      const pinnedTarget =
+        mode === 'managed'
+          ? readPinnedManagedTargetVersion(this.options.getServerTargetVersion?.())
+          : undefined;
+      const baseVersion = mode === 'managed' ? managedCliBaseVersion() : undefined;
+      const shouldPin =
+        mode === 'managed' &&
+        update &&
+        (Boolean(pinnedTarget) ||
+          semver.lt(operation.targetVersion, cliVersion) ||
+          Boolean(baseVersion && semver.lt(operation.targetVersion, baseVersion)));
       const managedOverlay =
         mode === 'managed' && update
-          ? buildManagedOverlayConfig(operation.targetVersion)
+          ? buildManagedOverlayConfig(operation.targetVersion, { pinned: shouldPin })
           : undefined;
       const config: MaintenanceConfig = {
         entry: managedOverlay

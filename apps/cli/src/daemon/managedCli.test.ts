@@ -9,7 +9,10 @@ import { CONNECT_RETRYABLE_EXIT_CODE } from '../service/connect';
 import {
   activateManagedCliOverlay,
   buildManagedOverlayConfig,
+  MANAGED_CLI_BASE_VERSION_ENV,
+  MANAGED_CLI_DIST_TAG_ENV,
   MANAGED_CLI_REEXEC_ENV,
+  MANAGED_CLI_TARGET_VERSION_ENV,
   ManagedCliAutoUpdater,
   managedCliBinDir,
   managedCliEntryPath,
@@ -47,6 +50,7 @@ if (process.argv[2] === '--version') {
     process.env.TEST_OUT_FILE,
     JSON.stringify({
       argv: process.argv.slice(2),
+      baseVersion: process.env.${MANAGED_CLI_BASE_VERSION_ENV},
       path: process.env.PATH,
       reexec: process.env.${MANAGED_CLI_REEXEC_ENV},
       version: ${JSON.stringify(version)},
@@ -109,8 +113,34 @@ describe('managedCli overlay and handoff', () => {
     expect(result).toEqual({ exitCode: 42, handedOff: true, signal: null });
     const captured = JSON.parse(await readFile(outFile, 'utf8'));
     expect(captured.argv).toEqual(['connect', '--managed']);
+    expect(captured.baseVersion).toBe('0.1.78');
     expect(captured.reexec).toBe('1');
     expect(captured.path.split(path.delimiter)[0]).toBe(managedCliBinDir());
+  });
+
+  it('hands off to a pinned overlay even when older than the base image (fleet rollback)', async () => {
+    const entry = await writeFakeEntry('0.1.70');
+    await activateManagedCliOverlay(buildManagedOverlayConfig('0.1.70', { pinned: true }), entry);
+
+    const outFile = path.join(home, 'rollback-handoff.json');
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: '/usr/local/bin:/usr/bin',
+      TEST_OUT_FILE: outFile,
+    };
+    delete env[MANAGED_CLI_REEXEC_ENV];
+
+    const result = await maybeExecManagedCliOverlay({
+      argv: [process.execPath, '/usr/local/bin/lh', 'connect', '--managed'],
+      currentVersion: '0.1.80',
+      env,
+    });
+
+    expect(result).toEqual({ exitCode: 42, handedOff: true, signal: null });
+    const captured = JSON.parse(await readFile(outFile, 'utf8'));
+    expect(captured.version).toBe('0.1.70');
+    expect(captured.baseVersion).toBe('0.1.80');
+    expect(captured.reexec).toBe('1');
   });
 
   it('retires stale overlay activation when base image is already newer or equal', async () => {
@@ -172,8 +202,8 @@ describe('ManagedCliAutoUpdater', () => {
 
     // First tick: stages 0.1.80 while an agent run is active, does not interrupt it.
     await updater.tick();
-    expect(fetchLatest).toHaveBeenCalledTimes(1);
-    expect(installVersion).toHaveBeenCalledWith('0.1.80');
+    expect(fetchLatest).toHaveBeenCalledWith('latest');
+    expect(installVersion).toHaveBeenCalledWith('0.1.80', { pinned: false });
     expect(shutdown).not.toHaveBeenCalled();
     expect(work.closed).toBe(false);
 
@@ -212,6 +242,106 @@ describe('ManagedCliAutoUpdater', () => {
     await updater.tick();
     expect(installVersion).toHaveBeenCalledTimes(1);
     expect(shutdown).not.toHaveBeenCalled();
+    updater.stop();
+  });
+
+  it('prioritizes server targetCliVersion over env/registry and supports pinned rollback', async () => {
+    const work = new WorkQueue({
+      'agent run': () => 0,
+      shell: () => 0,
+      terminal: () => 0,
+      tunnel: () => 0,
+    });
+    let serverTarget: string | undefined = '0.1.80';
+    const fetchLatest = vi.fn().mockResolvedValue('0.1.99');
+    const installVersion = vi.fn().mockResolvedValue('/tmp/entry.js');
+    const shutdown = vi.fn().mockResolvedValue(undefined);
+
+    const updater = new ManagedCliAutoUpdater({
+      baseVersion: '0.1.78',
+      currentVersion: '0.1.80',
+      env: { [MANAGED_CLI_TARGET_VERSION_ENV]: '0.1.85' },
+      fetchLatest,
+      getServerTargetVersion: () => serverTarget,
+      installVersion,
+      isConnected: () => true,
+      log: () => {},
+      shutdown,
+      work,
+    });
+
+    // Already on server target 0.1.80: does not query registry or install env target.
+    await updater.tick();
+    expect(fetchLatest).not.toHaveBeenCalled();
+    expect(installVersion).not.toHaveBeenCalled();
+    expect(shutdown).not.toHaveBeenCalled();
+
+    // Server rolls back to 0.1.75 (older than both current 0.1.80 and base 0.1.78).
+    serverTarget = '0.1.75';
+    updater.notifyTargetVersionChanged();
+    await vi.waitFor(() => {
+      expect(shutdown).toHaveBeenCalledWith(CONNECT_RETRYABLE_EXIT_CODE);
+    });
+    expect(installVersion).toHaveBeenCalledWith('0.1.75', { pinned: true });
+    updater.stop();
+  });
+
+  it('performs zero-download rollback to base image when target matches baseVersion', async () => {
+    const work = new WorkQueue({
+      'agent run': () => 0,
+      shell: () => 0,
+      terminal: () => 0,
+      tunnel: () => 0,
+    });
+    const installVersion = vi.fn().mockResolvedValue('/tmp/entry.js');
+    const retireOverlay = vi.fn().mockResolvedValue(undefined);
+    const shutdown = vi.fn().mockResolvedValue(undefined);
+
+    const updater = new ManagedCliAutoUpdater({
+      baseVersion: '0.1.78',
+      currentVersion: '0.1.82',
+      getServerTargetVersion: () => '0.1.78',
+      installVersion,
+      isConnected: () => true,
+      log: () => {},
+      retireOverlay,
+      shutdown,
+      work,
+    });
+
+    await updater.tick();
+    expect(installVersion).not.toHaveBeenCalled();
+    expect(retireOverlay).toHaveBeenCalledTimes(1);
+    expect(shutdown).toHaveBeenCalledWith(CONNECT_RETRYABLE_EXIT_CODE);
+    updater.stop();
+  });
+
+  it('honors LOBEHUB_MANAGED_CLI_DIST_TAG and rolls back when the tag moves to an older version', async () => {
+    const work = new WorkQueue({
+      'agent run': () => 0,
+      shell: () => 0,
+      terminal: () => 0,
+      tunnel: () => 0,
+    });
+    const fetchLatest = vi.fn().mockResolvedValue('0.1.79');
+    const installVersion = vi.fn().mockResolvedValue('/tmp/entry.js');
+    const shutdown = vi.fn().mockResolvedValue(undefined);
+
+    const updater = new ManagedCliAutoUpdater({
+      currentVersion: '0.1.82',
+      env: { [MANAGED_CLI_DIST_TAG_ENV]: 'cloud' },
+      fetchLatest,
+      installVersion,
+      isConnected: () => true,
+      log: () => {},
+      shutdown,
+      work,
+    });
+
+    await updater.tick();
+    expect(fetchLatest).toHaveBeenCalledWith('cloud');
+    expect(installVersion).toHaveBeenCalledWith('0.1.79', { pinned: true });
+    expect(shutdown).toHaveBeenCalledWith(CONNECT_RETRYABLE_EXIT_CODE);
     updater.stop();
   });
 });

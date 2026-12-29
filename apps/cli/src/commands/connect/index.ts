@@ -413,6 +413,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // Managed cloud device: identity, server, gateway and credentials all come
   // from the environment the platform injected; the stored login is unused.
   const managed = options.managed ? await startManagedDevice({ debug, error, info }) : undefined;
+  let serverTargetCliVersion = managed?.initialTargetCliVersion;
 
   const unavailableExitCode = options.workspace ? CONNECT_RETRYABLE_EXIT_CODE : undefined;
   let auth = managed ? managed.auth : await resolveToken({ ...options, unavailableExitCode });
@@ -550,6 +551,10 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       connectToken = token.token;
       auth = { ...auth, token: token.token };
       client.updateToken(token.token);
+      if (token.targetCliVersion !== serverTargetCliVersion) {
+        serverTargetCliVersion = token.targetCliVersion;
+        managedAutoUpdater?.notifyTargetVersionChanged();
+      }
       debug('Refreshed the managed device token');
     };
     managed.events.onFatal = (err) => exitManaged(err.message);
@@ -634,6 +639,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const maintenance = new CliMaintenance({
     daemon:
       !!options.daemonChild && !options.serviceChild && process.env.LOBEHUB_CONNECT_SERVICE !== '1',
+    getServerTargetVersion: () => serverTargetCliVersion,
     managed: !!managed,
     restartArgs: buildDaemonArgs(options).slice(1),
     shutdown: (exitCode) => shutdown(exitCode),
@@ -1146,11 +1152,12 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     process.exit(exitCode);
   };
 
-  // On managed cloud devices, stage newer `@lobehub/cli` versions into
-  // `$HOME/.lobehub/managed-cli` in the background and exit cleanly once idle
-  // so `rc-kube` immediately restarts `device-agent` onto the new version.
+  // On managed cloud devices, stage target `@lobehub/cli` versions into
+  // `$HOME/.lobehub/managed-cli` in the background (supporting both upgrades
+  // and fleet-wide rollbacks) and exit cleanly once idle so `rc-kube` restarts.
   const managedAutoUpdater = createManagedCliAutoUpdater({
     client,
+    getServerTargetVersion: () => serverTargetCliVersion,
     log: info,
     managed: !!managed,
     shutdown,

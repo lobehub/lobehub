@@ -151,6 +151,7 @@ describe('independent CLI maintenance worker', () => {
     config.managedOverlay = {
       binDir,
       binNames: ['lh', 'lobe', 'lobehub'],
+      pinned: true,
       pointerPath,
       prefixDir,
       version: '2.0.0',
@@ -167,7 +168,7 @@ describe('independent CLI maintenance worker', () => {
     try {
       await runMaintenanceWorker(config, () => old.kill('SIGTERM'));
       const pointer = JSON.parse(await readFile(pointerPath, 'utf8'));
-      expect(pointer).toMatchObject({ entry, version: '2.0.0' });
+      expect(pointer).toMatchObject({ entry, pinned: true, version: '2.0.0' });
       expect(await readlink(path.join(binDir, 'lh'))).toBe(entry);
       // 1.5.0 (previous) and 2.0.0 (active) stay; 1.0.0 is pruned.
       await expect(readFile(path.join(versionsDir, '1.0.0'))).rejects.toMatchObject({

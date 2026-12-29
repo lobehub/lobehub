@@ -10,6 +10,7 @@ import type { DeviceCliUpdateOperation } from '@lobechat/types';
 export interface ManagedOverlayMaintenanceConfig {
   binDir: string;
   binNames: string[];
+  pinned?: boolean;
   pointerPath: string;
   prefixDir: string;
   version: string;
@@ -73,6 +74,7 @@ async function activateManagedOverlay(overlay: ManagedOverlayMaintenanceConfig, 
 
   const pointer = {
     entry,
+    ...(overlay.pinned ? { pinned: true } : {}),
     updatedAt: new Date().toISOString(),
     version: overlay.version,
   };

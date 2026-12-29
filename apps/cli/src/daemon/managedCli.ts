@@ -17,8 +17,14 @@ const execFileAsync = promisify(execFile);
 
 /** Env guard preventing recursive re-exec if a staged overlay ever reports an unexpected version. */
 export const MANAGED_CLI_REEXEC_ENV = 'LOBEHUB_MANAGED_CLI_REEXEC';
+/** Base runner image CLI version passed across re-exec so rollbacks can return to base with zero download. */
+export const MANAGED_CLI_BASE_VERSION_ENV = 'LOBEHUB_MANAGED_CLI_BASE_VERSION';
 /** Set to `0` to disable background self-updates on managed cloud devices. */
 export const MANAGED_CLI_AUTO_UPDATE_ENV = 'LOBEHUB_MANAGED_CLI_AUTO_UPDATE';
+/** Optional explicit target version (cluster/env pin) for managed cloud devices. Supports rollbacks. */
+export const MANAGED_CLI_TARGET_VERSION_ENV = 'LOBEHUB_MANAGED_CLI_TARGET_VERSION';
+/** Optional npm dist-tag for managed cloud devices (defaults to `latest`, e.g. `cloud`). */
+export const MANAGED_CLI_DIST_TAG_ENV = 'LOBEHUB_MANAGED_CLI_DIST_TAG';
 
 const INITIAL_CHECK_DELAY_MS = 15_000;
 const CHECK_INTERVAL_MS = 30 * 60_000;
@@ -28,9 +34,13 @@ const VERSION_CHECK_TIMEOUT_MS = 30_000;
 
 /** Strict semver token safe to pass as a directory name and npm version specifier. */
 const SAFE_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?$/;
+/** Safe npm dist-tag token (e.g. `latest`, `cloud`, `canary-1`). */
+const SAFE_DIST_TAG_RE = /^[\da-zA-Z][\da-zA-Z._-]{0,63}$/;
 
 export interface ManagedCliPointer {
   entry: string;
+  /** When true, startup handoff honors this version even if it is older than the base runner image. */
+  pinned?: boolean;
   updatedAt?: string;
   version: string;
 }
@@ -38,10 +48,18 @@ export interface ManagedCliPointer {
 export interface ManagedOverlayConfig {
   binDir: string;
   binNames: string[];
+  /** Persist `pinned: true` in pointer.json so rollbacks below the base image survive restart. */
+  pinned?: boolean;
   pointerPath: string;
   prefixDir: string;
   version: string;
   versionsDir: string;
+}
+
+export interface ManagedTargetVersion {
+  pinned: boolean;
+  source: 'env' | 'registry' | 'server';
+  version: string;
 }
 
 export const managedCliRoot = (): string =>
@@ -55,6 +73,32 @@ export const managedCliVersionsDir = (): string => path.join(managedCliRoot(), '
 
 export const isSafeManagedCliVersion = (version: string): boolean =>
   SAFE_SEMVER_RE.test(version) && semver.valid(version) !== null;
+
+export const managedCliDistTag = (env: NodeJS.ProcessEnv = process.env): string => {
+  const raw = env[MANAGED_CLI_DIST_TAG_ENV]?.trim();
+  return raw && SAFE_DIST_TAG_RE.test(raw) ? raw : 'latest';
+};
+
+export const managedCliBaseVersion = (env: NodeJS.ProcessEnv = process.env): string | undefined => {
+  const raw = env[MANAGED_CLI_BASE_VERSION_ENV]?.trim();
+  return raw && isSafeManagedCliVersion(raw) ? raw : undefined;
+};
+
+/** Resolves an explicit server/env pinned CLI target version, if configured and valid semver. */
+export const readPinnedManagedTargetVersion = (
+  serverTargetVersion?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): ManagedTargetVersion | undefined => {
+  const fromServer = serverTargetVersion?.trim();
+  if (fromServer && isSafeManagedCliVersion(fromServer)) {
+    return { pinned: true, source: 'server', version: fromServer };
+  }
+  const fromEnv = env[MANAGED_CLI_TARGET_VERSION_ENV]?.trim();
+  if (fromEnv && isSafeManagedCliVersion(fromEnv)) {
+    return { pinned: true, source: 'env', version: fromEnv };
+  }
+  return undefined;
+};
 
 export const managedCliVersionPrefixDir = (version: string): string => {
   if (!isSafeManagedCliVersion(version)) {
@@ -75,9 +119,13 @@ export const managedCliEntryPath = (
     'index.js',
   );
 
-export const buildManagedOverlayConfig = (version: string): ManagedOverlayConfig => ({
+export const buildManagedOverlayConfig = (
+  version: string,
+  options: { pinned?: boolean } = {},
+): ManagedOverlayConfig => ({
   binDir: managedCliBinDir(),
   binNames: [...CLI_BIN_NAMES],
+  ...(options.pinned ? { pinned: true } : {}),
   pointerPath: managedCliPointerPath(),
   prefixDir: managedCliVersionPrefixDir(version),
   version,
@@ -144,7 +192,7 @@ export const readManagedCliPointer = async (
     return undefined;
   }
   if (!parsed || typeof parsed !== 'object') return undefined;
-  const { entry, updatedAt, version } = parsed as Partial<ManagedCliPointer>;
+  const { entry, pinned, updatedAt, version } = parsed as Partial<ManagedCliPointer>;
   if (typeof version !== 'string' || typeof entry !== 'string') return undefined;
   if (!isSafeManagedCliVersion(version)) return undefined;
   if (!path.isAbsolute(entry)) return undefined;
@@ -153,7 +201,12 @@ export const readManagedCliPointer = async (
   const resolvedEntry = safeRealpath(entry);
   if (!isPathStrictlyInside(resolvedEntry, resolvedVersions)) return undefined;
 
-  return { entry: resolvedEntry, updatedAt, version };
+  return {
+    entry: resolvedEntry,
+    ...(pinned === true ? { pinned: true } : {}),
+    updatedAt,
+    version,
+  };
 };
 
 const isRunningFromManagedOverlay = (
@@ -164,7 +217,8 @@ const isRunningFromManagedOverlay = (
   return isPathStrictlyInside(safeRealpath(entryArg), safeRealpath(versionsDir));
 };
 
-const removeStaleOverlayActivation = async (
+/** Clears `pointer.json` and `bin/*` symlinks so the next start boots directly on the base image. */
+export const retireManagedCliOverlay = async (
   pointerPath = managedCliPointerPath(),
   binDir = managedCliBinDir(),
 ): Promise<void> => {
@@ -195,6 +249,7 @@ export const activateManagedCliOverlay = async (
 
   const pointer: ManagedCliPointer = {
     entry,
+    ...(overlay.pinned ? { pinned: true } : {}),
     updatedAt: new Date().toISOString(),
     version: overlay.version,
   };
@@ -224,13 +279,15 @@ export const activateManagedCliOverlay = async (
 
 /**
  * Installs `version` into the user-writable managed overlay under `$HOME/.lobehub/managed-cli`,
- * verifies `--version` matches, and atomically activates it.
+ * verifies `--version` matches, and atomically activates it. Reuses an already-verified local
+ * version directory (e.g. instant rollback to the retained previous version) without downloading.
  */
 export const installManagedCliVersion = async (
   version: string,
   options: {
     executable?: string;
     packageName?: string;
+    pinned?: boolean;
   } = {},
 ): Promise<string> => {
   if (!isSafeManagedCliVersion(version)) {
@@ -238,7 +295,7 @@ export const installManagedCliVersion = async (
   }
   const executable = options.executable ?? process.execPath;
   const packageName = options.packageName ?? cliPackageName;
-  const overlay = buildManagedOverlayConfig(version);
+  const overlay = buildManagedOverlayConfig(version, { pinned: options.pinned });
   const entry = managedCliEntryPath(version, packageName);
 
   const verifyEntry = async (candidateEntry: string): Promise<boolean> => {
@@ -312,21 +369,22 @@ export interface ManagedOverlayHandoffResult {
 }
 
 /**
- * Hands off `lh connect --managed` to a newer user-space CLI overlay in `$HOME/.lobehub/managed-cli`
- * before opening the gateway connection. When already running from the overlay, prepends its `bin`
- * directory to `process.env.PATH` so child agents and terminals resolve the updated `lh`.
- * When the base image has caught up to or surpassed an older overlay, cleans up the stale pointer.
+ * Hands off `lh connect --managed` to a user-space CLI overlay in `$HOME/.lobehub/managed-cli`
+ * before opening the gateway connection (whenever the overlay is newer than the base image, or
+ * explicitly pinned for fleet rollback). When already running from the overlay, prepends its `bin`
+ * directory to `process.env.PATH` so child agents and terminals resolve the active `lh`.
+ * When the base image has caught up to or surpassed an unpinned overlay, retires the stale pointer.
  */
 export const maybeExecManagedCliOverlay = async (
   options: {
     argv?: string[];
+    binDir?: string;
     currentVersion?: string;
     env?: NodeJS.ProcessEnv;
     executable?: string;
     log?: (message: string) => void;
     pointerPath?: string;
     versionsDir?: string;
-    binDir?: string;
   } = {},
 ): Promise<ManagedOverlayHandoffResult> => {
   if (process.platform === 'win32') return { exitCode: null, handedOff: false, signal: null };
@@ -352,10 +410,16 @@ export const maybeExecManagedCliOverlay = async (
   const pointer = await readManagedCliPointer(pointerPath, versionsDir);
   if (!pointer) return { exitCode: null, handedOff: false, signal: null };
 
-  if (!isNewerVersion(pointer.version, currentVersion)) {
-    // Base runner image is at least as new as the overlay; retire the stale overlay activation
+  if (pointer.version === currentVersion) {
+    // Base runner image already matches the overlay version; retire redundant overlay activation.
+    await retireManagedCliOverlay(pointerPath, binDir);
+    return { exitCode: null, handedOff: false, signal: null };
+  }
+
+  if (!pointer.pinned && !isNewerVersion(pointer.version, currentVersion)) {
+    // Base runner image is newer than an unpinned overlay; retire the stale overlay activation
     // so neither this process nor child shells downgrade to an older overlay binary.
-    await removeStaleOverlayActivation(pointerPath, binDir);
+    await retireManagedCliOverlay(pointerPath, binDir);
     return { exitCode: null, handedOff: false, signal: null };
   }
 
@@ -378,6 +442,7 @@ export const maybeExecManagedCliOverlay = async (
   return await new Promise<ManagedOverlayHandoffResult>((resolve) => {
     const childEnv: NodeJS.ProcessEnv = {
       ...env,
+      [MANAGED_CLI_BASE_VERSION_ENV]: currentVersion,
       [MANAGED_CLI_REEXEC_ENV]: '1',
       ...(existsSync(binDir) ? { PATH: prependPathDir(binDir, env.PATH) } : {}),
     };
@@ -412,22 +477,33 @@ export const maybeExecManagedCliOverlay = async (
 };
 
 export interface ManagedCliAutoUpdaterOptions {
+  /** Base runner image CLI version (when running from an overlay); enables zero-download rollback to base. */
+  baseVersion?: string;
   checkIntervalMs?: number;
   currentVersion: string;
-  fetchLatest?: () => Promise<string>;
+  distTag?: string;
+  env?: NodeJS.ProcessEnv;
+  fetchLatest?: (distTag: string) => Promise<string>;
+  /** Reads the latest server-supplied `targetCliVersion` from `/api/device/managed/token`. */
+  getServerTargetVersion?: () => string | undefined;
   handoverRetryMs?: number;
   initialDelayMs?: number;
-  installVersion?: (version: string) => Promise<string>;
+  installVersion?: (version: string, options: { pinned?: boolean }) => Promise<string>;
   isConnected: () => boolean;
   log: (message: string) => void;
+  retireOverlay?: () => Promise<void>;
   shutdown: (exitCode: number) => Promise<void>;
   work: Pick<WorkQueue, 'closed' | 'open' | 'running' | 'tryClose'>;
 }
 
 /**
- * Periodically checks npm `latest` on managed cloud devices, stages newer CLI versions into
- * `$HOME/.lobehub/managed-cli` in the background, and exits cleanly once idle so the platform
- * supervisor (`rc-kube`) immediately restarts `lh connect --managed` onto the new version.
+ * Reconciles a managed cloud device's CLI toward the desired target version:
+ *   1. Server-directed `targetCliVersion` from `/api/device/managed/token` (fleet pinning / rollback)
+ *   2. Environment `LOBEHUB_MANAGED_CLI_TARGET_VERSION` (cluster-level pin)
+ *   3. npm dist-tag (`LOBEHUB_MANAGED_CLI_DIST_TAG`, default `latest`)
+ *
+ * Supports both upgrades and rollbacks (`target !== current`). Stages overlays in the background
+ * under `$HOME/.lobehub/managed-cli` and exits cleanly once idle so `rc-kube` restarts `device-agent`.
  */
 export class ManagedCliAutoUpdater {
   private initialTimer?: NodeJS.Timeout;
@@ -466,40 +542,96 @@ export class ManagedCliAutoUpdater {
     this.handoverTimer = undefined;
   }
 
+  /** Trigger an immediate reconciliation check (e.g. when a token refresh updates `targetCliVersion`). */
+  notifyTargetVersionChanged(): void {
+    if (this.stopped) return;
+    void this.tick();
+  }
+
+  private async resolveDesiredTarget(): Promise<ManagedTargetVersion | undefined> {
+    const pinned = readPinnedManagedTargetVersion(
+      this.options.getServerTargetVersion?.(),
+      this.options.env ?? process.env,
+    );
+    if (pinned) return pinned;
+
+    const distTag = this.options.distTag ?? managedCliDistTag(this.options.env ?? process.env);
+    const fetchLatest =
+      this.options.fetchLatest ?? ((tag: string) => fetchLatestVersion(cliPackageName, tag));
+    const version = (await fetchLatest(distTag)).trim();
+    if (!isSafeManagedCliVersion(version)) return undefined;
+    return { pinned: false, source: 'registry', version };
+  }
+
   async tick(): Promise<void> {
     if (this.stopped || this.ticking || !this.options.isConnected()) return;
     if (this.options.work.closed) return;
 
     this.ticking = true;
     try {
-      if (this.stagedVersion) {
-        await this.tryHandover(this.stagedVersion);
+      const target = await this.resolveDesiredTarget();
+      if (!target) return;
+
+      if (target.version === this.options.currentVersion) {
+        this.stagedVersion = undefined;
+        clearTimeout(this.handoverTimer);
+        this.handoverTimer = undefined;
         return;
       }
 
-      const fetchLatest =
-        this.options.fetchLatest ?? (() => fetchLatestVersion(cliPackageName, 'latest'));
-      const latest = (await fetchLatest()).trim();
-      if (!isSafeManagedCliVersion(latest)) return;
-      if (!isNewerVersion(latest, this.options.currentVersion)) return;
-      if (this.failed.has(latest)) return;
+      if (this.failed.has(target.version)) return;
+
+      if (this.stagedVersion === target.version) {
+        await this.tryHandover(target.version);
+        return;
+      }
+
+      const baseVersion =
+        this.options.baseVersion ?? managedCliBaseVersion(this.options.env ?? process.env);
+      const isRollback = semver.lt(target.version, this.options.currentVersion);
+      const direction = isRollback ? 'rollback' : 'update';
+
+      if (baseVersion && target.version === baseVersion) {
+        // Target matches the underlying base runner image: clear the overlay activation and
+        // restart straight back onto the base image with zero npm download.
+        this.options.log(
+          `Managed CLI target ${target.version} (${target.source}) matches base image; retiring overlay for ${direction}.`,
+        );
+        const retireOverlay = this.options.retireOverlay ?? (() => retireManagedCliOverlay());
+        await retireOverlay();
+        if (this.stopped) return;
+
+        this.stagedVersion = target.version;
+        await this.tryHandover(target.version);
+        return;
+      }
+
+      // Pin the pointer whenever the target is explicitly pinned or rolls back below the base image,
+      // so startup handoff honors it instead of retiring it against a newer base runner image.
+      const shouldPin =
+        target.pinned ||
+        isRollback ||
+        Boolean(baseVersion && semver.lt(target.version, baseVersion));
 
       this.options.log(
-        `Managed CLI ${latest} is available (running ${this.options.currentVersion}); staging update in background.`,
+        `Managed CLI ${direction} to ${target.version} (${target.source}, running ${this.options.currentVersion}); staging in background.`,
       );
       const installVersion =
-        this.options.installVersion ?? ((ver: string) => installManagedCliVersion(ver));
+        this.options.installVersion ??
+        ((ver: string, opts: { pinned?: boolean }) => installManagedCliVersion(ver, opts));
       try {
-        await installVersion(latest);
+        await installVersion(target.version, { pinned: shouldPin });
       } catch (installError) {
-        this.failed.add(latest);
+        this.failed.add(target.version);
         throw installError;
       }
       if (this.stopped) return;
 
-      this.stagedVersion = latest;
-      this.options.log(`Managed CLI ${latest} staged; will restart when this device becomes idle.`);
-      await this.tryHandover(latest);
+      this.stagedVersion = target.version;
+      this.options.log(
+        `Managed CLI ${target.version} staged; will restart when this device becomes idle.`,
+      );
+      await this.tryHandover(target.version);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.options.log(`Managed CLI auto-update check failed: ${message}`);
@@ -544,12 +676,14 @@ export class ManagedCliAutoUpdater {
 
 export const createManagedCliAutoUpdater = ({
   client,
+  getServerTargetVersion,
   log,
   managed,
   shutdown,
   work,
 }: {
   client: { readonly connectionStatus: string };
+  getServerTargetVersion?: () => string | undefined;
   log: (message: string) => void;
   managed: boolean;
   shutdown: (exitCode: number) => Promise<void>;
@@ -560,6 +694,7 @@ export const createManagedCliAutoUpdater = ({
 
   const updater = new ManagedCliAutoUpdater({
     currentVersion: cliVersion,
+    getServerTargetVersion,
     isConnected: () => client.connectionStatus === 'connected',
     log,
     shutdown,
