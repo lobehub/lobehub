@@ -559,6 +559,7 @@ func (w *world) start(r *loopv1.StartRequest) {
 
 func (w *world) signal(id string, s *loopv1.SignalRequest) {
 	w.t.Helper()
+	s = proto.CloneOf(s) // Tests that run at the same time may share it.
 	s.SignalId = id
 	if status := w.try(s); status != ledger.Accepted {
 		w.t.Fatalf("signal %s: %v", id, status)
@@ -568,6 +569,7 @@ func (w *world) signal(id string, s *loopv1.SignalRequest) {
 // try sends a signal that the turn may not want any more.
 func (w *world) try(s *loopv1.SignalRequest) ledger.Status {
 	w.t.Helper()
+	s = proto.CloneOf(s)
 	s.TurnId, s.SentAtMs = "op", time.Now().UnixMilli()
 	body, err := proto.Marshal(s)
 	w.ok(err)
