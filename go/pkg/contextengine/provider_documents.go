@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
-	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/tokenestimator"
 )
 
 // documentsAt renders the agent documents placed at one position, "" without
@@ -136,8 +136,8 @@ func (e *engine) matchesLoadRules(rules object) bool {
 
 func formatDocument(d object) string {
 	content := text(or(d.Get("content"), ""))
-	if limit, _ := number(obj(d.Get("loadRules")).Get("maxTokens")); limit > 0 && float64(modelruntime.TextTokens(content)) > limit {
-		content = modelruntime.HeadTokens(content, limit) + "\n...[truncated]"
+	if limit, _ := number(obj(d.Get("loadRules")).Get("maxTokens")); limit > 0 && float64(tokenestimator.TextTokens(content)) > limit {
+		content = tokenestimator.HeadTokens(content, limit) + "\n...[truncated]"
 	}
 	if d.Get("policyLoadFormat") != "file" {
 		return content

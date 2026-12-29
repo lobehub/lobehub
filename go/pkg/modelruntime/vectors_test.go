@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelbank"
+	"github.com/lobehub/lobehub/go/pkg/tokenestimator"
 )
 
 // TestVectors compares small values with what JavaScript and LobeHub's helpers
@@ -68,11 +70,11 @@ func runVector(kind string, input any) any {
 		}
 		return nil
 	case "tokens":
-		return float64(textTokens(js.AsString(input)))
+		return float64(tokenestimator.TextTokens(js.AsString(input)))
 	case "cost":
 		pricing := js.AsObject(record.Get("pricing"))
 		if pricing == nil {
-			pricing = DefaultCatalog().pricing(js.AsString(record.Get("provider")), js.AsString(record.Get("model")))
+			pricing = modelbank.DefaultCatalog().Pricing(js.AsString(record.Get("provider")), js.AsString(record.Get("model")))
 		}
 		var cost any
 		if thrown := try(func() {

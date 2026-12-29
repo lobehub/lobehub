@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelbank"
 )
 
 // Call is one model call before conversion, captured where the TypeScript
@@ -26,7 +27,7 @@ type Call struct {
 	// variable a missing input.
 	Env     func(name string) (value *string, known bool)
 	Assets  Assets
-	Catalog *Catalog
+	Catalog *modelbank.Catalog
 	// ModelsDev is models.dev's list of the OpenCode Go plan by model id. Without
 	// it the plan's router uses what LobeHub has built in, as when it cannot be read.
 	ModelsDev *js.Object
@@ -372,4 +373,11 @@ func (h *headerSet) setAll(headers *js.Object) {
 			h.set(name, s)
 		}
 	}
+}
+
+func (c *conversion) catalog() *modelbank.Catalog {
+	if c.Catalog != nil {
+		return c.Catalog
+	}
+	return modelbank.DefaultCatalog()
 }

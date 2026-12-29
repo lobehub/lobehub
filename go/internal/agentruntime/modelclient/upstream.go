@@ -17,6 +17,7 @@ import (
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelbank"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 	"github.com/lobehub/lobehub/go/pkg/sharp"
@@ -26,7 +27,7 @@ type Config struct {
 	// Version is LobeHub's version, part of some headers.
 	Version string
 	// Catalog is the model list, nil for the one built in.
-	Catalog *modelruntime.Catalog
+	Catalog *modelbank.Catalog
 	// HostURL is LobeHub Server with the model gateway, and ServiceToken the key
 	// for it. Without them a billed route is refused.
 	HostURL, ServiceToken string

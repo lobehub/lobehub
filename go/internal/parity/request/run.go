@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelbank"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
@@ -74,7 +75,7 @@ type Config struct {
 	// RootCAs trusts the certificate of the capture service.
 	RootCAs *x509.CertPool
 	Blobs   string
-	Catalog *modelruntime.Catalog
+	Catalog *modelbank.Catalog
 	// Version is used for lines that do not name LobeHub's version.
 	Version     string
 	Concurrency int

@@ -17,10 +17,11 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/contextengine"
 	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelbank"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
-const directory = "../../../apps/server/src/modules/AgentRuntime/__tests__/bothEngines"
+const directory = "../../../../apps/server/src/modules/AgentRuntime/__tests__/bothEngines"
 
 var clock = time.Date(2026, 3, 4, 5, 6, 7, 89e6, time.UTC)
 
@@ -74,7 +75,7 @@ func request(t *testing.T, in *js.Object) any {
 		Payload: js.AsObject(in.Get("payload")),
 		Route:   modelruntime.Route{Provider: name, APIType: modelruntime.APITypeOf(name), Options: js.Obj(), APIKey: "offline"},
 		Env:     func(string) (*string, bool) { return nil, true },
-		Catalog: modelruntime.DefaultCatalog(),
+		Catalog: modelbank.DefaultCatalog(),
 		Version: "0.0.0",
 	})
 	if err != nil {

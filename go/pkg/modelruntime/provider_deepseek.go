@@ -218,7 +218,7 @@ func deepSeekMessagesPayload(c *conversion, payload *js.Object) (*js.Object, err
 		}
 	}
 	if js.Nullish(limit) {
-		limit = c.catalog().anyMaxOutput("deepseek", model)
+		limit = c.catalog().AnyMaxOutput("deepseek", model)
 	}
 	if js.Nullish(limit) {
 		limit = 64_000.0

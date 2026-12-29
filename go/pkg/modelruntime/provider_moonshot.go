@@ -215,7 +215,7 @@ func moonshotMessagesPayload(c *conversion, payload *js.Object) (*js.Object, err
 	thinks := kimi.alwaysThinks() || kimi.togglesThinking() && given.Get("type") != "disabled"
 	limit := payload.Get("max_tokens")
 	if js.Nullish(limit) {
-		limit = c.catalog().anyMaxOutput("moonshot", model)
+		limit = c.catalog().AnyMaxOutput("moonshot", model)
 	}
 	if js.Nullish(limit) {
 		limit = 8192.0

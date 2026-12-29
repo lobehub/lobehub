@@ -389,7 +389,7 @@ func longCatPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	})
 	limit := payload.Get("max_tokens")
 	if js.IsUndefined(limit) {
-		limit = c.catalog().maxOutput("longcat", js.AsString(payload.Get("model")))
+		limit = c.catalog().MaxOutput("longcat", js.AsString(payload.Get("model")))
 	}
 	body := payload.Without("frequency_penalty", "max_tokens", "presence_penalty", "temperature", "thinking").
 		Set("max_tokens", limit).Set("stream", true).Set("temperature", temperature)

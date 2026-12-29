@@ -137,7 +137,7 @@ func (c *conversion) anthropicMessages(runtime messagesRuntime, payload, plan *j
 
 	asked := js.AsString(c.Payload.Get("model"))
 	r := &reading{
-		provider: c.Route.Provider, model: asked, pricing: c.catalog().pricing(c.Route.Provider, asked),
+		provider: c.Route.Provider, model: asked, pricing: c.catalog().Pricing(c.Route.Provider, asked),
 		cacheTTL: requestedCacheTTL(payload, body, runtime.anthropicCache), streaming: js.Truthy(stream),
 		endpoint: base, address: base, unreachable: unreachableMessages, open: (*modelStream).openMessages,
 	}
@@ -187,7 +187,7 @@ var smallContextClaude = regexp.MustCompile(`claude-3-opus-20240229|claude-3-hai
 func resolveMessagesMaxTokens(c *conversion, payload *js.Object, model, vendor string) any {
 	limit := payload.Get("max_tokens")
 	if js.Nullish(limit) {
-		limit = c.catalog().maxOutput(vendor, model)
+		limit = c.catalog().MaxOutput(vendor, model)
 	}
 	if js.Truthy(limit) {
 		return limit

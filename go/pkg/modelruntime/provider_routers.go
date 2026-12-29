@@ -61,16 +61,12 @@ func modelOwner(model string) string {
 	return "openai"
 }
 
-func (c *Catalog) lists(id string) bool {
-	return slices.ContainsFunc(c.models, func(m Model) bool { return m.ID == id })
-}
-
 // routeOwner is the vendor whose runtime serves the model, "" for the fallback.
 // Of the vendors in known, only models on LobeHub's list are routed.
 func (c *conversion) routeOwner(payload *js.Object, known, open []string) string {
 	model := js.AsString(payload.Get("model"))
 	owner := modelOwner(model)
-	if slices.Contains(open, owner) || slices.Contains(known, owner) && c.catalog().lists(model) {
+	if slices.Contains(open, owner) || slices.Contains(known, owner) && c.catalog().Lists(model) {
 		return owner
 	}
 	return ""
@@ -227,7 +223,7 @@ type openCodeModels struct {
 func (c *conversion) openCodeModels() openCodeModels {
 	known := openCodeModels{
 		anthropic: func(model string) bool {
-			return c.catalog().find("opencodecodingplan", model) != nil &&
+			return c.catalog().Find("opencodecodingplan", model) != nil &&
 				(strings.HasPrefix(model, "minimax") || strings.HasPrefix(model, "qwen"))
 		},
 		responses: []string{"muse-spark-1.2-contributor", "muse-spark-1.3-contributor"},

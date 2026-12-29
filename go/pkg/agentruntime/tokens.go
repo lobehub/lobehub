@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
-	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/tokenestimator"
 )
 
 // drift makes up for what the estimate misses against the providers' counts.
@@ -19,9 +19,9 @@ func tokensOf(value any) float64 {
 		return 0
 	}
 	if s, ok := value.(string); ok {
-		return float64(modelruntime.TextTokens(s))
+		return float64(tokenestimator.TextTokens(s))
 	}
-	return float64(modelruntime.TextTokens(string(js.Stringify(value))))
+	return float64(tokenestimator.TextTokens(string(js.Stringify(value))))
 }
 
 const (

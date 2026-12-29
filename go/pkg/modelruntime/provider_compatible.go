@@ -136,7 +136,7 @@ func zhipuPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	}
 	limit := payload.Get("max_tokens")
 	if js.IsUndefined(limit) {
-		limit = c.catalog().maxOutput("zhipu", model)
+		limit = c.catalog().MaxOutput("zhipu", model)
 	}
 	if n, ok := limit.(float64); ok {
 		if strings.Contains(model, "glm-4v") {
@@ -416,7 +416,7 @@ func xiaomiPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	}
 	limit := payload.Get("max_tokens")
 	if js.IsUndefined(limit) {
-		limit = c.catalog().maxOutput("xiaomimimo", js.AsString(payload.Get("model")))
+		limit = c.catalog().MaxOutput("xiaomimimo", js.AsString(payload.Get("model")))
 	}
 	body := payload.Without("enabledSearch", "thinking", "temperature", "tools", "top_p", "max_tokens", "stream").
 		Set("max_completion_tokens", limit).Set("messages", messages).Set("stream", defaultStream(payload)).Set("tools", tools)

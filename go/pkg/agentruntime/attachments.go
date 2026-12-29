@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
-	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/tokenestimator"
 )
 
 const (
@@ -123,7 +123,7 @@ func PlanPreviews(messages, tools []any, threshold float64) []string {
 			if js.Units(content) <= previewLimit || isOversizedFile(content, get(file, "originalCharCount")) || slices.Contains(ids, js.String(get(file, "id"))) {
 				continue
 			}
-			if _, body := previewFile(content, nil); modelruntime.TextTokens(content) > modelruntime.TextTokens(body) {
+			if _, body := previewFile(content, nil); tokenestimator.TextTokens(content) > tokenestimator.TextTokens(body) {
 				ids = append(ids, js.String(get(file, "id")))
 			}
 		}

@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/modelbank"
 )
 
 // Command holds the options that the offline commands share.
@@ -62,7 +62,7 @@ func (c *Command) Config() (Config, error) {
 		if err != nil {
 			return config, err
 		}
-		if config.Catalog, err = modelruntime.ParseCatalog(string(text)); err != nil {
+		if config.Catalog, err = modelbank.ParseCatalog(string(text)); err != nil {
 			return config, fmt.Errorf("%s: %w", c.catalog, err)
 		}
 	}

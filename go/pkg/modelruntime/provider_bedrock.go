@@ -50,7 +50,7 @@ func (c *conversion) bedrock(payload *js.Object) (*Request, error) {
 		dropMismatched(body)
 	}
 	caching := payload.With("enabledContextCaching", js.IsUndefined(payload.Get("enabledContextCaching")) || js.Truthy(payload.Get("enabledContextCaching")))
-	r.pricing = c.catalog().pricing(c.Route.Provider, model)
+	r.pricing = c.catalog().Pricing(c.Route.Provider, model)
 	r.cacheTTL = requestedCacheTTL(caching, body, true)
 	r.refuse, r.open = r.bedrockClaudeFailure, (*modelStream).openBedrockClaude
 	return c.bedrockRequest(region, c.mappedModel(model), body, r), nil

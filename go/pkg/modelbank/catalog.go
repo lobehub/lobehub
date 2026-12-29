@@ -1,7 +1,10 @@
-package modelruntime
+// Package modelbank is the list of models that LobeHub knows, as far as a model
+// request depends on it.
+package modelbank
 
 import (
 	_ "embed"
+	"slices"
 	"sync"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -50,14 +53,7 @@ func ParseCatalog(text string) (*Catalog, error) {
 	return catalog, nil
 }
 
-func (c *conversion) catalog() *Catalog {
-	if c.Catalog != nil {
-		return c.Catalog
-	}
-	return DefaultCatalog()
-}
-
-func (c *Catalog) find(provider, id string) *Model {
+func (c *Catalog) Find(provider, id string) *Model {
 	for i := range c.models {
 		if m := &c.models[i]; m.ID == id && m.Provider == provider {
 			return m
@@ -66,10 +62,10 @@ func (c *Catalog) find(provider, id string) *Model {
 	return nil
 }
 
-// pricing is getModelPricing: the provider's own card if it has a price, then
+// Pricing is getModelPricing: the provider's own card if it has a price, then
 // the first card with that id.
-func (c *Catalog) pricing(provider, id string) *js.Object {
-	if m := c.find(provider, id); m != nil && m.Pricing != nil {
+func (c *Catalog) Pricing(provider, id string) *js.Object {
+	if m := c.Find(provider, id); m != nil && m.Pricing != nil {
 		return m.Pricing
 	}
 	for i := range c.models {
@@ -80,17 +76,17 @@ func (c *Catalog) pricing(provider, id string) *js.Object {
 	return nil
 }
 
-func (c *Catalog) maxOutput(provider, id string) any {
-	if m := c.find(provider, id); m != nil {
+func (c *Catalog) MaxOutput(provider, id string) any {
+	if m := c.Find(provider, id); m != nil {
 		return m.MaxOutput
 	}
 	return js.Undefined
 }
 
-// anyMaxOutput is getModelPropertyWithFallback: the provider's own card first,
+// AnyMaxOutput is getModelPropertyWithFallback: the provider's own card first,
 // then the first card with that id.
-func (c *Catalog) anyMaxOutput(provider, id string) any {
-	if value := c.maxOutput(provider, id); !js.IsUndefined(value) {
+func (c *Catalog) AnyMaxOutput(provider, id string) any {
+	if value := c.MaxOutput(provider, id); !js.IsUndefined(value) {
 		return value
 	}
 	for i := range c.models {
@@ -99,4 +95,8 @@ func (c *Catalog) anyMaxOutput(provider, id string) any {
 		}
 	}
 	return js.Undefined
+}
+
+func (c *Catalog) Lists(id string) bool {
+	return slices.ContainsFunc(c.models, func(m Model) bool { return m.ID == id })
 }

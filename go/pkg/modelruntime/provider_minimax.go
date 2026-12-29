@@ -152,7 +152,7 @@ func miniMaxMessagesPayload(c *conversion, payload *js.Object) (*js.Object, erro
 	always := miniMaxAlwaysThinks(model)
 	limit := payload.Get("max_tokens")
 	if js.Nullish(limit) {
-		limit = c.catalog().anyMaxOutput("minimax", model)
+		limit = c.catalog().AnyMaxOutput("minimax", model)
 	}
 	if js.Nullish(limit) {
 		limit = 64_000.0
