@@ -40,27 +40,83 @@ func TestATurnWaitsLongerAfterEachCrash(t *testing.T) {
 			t.Fatalf("got %+v, want %d crashes", c, i+1)
 		}
 	}
-	// It only ends now.
+	// It only ends now, which is tried at once.
 	f.lose(l, "t")
-	if c := f.claimed(l); c.Crashes != MaxCrashes {
+	c := f.claimed(l)
+	if c.Crashes != MaxCrashes {
 		t.Fatalf("%d crashes", c.Crashes)
+	}
+	// When the end fails as well, nobody tries it again and again.
+	for i := range 3 {
+		f.ok(c.Broke(f.ctx))
+		if left := f.waits(l, "t"); f.next(l) != nil || left != 900 {
+			t.Fatalf("waits %ds after its end failed %d times", left, i+1)
+		}
+		f.dueAt(l, "due", "t", 1)
+		c = f.claimed(l)
+	}
+	f.lose(l, "t")
+	if left := f.waits(l, "t"); f.next(l) != nil || f.waits(l, "t") != 900 {
+		t.Fatalf("waits %ds after a worker died of the end", left)
 	}
 }
 
-func TestAStoppedTurnDoesNotWaitAfterACrash(t *testing.T) {
+// The user waits for the end of a turn that was stopped. It is tried again soon,
+// but not without a pause: what fails can fail every time.
+func TestAStoppedTurnIsTriedAgainSoon(t *testing.T) {
 	f := setup(t)
-	l := New(f.db, Config{Deployment: f.dep, Worker: "w", Waits: []time.Duration{time.Hour, time.Hour}})
+	l := New(f.db, Config{Deployment: f.dep, Worker: "w"})
 	f.start(l, "t")
 	f.claimed(l)
+	for range 4 {
+		f.lose(l, "t")
+		if f.next(l) == nil {
+			f.dueAt(l, "due", "t", 1)
+			f.claimed(l)
+		}
+	}
 	f.lose(l, "t")
 	if f.next(l) != nil {
 		t.Fatal("claimed at once")
 	}
 	f.signal(l, Signal{Turn: "t", ID: "s", Kind: Stop, Body: []byte("stop")}, Accepted, "")
-	f.claimed(l)
-	f.lose(l, "t")
-	if c := f.claimed(l); c.Crashes != 2 {
-		t.Fatalf("%d crashes", c.Crashes)
+	c := f.claimed(l)
+	// The sixth try is the end, at once as ever. The pauses begin after it, and
+	// are never longer than those of another turn.
+	f.ok(c.Broke(f.ctx))
+	c = f.claimed(l)
+	for i, want := range []int{1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 900, 900} {
+		f.ok(c.Broke(f.ctx))
+		if left := f.waits(l, "t"); f.next(l) != nil || left != want {
+			t.Fatalf("pause %d: %ds, want %ds", i+1, left, want)
+		}
+		f.dueAt(l, "due", "t", 1)
+		c = f.claimed(l)
+	}
+}
+
+// The same for one whose state cannot be read, however often that failed before.
+func TestAStoppedTurnIsReadAgainSoon(t *testing.T) {
+	f := setup(t)
+	l := New(f.db, Config{Deployment: f.dep, Worker: "w"})
+	f.start(l, "t")
+	unread := func(c *Claim) {
+		t.Helper()
+		_, err := c.Unread(f.ctx)
+		f.ok(err)
+	}
+	for range 8 {
+		unread(f.claimed(l))
+		f.dueAt(l, "due", "t", 1)
+	}
+	unread(f.claimed(l))
+	f.signal(l, Signal{Turn: "t", ID: "s", Kind: Stop, Body: []byte("stop")}, Accepted, "")
+	for i, want := range []int{1, 2, 4, 8, 16, 32, 60, 60} {
+		unread(f.claimed(l))
+		if left := f.waits(l, "t"); f.next(l) != nil || left != want {
+			t.Fatalf("pause %d: %ds, want %ds", i+1, left, want)
+		}
+		f.dueAt(l, "due", "t", 1)
 	}
 }
 

@@ -100,6 +100,8 @@ type world struct {
 	traced   func() bool
 	// tryAgain is how long the turn waits after each crash, usually not at all.
 	tryAgain []time.Duration
+	// refuse is what the database says to the end of a turn, nil when it takes it.
+	refuse func() error
 	// outage is how long the host may be out of reach, 0 for as usual.
 	outage time.Duration
 	// objects is where large parts of the state go, nil for Redis.
@@ -468,6 +470,9 @@ func (f *frail) Park(ctx context.Context, t store.Turn, status string, at time.T
 }
 
 func (f *frail) Finish(ctx context.Context, t store.Turn, end store.End) (rev int64, err error) {
+	if f.w.refuse != nil {
+		return 0, f.w.refuse()
+	}
 	err = f.around(ctx, func() error { rev, err = f.Store.Finish(ctx, t, end); return err })
 	return rev, err
 }

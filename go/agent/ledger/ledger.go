@@ -43,7 +43,9 @@ const (
 )
 
 // waits is how long a turn waits before each new try. What killed its worker may
-// go away by itself, and the previous engine tried for about as long.
+// go away by itself, and the previous engine tried for about as long. The try after
+// the last wait ends the turn. If even that fails, it is tried again after the last
+// wait each time.
 var waits = [MaxCrashes - 1]time.Duration{0, 30 * time.Second, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute}
 
 var (

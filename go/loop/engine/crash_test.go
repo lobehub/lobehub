@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/ledger"
@@ -34,6 +35,40 @@ func TestTheSixthTryCanStillSucceed(t *testing.T) {
 	w.crashes(ledger.MaxCrashes - 1)
 	w.engine()
 	w.finished("done", "done")
+}
+
+// An end that the database refuses for good is tried now and then. Without a pause
+// each try would be a few queries and a line in the log, thousands of times a
+// minute.
+func TestAnEndThatIsRefusedIsNotTriedWithoutAPause(t *testing.T) {
+	for name, stopped := range map[string]bool{"done": false, "stopped": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.tryAgain = []time.Duration{0, 0, 0, 0, time.Second}
+			var tries atomic.Int32
+			w.refuse = func() error {
+				tries.Add(1)
+				return &pgconn.PgError{Code: "23514", Message: "refused for good"}
+			}
+			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				if stopped {
+					w.stop()
+					<-ctx.Done()
+					return nil, context.Cause(ctx)
+				}
+				return says("done")(ctx, r)
+			}}
+			w.start(w.request())
+			w.engine()
+			w.engine()
+			w.until("more tries than a turn has", func() bool { return tries.Load() > ledger.MaxCrashes })
+			tries.Store(0)
+			time.Sleep(3 * time.Second)
+			if n := tries.Load(); n > 4 {
+				t.Fatalf("%d tries in 3 seconds, one a second is meant", n)
+			}
+		})
+	}
 }
 
 func TestStopWhileATurnWaitsForItsNextTry(t *testing.T) {

@@ -326,8 +326,8 @@ func (c *Claim) Forget(ctx context.Context) error {
 }
 
 // Unread gives back a turn whose state could not be read this time. That is no
-// crash. Whoever claims it next comes later every time, and at once when the turn
-// is to stop. It returns how often this happened in a row.
+// crash. Whoever claims it next comes later every time, but soon when the turn is
+// to stop. It returns how often this happened in a row.
 func (c *Claim) Unread(ctx context.Context) (int, error) {
 	r, err := c.retry(ctx, unreadScript, c.token, c.Epoch)
 	if err != nil {
