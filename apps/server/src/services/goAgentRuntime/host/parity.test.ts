@@ -562,7 +562,10 @@ describe('ExecuteTool against the previous engine', () => {
           );
         expect(startSubAgent).toHaveBeenCalledTimes(tries);
         // Go answers on the row it wrote before the call. The tool added none.
-        expect((await rowsOfCall()).map(({ id }) => id)).toEqual([ids.tool]);
+        // The start marked it as waiting, which Go replaces with the result.
+        expect(await rowsOfCall()).toEqual([
+          { content: '', id: ids.tool, state: { status: 'pending' } },
+        ]);
         expect(parse(last!.metadataJson).anchors).toBeUndefined();
         const stored = storedByGo(last!);
         expect(stored.content).toBe(legacyRow.content);
