@@ -49,10 +49,16 @@ type Leaf struct{ Cert, Key []byte }
 // Issue signs for "localhost" and these URIs.
 func (c *CA) Issue(t testing.TB, notAfter time.Time, uris ...string) Leaf {
 	t.Helper()
+	return c.IssueFrom(t, time.Now().Add(-time.Hour), notAfter, uris...)
+}
+
+// IssueFrom also sets when the certificate begins to be valid.
+func (c *CA) IssueFrom(t testing.TB, notBefore, notAfter time.Time, uris ...string) Leaf {
+	t.Helper()
 	key := newKey(t)
 	template := &x509.Certificate{
 		SerialNumber: serial(t), DNSNames: []string{"localhost"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: notAfter,
+		NotBefore: notBefore, NotAfter: notAfter,
 		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 	}

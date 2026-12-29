@@ -163,6 +163,9 @@ func parse(read files) (*material, error) {
 	if time.Now().After(own.Leaf.NotAfter) {
 		return nil, fmt.Errorf("tls.crt: the certificate has expired at %s", own.Leaf.NotAfter.Format(time.RFC3339))
 	}
+	if time.Now().Before(own.Leaf.NotBefore) {
+		return nil, fmt.Errorf("tls.crt: the certificate is not valid before %s", own.Leaf.NotBefore.Format(time.RFC3339))
+	}
 	trusted, err := parseCertificates(read[2])
 	if err != nil {
 		return nil, fmt.Errorf("ca.crt: %w", err)

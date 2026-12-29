@@ -181,9 +181,9 @@ describe.skipIf(!peer)('a service in Go', { timeout: 20_000 }, () => {
     await renewGo(await next.production('agent-runtime'), next);
     await works('the old root is gone');
 
-    // Node lets Go in no more, and says so when Go connects anew.
+    // Node lets Go in no more. Go may notice only when it writes to the closed connection.
     await renewGo(await ca.production('agent-runtime'), next);
-    expect(await (await execute('short')).text()).toMatch(/^unavailable .*tls/);
+    expect(await (await execute('short')).text()).toMatch(/^unavailable /);
 
     for (const write of running) write('last');
     await vi.waitFor(() => expect(received).toContain('last'));

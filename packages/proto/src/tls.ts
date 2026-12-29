@@ -75,6 +75,8 @@ const parse = (files: Files) => {
   if (!identity) throw new Error('tls.crt does not have exactly one URI that names a service');
   const notAfter = Date.parse(own.validTo);
   if (!(notAfter > Date.now())) throw new Error(`tls.crt has expired at ${own.validTo}`);
+  if (!(Date.parse(own.validFrom) <= Date.now()))
+    throw new Error(`tls.crt is not valid before ${own.validFrom}`);
   parseCertificates('ca.crt', ca);
 
   const context: SecureContextOptions = {

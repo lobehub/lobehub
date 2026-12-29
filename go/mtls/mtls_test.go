@@ -265,6 +265,10 @@ func TestFilesThatCannotBeUsedStopTheStart(t *testing.T) {
 		"expired": func(dir string) {
 			mtlstest.Write(t, dir, ca.Issue(t, time.Now().Add(-time.Minute), "spiffe://production.lobehub.internal/oidc"), ca)
 		},
+		"not valid yet": func(dir string) {
+			leaf := ca.IssueFrom(t, time.Now().Add(time.Hour), time.Now().Add(2*time.Hour), "spiffe://production.lobehub.internal/oidc")
+			mtlstest.Write(t, dir, leaf, ca)
+		},
 		"no key at all": func(dir string) { mtlstest.Write(t, dir, good, ca); _ = os.Remove(filepath.Join(dir, "tls.key")) },
 	} {
 		dir := t.TempDir()

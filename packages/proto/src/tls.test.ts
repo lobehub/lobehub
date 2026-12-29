@@ -282,6 +282,14 @@ describe('the files', () => {
         writeTls(dir, { cert: `${cert}\n${damaged}`, key }, ca);
       },
     ],
+    [
+      'are not valid yet',
+      async (dir) => {
+        const uris = ['spiffe://production.lobehub.internal/oidc'];
+        const [from, to] = [1, 2].map((hours) => new Date(Date.now() + hours * 3_600_000));
+        writeTls(dir, await ca.issue(uris, to, from), ca);
+      },
+    ],
     ['name nobody', async (dir) => writeTls(dir, await ca.issue([]), ca)],
     [
       'have expired',

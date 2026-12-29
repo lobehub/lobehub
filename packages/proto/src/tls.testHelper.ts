@@ -36,7 +36,11 @@ export const createTestCa = async () => {
     signingAlgorithm: ALGORITHM,
   });
 
-  const issue = async (uris: string[], notAfter = new Date(Date.now() + 12 * HOUR)) => {
+  const issue = async (
+    uris: string[],
+    notAfter = new Date(Date.now() + 12 * HOUR),
+    notBefore = new Date(Date.now() - 2 * HOUR),
+  ) => {
     const own = await generateKeys();
     const leaf = await x509.X509CertificateGenerator.create({
       extensions: [
@@ -52,7 +56,7 @@ export const createTestCa = async () => {
       ],
       issuer: name,
       notAfter,
-      notBefore: new Date(Date.now() - 2 * HOUR),
+      notBefore,
       publicKey: own.publicKey,
       signingAlgorithm: ALGORITHM,
       signingKey: keys.privateKey,
