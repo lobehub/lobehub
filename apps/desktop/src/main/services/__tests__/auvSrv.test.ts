@@ -73,15 +73,27 @@ function createHarness({ readIdleSeconds = (): number => 60 } = {}) {
     readIdleSeconds,
     watchForReturn: vi.fn(() => vi.fn()),
   };
+  const createForegroundDesktop = vi.fn((_: () => AuvClient) => desktop);
   const service = new AuvService(app, {
-    createForegroundDesktop: () => desktop,
+    createForegroundDesktop,
     hostname: () => 'Nekos-MBP.lan',
     loadSdk: vi.fn().mockResolvedValue(sdk),
     resolveBinaryPath,
     runCli,
   });
 
-  return { app, client, connection, daemon, desktop, resolveBinaryPath, runCli, sdk, service };
+  return {
+    app,
+    client,
+    connection,
+    createForegroundDesktop,
+    daemon,
+    desktop,
+    resolveBinaryPath,
+    runCli,
+    sdk,
+    service,
+  };
 }
 
 describe('AuvService', () => {
@@ -276,6 +288,33 @@ describe('AuvService', () => {
     expect(desktop.focusWindow.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(connection.close).mock.invocationCallOrder[0]!,
     );
+  });
+
+  it('drops a command that waits for the person when it disconnects, and stays disconnected', async () => {
+    vi.useFakeTimers();
+    try {
+      let idleSeconds = 0;
+      const { createForegroundDesktop, runCli, sdk, service } = createHarness({
+        readIdleSeconds: () => idleSeconds,
+      });
+      const run = service.runCommand({
+        argv: ['invoke', 'input.typeText', 'hello', '--target', 'app:wechat'],
+      });
+      const dropped = expect(run).rejects.toThrow('disconnected');
+      await vi.advanceTimersByTimeAsync(1000);
+
+      await service.disconnect();
+      idleSeconds = 60;
+      await vi.advanceTimersByTimeAsync(5000);
+      await dropped;
+
+      expect(runCli).not.toHaveBeenCalled();
+      const [getClient] = createForegroundDesktop.mock.calls[0]!;
+      expect(getClient).toThrow('not connected');
+      expect(sdk.startAuv).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps process startup failures as errors', async () => {

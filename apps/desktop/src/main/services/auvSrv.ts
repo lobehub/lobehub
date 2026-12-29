@@ -77,7 +77,7 @@ export interface AuvConnectionSnapshot {
 
 export interface AuvRuntimeDependencies {
   /** The desktop to protect from Computer Use, or `undefined` where that is not supported. */
-  createForegroundDesktop: (getClient: () => Promise<AuvClient>) => ForegroundDesktop | undefined;
+  createForegroundDesktop: (getClient: () => AuvClient) => ForegroundDesktop | undefined;
   hostname: () => string;
   loadSdk: () => Promise<AuvSdkRuntime>;
   resolveBinaryPath: () => Promise<string>;
@@ -141,8 +141,7 @@ const WINDOW_CALL_TIMEOUT_MS = 5000;
 const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop'] = (getClient) => {
   if (process.platform !== 'darwin') return undefined;
 
-  const getWindows = async () =>
-    (await getClient()).runner({ runnerClass: LOCAL_RUNNER_CLASS }).windows;
+  const getWindows = async () => getClient().runner({ runnerClass: LOCAL_RUNNER_CLASS }).windows;
   const callOptions = () => ({ signal: AbortSignal.timeout(WINDOW_CALL_TIMEOUT_MS) });
 
   return {
@@ -212,7 +211,11 @@ export default class AuvService extends ServiceModule {
     private readonly dependencies: AuvRuntimeDependencies = defaultDependencies,
   ) {
     super(app);
-    const desktop = dependencies.createForegroundDesktop(() => this.getClient());
+    const desktop = dependencies.createForegroundDesktop(() => {
+      // Not `getClient()`: looking after the front window must not start a new daemon.
+      if (!this.client) throw new Error('AUV is not connected');
+      return this.client;
+    });
     this.foregroundGate = desktop && new ForegroundGate(desktop);
   }
 
@@ -243,7 +246,7 @@ export default class AuvService extends ServiceModule {
     }
 
     // Giving the front window back needs the connection that is closed below.
-    if (this.connection) await this.foregroundGate?.release();
+    await this.foregroundGate?.close();
 
     const connection = this.connection;
     const daemon = this.daemon;
