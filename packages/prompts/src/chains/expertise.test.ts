@@ -15,23 +15,35 @@ import {
 } from './expertise';
 
 describe('chainExpertiseDeduplication', () => {
-  it('lists each lesson on its own line and leaves out a missing why', () => {
+  it('lists each lesson on its own line with what bounds it, leaving out what is missing', () => {
     const { messages } = chainExpertiseDeduplication({
       domainTitle: 'Delivery',
       lessons: [
-        { code: 'P-01', title: 'State what is unverified', why: 'A partial pass misleads' },
-        { code: 'P-02', title: 'Say where the work stopped', why: null },
+        {
+          code: 'P-01',
+          limits: 'Not for drafts',
+          rule: 'Applies to: test reports',
+          title: 'State what is unverified',
+          why: 'A partial pass misleads',
+        },
+        {
+          code: 'P-02',
+          limits: null,
+          rule: null,
+          title: 'Say where the work stopped',
+          why: null,
+        },
       ],
     });
 
-    expect(EXPERTISE_DEDUPLICATION_PROMPT_VERSION).toBe('v1');
+    expect(EXPERTISE_DEDUPLICATION_PROMPT_VERSION).toBe('v2');
     expect(messages[1].content).toBe(
       [
         'DOMAIN',
         'Delivery',
         '',
         'LESSONS',
-        '{"code":"P-01","title":"State what is unverified","why":"A partial pass misleads"}',
+        '{"code":"P-01","title":"State what is unverified","rule":"Applies to: test reports","limits":"Not for drafts","why":"A partial pass misleads"}',
         '{"code":"P-02","title":"Say where the work stopped"}',
       ].join('\n'),
     );

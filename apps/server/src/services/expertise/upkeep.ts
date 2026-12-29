@@ -4,7 +4,12 @@ import {
   EXPERTISE_DEDUPLICATION_JSON_SCHEMA,
   EXPERTISE_DEDUPLICATION_PROMPT_VERSION,
 } from '@lobechat/prompts';
-import { EXPERTISE_UNUSED_DAYS, RequestTrigger } from '@lobechat/types';
+import {
+  EXPERTISE_UNUSED_DAYS,
+  type ExpertiseLessonSection,
+  type ExpertiseLessonSectionKey,
+  RequestTrigger,
+} from '@lobechat/types';
 import debug from 'debug';
 import { z } from 'zod';
 
@@ -23,9 +28,19 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const MIN_RUNS_WITHOUT_USE = 10;
 /** A domain is checked for duplicates at most once a night, whatever ingests into it. */
 const MERGE_PASS_INTERVAL_MS = 20 * 60 * 60 * 1000;
-/** Lessons read in one check, newest first: about 50K tokens at the longest wording. */
+/** Lessons read in one check, newest first. */
 const MAX_LESSONS_PER_PASS = 500;
 const MAX_WHY_CHARS = 200;
+/** A lesson whose instruction is longer sits the check out: judged on a part, the rest is lost. */
+const MAX_INSTRUCTION_CHARS = 600;
+/** The sections that say what to do, as opposed to why (`why`) or on which case (`how`). */
+const INSTRUCTION_SECTIONS = new Set<ExpertiseLessonSectionKey>([
+  'rule',
+  'good',
+  'dont',
+  'wrong',
+  'correct',
+]);
 /** A larger set is a theme the model mistook for one judgment; none of it is merged. */
 const MAX_GROUP_SIZE = 8;
 
@@ -51,12 +66,47 @@ export interface ExpertiseUpkeepResult {
 interface MergeCandidate {
   code: string;
   id: string;
+  /** Where the lesson stops applying; `null` when nothing bounds it. */
+  limits: string | null;
 }
 
 /**
+ * What a lesson asks for beyond its title. Ingestion opens the `rule` section with the title and
+ * may follow it with the subject the lesson applies to, so only the rest is worth reading again.
+ */
+const describeLesson = ({
+  code,
+  sections,
+  title,
+}: {
+  code: string;
+  sections: ExpertiseLessonSection[];
+  title: string;
+}) => {
+  const body = (key: ExpertiseLessonSectionKey) =>
+    sections.find((section) => section.key === key)?.body.trim() || null;
+  const instruction = sections
+    .filter(({ key }) => INSTRUCTION_SECTIONS.has(key))
+    .map((section) => section.body.trim())
+    .join('\n');
+  const rule = instruction.startsWith(title) ? instruction.slice(title.length).trim() : instruction;
+  return {
+    code,
+    limits: body('limits'),
+    rule: rule || null,
+    title,
+    why: body('why')?.slice(0, MAX_WHY_CHARS) ?? null,
+  };
+};
+
+/**
  * Turns the model's groups into merges that are safe to run: only listed codes, each used once,
- * and never folding away a lesson the user wrote, edited, restored or enforces. When a group
- * holds such a lesson it becomes the one the others fold into, since its wording is theirs.
+ * and never folding away a lesson the user wrote, edited, restored or enforces. Such a lesson
+ * stays beside `keep` instead of taking its place: the model checked that `keep` covers the
+ * others, not that this one does, and it may be the narrower of the two.
+ *
+ * Two lessons that stop in different places are never folded either, whatever the model says: it
+ * does call them repeats, and only one of the two limits would stay in force.
  */
 export const planMerges = (
   groups: z.infer<typeof DeduplicationSchema>['groups'],
@@ -64,6 +114,7 @@ export const planMerges = (
   protectedIds: Set<string>,
 ): { fromId: string; intoId: string }[] => {
   const byCode = new Map(lessons.map((lesson) => [lesson.code, lesson.id]));
+  const limitsOf = new Map(lessons.map((lesson) => [lesson.id, lesson.limits]));
   const used = new Set<string>();
 
   return groups.flatMap((group) => {
@@ -77,9 +128,9 @@ export const planMerges = (
     if (used.has(ids[0]) || members.length < 2 || members.length > MAX_GROUP_SIZE) return [];
 
     for (const id of members) used.add(id);
-    const intoId = members.find((id) => protectedIds.has(id)) ?? members[0];
-    return members
-      .filter((id) => id !== intoId && !protectedIds.has(id))
+    const [intoId, ...repeatIds] = members;
+    return repeatIds
+      .filter((id) => !protectedIds.has(id) && limitsOf.get(id) === limitsOf.get(intoId))
       .map((fromId) => ({ fromId, intoId }));
   });
 };
@@ -152,15 +203,21 @@ export class ExpertiseUpkeepService {
       this.model.findDomain(domainId),
       this.model.listLessons(domainId),
     ]);
-    if (!domain || active.length < 2) return 0;
+    if (!domain) return 0;
+    const lessons = active
+      .map((lesson) => ({ ...lesson, described: describeLesson(lesson) }))
+      .filter(
+        ({ described: { limits, rule } }) =>
+          (rule?.length ?? 0) + (limits?.length ?? 0) <= MAX_INSTRUCTION_CHARS,
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, MAX_LESSONS_PER_PASS);
+    if (lessons.length < 2) return 0;
 
     // Without Redis there is no record of the last check, and an unbounded one would bill the
     // user for the same list every night.
     const checkedAt = await redisService.agentSignal.getLessonMergePass(domainId);
     if (checkedAt === undefined) return 0;
-    const lessons = [...active]
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, MAX_LESSONS_PER_PASS);
     const startedAt = new Date();
     if (
       checkedAt &&
@@ -174,13 +231,7 @@ export class ExpertiseUpkeepService {
       {
         ...chainExpertiseDeduplication({
           domainTitle: domain.title,
-          lessons: lessons.map(({ code, sections, title }) => ({
-            code,
-            title,
-            why:
-              sections.find((section) => section.key === 'why')?.body.slice(0, MAX_WHY_CHARS) ??
-              null,
-          })),
+          lessons: lessons.map(({ described }) => described),
         }),
         ...(await resolveExpertiseModelConfig(this.db, this.userId)),
         schema: EXPERTISE_DEDUPLICATION_JSON_SCHEMA,
@@ -197,7 +248,7 @@ export class ExpertiseUpkeepService {
     const { groups } = DeduplicationSchema.parse(raw);
     const merges = planMerges(
       groups,
-      lessons,
+      lessons.map(({ code, described, id }) => ({ code, id, limits: described.limits })),
       new Set(await this.model.listProtectedLessonIds(domainId)),
     );
 

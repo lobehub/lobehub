@@ -206,12 +206,23 @@ export const retireLesson = async (ctx: ExpertiseContext, lessonId: string) => {
  *
  * Older ingestion runs stamped the acting user on distilled lessons too, so a lesson that traces
  * back to a run was not written by hand, whoever created the row.
+ *
+ * A lesson moved to another group is a copy whose earlier edits stay on the row it came from, so
+ * the revisions are looked up along `salvagedFromId`, as {@link listLessonRevisions} does.
  */
 const isUserKept = () => sql<boolean>`(
   (${expertiseLessons.createdByUserId} is not null and ${expertiseLessons.originRunId} is null)
   or exists (
+    with recursive copied_from(id) as (
+      select ${expertiseLessons.id}
+      union
+      select origin.salvaged_from_id
+      from ${expertiseLessons} origin
+      join copied_from on origin.id = copied_from.id
+      where origin.salvaged_from_id is not null
+    )
     select 1 from ${expertiseLessonRevisions}
-    where ${expertiseLessonRevisions.lessonId} = ${expertiseLessons.id}
+    where ${expertiseLessonRevisions.lessonId} in (select id from copied_from)
       and ${expertiseLessonRevisions.changedBy} = 'user'
   )
 )`;

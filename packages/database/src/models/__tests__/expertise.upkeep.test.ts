@@ -156,6 +156,28 @@ describe('ExpertiseModel.retireUnusedLessons', () => {
     expect(guarded).not.toEqual(expect.arrayContaining(retired.map(({ id }) => id)));
   });
 
+  it('still knows a lesson the user edited after it moved to another group', async () => {
+    const [run] = await seedRuns(3, daysAgo(10));
+    const edited = await seedLesson('P-01', { originRunId: run.id });
+    const plain = await seedLesson('P-02', { originRunId: run.id });
+    await serverDB
+      .insert(expertiseLessonRevisions)
+      .values({ changedBy: 'user', lessonId: edited.id, revision: 2, sections: [] });
+    // Moved twice, as `moveRule` leaves it: the edit stays on the first row.
+    const hidden = { originRunId: run.id, status: 'rejected' as const };
+    const once = await seedLesson('P-03', { ...hidden, salvagedFromId: edited.id });
+    const twice = await seedLesson('P-04', { originRunId: run.id, salvagedFromId: once.id });
+    await seedLesson('P-05', { originRunId: run.id, salvagedFromId: plain.id });
+    await serverDB
+      .update(expertiseLessons)
+      .set({ status: 'rejected' })
+      .where(inArray(expertiseLessons.id, [edited.id, plain.id]));
+
+    expect(await model().listProtectedLessonIds(domainId)).toEqual([twice.id]);
+    const retired = await model().retireUnusedLessons(domainId, options);
+    expect(retired.map(({ code }) => code)).toEqual(['P-05']);
+  });
+
   it("does not reach into someone else's domain", async () => {
     await seedLesson('P-01', { createdByUserId: otherUserId, domainId: foreignDomainId });
     await seedLesson('P-02', { domainId: foreignDomainId });
