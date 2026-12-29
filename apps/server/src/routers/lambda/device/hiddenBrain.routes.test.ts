@@ -133,10 +133,10 @@ describe('hidden coding-plan Brain router lockdown', () => {
       }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(
-      files.searchProjectFiles({ deviceId: 'dev_brain_1', query: 'secret', root: '/workspace' }),
+      files.searchProjectFiles({ deviceId: 'dev_brain_1', query: 'secret', scope: '/workspace' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(
-      files.listProjectSkills({ deviceId: 'dev_brain_1', projectPath: '/workspace' }),
+      files.listProjectSkills({ deviceId: 'dev_brain_1', scope: '/workspace' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(
       files.statPath({ deviceId: 'dev_brain_1', path: '/etc/passwd' }),
