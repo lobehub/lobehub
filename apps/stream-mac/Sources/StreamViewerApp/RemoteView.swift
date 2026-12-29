@@ -38,10 +38,13 @@ public final class RemoteView: NSView {
   private var pendingDown: NSEvent?
   /// ⌥⌘ held alone: the outline mode (whole screen) or Put Back (a fusion window).
   public var onChord: (() -> Void)?
+  /// ⌥⌘ let go after `onChord` fired.
+  public var onChordEnd: (() -> Void)?
   private lazy var chord: ChordGate = {
     let gate = ChordGate()
     gate.onForward = { [weak self] code, phase in self?.emit(.key(.init(code: code, phase: phase))) }
     gate.onChord = { [weak self] in self?.onChord?() }
+    gate.onChordEnd = { [weak self] in self?.onChordEnd?() }
     return gate
   }()
 
