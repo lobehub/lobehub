@@ -79,9 +79,7 @@ export const webBrowsingRuntime: ServerRuntimeRegistration = {
         // the share. Projected ids only, never the visitor context with its permissions.
         billing: userId
           ? {
-              agentShare: agentShareVisitor
-                ? toAgentShareVisitorIds(agentShareVisitor)
-                : undefined,
+              agentShare: agentShareVisitor ? toAgentShareVisitorIds(agentShareVisitor) : undefined,
               // Read at charge time: the executor installs the sink after building the runtime.
               onCharged: (amount) => context.onToolCharge?.(amount),
               operationId: context.operationId,
