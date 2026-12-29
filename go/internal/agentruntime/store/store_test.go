@@ -302,3 +302,37 @@ func TestWhatBecameOfATurn(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+// Triggers note what the search has to index again. They act as the worker, so
+// its account needs their rights too.
+func TestWritesReachTheSearch(t *testing.T) {
+	s := open(t)
+	s.seed(t)
+	s.exec(t, `INSERT INTO files (id, user_id, file_type, name, size, url, ref_type) VALUES ('f', 'u', 'image/png', 'a', 1, 'a', 'message')`)
+	s.exec(t, `INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('empty', 'assistant', '...', 'u', 'tpc')`)
+	turn, ctx, content := s.claim(t, 1), t.Context(), "found"
+	for _, step := range []struct {
+		name  string
+		write func() error
+		want  string
+	}{
+		{"insert", func() error {
+			return s.AddUserMessages(ctx, turn, []UserMessage{{ID: "q2", ParentID: "a1", Content: "more"}})
+		}, `{"messages q2":10}`},
+		{"update", func() error {
+			return s.SaveAnswer(ctx, turn, Answer{ID: "a1", Content: &content, Files: []string{"f"}}, &Progress{})
+		}, `{"messages a1":10,"files f":10}`},
+		{"delete", func() error { return s.DropAnswer(ctx, turn, "empty") }, `{"messages empty":0}`},
+		{"finish", func() error {
+			return s.ends(ctx, turn, End{CommitID: "c", Status: "done", At: time.Now(), TailID: "a1"}, 5)
+		}, `{"topics tpc":10}`},
+	} {
+		// Every row is there already, in the state of one that was given up.
+		s.exec(t, `UPDATE fts_search_sync_outbox SET attempts = 9, dead_at = now(), last_error = 'x', locked_until = now(), priority = 20`)
+		if err := step.write(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		got := s.read(t, `SELECT jsonb_object_agg(entity || ' ' || document_id, priority) FROM fts_search_sync_outbox WHERE dead_at IS NULL AND attempts = 0`)
+		same(t, got, step.want)
+	}
+}

@@ -21,11 +21,14 @@ on:
       # Some defaults of the schema come from here.
       - 'packages/const/src/**'
       - 'packages/database/migrations/**'
+      - 'packages/database/src/repositories/ftsSearchSyncOutbox/captureInfrastructure.ts'
       - 'packages/database/src/schemas/**'
       - 'packages/database/src/types/**'
+      - 'packages/database/src/utils/searchableText.ts'
       - 'packages/proto/**'
       - 'proto/**'
       - 'scripts/exportGoSchema.mts'
+      - 'scripts/exportGoTriggers.mts'
       - 'src/libs/oidc-provider/**'
   pull_request:
     paths: *paths

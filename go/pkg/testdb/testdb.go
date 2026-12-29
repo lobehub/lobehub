@@ -1,11 +1,12 @@
 // Package testdb gives a test its own copy of LobeHub's database, built from
-// the real migrations.
+// the real migrations and with the triggers that are installed apart from them.
 package testdb
 
 import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -42,16 +43,28 @@ func (d DB) Service(t testing.TB) *pgxpool.Pool {
 	return connect(t, d.URL)
 }
 
+// A trigger acts with the rights of whoever writes the row. Without these, a
+// test does not notice what a service must be granted besides its own tables.
+//
+//go:embed triggers.sql
+var triggers string
+
 // Open creates a copy of LobeHub's database. The grants file names the role
 // that is granted.
 func Open(t testing.TB, grants, role string) DB {
 	t.Helper()
 	_, file, _, _ := runtime.Caller(0)
-	return OpenFrom(t, filepath.Join(filepath.Dir(file), "../../../packages/database/migrations"), grants, role)
+	migrations := read(t, filepath.Join(filepath.Dir(file), "../../../packages/database/migrations"))
+	return open(t, append(migrations, triggers), grants, role)
 }
 
 // OpenFrom does the same with the Drizzle migrations of another database.
 func OpenFrom(t testing.TB, migrations, grants, role string) DB {
+	t.Helper()
+	return open(t, read(t, migrations), grants, role)
+}
+
+func open(t testing.TB, migrations []string, grants, role string) DB {
 	t.Helper()
 	address := os.Getenv(Env)
 	if address == "" {
@@ -68,7 +81,7 @@ func OpenFrom(t testing.TB, migrations, grants, role string) DB {
 		_, _ = admin.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
 		_ = admin.Close(ctx)
 	})
-	prepare(t, admin, address, name, role, read(t, migrations))
+	prepare(t, admin, address, name, role, migrations)
 
 	owner := connect(t, with(t, address, name, ""))
 	sql, err := os.ReadFile(grants)
