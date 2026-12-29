@@ -150,7 +150,7 @@ const StorageCleanup = memo<StorageCleanupProps>(({ drive, onBack }) => {
         </Center>
       ) : !result ? (
         <Center gap={12} style={{ minHeight: 240 }}>
-          <Spin />
+          <Spin variant={'network'} />
           <Text type={'secondary'}>{t('drive.cleanup.scanningFirst')}</Text>
         </Center>
       ) : (

@@ -71,7 +71,7 @@ export const TopicMigrationPlaceholder = memo<MigrationBannerProps>(
 
     return (
       <Flexbox align={'center'} flex={1} gap={12} justify={'center'} padding={24}>
-        <Spin size="middle" style={{ color: cssVar.colorTextDescription }} />
+        <Spin size="middle" style={{ color: cssVar.colorTextDescription }} variant="network" />
         <Text type={'secondary'} weight={500}>
           {t(
             data?.type === 'copy'

@@ -6,6 +6,7 @@ import type { Stream } from 'openai/streaming';
 
 import type {
   ChatCompletionErrorPayload,
+  ChatMethodOptions,
   ChatStreamCallbacks,
   ChatStreamPayload,
   GenerateObjectPayload,
@@ -67,6 +68,8 @@ export interface CustomClientOptions<T extends Record<string, any> = any> {
     client: any,
     payload: ChatStreamPayload,
     instance: any,
+    /** The client has to end its request when `signal` aborts. */
+    options?: Pick<ChatMethodOptions, 'signal'>,
   ) => ReadableStream<any>;
   createClient?: (options: ConstructorOptions<T>) => any;
 }

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useIsWorkspaceOwner } from '@/business/client/hooks/useIsWorkspaceOwner';
 import AsyncBoundary from '@/components/AsyncBoundary';
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { createAgentSkillStoreModal } from '@/features/AgentSkillStore';
 import ActionDropdown from '@/features/ChatInput/ActionBar/components/ActionDropdown';
 import ToolItem from '@/features/ChatInput/ActionBar/Tools/ToolItem';
@@ -284,6 +285,7 @@ const Tools = ({ agentId, group, onOpenDetail }: Props) => {
       data={isInit || undefined}
       error={error}
       isLoading={isValidating}
+      loading={<RowsSketch lead={'square'} rows={6} />}
       onRetry={revalidate}
     >
       {list}

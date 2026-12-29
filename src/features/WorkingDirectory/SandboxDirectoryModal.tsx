@@ -8,7 +8,6 @@ import {
   Icon,
   type ModalInstance,
   Segmented,
-  Spin,
   useModalContext,
 } from '@lobehub/ui';
 import { t } from 'i18next';
@@ -19,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { SandboxStorageUpgradeGuide } from '@/business/client/features/SandboxStorageUpsell';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { useSandboxDriveEntitlement } from '@/hooks/useSandboxDriveEntitlement';
 
 import { confirmPick } from './confirmPick';
@@ -65,11 +65,7 @@ const SandboxDirectoryContent = ({
   if (migration) return <Center>{t('drive.migration.unavailable', { ns: 'file' })}</Center>;
   if (entitled === false) return <SandboxStorageUpgradeGuide compact onLeave={close} />;
   if (entitled === undefined) {
-    return (
-      <Center style={{ minHeight: 240 }}>
-        <Spin />
-      </Center>
-    );
+    return <RowsSketch lead={'square'} rows={5} />;
   }
 
   return (
