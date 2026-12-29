@@ -753,7 +753,7 @@ describe('ElasticsearchFtsSearchBackend', () => {
     await db.insert(agents).values([
       {
         id: 'agent-public',
-        title: 'Public workspace agent',
+        name: 'Garden Planner',
         userId: otherUserId,
         visibility: 'public',
         workspaceId,
@@ -803,7 +803,7 @@ describe('ElasticsearchFtsSearchBackend', () => {
     ]);
     expect(response.items).toEqual([
       expect.objectContaining({ id: 'agent-legacy-public' }),
-      expect.objectContaining({ id: 'agent-public' }),
+      expect.objectContaining({ id: 'agent-public', title: 'Garden Planner' }),
       expect.objectContaining({ id: 'agent-private-own' }),
     ]);
     expect(client.search).toHaveBeenCalledWith({
@@ -827,7 +827,7 @@ describe('ElasticsearchFtsSearchBackend', () => {
             must: [
               {
                 multi_match: {
-                  fields: ['title^5', 'slug^4', 'tags^3', 'description^2', 'system_role'],
+                  fields: ['name^5', 'title^5', 'slug^4', 'tags^3', 'description^2', 'system_role'],
                   operator: 'and',
                   query: 'search phrase',
                   type: 'best_fields',
@@ -845,7 +845,7 @@ describe('ElasticsearchFtsSearchBackend', () => {
       index: 'lobehub-dev-agents',
       originalQueryChars: 13,
       pagination: 'bounded',
-      queryFieldCount: 5,
+      queryFieldCount: 6,
       truncated: false,
     });
 

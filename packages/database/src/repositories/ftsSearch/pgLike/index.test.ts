@@ -16,6 +16,7 @@ import {
 } from '../../../schemas/userMemories';
 import { workspaces } from '../../../schemas/workspace';
 import type { LobeChatDatabase } from '../../../type';
+import { describeFtsSearchAgentNameBehavior } from '../__tests__/agentNameBehavior';
 import { describeFtsSearchAgentTrashBehavior } from '../__tests__/agentTrashBehavior';
 import { describeFtsSearchFileContentBehavior } from '../__tests__/fileContentBehavior';
 import {
@@ -53,6 +54,7 @@ describe('FtsSearchRepo (pg_like)', () => {
   describeFtsSearchTimeRangeBehavior({ createRepo, db: serverDB, supportsCandidates: true });
   describeFtsSearchFileContentBehavior({ createRepo, db: serverDB });
   describeFtsSearchAgentTrashBehavior({ createRepo, db: serverDB });
+  describeFtsSearchAgentNameBehavior({ createRepo, db: serverDB });
 
   describe('LIKE wildcard escaping', () => {
     beforeEach(async () => {
@@ -276,7 +278,7 @@ describe('FtsSearchRepo (pg_like)', () => {
       const [exact, prefix, contains, description] = await serverDB
         .insert(agents)
         .values([
-          { title: 'Kubernetes', userId },
+          { name: 'Kubernetes', userId },
           { title: 'Kubernetes operator', userId },
           { title: 'Managed Kubernetes cluster', userId },
           { description: 'Talks about kubernetes', title: 'Infra helper', userId },

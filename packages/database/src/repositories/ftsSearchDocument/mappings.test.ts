@@ -77,6 +77,13 @@ describe('search index mappings', () => {
     }
   });
 
+  it('indexes and queries agent names with the same analysis as titles', () => {
+    const { mappings, queryFields } = FTS_SEARCH_INDEX_DEFINITIONS.agents;
+
+    expect(queryFields).toEqual(expect.arrayContaining(['name', 'title']));
+    expect(mappings.properties.name).toEqual(mappings.properties.title);
+  });
+
   it('includes the conversation fields used by the formal Elasticsearch provider', () => {
     expect(FTS_SEARCH_INDEX_DEFINITIONS.chatGroups.queryFields).toEqual([
       'title',

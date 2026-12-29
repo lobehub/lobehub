@@ -2,7 +2,7 @@ import type { FtsSearchMemoryDocumentEntity } from '../../ftsSearchDocument';
 import type { FtsSearchBackendEntity } from '../types';
 
 export const ELASTICSEARCH_FTS_SEARCH_CONVERSATION_QUERY_FIELDS = {
-  agents: ['title^5', 'slug^4', 'tags^3', 'description^2', 'system_role'],
+  agents: ['name^5', 'title^5', 'slug^4', 'tags^3', 'description^2', 'system_role'],
   chatGroups: ['title^4', 'description^2', 'content'],
   messages: ['content^2', 'summary'],
   topics: ['title', 'content', 'description'],

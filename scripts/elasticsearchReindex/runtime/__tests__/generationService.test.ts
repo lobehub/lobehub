@@ -93,9 +93,8 @@ const physicalIndex = (version: number, entity: FtsSearchDocumentEntity = ENTITY
   getFtsSearchPhysicalIndexName(NAMESPACE, entity, version);
 
 /**
- * Every entity currently declares `schemaVersion: 1`, so version-skew scenarios raise the declared
- * version at runtime. The fingerprint only hashes `mappings` plus the shared analysis, so the
- * declared fingerprint is unaffected; the global `afterEach` restores every definition.
+ * Version-skew scenarios change the declared version at runtime without changing the mapping
+ * fingerprint. The global `afterEach` restores every definition.
  */
 const setDeclaredVersion = (entity: FtsSearchDocumentEntity, version: number) => {
   (FTS_SEARCH_INDEX_DEFINITIONS[entity] as unknown as { schemaVersion: number }).schemaVersion =
