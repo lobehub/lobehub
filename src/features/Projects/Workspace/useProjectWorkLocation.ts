@@ -27,6 +27,14 @@ export const useProjectWorkLocation = (agentId: string) => {
   const deviceRoutingAvailable = useIsGatewayModeEnabled(agentId);
   const selectExecutionTarget = useSelectExecutionTarget(agentId);
   const isWorkspaceAgent = useAgentStore((s) => Boolean(s.agentMap[agentId]?.workspaceId));
+  const isFixedPublicWorkspaceAgent = useAgentStore((s) => {
+    const agent = s.agentMap[agentId];
+    return (
+      !!agent?.workspaceId &&
+      agent.visibility !== 'private' &&
+      agent.agencyConfig?.executionTargetSelectionPolicy === 'fixed'
+    );
+  });
   const { data: devices } = useDeviceList();
 
   const heteroType = agencyConfig?.heterogeneousProvider?.type;
@@ -41,7 +49,8 @@ export const useProjectWorkLocation = (agentId: string) => {
   const currentDeviceId = useElectronStore((s) =>
     isDesktop ? s.gatewayDeviceInfo?.deviceId : undefined,
   );
-  const switchable = canDisplayExecutionTarget && canSelectExecutionTarget;
+  const switchable =
+    canDisplayExecutionTarget && canSelectExecutionTarget && !isFixedPublicWorkspaceAgent;
 
   /** Resolves `false` when the move was refused or failed; picking the current place is a no-op. */
   const select = async (next: DeviceExecutionTarget, deviceId?: string) => {
