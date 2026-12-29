@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   callConnectorToolById: vi.fn(),
   composioManifests: vi.fn(),
+  createToolDispatchFilter: vi.fn(async (_: unknown) => () => true),
   executeTool: vi.fn(),
   getAgentToolPolicy: vi.fn(),
   getAgentVisibility: vi.fn(),
+  getRunAgentAccess: vi.fn(),
   queryByConnector: vi.fn(),
   resolveByIdentifiers: vi.fn(),
   resolveRunSettings: vi.fn(),
@@ -41,13 +43,67 @@ vi.mock('@lobechat/builtin-tools', () => ({
       },
     })),
     {
-      identifier: 'lobe-knowledge-base',
+      discoverable: false,
+      identifier: 'lobe-channel',
+      manifest: {
+        api: ['gatherThread', 'stopThread'].map((name) => ({
+          description: name,
+          name,
+          parameters: {},
+        })),
+        identifier: 'lobe-channel',
+        meta: { title: 'Channel' },
+      },
+    },
+    {
+      identifier: 'builtin-knowledge-base',
       manifest: {
         api: [{ description: 'Search knowledge', name: 'search', parameters: {} }],
-        identifier: 'lobe-knowledge-base',
+        identifier: 'builtin-knowledge-base',
         meta: { title: 'Knowledge Base' },
       },
       title: 'Knowledge Base',
+    },
+    {
+      identifier: 'lobe-local-system',
+      manifest: {
+        api: [
+          {
+            description: 'Read a file',
+            humanIntervention: {
+              dynamic: { default: 'never', policy: 'required', type: 'pathScopeAudit' },
+            },
+            name: 'readFile',
+            parameters: {},
+          },
+          {
+            description: 'Run command',
+            humanIntervention: 'required',
+            name: 'runCommand',
+            parameters: {},
+          },
+        ],
+        identifier: 'lobe-local-system',
+        meta: { title: 'Local System' },
+      },
+      title: 'Local System',
+    },
+    {
+      identifier: 'lobe-cloud-sandbox',
+      manifest: {
+        api: [
+          { description: 'Read sandbox file', name: 'readFile', parameters: {} },
+          {
+            description: 'Delete files',
+            humanIntervention: 'always',
+            name: 'deleteFiles',
+            parameters: {},
+          },
+        ],
+        identifier: 'lobe-cloud-sandbox',
+        meta: { title: 'Cloud Sandbox' },
+      },
+      title: 'Cloud Sandbox',
     },
   ],
 }));
@@ -55,7 +111,7 @@ vi.mock('@/server/services/toolExecution/serverRuntimes', () => ({
   hasServerRuntime: () => true,
 }));
 vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
-  createToolDispatchFilter: async () => () => true,
+  createToolDispatchFilter: mocks.createToolDispatchFilter,
 }));
 vi.mock('@/server/services/toolExecution', () => ({
   ToolExecutionService: class {
@@ -88,6 +144,11 @@ vi.mock('@/database/models/agent', () => ({
     existsById = async () => true;
     getAgentToolPolicy = mocks.getAgentToolPolicy;
     getAgentVisibility = mocks.getAgentVisibility;
+    getRunAgentAccess = async () =>
+      (await mocks.getRunAgentAccess()) ?? {
+        answersSomeoneElse: false,
+        visibility: await mocks.getAgentVisibility(),
+      };
   },
 }));
 vi.mock('@/database/models/connector', () => ({
@@ -169,6 +230,38 @@ describe('HeteroToolBridge', () => {
     expect(mocks.executeTool).not.toHaveBeenCalled();
   });
 
+  it('offers the Channel tool to a run that answers in a Channel, and to no other', async () => {
+    const inChannel = new HeteroToolBridge({} as any, { ...run, channel: true });
+    mocks.executeTool.mockResolvedValue({ content: 'moved', success: true });
+    const call = { api: 'gatherThread', arguments: { title: 'Plan' }, identifier: 'lobe-channel' };
+
+    expect(await inChannel.search({ category: 'lobe-channel' })).toMatchObject({
+      // Only what the run's Channel guide explains.
+      tools: [{ api: 'gatherThread' }],
+    });
+    expect(await inChannel.exec(call)).toMatchObject({ content: 'moved', success: true });
+    expect(mocks.executeTool).toHaveBeenLastCalledWith(
+      expect.objectContaining({ apiName: 'gatherThread', id: expect.any(String) }),
+      expect.objectContaining({ operationId: 'op_1' }),
+    );
+    await expect(inChannel.exec({ ...call, api: 'stopThread' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    // Also where the agent is limited to a custom tool set.
+    expect(mocks.createToolDispatchFilter).toHaveBeenLastCalledWith(
+      expect.objectContaining({ grantedToolIds: ['lobe-channel'] }),
+    );
+    // Other internal tools stay out.
+    await expect(inChannel.search({ category: 'agent-signal-review' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+
+    await expect(bridge().search({ category: 'lobe-channel' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(bridge().exec(call)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('runs a builtin with the agent visibility native dispatch passes', async () => {
     // A public agent must not reach the caller's private knowledge or documents.
     mocks.getAgentVisibility.mockResolvedValue('public');
@@ -176,13 +269,53 @@ describe('HeteroToolBridge', () => {
     await bridge().exec({
       api: 'search',
       arguments: { q: 'x' },
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
     });
 
     expect(mocks.executeTool).toHaveBeenCalledWith(
-      expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+      expect.objectContaining({ identifier: 'builtin-knowledge-base', source: 'builtin' }),
       expect.objectContaining({ agentId: 'agt_1', agentVisibility: 'public' }),
     );
+  });
+
+  it('tells tools when a private agent answers someone else', async () => {
+    mocks.getRunAgentAccess.mockResolvedValueOnce({
+      answersSomeoneElse: true,
+      visibility: 'public',
+    });
+    await bridge().exec({
+      api: 'search',
+      arguments: { q: 'x' },
+      identifier: 'builtin-knowledge-base',
+    });
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentVisibility: 'public', answersSomeoneElse: true }),
+    );
+  });
+
+  it('hands on the pictures a tool returns beside its text', async () => {
+    // Regression: only the text came back, so an external agent that asked to see a file was told
+    // "Pictures of …" and saw none.
+    mocks.executeTool.mockResolvedValue({
+      content: 'Pictures of 2 pages',
+      state: {
+        images: [
+          { fileId: 'file_1', mediaType: 'image/jpeg', url: 'https://lobehub.com/f/file_1' },
+          { fileId: 'file_2' },
+        ],
+        title: 'Report',
+      },
+      success: true,
+    });
+
+    await expect(
+      bridge().exec({ api: 'search', identifier: 'builtin-knowledge-base' }),
+    ).resolves.toEqual({
+      content: 'Pictures of 2 pages',
+      images: [{ url: 'https://lobehub.com/f/file_1' }],
+      success: true,
+    });
   });
 
   it('bills a builtin call to the agent at the root of the run tree', async () => {
@@ -191,7 +324,7 @@ describe('HeteroToolBridge', () => {
     await new HeteroToolBridge({} as any, { ...run, billingAgentId: 'agt_root' }).exec({
       api: 'search',
       arguments: { q: 'x' },
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
     });
 
     expect(mocks.executeTool).toHaveBeenCalledWith(
@@ -326,7 +459,7 @@ describe('HeteroToolBridge', () => {
       categories: expect.arrayContaining([
         expect.objectContaining({ identifier: 'gmail', source: 'connector' }),
         expect.objectContaining({ identifier: 'github', source: 'connector' }),
-        expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+        expect.objectContaining({ identifier: 'builtin-knowledge-base', source: 'builtin' }),
       ]),
       kind: 'categories',
     });
@@ -483,6 +616,16 @@ describe('HeteroToolBridge.resolveRun', () => {
     ).rejects.toThrow('eval runs');
   });
 
+  it('knows a run that answers in a Channel from its operation', async () => {
+    const resolve = (trigger: string) =>
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger }]), {
+        operationId: 'op_1',
+        userId: 'u_1',
+      });
+    expect(await resolve('channel')).toMatchObject({ channel: true });
+    expect(await resolve('chat')).toMatchObject({ channel: false });
+  });
+
   it('refuses a bot run, whose sender may not be the owner', async () => {
     const params = { operationId: 'op_1', userId: 'u_1' };
     await expect(
@@ -491,5 +634,129 @@ describe('HeteroToolBridge.resolveRun', () => {
     await expect(HeteroToolBridge.resolveRun(dbWith([operation]), params)).resolves.toMatchObject({
       agentId: 'agt_1',
     });
+  });
+
+  it('reads authoritative heteroHand metadata from the operation row', async () => {
+    const resolved = await HeteroToolBridge.resolveRun(
+      dbWith([
+        {
+          ...operation,
+          metadata: {
+            heteroHand: {
+              deviceId: 'dev_hand_1',
+              localSandbox: true,
+              mode: 'local-system',
+              workingDirectory: '/Users/dev/repo',
+            },
+          },
+        },
+      ]),
+      { operationId: 'op_1', userId: 'u_1' },
+    );
+    expect(resolved.hand).toEqual({
+      deviceId: 'dev_hand_1',
+      localSandbox: true,
+      mode: 'local-system',
+      workingDirectory: '/Users/dev/repo',
+    });
+  });
+});
+
+describe('HeteroToolBridge Brain-Hand execution', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.executeTool.mockResolvedValue({ content: 'ok', success: true });
+    mocks.getAgentVisibility.mockResolvedValue('private');
+    mocks.getAgentToolPolicy.mockResolvedValue({ chatConfig: {}, plugins: [] });
+    mocks.resolveRunSettings.mockResolvedValue({
+      globalMemoryEnabled: true,
+      uninstalledBuiltinIds: [],
+    });
+  });
+
+  it('keeps local-system and cloud-sandbox forbidden when the run has no hand target', async () => {
+    await expect(
+      bridge().exec({
+        api: 'readFile',
+        arguments: { path: '/etc/hosts' },
+        identifier: 'lobe-local-system',
+      }),
+    ).rejects.toThrow('not available');
+    await expect(
+      bridge().exec({
+        api: 'readFile',
+        arguments: { path: '/workspace/a.txt' },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).rejects.toThrow('not available');
+  });
+
+  it('authorizes local-system hand APIs with the server-recorded device and cwd, and still blocks cloud-sandbox', async () => {
+    const handBridge = new HeteroToolBridge({} as any, {
+      ...run,
+      hand: {
+        deviceId: 'dev_mac_1',
+        localSandbox: true,
+        localSandboxNetwork: false,
+        mode: 'local-system',
+        workingDirectory: '/Users/alice/app',
+      },
+    });
+
+    const result = await handBridge.exec({
+      api: 'runCommand',
+      arguments: { command: 'ls', description: 'List files' },
+      identifier: 'lobe-local-system',
+    });
+    expect(result).toEqual({ content: 'ok', success: true });
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ apiName: 'runCommand', identifier: 'lobe-local-system' }),
+      expect.objectContaining({
+        activeDeviceId: 'dev_mac_1',
+        activeDeviceScope: 'personal',
+        localSandbox: true,
+        localSandboxNetwork: false,
+        workingDirectory: '/Users/alice/app',
+      }),
+    );
+
+    await expect(
+      handBridge.exec({
+        api: 'readFile',
+        arguments: { path: '/workspace/a' },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).rejects.toThrow('not available');
+  });
+
+  it('authorizes cloud-sandbox hand APIs but keeps deleteFiles and local-system blocked', async () => {
+    const sandboxBridge = new HeteroToolBridge({} as any, {
+      ...run,
+      hand: { mode: 'cloud-sandbox' },
+    });
+
+    await expect(
+      sandboxBridge.exec({
+        api: 'readFile',
+        arguments: { path: '/workspace/main.py' },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).resolves.toEqual({ content: 'ok', success: true });
+
+    await expect(
+      sandboxBridge.exec({
+        api: 'deleteFiles',
+        arguments: { paths: ['/workspace/main.py'] },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).rejects.toThrow('not available');
+
+    await expect(
+      sandboxBridge.exec({
+        api: 'readFile',
+        arguments: { path: '/etc/hosts' },
+        identifier: 'lobe-local-system',
+      }),
+    ).rejects.toThrow('not available');
   });
 });

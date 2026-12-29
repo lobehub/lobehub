@@ -37,6 +37,27 @@ const run = (supersedeLiveRun?: boolean, replacesOperationId?: string) => {
 };
 
 describe('startComposerRun', () => {
+  it.each([0, 2, undefined])(
+    'keeps a supplied history revision paired with its command (%s)',
+    async (historyRev) => {
+      const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });
+      await startComposerRun(
+        { aiAgentService: { execAgent } as any, db: {} as any, userId: 'user-1' },
+        {
+          agentId: 'agt-1',
+          appContext: { topicId: 'tpc-1' },
+          clientCapabilities: ['go-v1'],
+          commandId: 'send',
+          ...(historyRev !== undefined && { historyRev }),
+          prompt: 'hi',
+        },
+      );
+      const params = execAgent.mock.calls[0][0];
+      expect(params).toMatchObject({ clientCapabilities: ['go-v1'], commandId: 'send' });
+      if (historyRev === undefined) expect(params).not.toHaveProperty('historyRev');
+      else expect(params).toHaveProperty('historyRev', historyRev);
+    },
+  );
   const runWithModel = async (topicExists: boolean) => {
     findTopicById.mockResolvedValue(topicExists ? { id: 'tpc-new' } : undefined);
     const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });

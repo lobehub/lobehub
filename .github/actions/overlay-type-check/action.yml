@@ -41,7 +41,7 @@ runs:
     # tracked dependency declarations instead — hashing an absent file would pin one
     # key forever and stop the store from ever taking new tarballs.
     - name: Cache pnpm store
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ runner.temp }}/pnpm-store
         key: pnpm-store-${{ runner.os }}-v1-${{ hashFiles('package.json', 'pnpm-workspace.yaml', 'apps/*/package.json', 'packages/*/package.json', 'patches/*.patch', 'apps/desktop/pnpm-lock.yaml') }}

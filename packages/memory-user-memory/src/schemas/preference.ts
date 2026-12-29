@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MemoryTypeSchema } from './common';
+import { dropNullFields, MemoryTypeSchema, nullablePatchSchema } from './common';
 
 /**
  * Preference origin context
@@ -88,8 +88,42 @@ export const PreferenceMemorySchema = z.object({
     ),
 });
 
+/**
+ * Input of the updatePreferenceMemory tool: the preference id (as returned by
+ * addPreferenceMemory and searchUserMemory) plus the fields to change. Null or omitted fields
+ * keep their stored values.
+ */
+export const UpdatePreferenceToolInputSchema = z
+  .object({
+    id: z.string(),
+    set: z
+      .object({
+        details: z.string().nullish(),
+        memoryCategory: z.string().nullish(),
+        memoryType: MemoryTypeSchema.nullish(),
+        summary: z.string().nullish(),
+        tags: z.array(z.string()).nullish(),
+        title: z.string().nullish(),
+        withPreference: nullablePatchSchema({
+          appContext: AppContextSchema.nullish(),
+          conclusionDirectives: z.string().nullish(),
+          extractedScopes: z.array(z.string()).nullish(),
+          originContext: OriginContextSchema.nullish(),
+          scorePriority: z.number().min(0).max(1).nullish(),
+          suggestions: z.array(z.string()).nullish(),
+        }),
+      })
+      .strict()
+      .transform(({ withPreference, ...rest }) => ({ ...dropNullFields(rest), withPreference })),
+  })
+  .strict();
+
 export type OriginContext = z.infer<typeof OriginContextSchema>;
 export type AppContext = z.infer<typeof AppContextSchema>;
 export type WithPreference = z.infer<typeof WithPreferenceSchema>;
 export type PreferenceMemoryItem = z.infer<typeof PreferenceMemoryItemSchema>;
 export type PreferenceMemory = z.infer<typeof PreferenceMemorySchema>;
+/** Raw tool arguments as the model sends them; nullable fields mean "leave unchanged". */
+export type UpdatePreferenceToolInput = z.input<typeof UpdatePreferenceToolInputSchema>;
+/** Parsed tool arguments with null fields dropped. */
+export type UpdatePreferenceToolParsed = z.output<typeof UpdatePreferenceToolInputSchema>;

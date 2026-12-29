@@ -1,6 +1,7 @@
 import { LayersEnum } from '@lobechat/types';
 import {
   and,
+  asc,
   eq,
   inArray,
   isNotNull,
@@ -25,18 +26,30 @@ import {
   sessions,
   topics,
   userMemories,
+  users,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { notDeletedFromAgentSpace } from '../../../utils/agentSpaceOwnership';
 import { notAgentShareDocument } from '../../../utils/documentVisibility';
-import { libraryVisibleFile, notAgentShareFileReference } from '../../../utils/fileVisibility';
-import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
+import {
+  libraryOwnedFile,
+  libraryVisibleFile,
+  notAgentShareFileReference,
+} from '../../../utils/fileVisibility';
+import { normalizeInboxAgentMeta } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { visibleMemoryState } from '../../../utils/memoryVisibility';
-import { searchableMessage } from '../../../utils/searchableMessage';
+import { extractMessageSenderMetadata } from '../../../utils/messageSenderMetadata';
+import {
+  notAutomatedPromptMessage,
+  notHiddenSystemTopic,
+  searchableMessage,
+} from '../../../utils/searchableMessage';
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
 import { notTrashed } from '../../../utils/softDelete';
 import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
+import { buildFtsSearchAgentMeta, resolveFtsMessageAgent } from '../messageIdentity';
 import { loadDocumentSnippets } from '../snippet';
 import type {
   FtsSearchAgentResult,
@@ -49,6 +62,7 @@ import type {
   FtsSearchMemoryResult,
   FtsSearchMessageResult,
   FtsSearchPageResult,
+  FtsSearchSort,
   FtsSearchTopicResult,
 } from '../types';
 import type { FtsSearchCandidateHit, FtsSearchHydratedScore } from './types';
@@ -244,6 +258,7 @@ export const hydrateTopics = async (
   scope: FtsSearchBackendScope,
   limit: number,
   agentId?: string,
+  sort: FtsSearchSort = 'recent',
 ): Promise<FtsSearchTopicResult[]> => {
   if (hits.length === 0) return [];
 
@@ -253,6 +268,7 @@ export const hydrateTopics = async (
       agentBackgroundColor: agents.backgroundColor,
       agentId: topics.agentId,
       agentMatchedId: agents.id,
+      agentName: agents.name,
       agentSlug: agents.slug,
       agentTitle: agents.title,
       content: topics.content,
@@ -288,6 +304,7 @@ export const hydrateTopics = async (
         // topics here is enough to keep them out of the creator's results.
         notShareVisitorTopic(),
         notChannelTopic(),
+        notHiddenSystemTopic(topics.trigger),
         agentId ? eq(topics.agentId, agentId) : undefined,
         visibleParent(topics.agentId, agents.id),
         visibleParent(topics.groupId, chatGroups.id),
@@ -296,18 +313,21 @@ export const hydrateTopics = async (
     );
 
   return attachScores(rows, hits)
-    .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime())
+    .sort((left, right) =>
+      sort === 'relevance'
+        ? left.relevance - right.relevance || right.updatedAt.getTime() - left.updatedAt.getTime()
+        : right.updatedAt.getTime() - left.updatedAt.getTime(),
+    )
     .slice(0, limit)
     .map((row) => ({
       agent: row.agentMatchedId
-        ? {
-            avatar: normalizeInboxAgentMeta(
-              { avatar: row.agentAvatar, title: row.agentTitle },
-              { slug: row.agentSlug },
-            ).avatar,
+        ? buildFtsSearchAgentMeta({
+            avatar: row.agentAvatar,
             backgroundColor: row.agentBackgroundColor,
-            title: normalizeInboxAgentTitle(row.agentTitle, { slug: row.agentSlug }),
-          }
+            name: row.agentName,
+            slug: row.agentSlug,
+            title: row.agentTitle,
+          })
         : null,
       agentId: row.agentId,
       createdAt: row.createdAt,
@@ -329,13 +349,17 @@ export const hydrateMessages = async (
   scope: FtsSearchBackendScope,
   limit: number,
   agentId?: string,
+  sort: FtsSearchSort = 'recent',
 ): Promise<FtsSearchMessageResult[]> => {
   if (hits.length === 0) return [];
 
   const rows = await db
     .select({
+      agentAvatar: agents.avatar,
+      agentBackgroundColor: agents.backgroundColor,
       agentId: messages.agentId,
       agentMatchedId: agents.id,
+      agentName: agents.name,
       agentSlug: agents.slug,
       agentTitle: agents.title,
       content: messages.content,
@@ -343,16 +367,33 @@ export const hydrateMessages = async (
       groupId: messages.groupId,
       groupMatchedId: chatGroups.id,
       id: messages.id,
+      metadata: messages.metadata,
       model: messages.model,
       role: messages.role,
+      sender: {
+        // `id` MUST be the first selected field so Drizzle does not collapse
+        // avatar-less senders to `null` on a left join.
+        id: users.id,
+        avatar: users.avatar,
+        fullName: users.fullName,
+        username: users.username,
+      },
       sessionId: messages.sessionId,
       sessionMatchedId: sessions.id,
+      topicAgentAvatar: messageTopicAgents.avatar,
+      topicAgentBackgroundColor: messageTopicAgents.backgroundColor,
+      topicAgentMatchedId: messageTopicAgents.id,
+      topicAgentName: messageTopicAgents.name,
+      topicAgentSlug: messageTopicAgents.slug,
+      topicAgentTitle: messageTopicAgents.title,
       topicId: messages.topicId,
       topicMatchedId: topics.id,
+      topicTitle: topics.title,
       updatedAt: messages.updatedAt,
     })
     .from(messages)
     .leftJoin(agents, and(eq(messages.agentId, agents.id), buildWorkspaceWhere(scope, agents)))
+    .leftJoin(users, eq(messages.userId, users.id))
     .leftJoin(
       chatGroups,
       and(eq(messages.groupId, chatGroups.id), buildWorkspaceWhere(scope, chatGroups)),
@@ -394,6 +435,8 @@ export const hydrateMessages = async (
         // Twin of the topics guard in `hydrateTopics`.
         notShareVisitorMessage(),
         notChannelTopicRef(messages.topicId),
+        notHiddenSystemTopic(topics.trigger),
+        notAutomatedPromptMessage(messages.role),
         agentId ? eq(messages.agentId, agentId) : undefined,
         visibleParent(messages.agentId, agents.id),
         visibleParent(messages.groupId, chatGroups.id),
@@ -407,24 +450,56 @@ export const hydrateMessages = async (
     );
 
   return attachScores(rows, hits)
-    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+    .sort((left, right) =>
+      sort === 'relevance'
+        ? left.relevance - right.relevance || right.createdAt.getTime() - left.createdAt.getTime()
+        : right.createdAt.getTime() - left.createdAt.getTime(),
+    )
     .slice(0, limit)
-    .map((row) => ({
-      agentId: row.agentId,
-      content: row.content || '',
-      createdAt: row.createdAt,
-      description:
-        normalizeInboxAgentTitle(row.agentTitle, { slug: row.agentSlug }) || 'General Chat',
-      groupId: row.groupId,
-      id: row.id,
-      model: row.model,
-      relevance: row.relevance,
-      role: row.role,
-      title: truncate(row.content) || '',
-      topicId: row.topicId,
-      type: 'message' as const,
-      updatedAt: row.updatedAt,
-    }));
+    .map((row) => {
+      const { agent, description } = resolveFtsMessageAgent(
+        row.agentMatchedId
+          ? {
+              avatar: row.agentAvatar,
+              backgroundColor: row.agentBackgroundColor,
+              id: row.agentMatchedId,
+              name: row.agentName,
+              slug: row.agentSlug,
+              title: row.agentTitle,
+            }
+          : null,
+        row.topicAgentMatchedId
+          ? {
+              avatar: row.topicAgentAvatar,
+              backgroundColor: row.topicAgentBackgroundColor,
+              id: row.topicAgentMatchedId,
+              name: row.topicAgentName,
+              slug: row.topicAgentSlug,
+              title: row.topicAgentTitle,
+            }
+          : null,
+      );
+
+      return {
+        agent,
+        agentId: row.agentId,
+        content: row.content || '',
+        createdAt: row.createdAt,
+        description,
+        groupId: row.groupId,
+        id: row.id,
+        metadata: row.role === 'user' ? extractMessageSenderMetadata(row.metadata) : null,
+        model: row.model,
+        relevance: row.relevance,
+        role: row.role,
+        sender: row.role === 'user' && row.sender?.id ? row.sender : null,
+        title: truncate(row.content) || '',
+        topicId: row.topicId,
+        topicTitle: row.topicTitle ?? null,
+        type: 'message' as const,
+        updatedAt: row.updatedAt,
+      };
+    });
 };
 
 /**
@@ -434,7 +509,6 @@ export const hydrateMessages = async (
 const getKnowledgeBaseIdsByFile = async (
   db: LobeChatDatabase,
   fileIds: string[],
-  scope?: FtsSearchBackendScope,
 ): Promise<Map<string, string[]>> => {
   if (fileIds.length === 0) return new Map();
 
@@ -444,12 +518,7 @@ const getKnowledgeBaseIdsByFile = async (
       knowledgeBaseId: knowledgeBaseFiles.knowledgeBaseId,
     })
     .from(knowledgeBaseFiles)
-    .where(
-      and(
-        inArray(knowledgeBaseFiles.fileId, fileIds),
-        scope ? buildWorkspaceWhere(scope, knowledgeBaseFiles) : undefined,
-      ),
-    );
+    .where(inArray(knowledgeBaseFiles.fileId, fileIds));
   const idsByFile = new Map<string, Set<string>>();
   for (const { fileId, knowledgeBaseId } of rows) {
     const ids = idsByFile.get(fileId) ?? new Set<string>();
@@ -491,6 +560,8 @@ export const hydrateFiles = async (
         buildWorkspaceWhere(scope, files),
         ne(files.fileType, 'custom/document'),
         libraryVisibleFile(files.source, files.metadata),
+        // The index carries no ref yet; PostgreSQL is the authoritative filter.
+        libraryOwnedFile(files.refType),
       ),
     );
   const fileIds = rows.map(({ id }) => id);
@@ -567,6 +638,7 @@ export const hydrateFolders = async (
         ),
         buildWorkspaceWhere(scope, documents),
         eq(documents.fileType, DOCUMENT_FOLDER_TYPE),
+        notDeletedFromAgentSpace(db, documents),
       ),
     );
   const knowledgeBaseIdsByFile = await getKnowledgeBaseIdsByFile(
@@ -632,6 +704,7 @@ export const hydratePages = async (
           : undefined,
         notAgentShareDocument(documents.metadata),
         notAgentShareFileReference(db, documents.fileId),
+        notDeletedFromAgentSpace(db, documents),
       ),
     );
   const knowledgeBaseIdsByFile = await getKnowledgeBaseIdsByFile(
@@ -729,6 +802,7 @@ export const hydrateKnowledgeBaseDocuments = async (
       filename: documents.filename,
       id: documents.id,
       knowledgeBaseId: documents.knowledgeBaseId,
+      offered: sql<boolean>`${notDeletedFromAgentSpace(db, documents, { agentReadable: true })}`,
       title: documents.title,
       updatedAt: documents.updatedAt,
     })
@@ -745,21 +819,33 @@ export const hydrateKnowledgeBaseDocuments = async (
         notAgentShareFileReference(db, documents.fileId),
       ),
     );
-  const knowledgeBaseIdsByFile = await getKnowledgeBaseIdsByFile(
-    db,
-    rows.flatMap(({ fileId }) => (fileId ? [fileId] : [])),
-    scope,
-  );
+  // An agent's library stops offering what is in its trash; others holding the file still do.
+  const links = await db
+    .select({ documentId: documents.id, knowledgeBaseId: knowledgeBaseFiles.knowledgeBaseId })
+    .from(knowledgeBaseFiles)
+    .innerJoin(documents, eq(documents.fileId, knowledgeBaseFiles.fileId))
+    .where(
+      and(
+        inArray(
+          documents.id,
+          rows.map(({ id }) => id),
+        ),
+        inArray(knowledgeBaseFiles.knowledgeBaseId, knowledgeBaseIds),
+        buildWorkspaceWhere(scope, knowledgeBaseFiles),
+        notDeletedFromAgentSpace(
+          db,
+          { id: documents.id, knowledgeBaseId: knowledgeBaseFiles.knowledgeBaseId },
+          { agentReadable: true },
+        ),
+      ),
+    )
+    .orderBy(asc(knowledgeBaseFiles.knowledgeBaseId));
   const requested = new Set(knowledgeBaseIds);
   const authorizedRows = rows.flatMap((row) => {
     const matchingKnowledgeBaseId =
-      row.knowledgeBaseId && requested.has(row.knowledgeBaseId)
+      row.offered && row.knowledgeBaseId && requested.has(row.knowledgeBaseId)
         ? row.knowledgeBaseId
-        : row.fileId
-          ? knowledgeBaseIdsByFile
-              .get(row.fileId)
-              ?.find((knowledgeBaseId) => requested.has(knowledgeBaseId))
-          : undefined;
+        : links.find(({ documentId }) => documentId === row.id)?.knowledgeBaseId;
     return matchingKnowledgeBaseId ? [{ ...row, matchingKnowledgeBaseId }] : [];
   });
   const scoredRows = attachScores(authorizedRows, hits).slice(0, limit);

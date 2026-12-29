@@ -1,0 +1,1 @@
+ALTER TABLE "oidc_clients" ADD COLUMN IF NOT EXISTS "issuer_migrated_at" timestamp with time zone;

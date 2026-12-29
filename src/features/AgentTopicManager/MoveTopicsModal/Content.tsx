@@ -249,7 +249,7 @@ const MoveTopicsContent = memo<MoveTopicsContentProps>(({ onMoved, sourceAgentId
   if (step === 'moving') {
     return (
       <Flexbox align={'center'} gap={16} justify={'center'} padding={48}>
-        <Spin size="large" />
+        <Spin size="large" variant="network" />
         <Text type={'secondary'}>{t('management.moveModal.moving')}</Text>
       </Flexbox>
     );

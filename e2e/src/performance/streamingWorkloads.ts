@@ -113,8 +113,8 @@ const toolstormCalls = (): MockToolCall[] =>
   Array.from({ length: TOOLSTORM_CALLS }, (_, index) => ({
     arguments: JSON.stringify({ expression: `${index + 1} * ${index + 2}` }),
     id: `call_toolstorm_${index}`,
-    // `lobe-calculator` runs in the browser with no approval and no network.
-    name: 'lobe-calculator____calculate',
+    // `builtin-calculator` runs in the browser with no approval and no network.
+    name: 'builtin-calculator____calculate',
   }));
 
 /**

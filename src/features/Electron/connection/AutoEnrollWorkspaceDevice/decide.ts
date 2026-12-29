@@ -61,8 +61,18 @@ export const decideAutoEnroll = ({
  * dropped offline, a network error, a role still loading — is retried in a
  * later app session.
  */
+/** The workspace already holds as many own devices as its plan allows. */
+export const isOwnDeviceLimitRefusal = (error: unknown): boolean =>
+  (error as { data?: { errorData?: { code?: unknown } } } | null)?.data?.errorData?.code ===
+  'OwnDeviceLimitReached';
+
+/**
+ * A refusal retrying will not fix: a conflicting enrollment, or a full
+ * workspace (sharing the device by hand from the device page works once there
+ * is room again).
+ */
 export const isPermanentEnrollRefusal = (error: unknown): boolean =>
-  isTrpcErrorCode(error, 'CONFLICT');
+  isTrpcErrorCode(error, 'CONFLICT') || isOwnDeviceLimitRefusal(error);
 
 const STORAGE_PREFIX = 'LOBE_WORKSPACE_DEVICE_AUTO_ENROLLED';
 

@@ -62,6 +62,21 @@ export const canRuntimeReachLocalMachine = ({
   return runtime !== 'gateway' || gatewayConnected;
 };
 
+/**
+ * Whether `<localFile>` path references can be inserted without a pre-selected
+ * working directory. Heterogeneous agents (including Brain-Hand Claude Code
+ * runs routed through the device gateway back to this Desktop) read absolute
+ * `<localFile path="..." />` paths directly, so dragging a local file or folder
+ * into a fresh Desktop chat does not force a full cloud upload.
+ */
+export const hasLocalPathReferenceScope = ({
+  isHeterogeneous,
+  workingDirectory,
+}: {
+  isHeterogeneous: boolean;
+  workingDirectory?: string | null;
+}) => isHeterogeneous || !!workingDirectory;
+
 const resolveRuntime = (ctx: Parameters<typeof selectRuntimeType>[0]) => {
   try {
     return selectRuntimeType(ctx);
@@ -101,7 +116,7 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
   });
   const enableLocalPathReference =
     isDesktop &&
-    !!workingDirectory &&
+    hasLocalPathReferenceScope({ isHeterogeneous, workingDirectory }) &&
     canReadLocalFileReferences({
       isHeterogeneous,
       isLocalSystemEnabled,

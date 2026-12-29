@@ -13,6 +13,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
+import { CodexHostedLoginService } from '@/server/services/codexHostedLogin';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
@@ -187,6 +188,7 @@ export const agentQuotaRouter = router({
   ingestSnapshot: quotaProcedure
     .input(
       z.object({
+        configDir: z.string().nullable().optional(),
         deviceId: z.string().optional(),
         extraUsage: z
           .object({
@@ -215,9 +217,13 @@ export const agentQuotaRouter = router({
       // raw gateway id would fail the uuid/foreign-key check and take the whole
       // ingest down with it, silently stranding the reading.
       const deviceRowId = await deviceRowIdOf(ctx, input.deviceId);
+      const trimmedConfigDir = input.configDir?.trim() || null;
 
       return ctx.quotaService.ingestSnapshot({
-        credentialRef: { origin: 'keychain' },
+        ...(input.configDir !== undefined && { configDir: trimmedConfigDir }),
+        credentialRef: trimmedConfigDir
+          ? { configDir: trimmedConfigDir, origin: 'config-dir' }
+          : { origin: 'keychain' },
         deviceId: deviceRowId,
         extraUsage: input.extraUsage,
         identity: input.identity,
@@ -271,6 +277,11 @@ export const agentQuotaRouter = router({
       if (!account) throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
       // A shared account is someone's subscription: only they or a workspace admin remove it.
       assertWorkspaceRowManageable(ctx, account.userId, 'account', { allowAdmin: true });
+      // Deleting the row alone would leave the login LobeHub keeps on it valid at OpenAI.
+      if (!account.workspaceId && account.provider === 'codex') {
+        const hostedLogin = new CodexHostedLoginService(ctx.serverDB, ctx.userId);
+        if (await hostedLogin.isKeptOn(account.id)) await hostedLogin.signOut();
+      }
       return ctx.accountModel.delete(input.id);
     }),
 

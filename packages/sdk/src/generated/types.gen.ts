@@ -179,6 +179,7 @@ export type Agent = {
     description: string | null;
     id: string;
     model: string | null;
+    name: string | null;
     params: {
         [key: string]: unknown;
     } | null;
@@ -208,6 +209,7 @@ export type AgentDetail = {
     description: string | null;
     id: string;
     model: string | null;
+    name: string | null;
     params: {
         [key: string]: unknown;
     } | null;
@@ -2738,7 +2740,7 @@ export type ModelReasoningConfigResult = {
 };
 
 export type ModelReasoningConfig = {
-    reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     reasoningMode?: 'standard' | 'pro';
 };
 
@@ -2851,6 +2853,10 @@ export type OAuthApp = {
      * The client id (`lca_…`).
      */
     id: string;
+    /**
+     * The OIDC issuer to set the app up with. Its discovery document is at `<issuer>/.well-known/openid-configuration`.
+     */
+    issuer: string;
     lastUsedAt: string | null;
     logoUri: string | null;
     name: string;
@@ -2890,6 +2896,10 @@ export type CreatedOAuthApp = {
      * The client id (`lca_…`).
      */
     id: string;
+    /**
+     * The OIDC issuer to set the app up with. Its discovery document is at `<issuer>/.well-known/openid-configuration`.
+     */
+    issuer: string;
     lastUsedAt: string | null;
     logoUri: string | null;
     name: string;
@@ -3847,6 +3857,7 @@ export type TaskListItem = {
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
+    credentialAllowance: TaskCredentialAllowance | null;
     currentTopicId: string | null;
     deletedAt: string | null;
     description: string | null;
@@ -3991,6 +4002,14 @@ export type TaskContext = {
     [key: string]: unknown;
 };
 
+export type TaskCredentialAllowance = {
+    agentId: string;
+    allowedAt: string;
+    allowedBy: string;
+    contentHash: string;
+    keys: Array<string>;
+};
+
 export type TaskLabelRef = {
     color?: string | null;
     id: string;
@@ -4010,6 +4029,7 @@ export type Task = {
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
+    credentialAllowance: TaskCredentialAllowance | null;
     currentTopicId: string | null;
     deletedAt: string | null;
     description: string | null;
@@ -4339,6 +4359,7 @@ export type TaskRunStarted = {
     autoStarted: boolean;
     createdAt: string;
     createdThreadId?: string;
+    engine?: 'legacy' | 'go-v1';
     error?: string;
     errorData?: {
         code: 'DEVICE_NOT_FOUND';
@@ -4347,8 +4368,10 @@ export type TaskRunStarted = {
         scope: 'personal' | 'workspace';
         workspaceId?: string;
     };
+    generation?: number;
     groupMemberContinuation?: boolean;
     heteroType?: string | null;
+    historyRev?: number;
     memberOperationId?: string;
     message: string;
     messageId?: string;
@@ -4365,6 +4388,7 @@ export type TaskRunStarted = {
     timestamp: string;
     token?: string;
     topicId: string;
+    turnId?: string;
     userMessageId: string;
 };
 
@@ -4826,12 +4850,14 @@ export type UserPreference = {
         enableInputMarkdown?: boolean;
         enableMessageTextSelectionActions?: boolean;
         enableIntegrations?: boolean;
+        enableNightlyReview?: boolean;
         enableOAuthApps?: boolean;
         enableProjects?: boolean;
         enableSelfLearning?: boolean;
         enableTaskVerify?: boolean;
         enableEvalCapture?: boolean;
         enableTopicBugReport?: boolean;
+        showHarnessSettings?: boolean;
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
         enableDeviceTunnel?: boolean;
@@ -9272,6 +9298,376 @@ export type PostApiV1AgentsByIdTransferResponses = {
 };
 
 export type PostApiV1AgentsByIdTransferResponse = PostApiV1AgentsByIdTransferResponses[keyof PostApiV1AgentsByIdTransferResponses];
+
+export type PostApiV1AnthropicV1MessagesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/anthropic/v1/messages';
+};
+
+export type PostApiV1AnthropicV1MessagesErrors = {
+    /**
+     * Invalid request
+     */
+    400: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Authentication required
+     */
+    401: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Payment required
+     */
+    402: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Insufficient permission
+     */
+    403: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Resource not found
+     */
+    404: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Rate limit exceeded
+     */
+    429: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Internal server error
+     */
+    500: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+};
+
+export type PostApiV1AnthropicV1MessagesError = PostApiV1AnthropicV1MessagesErrors[keyof PostApiV1AnthropicV1MessagesErrors];
+
+export type PostApiV1AnthropicV1MessagesResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        content: Array<{
+            signature: string;
+            thinking: string;
+            type: 'thinking';
+        } | {
+            text: string;
+            type: 'text';
+        } | {
+            id: string;
+            input: unknown;
+            name: string;
+            type: 'tool_use';
+        }>;
+        id: string;
+        /**
+         * `<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back as `model`.
+         */
+        model: string;
+        role: 'assistant';
+        stop_reason: 'end_turn' | 'max_tokens' | 'tool_use';
+        stop_sequence: null;
+        type: 'message';
+        usage: {
+            cache_creation_input_tokens?: number;
+            cache_read_input_tokens?: number;
+            input_tokens: number;
+            output_tokens: number;
+        };
+    };
+};
+
+export type PostApiV1AnthropicV1MessagesResponse = PostApiV1AnthropicV1MessagesResponses[keyof PostApiV1AnthropicV1MessagesResponses];
+
+export type GetApiV1AnthropicV1ModelsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/anthropic/v1/models';
+};
+
+export type GetApiV1AnthropicV1ModelsErrors = {
+    /**
+     * Authentication required
+     */
+    401: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Insufficient permission
+     */
+    403: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Rate limit exceeded
+     */
+    429: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Internal server error
+     */
+    500: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+};
+
+export type GetApiV1AnthropicV1ModelsError = GetApiV1AnthropicV1ModelsErrors[keyof GetApiV1AnthropicV1ModelsErrors];
+
+export type GetApiV1AnthropicV1ModelsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<{
+            /**
+             * Release date (ISO 8601); the Unix epoch when unknown
+             */
+            created_at: string;
+            display_name: string;
+            /**
+             * `<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back as `model`.
+             */
+            id: string;
+            type: 'model';
+        }>;
+        first_id: string | null;
+        has_more: boolean;
+        last_id: string | null;
+    };
+};
+
+export type GetApiV1AnthropicV1ModelsResponse = GetApiV1AnthropicV1ModelsResponses[keyof GetApiV1AnthropicV1ModelsResponses];
+
+export type GetApiV1AnthropicV1ModelsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        /**
+         * A model id from the list, e.g. `openrouter/openai/gpt-4o`
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/anthropic/v1/models/{id}';
+};
+
+export type GetApiV1AnthropicV1ModelsByIdErrors = {
+    /**
+     * Authentication required
+     */
+    401: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Insufficient permission
+     */
+    403: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Resource not found
+     */
+    404: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Rate limit exceeded
+     */
+    429: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+    /**
+     * Internal server error
+     */
+    500: {
+        error: {
+            message: string;
+            /**
+             * `invalid_request_error`, `authentication_error`, `billing_error`, …
+             */
+            type: string;
+        };
+        request_id: string;
+        type: 'error';
+    };
+};
+
+export type GetApiV1AnthropicV1ModelsByIdError = GetApiV1AnthropicV1ModelsByIdErrors[keyof GetApiV1AnthropicV1ModelsByIdErrors];
+
+export type GetApiV1AnthropicV1ModelsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        /**
+         * Release date (ISO 8601); the Unix epoch when unknown
+         */
+        created_at: string;
+        display_name: string;
+        /**
+         * `<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back as `model`.
+         */
+        id: string;
+        type: 'model';
+    };
+};
+
+export type GetApiV1AnthropicV1ModelsByIdResponse = GetApiV1AnthropicV1ModelsByIdResponses[keyof GetApiV1AnthropicV1ModelsByIdResponses];
 
 export type GetApiV1ApiKeysData = {
     body?: never;
@@ -14597,74 +14993,6 @@ export type DeleteApiV1PluginsByIdentifierResponses = {
 };
 
 export type DeleteApiV1PluginsByIdentifierResponse = DeleteApiV1PluginsByIdentifierResponses[keyof DeleteApiV1PluginsByIdentifierResponses];
-
-export type PatchApiV1PluginsByIdentifierData = {
-    body: {
-        customParams?: {
-            [key: string]: unknown;
-        };
-        manifest?: {
-            [key: string]: unknown;
-        };
-        settings?: {
-            [key: string]: unknown;
-        };
-    };
-    headers?: {
-        /**
-         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
-         */
-        'X-Workspace-Id'?: string;
-    };
-    path: {
-        identifier: string;
-    };
-    query?: never;
-    url: '/api/v1/plugins/{identifier}';
-};
-
-export type PatchApiV1PluginsByIdentifierErrors = {
-    /**
-     * Invalid request
-     */
-    400: ApiError;
-    /**
-     * Authentication required
-     */
-    401: ApiError;
-    /**
-     * Insufficient permission
-     */
-    403: ApiError;
-    /**
-     * Resource not found
-     */
-    404: ApiError;
-    /**
-     * Rate limit exceeded
-     */
-    429: ApiError;
-    /**
-     * Internal server error
-     */
-    500: ApiError;
-};
-
-export type PatchApiV1PluginsByIdentifierError = PatchApiV1PluginsByIdentifierErrors[keyof PatchApiV1PluginsByIdentifierErrors];
-
-export type PatchApiV1PluginsByIdentifierResponses = {
-    /**
-     * Successful response
-     */
-    200: {
-        data: InstalledPlugin;
-        message?: string;
-        success: true;
-        timestamp: string;
-    };
-};
-
-export type PatchApiV1PluginsByIdentifierResponse = PatchApiV1PluginsByIdentifierResponses[keyof PatchApiV1PluginsByIdentifierResponses];
 
 export type GetApiV1FilesData = {
     body?: never;
@@ -22501,6 +22829,405 @@ export type PostApiV1OauthAppsByIdRotateSecretResponses = {
 
 export type PostApiV1OauthAppsByIdRotateSecretResponse = PostApiV1OauthAppsByIdRotateSecretResponses[keyof PostApiV1OauthAppsByIdRotateSecretResponses];
 
+export type GetApiV1OpenaiV1ModelsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/openai/v1/models';
+};
+
+export type GetApiV1OpenaiV1ModelsErrors = {
+    /**
+     * Authentication required
+     */
+    401: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Insufficient permission
+     */
+    403: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Rate limit exceeded
+     */
+    429: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Internal server error
+     */
+    500: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+};
+
+export type GetApiV1OpenaiV1ModelsError = GetApiV1OpenaiV1ModelsErrors[keyof GetApiV1OpenaiV1ModelsErrors];
+
+export type GetApiV1OpenaiV1ModelsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: Array<{
+            /**
+             * Release date as a Unix timestamp; 0 when unknown
+             */
+            created: number;
+            /**
+             * `<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back as `model`.
+             */
+            id: string;
+            object: 'model';
+            /**
+             * The LobeHub provider id
+             */
+            owned_by: string;
+        }>;
+        object: 'list';
+    };
+};
+
+export type GetApiV1OpenaiV1ModelsResponse = GetApiV1OpenaiV1ModelsResponses[keyof GetApiV1OpenaiV1ModelsResponses];
+
+export type GetApiV1OpenaiV1ModelsByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path: {
+        /**
+         * A model id from the list, e.g. `openrouter/openai/gpt-4o`
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/openai/v1/models/{id}';
+};
+
+export type GetApiV1OpenaiV1ModelsByIdErrors = {
+    /**
+     * Authentication required
+     */
+    401: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Insufficient permission
+     */
+    403: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Resource not found
+     */
+    404: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Rate limit exceeded
+     */
+    429: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Internal server error
+     */
+    500: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+};
+
+export type GetApiV1OpenaiV1ModelsByIdError = GetApiV1OpenaiV1ModelsByIdErrors[keyof GetApiV1OpenaiV1ModelsByIdErrors];
+
+export type GetApiV1OpenaiV1ModelsByIdResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        /**
+         * Release date as a Unix timestamp; 0 when unknown
+         */
+        created: number;
+        /**
+         * `<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back as `model`.
+         */
+        id: string;
+        object: 'model';
+        /**
+         * The LobeHub provider id
+         */
+        owned_by: string;
+    };
+};
+
+export type GetApiV1OpenaiV1ModelsByIdResponse = GetApiV1OpenaiV1ModelsByIdResponses[keyof GetApiV1OpenaiV1ModelsByIdResponses];
+
+export type PostApiV1OpenaiV1ChatCompletionsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/openai/v1/chat/completions';
+};
+
+export type PostApiV1OpenaiV1ChatCompletionsErrors = {
+    /**
+     * Invalid request
+     */
+    400: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Authentication required
+     */
+    401: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Payment required
+     */
+    402: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Insufficient permission
+     */
+    403: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Resource not found
+     */
+    404: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Rate limit exceeded
+     */
+    429: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+    /**
+     * Internal server error
+     */
+    500: {
+        error: {
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'feature_unavailable' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            message: string;
+            param: null;
+            /**
+             * `invalid_request_error`, `authentication_error`, `not_found_error`, …
+             */
+            type: string;
+        };
+        requestId: string;
+    };
+};
+
+export type PostApiV1OpenaiV1ChatCompletionsError = PostApiV1OpenaiV1ChatCompletionsErrors[keyof PostApiV1OpenaiV1ChatCompletionsErrors];
+
+export type PostApiV1OpenaiV1ChatCompletionsResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        choices: Array<{
+            finish_reason: 'length' | 'stop' | 'tool_calls';
+            index: number;
+            logprobs: null;
+            message: {
+                content: string | null;
+                reasoning_content?: string;
+                refusal: null;
+                role: 'assistant';
+                tool_calls?: Array<{
+                    function: {
+                        arguments: string;
+                        name: string;
+                    };
+                    id: string;
+                    type: 'function';
+                }>;
+            };
+        }>;
+        created: number;
+        id: string;
+        /**
+         * `<provider>/<model>`, e.g. `lobehub/deepseek-flash`. Send it back as `model`.
+         */
+        model: string;
+        object: 'chat.completion';
+        usage: {
+            completion_tokens: number;
+            completion_tokens_details?: {
+                reasoning_tokens: number;
+            };
+            prompt_tokens: number;
+            prompt_tokens_details: {
+                cached_tokens: number;
+            };
+            total_tokens: number;
+        };
+    };
+};
+
+export type PostApiV1OpenaiV1ChatCompletionsResponse = PostApiV1OpenaiV1ChatCompletionsResponses[keyof PostApiV1OpenaiV1ChatCompletionsResponses];
+
 export type GetApiV1PermissionsData = {
     body?: never;
     headers?: {
@@ -24316,7 +25043,7 @@ export type PostApiV1RunsData = {
         /**
          * Reasoning effort for every model call of this run, one of the levels the run's model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. The run's model is `model` when given, else the one the conversation is pinned to, else the agent's. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to keep the model's reasoning settings.
          */
-        reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+        reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
         runtimePrompt?: 'default' | 'none';
         scheduledAt?: string;
         tools?: Array<RunFunctionTool>;
@@ -29468,12 +30195,14 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableInputMarkdown?: boolean;
                 enableMessageTextSelectionActions?: boolean;
                 enableIntegrations?: boolean;
+                enableNightlyReview?: boolean;
                 enableOAuthApps?: boolean;
                 enableProjects?: boolean;
                 enableSelfLearning?: boolean;
                 enableTaskVerify?: boolean;
                 enableEvalCapture?: boolean;
                 enableTopicBugReport?: boolean;
+                showHarnessSettings?: boolean;
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;
                 enableDeviceTunnel?: boolean;
@@ -30947,7 +31676,7 @@ export type PostApiV1ObjectsGenerationsData = {
         /**
          * Reasoning effort, one of the levels the model offers (`deepseek-flash`: `none`, `low`, `high`, `max`); a level it does not offer answers 400. On models whose effort also switches thinking, as DeepSeek V4, `none` runs without reasoning and any other level with it. Omit to send no effort: DeepSeek V4 structured output then runs without reasoning, since its thinking mode cannot be forced to call the schema tool.
          */
-        reasoningEffort?: 'none' | 'no_think' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+        reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     };
     headers?: {
         /**

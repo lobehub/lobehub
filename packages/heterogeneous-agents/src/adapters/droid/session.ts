@@ -3,7 +3,11 @@ import { isRecord } from '@lobechat/utils/object';
 
 import type { AskUserBridge, InterventionAnswer } from '../../askUser/AskUserBridge';
 import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
-import { ACP_PROTOCOL_VERSION, AcpAgentSession } from '../../core/acp/agentSession';
+import {
+  ACP_PROTOCOL_VERSION,
+  AcpAgentSession,
+  buildAcpFailureDetails,
+} from '../../core/acp/agentSession';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
 import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
 import type { AgentPromptInput, BuildAgentInputOptions } from '../../spawn/input';
@@ -346,7 +350,12 @@ export class DroidAcpSession extends AcpAgentSession<
 
   protected async onRunFailure(error: Error): Promise<void> {
     this.options.askUserBridge?.cancelAll('session_ended');
-    await this.pushToPipeline({ message: error.message, type: 'droid_error' });
+    const details = buildAcpFailureDetails(error, isDroidAcpSessionNotFoundError(error));
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: error.message,
+      type: 'droid_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

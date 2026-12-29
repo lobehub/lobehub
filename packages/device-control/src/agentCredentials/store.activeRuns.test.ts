@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_CREDENTIAL_RUN_DIR_ENV, trackAgentCredentialRun } from './runLease';
 import { resolveAgentCredentialSpawnEnv } from './spawnEnv';
 import {
+  ANTIGRAVITY_CREDENTIAL_REMOVED_REASON,
+  ANTIGRAVITY_CREDENTIAL_REPLACED_REASON,
   CODEX_CREDENTIAL_REPLACED_REASON,
   installAgentCredential,
   removeAgentCredential,
@@ -260,5 +262,134 @@ describe('installAgentCredential with Codex runs on the previous login', () => {
     expect((await codexRunEnv())[AGENT_CREDENTIAL_RUN_DIR_ENV]).toBe(
       path.join(rootDir, 'codex', 'runs'),
     );
+  });
+});
+
+const agyTokenJson = (email: string | undefined, refresh: string, access = `access-${refresh}`) =>
+  JSON.stringify({
+    auth_method: 'consumer',
+    ...(email ? { id_token_email: email } : {}),
+    token: {
+      access_token: access,
+      expiry: '2099-01-01T00:00:00Z',
+      refresh_token: refresh,
+      token_type: 'Bearer',
+    },
+  });
+
+const agyParams = (tokenJson: string) => ({
+  provider: 'antigravity',
+  secret: { tokenJson, type: 'antigravity-oauth-token' },
+});
+
+describe('installAgentCredential and removeAgentCredential with Antigravity runs', () => {
+  const agyOptions = () => ({ homeDir: tempDir, rootDir, runStop });
+  const agyTokenFile = () =>
+    path.join(tempDir, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+
+  const agyRunEnv = async () => {
+    const spawnEnv = await resolveAgentCredentialSpawnEnv('antigravity', {
+      homeDir: tempDir,
+      inheritedEnv: {},
+      rootDir,
+    });
+    if (spawnEnv.kind !== 'spawn') throw new Error(`expected a spawn env, got ${spawnEnv.kind}`);
+    return spawnEnv.env;
+  };
+
+  const startAgyRun = async (writesBackOnStop: string) => {
+    const stops: string[] = [];
+    const lease = trackAgentCredentialRun({
+      env: await agyRunEnv(),
+      heartbeatMs: 10,
+      onStop: (reason) => {
+        stops.push(reason);
+        void writeFile(agyTokenFile(), writesBackOnStop).then(() => lease.release());
+      },
+    });
+    releases.push(lease.release);
+    return stops;
+  };
+
+  it('stops a run on the replaced email login and restores the new token it wrote over', async () => {
+    await installAgentCredential(agyParams(agyTokenJson('user-a@example.com', 'r1')), agyOptions());
+    const stops = await startAgyRun(agyTokenJson('user-a@example.com', 'r2'));
+
+    const result = await installAgentCredential(
+      agyParams(agyTokenJson('user-b@example.com', 'r-b')),
+      agyOptions(),
+    );
+
+    expect(result).toEqual({ installed: true, provider: 'antigravity', stoppedRuns: 1 });
+    expect(stops).toEqual([ANTIGRAVITY_CREDENTIAL_REPLACED_REASON]);
+    expect(await readFile(agyTokenFile(), 'utf8')).toBe(agyTokenJson('user-b@example.com', 'r-b'));
+    expect(await readdir(path.join(rootDir, 'antigravity', 'runs'))).toEqual([]);
+  });
+
+  it('treats case-insensitive email match as the same login and leaves runs alone', async () => {
+    await installAgentCredential(agyParams(agyTokenJson('User-A@Example.com', 'r1')), agyOptions());
+    const stops = await startAgyRun(agyTokenJson('user-a@example.com', 'r2'));
+
+    await installAgentCredential(agyParams(agyTokenJson('user-a@example.com', 'r3')), agyOptions());
+
+    expect(stops).toEqual([]);
+    expect(await readFile(agyTokenFile(), 'utf8')).toBe(agyTokenJson('user-a@example.com', 'r3'));
+  });
+
+  it('falls back to refresh_token hash identity when id_token_email is absent', async () => {
+    await installAgentCredential(agyParams(agyTokenJson(undefined, 'refresh-a')), agyOptions());
+    const stops = await startAgyRun(agyTokenJson(undefined, 'refresh-a', 'access-new'));
+
+    // Same refresh_token: leaves run alone.
+    await installAgentCredential(
+      agyParams(agyTokenJson(undefined, 'refresh-a', 'access-reinstalled')),
+      agyOptions(),
+    );
+    expect(stops).toEqual([]);
+
+    // Different refresh_token: stops run.
+    const result = await installAgentCredential(
+      agyParams(agyTokenJson(undefined, 'refresh-b')),
+      agyOptions(),
+    );
+    expect(result).toEqual({ installed: true, provider: 'antigravity', stoppedRuns: 1 });
+    expect(stops).toEqual([ANTIGRAVITY_CREDENTIAL_REPLACED_REASON]);
+    expect(await readFile(agyTokenFile(), 'utf8')).toBe(agyTokenJson(undefined, 'refresh-b'));
+  });
+
+  it('keeps the previous login when a run cannot be stopped', async () => {
+    const initial = agyTokenJson('user-a@example.com', 'r1');
+    await installAgentCredential(agyParams(initial), agyOptions());
+    const lease = trackAgentCredentialRun({
+      env: await agyRunEnv(),
+      heartbeatMs: 10,
+      onStop: () => {},
+      pid: process.pid,
+    });
+    releases.push(lease.release);
+
+    const error = await installAgentCredential(
+      agyParams(agyTokenJson('user-b@example.com', 'r2')),
+      {
+        homeDir: tempDir,
+        rootDir,
+        runStop: { ...runStop, forceMs: 50, graceMs: 50, killRun: async () => {} },
+      },
+    ).catch((e: Error) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('did not stop');
+    expect(await readFile(agyTokenFile(), 'utf8')).toBe(initial);
+  });
+
+  it('stops active Antigravity runs on removeAgentCredential before deleting the token', async () => {
+    await installAgentCredential(agyParams(agyTokenJson('user-a@example.com', 'r1')), agyOptions());
+    const stops = await startAgyRun(agyTokenJson('user-a@example.com', 'r2'));
+
+    const result = await removeAgentCredential({ provider: 'antigravity' }, agyOptions());
+
+    expect(result).toEqual({ removed: true });
+    expect(stops).toEqual([ANTIGRAVITY_CREDENTIAL_REMOVED_REASON]);
+    await expect(readFile(agyTokenFile(), 'utf8')).rejects.toThrow();
   });
 });

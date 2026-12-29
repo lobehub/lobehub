@@ -710,6 +710,36 @@ describe('AgentStreamClient', () => {
 
       expect(client.connectionStatus).toBe('reconnecting');
       expect(onReconnecting).toHaveBeenCalledWith(1000);
+      client.disconnect();
+    });
+
+    it.each([
+      ['the network comes back', () => window.dispatchEvent(new Event('online'))],
+      ['the tab becomes visible', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ])('dials at once when %s while waiting to retry', async (_, wake) => {
+      const client = createClient();
+      const ws = await connectAndAuth(client);
+      const dialed = mockWsInstances.length;
+
+      ws.simulateClose();
+      wake();
+      expect(mockWsInstances).toHaveLength(dialed + 1);
+
+      // The pending retry is gone, and a second event during the dial does nothing.
+      wake();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mockWsInstances).toHaveLength(dialed + 1);
+    });
+
+    it('ignores the network coming back after a disconnect', async () => {
+      const client = createClient();
+      const ws = await connectAndAuth(client);
+      const dialed = mockWsInstances.length;
+
+      ws.simulateClose();
+      client.disconnect();
+      window.dispatchEvent(new Event('online'));
+      expect(mockWsInstances).toHaveLength(dialed);
     });
 
     it('should not reconnect after session_complete', async () => {

@@ -14,13 +14,14 @@ import {
   consumeStreamUntilDone,
   isEmptyModelCompletion,
   isModelRefusalFinishReason,
+  isOutputLimitReachedWithoutAnswer,
   ModelEmptyError,
+  ModelOutputLimitError,
   ModelRefusalError,
   resolveImplicitCacheTTLSeconds,
 } from '@lobechat/model-runtime';
 import { createStreamExecutionError as createStreamExecutionErrorBase } from '@lobechat/model-runtime/errors';
 import type {
-  AgentShareVisitorIds,
   ChatImageItem,
   ChatToolPayload,
   GroundingSearch,
@@ -29,6 +30,7 @@ import type {
   ModelPerformance,
   ModelReasoning,
   ModelUsage,
+  SpendOrigin,
 } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 
@@ -42,6 +44,11 @@ import {
 
 import type { RuntimeExecutorContext } from '../context';
 import { isOperationInterrupted, log, timing } from '../executorHelpers';
+import {
+  isDocumentRequest,
+  type ModelResponseWatch,
+  watchModelResponse,
+} from './modelResponseWatch';
 import {
   createServerCallLlmStreamSink,
   type ServerCallLlmStreamSink,
@@ -79,17 +86,8 @@ export const createLlmStepTimeoutError = (provider: string) =>
 export const isLlmStepTimeoutError = (error: unknown): boolean =>
   (error as { errorType?: unknown } | null)?.errorType === AgentRuntimeErrorType.LlmStepTimeout;
 
-interface CreateServerCallLlmAttemptInput {
-  /**
-   * Shared-agent attribution for a visitor run. The call is billed to the
-   * share's CREATOR, so without this the spend row is indistinguishable from
-   * the creator's own usage. Only ids — never the share's tool/memory grants;
-   * the caller projects with `toAgentShareVisitorIds`.
-   */
-  agentShareVisitorIds?: AgentShareVisitorIds;
+interface CreateServerCallLlmAttemptInput extends Omit<SpendOrigin, 'trigger'> {
   attempt: number;
-  /** See `RuntimeExecutorContext.billingAgentId`. */
-  billingAgentId?: string;
   blobStore?: BlobStore;
   chatPayload: ChatStreamPayload;
   /** Client IP of the originating request, forwarded into the LLM-call metadata for auditing and spend attribution. */
@@ -117,6 +115,12 @@ interface CreateServerCallLlmAttemptInput {
   trigger?: unknown;
   /** User agent of the originating request, forwarded into the LLM-call metadata for auditing and spend attribution. */
   userAgent?: string;
+  /**
+   * Stop the call when its provider stops answering (see `watchModelResponse`).
+   * Off for relayed attempts and for the platform's own provider: both wait for
+   * more than one channel, with limits of their own.
+   */
+  watchResponse?: boolean;
 }
 
 /** Wrap a stream `error` event payload into a throwable Error that keeps its code. */
@@ -159,9 +163,12 @@ export class ServerCallLlmAttempt {
   private usage?: ModelUsage;
   private deadline?: InvocationDeadlineSignal;
   private readonly enforceInvocationDeadline: boolean;
+  private watch?: ModelResponseWatch;
+  private readonly watchResponse: boolean;
 
   constructor({
-    agentShareVisitorIds,
+    agentShare,
+    visitorShare,
     attempt,
     billingAgentId,
     blobStore,
@@ -183,12 +190,14 @@ export class ServerCallLlmAttempt {
     topicId,
     trigger,
     userAgent,
+    watchResponse,
   }: CreateServerCallLlmAttemptInput) {
     this.attempt = attempt;
     this.chatPayload = chatPayload;
     this.getToolActivationContext = getToolActivationContext;
     this.ctx = ctx;
     this.enforceInvocationDeadline = !!enforceInvocationDeadline;
+    this.watchResponse = !!watchResponse;
     this.executionModel = executionModel;
     this.maxAttempts = maxAttempts;
     this.messageCount = messageCount;
@@ -199,7 +208,8 @@ export class ServerCallLlmAttempt {
     this.provider = provider;
     this.resolved = resolved;
     this.runtimeMetadata = {
-      agentShare: agentShareVisitorIds,
+      agentShare,
+      visitorShare,
       billingAgentId,
       clientIp,
       operationId: ctx.operationId,
@@ -227,9 +237,27 @@ export class ServerCallLlmAttempt {
           minMs: LLM_STEP_DEADLINE_MIN_MS,
         })
       : undefined;
+    this.watch = this.watchResponse
+      ? watchModelResponse({
+          isDocument: () => isDocumentRequest(this.chatPayload, this.runtimeDiagnostics),
+          outputSize: () => this.getOutputSize(),
+          provider: this.provider,
+          stopped: this.resolveSignal(),
+        })
+      : undefined;
     try {
       await this.executeModelCall();
     } catch (error) {
+      const timeout = this.watch?.error;
+      if (timeout) {
+        log('[%s] LLM call stopped: %O', this.operationLogId, timeout.error);
+        await this.recordCompletionFailure(
+          timeout.error.stage === 'first_chunk' ? 'provider_error' : 'stream_error',
+          timeout,
+        );
+        throw timeout;
+      }
+
       if (isInvocationDeadlineAbort(this.deadline?.signal)) {
         log(
           '[%s] LLM call stopped before the invocation deadline (content: %d chars, reasoning: %d chars)',
@@ -256,6 +284,7 @@ export class ServerCallLlmAttempt {
 
       throw error;
     } finally {
+      this.watch?.dispose();
       this.deadline?.dispose();
     }
   }
@@ -371,13 +400,16 @@ export class ServerCallLlmAttempt {
       diagnostics: this.runtimeDiagnostics,
       getToolActivationContext: this.getToolActivationContext,
       metadata: this.runtimeMetadata,
+      onProviderEvent: this.watch?.heard,
       signal: this.resolveSignal(),
-      user: this.ctx.userId,
+      user: this.ctx.agentShareVisitor?.visitorScope
+        ? this.ctx.agentShareVisitor.visitorUserId
+        : this.ctx.userId,
     };
     const response = await this.modelRuntime.chat(this.chatPayload, chatOptions);
 
     try {
-      await consumeStreamUntilDone(response);
+      await consumeStreamUntilDone(response, this.watch?.heard);
 
       if (this.streamError) throw createStreamExecutionError(this.streamError);
     } catch (error) {
@@ -387,6 +419,9 @@ export class ServerCallLlmAttempt {
     // Some streams end cleanly on abort instead of throwing; a cut-off answer
     // or half-streamed tool call must not pass as a completed turn.
     if (isInvocationDeadlineAbort(this.deadline?.signal)) throw this.deadline!.signal.reason;
+    if (this.watch?.error) throw this.watch.error;
+    // The provider is done. What follows is our own work.
+    this.watch?.dispose();
 
     await this.streamSink.flushTextBuffer();
     await this.streamSink.flushReasoningBuffer();
@@ -402,9 +437,22 @@ export class ServerCallLlmAttempt {
     this.logResult();
   }
 
-  /** The user-stop signal, and the invocation deadline when the host declared one. */
+  private getOutputSize() {
+    const { content, hasContentImages, hasReasoningImages, thinkingContent } = this.streamSink;
+    if (hasContentImages || hasReasoningImages || this.base64ImageEvents.length > 0)
+      return Infinity;
+    return this.toolCalls.reduce(
+      (size, call) => size + (call.function?.arguments?.length ?? 0),
+      content.length + thinkingContent.length,
+    );
+  }
+
+  /**
+   * The user-stop signal, the invocation deadline when the host declared one, and
+   * the watch on the provider.
+   */
   private resolveSignal(): AbortSignal | undefined {
-    const signals = [this.ctx.abortSignal, this.deadline?.signal].filter(
+    const signals = [this.ctx.abortSignal, this.deadline?.signal, this.watch?.signal].filter(
       (signal): signal is AbortSignal => !!signal,
     );
     return signals.length > 1 ? AbortSignal.any(signals) : signals[0];
@@ -445,7 +493,7 @@ export class ServerCallLlmAttempt {
     if (error instanceof ModelEmptyError || error instanceof ModelRefusalError) return;
     if (this.runtimeDiagnostics.providerResponse?.aborted) return;
     // Our own stop, settled by `execute()`; not a provider failure to report.
-    if (isInvocationDeadlineAbort(this.deadline?.signal)) return;
+    if (isInvocationDeadlineAbort(this.deadline?.signal) || this.watch?.error) return;
     if (await isOperationInterrupted(this.ctx)) return;
 
     await this.modelRuntime.handleChatStreamError(error, { options, payload: this.chatPayload });
@@ -453,6 +501,7 @@ export class ServerCallLlmAttempt {
 
   private async assertNonEmptyCompletion() {
     const imageCount = this.getOutputImageCount();
+    const toolCallCount = this.toolsCalling.length + this.toolCalls.length;
     const isRefusal = isModelRefusalFinishReason(this.finishReason);
     /**
      * A refusal needs ordinary response output to count as a successful
@@ -466,10 +515,18 @@ export class ServerCallLlmAttempt {
       imageCount,
       outputTokens: this.usage?.totalOutputTokens,
       reasoning: visibleReasoning,
-      toolCallCount: this.toolsCalling.length + this.toolCalls.length,
+      toolCallCount,
+    });
+    // Also holds when the thinking was shown: without an answer the turn must
+    // not end as a silent success.
+    const isOutputLimitReached = isOutputLimitReachedWithoutAnswer({
+      content: this.streamSink.content,
+      finishReason: this.finishReason,
+      imageCount,
+      toolCallCount,
     });
 
-    if (!isEmpty || (await isOperationInterrupted(this.ctx))) return;
+    if ((!isEmpty && !isOutputLimitReached) || (await isOperationInterrupted(this.ctx))) return;
 
     const diagnostics = {
       attempt: this.attempt,
@@ -482,7 +539,7 @@ export class ServerCallLlmAttempt {
       outputTokens: this.usage?.totalOutputTokens,
       provider: this.provider,
       reasoningLength: this.streamSink.thinkingContent.length,
-      toolCallCount: this.toolsCalling.length + this.toolCalls.length,
+      toolCallCount,
     };
 
     await this.recordCompletionFailure(isRefusal ? 'refusal' : 'empty_completion');
@@ -495,6 +552,17 @@ export class ServerCallLlmAttempt {
         this.maxAttempts,
       );
       throw new ModelRefusalError(undefined, diagnostics);
+    }
+
+    if (isOutputLimitReached) {
+      log(
+        '[%s] Output limit reached before any answer (attempt %d/%d, output tokens: %d) — throwing terminal ModelOutputLimitError',
+        this.operationLogId,
+        this.attempt,
+        this.maxAttempts,
+        this.usage?.totalOutputTokens,
+      );
+      throw new ModelOutputLimitError(undefined, diagnostics);
     }
 
     log(

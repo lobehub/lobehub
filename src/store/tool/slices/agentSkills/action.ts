@@ -13,6 +13,7 @@ import {
   recordLens,
   type ReplicaSyncResult,
 } from '@/libs/replica';
+import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { agentSkillService } from '@/services/skill';
 import type { StoreSetter } from '@/store/types';
 
@@ -97,14 +98,31 @@ export class AgentSkillsActionImpl {
       view: recordLens<ToolStore, AgentSkillDetail>('agentSkillDetailMap'),
     });
     this.#skill = linkReplicaEntity<AgentSkillListItem>([this.#list, this.#detail]);
+
+    // Imperative callers (`refreshAgentSkills`, `ensureAgentSkillsLoaded`,
+    // `ensureAgentMarketSkills`) read and populate the store on routes where
+    // `useFetchAgentSkills` is not mounted. Drop the previous identity's memory
+    // on a workspace / account switch so a new scope never inherits another
+    // scope's confirmed skill inventory.
+    subscribeCacheScope((scope) => {
+      this.#updates.ensureScope(scope);
+      this.#list.ensureScope(scope);
+      this.#detail.ensureScope(scope);
+    });
   }
 
   #fetchDetail = async (id: string): Promise<AgentSkillDetail> => {
-    const [skillDetail, resourceTree] = await Promise.all([
+    const [skillDetail, resourceTree, versions] = await Promise.all([
       agentSkillService.getById(id),
       agentSkillService.listResources(id, true),
+      // The history is secondary: the skill still reads without it, and an app newer than its
+      // server asks for something the server does not have.
+      agentSkillService.listVersions(id).catch((error) => {
+        console.error('[agentSkills] Failed to list versions', error);
+        return undefined;
+      }),
     ]);
-    return { resourceTree, skillDetail };
+    return { resourceTree, skillDetail, versions };
   };
 
   /** The replica scope a request starts under; its result may only land there. */
@@ -185,6 +203,7 @@ export class AgentSkillsActionImpl {
    * fatal.
    */
   ensureAgentSkillsLoaded = async (): Promise<void> => {
+    this.#list.ensureScope(this.#captureScope());
     if (agentSkillsSelectors.isAgentSkillListSynced(this.#get())) return;
     await this.#list.fetch(LIST_PARAMS);
   };

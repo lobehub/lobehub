@@ -8,7 +8,6 @@ import {
   Flexbox,
   Icon,
   QRCode,
-  Spin,
   Text,
   toast,
 } from '@lobehub/ui';
@@ -17,6 +16,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { messengerService } from '@/services/messenger';
@@ -186,7 +186,7 @@ const WechatQrSetup = memo<WechatQrSetupProps>(({ autoStart, disabled, onCancel,
               {t('messenger.wechat.connectCta')}
             </Button>
           )}
-          {state.stage === 'loading' && <Spin size="large" />}
+          {state.stage === 'loading' && <QrCodeSketch size={QR_SIZE} />}
           {state.stage === 'ready' && (
             <QRCode
               aria-label={t('messenger.wechat.setupTitle')}

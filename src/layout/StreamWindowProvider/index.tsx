@@ -7,6 +7,7 @@ import '@/styles/global.css';
 
 import {
   ConfigProvider,
+  ModalHost,
   type NeutralColors,
   type PrimaryColors,
   setLobeTheme,
@@ -14,6 +15,7 @@ import {
   TooltipGroup,
 } from '@lobehub/ui';
 import type { i18n } from 'i18next';
+import { domMax, LazyMotion } from 'motion/react';
 import * as m from 'motion/react-m';
 import { ThemeProvider } from 'next-themes';
 import type { ReactNode } from 'react';
@@ -50,8 +52,12 @@ const StreamWindowProvider = ({ children, i18n }: StreamWindowProviderProps) => 
   >
     <I18nextProvider i18n={i18n}>
       <ConfigProvider motion={m}>
-        <TooltipGroup layoutAnimation={false}>{children}</TooltipGroup>
-        <ToastHost />
+        {/* `m` components only animate inside LazyMotion; without it a modal stays at its hidden first frame. */}
+        <LazyMotion features={domMax}>
+          <TooltipGroup layoutAnimation={false}>{children}</TooltipGroup>
+          <ModalHost />
+          <ToastHost />
+        </LazyMotion>
       </ConfigProvider>
     </I18nextProvider>
   </ThemeProvider>

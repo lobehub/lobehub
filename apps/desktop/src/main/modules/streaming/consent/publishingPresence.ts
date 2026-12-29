@@ -2,7 +2,7 @@
 export interface PublishingSessionInfo {
   id: string;
   /** What is streamed; undefined while the viewer is still choosing. */
-  source?: { kind: 'display' } | { kind: 'simulator' | 'window'; name: string };
+  source?: { kind: 'display' } | { kind: 'android' | 'simulator' | 'window'; name: string };
   startedAt: number;
   viewerName: string;
 }

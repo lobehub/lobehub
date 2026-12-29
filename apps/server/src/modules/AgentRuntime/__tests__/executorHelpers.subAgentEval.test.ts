@@ -55,6 +55,21 @@ describe('buildServerVirtualSubAgentRunner eval inheritance', () => {
     );
   });
 
+  // Without it the child would follow the model setting of whoever started the run.
+  it.each([true, false, null])(
+    "hands the contender's preserveThinking choice of %s to the child",
+    async (preserveThinkingOverride) => {
+      const { execVirtualSubAgent, runner } = buildRunner({
+        origin: { agentId: 'agent-1', topicId: 'topic-1', trigger: RequestTrigger.Eval },
+        world: { agent: { preserveThinkingOverride } } as any,
+      });
+
+      await runner!.run({ description: 'task', instruction: 'do it' });
+
+      expect(execVirtualSubAgent.mock.calls[0][0].eval).toEqual({ preserveThinkingOverride });
+    },
+  );
+
   it('passes nothing eval-related for an ordinary chat run', async () => {
     const { execVirtualSubAgent, runner } = buildRunner({
       maxSteps: 20,

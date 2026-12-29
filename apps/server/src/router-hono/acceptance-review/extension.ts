@@ -21,7 +21,7 @@ import { findSiteForOrigin } from '@/server/services/projectReview/sites';
 
 import type { ReviewEnv } from './auth';
 import { findProfile } from './data';
-import { reviewError } from './errors';
+import { reviewError, tokenError } from './errors';
 
 type ExtensionContext = Context<ReviewEnv>;
 
@@ -35,8 +35,8 @@ export const extensionAuth: MiddlewareHandler<ReviewEnv> = async (c, next) => {
   try {
     const { userId } = await verifyAcceptanceExtensionJWT(token);
     c.set('userId', userId);
-  } catch {
-    return reviewError(c, 401, 'UNAUTHORIZED', 'Invalid token');
+  } catch (error) {
+    return tokenError(c, error);
   }
   c.set('db', await getServerDB());
   await next();

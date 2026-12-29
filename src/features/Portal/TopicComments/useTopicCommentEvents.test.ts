@@ -1,229 +1,124 @@
-// @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useTopicCommentEvents } from './useTopicCommentEvents';
+import type * as RealtimeModule from '@/libs/realtime';
 
-const fetchEventSource = vi.hoisted(() => vi.fn());
-const createHeaderWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('@lobechat/utils/client', () => ({ fetchEventSource }));
-vi.mock('@/services/_auth', () => ({ createHeaderWithAuth }));
-vi.mock('@/business/client/trpc-headers', () => ({
-  getBusinessTrpcHeaders: vi.fn().mockResolvedValue({ 'X-Workspace-Id': 'workspace-1' }),
+import { TOPIC_COMMENTS_POLL_INTERVAL, useTopicCommentEvents } from './useTopicCommentEvents';
+
+const push = vi.hoisted(() => ({
+  handler: undefined as (() => unknown) | undefined,
+  status: 'off' as 'connecting' | 'live' | 'off',
+  topics: [] as unknown[],
+  visible: true,
 }));
 
-interface StreamAttempt {
-  options: {
-    onerror: (error: { fatal?: boolean }) => void;
-    onmessage: (event: { data: string }) => void;
-    onopen: (response: Response) => Promise<void>;
-    signal: AbortSignal;
-  };
-  resolve: () => void;
-}
+vi.mock('@/libs/realtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof RealtimeModule>()),
+  useRealtimeTopics: (topics: unknown[], handler: () => unknown) => {
+    push.topics = topics;
+    push.handler = topics.length > 0 ? handler : undefined;
+  },
+  useRealtimeTopicsStatus: (topics: unknown[]) => (topics.length > 0 ? push.status : 'off'),
+}));
+vi.mock('@/utils/client/pageVisibility', () => ({ isPageVisible: () => push.visible }));
+
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 
 describe('useTopicCommentEvents', () => {
-  let attempts: StreamAttempt[];
-
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-    fetchEventSource.mockReset();
-    createHeaderWithAuth.mockReset().mockResolvedValue({});
-    attempts = [];
-    fetchEventSource.mockImplementation(
-      (_url: string, options: StreamAttempt['options']) =>
-        new Promise<void>((resolve) => attempts.push({ options, resolve })),
-    );
+    push.status = 'off';
+    push.visible = true;
   });
 
   afterEach(() => {
-    vi.mocked(Math.random).mockRestore();
     vi.useRealTimers();
   });
 
-  const mount = async (refresh = vi.fn().mockResolvedValue(undefined)) => {
-    const result = renderHook(() => useTopicCommentEvents('topic-1', refresh));
-    await act(async () => {});
-    return { ...result, refresh };
-  };
+  it("listens to the topic's comment events on its resource stream", () => {
+    renderHook(() => useTopicCommentEvents('tpc_1', vi.fn()));
+    expect(push.topics).toEqual([
+      { events: ['topic.commentsChanged'], id: 'tpc_1', kind: 'resource', type: 'topic' },
+    ]);
+  });
 
-  it('refreshes on open and debounces matching events without filtering the actor', async () => {
-    const { refresh } = await mount();
-    const { options } = attempts[0];
-    await act(() =>
-      options.onopen(new Response('', { headers: { 'content-type': 'text/event-stream' } })),
-    );
-    expect(refresh).toHaveBeenCalledOnce();
+  it('debounces a burst of notices into one refresh', async () => {
+    const refresh = vi.fn(async () => {});
+    renderHook(() => useTopicCommentEvents('tpc_1', refresh));
+    act(() => {
+      push.handler?.();
+      push.handler?.();
+      push.handler?.();
+    });
+    await advance(250);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 
-    options.onmessage({ data: JSON.stringify({ actorId: 'self', type: 'topic.commentsChanged' }) });
-    options.onmessage({ data: JSON.stringify({ type: 'topic.commentsChanged' }) });
-    await act(async () => vi.advanceTimersByTimeAsync(250));
+  it('polls every 30s while the stream is not live', async () => {
+    const refresh = vi.fn(async () => {});
+    renderHook(() => useTopicCommentEvents('tpc_1', refresh));
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL * 2);
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps a canonical reconciliation poll while the stream is open', async () => {
-    const { refresh } = await mount();
-    await act(() =>
-      attempts[0].options.onopen(
-        new Response('', { headers: { 'content-type': 'text/event-stream' } }),
-      ),
-    );
-
-    await act(async () => vi.advanceTimersByTimeAsync(30_000));
-    expect(refresh).toHaveBeenCalledTimes(2);
-    expect(attempts).toHaveLength(1);
+  it('keeps only a 5 min safety poll while the stream is live', async () => {
+    push.status = 'live';
+    const refresh = vi.fn(async () => {});
+    renderHook(() => useTopicCommentEvents('tpc_1', refresh));
+    await advance(5 * 60_000 - 1);
+    expect(refresh).not.toHaveBeenCalled();
+    await advance(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('backs off reconciliation polling after failures and resets after success', async () => {
-    const refresh = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('refresh failed'))
-      .mockResolvedValue(undefined);
-    await mount(refresh);
-    await act(() =>
-      attempts[0].options.onopen(
-        new Response('', { headers: { 'content-type': 'text/event-stream' } }),
-      ),
-    );
-    expect(refresh).toHaveBeenCalledOnce();
+  it('falls back to the 30s poll as soon as the stream drops', async () => {
+    push.status = 'live';
+    const refresh = vi.fn(async () => {});
+    const { rerender } = renderHook(() => useTopicCommentEvents('tpc_1', refresh));
+    await advance(60_000);
+    push.status = 'connecting';
+    rerender();
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 
-    await act(async () => vi.advanceTimersByTimeAsync(59_999));
-    expect(refresh).toHaveBeenCalledOnce();
-    await act(async () => vi.advanceTimersByTimeAsync(1));
+  it('backs off after failed reads and resets after a success', async () => {
+    const refresh = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue(undefined);
+    renderHook(() => useTopicCommentEvents('tpc_1', refresh));
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL);
     expect(refresh).toHaveBeenCalledTimes(2);
-
-    await act(async () => vi.advanceTimersByTimeAsync(29_999));
-    expect(refresh).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL);
     expect(refresh).toHaveBeenCalledTimes(3);
   });
 
-  it('reconnects after a normal close without interrupting reconciliation polling', async () => {
-    const { refresh } = await mount();
-    const first = attempts[0];
-    await act(() =>
-      first.options.onopen(new Response('', { headers: { 'content-type': 'text/event-stream' } })),
-    );
-    expect(refresh).toHaveBeenCalledOnce();
-
-    await act(async () => first.resolve());
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(attempts).toHaveLength(2);
-
-    await act(async () => vi.advanceTimersByTimeAsync(25_000));
-    expect(refresh).toHaveBeenCalledTimes(2);
-
-    const second = attempts[1];
-    await act(() =>
-      second.options.onopen(new Response('', { headers: { 'content-type': 'text/event-stream' } })),
-    );
-    expect(refresh).toHaveBeenCalledTimes(3);
-    await act(async () => vi.advanceTimersByTimeAsync(30_000));
-    expect(refresh).toHaveBeenCalledTimes(4);
-  });
-
-  it('uses jittered exponential backoff across consecutive connection failures', async () => {
-    vi.mocked(Math.random).mockReturnValue(0);
-    await mount();
-    const first = attempts[0];
-    first.options.onerror({});
-    await act(async () => first.resolve());
-
-    await act(async () => vi.advanceTimersByTimeAsync(3999));
-    expect(attempts).toHaveLength(1);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(attempts).toHaveLength(2);
-
-    const second = attempts[1];
-    second.options.onerror({});
-    await act(async () => second.resolve());
-    await act(async () => vi.advanceTimersByTimeAsync(7999));
-    expect(attempts).toHaveLength(2);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(attempts).toHaveLength(3);
-  });
-
-  it('pauses polling and reconnects while hidden, then reconciles on visibility', async () => {
-    const { refresh } = await mount();
-    const first = attempts[0];
-    await act(() =>
-      first.options.onopen(new Response('', { headers: { 'content-type': 'text/event-stream' } })),
-    );
-    expect(refresh).toHaveBeenCalledOnce();
-
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
-    await act(async () => first.resolve());
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(refresh).toHaveBeenCalledOnce();
-    expect(attempts).toHaveLength(1);
-
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-    await act(async () => {});
-    expect(refresh).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(4999));
-    expect(attempts).toHaveLength(1);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(attempts).toHaveLength(2);
-  });
-
-  it('retries transient 4xx responses while retaining canonical polling', async () => {
-    const { refresh } = await mount();
-    const first = attempts[0];
-    const error = await first.options
-      .onopen(new Response('', { status: 429 }))
-      .catch((cause) => cause);
-    first.options.onerror(error);
-    await act(async () => first.resolve());
-
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(attempts).toHaveLength(2);
-    await act(async () => vi.advanceTimersByTimeAsync(25_000));
-    expect(refresh).toHaveBeenCalledOnce();
-  });
-
-  it('does not retry or poll permanent 4xx responses', async () => {
-    const { refresh } = await mount();
-    const first = attempts[0];
-    const error = await first.options
-      .onopen(new Response('', { status: 403 }))
-      .catch((cause) => cause);
-    first.options.onerror(error);
-    await act(async () => first.resolve());
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  it('pauses while hidden and reconciles on return', async () => {
+    push.visible = false;
+    const refresh = vi.fn(async () => {});
+    renderHook(() => useTopicCommentEvents('tpc_1', refresh));
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL * 3);
     expect(refresh).not.toHaveBeenCalled();
-    expect(attempts).toHaveLength(1);
+
+    push.visible = true;
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await advance(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('aborts and clears pending work on unmount', async () => {
-    const { refresh, unmount } = await mount();
-    const { options, resolve } = attempts[0];
-    options.onerror({});
-    options.onmessage({ data: JSON.stringify({ type: 'topic.commentsChanged' }) });
-    await act(async () => resolve());
+  it('stops all work on unmount', async () => {
+    const refresh = vi.fn(async () => {});
+    const { unmount } = renderHook(() => useTopicCommentEvents('tpc_1', refresh));
+    act(() => push.handler?.());
     unmount();
-    expect(options.signal.aborted).toBe(true);
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    await advance(TOPIC_COMMENTS_POLL_INTERVAL * 2);
     expect(refresh).not.toHaveBeenCalled();
-    expect(attempts).toHaveLength(1);
-  });
-
-  it('does not schedule work when header loading fails after unmount', async () => {
-    let rejectHeaders: ((reason: Error) => void) | undefined;
-    createHeaderWithAuth.mockImplementationOnce(
-      () =>
-        new Promise((_, reject) => {
-          rejectHeaders = reject;
-        }),
-    );
-    const { unmount } = await mount();
-    unmount();
-
-    await act(async () => rejectHeaders?.(new Error('header failure')));
-    expect(fetchEventSource).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
   });
 });

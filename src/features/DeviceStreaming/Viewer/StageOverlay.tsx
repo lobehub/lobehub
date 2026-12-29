@@ -1,12 +1,14 @@
 import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@lobechat/const/iconSize';
-import { Alert, Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Alert, Button, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { Loader2Icon, MonitorOffIcon } from 'lucide-react';
+import { MonitorOffIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ViewerSnapshot } from './client/ViewerClient';
+import { DISPLAY_SOURCE, isDesktopValue } from './client/viewerState';
+import DesktopAccessGuide, { type DesktopAccess } from './DesktopAccessGuide';
 import LocalNetworkActions, { LOCAL_NETWORK_END_REASONS } from './LocalNetworkActions';
 
 const styles = stylex.create({
@@ -48,48 +50,73 @@ const Centered = ({ children, overPicture }: { children: ReactNode; overPicture?
 
 const Waiting = ({ overPicture, text }: { overPicture?: boolean; text: string }) => (
   <Centered overPicture={overPicture}>
-    <Icon
-      spin
-      icon={Loader2Icon}
-      size={ICON_SIZE.xxl}
-      style={{ color: cssVar.colorTextTertiary }}
-    />
+    <Spin size={ICON_SIZE.xxl} style={{ color: cssVar.colorTextTertiary }} variant={'network'} />
     <Text className={stylex.props(styles.message).className} type={'secondary'}>
       {text}
     </Text>
   </Centered>
 );
 
+const missingAccess = ({
+  consentPending,
+  error,
+  hasPicture,
+}: ViewerSnapshot): DesktopAccess | undefined => {
+  if (consentPending) return 'consent';
+  if (hasPicture) return undefined;
+  if (error?.code === 'consent_denied') return 'denied';
+  return error?.code === 'screen_recording_denied' ? 'screenRecording' : undefined;
+};
+
 interface StageOverlayProps {
   closeLabel: string;
   deviceId?: string;
   deviceName: string;
   onClose: () => void;
+  /** Asks the Mac for a source again, after it was refused or a permission was missing. */
+  onReopenSource: (value: string) => void;
   snapshot: ViewerSnapshot;
 }
 
 /**
  * What covers the picture when there is none to show, or the user has to wait or act: connecting,
- * booting a Simulator, waiting for the Mac to allow the desktop, choosing a source, the session's
- * end. Errors about the chosen source sit in a banner above whatever is still streaming.
+ * booting a Simulator, what to allow on the Mac to see its desktop, choosing a source, the
+ * session's end. Errors about the chosen source sit in a banner above whatever is still streaming.
  */
 const StageOverlay = memo<StageOverlayProps>(
-  ({ closeLabel, deviceId, deviceName, onClose, snapshot }) => {
+  ({ closeLabel, deviceId, deviceName, onClose, onReopenSource, snapshot }) => {
     const { t } = useTranslation('device');
-    const { boot, connection, consentPending, endReason, error, hasPicture, selected, sources } =
+    const { boot, connection, endReason, error, hasPicture, selected, sources, streaming } =
       snapshot;
+    const access = missingAccess(snapshot);
+    const shown = streaming ?? selected;
+    const viewOnly =
+      error?.code === 'input_unavailable' && isDesktopValue(shown) ? shown : undefined;
 
-    const banner = (connection === 'reconnecting' || error) && connection !== 'ended' && (
+    const bannerError = access ? undefined : error;
+    const banner = (connection === 'reconnecting' || bannerError) && connection !== 'ended' && (
       <div {...stylex.props(styles.banner)}>
         {connection === 'reconnecting' ? (
           <Alert showIcon title={t('streaming.status.reconnecting')} type={'warning'} />
         ) : (
-          error && (
+          bannerError && (
             <Alert
               showIcon
-              description={error.code === 'unknown' ? error.message : undefined}
-              title={t(`streaming.error.${error.code}`)}
-              type={error.code === 'input_unavailable' ? 'warning' : 'error'}
+              title={t(`streaming.error.${bannerError.code}`)}
+              type={bannerError.code === 'input_unavailable' ? 'warning' : 'error'}
+              action={
+                viewOnly && {
+                  label: t('streaming.access.retry'),
+                  onClick: () => onReopenSource(viewOnly),
+                }
+              }
+              description={
+                viewOnly
+                  ? t('streaming.access.accessibility.desc', { name: deviceName })
+                  : bannerError.code === 'unknown'
+                    ? bannerError.message
+                    : undefined
+              }
             />
           )
         )}
@@ -129,8 +156,16 @@ const StageOverlay = memo<StageOverlayProps>(
           text={t('streaming.status.booting', { name: name ?? boot.udid })}
         />
       );
-    } else if (consentPending) {
-      center = <Waiting overPicture={hasPicture} text={t('streaming.status.consentPending')} />;
+    } else if (access) {
+      center = (
+        <Centered overPicture={hasPicture}>
+          <DesktopAccessGuide
+            access={access}
+            deviceName={deviceName}
+            onRetry={() => onReopenSource(DISPLAY_SOURCE)}
+          />
+        </Centered>
+      );
     } else if (!selected) {
       center = (
         <Centered>

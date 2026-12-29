@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '@/store/chat';
 
 import ErrorMessageExtra, { useErrorContent } from './index';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 
 const navigateMock = vi.fn();
 const updateMessageErrorMock = vi.fn();
@@ -564,6 +565,70 @@ describe('ErrorMessageExtra', () => {
 
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
+
+  it.each([
+    [{ elapsedMs: 180_000, stage: 'first_chunk', timeoutMs: 180_000 }, 'FirstChunk', 3],
+    // The answer ran for a while first: only the silence counts.
+    [{ elapsedMs: 480_000, stage: 'stream_idle', timeoutMs: 180_000 }, 'StreamIdle', 3],
+    [{ elapsedMs: 660_000, stage: 'too_slow', timeoutMs: 600_000 }, 'TooSlow', 11],
+  ])('says what the provider failed to do: %o', (body, stage, minutes) => {
+    const t = vi.fn((key: string) => key);
+    expect(getResponseTimeoutMessage(t as any, body, 'Nvidia')).toBe(
+      `ProviderResponseTimeout${stage}`,
+    );
+    expect(t).toHaveBeenCalledWith(expect.any(String), {
+      minutes,
+      ns: 'modelRuntime',
+      provider: 'Nvidia',
+    });
+
+    const error = { body, type: AgentRuntimeErrorType.ProviderResponseTimeout };
+    render(<ErrorMessageWithContent data={{ error, id: 'msg-silent' }} />);
+    expect(screen.getByText(`ProviderResponseTimeout${stage}`)).toBeInTheDocument();
+  });
+
+  it('keeps the general text when the stage of a response timeout is unknown', () => {
+    const error = { type: AgentRuntimeErrorType.ProviderResponseTimeout };
+    render(<ErrorMessageWithContent data={{ error, id: 'msg-silent' }} />);
+    expect(screen.getByText('modelRuntime:ProviderResponseTimeout')).toBeInTheDocument();
+  });
+
+  it.each(['owner', 'share', 'ordinary'])(
+    'shows validated Go feedback only on a writable %s card',
+    (kind) => {
+      if (kind === 'share') shareContextMock.topicShareId = 'share-1';
+      render(
+        <ErrorMessageExtra
+          error={{ message: 'response.ExceededContextWindow' }}
+          data={{
+            id: 'msg-budget',
+            error: {
+              type: AgentRuntimeErrorType.ExceededContextWindow,
+              message: 'safe budget feedback',
+              body: kind === 'ordinary' ? undefined : { code: 'context_budget' },
+            },
+          }}
+        />,
+      );
+      expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          canCompact: kind !== 'share',
+          budgetFeedback: kind === 'owner' ? 'safe budget feedback' : undefined,
+        }),
+      );
+    },
+  );
+
+  it.each([AgentRuntimeErrorType.ExceededContextWindow, AgentRuntimeErrorType.RequestBodyTooLarge])(
+    'leaves the compaction of %s to the write permission alone on a shared topic',
+    (type) => {
+      shareContextMock.topicShareId = 'share-1';
+      render(<ErrorMessageExtra data={{ error: { type } as any, id: 'msg-shared' }} />);
+      expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ canCompact: true }),
+      );
+    },
+  );
 
   it('offers context compaction for an oversized request body', () => {
     render(

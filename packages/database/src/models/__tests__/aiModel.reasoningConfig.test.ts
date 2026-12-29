@@ -62,6 +62,30 @@ describe('AiModelModel', () => {
       expect(row!.workspaceId).toBeNull();
     });
 
+    it('should keep preserveThinking and the reasoning picks across partial writes', async () => {
+      await aiProviderModel.updateModelReasoningConfig('gpt-6.2-sol', 'chatgpt', {
+        reasoningEffort: 'high',
+      });
+      await workspaceAiModelModel.updateModelReasoningConfig('gpt-6.2-sol', 'chatgpt', {
+        preserveThinking: true,
+      });
+      await aiProviderModel.updateModelReasoningConfig('gpt-6.2-sol', 'chatgpt', {
+        reasoningEffort: 'low',
+      });
+
+      expect(await aiProviderModel.getModelReasoningConfig('gpt-6.2-sol', 'chatgpt')).toEqual({
+        preserveThinking: true,
+        reasoningEffort: 'low',
+      });
+      // Keyed by user + provider + model: neither another provider nor another user sees it.
+      expect(
+        await aiProviderModel.getModelReasoningConfig('gpt-6.2-sol', 'openai'),
+      ).toBeUndefined();
+      expect(
+        await new AiModelModel(serverDB, 'user2').getModelReasoningConfig('gpt-6.2-sol', 'chatgpt'),
+      ).toBeUndefined();
+    });
+
     it('should drop legacy effort keys when a write sets reasoningEffort', async () => {
       // Regression: a legacy key left next to a new pick made the migration
       // script overwrite the new pick with the old version's value

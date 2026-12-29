@@ -111,7 +111,7 @@ describe('initialToolSelection', () => {
 describe('resolveDiscoveryPool', () => {
   it.each([
     ['lobe-agent', 'createTodos'],
-    ['lobe-skill-store', 'searchSkill'],
+    ['builtin-skill-store', 'searchSkill'],
   ])('makes %s discoverable and exposes its functions on the step after activation', (id, api) => {
     const pool = resolveDiscoveryPool(request({ builtinTools, enabledManifests: new Map() }));
     const operation = { ...pool, enabledToolIds: [], tools: [] };

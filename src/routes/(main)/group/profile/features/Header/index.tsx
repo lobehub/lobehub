@@ -1,6 +1,6 @@
 'use client';
 
-import { createStaticStyles, type DropdownItem, Flexbox, Icon } from '@lobehub/ui';
+import { createStaticStyles, type DropdownItem, Flexbox, Icon, ScrollShadow } from '@lobehub/ui';
 import { Crown, Sparkles, Users, UsersRound } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,19 +35,11 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   tabsWrapper: css`
-    scrollbar-width: none;
-
-    overflow-x: auto;
-
     /* A swipe past the tabs' edge must not fire the browser back gesture. */
     overscroll-behavior-x: none;
     flex: 1;
 
     min-width: 0;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
   `,
 }));
 
@@ -134,7 +126,13 @@ const Header = memo(() => {
     <>
       <Flexbox horizontal align="center" className={styles.header} gap={4} justify="space-between">
         {isMobileSurface() ? <MobileHeaderNav /> : !showLeftPanel && <ToggleLeftPanelButton />}
-        <div className={styles.tabsWrapper}>
+        {/* Fades at the edge while more members are beyond it. */}
+        <ScrollShadow
+          hideScrollBar
+          className={styles.tabsWrapper}
+          orientation={'horizontal'}
+          size={12}
+        >
           <ChromeTabs
             activeId={selectedTabId}
             addDisabled={!canEdit}
@@ -143,7 +141,7 @@ const Header = memo(() => {
             items={tabItems}
             onChange={setSelectedTabId}
           />
-        </div>
+        </ScrollShadow>
         <Flexbox horizontal align="center" flex="none" gap={8} style={{ marginInlineStart: 12 }}>
           <AgentBuilderToggle />
         </Flexbox>

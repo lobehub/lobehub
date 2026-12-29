@@ -21,7 +21,7 @@ import { ArrowUpRightIcon, LinkIcon, LockIcon, PlusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Avatar from '@/components/Avatar';
+import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useOpenCreateAgentModal } from '@/features/AgentIdentityModal/useOpenCreateAgentModal';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
@@ -145,8 +145,9 @@ const BoundAgentRow = memo<{ agent: DeviceBoundAgentItem }>(({ agent }) => {
 
   return (
     <Flexbox horizontal align={'center'} className={styles.agentRow} gap={10} onClick={open}>
-      <Avatar
-        avatar={agent.avatar ?? undefined}
+      <AgentAvatar
+        agentId={agent.id}
+        avatar={agent.avatar}
         background={agent.backgroundColor ?? undefined}
         shape={'circle'}
         size={22}

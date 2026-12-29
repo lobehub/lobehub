@@ -1,7 +1,9 @@
 import {
   type DeviceGatewayDiscovery,
+  type DeviceGatewayResolutionWithDefault,
   parseDeviceGatewayDiscovery,
 } from '@lobechat/device-gateway-client/endpoint';
+import type { GatewayConnectionError } from '@lobechat/electron-client-ipc';
 
 import { netFetch } from '@/utils/net-fetch';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
@@ -57,4 +59,19 @@ export const discoverDeviceGateway = async (
   // tRPC + superjson envelope: `{ result: { data: { json, meta? } } }`.
   const json = (payload as { result?: { data?: { json?: unknown } } } | null)?.result?.data?.json;
   return parseDeviceGatewayDiscovery(json);
+};
+
+export const describeResolutionFailure = (
+  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
+): GatewayConnectionError => {
+  switch (resolution.reason) {
+    case 'discovery_failed': {
+      return { code: 'config_unavailable', detail: resolution.detail };
+    }
+    case 'invalid_advertised_url':
+    case 'invalid_manual':
+    case 'invalid_override': {
+      return { code: 'invalid_gateway_url', detail: resolution.detail };
+    }
+  }
 };

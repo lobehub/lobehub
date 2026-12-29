@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { type OperationCreationParams } from '../types';
 import { createOperation, type CreateOperationDeps } from './createOperation';
 
-const startWith = async (appContext: OperationCreationParams['appContext']) => {
+const startWith = async (
+  appContext: OperationCreationParams['appContext'],
+  agentShareVisitor?: OperationCreationParams['agentShareVisitor'],
+) => {
   const recordStart = vi.fn().mockResolvedValue(true);
   const deps = {
     agentOperationModel: { recordDispatchFailure: vi.fn() },
@@ -16,6 +19,7 @@ const startWith = async (appContext: OperationCreationParams['appContext']) => {
   } as unknown as CreateOperationDeps;
   await createOperation(deps, {
     agentConfig: {},
+    agentShareVisitor,
     appContext,
     initialContext: { phase: 'user_input' },
     modelRuntimeConfig: { model: 'test' },
@@ -27,6 +31,18 @@ const startWith = async (appContext: OperationCreationParams['appContext']) => {
 };
 
 describe('operation provenance on the durable row', () => {
+  it('keeps only the visitor run owner for cleanup after snapshot loss', async () => {
+    const visitor = { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' };
+    const row = await startWith(
+      {},
+      { ...visitor, visitorScope: { provider: 'p', workspaceId: null } },
+    );
+    expect(row.metadata.visitorRunOwner).toStrictEqual({ userId: 'visitor', workspaceId: null });
+    expect(row.metadata).not.toHaveProperty('agentShareVisitor');
+    const creatorFunded = await startWith({}, visitor);
+    expect(creatorFunded.metadata).not.toHaveProperty('visitorRunOwner');
+  });
+
   it('keeps the API key that started the run', async () => {
     const row = await startWith({ apiKeyId: 'key_1' });
     expect(row.metadata).toMatchObject({ apiKeyId: 'key_1' });

@@ -9,6 +9,26 @@ export class ConnectorOAuthError extends Error {
   }
 }
 
+/** A started authorization: where to send the user, and where the result comes from. */
+export interface ConnectorAuthorization {
+  authorizationUrl: string;
+  /**
+   * The server's callback page. Servers before it was reported finish at the
+   * `redirect_uri` of the authorization URL.
+   */
+  callbackUrl?: string;
+}
+
+/**
+ * Whether the authorization window started here follows `callbackUrl`. The
+ * desktop app opens it natively, and may be older than this page.
+ */
+export const acceptsConnectorCallbackUrl = async (): Promise<boolean> => {
+  if (!isDesktop) return true;
+  const oauth: ConnectorOAuthIpc = ensureElectronIpc().connectorOAuth;
+  return oauth.acceptsCallbackUrl().catch(() => false);
+};
+
 /** The account a callback reports it stored, and how. */
 export interface ConnectorOAuthOutcome {
   linkId: string;
@@ -38,7 +58,7 @@ export const openConnectorOAuthPopup = () =>
 export const waitForConnectorOAuth = async (
   popup: Window | null | undefined,
   connectorId: string,
-  authorizationUrl: string,
+  { authorizationUrl, callbackUrl }: ConnectorAuthorization,
   signal?: AbortSignal,
   freshSession?: boolean,
 ): Promise<ConnectorOAuthOutcome | undefined> => {
@@ -56,6 +76,7 @@ export const waitForConnectorOAuth = async (
     try {
       const result = await oauth.authorize({
         authorizationUrl,
+        callbackUrl,
         connectorId,
         requestId,
         freshSession,
@@ -69,9 +90,9 @@ export const waitForConnectorOAuth = async (
   }
   if (!popup) throw new ConnectorOAuthError('blocked');
 
-  // The server supplies redirect_uri; only its callback may settle the flow.
-  const redirectUri = new URL(authorizationUrl).searchParams.get('redirect_uri');
-  const callbackOrigin = redirectUri ? new URL(redirectUri).origin : window.location.origin;
+  // The server supplies both addresses; only its callback may settle the flow.
+  const callback = callbackUrl ?? new URL(authorizationUrl).searchParams.get('redirect_uri');
+  const callbackOrigin = callback ? new URL(callback).origin : window.location.origin;
 
   return new Promise((resolve, reject) => {
     const finish = (error?: ConnectorOAuthError, outcome?: ConnectorOAuthOutcome) => {

@@ -31,6 +31,37 @@ const fail = (message: string): never => {
  * enroller and workspace owners may always exec, any other member needs a
  * grant from one of them. These commands manage those grants.
  */
+interface ExecGrantRow {
+  expiresAt?: Date | string | null;
+  grantedBy?: string | null;
+  granteeId: string;
+  note?: string | null;
+  requestedCommand?: string | null;
+  /** Absent from servers older than exec requests; every row there is a grant. */
+  status?: string;
+}
+
+/**
+ * Lines for `lh device grants`: effective grants first, then members still
+ * waiting for approval, labelled so a request never reads as access.
+ */
+export const formatExecGrantRows = (rows: ExecGrantRow[]): string[] => {
+  const isPending = (r: ExecGrantRow) => r.status === 'pending';
+  const granted = rows
+    .filter((r) => !isPending(r))
+    .map(
+      (r) =>
+        `${r.granteeId}  ${r.expiresAt ? `until ${new Date(r.expiresAt).toISOString()}` : 'no expiry'}  granted by ${r.grantedBy}${r.note ? `  — ${r.note}` : ''}`,
+    );
+  const waiting = rows
+    .filter(isPending)
+    .map(
+      (r) =>
+        `${r.granteeId}  ${pc.yellow('pending approval')}${r.requestedCommand ? `  — asked to run: ${r.requestedCommand}` : ''}`,
+    );
+  return [...granted, ...waiting];
+};
+
 export function registerDeviceGrantCommands(device: Command) {
   const workspaceOption = ['--workspace <id|slug>', 'Workspace the device belongs to'] as const;
 
@@ -101,12 +132,9 @@ export function registerDeviceGrantCommands(device: Command) {
       try {
         const rows = await client.device.listDeviceExecGrants.query({ deviceId });
         if (options.json) return outputJson(rows);
-        if (rows.length === 0) return console.log('No active exec grants.');
-        for (const r of rows) {
-          console.log(
-            `${r.granteeId}  ${r.expiresAt ? `until ${new Date(r.expiresAt).toISOString()}` : 'no expiry'}  granted by ${r.grantedBy}${r.note ? `  — ${r.note}` : ''}`,
-          );
-        }
+        const lines = formatExecGrantRows(rows);
+        if (lines.length === 0) return console.log('No active exec grants.');
+        for (const line of lines) console.log(line);
       } catch (error) {
         fail(`Could not list exec grants: ${(error as Error).message}`);
       }

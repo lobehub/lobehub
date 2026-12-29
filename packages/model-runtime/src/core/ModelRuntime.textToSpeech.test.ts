@@ -76,6 +76,37 @@ describe('ModelRuntime textToSpeech', () => {
       );
     });
 
+    it('forwards provider-reported cost to both the caller and onTextToSpeechFinal', async () => {
+      const usage = { cost: 0.000_195, inputCharacters: 13 };
+      const callerOnProviderReportedCost = vi.fn();
+      const onTextToSpeechFinal = vi.fn();
+      const { runtime, mockRuntimeAI } = createMockRuntime({ onTextToSpeechFinal });
+      mockRuntimeAI.textToSpeech.mockImplementation(async (_payload: any, options: any) => {
+        await options.onUsage(usage);
+        await options.onProviderReportedCost(0.000_12);
+        return speech(usage);
+      });
+
+      const options = { onProviderReportedCost: callerOnProviderReportedCost };
+      await runtime.textToSpeech(ttsPayload, options);
+
+      expect(callerOnProviderReportedCost).toHaveBeenCalledWith(0.000_12);
+      expect(onTextToSpeechFinal).toHaveBeenCalledWith(
+        { latencyMs: expect.any(Number), providerReportedCost: 0.000_12, usage },
+        { options, payload: ttsPayload },
+      );
+    });
+
+    it('omits providerReportedCost from onTextToSpeechFinal when the provider reports none', async () => {
+      const onTextToSpeechFinal = vi.fn();
+      const { runtime, mockRuntimeAI } = createMockRuntime({ onTextToSpeechFinal });
+      mockRuntimeAI.textToSpeech.mockResolvedValue(speech());
+
+      await runtime.textToSpeech(ttsPayload);
+
+      expect(onTextToSpeechFinal.mock.calls[0][0]).not.toHaveProperty('providerReportedCost');
+    });
+
     it('forwards beforeTextToSpeech option mutations to the provider', async () => {
       const pricingContext = { plan: 'premium', scope: 'personal' } as const;
       const beforeTextToSpeech: ModelRuntimeHooks['beforeTextToSpeech'] = async (_p, options) => {

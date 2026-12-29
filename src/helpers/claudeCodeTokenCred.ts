@@ -1,4 +1,4 @@
-import { type UserCredSummary } from '@lobechat/types';
+import { type CredType, type UserCredSummary } from '@lobechat/types';
 
 /**
  * Fixed vault key of the Claude Code OAuth token. The cloud sandbox injects the
@@ -13,6 +13,7 @@ export interface ContextCredSummary {
   name: string;
   ownerDisplayName?: string;
   ownerType?: 'organization' | 'user';
+  type?: CredType;
 }
 
 export type ClaudeCodeTokenStatus =

@@ -1,7 +1,11 @@
 import { type DocumentType } from '@lobechat/builtin-tool-notebook';
-import type { AGENT_PLAN_FILE_TYPE } from '@lobechat/const';
+import { type AGENT_PLAN_FILE_TYPE, isCountedAuthoredDocumentFileType } from '@lobechat/const';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import {
+  handleDocumentCountLimitError,
+  revalidateAuthoredDocumentCount,
+} from '@/services/document/countLimit';
 
 type ExtendedDocumentType = DocumentType | typeof AGENT_PLAN_FILE_TYPE;
 
@@ -32,7 +36,18 @@ interface ListDocumentsParams {
 
 class NotebookService {
   createDocument = async (params: CreateDocumentParams) => {
-    return lambdaClient.notebook.createDocument.mutate(params);
+    try {
+      const created = await lambdaClient.notebook.createDocument.mutate(params);
+      if (isCountedAuthoredDocumentFileType(params.type ?? 'markdown')) {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[NotebookService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return created;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   };
 
   updateDocument = async (params: UpdateDocumentParams) => {
@@ -48,7 +63,11 @@ class NotebookService {
   };
 
   deleteDocument = async (id: string) => {
-    return lambdaClient.notebook.deleteDocument.mutate({ id });
+    const result = await lambdaClient.notebook.deleteDocument.mutate({ id });
+    void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+      console.error('[NotebookService] Failed to revalidate authored document count:', error);
+    });
+    return result;
   };
 }
 

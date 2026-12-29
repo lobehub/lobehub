@@ -231,3 +231,37 @@ describe('CodexRuntime provider binding', () => {
     ).toEqual(['-c', 'sandbox_workspace_write.network_access=true']);
   });
 });
+
+describe('CodexRuntime.buildArgs', () => {
+  const base = { extraArgs: [], includePartialMessages: false, inputArgs: [], liveInput: false };
+
+  it('pins a resumed thread to the directory the run happens in', () => {
+    const args = runtime.buildArgs({
+      ...base,
+      cwd: '/worktree-b',
+      permissionPrompts: false,
+      resumeSessionId: 'thread-1',
+    });
+
+    expect(args.slice(0, 4)).toEqual(['exec', '-C', '/worktree-b', 'resume']);
+    expect(args.slice(-2)).toEqual(['thread-1', '-']);
+  });
+
+  it('leaves a caller-picked directory alone', () => {
+    const args = runtime.buildArgs({
+      ...base,
+      cwd: '/worktree-b',
+      extraArgs: ['--cd', '/elsewhere'],
+      permissionPrompts: false,
+      resumeSessionId: 'thread-1',
+    });
+
+    expect(args.slice(0, 2)).toEqual(['exec', 'resume']);
+  });
+
+  it('starts a fresh thread without -C: the spawn cwd already applies', () => {
+    const args = runtime.buildArgs({ ...base, cwd: '/worktree-b', permissionPrompts: false });
+
+    expect(args).not.toContain('-C');
+  });
+});

@@ -3,8 +3,11 @@ import {
   RemoteDeviceIdentifier,
 } from '@lobechat/builtin-tool-remote-device';
 import { RemoteDeviceExecutionRuntime } from '@lobechat/builtin-tool-remote-device/executionRuntime';
+import { getWorkingDirEffectivePath } from '@lobechat/types';
 import debug from 'debug';
 
+import { TopicModel } from '@/database/models/topic';
+import { resolveDeviceWorkingDirectoryConfig } from '@/server/services/aiAgent/resolveDeviceWorkingDirectory';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { startManagedDeviceForActivation } from '@/server/services/deviceGateway/managedDeviceWake';
 import {
@@ -50,7 +53,7 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
     const userId = context.userId;
     const serverDB = context.serverDB;
 
-    return new RemoteDeviceExecutionRuntime({
+    const runtime = new RemoteDeviceExecutionRuntime({
       // Personal pool (user principal) ∪ the current workspace's shared pool
       // (workspace principal), surfaced the same way the device-settings page
       // (`device.ts` listDevices) does — DB rows merged with the live gateway
@@ -121,6 +124,66 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
         );
       },
     });
+
+    // A device picked mid-run reaches the next step with only its id: the
+    // prompt then says the run has no working directory, and `runCommand`
+    // starts in the home folder. When it is the machine the conversation's
+    // directory belongs to, carry that directory with the activation, the way
+    // a run that started on the device gets it from operation prep.
+    const activateDevice = runtime.activateDevice.bind(runtime);
+    runtime.activateDevice = async (args) => {
+      const result = await activateDevice(args);
+      if (!result.success || !serverDB || !context.topicId) return result;
+      try {
+        const workingDirectory = await resolveTopicWorkingDirectory(
+          new TopicModel(serverDB, userId, context.workspaceId ?? undefined),
+          context.topicId,
+          args.deviceId,
+          (result.state as { activatedDevice?: DeviceAttachment } | undefined)?.activatedDevice
+            ?.platform,
+        );
+        if (!workingDirectory) return result;
+        const state = (result.state ?? {}) as { metadata?: Record<string, unknown> };
+        return {
+          ...result,
+          state: {
+            ...state,
+            metadata: { ...state.metadata, deviceSystemInfo: { workingDirectory } },
+          },
+        };
+      } catch (error) {
+        log('activateDevice: could not resolve the topic working directory: %O', error);
+        return result;
+      }
+    };
+
+    return runtime;
   },
   identifier: RemoteDeviceIdentifier,
+};
+
+/**
+ * The topic's own directory on `deviceId`, if it has one there. Only the
+ * topic's pin counts: it is what the person chose for this conversation, and
+ * the resolver drops it on any other machine.
+ */
+export const resolveTopicWorkingDirectory = async (
+  topicModel: Pick<TopicModel, 'findById'>,
+  topicId: string,
+  deviceId: string,
+  devicePlatform?: string | null,
+): Promise<string | undefined> => {
+  const topic = await topicModel.findById(topicId);
+  const metadata = topic?.metadata;
+  if (!metadata?.workingDirectory && !metadata?.workingDirectoryConfig) return;
+  return getWorkingDirEffectivePath(
+    resolveDeviceWorkingDirectoryConfig({
+      deviceId,
+      devicePlatform,
+      repos: metadata.repos,
+      topicDeviceId: metadata.boundDeviceId,
+      topicWorkingDirectory: metadata.workingDirectory,
+      topicWorkingDirectoryConfig: metadata.workingDirectoryConfig,
+    }),
+  );
 };

@@ -27,9 +27,16 @@ import {
 } from '@/database/models/ragEval';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { FileTooLargeError } from '@/server/modules/S3';
 import { createAsyncCaller } from '@/server/routers/async';
 import { FileService } from '@/server/services/file';
 import { FileUploadService } from '@/server/services/fileUpload';
+
+/**
+ * The JSONL file is read whole into the web process, then parsed into objects
+ * several times its size, so refuse larger files before reading them.
+ */
+export const MAX_DATASET_IMPORT_BYTES = 50 * 1024 * 1024;
 
 const ragEvalProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -148,7 +155,21 @@ export const ragEvalRouter = router({
     .mutation(async ({ input, ctx }) => {
       await ctx.fileUploadService.assertActive(input.pathname);
       try {
-        const dataStr = await ctx.fileService.getFileContent(input.pathname);
+        let dataStr: string;
+        try {
+          dataStr = await ctx.fileService.getFileContent(input.pathname, undefined, {
+            maxBytes: MAX_DATASET_IMPORT_BYTES,
+            op: 'ragEval.importDatasetRecords',
+          });
+        } catch (error) {
+          if (error instanceof FileTooLargeError) {
+            throw new TRPCError({
+              code: 'PAYLOAD_TOO_LARGE',
+              message: `Dataset file is ${error.bytes} bytes, more than the ${MAX_DATASET_IMPORT_BYTES} bytes limit`,
+            });
+          }
+          throw error;
+        }
         const items = JSONL.parse<InsertEvalDatasetRecord>(dataStr);
 
         insertEvalDatasetRecordSchema.array().parse(items);

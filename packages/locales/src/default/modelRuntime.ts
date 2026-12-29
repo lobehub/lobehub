@@ -40,6 +40,8 @@ export default {
     'This run reached its tool-call limit. Break the task into smaller steps, or ask the agent owner to adjust the tool-call limit.',
   HarnessJsonParseError:
     'An internal payload could not be read back, so this operation stopped. Retrying the same request will hit the same failure — please start a new message; if it persists, contact support.',
+  HeteroAgentRuntimeError:
+    'The agent stopped because of an error. Expand the details below to see the cause, or try again.',
   InputFileTooLarge:
     'An attached file is too large for this model. Remove it or use a smaller file, then try again.',
   InsufficientQuota:
@@ -73,6 +75,8 @@ export default {
     'The model provider returned an empty response. This request cost ${{credits}}. Retrying may incur a similar cost, or you can switch models.',
   ModelRefusal:
     'The model declined to answer this request. Try rephrasing it or choose another model.',
+  ModelOutputLimitReached:
+    'The model used up its output limit on thinking and stopped before writing an answer. Retrying as is will likely stop the same way and use the same tokens again. Try a lower reasoning effort or split the work into smaller requests. If you set an output limit for this agent, you can also raise it.',
   ModelNotFound:
     'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API key or adjusting your access permissions.',
   NoAvailableChannel:
@@ -85,6 +89,8 @@ export default {
     'This run made no progress for too long, so the system stopped it. What it already did is kept; continue or retry.',
   PermissionDenied:
     'Sorry, you do not have permission to access this service. Please check if your key has the necessary access rights.',
+  UnsupportedClient:
+    '{{provider}} only accepts requests from certain client apps, so LobeHub cannot use this channel. Please switch to another provider or key.',
   ProviderBaseURLBlocked:
     'The {{provider}} endpoint points to a private or local network address, which the server is not allowed to reach for security reasons. This address only works from your own device — use a publicly reachable endpoint instead.',
   ProviderBizError:
@@ -97,6 +103,16 @@ export default {
     'The provider returned no image for this request. Try rephrasing the request, or choose a model that supports image generation.',
   RemoteMediaDownloadTimeout:
     'The provider timed out while downloading an attached image or file. Please try again.',
+  RemoteMediaDownloadFailed:
+    'The provider could not fetch an attached image or file from its link. Please upload it again, or remove it and retry.',
+  ProviderResponseTimeout:
+    '{{provider}} sent no output for a long time, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutFirstChunk:
+    '{{provider}} sent nothing at all for {{minutes}} min, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutStreamIdle:
+    '{{provider}} sent nothing new for {{minutes}} min in a row, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutTooSlow:
+    '{{provider}} produced almost no output in {{minutes}} min, so this request was stopped. Try again, or switch to a more reliable provider.',
   ProviderServiceUnavailable:
     'The provider is temporarily overloaded or unavailable. Please try again shortly.',
   ProviderStreamInterrupted:

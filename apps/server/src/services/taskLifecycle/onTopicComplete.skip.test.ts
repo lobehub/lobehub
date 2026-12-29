@@ -202,4 +202,40 @@ describe('TaskLifecycleService.onTopicComplete — skipped runs and success noti
 
     expect(notifyCompleted).toHaveBeenCalledTimes(1);
   });
+
+  describe('Channel delivery without an explicit notifyOnSuccess', () => {
+    const deliveredTask = (config: Record<string, unknown> = {}) =>
+      scheduleTask({ config: { delivery: { channelId: 'chn_1', threadId: null }, ...config } });
+
+    it('sends no success notification, while the answer is posted to the Channel', async () => {
+      findById.mockResolvedValue(deliveredTask());
+
+      await service.onTopicComplete(doneParams());
+
+      expect(updateRunStatus).toHaveBeenCalledWith('task-1', 'topic-1', 'completed', {
+        reportedOperationId: 'op-1',
+      });
+      expect(notifyCompleted).not.toHaveBeenCalled();
+      expect(postToChannel).toHaveBeenCalledTimes(1);
+    });
+
+    it('still notifies on failure', async () => {
+      findById.mockResolvedValue(deliveredTask());
+
+      await service.onTopicComplete(errorParams());
+
+      expect(notifyFailed).toHaveBeenCalledWith(
+        expect.objectContaining({ runTrigger: 'schedule', taskId: 'task-1' }),
+      );
+    });
+
+    it('honors an explicit notifyOnSuccess: true', async () => {
+      findById.mockResolvedValue(deliveredTask({ schedule: { notifyOnSuccess: true } }));
+
+      await service.onTopicComplete(doneParams());
+
+      expect(notifyCompleted).toHaveBeenCalledTimes(1);
+      expect(postToChannel).toHaveBeenCalledTimes(1);
+    });
+  });
 });

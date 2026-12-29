@@ -11,6 +11,11 @@ import { accessCodeErrorOf } from './accessCodeView';
 export interface AccessCodeActionsProps {
   /** The client being authorized; kept for callers such as the Lobot invite page. */
   clientId: string;
+  /**
+   * Show "Use another account" under the form. Pages whose account row already offers an
+   * in-place switch turn it off.
+   */
+  showSwitchAccount?: boolean;
   uid: string;
   /**
    * `primary`: the code is the only way in, so it gets the full-width form.
@@ -26,111 +31,115 @@ const ERROR_ID = 'oauth-access-code-error';
  * the way out; there is no deny. Submitting a code re-runs consent; a rejected code comes back
  * with its reason.
  */
-const AccessCodeActions = memo<AccessCodeActionsProps>(({ uid, variant = 'primary' }) => {
-  const { t } = useTranslation('oauth');
-  const [searchParams] = useSearchParams();
-  const submittedError = accessCodeErrorOf(searchParams.get('accessError'));
+const AccessCodeActions = memo<AccessCodeActionsProps>(
+  ({ showSwitchAccount = true, uid, variant = 'primary' }) => {
+    const { t } = useTranslation('oauth');
+    const [searchParams] = useSearchParams();
+    const submittedError = accessCodeErrorOf(searchParams.get('accessError'));
 
-  const [code, setCode] = useState('');
-  // The error belongs to the rejected code; editing the field starts a new attempt.
-  const [edited, setEdited] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSwitching, setIsSwitching] = useState(false);
-  const consentInputRef = useRef<HTMLInputElement>(null);
+    const [code, setCode] = useState('');
+    // The error belongs to the rejected code; editing the field starts a new attempt.
+    const [edited, setEdited] = useState(false);
+    const [isLoading, setIsLoading] = useState(false);
+    const [isSwitching, setIsSwitching] = useState(false);
+    const consentInputRef = useRef<HTMLInputElement>(null);
 
-  const error = edited ? undefined : submittedError;
-  const isBusy = isLoading || isSwitching;
-  const isPrimary = variant === 'primary';
+    const error = edited ? undefined : submittedError;
+    const isBusy = isLoading || isSwitching;
+    const isPrimary = variant === 'primary';
 
-  const codeInput = (
-    <Input
-      aria-describedby={error ? ERROR_ID : undefined}
-      aria-invalid={!!error}
-      aria-label={t('consent.accessCode.placeholder')}
-      autoFocus={isPrimary}
-      data-testid="oauth-access-code"
-      name="accessCode"
-      placeholder={t('consent.accessCode.placeholder')}
-      size={'large'}
-      style={isPrimary ? undefined : { flex: 1, minWidth: 0 }}
-      value={code}
-      onChange={(event) => {
-        setCode(event.target.value);
-        setEdited(true);
-      }}
-    />
-  );
-  const errorText = error && (
-    <Text id={ERROR_ID} role={'alert'} type={'danger'}>
-      {t(`consent.accessCode.error.${error}`)}
-    </Text>
-  );
-  const submitButton = (
-    <Button
-      block={isPrimary}
-      data-testid="oauth-access-code-submit"
-      disabled={!code.trim() || isSwitching}
-      htmlType="submit"
-      loading={isLoading}
-      size={'large'}
-      variant={isPrimary ? 'primary' : undefined}
-      onClick={() => {
-        if (consentInputRef.current) consentInputRef.current.value = 'accept';
-      }}
-    >
-      {t('consent.accessCode.submit')}
-    </Button>
-  );
-
-  return (
-    <Flexbox gap={12} width={'100%'}>
-      <form
-        action="/oidc/consent"
-        method="post"
-        style={{ width: '100%' }}
-        onSubmit={(event) => {
-          if (isBusy) {
-            event.preventDefault();
-            return;
-          }
-          if (consentInputRef.current?.value === 'accept' && !code.trim()) {
-            event.preventDefault();
-            return;
-          }
-          setIsLoading(true);
-        }}
-      >
-        <input name="uid" type="hidden" value={uid} />
-        <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
-        {isPrimary ? (
-          <Flexbox gap={12}>
-            {codeInput}
-            {errorText}
-            {submitButton}
-          </Flexbox>
-        ) : (
-          <Block gap={12} padding={16} variant={'outlined'}>
-            <Text weight={500}>{t('consent.accessCode.or')}</Text>
-            <Flexbox horizontal gap={8}>
-              {codeInput}
-              {submitButton}
-            </Flexbox>
-            {errorText}
-          </Block>
-        )}
-      </form>
-      <SwitchAccountForm
-        disabled={isLoading}
-        loading={isSwitching}
-        uid={uid}
-        onSubmit={() => {
-          if (isBusy) return false;
-          setIsSwitching(true);
+    const codeInput = (
+      <Input
+        aria-describedby={error ? ERROR_ID : undefined}
+        aria-invalid={!!error}
+        aria-label={t('consent.accessCode.placeholder')}
+        autoFocus={isPrimary}
+        data-testid="oauth-access-code"
+        name="accessCode"
+        placeholder={t('consent.accessCode.placeholder')}
+        size={'large'}
+        style={isPrimary ? undefined : { flex: 1, minWidth: 0 }}
+        value={code}
+        onChange={(event) => {
+          setCode(event.target.value);
+          setEdited(true);
         }}
       />
-    </Flexbox>
-  );
-});
+    );
+    const errorText = error && (
+      <Text id={ERROR_ID} role={'alert'} type={'danger'}>
+        {t(`consent.accessCode.error.${error}`)}
+      </Text>
+    );
+    const submitButton = (
+      <Button
+        block={isPrimary}
+        data-testid="oauth-access-code-submit"
+        disabled={!code.trim() || isSwitching}
+        htmlType="submit"
+        loading={isLoading}
+        size={'large'}
+        variant={isPrimary ? 'primary' : undefined}
+        onClick={() => {
+          if (consentInputRef.current) consentInputRef.current.value = 'accept';
+        }}
+      >
+        {t('consent.accessCode.submit')}
+      </Button>
+    );
+
+    return (
+      <Flexbox gap={12} width={'100%'}>
+        <form
+          action="/oidc/consent"
+          method="post"
+          style={{ width: '100%' }}
+          onSubmit={(event) => {
+            if (isBusy) {
+              event.preventDefault();
+              return;
+            }
+            if (consentInputRef.current?.value === 'accept' && !code.trim()) {
+              event.preventDefault();
+              return;
+            }
+            setIsLoading(true);
+          }}
+        >
+          <input name="uid" type="hidden" value={uid} />
+          <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
+          {isPrimary ? (
+            <Flexbox gap={12}>
+              {codeInput}
+              {errorText}
+              {submitButton}
+            </Flexbox>
+          ) : (
+            <Block gap={12} padding={16} variant={'outlined'}>
+              <Text weight={500}>{t('consent.accessCode.or')}</Text>
+              <Flexbox horizontal gap={8}>
+                {codeInput}
+                {submitButton}
+              </Flexbox>
+              {errorText}
+            </Block>
+          )}
+        </form>
+        {showSwitchAccount && (
+          <SwitchAccountForm
+            disabled={isLoading}
+            loading={isSwitching}
+            uid={uid}
+            onSubmit={() => {
+              if (isBusy) return false;
+              setIsSwitching(true);
+            }}
+          />
+        )}
+      </Flexbox>
+    );
+  },
+);
 
 AccessCodeActions.displayName = 'AccessCodeActions';
 

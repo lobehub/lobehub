@@ -5,6 +5,7 @@ import { t as i18nT } from 'i18next';
 import { DownloadIcon, InfoIcon, PanelRightCloseIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 
+import FileUsageSection from '@/features/ResourceManager/components/FileUsage/FileUsageSection';
 import FileDetail from '@/features/ResourceManager/FileDetail';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useDensityTokens, useHeaderActionSize } from '@/styles/density';
@@ -104,13 +105,30 @@ const FileDetailPanel = memo(() => {
             </Flexbox>
           </Flexbox>
           <Flexbox horizontal flex={1} style={{ minHeight: 0, overflow: 'hidden' }}>
-            <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0, overflow: 'auto' }}>
-              {detailPanelIsPage && detailPanelId ? (
+            {detailPanelIsPage && detailPanelId ? (
+              <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0, overflow: 'auto' }}>
                 <PagePreview id={detailPanelId} />
-              ) : (
-                <FilePreview file={fileDetail} />
-              )}
-            </Flexbox>
+              </Flexbox>
+            ) : (
+              <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>
+                <Flexbox flex={1} style={{ minHeight: 0, overflow: 'auto' }}>
+                  <FilePreview file={fileDetail} />
+                </Flexbox>
+                {/* Under the preview, as wide as the dock: where the file is used. */}
+                <Flexbox
+                  style={{
+                    borderBlockStart: `1px solid ${cssVar.colorSplit}`,
+                    flexShrink: 0,
+                    maxHeight: '45%',
+                    overflow: 'auto',
+                    paddingBlock: 12,
+                    paddingInline: 16,
+                  }}
+                >
+                  <FileUsageSection fileId={fileDetail.fileId ?? fileDetail.id} />
+                </Flexbox>
+              </Flexbox>
+            )}
             {showProperties && (
               <Flexbox
                 style={{

@@ -1,0 +1,8 @@
+{
+  "delayGradientMs": -0.4,
+  "intervalMs": 1000,
+  "lost": 2,
+  "receivedBytes": 1200000,
+  "receivedPackets": 1100,
+  "t": "rx"
+}

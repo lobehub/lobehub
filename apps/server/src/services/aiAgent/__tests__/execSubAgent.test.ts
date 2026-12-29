@@ -356,7 +356,7 @@ describe('AiAgentService.execSubAgent', () => {
 
       await service.execVirtualSubAgent({
         agentId: 'agent-1',
-        eval: { context, maxSteps: 20, runtime },
+        eval: { context, maxSteps: 20, preserveThinkingOverride: null, runtime },
         instruction: 'collect the posts',
         parentMessageId: 'tool-msg-1',
         parentOperationId: 'parent-op-1',
@@ -369,6 +369,7 @@ describe('AiAgentService.execSubAgent', () => {
           evalContext: context,
           evalRuntime: runtime,
           maxSteps: 20,
+          preserveThinkingOverride: null,
         }),
       );
     });

@@ -368,6 +368,11 @@ export class GrokBuildAdapter implements AgentEventAdapter {
           details: {
             code: error.code,
             data: error.data,
+            ...(requestMethod === 'session/load' &&
+              isRecord(error.data) &&
+              error.data.code === 'FS_NOT_FOUND' && {
+                kind: 'resume_thread_not_found' as const,
+              }),
             ...(requestMethod ? { method: requestMethod } : {}),
           },
           docsUrl: GROK_BUILD_AUTH_DOCS_URL,

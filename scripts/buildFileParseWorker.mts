@@ -5,8 +5,9 @@
  * The web crawler's HTML → markdown worker
  * (`packages/web-crawler/src/utils/htmlToMarkdownWorker.ts`) is built into the same directory as
  * `htmlToMarkdownWorker.mjs`, so it ships wherever the file-parse worker does. So are the chat PDF
- * export worker (`pdfExportWorker.mjs`) and the document headless editor worker
- * (`headlessEditorWorker.mjs`).
+ * export worker (`pdfExportWorker.mjs`), the document headless editor worker
+ * (`headlessEditorWorker.mjs`) and the Loro room worker (`loroRoomWorker.mjs`, loro-crdt with its
+ * WebAssembly inlined).
  *
  * Every parser (pdfjs and its fake worker, mammoth, xlsx, officeparser, word-extractor, papaparse)
  * is inlined, so the artifact needs no `node_modules` next to it and travels by plain file copy:
@@ -35,6 +36,8 @@ const PDF_EXPORT_WORKER_ENTRY = 'apps/server/src/services/pdfExport/worker.ts';
 const PDF_EXPORT_WORKER_FILENAME = 'pdfExportWorker.mjs';
 const HEADLESS_EDITOR_WORKER_ENTRY = 'apps/server/src/services/headlessEditorWorker/worker.ts';
 const HEADLESS_EDITOR_WORKER_FILENAME = 'headlessEditorWorker.mjs';
+const LORO_ROOM_WORKER_ENTRY = 'apps/server/src/services/pageCollab/loroRoomWorker/worker.ts';
+const LORO_ROOM_WORKER_FILENAME = 'loroRoomWorker.mjs';
 
 interface BuildOptions {
   outdir?: string;
@@ -200,6 +203,48 @@ const smokeCheckHeadlessEditorWorker = async (workerPath: string) => {
   }
 };
 
+/**
+ * Seeds a Loro room from a page and projects it back on fresh threads: proves loro-crdt (with its
+ * WebAssembly inlined), the editor's Loro binding and the page plugins are all inside the file.
+ */
+const smokeCheckLoroRoomWorker = async (workerPath: string) => {
+  const markdown = await runHeadlessEditorWorkerOnce(
+    path.join(path.dirname(workerPath), HEADLESS_EDITOR_WORKER_FILENAME),
+    { content: '# Smoke\n\nloro room worker smoke\n', kind: 'markdownToSnapshot' },
+  );
+  const seed = await runHeadlessEditorWorkerOnce(workerPath, {
+    editorData: markdown.value?.editorData,
+    kind: 'loroSeed',
+    title: 'Smoke',
+  });
+  if (seed.type !== 'result' || !(seed.value.update instanceof Uint8Array)) {
+    throw new Error(`loro room seed job failed: ${JSON.stringify(seed).slice(0, 500)}`);
+  }
+  const projected = await runHeadlessEditorWorkerOnce(workerPath, {
+    kind: 'loroProject',
+    state: seed.value.update,
+  });
+  if (
+    projected.type !== 'result' ||
+    !projected.value.markdown.includes('loro room worker smoke') ||
+    projected.value.title !== 'Smoke'
+  ) {
+    throw new Error(`loro room project job failed: ${JSON.stringify(projected).slice(0, 500)}`);
+  }
+};
+
+/**
+ * loro-crdt's Node build reads its WebAssembly from a file next to its sources, which a bundle
+ * does not have; its `base64` build carries the same module inline.
+ */
+const inlineLoroWasmPlugin = {
+  name: 'inline-loro-wasm',
+  setup(build: import('esbuild').PluginBuild) {
+    const inlined = require.resolve('loro-crdt/base64');
+    build.onResolve({ filter: /^loro-crdt$/ }, () => ({ path: inlined }));
+  },
+};
+
 export const buildFileParseWorker = async ({
   outdir = FILE_PARSE_WORKER_OUTDIR,
 }: BuildOptions = {}) => {
@@ -219,6 +264,7 @@ export const buildFileParseWorker = async ({
       fileParseWorker: FILE_PARSE_WORKER_ENTRY,
       headlessEditorWorker: HEADLESS_EDITOR_WORKER_ENTRY,
       htmlToMarkdownWorker: HTML_PARSE_WORKER_ENTRY,
+      loroRoomWorker: LORO_ROOM_WORKER_ENTRY,
       pdfExportWorker: PDF_EXPORT_WORKER_ENTRY,
     },
     format: 'esm',
@@ -226,6 +272,7 @@ export const buildFileParseWorker = async ({
     outExtension: { '.js': '.mjs' },
     outdir,
     platform: 'node',
+    plugins: [inlineLoroWasmPlugin],
     target: 'node24',
     tsconfig: path.join(appRoot, 'tsconfig.json'),
   });
@@ -234,11 +281,19 @@ export const buildFileParseWorker = async ({
   const htmlWorkerPath = path.join(outdir, HTML_PARSE_WORKER_FILENAME);
   const pdfWorkerPath = path.join(outdir, PDF_EXPORT_WORKER_FILENAME);
   const headlessEditorWorkerPath = path.join(outdir, HEADLESS_EDITOR_WORKER_FILENAME);
+  const loroRoomWorkerPath = path.join(outdir, LORO_ROOM_WORKER_FILENAME);
   await smokeCheckFileParseWorker(workerPath);
   await smokeCheckHtmlParseWorker(htmlWorkerPath);
   await smokeCheckPdfExportWorker(pdfWorkerPath);
   await smokeCheckHeadlessEditorWorker(headlessEditorWorkerPath);
-  for (const built of [workerPath, htmlWorkerPath, pdfWorkerPath, headlessEditorWorkerPath]) {
+  await smokeCheckLoroRoomWorker(loroRoomWorkerPath);
+  for (const built of [
+    workerPath,
+    htmlWorkerPath,
+    pdfWorkerPath,
+    headlessEditorWorkerPath,
+    loroRoomWorkerPath,
+  ]) {
     const { size } = await stat(built);
     console.info(`[file-parse-worker] built ${built} (${(size / 1024 / 1024).toFixed(1)} MiB)`);
   }

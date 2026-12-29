@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
+import { DECISION_QUESTION_RULES } from './decisionQuestion';
 
 const cliGuide = buildChannelToolGuide('cli');
 const nativeGuide = buildChannelToolGuide('native');
@@ -53,6 +54,14 @@ describe('channel capabilities', () => {
     // CLI only: a native run draws cards and shares files with its own tools.
     expect(nativeGuide).not.toContain('Answer with a card');
     expect(nativeGuide).not.toContain('Show a file');
+  });
+
+  it('tells both runtimes how to ask for a decision', () => {
+    for (const guide of [cliGuide, nativeGuide])
+      for (const rule of DECISION_QUESTION_RULES) expect(guide).toContain(`\n  - ${rule}`);
+    // A native run reads the item's shape from the tool itself.
+    expect(cliGuide).toContain('surface: { operations }');
+    expect(nativeGuide).not.toContain('surface: { operations }');
   });
 
   it('writes a shared rule once, so both runtimes carry it', () => {
@@ -111,5 +120,12 @@ describe('channel capabilities', () => {
   it('names other capabilities the way each runtime calls them', () => {
     expect(nativeGuide).toContain('find them with listChannels by their name');
     expect(cliGuide).toContain('find them with `lh channel list` by their name');
+  });
+
+  it('teaches the CLI guide how to request and type one-time device passwords without leaking into the native guide', () => {
+    expect(cliGuide).toContain('lh device secret ask');
+    expect(cliGuide).toContain('lh device secret type <handle>');
+    expect(cliGuide).toContain('lh term new --name <name> -- <command>');
+    expect(nativeGuide).not.toContain('Need a one-time device password');
   });
 });

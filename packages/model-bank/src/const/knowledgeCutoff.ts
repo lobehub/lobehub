@@ -28,9 +28,11 @@ export const MODEL_KNOWLEDGE_CUTOFFS: Record<string, string> = {
   'claude-opus-4-7': '2026-01',
   'claude-opus-4-8': '2026-01',
   'claude-opus-5': '2026-05',
+  'claude-opus-5-6': '2026-10',
   'claude-sonnet-4': '2025-01',
   'claude-sonnet-4-5': '2025-01',
   'claude-sonnet-4-6': '2025-05',
+  'claude-sonnet-5-6': '2026-10',
 
   // ────────────── OpenAI — https://developers.openai.com/api/docs/models ──────────────
   'gpt-3.5-turbo': '2021-09',

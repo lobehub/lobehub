@@ -121,9 +121,6 @@ const agentSidebarSections =
   (s: GlobalState): Record<string, boolean> | undefined =>
     agentId ? s.status.expandAgentSidebarSectionsByAgent?.[agentId] : undefined;
 
-const expandedChannelRunTopicGroups = (s: GlobalState): Record<string, boolean> | undefined =>
-  s.status.expandedChannelRunTopicGroups;
-
 const projectSidebarSections =
   (projectId: string | undefined) =>
   (s: GlobalState): Record<string, boolean> | undefined =>
@@ -193,8 +190,6 @@ const taskListViewMode = (s: GlobalState) => s.status.taskListViewMode ?? 'list'
 
 /** The Scheduled tab opens on its calendar unless the table was picked. */
 const scheduledTaskViewMode = (s: GlobalState) => s.status.scheduledTaskView ?? 'list';
-const agentSkillSidebarGroupBy = (s: GlobalState) => s.status.agentSkillSidebarGroupBy ?? 'agent';
-
 // Default the inline composer to collapsed so a populated task list keeps the
 // records at the top of the fold; the empty-state hero still shows the full
 // composer, and the header "+" expands it inline on demand.
@@ -228,15 +223,36 @@ export const GENERATION_SECTION_KEY = 'image';
  */
 export const GENERATION_IN_MORE_BY_DEFAULT = 'image:in-more-by-default';
 
+export const SKILLS_SECTION_KEY = 'skills';
 /**
- * Channels start hidden; the user turns them on from the sidebar customizer. Generation starts
- * in the "More" menu.
+ * Memory's sidebar link. Not `memory`: that id marks layouts saved before Memory moved into
+ * Settings, and `dropFormerDefaultBottom` keys its one-time migration on it.
+ */
+export const MEMORY_SECTION_KEY = 'memories';
+
+/**
+ * Marker for Skills' move out of "More" to a first-level link. A list without it gets Skills shown
+ * once; hiding Skills later adds `skills` back and keeps this marker, so the choice sticks.
+ */
+export const SKILLS_IN_SIDEBAR_BY_DEFAULT = 'skills:in-sidebar-by-default';
+/** Marker of the former default that started Skills in "More"; dropped from stored lists. */
+const FORMER_SKILLS_IN_MORE_BY_DEFAULT = 'skills:in-more-by-default';
+
+/** Marker for Memory starting in "More"; same rule as `GENERATION_IN_MORE_BY_DEFAULT`. */
+export const MEMORY_IN_MORE_BY_DEFAULT = 'memories:in-more-by-default';
+
+/**
+ * Channels start hidden; the user turns them on from the sidebar customizer. Generation
+ * and Memory start in the "More" menu.
  */
 export const DEFAULT_HIDDEN_SECTIONS: string[] = [
   CHANNELS_SECTION_KEY,
   CHANNELS_HIDDEN_BY_DEFAULT,
   GENERATION_SECTION_KEY,
   GENERATION_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_SIDEBAR_BY_DEFAULT,
+  MEMORY_SECTION_KEY,
+  MEMORY_IN_MORE_BY_DEFAULT,
 ];
 
 const applyHiddenByDefault = (hidden: string[], key: string, marker: string): string[] =>
@@ -250,9 +266,28 @@ export const applyChannelsHiddenByDefault = (hidden: string[]): string[] =>
 export const applyGenerationInMoreByDefault = (hidden: string[]): string[] =>
   applyHiddenByDefault(hidden, GENERATION_SECTION_KEY, GENERATION_IN_MORE_BY_DEFAULT);
 
+/** Bring Skills out of "More" in a stored list that predates its first-level link. */
+export const applySkillsInSidebarByDefault = (hidden: string[]): string[] =>
+  hidden.includes(SKILLS_IN_SIDEBAR_BY_DEFAULT)
+    ? hidden
+    : [
+        ...hidden.filter(
+          (item) => item !== SKILLS_SECTION_KEY && item !== FORMER_SKILLS_IN_MORE_BY_DEFAULT,
+        ),
+        SKILLS_IN_SIDEBAR_BY_DEFAULT,
+      ];
+
+/** Put Memory in "More" in a stored list that predates that default. */
+export const applyMemoryInMoreByDefault = (hidden: string[]): string[] =>
+  applyHiddenByDefault(hidden, MEMORY_SECTION_KEY, MEMORY_IN_MORE_BY_DEFAULT);
+
 const applySectionDefaults = (hidden: string[]): string[] =>
-  applyGenerationInMoreByDefault(
-    applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+  applyMemoryInMoreByDefault(
+    applySkillsInSidebarByDefault(
+      applyGenerationInMoreByDefault(
+        applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+      ),
+    ),
   );
 
 /** Sections hidden by default in workspace mode until the user customizes
@@ -316,27 +351,41 @@ const sidebarExpandedKeys =
  * determines where the sidebar pushes items to the bottom. */
 export const SIDEBAR_SPACER_ID = '__spacer__';
 
+/**
+ * Renders nothing. A saved order carrying it was written after Recents moved to
+ * the bottom of the sections, so it is never re-sorted by
+ * `moveRecentsLastFromFormerDefault` again — a later choice to put Recents back
+ * up stays put.
+ */
+export const SIDEBAR_RECENTS_LAST_MARKER = '__recents_last__';
+
 export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'tasks',
   'goals',
   'resource',
   'image',
+  SKILLS_SECTION_KEY,
+  MEMORY_SECTION_KEY,
   'community',
   'favorites',
   'project',
   'agent',
-  'recents',
   'channels',
+  'recents',
   SIDEBAR_SPACER_ID,
+  SIDEBAR_RECENTS_LAST_MARKER,
 ];
+
+/** Sentinels kept in the saved order that never render as a row. */
+export const SIDEBAR_SENTINEL_IDS = new Set([SIDEBAR_SPACER_ID, SIDEBAR_RECENTS_LAST_MARKER]);
 
 /** Items that must stay contiguous in the sidebar list (accordion block). */
 export const SIDEBAR_ACCORDION_KEYS = new Set([
   'favorites',
   'project',
   'agent',
-  'recents',
   'channels',
+  'recents',
 ]);
 
 /**
@@ -346,6 +395,7 @@ export const SIDEBAR_ACCORDION_KEYS = new Set([
 export const LEGACY_PRIVATE_SECTION_KEY = 'private';
 const AGENT_SECTION_KEY = 'agent';
 const PROJECT_SECTION_KEY = 'project';
+const RECENTS_SECTION_KEY = 'recents';
 
 /**
  * Map a saved section order onto the merged Agents section: `private` is
@@ -472,11 +522,43 @@ const withChannelsAfterAgent = (order: string[]): string[] => {
   return [...order.slice(0, agentIndex + 1), CHANNELS_SECTION_KEY, ...order.slice(agentIndex + 1)];
 };
 
-const withAllKnownKeys = (order: string[]): string[] => {
+// Section orders earlier defaults saved (Projects and Channels already placed
+// by the steps above). Recents now sits below every other section.
+const FORMER_DEFAULT_SECTION_ORDERS = [
+  ['favorites', 'recents', 'project', 'agent', 'channels'],
+  ['favorites', 'project', 'agent', 'recents', 'channels'],
+];
+
+// A saved order whose sections still follow an earlier default takes Recents to
+// the bottom of the block. An order arranged any other way was chosen by hand and
+// stays. The marker is appended either way, so this runs once per layout: the
+// next save carries the marker and a later move of Recents is never undone.
+const moveRecentsLastFromFormerDefault = (order: string[]): string[] => {
+  if (order.includes(SIDEBAR_RECENTS_LAST_MARKER)) return order;
+
+  const sections = order.filter((k) => SIDEBAR_ACCORDION_KEYS.has(k));
+  const isFormerDefault = FORMER_DEFAULT_SECTION_ORDERS.some((former) =>
+    arraysEqual(former, sections),
+  );
+  if (!isFormerDefault) return [...order, SIDEBAR_RECENTS_LAST_MARKER];
+
+  const without = order.filter((k) => k !== RECENTS_SECTION_KEY);
+  const lastSection = without.findLastIndex((k) => SIDEBAR_ACCORDION_KEYS.has(k));
+  return [
+    ...without.slice(0, lastSection + 1),
+    RECENTS_SECTION_KEY,
+    ...without.slice(lastSection + 1),
+    SIDEBAR_RECENTS_LAST_MARKER,
+  ];
+};
+
+const backfillKnownKeys = (order: string[]): string[] => {
   const nextOrder = withChannelsAfterAgent(placeProjectInAccordion(order));
   const withSpacer = dropFormerDefaultBottom(normalizeSpacerPosition(nextOrder));
   const present = new Set(withSpacer);
-  const missing = DEFAULT_SIDEBAR_ITEMS.filter((k) => k !== SIDEBAR_SPACER_ID && !present.has(k));
+  const missing = DEFAULT_SIDEBAR_ITEMS.filter(
+    (k) => !SIDEBAR_SENTINEL_IDS.has(k) && !present.has(k),
+  );
 
   if (missing.length === 0) return withSpacer;
 
@@ -495,6 +577,9 @@ const withAllKnownKeys = (order: string[]): string[] => {
     ...withSpacer.slice(accordionStartIdx),
   ];
 };
+
+const withAllKnownKeys = (order: string[]): string[] =>
+  moveRecentsLastFromFormerDefault(backfillKnownKeys(order));
 
 const accordionIndices = (items: string[]): number[] => {
   const out: number[] = [];
@@ -741,7 +826,6 @@ export const systemStatusSelectors = {
   disabledModelProvidersSortType,
   disabledModelsSortType,
   expandInputActionbar,
-  expandedChannelRunTopicGroups,
   docsPageSectionView,
   filePanelWidth,
   getAgentSystemRoleExpanded,
@@ -779,7 +863,6 @@ export const systemStatusSelectors = {
   taskListCollapsedGroupKeys,
   taskListCollapsedGroups,
   scheduledTaskViewMode,
-  agentSkillSidebarGroupBy,
   taskListViewMode,
   taskListFilter,
   taskListFilters,

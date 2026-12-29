@@ -1,6 +1,6 @@
 {
   "name": "@lobehub/cli",
-  "version": "0.0.452",
+  "version": "0.1.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/lobehub/lobehub",
@@ -51,6 +51,7 @@
     "@lobechat/html-artifact": "workspace:*",
     "@lobechat/local-file-shell": "workspace:*",
     "@lobechat/prompts": "workspace:*",
+    "@lobechat/ssrf-safe-fetch": "workspace:*",
     "@lobechat/tool-runtime": "workspace:*",
     "@lobechat/types": "workspace:*",
     "@lobechat/utils": "workspace:*",
@@ -70,6 +71,7 @@
     "diff": "^8.0.4",
     "es-toolkit": "^1.50.0",
     "fast-glob": "^3.3.3",
+    "fflate": "^0.8.3",
     "gray-matter": "^4.0.3",
     "ignore": "^7.0.5",
     "jose": "^6.2.8",

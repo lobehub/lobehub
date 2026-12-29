@@ -32,6 +32,7 @@ import { persistAgentSignalReceipts, projectAgentSignalReceipts } from './servic
 import { createSelfIterationCompletionHandler } from './services/selfIteration/completion';
 import { createServerSelfReviewBriefWriter } from './services/selfIteration/review/brief';
 import { claimNightlyReviewTopics } from './services/selfIteration/review/topicQuota';
+import { SkillCaptureService } from './services/skillCapture';
 import { emitSourceEvent } from './sources';
 import { redisPolicyStateStore } from './store/adapters/redis/policyStateStore';
 import type { AgentSignalReceiptStore, AgentSignalSourceEventStore } from './store/types';
@@ -127,6 +128,22 @@ const createPolicyOptions = (
           },
           ...(options.receiptStore ? { receiptStore: options.receiptStore } : {}),
         })(input);
+        // A skill run started for a conversation, by the user or the nightly review, reports
+        // back to that topic.
+        if (input.selfIteration?.marker.trigger) {
+          try {
+            await new SkillCaptureService(
+              context.db,
+              context.userId,
+              context.workspaceId,
+            ).recordCompletion(input.selfIteration, input.reason);
+          } catch (error) {
+            console.error('[AgentSignal] failed to record the skill capture outcome', error);
+          }
+        }
+        // Expertise lessons are shown and used only with Labs → Self-evolving on; a nightly review
+        // that ran without it must not pay to extract them.
+        if (policyOptions?.skillManagement?.selfIterationEnabled === false) return;
         await new ExpertiseIngestionService(
           context.db,
           context.userId,

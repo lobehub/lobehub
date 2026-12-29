@@ -1,0 +1,27 @@
+{
+  "sessions": [
+    {
+      "id": "s1",
+      "source": {
+        "kind": "window",
+        "name": "Xcode — Package.swift"
+      },
+      "startedAt": 1735300000000,
+      "viewerName": "MacBook Air"
+    },
+    {
+      "id": "s2",
+      "startedAt": 1735300000001,
+      "viewerName": "iPad"
+    },
+    {
+      "id": "s3",
+      "source": {
+        "kind": "display"
+      },
+      "startedAt": 1,
+      "viewerName": "x"
+    }
+  ],
+  "type": "publishing"
+}

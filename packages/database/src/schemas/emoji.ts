@@ -15,6 +15,7 @@ import {
 
 import { idGenerator } from '../utils/idGenerator';
 import { createdAt, timestamps, timestamptz } from './_helpers';
+import { agents } from './agent';
 import { globalFiles } from './file';
 import { users } from './user';
 import { workspaces } from './workspace';
@@ -38,6 +39,12 @@ export const emojiPacks = pgTable(
     userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
     /** Owner of a `workspace` pack. NULL on `user` packs. */
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    /**
+     * Owner of an `agent` pack: what an Agent makes in its runs, whoever asked it. Such a pack
+     * has no `user_id` or `workspace_id`; the emoji repository keeps that shape, not a CHECK.
+     * Cleared, not cascaded, when the Agent is deleted, so stickers it already sent keep resolving.
+     */
+    agentId: text('agent_id').references(() => agents.id, { onDelete: 'set null' }),
     kind: text('kind').$type<EmojiPackKind>().notNull(),
     title: text('title').notNull(),
     /** Hidden from pickers; emojis in it still render in existing messages. */
@@ -48,6 +55,7 @@ export const emojiPacks = pgTable(
   (t) => [
     index('emoji_packs_user_id_idx').on(t.userId),
     index('emoji_packs_workspace_id_idx').on(t.workspaceId),
+    index('emoji_packs_agent_id_idx').on(t.agentId),
     uniqueIndex('emoji_packs_user_favorites_unique')
       .on(t.userId)
       .where(sql`${t.kind} = 'favorites' AND ${t.removedAt} IS NULL`),

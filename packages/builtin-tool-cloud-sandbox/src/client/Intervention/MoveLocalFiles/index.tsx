@@ -5,12 +5,14 @@ import { Flexbox, Text } from '@lobehub/ui';
 import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
 
+import { toArgList } from '../args';
+
 interface MoveLocalFilesParams {
   operations: Array<{ destination: string; source: string }>;
 }
 
 const MoveLocalFiles = memo<BuiltinInterventionProps<MoveLocalFilesParams>>(({ args }) => {
-  const { operations } = args;
+  const operations = toArgList(args?.operations);
 
   return (
     <Flexbox gap={8}>

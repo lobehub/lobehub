@@ -6,19 +6,22 @@ import { RequestTrigger, toComposerUserMessage } from '@lobechat/types';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { endRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
 import { createFirstSendWorktree } from './createFirstSendWorktree';
-import type { WorktreeTurnJob } from './submitWorktreeTurn';
+import { worktreeOperationId, type WorktreeTurnJob } from './submitWorktreeTurn';
 
 /** Execute the saved first turn against its checkout, even when no client is connected. */
 export const dispatchWorktreeTurn = async (
-  run: WorktreeStartRun,
+  submitted: WorktreeStartRun,
   {
     db,
     topic,
@@ -33,6 +36,13 @@ export const dispatchWorktreeTurn = async (
   const topics = new TopicModel(db, userId, workspaceId);
   const messages = new MessageModel(db, userId, workspaceId);
   const operations = new AgentOperationModel(db, userId, workspaceId);
+  let run = submitted;
+  // Submitted for the Go engine, which this server has no longer.
+  if (isTurn(run.operationId) && !readGoAgentRuntimeDeployment()) {
+    const operationId = worktreeOperationId(topic.id);
+    if (await topics.renameWorktreeStart(topic.id, run.operationId, operationId))
+      run = { ...run, operationId };
+  }
   const [operation, message] = await Promise.all([
     operations.findById(run.operationId),
     messages.findById(run.userMessageId),
@@ -171,6 +181,7 @@ export const dispatchWorktreeTurn = async (
     const reason = error instanceof Error ? error.message : String(error);
     if (current?.status === 'running') {
       if (!(await operations.recordDispatchFailure(operation.id, reason))) throw error;
+      await endRunMeter({ operationId: operation.id, reason: 'error', userId });
       await messages
         .update(job.assistantMessageId, {
           error: { message: reason, type: 'AgentRuntimeError' },

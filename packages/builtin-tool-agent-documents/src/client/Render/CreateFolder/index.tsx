@@ -1,48 +1,45 @@
 'use client';
 
+import { ToolResult, ToolResultFields } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Icon, Text } from '@lobehub/ui';
-import { FolderIcon } from 'lucide-react';
+import { Flexbox, Tag } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CreateFolderArgs, CreateFolderState } from '../../../types';
 import DocumentRef from '../../shared/DocumentRef';
-import { cardStyles } from '../../shared/styles';
 import { useAgentDocumentLookup } from '../../shared/useAgentDocumentLookup';
 
-/** Result of createFolder: the folder, where it lives, and whether it was reused. */
+/** Where the folder lives, and whether an existing one was reused. Its name is in the title row. */
 const CreateFolderRender = memo<
   Pick<BuiltinRenderProps<CreateFolderArgs, CreateFolderState>, 'args' | 'pluginState'>
 >(({ args, pluginState }) => {
   const { t } = useTranslation('plugin');
   const { lookup } = useAgentDocumentLookup();
-  const title = pluginState?.title || args?.title;
-  if (!title) return null;
+
+  if (!pluginState?.title && !args?.title) return null;
 
   return (
-    <Flexbox className={cardStyles.card} gap={6}>
-      <Flexbox horizontal align={'center'} gap={8}>
-        <Icon className={cardStyles.arrow} icon={FolderIcon} />
-        <Text strong>{title}</Text>
-        {pluginState && (
-          <Text className={cardStyles.status} type={'secondary'}>
-            {t(
-              pluginState.created
-                ? 'builtins.lobe-agent-documents.createFolder.created'
-                : 'builtins.lobe-agent-documents.createFolder.reused',
-            )}
-          </Text>
-        )}
-      </Flexbox>
-      <Flexbox horizontal align={'center'} gap={8}>
-        <Text className={cardStyles.label}>{t('builtins.lobe-agent-documents.ref.location')}</Text>
-        <DocumentRef lookup={lookup} refId={args?.parentId} />
-      </Flexbox>
-    </Flexbox>
+    <ToolResult>
+      <ToolResultFields
+        items={[
+          {
+            label: t('builtins.lobe-agent-documents.ref.location'),
+            value: (
+              <Flexbox horizontal align={'center'} gap={8}>
+                <DocumentRef lookup={lookup} refId={args?.parentId} />
+                {pluginState?.created === false && (
+                  <Tag size={'small'}>{t('builtins.lobe-agent-documents.createFolder.reused')}</Tag>
+                )}
+              </Flexbox>
+            ),
+          },
+        ]}
+      />
+    </ToolResult>
   );
 });
 
-CreateFolderRender.displayName = 'AgentDocumentsCreateFolderRender';
+CreateFolderRender.displayName = 'CreateFolderRender';
 
 export default CreateFolderRender;

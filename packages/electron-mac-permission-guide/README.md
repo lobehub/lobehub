@@ -1,10 +1,9 @@
 # @lobechat/electron-mac-permission-guide
 
 Native N-API addon that floats a compact, non-activating panel inside the
-macOS System Settings window. The panel offers the app bundle as a file drag
-source, so the user can drop it straight into a privacy list (Accessibility,
-Screen Recording, Full Disk Access, Input Monitoring) instead of hunting for
-the app with the `+` button.
+macOS System Settings window. On macOS 27.3 and later, the panel points users to
+the system Add (+) button or an existing switch. Earlier versions offer the
+app bundle as a drag source for the privacy list.
 
 ## Build
 

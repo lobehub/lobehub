@@ -117,6 +117,15 @@ supersedes? }`.
    present (devices listed), not the empty state. An empty or single-item
    fixture is allowed only when that state is itself the criterion, and the
    `method` says so.
+   **Each item follows the user's operation chain to its last screen**: `method`
+   reads as user action → screen it opens → next action, and `expected` is the
+   result on the final screen. When a step opens a dialog, drawer or preview that
+   offers a further action, the item continues through it: "open a table row's
+   detail drawer" ends at "edit a field, save, and the drawer and the table row
+   show the new value", not at "the drawer opens". Record each item's
+   **expectation basis** — a code location (`path:line`), a design, or the
+   current production behavior — in the requirement-to-case mapping
+   ([acceptance-checker.md](acceptance-checker.md#shared-contract)).
    Every item is an outcome the reader can judge — never a programmatic gate
    ([what is not an acceptance check](#what-is-not-an-acceptance-check)).
    **Use an acquired CLI schema or the linked report schema rather than reconstructing it**: a
@@ -126,9 +135,19 @@ supersedes? }`.
    Before executing the **first round only**, send the draft for
    [acceptance-checker plan review](acceptance-checker.md) and save the agreed plan and
    requirement mapping after resolving material gaps. In follow-up rounds the
-   execution owner carries the agreed plan forward using its existing context;
-   before recapturing a visual case, it writes that case's fixture data into the
+   execution owner keeps the agreed ids and criteria in context, but writes
+   **only checks added or re-verified in this round** into the new round's
+   `plan[]` and `cases[]`: omit every unaffected check from both — whether or
+   not the reviewer clicked `accept` — so the round does not mark them **未执行**
+   or re-upload prior artifacts
+   ([round rules](../SKILL.md#rounds-are-immutable--repair-means-a-new-round)).
+   Before recapturing a visual case, it writes that case's fixture data into the
    round's review notes and seeds to it, since no checker reviews the plan again.
+   **Every round's review notes record the test data later rounds reuse**: share
+   links, conversation or topic ids, test account names, and the commands that
+   seeded the data — never passwords, tokens or session cookies
+   ([evidence.md](evidence.md#artifact-safety)). A follow-up round reads them first and
+   reuses that data instead of searching for or recreating it.
 2. **Collect evidence into `assets/` as you test.** Screenshots must be
    **visually verified by their designated inspector before supporting a pass**.
    In the first round this is normally the checker; the runner captures and
@@ -278,6 +297,10 @@ in the same state, on the pre-change code (`before`) and the delivered code
 ordinary evidence, not a pair; a skeleton change pairs the old skeleton with
 the new one, and the loaded page goes in plain evidence. Sequential steps of a
 flow are ordinary ordered evidence with captions, not a pair.
+In a follow-up round, a re-verified check may reuse an unchanged `before`
+baseline image from an earlier round paired with freshly captured `after`
+evidence; never reuse an earlier round's `after` or standalone evidence to
+re-publish an unaffected check.
 
 ### Video chapters
 
@@ -302,7 +325,13 @@ Derive `t` from logged marks, never from memory, and disclose every anomaly as a
 
 - **No evidence, no claim** — every `pass`/`fail` in `cases[]` links at least
   one asset.
-- **Non-visual behavioral claims need dual text evidence** — attach a concise
+- **Follow-up rounds contain only this round's delta** — put only checks added
+  or re-verified in this round into both `plan[]` and `cases[]`; omit unaffected
+  checks regardless of `userReview` state, and never copy prior-round artifacts
+  into `assets/` as new outcomes (only an unchanged `before` baseline paired
+  with fresh `after` evidence may be reused for a re-verified check).
+- **Non-visual behavioral claims need dual text evidence** — for every
+  non-visual check included in the round, attach a concise
   reviewer-facing reasoning document and a separate audit-facing execution
   artifact containing the exact command/request and observed values. Neither
   unsupported prose nor an unexplained log dump is sufficient.

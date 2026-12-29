@@ -8,6 +8,9 @@ import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import GuestRunHint from '@/features/ChannelRunTopics/GuestRunHint';
+import { renderReadOnlyMessage } from '@/features/ChannelRunTopics/renderReadOnlyMessage';
+import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import {
   ChatInput,
   ChatList,
@@ -17,6 +20,8 @@ import {
 } from '@/features/Conversation';
 import SkeletonList from '@/features/Conversation/components/SkeletonList';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
+import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useTopicRunEvents } from '@/hooks/useTopicRunEvents';
@@ -60,6 +65,9 @@ const TopicChat = memo(() => {
     agentByIdSelectors.isAgentHeterogeneousById(activeAgentId),
   );
 
+  // A guest's Channel run is only read here, as on the topic page: the server refuses every write.
+  const guestRun = useGuestRun(portalTopicId);
+
   // Live-stream a topic that is already running when it's dragged in.
   const runningOperation = useChatStore((s) =>
     portalTopicId
@@ -70,11 +78,21 @@ const TopicChat = memo(() => {
   useTopicRunEvents(portalTopicId, activeAgentId);
 
   const agentChatConfig = useAgentStore(chatConfigByIdSelectors.getChatConfigById(activeAgentId));
-  const hooks: ConversationHooks = useChatFollowUp({
+  const chatFollowUpHooks = useChatFollowUp({
     agentChatConfig,
     conversationKey: chatKey,
     topicId: portalTopicId ?? undefined,
   });
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: activeAgentId,
+    conversationKey: chatKey,
+    enabled: !guestRun,
+    topicId: portalTopicId ?? undefined,
+  });
+  const hooks: ConversationHooks = useMemo(
+    () => mergeConversationHooks(chatFollowUpHooks, nextMessageSuggestionHooks),
+    [chatFollowUpHooks, nextMessageSuggestionHooks],
+  );
 
   // Same gate as the main conversation: a topic still awaiting its transfer
   // backfill shows a placeholder instead of an empty history and blocks
@@ -107,7 +125,11 @@ const TopicChat = memo(() => {
           {topicPending ? (
             <TopicMigrationPlaceholder agentId={activeAgentId} topicId={portalTopicId} />
           ) : (
-            <ChatList />
+            <ChatList
+              disableActionsBar={!!guestRun}
+              footerSlot={guestRun ? <GuestRunHint run={guestRun} /> : undefined}
+              itemContent={guestRun ? renderReadOnlyMessage : undefined}
+            />
           )}
         </Flexbox>
       </Suspense>
@@ -121,7 +143,7 @@ const TopicChat = memo(() => {
             )}
           </span>
         </Flexbox>
-      ) : isHeterogeneousAgent ? (
+      ) : guestRun ? null : isHeterogeneousAgent ? (
         <HeterogeneousChatInput />
       ) : (
         <ChatInput leftActions={['typo']} rightActions={['contextWindow']} />

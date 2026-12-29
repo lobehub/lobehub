@@ -13,7 +13,7 @@ const Title = memo(() => {
 
   return (
     <Text ellipsis={{ tooltipWhenOverflow: true }} style={{ minWidth: 0 }}>
-      {title || t('workingPanel.browser.title')}
+      {(title !== 'about:blank' && title) || t('workingPanel.browser.title')}
     </Text>
   );
 });

@@ -35,26 +35,26 @@ import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeP
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 import { powerSaveBlocker } from 'electron';
 
-import { isDev } from '@/const/env';
 import { getDesktopEnv } from '@/env';
-import { getDesktopDeviceMetadata } from '@/utils/deviceMetadata';
 import { createLogger } from '@/utils/logger';
-import { getDesktopUserAgent } from '@/utils/user-agent';
 import { safeGetPath } from '@/utils/user-path';
 
+import { gatewayClientOptions } from './gatewayClientOptions';
 import type {
   AgentRunHandler,
   ConnectedHandler,
   DeviceRegistrar,
   McpCallHandler,
   MessageApiHandler,
+  RpcConnectionScope,
   RpcHandler,
   ToolCallHandler,
   WorkspaceDeviceChecker,
   WorkspaceTokenProvider,
 } from './gatewayConnectionHandlers';
+import { registerBeforeConnect } from './gatewayDeviceRegistration';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
-import { discoverDeviceGateway } from './gatewayDiscovery';
+import { describeResolutionFailure, discoverDeviceGateway } from './gatewayDiscovery';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
@@ -93,21 +93,6 @@ interface GatewaySession {
 const CANCELLED: GatewayConnectResult = {
   error: 'Connection attempt was superseded',
   success: false,
-};
-
-const describeResolutionFailure = (
-  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
-): GatewayConnectionError => {
-  switch (resolution.reason) {
-    case 'discovery_failed': {
-      return { code: 'config_unavailable', detail: resolution.detail };
-    }
-    case 'invalid_advertised_url':
-    case 'invalid_manual':
-    case 'invalid_override': {
-      return { code: 'invalid_gateway_url', detail: resolution.detail };
-    }
-  }
 };
 
 /**
@@ -529,11 +514,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const [serverUrl, token] = await Promise.all([
       this.serverUrlProvider(),
-      resolveFreshPersonalToken({
-        logger,
-        tokenProvider: this.tokenProvider,
-        tokenRefresher: this.tokenRefresher,
-      }),
+      this.resolvePersonalToken(),
     ]);
     if (this.isStale(generation)) return CANCELLED;
 
@@ -592,20 +573,17 @@ export default class GatewayConnectionService extends ServiceModule {
       const identity = await this.resolveDeviceIdentity(userId);
       if (this.isStale(generation)) return CANCELLED;
       this.connectedDeviceId = identity.deviceId;
-      await this.deviceRegistrar?.(
-        {
-          architecture: os.arch(),
-          deviceId: identity.deviceId,
-          hostname: os.hostname(),
-          identitySource: identity.identitySource,
-          metadata: getDesktopDeviceMetadata(),
-          platform: process.platform,
-        },
+      const refused = await registerBeforeConnect(
+        this.deviceRegistrar,
+        identity,
         { serverUrl, token },
-      ).catch((err) => {
-        logger.warn(`Device registration failed (non-fatal): ${(err as Error).message}`);
-      });
+        logger,
+      );
       if (this.isStale(generation)) return CANCELLED;
+      if (refused) {
+        const error = { code: 'device_limit_reached', detail: refused.message } as const;
+        return this.failConnect(generation, error, refused.message);
+      }
       await this.startMetricsSampler(identity.deviceId);
     }
 
@@ -613,24 +591,15 @@ export default class GatewayConnectionService extends ServiceModule {
     if (this.isStale(generation)) return CANCELLED;
 
     const client = new GatewayClient({
-      channel: isDev ? 'desktop-dev' : 'desktop',
-      connectionId: this.getConnectionId(),
-      deviceId: this.getDeviceId(),
-      gatewayUrl,
-      getToken: () =>
-        this.isCurrentSession(session)
-          ? resolveFreshPersonalToken({
-              expectedUserId: session.userId,
-              logger,
-              tokenProvider: this.tokenProvider,
-              tokenRefresher: this.tokenRefresher,
-            })
-          : Promise.resolve(null),
-      logger,
-      serverUrl: session.serverUrl,
-      token,
-      userAgent: getDesktopUserAgent(),
+      getToken: () => this.resolvePersonalToken(session),
       userId: userId || undefined,
+      ...gatewayClientOptions(session, {
+        connectionId: this.getConnectionId(),
+        deviceId: this.getDeviceId(),
+        getPersonalToken: () => this.resolvePersonalToken(session),
+        logger,
+        token,
+      }),
     });
 
     this.setupClientEvents(client);
@@ -646,6 +615,16 @@ export default class GatewayConnectionService extends ServiceModule {
     });
 
     return { success: true };
+  }
+
+  private async resolvePersonalToken(session?: GatewaySession): Promise<string | null> {
+    if (session && !this.isCurrentSession(session)) return null;
+    return resolveFreshPersonalToken({
+      expectedUserId: session?.userId,
+      logger,
+      tokenProvider: this.tokenProvider,
+      tokenRefresher: this.tokenRefresher,
+    });
   }
 
   private failConnect(
@@ -669,7 +648,8 @@ export default class GatewayConnectionService extends ServiceModule {
    * scope skips global status broadcasting and refreshes its token by
    * re-minting a workspace connect token instead of refreshing the user token.
    */
-  private setupClientEvents(client: GatewayClient, scope?: { workspaceId: string }) {
+  private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
+    if (this.session?.endpoint.engine === 'go-v1') client.setCapabilities({ terminalRpc: true });
     if (scope) {
       client.on('status_changed', (status) => {
         logger.info(`Workspace ${scope.workspaceId} connection status: ${status}`);
@@ -692,7 +672,7 @@ export default class GatewayConnectionService extends ServiceModule {
       void this.handleSystemInfoRequest(client, request);
     });
 
-    client.on('rpc_request', (request) => this.handleRpcRequest(client, request));
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
 
     client.on('agent_run_request', (request) => {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
@@ -839,10 +819,6 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     const client = new GatewayClient({
-      channel: isDev ? 'desktop-dev' : 'desktop',
-      connectionId: this.getConnectionId(),
-      deviceId: identity.deviceId,
-      gatewayUrl: session.endpoint.url,
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
         initialToken: token,
@@ -850,16 +826,18 @@ export default class GatewayConnectionService extends ServiceModule {
         mintToken: () =>
           this.workspaceTokenProvider?.(workspaceId, session.serverUrl) ?? Promise.resolve(null),
       }),
-      logger,
-      serverUrl: session.serverUrl,
-      token,
-      userAgent: getDesktopUserAgent(),
-      userId: undefined,
-      workspaceId,
+      ...gatewayClientOptions(session, {
+        connectionId: this.getConnectionId(),
+        deviceId: identity.deviceId,
+        getPersonalToken: () => this.resolvePersonalToken(session),
+        logger,
+        token,
+        workspaceId,
+      }),
     });
     this.workspaceTokens.set(client, token);
 
-    this.setupClientEvents(client, { workspaceId });
+    this.setupClientEvents(client, { deviceId: identity.deviceId, workspaceId });
     this.workspaceClients.set(workspaceId, client);
 
     await client.connect();
@@ -1187,7 +1165,11 @@ export default class GatewayConnectionService extends ServiceModule {
 
   // ─── Generic Device RPC ───
 
-  private async handleRpcRequest(client: GatewayClient, request: RpcRequestMessage) {
+  private async handleRpcRequest(
+    client: GatewayClient,
+    request: RpcRequestMessage,
+    scope?: RpcConnectionScope,
+  ) {
     const { method, params, requestId } = request;
     logger.info(`Received rpc_request: method=${method}, requestId=${requestId}`);
 
@@ -1200,7 +1182,7 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     try {
-      const data = await this.rpcHandler(method, params);
+      const data = await this.rpcHandler(method, params, scope);
       client.sendRpcResponse({ requestId, result: { data, success: true } });
     } catch (error) {
       logger.error(`rpc_request method=${method} failed:`, serializeWireError(error));

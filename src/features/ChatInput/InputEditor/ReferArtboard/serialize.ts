@@ -1,9 +1,10 @@
-export interface ArtboardReference {
+// Lexical's importJSON requires a record-compatible, closed set of serialized fields.
+export type ArtboardReference = {
   artboardId: string;
   itemId: string;
   itemTitle: string;
   text: string;
-}
+};
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 

@@ -3,6 +3,7 @@ import {
   deriveOperationGoals,
   type OperationEditedFile,
   type OperationGoal,
+  withoutCoveredFiles,
 } from '@lobechat/builtin-tools/operationArtifacts';
 import { LOADING_FLAT } from '@lobechat/const';
 import {
@@ -120,9 +121,14 @@ const readTopicPreview = async (
 
   const workRootOperationId = findLatestWorkRootOperationId(tail.message.metadata, children);
 
+  const roundWorks = findWorks(page.messages, workRootOperationId);
+
   return {
     blocks: children,
-    editedFiles: deriveOperationEditedFiles(children, !!workRootOperationId),
+    editedFiles: withoutCoveredFiles(
+      deriveOperationEditedFiles(children, !!workRootOperationId),
+      roundWorks,
+    ),
     goals: deriveOperationGoals(children),
     kind: tail.kind,
     leading: leading as UIChatMessage[] | null,
@@ -137,7 +143,7 @@ const readTopicPreview = async (
     topicId: topic.id,
     topicUpdatedAt: topic.updatedAt.toISOString(),
     workRootOperationId: workRootOperationId ?? null,
-    works: findWorks(page.messages, workRootOperationId),
+    works: roundWorks,
   };
 };
 

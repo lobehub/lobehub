@@ -11,17 +11,8 @@ const unit = (a: Point, b: Point): Point => {
   return length ? [(b[0] - a[0]) / length, (b[1] - a[1]) / length] : [0, 0];
 };
 
-const between = (value: number, a: number, b: number) =>
-  value >= Math.min(a, b) && value <= Math.max(a, b);
-
-// A direct route turns once between the two boards; a detour leaves the span to get around others.
-const isDirect = (points: Point[]) => {
-  if (points.length !== 4) return false;
-  const [p0, p1, , p3] = points;
-  return p0[1] === p1[1] ? between(p1[0], p0[0], p3[0]) : between(p1[1], p0[1], p3[1]);
-};
-
-const roundedPolyline = (points: Point[]) => {
+/** The route itself, with its corners rounded. */
+export const edgeCurve = (points: Point[]) => {
   let d = `M${at(points[0])}`;
   for (let i = 1; i < points.length - 1; i++) {
     const prev = points[i - 1];
@@ -38,27 +29,6 @@ const roundedPolyline = (points: Point[]) => {
     d += ` Q${at(corner)} ${at([corner[0] + out[0] * radius, corner[1] + out[1] * radius])}`;
   }
   return `${d} L${at(points.at(-1)!)}`;
-};
-
-// The arrowhead sits on a straight lead-in; on a steep curve the last stretch is nearly
-// perpendicular to the board, so a chevron drawn on the curve itself reads as crooked.
-export const edgeCurve = (points: Point[], lead = 0) => {
-  if (!isDirect(points)) return roundedPolyline(points);
-  const [p0, p1, , p3] = points;
-  const horizontal = p0[1] === p1[1];
-  const axis = horizontal ? 0 : 1;
-  const direction = Math.sign(p3[axis] - p0[axis]);
-  const span = Math.abs(p3[axis] - p0[axis]);
-  const straight = Math.min(lead, span / 2);
-  const end: Point = [...p3];
-  end[axis] -= direction * straight;
-  const reach = (span - straight) / 2;
-  const c1: Point = [...p0];
-  c1[axis] += direction * reach;
-  const c2: Point = [...end];
-  c2[axis] -= direction * reach;
-  const curve = `M${at(p0)} C${at(c1)} ${at(c2)} ${at(end)}`;
-  return straight ? `${curve} L${at(p3)}` : curve;
 };
 
 const headingOf = (points: Point[]) => {
@@ -80,10 +50,9 @@ export const edgeArrow = (points: Point[], size: number) => {
   return `M${at(a)} L${at(tip)} L${at(b)}`;
 };
 
-const CHEVRON_PER_STROKE = 3.75;
-export const ARROW_STROKE_RATIO = 0.7;
+const CHEVRON_PER_STROKE = 5;
 
 export const arrowSize = (strokeWidth: number) => strokeWidth * CHEVRON_PER_STROKE;
 
 export const strokeWidthOf = (k: number, strong: boolean) =>
-  Math.max(4, 1.5 / k) * (strong ? 1.5 : 1);
+  Math.max(1.5, 1 / k) * (strong ? 1.5 : 1);

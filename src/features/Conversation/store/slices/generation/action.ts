@@ -14,7 +14,6 @@ import { messageService } from '@/services/message';
 import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 import {
   parseMentionedAgentsFromEditorData,
   parseSelectedSkillsFromEditorData,
@@ -32,13 +31,9 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type Store as ConversationStore } from '../../action';
 import { dataSelectors } from '../data/selectors';
 import { continueHeteroAfterError } from './continueHeteroAfterError';
+import { generationTarget } from './generationTarget';
 import { MAX_HETERO_AUTO_RETRIES } from './heteroRetryConfig';
-import {
-  ensureEffectiveAgencyAccess,
-  getEffectiveAgencyConfig,
-  runHeterogeneousFromExistingMessage,
-  settleGenerationEntry,
-} from './heteroRun';
+import { runHeterogeneousFromExistingMessage, settleGenerationEntry } from './heteroRun';
 
 const buildRetryInitialContext = (editorData: Record<string, any> | null | undefined) => {
   const normalizedEditorData = editorData ?? undefined;
@@ -197,22 +192,7 @@ const regenerateUserMessageFromSource = async (
     const postSwitchOp = operationSelectors.getOperationById(operationId)(useChatStore.getState());
     if (postSwitchOp && postSwitchOp.status !== 'running') return;
 
-    await ensureEffectiveAgencyAccess(context.agentId);
-    const { agencyConfig, isWorkspaceAgent, workspaceScoped } = getEffectiveAgencyConfig(
-      context.agentId,
-      context.topicId
-        ? topicSelectors.getTopicById(context.topicId)(useChatStore.getState())
-        : undefined,
-    );
-    const heterogeneousProvider = agencyConfig?.heterogeneousProvider;
-    const runtimeType = selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider,
-      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId),
-      isWorkspaceAgent,
-      workspaceScoped,
-    });
+    const { runtimeType, heterogeneousProvider } = await generationTarget(context);
 
     // ── Gateway mode: trigger server-side regeneration ──
     if (runtimeType === 'gateway') {
@@ -694,21 +674,7 @@ export const generationSlice: StateCreator<
       if (shouldProceed === false) return false;
     }
 
-    await ensureEffectiveAgencyAccess(context.agentId);
-    const { agencyConfig, isWorkspaceAgent, workspaceScoped } = getEffectiveAgencyConfig(
-      context.agentId,
-      context.topicId
-        ? topicSelectors.getTopicById(context.topicId)(useChatStore.getState())
-        : undefined,
-    );
-    const runtimeType = selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider: agencyConfig?.heterogeneousProvider,
-      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId),
-      isWorkspaceAgent,
-      workspaceScoped,
-    });
+    const { runtimeType } = await generationTarget(context);
 
     // Hetero CLIs (CC / Codex) have no "continue a cut-off response" primitive
     // — each prompt is a fresh user turn from their perspective. Bail out

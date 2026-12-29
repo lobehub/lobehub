@@ -5,6 +5,7 @@ import {
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
+  sanitizeDynamicImageParamValues,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -304,6 +305,108 @@ describe('findUnsupportedImageParams', () => {
         gptImageSchema,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('sanitizeDynamicImageParamValues', () => {
+  const geminiSchema = {
+    aspectRatio: {
+      default: 'auto',
+      enum: ['auto', '1:1', '3:4', '4:3', '9:16', '16:9', '21:9'],
+    },
+    imageUrls: { default: [] },
+    prompt: { default: '' },
+    resolution: { default: '1K', enum: ['1K', '2K', '4K'] },
+    watermark: { default: false },
+  };
+
+  it('strips unsupported resolution enum values while keeping valid ones', () => {
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '9:16', prompt: 'a fox', resolution: '768P' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '9:16', prompt: 'a fox' });
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '9:16', prompt: 'a fox', resolution: '2K' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '9:16', prompt: 'a fox', resolution: '2K' });
+  });
+
+  it('normalizes case-insensitive enum matches', () => {
+    expect(
+      sanitizeDynamicImageParamValues({ prompt: 'a fox', resolution: '2k' }, geminiSchema),
+    ).toEqual({ prompt: 'a fox', resolution: '2K' });
+  });
+
+  it('snaps unsupported numeric aspectRatio values to the closest declared ratio and strips unparseable ones', () => {
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '1200:630', prompt: 'og banner' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '16:9', prompt: 'og banner' });
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '1080:1920', prompt: 'mobile poster' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '9:16', prompt: 'mobile poster' });
+
+    expect(
+      sanitizeDynamicImageParamValues({ aspectRatio: 'wide', prompt: 'banner' }, geminiSchema),
+    ).toEqual({ prompt: 'banner' });
+  });
+
+  it('strips out-of-range numeric bounds and clears paired width/height together', () => {
+    const fluxSchema = {
+      height: { default: 1024, max: 2048, min: 512 },
+      prompt: { default: '' },
+      steps: { default: 20, max: 50, min: 1 },
+      width: { default: 1024, max: 2048, min: 512 },
+    };
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { height: 1024, prompt: 'a mountain', steps: 80, width: 4096 },
+        fluxSchema,
+      ),
+    ).toEqual({ prompt: 'a mountain' });
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { height: 1024, prompt: 'a mountain', steps: 28, width: 1536 },
+        fluxSchema,
+      ),
+    ).toEqual({ height: 1024, prompt: 'a mountain', steps: 28, width: 1536 });
+  });
+
+  it('strips non-boolean values for boolean fields and leaves non-strippable semantic directives untouched', () => {
+    const layerSchema = {
+      ...geminiSchema,
+      imageTask: { default: 'generate', enum: ['generate', 'layers'] },
+      layerCount: { default: null, max: 6, min: 3 },
+    };
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        {
+          imageTask: 'svg',
+          layerCount: 99,
+          prompt: 'layers',
+          watermark: 'yes',
+        },
+        layerSchema,
+      ),
+    ).toEqual({
+      imageTask: 'svg',
+      layerCount: 99,
+      prompt: 'layers',
+    });
   });
 });
 

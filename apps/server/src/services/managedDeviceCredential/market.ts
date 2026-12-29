@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { generateTrustedClientToken, type TrustedClientUserInfo } from '@/libs/trusted-client';
 
 const post = async (path: string, identity: TrustedClientUserInfo): Promise<unknown> => {
-  const token = generateTrustedClientToken(identity);
+  const token = await generateTrustedClientToken(identity);
   if (!token) throw new Error('Credential service unavailable');
   const url = new URL(
     `/api/v1/plugins/run-buildin-tools/${path}`,

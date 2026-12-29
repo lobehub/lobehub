@@ -5,6 +5,7 @@ import {
   buildAntigravityAcpPrompt,
   buildClaudeSdkUserMessageFromStreamJson,
   buildCodexAppServerInput,
+  buildDevinAcpPrompt,
   cancelClaudeCodeQueuedMessage,
 } from '@lobechat/heterogeneous-agents/spawn';
 
@@ -52,7 +53,7 @@ const unsupported: SteerSessionResult = { status: 'unsupported' };
  * Deliver a user message into a session's running turn — the native steer of
  * each runtime: Claude Code (SDK input stream, or a live CLI's stdin, read at
  * its next tool boundary — never `priority: 'now'`, which aborts the running
- * tool), Codex app-server `turn/steer`, Pi `steer`, Antigravity another ACP
+ * tool), Codex app-server `turn/steer`, Pi `steer`, Antigravity and Devin another ACP
  * `session/prompt`. Runtimes with no such channel (other ACP agents, one-shot
  * CLIs) answer `unsupported`.
  *
@@ -83,6 +84,14 @@ export const steerAgentSession = async (
     if (!live) return session.process ? unsupported : rejected;
     const plan = await buildAgentInput('claude-code', promptInput, { cacheDir });
     return live.send(plan.stdin, params.messageId) ? accepted : rejected;
+  }
+
+  if (session.agentType === 'devin') {
+    const acp = session.devinAcpSession;
+    if (!acp || params.imageList?.length) return rejected;
+    if (!acp.supportsSteer) return unsupported;
+    const prompt = await buildDevinAcpPrompt(promptInput, { cacheDir });
+    return acp.steer(prompt, params.messageId) ? accepted : rejected;
   }
 
   if (session.agentType === 'antigravity') {

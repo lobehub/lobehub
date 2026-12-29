@@ -297,7 +297,7 @@ describe('useSelectExecutionTarget', () => {
     });
   });
 
-  describe('public Workspace agent — a shared default, and an own pick on request', () => {
+  describe('public Workspace agent — personal pick by default, workspace default only on request', () => {
     const SHARED = { rethrow: true, sharedExecutionTarget: true };
 
     beforeEach(() => {
@@ -305,39 +305,36 @@ describe('useSelectExecutionTarget', () => {
       testState.agent.agentMap = { 'agent-id': { visibility: 'public', workspaceId: 'ws-1' } };
     });
 
-    it("writes a member's device pick to the shared config, never a personal override", async () => {
+    it("writes a member's device pick to their own override, leaving the workspace default alone", async () => {
       testState.devices = [{ deviceId: 'ws-device', visibility: 'public' }];
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
       await expect(result.current('device', 'ws-device')).resolves.toBe(true);
 
-      expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith(
-        'agent-id',
-        { agencyConfig: { boundDeviceId: 'ws-device', executionTarget: 'device' } },
-        SHARED,
-      );
-      expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
+        agentDeviceOverrides: {
+          'agent-id': { boundDeviceId: 'ws-device', executionTarget: 'device', scope: 'self' },
+        },
+      });
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it('ignores a stale personal override when writing the shared target', async () => {
-      testState.user.workspaceUserPreference = {
-        agentDeviceOverrides: {
-          'agent-id': { boundDeviceId: 'japan-node', executionTarget: 'device' },
-        },
-      };
+    it("writes a manager's default-scope pick to their own override too", async () => {
+      testState.access.canManageAgent = true;
+      testState.devices = [{ deviceId: 'ws-device', visibility: 'public' }];
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
-      await result.current('sandbox');
+      await expect(result.current('device', 'ws-device')).resolves.toBe(true);
 
-      expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith(
-        'agent-id',
-        { agencyConfig: { executionTarget: 'sandbox' } },
-        SHARED,
-      );
-      expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
+        agentDeviceOverrides: {
+          'agent-id': { boundDeviceId: 'ws-device', executionTarget: 'device', scope: 'self' },
+        },
+      });
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it("makes a pick of this computer the caller's own Only-me pick", async () => {
+    it("makes a pick of this computer the caller's own pick", async () => {
       testState.isDesktop = true;
       testState.electron.gatewayDeviceInfo = { deviceId: 'this-machine' };
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
@@ -352,18 +349,19 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it('keeps a caller who chose Only me on their own pick', async () => {
-      testState.devices = [{ deviceId: 'ws-device', visibility: 'public' }];
-      testState.user.workspaceUserPreference = {
-        agentDeviceOverrides: { 'agent-id': { executionTarget: 'sandbox', scope: 'self' } },
-      };
+    it("allows a private device on the caller's own pick", async () => {
+      testState.devices = [{ deviceId: 'my-cloud-machine', visibility: 'private' }];
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
-      await expect(result.current('device', 'ws-device')).resolves.toBe(true);
+      await expect(result.current('device', 'my-cloud-machine')).resolves.toBe(true);
 
       expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
         agentDeviceOverrides: {
-          'agent-id': { boundDeviceId: 'ws-device', executionTarget: 'device', scope: 'self' },
+          'agent-id': {
+            boundDeviceId: 'my-cloud-machine',
+            executionTarget: 'device',
+            scope: 'self',
+          },
         },
       });
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
@@ -372,7 +370,9 @@ describe('useSelectExecutionTarget', () => {
     it('refuses a private device on the workspace default, also for a manager', async () => {
       testState.access.canManageAgent = true;
       testState.devices = [{ deviceId: 'my-cloud-machine', visibility: 'private' }];
-      const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
 
       await expect(result.current('device', 'my-cloud-machine')).resolves.toBe(false);
 
@@ -383,16 +383,18 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
     });
 
-    it('stays silent when an automatic default is refused', async () => {
+    it('stays silent when an automatic workspace default is refused', async () => {
       testState.devices = [{ deviceId: 'my-cloud-machine', visibility: 'private' }];
-      const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
 
       await result.current('device', 'my-cloud-machine', { silent: true });
 
       expect(toast.error).not.toHaveBeenCalled();
     });
 
-    it('says why an Only-me pick is refused while the target is fixed', async () => {
+    it('says why a personal pick is refused while the target is fixed', async () => {
       testState.access.canManageAgent = true;
       testState.isDesktop = true;
       testState.electron.gatewayDeviceInfo = { deviceId: 'this-machine' };
@@ -406,37 +408,25 @@ describe('useSelectExecutionTarget', () => {
 
       expect(toast.error).toHaveBeenCalledWith('heteroAgent.executionTarget.scope.fixedNote');
       expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it('moves the default for a manager whose own pick is paused by a fixed policy', async () => {
+    it('refuses a default-scope pick while the target is fixed, also for a manager', async () => {
       testState.access.canManageAgent = true;
       testState.agent.agencyConfig = {
         executionTarget: 'sandbox',
         executionTargetSelectionPolicy: 'fixed',
       };
       testState.devices = [{ deviceId: 'ws-device', visibility: 'public' }];
-      testState.user.workspaceUserPreference = {
-        agentDeviceOverrides: { 'agent-id': { executionTarget: 'sandbox', scope: 'self' } },
-      };
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
-      await expect(result.current('device', 'ws-device')).resolves.toBe(true);
+      await expect(result.current('device', 'ws-device')).resolves.toBe(false);
 
-      expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith(
-        'agent-id',
-        {
-          agencyConfig: {
-            boundDeviceId: 'ws-device',
-            executionTarget: 'device',
-            executionTargetSelectionPolicy: 'fixed',
-          },
-        },
-        SHARED,
-      );
       expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it('refuses an Only-me pick while the target is fixed, also for a manager', async () => {
+    it('refuses an explicit Only-me pick while the target is fixed, also for a manager', async () => {
       testState.access.canManageAgent = true;
       testState.agent.agencyConfig = {
         executionTarget: 'sandbox',
@@ -450,12 +440,14 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it("keeps a manager's pick of this machine's public workspace row a shared binding", async () => {
+    it("keeps a manager's workspace-scope pick of this machine's public workspace row a shared binding", async () => {
       testState.access.canManageAgent = true;
       testState.isDesktop = true;
       testState.localMachineDeviceIds = ['this-machine', 'this-machine-ws'];
       testState.devices = [{ deviceId: 'this-machine-ws', visibility: 'public' }];
-      const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
 
       await result.current('device', 'this-machine-ws');
 
@@ -479,7 +471,7 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it('lets the author or Workspace admin move the target while it is fixed', async () => {
+    it('lets the author or Workspace admin move the workspace default while it is fixed', async () => {
       testState.access.canManageAgent = true;
       testState.agent.agencyConfig = {
         boundDeviceId: 'shared-device',
@@ -507,7 +499,9 @@ describe('useSelectExecutionTarget', () => {
 
     it('reports a failed shared save as not applied', async () => {
       testState.agent.updateAgentConfigById = vi.fn().mockRejectedValue(new Error('denied'));
-      const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
 
       await expect(result.current('sandbox')).resolves.toBe(false);
     });

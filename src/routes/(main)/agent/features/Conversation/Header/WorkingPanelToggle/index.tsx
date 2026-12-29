@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
+import { useShowWorkingOverview } from '@/features/Conversation/WorkingSidebar/overviewDefault';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useHeaderActionSize } from '@/styles/density';
@@ -14,21 +15,15 @@ const WorkingPanelToggle = memo(() => {
   const { t } = useTranslation('chat');
   const { pathname } = useLocation();
   const headerActionSmallSize = useHeaderActionSize(true);
-  const [
-    showRightPanel,
-    showWorkingOverview,
-    toggleRightPanel,
-    openWorkingSidebar,
-    updateSystemStatus,
-    isStatusInit,
-  ] = useGlobalStore((s) => [
-    systemStatusSelectors.showRightPanel(s),
-    systemStatusSelectors.showWorkingOverview(s),
-    s.toggleRightPanel,
-    s.openWorkingSidebar,
-    s.updateSystemStatus,
-    systemStatusSelectors.isStatusInit(s),
-  ]);
+  const [showRightPanel, toggleRightPanel, openWorkingSidebar, updateSystemStatus, isStatusInit] =
+    useGlobalStore((s) => [
+      systemStatusSelectors.showRightPanel(s),
+      s.toggleRightPanel,
+      s.openWorkingSidebar,
+      s.updateSystemStatus,
+      systemStatusSelectors.isStatusInit(s),
+    ]);
+  const showWorkingOverview = useShowWorkingOverview();
 
   // The popup window has no WorkingSidebar — hide the toggle to avoid a
   // button that does nothing visible.

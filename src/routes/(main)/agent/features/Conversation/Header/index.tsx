@@ -3,8 +3,6 @@
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
-import AgentAvatar from '@/components/AgentAvatar';
-import { useAgentAvatarActivity } from '@/features/AgentAvatarActivity/useAgentAvatarActivity';
 import { AgentMigrationBadge, useAgentTransferJob } from '@/features/AgentTransferMigration';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import NavHeader from '@/features/NavHeader';
@@ -12,10 +10,11 @@ import OpenInAppButton from '@/features/OpenInAppButton';
 import TopicCommentButton from '@/features/TopicComment/TopicCommentButton';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useAgentStore } from '@/store/agent';
-import { agentSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
+import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useElectronStore } from '@/store/electron';
 import { sidebarRow } from '@/styles/density.stylex';
 
+import AgentAvatarLink from './AgentAvatarLink';
 import HeaderActions from './HeaderActions';
 import ShareButton from './ShareButton';
 import Tags from './Tags';
@@ -60,6 +59,9 @@ const headerStyles = createStaticStyles(({ css }) => ({
 
     ${FLOATING_HEADER_QUERY} {
       flex-grow: 0;
+
+      /* Keep the menu button clear of the rounded corners that clip it */
+      padding-inline-end: 4px;
       border-radius: ${cssVar.borderRadius};
     }
   `,
@@ -128,7 +130,15 @@ const headerStyles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-const Header = memo(() => {
+interface HeaderProps {
+  /**
+   * Lead with the agent's avatar, linked to its page. Split view always does; a standalone topic
+   * (`/topic/:id`) does too, since no agent sidebar says whose conversation it is.
+   */
+  showAgentAvatar?: boolean;
+}
+
+const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
   const { agentId, topicId } = useAgentContext();
   // No home/desktop fallback: the IDE button should only show up once the user
   // explicitly picked a working directory (topic / agent / device default).
@@ -137,9 +147,6 @@ const Header = memo(() => {
     topicId,
   });
   const splitView = useElectronStore((s) => s.splitView);
-  const agentMeta = useAgentStore((s) =>
-    agentId ? agentSelectors.getAgentMetaById(agentId)(s) : undefined,
-  );
   const isLocalSystemEnabled = useAgentStore((s) =>
     agentId ? chatConfigByIdSelectors.isLocalSystemEnabledById(agentId)(s) : false,
   );
@@ -148,7 +155,7 @@ const Header = memo(() => {
   // the rest of the migration UI, so this adds no extra polling.
   const { data: transferJob } = useAgentTransferJob({ agentId });
 
-  const avatarActivity = useAgentAvatarActivity(splitView ? agentId : undefined);
+  const withAvatar = splitView || !!showAgentAvatar;
 
   return (
     <div className={headerStyles.container}>
@@ -161,21 +168,7 @@ const Header = memo(() => {
             className={headerStyles.leftContent}
             gap={4}
           >
-            {splitView && agentMeta && (
-              <AgentAvatar
-                {...avatarActivity.avatar}
-                {...avatarActivity.hover}
-                agentId={agentId}
-                alt={agentMeta.title}
-                avatar={agentMeta.avatar}
-                background={agentMeta.backgroundColor}
-                name={agentMeta.title}
-                shape={'square'}
-                size={24}
-                style={{ flex: 'none', marginInlineStart: 8 }}
-                title={agentMeta.title}
-              />
-            )}
+            {withAvatar && agentId && <AgentAvatarLink agentId={agentId} />}
             <Tags />
             <HeaderActions />
           </Flexbox>

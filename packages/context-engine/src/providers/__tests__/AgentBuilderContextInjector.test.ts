@@ -14,6 +14,17 @@ describe('AgentBuilderContextInjector', () => {
     metadata: {},
   });
 
+  it('should point at updateConfig, the tool that takes togglePlugin', async () => {
+    const injector = new AgentBuilderContextInjector({
+      agentContext: { config: { systemRole: 'You are helpful' } },
+      enabled: true,
+    });
+
+    const result = await injector.process(createContext());
+
+    expect(result.messages[1].content).toContain('Use updateConfig with togglePlugin');
+  });
+
   it('should include the full systemRole when it is under the preview limit', async () => {
     const head = 'A'.repeat(1622);
     const tail = '\n## Tail section\nKeep this content visible.';

@@ -13,10 +13,12 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import urlJoin from 'url-join';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
 import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessModelPricing';
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { useSingleton } from '@/hooks/useSingleton';
 import { useGlobalStore } from '@/store/global';
@@ -217,6 +219,15 @@ export const List: FC<ListProps> = ({
     [activeProvider, pickedProvider, searchKeyword, setFavoriteModel, t],
   );
   const inFavoritesTab = activeProvider === FAVORITES_TAB;
+
+  const navigate = useWorkspaceAwareNavigate();
+  // Favorites is a rail tab, not a provider: it falls back to the all-providers settings page.
+  const handleOpenSettings = useCallback(() => {
+    handleClose();
+    navigate(
+      urlJoin('/settings/provider', !activeProvider || inFavoritesTab ? 'all' : activeProvider),
+    );
+  }, [activeProvider, handleClose, inFavoritesTab, navigate]);
   /** Rows name their provider only when the stars come from more than one. */
   const favoritesMixProviders = useMemo(
     () =>
@@ -258,17 +269,16 @@ export const List: FC<ListProps> = ({
 
   return (
     <Flexbox horizontal flex={1} style={{ minHeight: 0 }}>
-      {/* A single provider without Favorites leaves nothing to switch between, so the list keeps
-          the full width. */}
-      {(providers.length > 1 || hasFavoritesTab) && (
-        <ProviderRail
-          activeProvider={activeProvider}
-          panelId={listId}
-          providers={providers}
-          showFavorites={hasFavoritesTab}
-          onProviderChange={handleProviderChange}
-        />
-      )}
+      <ProviderRail
+        activeProvider={activeProvider}
+        panelId={listId}
+        providers={providers}
+        showFavorites={hasFavoritesTab}
+        // A single provider without Favorites leaves nothing to switch between.
+        showTabs={providers.length > 1 || hasFavoritesTab}
+        onOpenSettings={handleOpenSettings}
+        onProviderChange={handleProviderChange}
+      />
       <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>
         <Toolbar searchKeyword={searchKeyword} onSearchKeywordChange={setSearchKeyword} />
         <Flexbox

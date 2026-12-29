@@ -7,10 +7,11 @@ import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import {
   ACP_PROTOCOL_VERSION,
   AcpAgentSession,
+  buildAcpFailureDetails,
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
-import { AcpServerRequestError } from '../../core/acp/stdioClient';
+import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
 import type { CliCommandStatus, ResolvedHeteroCommand } from '../../spawn/resolveCliCommand';
 import {
   detectInUserBinDirs,
@@ -170,6 +171,17 @@ const modelChoices = (configOptions: DshConfigOption[] | undefined) => {
 const modelOf = (value: string | undefined): string | undefined =>
   value ? (parseModelTuple(value)?.modelId ?? value) : undefined;
 
+/**
+ * The harness has no stored session under the saved id (its store was cleared,
+ * or the conversation moved to another computer). It answers with the generic
+ * invalid-params code, so only this exact reason is recoverable.
+ */
+export const isDshAcpSessionNotFoundError = (error: unknown): error is AcpRpcResponseError =>
+  error instanceof AcpRpcResponseError &&
+  error.method === 'session/resume' &&
+  error.rpcError.code === -32_602 &&
+  /\bsession is not resumable\b/i.test(error.message);
+
 /** DeepSeek Harness's ACP lifecycle on the shared session base. */
 export class DshAcpSession extends AcpAgentSession<DshInitializeResult, DshAcpSessionOptions> {
   constructor(options: DshAcpSessionOptions) {
@@ -292,7 +304,12 @@ export class DshAcpSession extends AcpAgentSession<DshInitializeResult, DshAcpSe
   }
 
   protected async onRunFailure(error: Error): Promise<void> {
-    await this.pushToPipeline({ message: error.message, type: 'dsh_error' });
+    const details = buildAcpFailureDetails(error, isDshAcpSessionNotFoundError(error));
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: error.message,
+      type: 'dsh_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

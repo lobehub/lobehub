@@ -134,6 +134,7 @@ const GroupProfile = memo(() => {
     enabled: Boolean(groupId && canEdit && currentGroup?.workspaceId),
     isDirty: edited,
     resourceId: groupId ?? undefined,
+    stream: groupId ? { id: groupId, type: 'chatGroup' } : undefined,
   });
   // Read-only until the lock resolves, so the user can't start typing on a group
   // that turns out to be locked and get bounced mid-edit.

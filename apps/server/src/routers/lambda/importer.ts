@@ -55,7 +55,10 @@ export const importerRouter = router({
         // Check the stored size before reading the whole file into memory
         fileSize = (await ctx.fileService.getFileMetadata(input.pathname)).contentLength;
         if (fileSize <= MAX_IMPORT_FILE_BYTES) {
-          const dataStr = await ctx.fileService.getFileContent(input.pathname);
+          const dataStr = await ctx.fileService.getFileContent(input.pathname, undefined, {
+            maxBytes: MAX_IMPORT_FILE_BYTES,
+            op: 'importer.importByFile',
+          });
           data = JSON.parse(dataStr);
         }
       } catch {
