@@ -133,6 +133,25 @@ describe('parseClaudeCodeSession', () => {
     expect(assistant.reasoning).toBeUndefined();
   });
 
+  it('goes on past a stale leaf of an open session, but not into another branch', () => {
+    const transcript = [
+      userRecord('u1', null, 'hello'),
+      assistantRecord('a1', 'u1', 'msg_1', { text: 'hi', type: 'text' }),
+      line({ leafUuid: 'a1', sessionId: SESSION_ID, type: 'last-prompt' }),
+      userRecord('u2', 'a1', 'go on'),
+      assistantRecord('a2', 'u2', 'msg_2', { text: 'going on', type: 'text' }),
+    ];
+    const contents = (records: string[]) =>
+      parseClaudeCodeSession(records.join('\n'))!.messages.map((m) => m.content);
+
+    expect(contents(transcript)).toEqual(['hello', 'hi', 'go on', 'going on']);
+    expect(contents([...transcript, userRecord('x1', 'u1', 'elsewhere')])).toHaveLength(4);
+    expect(contents([...transcript.slice(0, 3), userRecord('x1', 'u1', 'elsewhere')])).toEqual([
+      'hello',
+      'hi',
+    ]);
+  });
+
   it('collects parallel tool_use results living on sibling branches of the trunk', () => {
     // a2/a3 are two tool_use lines of the same assistant turn; r1 answers the
     // first tool but hangs on a SIBLING branch (parent a2), while the trunk

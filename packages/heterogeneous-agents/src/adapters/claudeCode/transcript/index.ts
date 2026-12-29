@@ -116,16 +116,29 @@ export interface ParsedClaudeCodeSession {
   workingDirectory?: string;
 }
 
+/** whether `record` continues the branch that ends at `ancestorUuid` */
+const isBelow = (record: any, ancestorUuid: string, byUuid: Map<string, any>): boolean => {
+  const visited = new Set<string>();
+  let cursor = record;
+  while (cursor?.parentUuid && !visited.has(cursor.uuid)) {
+    if (cursor.parentUuid === ancestorUuid) return true;
+    visited.add(cursor.uuid);
+    cursor = byUuid.get(cursor.parentUuid);
+  }
+  return false;
+};
+
 /**
- * Parse a Claude Code transcript into normalized import messages.
+ * Parse a Claude Code transcript (its text, or records already read from it)
+ * into normalized import messages.
  * Returns null when the transcript contains no importable conversation.
  */
 export const parseClaudeCodeSession = (
-  content: string,
+  transcript: string | any[],
   options?: ParseClaudeCodeOptions,
 ): ParsedClaudeCodeSession | null => {
   const sidechain = options?.sidechain ?? false;
-  const records = parseJsonlRecords(content);
+  const records = typeof transcript === 'string' ? parseJsonlRecords(transcript) : transcript;
   if (records.length === 0) return null;
 
   const matchesSide = (r: any) => Boolean(r.isSidechain) === sidechain;
@@ -133,18 +146,23 @@ export const parseClaudeCodeSession = (
   for (const r of records) if (r.uuid) byUuid.set(r.uuid, r);
 
   const aiTitle: string | undefined = records.findLast((r) => r.type === 'ai-title')?.aiTitle;
-  const lastPrompt = records.findLast((r) => r.type === 'last-prompt');
+  const lastPromptIndex = records.findLastIndex((r) => r.type === 'last-prompt');
   const firstUserRec = records.find((r) => r.type === 'user' && matchesSide(r));
   const transcriptSessionId: string | undefined = records.find((r) => r.sessionId)?.sessionId;
   const sessionId = options?.sessionIdOverride ?? transcriptSessionId;
   if (!sessionId) return null;
   const workingDirectory: string | undefined = records.find((r) => r.cwd)?.cwd;
 
-  const leafUuid: string | undefined =
-    lastPrompt?.leafUuid ??
-    records.findLast(
-      (r) => r.uuid && matchesSide(r) && (r.type === 'user' || r.type === 'assistant'),
-    )?.uuid;
+  const isConversational = (r: any) =>
+    r.uuid && matchesSide(r) && (r.type === 'user' || r.type === 'assistant');
+  const promptLeaf: string | undefined = records[lastPromptIndex]?.leafUuid;
+  // `last-prompt` is only written once per turn: while a session is still open its
+  // newest records can already hang below that leaf, and they belong to the trunk
+  const leafUuid: string | undefined = promptLeaf
+    ? (records
+        .slice(lastPromptIndex + 1)
+        .findLast((r) => isConversational(r) && isBelow(r, promptLeaf, byUuid))?.uuid ?? promptLeaf)
+    : records.findLast(isConversational)?.uuid;
   if (!leafUuid) return null;
 
   // walk the trunk leaf -> root; the chain passes through meta records too
@@ -309,10 +327,10 @@ export const parseClaudeCodeSession = (
  * Build the full normalized import payload for a Claude Code session.
  */
 export const buildClaudeCodeImportPayload = (
-  content: string,
+  transcript: string | any[],
   options?: ParseClaudeCodeOptions,
 ): HeteroSessionImportPayload | null => {
-  const parsed = parseClaudeCodeSession(content, options);
+  const parsed = parseClaudeCodeSession(transcript, options);
   if (!parsed) return null;
 
   return {

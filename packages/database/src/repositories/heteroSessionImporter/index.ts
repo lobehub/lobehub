@@ -15,12 +15,15 @@ import { idGenerator } from '../../utils/idGenerator';
 import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
 import { withoutEngine } from '../../utils/turnBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
+import { type AutomaticImportOptions, findAutomaticImportSkip } from './automaticImport';
 
 /** topic clientId convention of an imported session: `<source>-session-<sessionId>` */
 const IMPORT_CLIENT_ID_PREFIXES = ['claude-code-session-', 'codex-session-'];
 
 export interface ImportHeteroSessionsParams {
   agentId: string;
+  /** set by a background sync, which must not touch what a person would not expect */
+  automatic?: AutomaticImportOptions;
   /** See `CreateTopicParams.followAgentEngine`. */
   followAgentEngine?: boolean;
   groupId?: string | null;
@@ -98,6 +101,7 @@ export class HeteroSessionImporterRepo {
     for (const session of params.sessions) {
       results.push(
         await this.importSession(session, params.agentId, params.groupId, {
+          automatic: params.automatic,
           followAgentEngine: params.followAgentEngine,
           heteroType,
         }),
@@ -111,9 +115,14 @@ export class HeteroSessionImporterRepo {
     agentId: string,
     groupId?: string | null,
     {
+      automatic,
       followAgentEngine,
       heteroType,
-    }: { followAgentEngine?: boolean; heteroType?: string | null } = {},
+    }: {
+      automatic?: AutomaticImportOptions;
+      followAgentEngine?: boolean;
+      heteroType?: string | null;
+    } = {},
   ): Promise<HeteroSessionImportResult> =>
     this.db.transaction(async (tx) => {
       // the source transcript's last raw-record timestamp — the picker compares it
@@ -150,6 +159,26 @@ export class HeteroSessionImporterRepo {
           skippedMessages: session.messages.length,
           skippedReason: 'trashed' as const,
           topicId: existingTopic.id,
+        };
+      }
+
+      const automaticSkip =
+        automatic &&
+        (await findAutomaticImportSkip(tx, {
+          existingTopicId: existingTopic?.id,
+          messageScope: this.identityScopeWhere(messages),
+          options: automatic,
+          session,
+          userId: this.userId,
+        }));
+      if (automaticSkip) {
+        return {
+          created: false,
+          insertedMessages: 0,
+          insertedThreads: 0,
+          sessionId: session.sessionId,
+          skippedMessages: session.messages.length,
+          ...automaticSkip,
         };
       }
 

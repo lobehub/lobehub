@@ -1,6 +1,7 @@
 import type {
   CompletionSoundSettings,
   DataSyncConfig,
+  HeteroSessionSyncConfig,
   ImessageBridgeConfig,
   NetworkProxySettings,
   SkillSyncRecord,
@@ -96,6 +97,8 @@ export interface ElectronMainStore {
    * sense on this device), so it lives here instead of the server DB.
    */
   heteroSessionDirPrefs: Record<string, HeteroSessionDirPref>;
+  /** Accounts (`<serverKey>#<userId>`) that sync this computer's CLI sessions, and how. */
+  heteroSessionSync: Record<string, HeteroSessionSyncConfig>;
   heteroTracingEnabled: boolean;
   imessageBridgeConfigs: ImessageBridgeConfig[];
   /**

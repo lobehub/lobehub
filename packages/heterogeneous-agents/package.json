@@ -18,6 +18,7 @@
     "./codexHostedLogin": "./src/adapters/codex/appServer/hostedLogin.ts",
     "./codexPlanMode": "./src/adapters/codex/planMode.ts",
     "./connectAgent": "./src/connectAgent.ts",
+    "./importPayload": "./src/transcript/importPayload.ts",
     "./localSkillAgents": "./src/localSkillAgents.ts",
     "./models": "./src/models/index.ts",
     "./processFailure": "./src/spawn/classifyProcessFailure.ts",

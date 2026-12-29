@@ -1,12 +1,10 @@
-import { existsSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 
+import type {
+  HeteroSessionSyncState,
+  HeteroSessionSyncUpdate,
+} from '@lobechat/electron-client-ipc';
 import {
-  buildClaudeCodeImportPayload,
-  buildCodexImportPayload,
-  parseClaudeCodeSession,
   parseClaudeCodeSessionDigest,
   parseCodexSessionDigest,
 } from '@lobechat/heterogeneous-agents/transcript';
@@ -19,36 +17,21 @@ import type {
   HeteroSessionScanResult,
 } from '@lobechat/types';
 
+import {
+  HETERO_SESSION_SOURCES,
+  isTempWorkingDirectory,
+  isUnderRoot,
+  listSessionFiles,
+  resolveDirPref,
+  sessionsRoot,
+} from '@/modules/heteroSession/files';
+import { readSession } from '@/modules/heteroSession/read';
+import HeteroSessionSyncService from '@/services/heteroSessionSyncSrv';
 import { createLogger } from '@/utils/logger';
 
 import { ControllerModule, IpcMethod } from './index';
 
 const logger = createLogger('controllers:HeteroSessionCtr');
-
-const claudeProjectsRoot = () => path.join(homedir(), '.claude', 'projects');
-const codexSessionsRoot = () => path.join(homedir(), '.codex', 'sessions');
-
-/**
- * Is `filePath` contained in `root`? The separator must come from the platform
- * (`path.sep`), not a literal "/": on Windows the resolved path is separated by
- * "\", so a hard-coded "/" boundary rejects every real transcript.
- *
- * `p` is injectable so the win32 behaviour is testable from any platform.
- */
-export const isUnderRoot = (filePath: string, root: string, p: path.PlatformPath = path) =>
-  p.resolve(filePath).startsWith(p.resolve(root) + p.sep);
-
-/**
- * Sessions recorded under throwaway directories (agent probes, mkdtemp
- * scratch dirs) are ignored by default — they land in the Ignored group and
- * can be restored explicitly (which stores a `none` pref so the default
- * doesn't re-apply).
- */
-const TEMP_DIR_PREFIXES = ['/tmp/', '/private/tmp/', '/private/var/folders/', '/var/folders/'];
-const isTempWorkingDirectory = (dir: string) =>
-  TEMP_DIR_PREFIXES.some((prefix) => dir.startsWith(prefix)) ||
-  dir === '/tmp' ||
-  dir === '/private/tmp';
 
 /**
  * HeteroSessionController
@@ -63,6 +46,14 @@ const isTempWorkingDirectory = (dir: string) =>
  */
 export default class HeteroSessionController extends ControllerModule {
   static override readonly groupName = 'heteroSession';
+
+  private get syncService() {
+    return this.app.getService(HeteroSessionSyncService);
+  }
+
+  afterFirstFrame() {
+    this.syncService.start();
+  }
 
   /**
    * Full scan of both CLI transcript roots. Per-file failures land in
@@ -91,62 +82,26 @@ export default class HeteroSessionController extends ControllerModule {
       groups.set(key, group);
     };
 
-    // Claude Code: ~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl
-    const ccRoot = claudeProjectsRoot();
-    if (existsSync(ccRoot)) {
-      for (const folder of await readdir(ccRoot)) {
-        const folderPath = path.join(ccRoot, folder);
-        try {
-          if (!(await stat(folderPath)).isDirectory()) continue;
-        } catch {
-          continue;
-        }
-        for (const file of await readdir(folderPath)) {
-          if (!file.endsWith('.jsonl')) continue;
-          const filePath = path.join(folderPath, file);
-          try {
-            if (!(await stat(filePath)).isFile()) continue;
-            const digest = parseClaudeCodeSessionDigest(await readFile(filePath, 'utf8'), filePath);
-            if (digest) addDigest('claude-code', digest);
-          } catch (error) {
-            errors.push(`${filePath}: ${(error as Error).message}`);
-          }
-        }
+    for (const { filePath, source } of (
+      await Promise.all(HETERO_SESSION_SOURCES.map(listSessionFiles))
+    ).flat()) {
+      try {
+        const content = await readFile(filePath, 'utf8');
+        const digest =
+          source === 'codex'
+            ? parseCodexSessionDigest(content, filePath)
+            : parseClaudeCodeSessionDigest(content, filePath);
+        if (digest) addDigest(source, digest);
+      } catch (error) {
+        errors.push(`${filePath}: ${(error as Error).message}`);
       }
-    }
-
-    // Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
-    const codexRoot = codexSessionsRoot();
-    if (existsSync(codexRoot)) {
-      const walk = async (dir: string) => {
-        for (const entry of await readdir(dir)) {
-          const entryPath = path.join(dir, entry);
-          try {
-            const info = await stat(entryPath);
-            if (info.isDirectory()) {
-              await walk(entryPath);
-            } else if (entry.endsWith('.jsonl')) {
-              const digest = parseCodexSessionDigest(await readFile(entryPath, 'utf8'), entryPath);
-              if (digest) addDigest('codex', digest);
-            }
-          } catch (error) {
-            errors.push(`${entryPath}: ${(error as Error).message}`);
-          }
-        }
-      };
-      await walk(codexRoot);
     }
 
     const dirPrefs = this.app.storeManager.get('heteroSessionDirPrefs', {});
     const result = [...groups.values()]
       .map((group) => {
         group.sessions.sort((a, b) => (b.endAt ?? '').localeCompare(a.endAt ?? ''));
-        const stored = dirPrefs[`${group.source}::${group.workingDirectory}`];
-        // stored 'none' = user explicitly restored a default-ignored dir
-        const pref =
-          stored === 'none'
-            ? undefined
-            : (stored ?? (isTempWorkingDirectory(group.workingDirectory) ? 'ignored' : undefined));
+        const pref = resolveDirPref(dirPrefs, group.source, group.workingDirectory);
         return pref ? { ...group, dirPref: pref } : group;
       })
       .sort((a, b) => b.sessionCount - a.sessionCount);
@@ -167,51 +122,13 @@ export default class HeteroSessionController extends ControllerModule {
     source: HeteroSessionImportSource;
   }): Promise<HeteroSessionImportPayload | null> {
     const { filePath, source } = params;
-    const root = source === 'claude-code' ? claudeProjectsRoot() : codexSessionsRoot();
+    const root = sessionsRoot(source);
     // IPC-exposed file read — only transcripts under the CLI roots are readable
     if (!isUnderRoot(filePath, root)) {
       throw new Error(`refusing to read transcript outside ${root}`);
     }
 
-    const content = await readFile(filePath, 'utf8');
-    if (source === 'codex') return buildCodexImportPayload(content);
-
-    const payload = buildClaudeCodeImportPayload(content);
-    if (!payload) return null;
-
-    const subagentsDir = path.join(
-      path.dirname(filePath),
-      path.basename(filePath, '.jsonl'),
-      'subagents',
-    );
-    if (existsSync(subagentsDir)) {
-      const threads: NonNullable<HeteroSessionImportPayload['threads']> = [];
-      for (const file of await readdir(subagentsDir)) {
-        if (!file.endsWith('.jsonl')) continue;
-        try {
-          const parsed = parseClaudeCodeSession(
-            await readFile(path.join(subagentsDir, file), 'utf8'),
-            {
-              sessionIdOverride: payload.sessionId,
-              sidechain: true,
-            },
-          );
-          if (!parsed) continue;
-          threads.push({
-            // agent file names (`agent-<hex>`) are globally unique — no session scoping needed
-            clientId: `claude-code-thread-${path.basename(file, '.jsonl')}`,
-            messages: parsed.messages,
-            title: parsed.title,
-            type: 'standalone',
-          });
-        } catch (error) {
-          logger.warn(`failed to parse subagent transcript ${file}: ${(error as Error).message}`);
-        }
-      }
-      if (threads.length > 0) payload.threads = threads;
-    }
-
-    return payload;
+    return (await readSession(source, filePath)).payload;
   }
 
   @IpcMethod()
@@ -232,5 +149,23 @@ export default class HeteroSessionController extends ControllerModule {
     else if (isTempWorkingDirectory(workingDirectory)) prefs[params.key] = 'none';
     else delete prefs[params.key];
     this.app.storeManager.set('heteroSessionDirPrefs', prefs);
+    this.syncService.dirPrefsChanged();
+  }
+
+  @IpcMethod()
+  async getSyncState(): Promise<HeteroSessionSyncState> {
+    return this.syncService.getState();
+  }
+
+  /** Switches the background sync on or off, or says where the sessions go. */
+  @IpcMethod()
+  async updateSyncConfig(update: HeteroSessionSyncUpdate): Promise<HeteroSessionSyncState> {
+    return this.syncService.updateConfig(update);
+  }
+
+  /** Tries the sessions that failed, and whatever waits, again now. */
+  @IpcMethod()
+  async retrySync(): Promise<void> {
+    await this.syncService.retry();
   }
 }

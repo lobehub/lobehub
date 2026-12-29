@@ -133,6 +133,22 @@ export const requestWorktreeCleanupDrain = async (
   if (!response.ok) throw new Error(`Worktree cleanup drain failed: HTTP ${response.status}`);
 };
 
+/** A lambda call the server answered with an error status. */
+export class LambdaCallError extends Error {
+  constructor(
+    procedure: string,
+    readonly status: number,
+  ) {
+    super(`${procedure} failed: HTTP ${status}`);
+    this.name = 'LambdaCallError';
+  }
+}
+
+const lambdaResult = async <T>(response: Response): Promise<T | undefined> => {
+  const payload = (await response.json()) as { result?: { data?: { json?: T } } };
+  return payload.result?.data?.json;
+};
+
 const fetchLambdaMutation = async (
   procedure: string,
   input: unknown,
@@ -146,7 +162,7 @@ const fetchLambdaMutation = async (
     method: 'POST',
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`${procedure} failed: HTTP ${response.status}`);
+  if (!response.ok) throw new LambdaCallError(procedure, response.status);
   return response;
 };
 
@@ -169,8 +185,20 @@ export const callLambdaMutation = async <T>(
   input: unknown,
   auth: ServerAuth,
   workspaceId?: string,
+  timeoutMs = 30_000,
+): Promise<T | undefined> =>
+  lambdaResult(await fetchLambdaMutation(procedure, input, auth, workspaceId, timeoutMs));
+
+/** Call an authed lambda query that takes no input, in a workspace when given. */
+export const callLambdaQuery = async <T>(
+  procedure: string,
+  { serverUrl, token }: ServerAuth,
+  workspaceId?: string,
 ): Promise<T | undefined> => {
-  const response = await fetchLambdaMutation(procedure, input, auth, workspaceId, 30_000);
-  const payload = (await response.json()) as { result?: { data?: { json?: T } } };
-  return payload.result?.data?.json;
+  const response = await fetch(`${serverUrl}/trpc/lambda/${procedure}`, {
+    headers: authedHeaders(token, workspaceId),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new LambdaCallError(procedure, response.status);
+  return lambdaResult(response);
 };

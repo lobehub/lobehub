@@ -1,9 +1,9 @@
+import { splitImportPayload } from '@lobechat/heterogeneous-agents/importPayload';
 import type { HeteroSessionDigest, HeteroSessionImportSource } from '@lobechat/types';
 
 import { electronHeteroSessionService } from '@/services/electron/heteroSession';
 import { topicService } from '@/services/topic';
 
-import { splitImportPayload } from './chunkPayload';
 import { deriveSessionStatus, type ImportRowState, selectable } from './utils';
 
 /**

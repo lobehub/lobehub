@@ -10,6 +10,7 @@ export * from './deviceSecret';
 export * from './devtools';
 export * from './git';
 export * from './heterogeneousAgent';
+export * from './heteroSessionSync';
 export * from './imessageBridge';
 export * from './localDatabase';
 export * from './localFilePreviewFailure';
