@@ -3,6 +3,7 @@ import type { AuvForegroundUse } from '@lobechat/device-control/computer-use';
 import { createLogger } from '@/utils/logger';
 
 import { InputActivity } from './InputActivity';
+import type { ReturnWatch } from './returnWatcher';
 
 const logger = createLogger('modules:computerUse:ForegroundGate');
 
@@ -25,6 +26,11 @@ export interface ForegroundDesktop {
   /** The window in front, or `undefined` when there is none or it cannot be read. */
   readFrontWindow: () => Promise<FrontWindow | undefined>;
   readIdleSeconds: () => number;
+  /**
+   * Starts giving the front back on the person's first input, faster than the
+   * gate itself can. The gate still does it when this fails. Returns a stop function.
+   */
+  watchForReturn: (watch: ReturnWatch) => () => void;
 }
 
 export type ForegroundRun<T> = { ran: false } | { ran: true; value: T };
@@ -55,6 +61,7 @@ export class ForegroundGate {
   private queue: Promise<unknown> = Promise.resolve();
   private releasing?: Promise<void>;
   private runningCount = 0;
+  private stopReturnWatch?: () => void;
 
   constructor(private readonly desktop: ForegroundDesktop) {
     this.activity = new InputActivity(desktop.readIdleSeconds);
@@ -74,8 +81,10 @@ export class ForegroundGate {
 
   /** Puts the person's window back in front, if Computer Use still holds the front. */
   async release(): Promise<void> {
-    this.stopMonitor();
+    clearInterval(this.monitor);
     this.releasing ??= this.giveBack().finally(() => {
+      // Until here the watcher may still be giving the front back itself.
+      this.stopMonitor();
       this.releasing = undefined;
     });
     return this.releasing;
@@ -117,9 +126,9 @@ export class ForegroundGate {
       if (use === 'current') await this.resumeAgentWindow(front);
       return { ran: true, value: await command() };
     } finally {
-      this.activity.markOwnAction();
+      const actionEndedAt = this.activity.markOwnAction();
       this.agentWindow = await this.desktop.readFrontWindow();
-      this.holdOrForget();
+      this.holdOrForget(actionEndedAt);
     }
   }
 
@@ -150,11 +159,19 @@ export class ForegroundGate {
     }
   }
 
-  private holdOrForget() {
+  private holdOrForget(actionEndedAt: number) {
+    const agentProcessId = this.agentWindow?.processId;
+    const personProcessId = this.personWindow?.processId;
     if (!this.personWindow || this.agentWindow?.id === this.personWindow.id) {
       this.personWindow = undefined;
       return;
     }
+    if (agentProcessId && personProcessId && agentProcessId !== personProcessId)
+      this.stopReturnWatch = this.desktop.watchForReturn({
+        actionEndedAt,
+        agentProcessId,
+        personProcessId,
+      });
     this.monitor = setInterval(() => {
       const isIdle = this.runningCount === 0 && Date.now() - this.lastUsedAt >= HOLD_MS;
       if (isIdle || this.activity.hasPersonActed()) void this.release();
@@ -183,5 +200,7 @@ export class ForegroundGate {
   private stopMonitor() {
     clearInterval(this.monitor);
     this.monitor = undefined;
+    this.stopReturnWatch?.();
+    this.stopReturnWatch = undefined;
   }
 }

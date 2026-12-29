@@ -22,10 +22,11 @@ export class InputActivity {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Call right after an AUV action: input up to now was its own. */
-  markOwnAction() {
+  /** Call right after an AUV action: input up to now, which it returns, was its own. */
+  markOwnAction(): number {
     this.ownActionEndedAt = this.now();
     this.lastInputAt = this.ownActionEndedAt;
+    return this.ownActionEndedAt;
   }
 
   /** Whether a person touched the keyboard or mouse since the last AUV action. */

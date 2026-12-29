@@ -71,6 +71,7 @@ function createHarness({ readIdleSeconds = (): number => 60 } = {}) {
       .mockResolvedValue({ id: 'wechat', processId: 2 })
       .mockResolvedValueOnce({ id: 'editor', processId: 1 }),
     readIdleSeconds,
+    watchForReturn: vi.fn(() => vi.fn()),
   };
   const service = new AuvService(app, {
     createForegroundDesktop: () => desktop,

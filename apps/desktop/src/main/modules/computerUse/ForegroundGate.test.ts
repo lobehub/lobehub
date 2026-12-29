@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ForegroundGate, type FrontWindow } from './ForegroundGate';
+import type { ReturnWatch } from './returnWatcher';
 
 const EDITOR: FrontWindow = { id: 'editor', processId: 1 };
 const WECHAT: FrontWindow = { id: 'wechat', processId: 2 };
@@ -10,6 +11,7 @@ const BROWSER: FrontWindow = { id: 'browser', processId: 3 };
 const createComputer = () => {
   let front: FrontWindow | undefined = EDITOR;
   let lastInputAt = Date.now() - 60_000;
+  const stopReturnWatch = vi.fn();
   const windows = [EDITOR, WECHAT, BROWSER];
   const input = () => {
     lastInputAt = Date.now();
@@ -20,6 +22,7 @@ const createComputer = () => {
     }),
     readFrontWindow: vi.fn(async () => front),
     readIdleSeconds: () => Math.floor((Date.now() - lastInputAt) / 1000),
+    watchForReturn: vi.fn((_: ReturnWatch) => stopReturnWatch),
   };
   /** An AUV command that brings `window` forward and sends input to it. */
   const act = (window?: FrontWindow) =>
@@ -35,6 +38,7 @@ const createComputer = () => {
     front: () => front?.id,
     gate: new ForegroundGate(desktop),
     input,
+    stopReturnWatch,
     switchTo: (window: FrontWindow) => {
       input();
       front = window;
@@ -142,6 +146,22 @@ describe('ForegroundGate', () => {
     await wait(1200);
     await run;
     expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('has the person’s return watched between two steps only', async () => {
+    const { act, desktop, gate, stopReturnWatch } = createComputer();
+    await gate.run('target', act(WECHAT));
+    expect(desktop.watchForReturn).toHaveBeenCalledExactlyOnceWith({
+      actionEndedAt: Date.now(),
+      agentProcessId: 2,
+      personProcessId: 1,
+    });
+    await wait(3000);
+    expect(stopReturnWatch).not.toHaveBeenCalled();
+
+    // Its own input must not look like the person's to a watcher of the step before.
+    await gate.run('target', async () => expect(stopReturnWatch).toHaveBeenCalledOnce());
+    expect(desktop.watchForReturn).toHaveBeenCalledTimes(2);
   });
 
   it('notices a person who returns within a second of its own input', async () => {

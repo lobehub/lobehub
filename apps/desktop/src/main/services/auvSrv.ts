@@ -25,6 +25,7 @@ import { powerMonitor } from 'electron';
 
 import type { App } from '@/core/App';
 import { type ForegroundDesktop, ForegroundGate } from '@/modules/computerUse/ForegroundGate';
+import { watchForReturn } from '@/modules/computerUse/returnWatcher';
 import { createLogger } from '@/utils/logger';
 
 import { ServiceModule } from './index';
@@ -147,18 +148,20 @@ const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop']
     focusWindow: async (id) => {
       await (await getWindows()).from(id).setFocus(callOptions());
     },
+    // Not `resolve({ frontmost: true })`: it goes by application id, and picks a
+    // wrong window when two running apps share one or the front app has none.
     readFrontWindow: async () => {
       try {
-        const { id, window } = await (
-          await getWindows()
-        ).resolve({ frontmost: true }, callOptions());
-        return { id, processId: window.processId };
+        const windows = await (await getWindows()).list(callOptions());
+        const front = windows.find(({ window }) => window.state?.isFocused);
+        return front && { id: front.id, processId: front.window.processId };
       } catch (error) {
-        logger.debug('No front window:', error);
+        logger.debug('Could not read the front window:', error);
         return undefined;
       }
     },
     readIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+    watchForReturn,
   };
 };
 
