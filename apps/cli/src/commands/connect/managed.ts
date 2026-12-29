@@ -44,6 +44,8 @@ export interface ManagedDeviceStart {
   config: ManagedDeviceConfig;
   /** Assigned once the gateway client exists. */
   events: ManagedDeviceEvents;
+  /** Optional CLI version requested by the server on the initial token exchange. */
+  initialTargetCliVersion?: string;
   principal: ReturnType<typeof readManagedTokenPrincipal>;
   session: ManagedTokenSession;
 }
@@ -97,6 +99,7 @@ export async function startManagedDevice(logger: {
       },
       config,
       events,
+      ...(token.targetCliVersion ? { initialTargetCliVersion: token.targetCliVersion } : {}),
       principal,
       session,
     };
