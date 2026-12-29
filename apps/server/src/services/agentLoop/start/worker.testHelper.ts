@@ -1,25 +1,26 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { CURRENT_VERSION } from '@lobechat/const';
 import { HostService } from '@lobechat/proto/loop/host';
-import { createRpcHandler, rpcService } from '@lobechat/proto/server';
+import { createCertificateRpcHandler, createRpcHandler, rpcService } from '@lobechat/proto/server';
+import { createTestCa, createTlsDir, writeTls } from '@lobechat/proto/tls.testHelper';
 import { Hono } from 'hono';
 
 import type { LobeChatDatabase } from '@/database/type';
+import { internalTls } from '@/libs/internalTls';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { loopAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
-import { createStandaloneServer } from '@/server/router-hono/standaloneServer';
+import { type CallerBindings, createStandaloneServer } from '@/server/router-hono/standaloneServer';
 import { requestScope } from '@/server/utils/requestScope';
 
 import { loopHostOptions } from '../host/rpc';
 import { hostService } from '../host/service';
-import { bodyOf } from './vendor.testHelper';
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -30,19 +31,17 @@ const freePort = () =>
   });
 
 /** The model gateway of a deployment that pays for a model: it only sends the request on. */
-const passOn = async (request: IncomingMessage, response: ServerResponse) => {
-  const beta = request.headers['anthropic-beta'];
-  const answer = await fetch(String(request.headers['loop-upstream-url']), {
-    body: await bodyOf(request),
-    headers: {
-      'content-type': 'application/json',
-      ...(beta && { 'anthropic-beta': String(beta) }),
-    },
+const passOn = async (request: Request) => {
+  const beta = request.headers.get('anthropic-beta');
+  const answer = await fetch(request.headers.get('loop-upstream-url')!, {
+    body: await request.text(),
+    headers: { 'content-type': 'application/json', ...(beta && { 'anthropic-beta': beta }) },
     method: 'POST',
   });
-  response.writeHead(answer.status, { 'content-type': answer.headers.get('content-type')! });
-  for await (const part of answer.body!) response.write(part);
-  response.end();
+  return new Response(answer.body, {
+    headers: { 'content-type': answer.headers.get('content-type')! },
+    status: answer.status,
+  });
 };
 
 /** A gateway that says it serves devices, whose calls all go to `deviceUrl`. */
@@ -80,7 +79,8 @@ const go = path.resolve(import.meta.dirname, '../../../../../../go');
 
 /**
  * The Go engine and its gateway, built from this checkout and run against this process, whose
- * environment gets the settings of the deployment.
+ * environment gets the settings of the deployment. When `INTERNAL_TLS_DIR` names an empty folder, it gets
+ * the certificate of this process, and all three know each other by certificates and have no token.
  */
 export async function openWorker({
   databaseUrl,
@@ -115,18 +115,36 @@ export async function openWorker({
         stdio: 'inherit',
       },
     );
-  const [enginePort, gatewayPort, applicationPort, hostPort] = [
+  const [enginePort, gatewayPort, applicationPort, hostPort, gatewayTlsPort] = [
+    await freePort(),
     await freePort(),
     await freePort(),
     await freePort(),
     await freePort(),
   ];
-  const deployment = {
+  const ownTlsDir = process.env.INTERNAL_TLS_DIR;
+  const ca = ownTlsDir ? await createTestCa() : undefined;
+  if (ca && deviceUrl) throw new Error('The stand-in for devices has no certificate');
+  // Somebody's own certificate stays as it is.
+  if (ca && readdirSync(ownTlsDir!).length > 0) throw new Error('INTERNAL_TLS_DIR is not empty');
+  if (ca) writeTls(ownTlsDir!, await ca.production('lobehub'), ca);
+  const tlsDirs: string[] = [];
+  /** The certificate of one of the programs, and the port for those that show theirs. */
+  const certificate = async (service: string, port: number) => {
+    const INTERNAL_TLS_DIR = createTlsDir(await ca!.production(service), ca!);
+    tlsDirs.push(INTERNAL_TLS_DIR);
+    return { INTERNAL_TLS_DIR, INTERNAL_TLS_PORT: String(port) };
+  };
+  const internalUrl = (port: number) =>
+    ca ? `https://localhost:${port}` : `http://127.0.0.1:${port}`;
+
+  const serviceToken = 'service-token-of-the-parity-test-worker';
+  const deployment: LoopDeployment = {
     AGENT_RUNTIME_DEPLOYMENT_ID: `parity-${Date.now()}`,
     AGENT_RUNTIME_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
-    AGENT_RUNTIME_SERVICE_TOKEN: 'service-token-of-the-parity-test-worker',
-    AGENT_RUNTIME_WORKER_URL: `http://127.0.0.1:${enginePort}`,
-  } satisfies LoopDeployment;
+    AGENT_RUNTIME_WORKER_URL: internalUrl(enginePort),
+    ...(!ca && { AGENT_RUNTIME_SERVICE_TOKEN: serviceToken }),
+  };
 
   const hostToken = 'host-token-of-the-parity-test-worker';
   // The caller sets its own key when it signs tokens: this process has read it by now.
@@ -143,11 +161,13 @@ export async function openWorker({
   // This process is the server that offers the engine.
   Object.assign(process.env, {
     ...deployment,
-    INTERNAL_RPC_PORT: String(hostPort),
-    INTERNAL_RPC_TOKENS: `agent-runtime=${hostToken}`,
+    ...(!ca && {
+      INTERNAL_RPC_PORT: String(hostPort),
+      INTERNAL_RPC_TOKENS: `agent-runtime=${hostToken}`,
+    }),
   });
-  const answer = createRpcHandler({
-    credentials: [{ name: 'agent-runtime', token: hostToken }],
+  const offered = {
+    routes: [{ handle: passOn, method: 'POST /internal/llm/{protocol}' }],
     services: [
       rpcService(HostService, {
         implementation: hostService(db, deployment),
@@ -155,19 +175,32 @@ export async function openWorker({
       }),
     ],
     table: loopAccessTable,
+  };
+  const calls = new Hono<{ Bindings: CallerBindings }>().use('*', requestScope());
+  if (ca) {
+    const answer = createCertificateRpcHandler(offered);
+    calls.post('*', (c) => answer(c.req.raw, c.env.caller));
+  } else {
+    const answer = createRpcHandler({
+      ...offered,
+      credentials: [{ name: 'agent-runtime', token: hostToken }],
+    });
+    calls.post('*', (c) => answer(c.req.raw));
+  }
+  const own = { host: '127.0.0.1', keepAliveTimeoutMs: 65_000 };
+  const host = createStandaloneServer(calls as unknown as Hono, {
+    ...own,
+    port: hostPort,
+    tls: internalTls(),
   });
-  const host = createStandaloneServer(
-    new Hono().use('*', requestScope()).post('*', (c) => answer(c.req.raw)),
-    { host: '127.0.0.1', keepAliveTimeoutMs: 65_000, port: hostPort },
-  );
   await host.listen();
-  const application = createServer((request, response) => {
-    // The gateway checks its tickets with the key that this server publishes.
-    if (request.url === '/oidc/jwks')
-      return void response.end(JSON.stringify({ keys: [{ alg, e, kid, kty, n, use: 'sig' }] }));
-    if (!request.url!.startsWith('/internal/llm/')) return void response.writeHead(404).end();
-    void passOn(request, response).catch(() => response.destroy());
-  }).listen(applicationPort, '127.0.0.1');
+  // The gateway checks its tickets with the key that this server publishes.
+  const publicPaths = new Hono().get('/oidc/jwks', (c) =>
+    c.json({ keys: [{ alg, e, kid, kty, n, use: 'sig' }] }),
+  );
+  if (!ca) publicPaths.post('/internal/llm/:protocol', (c) => passOn(c.req.raw));
+  const application = createStandaloneServer(publicPaths, { ...own, port: applicationPort });
+  await application.listen();
 
   const log: string[] = [];
   const children: ChildProcess[] = [];
@@ -191,14 +224,27 @@ export async function openWorker({
     AGENT_RUNTIME_GATEWAY_ADDR: `127.0.0.1:${gatewayPort}`,
     AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS: 'https://lobehub.test',
     AGENT_RUNTIME_GATEWAY_JWKS_URL: `http://127.0.0.1:${applicationPort}/oidc/jwks`,
-    AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN: gatewayToken,
-    AGENT_RUNTIME_HOST_URL: `http://127.0.0.1:${applicationPort}`,
+    ...(ca
+      ? await certificate('agent-runtime-gateway', gatewayTlsPort)
+      : {
+          AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN: gatewayToken,
+          AGENT_RUNTIME_HOST_URL: `http://127.0.0.1:${applicationPort}`,
+        }),
   });
   const devices = deviceUrl && withDevices(deployment.AGENT_RUNTIME_GATEWAY_URL, deviceUrl);
   if (devices) await new Promise<void>((resolve) => devices.listen(0, '127.0.0.1', resolve));
   const gatewayUrl = devices
     ? `http://127.0.0.1:${(devices.address() as AddressInfo).port}`
-    : deployment.AGENT_RUNTIME_GATEWAY_URL;
+    : internalUrl(ca ? gatewayTlsPort : gatewayPort);
+  const engineSecrets: Record<string, string> = ca
+    ? await certificate('agent-runtime', enginePort)
+    : {
+        AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN: gatewayToken,
+        AGENT_RUNTIME_HOST_RPC_TOKEN: hostToken,
+        AGENT_RUNTIME_HOST_URL: `http://127.0.0.1:${applicationPort}`,
+        AGENT_RUNTIME_SERVICE_TOKEN: serviceToken,
+        AGENT_RUNTIME_WORKER_ADDR: `127.0.0.1:${enginePort}`,
+      };
   const startEngine = () =>
     run('loop-worker', {
       KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
@@ -206,13 +252,9 @@ export async function openWorker({
       DATABASE_URL: databaseUrl,
       AGENT_RUNTIME_DEPLOYMENT_ID: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
       AGENT_RUNTIME_GATEWAY_INTERNAL_URL: gatewayUrl,
-      AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN: gatewayToken,
-      AGENT_RUNTIME_HOST_RPC_TOKEN: hostToken,
-      AGENT_RUNTIME_HOST_RPC_URL: `http://127.0.0.1:${hostPort}`,
-      AGENT_RUNTIME_HOST_URL: `http://127.0.0.1:${applicationPort}`,
+      AGENT_RUNTIME_HOST_RPC_URL: internalUrl(hostPort),
       AGENT_RUNTIME_RELEASE: 'parity',
-      AGENT_RUNTIME_SERVICE_TOKEN: deployment.AGENT_RUNTIME_SERVICE_TOKEN,
-      AGENT_RUNTIME_WORKER_ADDR: `127.0.0.1:${enginePort}`,
+      ...engineSecrets,
       ...env,
     });
   let engine = startEngine();
@@ -220,11 +262,11 @@ export async function openWorker({
     close: () => {
       stopped = true;
       for (const child of children) child.kill('SIGKILL');
-      for (const server of [application, host.server, ...(devices ? [devices] : [])]) {
+      for (const server of [application.server, host.server, ...(devices ? [devices] : [])]) {
         server.closeAllConnections();
         server.close();
       }
-      rmSync(place, { force: true, recursive: true });
+      for (const dir of [place, ...tlsDirs]) rmSync(dir, { force: true, recursive: true });
     },
     deployment,
     /** Breaks every call the engine has here, as the end of this server does. */

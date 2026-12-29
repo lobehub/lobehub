@@ -5,7 +5,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"net/url"
@@ -17,8 +16,10 @@ import (
 	"github.com/coder/websocket"
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/lobehub/lobehub/go/access"
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/mtls"
 	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/verify"
 )
@@ -51,9 +52,14 @@ type Config struct {
 	MaxUserWindows int
 	Cluster        *ClusterConfig
 	// Keys check the short-lived tickets of clients and devices. The gateway
-	// cannot issue one. The Worker has a separate bearer credential.
-	Keys         *verify.Verifier
+	// cannot issue one.
+	Keys *verify.Verifier
+	// ServiceToken is what the Worker shows to ServeHTTP. It may be empty with a
+	// Certificate, by which Internal knows its callers.
 	ServiceToken string
+	Certificate  *mtls.Certificate
+	// Version is that of LobeHub Server.
+	Version string
 	// Absolute, exact HTTP(S) origins. Empty permits same-host clients only.
 	AllowedOrigins []string
 	// Optional. Public ingress must never expose the management routes.
@@ -71,6 +77,8 @@ type Server struct {
 	cluster      *cluster
 	cfg          Config
 	mux          *http.ServeMux
+	internal     *services
+	requests     *access.Requests
 	ctx          context.Context
 	cancel       context.CancelFunc
 	// All state transitions, replay and non-blocking queue operations share
@@ -117,8 +125,8 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Keys == nil {
 		return nil, errors.New("the gateway has no keys to check tickets with")
 	}
-	if len(cfg.ServiceToken) < 32 || strings.TrimSpace(cfg.ServiceToken) != cfg.ServiceToken {
-		return nil, errors.New("configure a gateway service token of at least 32 bytes")
+	if err := cfg.checkSecrets(); err != nil {
+		return nil, err
 	}
 	cfg.AllowedOrigins = append([]string(nil), cfg.AllowedOrigins...)
 	for i, origin := range cfg.AllowedOrigins {
@@ -131,15 +139,12 @@ func New(cfg Config) (*Server, error) {
 		}
 		cfg.AllowedOrigins[i] = origin
 	}
-	if cfg.AdminToken != "" && (len(cfg.AdminToken) < 32 || cfg.AdminToken == cfg.ServiceToken || cfg.AdminToken == cfg.ReceiptToken || cfg.AdminToken == cfg.GrantToken) {
-		return nil, errors.New("configure a separate admin token of at least 32 bytes")
-	}
 	if cfg.Metrics == nil {
 		cfg.Metrics = observe.NewRegistry(observe.Info{Service: "gateway"})
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		cfg: cfg, mux: http.NewServeMux(), ctx: ctx, cancel: cancel,
+		cfg: cfg, mux: http.NewServeMux(), internal: newServices(), ctx: ctx, cancel: cancel,
 		ops:         make(map[string]*operation),
 		users:       make(map[string]map[*browser]struct{}),
 		windows:     make(map[string]int),
@@ -162,35 +167,39 @@ func New(cfg Config) (*Server, error) {
 		var err error
 		var peers *device.ClusterConfig
 		if cfg.Cluster != nil {
-			if slices.Contains([]string{cfg.ServiceToken, cfg.AdminToken, cfg.ReceiptToken, cfg.GrantToken}, cfg.Cluster.PeerToken) || cfg.AgentBridge != nil && cfg.Cluster.PeerToken == cfg.AgentBridge.Token {
-				_ = s.Close()
-				return nil, errors.New("dedicated peer identity required")
-			}
 			peers = &device.ClusterConfig{DB: s.cluster.db, Deployment: cfg.Cluster.DeploymentID, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
 		}
-		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
+		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
 		if err != nil {
 			_ = s.Close()
 			return nil, err
 		}
-		s.devices.Register(s.mux)
+		s.devices.Register(s.mux, s.internal)
 	}
 	s.startReaders()
 	s.wireAdmin()
 	if s.agentPeer == nil {
 		s.mux.HandleFunc("GET "+browserPath, s.acceptBrowser)
 	}
-	s.mux.HandleFunc("GET "+publishPath, s.acceptPublisher)
-	s.mux.HandleFunc("GET /internal/v1/route", s.describeRoute)
-	s.mux.HandleFunc("POST /internal/v1/revoke", s.revoke)
-	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	s.mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		if !s.ready() {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
+	s.internal.HandleFunc("GET "+publishPath, s.acceptPublisher)
+	s.internal.HandleFunc("GET "+routePath, s.describeRoute)
+	s.internal.HandleFunc("POST "+revokePath, s.revoke)
+	observe.Probes(s.mux, s.Ready)
+	about := access.Service{Name: "agent-runtime-gateway", Version: cfg.Version}
+	if cfg.Certificate != nil {
+		about.Environment = cfg.Certificate.Identity().Environment
+	}
+	s.internal.describe(about)
+	s.requests = access.NewRequests(cfg.Metrics.Registerer())
+	if cfg.ServiceToken != "" {
+		tokens := s.behind("token", cfg.credentials().Sender)
+		for route := range s.internal.table {
+			if route == access.GetAccessTable {
+				route = "/" + route
+			}
+			s.mux.Handle(route, tokens)
 		}
-		w.WriteHeader(http.StatusOK)
-	})
+	}
 	if err := s.cfg.Metrics.Registerer().Register(numbers{s}); err != nil {
 		_ = s.Close()
 		return nil, err
@@ -237,17 +246,25 @@ func (s *Server) Public() http.Handler {
 	})
 }
 
-// ServeHTTP serves everything, including what is for LobeHub's own services.
+// ServeHTTP serves everything, including what is for LobeHub's own services when
+// they have a token.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	expectBody(w, r)
-	release, ok := s.admit(r, w)
-	if !ok {
-		return
-	}
-	if release != nil {
-		defer release()
-	}
-	s.mux.ServeHTTP(w, r)
+	s.admitted(s.mux).ServeHTTP(w, r)
+}
+
+// admitted counts what is under way, which Drain waits for.
+func (s *Server) admitted(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		expectBody(w, r)
+		release, ok := s.admit(r, w)
+		if !ok {
+			return
+		}
+		if release != nil {
+			defer release()
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Close includes hijacked WebSocket connections which net/http's Shutdown
@@ -361,11 +378,6 @@ func (s *Server) authClaims(ctx context.Context, token string) (userClaims, erro
 }
 
 func (s *Server) acceptPublisher(w http.ResponseWriter, r *http.Request) {
-	expected := "Bearer " + s.cfg.ServiceToken
-	if r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(expected)) != 1 {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
 	s.accept(w, r, s.runPublisher)
 }
 

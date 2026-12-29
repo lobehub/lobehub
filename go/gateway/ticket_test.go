@@ -176,7 +176,7 @@ func TestATicketOpensOnlyWhatIsTheSubjects(t *testing.T) {
 	private := httptest.NewServer(s.Server)
 	defer private.Close()
 	open := func(init Init) {
-		p, err := Open(t.Context(), private.URL, s.cfg.ServiceToken, "", init)
+		p, err := Open(t.Context(), private.URL, s.cfg.ServiceToken, "", nil, init)
 		if err != nil {
 			t.Fatal(err)
 		}

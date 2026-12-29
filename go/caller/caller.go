@@ -64,6 +64,15 @@ func ParseCredentials(value string) (Credentials, error) {
 	return out, nil
 }
 
+// Of are the credentials of one caller, whose token has been checked. Without a
+// token there are none.
+func Of(name, token string) Credentials {
+	if token == "" {
+		return nil
+	}
+	return Credentials{{name: name, digest: sha256.Sum256([]byte(token))}}
+}
+
 // MainService is the caller that shows the pages and passes on the requests of
 // clients. Its credential has this name.
 const MainService = "lobehub"
@@ -87,13 +96,17 @@ func Name(ctx context.Context) string {
 	return name
 }
 
+// With says who has sent a request, for Name.
+func With(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, key{}, name)
+}
+
 // Require refuses a request without the token of a known caller.
 func (c Credentials) Require(next http.Handler) http.Handler {
 	errs := connect.NewErrorWriter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		name, known := c.identify(token)
-		if !ok || !known {
+		name := c.Sender(r)
+		if name == "" {
 			err := connect.NewError(connect.CodeUnauthenticated, errors.New("unknown caller"))
 			if errs.IsSupported(r) {
 				_ = errs.Write(w, r, err)
@@ -102,8 +115,18 @@ func (c Credentials) Require(next http.Handler) http.Handler {
 			}
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, name)))
+		next.ServeHTTP(w, r.WithContext(With(r.Context(), name)))
 	})
+}
+
+// Sender returns the caller of an RPC, by the token in "Authorization", or "".
+func (c Credentials) Sender(r *http.Request) string {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return ""
+	}
+	name, _ := c.identify(token)
+	return name
 }
 
 // CredentialHeader carries the token of the main service in a request that it

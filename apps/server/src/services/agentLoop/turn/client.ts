@@ -3,6 +3,7 @@ import { createGoClient, type Interceptor } from '@lobechat/proto/client';
 import type { SignalResponse } from '@lobechat/proto/loop/signal';
 import { TurnService } from '@lobechat/proto/loop/turn';
 
+import { internalTls } from '@/libs/internalTls';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { hostCall } from '@/server/utils/loopHostObservation';
 
@@ -33,6 +34,7 @@ export const turnClient = (deployment: LoopDeployment) =>
     onCall: (method, ms, error) =>
       hostCall(method, ms, error === undefined ? 'ok' : Code[ConnectError.from(error).code]),
     timeoutMs: 15_000,
+    tls: internalTls(),
     token: deployment.AGENT_RUNTIME_SERVICE_TOKEN,
   });
 

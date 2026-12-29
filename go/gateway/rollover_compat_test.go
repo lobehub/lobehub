@@ -101,7 +101,7 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 			}
 			wrong := origin
 			wrong.RouteVersion = revision
-			if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", wrong); err == nil {
+			if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", nil, wrong); err == nil {
 				_ = pub.Close()
 				t.Fatal("second authority claimed a live operation")
 			}
@@ -141,7 +141,7 @@ func refuseAnotherVersion(t *testing.T, agent, dev bridge.Config, origin Init, t
 	dev.Version++
 	s := replica(t, Config{ServiceToken: rand.Text() + rand.Text(), Keys: testticket.Keys(), AgentBridge: &agent, DeviceBridge: &dev})
 	origin.OperationID, origin.RouteVersion = "op_1798459200000_agt_a_tpc_mismatch_go_0123456789abcdef", agent.Version
-	if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", origin); err == nil {
+	if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", nil, origin); err == nil {
 		_ = pub.Close()
 		t.Fatal("published to a peer with another version")
 	}

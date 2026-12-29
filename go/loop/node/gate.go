@@ -27,8 +27,10 @@ type gate struct {
 	client             *http.Client
 }
 
-func newGate(url, token, secret string) *gate {
+// newGate takes the token or the transport that shows a certificate.
+func newGate(url, token, secret string, transport http.RoundTripper) *gate {
 	return &gate{strings.TrimRight(url, "/") + "/internal/v1/route", token, secret, &http.Client{
+		Transport:     transport,
 		Timeout:       1500 * time.Millisecond,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}

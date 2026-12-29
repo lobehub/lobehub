@@ -1,5 +1,6 @@
 import type {
   MessagePluginItem,
+  MessageSender,
   TopicTranscriptMessage,
   UIChatMessage,
   WorkAccessScope,
@@ -7,6 +8,7 @@ import type {
 import type { TimingSink } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
 
+import type { CompactMessageSenderMetadata } from '../../utils/messageSenderMetadata';
 import type { VisitorFileOwner } from '../../utils/visitorFile';
 import type { MessageRowCache } from './rowCache';
 
@@ -133,7 +135,9 @@ export interface TopicPreviewMessage {
   content: string;
   createdAt: Date;
   id: string;
+  metadata?: CompactMessageSenderMetadata | null;
   role: string;
+  sender?: MessageSender | null;
 }
 
 export interface TopicPreviewResult {

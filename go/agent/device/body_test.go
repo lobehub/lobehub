@@ -152,7 +152,7 @@ func TestRequestsThatDoNotSendTheirBodyAreBounded(t *testing.T) {
 			f.handshakes.waiting.Store(maxWaiting)
 			f.request(t, "/loop/v1/devices/laptop/progress", token, epoch, `{}`, 400)
 			f.requests.waiting.Store(maxWaiting)
-			f.request(t, presencePath, f.cfg.ReceiptToken, 0, `{"userId":"alice"}`, 200)
+			f.request(t, OnlinePath, f.cfg.ReceiptToken, 0, `{"userId":"alice"}`, 200)
 		})
 	}
 }

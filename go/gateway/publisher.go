@@ -101,8 +101,9 @@ func (p *Publisher) ViewCursors() (owner, public uint64) {
 
 // Open accepts a configured gateway base URL and the secret for the proxy in
 // front of it, if any. The browser endpoint and the
-// Worker's endpoint never share a credential. Redirects are disallowed.
-func Open(ctx context.Context, baseURL, serviceToken, requestSecret string, init Init) (*Publisher, error) {
+// Worker's endpoint never share a credential. Redirects are disallowed. The
+// token is empty when transport shows a certificate instead, else that is nil.
+func Open(ctx context.Context, baseURL, serviceToken, requestSecret string, transport http.RoundTripper, init Init) (*Publisher, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" ||
 		(u.Scheme != "ws" && u.Scheme != "wss" && u.Scheme != "http" && u.Scheme != "https") {
@@ -113,7 +114,7 @@ func Open(ctx context.Context, baseURL, serviceToken, requestSecret string, init
 	defer cancel()
 	ws, _, err := websocket.Dial(dialCtx, u.String(), &websocket.DialOptions{
 		HTTPHeader: edge.Headers(serviceToken, requestSecret),
-		HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		HTTPClient: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("connect gateway: %w", err)

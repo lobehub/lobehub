@@ -405,11 +405,21 @@ export class ChatTopicActionImpl {
     const persisted = runOperationId
       ? topicService.updateTopic(topicId, patch, { runOperationId })
       : topicService.updateTopic(topicId, patch);
-    await persisted.catch((err) => {
-      console.error('[updateTopicStatus] persist failed:', err);
-      // The DB never got the write — stop pinning it over fetched rows.
-      this.#pendingTopicStatusWrites.drop(topicId);
-    });
+    await persisted
+      .then((updated) => {
+        // When the server drops a `runOperationId`-guarded write (returns `[]`),
+        // that run has already settled on the server: release our optimistic pin
+        // (only if it still holds `status`, never clobbering a newer local settle)
+        // so the next fetch restores the settled status instead of re-pinning.
+        if (runOperationId && Array.isArray(updated) && updated.length === 0) {
+          this.#pendingTopicStatusWrites.settle(topicId, status);
+        }
+      })
+      .catch((err) => {
+        console.error('[updateTopicStatus] persist failed:', err);
+        // The DB never got the write — stop pinning it over fetched rows.
+        this.#pendingTopicStatusWrites.drop(topicId);
+      });
   };
 
   /**

@@ -22,4 +22,21 @@ describe('classifyProxyNetworkError', () => {
   ])('maps %s to %s', (reason, expected) => {
     expect(classifyProxyNetworkError(reason)).toBe(expected);
   });
+
+  it('names Local Network privacy when macOS blocks a server on the LAN', () => {
+    expect(
+      classifyProxyNetworkError(
+        'net::ERR_ADDRESS_UNREACHABLE',
+        'http://10.0.0.85:3060/trpc',
+        'darwin',
+      ),
+    ).toBe('RemoteServerLocalNetworkDenied');
+    expect(
+      classifyProxyNetworkError(
+        'net::ERR_ADDRESS_UNREACHABLE',
+        'https://app.lobehub.com',
+        'darwin',
+      ),
+    ).toBe('RemoteServerUnreachable');
+  });
 });
