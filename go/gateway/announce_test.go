@@ -1,10 +1,19 @@
 package gateway
 
 import (
+	"crypto/rand"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
+
+	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/agent/testticket"
 )
 
 // The gateway that began a turn stopped before it told the others. The worker
@@ -27,17 +36,55 @@ func TestAStartThatNobodyHeardOfIsToldLater(t *testing.T) {
 	read(t, page, "heartbeat_ack")
 }
 
-// The devices use a connection of their own to wake the workers.
-func TestEveryKindOfNotificationIsCounted(t *testing.T) {
-	cfg := replicaConfig(t)
-	cfg.CheckpointRedisURL, cfg.DeploymentID = cfg.Cluster.RedisURL, cfg.Cluster.DeploymentID
-	cfg.HostURL, cfg.ReceiptToken = "http://127.0.0.1:1", strings.Repeat("r", 40)
-	cfg.Cluster.PeerToken, cfg.Cluster.InstanceID = strings.Repeat("p", 40), "a"
-	cfg.Cluster.Peers = map[string]string{"a": "http://127.0.0.1:1"}
-	text := scrape(t, replica(t, cfg).cfg.Metrics)
-	for _, kind := range []string{"run", "device", "turn"} {
-		if !strings.Contains(text, `agent_runtime_notifications_failed_total{engine="go-v1",kind="`+kind+`"} 0`) {
-			t.Error(kind)
+// The devices use a connection of their own to wake the worker that waits for a
+// command.
+func TestAWorkerThatWasNotWokenIsCounted(t *testing.T) {
+	secret := func() string { return rand.Text() + rand.Text() }
+	cfg := Config{Keys: testticket.Keys(), ServiceToken: secret(), CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: "http://127.0.0.1:1", ReceiptToken: secret()}
+	s := replica(t, cfg)
+	s.devices.CountNotifications(testredis.Muted)
+	failed := func() string {
+		_, rest, _ := strings.Cut(scrape(t, s.cfg.Metrics), `agent_runtime_notifications_failed_total{engine="go-v1",kind="turn"} `)
+		n, _, _ := strings.Cut(rest, "\n")
+		return n
+	}
+	if n := failed(); n != "0" {
+		t.Fatalf("%q to begin with", n)
+	}
+
+	db, err := durable.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = ledger.New(db, ledger.Config{Deployment: cfg.DeploymentID}).Start(t.Context(), ledger.Request{Turn: "op", Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _, err := websocket.Dial(t.Context(), s.url+"/ws?engine=go-v1&deviceId=laptop&userId=owner", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	write(t, ws, map[string]string{"type": "auth", "tokenType": "jwt", "token": testticket.Device(t, "owner", "laptop")})
+	epoch := uint64(read(t, ws, "auth_success")["sessionEpoch"].(float64))
+	called := make(chan error, 1)
+	go func() {
+		_, err := device.Client{BaseURL: s.url, ServiceToken: cfg.ServiceToken}.Dispatch(t.Context(), device.Request{
+			Target: device.Target{UserID: "owner", DeviceID: "laptop"}, OperationID: "op", ActionID: "act", DispatchID: "disp", ToolCallID: "tool", SessionEpoch: epoch,
+			ToolName: "query", Identifier: "local", Arguments: json.RawMessage(`{}`), DeadlineMS: time.Now().Add(time.Minute).UnixMilli(),
+		})
+		called <- err
+	}()
+	read(t, ws, "tool_call_request")
+	write(t, ws, map[string]any{"type": "tool_call_response", "requestId": "disp", "result": map[string]any{"content": "started", "success": true, "state": map[string]any{"completionWatch": true}}})
+	if err = <-called; err != nil {
+		t.Fatal(err)
+	}
+	write(t, ws, map[string]any{"type": "tool_call_completion", "operationId": "op", "toolCallId": "tool", "result": map[string]any{"success": true, "content": "done"}})
+	read(t, ws, "tool_call_completion_ack")
+	for end := time.Now().Add(3 * time.Second); failed() != "1"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%q were counted", failed())
 		}
 	}
 }

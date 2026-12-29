@@ -37,8 +37,6 @@ type Config struct {
 	Keys                                                                              *verify.Verifier
 	CheckpointRedisURL, DeploymentID, HostURL, ServiceToken, ReceiptToken, GrantToken string
 	AllowedOrigins                                                                    []string
-	// Notifications counts the workers that could not be told of news, if set.
-	Notifications redis.Hook
 }
 
 type Stats struct{ Devices, Terminals, Dispatches, Receipts, Pending, Unheard uint64 }
@@ -201,9 +199,6 @@ func New(cfg Config) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Notifications != nil {
-		db.AddHook(cfg.Notifications)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Hub{cfg: cfg, db: db, replicas: peers, routes: make(map[string]*session), ctx: ctx, cancel: cancel, http: &http.Client{CheckRedirect: noRedirect, Timeout: handshakeTimeout,
 		Transport: &http.Transport{MaxConnsPerHost: 32, MaxIdleConns: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: 15 * time.Second, TLSHandshakeTimeout: handshakeTimeout}},
@@ -300,6 +295,10 @@ func (h *Hub) RedisConnections() (total, idle uint64) {
 	p := h.db.PoolStats()
 	return uint64(p.TotalConns + p.PubSubStats.Active), uint64(p.IdleConns)
 }
+
+// CountNotifications lets a hook see the calls to Redis, so that it can count the
+// workers that could not be told of news.
+func (h *Hub) CountNotifications(hook redis.Hook) { h.db.AddHook(hook) }
 
 func (h *Hub) Stats() Stats {
 	h.mu.Lock()

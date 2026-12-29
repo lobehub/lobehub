@@ -59,10 +59,9 @@ func TestCompletionWakesTheTurn(t *testing.T) {
 
 // The worker is not told that its turn has news.
 func TestAWakeUpThatRedisDoesNotTakeIsCounted(t *testing.T) {
-	cfg := setup(t, nil)
+	f := start(t, setup(t, nil))
 	registry := observe.NewRegistry(observe.Info{Service: "gateway"})
-	cfg.Notifications = observe.Notifications(registry.Registerer(), observe.NotifyTurn)
-	f := start(t, cfg)
+	f.CountNotifications(observe.Notifications(registry.Registerer(), observe.NotifyTurn))
 	testredis.Mute(f.db)
 	if _, err := f.turns.Start(f.ctx, ledger.Request{Turn: "t", Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
 		t.Fatal(err)

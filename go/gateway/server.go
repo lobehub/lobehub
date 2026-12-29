@@ -169,12 +169,15 @@ func New(cfg Config) (*Server, error) {
 			}
 			peers = &device.ClusterConfig{DB: s.cluster.db, Deployment: cfg.Cluster.DeploymentID, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
 		}
-		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins, Notifications: notifications})
+		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
 		if err != nil {
 			_ = s.Close()
 			return nil, err
 		}
 		s.devices.Register(s.mux)
+	}
+	if s.devices != nil {
+		s.devices.CountNotifications(notifications)
 	}
 	s.startReaders()
 	s.wireAdmin()
