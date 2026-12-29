@@ -292,6 +292,14 @@ export const CHANNEL_CAPABILITIES: Record<ChannelCapabilityId, ChannelCapability
 
 const ids = Object.keys(capabilities) as ChannelCapabilityId[];
 
+/**
+ * The `lobe-channel` APIs an external runtime may also call, through its LobeHub tools: those of the
+ * capabilities its CLI guide explains, so it is never offered one without being told when to use it.
+ */
+export const CHANNEL_CLI_TOOL_APIS: ReadonlySet<string> = new Set(
+  Object.values(CHANNEL_CAPABILITIES).flatMap(({ cli, native }) => (cli && native) || []),
+);
+
 /** Options of {@link buildChannelToolGuide}. */
 export interface ChannelToolGuideOptions {
   /**
@@ -327,7 +335,7 @@ type GroupHeading = string | ((context: GuideContext) => string);
 
 const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, GroupHeading>> = {
   conversation: {
-    cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command.',
+    cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command. When you have the `lobehub_exec` tool, most of these actions are also available there as `lobe-channel` tools: `lobehub_search` with category `lobe-channel` lists them. Either way does the same, for the same reasons given here; do each action once.',
     native: ({ has }) =>
       `You can read the public history of your current LobeHub Channel conversation on demand${has('sendMessage') ? ", and ask Agents in your requester's other Channels" : ''}.`,
   },
