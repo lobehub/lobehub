@@ -289,7 +289,12 @@ export const updateMetadata = async (
   // while preserving the exact (shallow + nested onboardingSession) merge.
   return ctx.db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ metadata: topics.metadata, model: topics.model, provider: topics.provider })
+      .select({
+        metadata: topics.metadata,
+        model: topics.model,
+        provider: topics.provider,
+        status: topics.status,
+      })
       .from(topics)
       .where(and(eq(topics.id, id), ctx.ownership()))
       .for('update');
@@ -336,6 +341,13 @@ export const updateMetadata = async (
       ...carriedOwnedWorktrees(existing.metadata),
       ...(options?.loopBranch && { loopBranch: options.loopBranch }),
     } as ChatTopicMetadata);
+    if (claim && mergedMetadata.runningOperation?.operationId === claim.operationId) {
+      // A run that takes over from a live one inherits what that one found unread.
+      const unread =
+        existing.status === 'unread' ||
+        (existing.status === 'running' && !!existing.metadata?.unreadBeforeRun);
+      mergedMetadata.unreadBeforeRun = unread ? claim.operationId : undefined;
+    }
 
     return tx
       .update(topics)

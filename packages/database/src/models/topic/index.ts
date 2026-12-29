@@ -220,6 +220,8 @@ export class TopicModel {
   takeRunningOperation = this.withContext(runningOperation.takeRunningOperation);
   isRunningOperationAlive = this.withContext(runningOperation.isRunningOperationAlive);
 
+  static clearRunUnread = runningOperation.clearRunUnread;
+
   // **************** Task-callback reservation *************** //
 
   tryReserveTaskCallback = this.withContext(taskCallback.tryReserveTaskCallback);

@@ -20,6 +20,7 @@ import { TopicTrigger } from '@/const/topic';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { TaskModel } from '@/database/models/task';
 import type { LobeChatDatabase } from '@/database/type';
+import { clearDeliveredRunUnread } from '@/server/services/inboundWebhook/deliveredRun';
 
 const log = debug('lobe-server:task:channel-delivery');
 
@@ -179,6 +180,7 @@ export const postTaskRunToChannel = async (
     await tasks.updateContext(params.task.id, { delivery: { lastError } });
   } else if (result === 'posted' && readTaskDeliveryContext(params.task.context)?.lastError)
     await tasks.updateContext(params.task.id, { delivery: { lastError: null } });
+  await clearDeliveredRunUnread(db, params.operationId, result);
   return result;
 };
 

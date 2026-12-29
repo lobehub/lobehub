@@ -34,7 +34,12 @@ import {
 import { buildLifecycleEvent, extractErrorMessage } from './lifecycleEvent';
 import { extractOutboundAttachments, extractTextFromMessageContent } from './messageContent';
 import { scheduleOperationClassification } from './operationAnalysis';
-import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
+import {
+  clearSilentRunUnread,
+  type CompletionTransition,
+  persistCompletion,
+  settleRunThread,
+} from './persistence';
 import { recallUserOnCompletion } from './recall';
 import { type OperationStartParams, reportRunMeterEnd, toRunMeterStart } from './runMeter';
 import { emitSignalEvents, isAgentShareRun, isVisitorRun } from './signals';
@@ -569,6 +574,10 @@ export class CompletionLifecycle {
           event.attachments = attachments.length > 0 ? attachments : undefined;
         }
       }
+
+      // After content recovery: silence is read off the final answer.
+      if (isSuccessLikeCompletionReason(reason) && !event.attachments?.length)
+        await clearSilentRunUnread(this.deps(), operationId, event.lastAssistantContent);
 
       // After content recovery: a capped run counts as a success only when it left a reply.
       recordShareRunCompletion(state, reason, event, runOrigin, completionAccepted.transition);
