@@ -2,7 +2,10 @@ import { RequestTrigger, shareSpendOrigin, type SpendOrigin } from '@lobechat/ty
 
 import { type ToolExecutionContext } from '../types';
 
-type SpendOriginContext = Pick<ToolExecutionContext, 'agentShareVisitor' | 'billingAgentId'>;
+type SpendOriginContext = Pick<
+  ToolExecutionContext,
+  'agentShareVisitor' | 'billingAgentId' | 'operationId'
+>;
 
 /**
  * Spend attribution for billed work a tool triggers (image / video
@@ -14,14 +17,22 @@ type SpendOriginContext = Pick<ToolExecutionContext, 'agentShareVisitor' | 'bill
  *   permissions.
  * - Any other agent run carries its root agent, so the spend counts toward the
  *   same agent as the run's LLM calls.
+ *
+ * Both also carry the run's `operationId`, so the charge of an image, video or
+ * music generation can be added back to the Work the run delivered: the
+ * operation's own cost only covers its model calls.
  */
 export const buildToolSpendOrigin = (context: SpendOriginContext): SpendOrigin | undefined => {
+  const operation = context.operationId ? { operationId: context.operationId } : {};
+
   if (context.agentShareVisitor) {
     return {
       ...shareSpendOrigin(context.agentShareVisitor),
+      ...operation,
       trigger: RequestTrigger.AgentShare,
     };
   }
 
-  return context.billingAgentId ? { billingAgentId: context.billingAgentId } : undefined;
+  if (context.billingAgentId) return { billingAgentId: context.billingAgentId, ...operation };
+  return context.operationId ? operation : undefined;
 };
