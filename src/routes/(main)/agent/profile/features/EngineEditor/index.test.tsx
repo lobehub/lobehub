@@ -6,6 +6,7 @@ import EngineEditor from './index';
 const mocks = vi.hoisted(() => ({
   authRows: [] as Array<{ children: React.ReactNode; label: string }>,
   canEdit: true,
+  codingPlanSelected: false,
   hasHeteroDefaults: true,
   heteroDeviceSlotSpy: vi.fn(),
   heteroPlanSlotSpy: vi.fn(),
@@ -51,6 +52,13 @@ vi.mock('@/business/client/heteroQuota/HeteroEngineCodingPlanDevice', () => ({
 
 vi.mock('@/business/client/heteroQuota/HeteroEngineCodingPlanFooter', () => ({
   default: () => <div data-testid="coding-plan-footer-slot" />,
+}));
+
+vi.mock('@/business/client/heteroQuota/useHeteroCodingPlanAuth', () => ({
+  useHeteroCodingPlanAuth: () => ({
+    active: mocks.codingPlanSelected,
+    codingPlanSelected: mocks.codingPlanSelected,
+  }),
 }));
 
 vi.mock('@/features/AgentDriver', () => ({
@@ -125,6 +133,7 @@ describe('EngineEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.canEdit = true;
+    mocks.codingPlanSelected = false;
     mocks.providerType = 'claude-code';
     mocks.hasHeteroDefaults = true;
     mocks.authRows = [
@@ -140,13 +149,17 @@ describe('EngineEditor', () => {
     };
   });
 
-  it('keeps auth & coding plan visible and collapses advanced settings by default', () => {
+  it('keeps auth, coding plan & default model visible and collapses advanced settings by default', () => {
     render(<EngineEditor />);
 
-    // Primary group stays open with auth mode and coding plan slot.
+    // Primary group stays open with auth mode, coding plan slot and default model, in that order.
     expect(screen.getByText('settingAgent.engine.configTitle:Claude Code')).toBeTruthy();
     expect(screen.getByTestId('auth-mode-control')).toBeTruthy();
-    expect(screen.getByTestId('coding-plan-slot')).toBeTruthy();
+    const planSlot = screen.getByTestId('coding-plan-slot');
+    const modelRow = screen.getByTestId('hetero-default-selection');
+    expect(
+      planSlot.compareDocumentPosition(modelRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     // Advanced group starts collapsed by default.
     const advancedTrigger = screen.getByRole('button', {
@@ -154,10 +167,9 @@ describe('EngineEditor', () => {
     });
     expect(advancedTrigger.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByTestId('coding-plan-device-slot')).toBeNull();
-    expect(screen.queryByTestId('hetero-default-selection')).toBeNull();
     expect(screen.queryByTestId('hetero-runtime-rows')).toBeNull();
 
-    // Expanding reveals bound cloud device, default model/reasoning, launch source, and runtime rows.
+    // Expanding reveals bound cloud device, launch source, and runtime rows.
     fireEvent.click(advancedTrigger);
 
     expect(advancedTrigger.getAttribute('aria-expanded')).toBe('true');
@@ -170,14 +182,34 @@ describe('EngineEditor', () => {
         providerType: 'claude-code',
       }),
     );
-    expect(screen.getByTestId('hetero-default-selection')).toBeTruthy();
+    expect(screen.getAllByTestId('hetero-default-selection')).toHaveLength(1);
     expect(screen.getByText('heterogeneousStatus.entrypoint.label')).toBeTruthy();
     expect(screen.getByTestId('hetero-runtime-rows')).toBeTruthy();
   });
 
-  it('renders a single collapsed driver group when an engine has no auth rows', () => {
+  it('keeps the default model visible when an engine has no auth rows', () => {
     mocks.providerType = 'cursor';
     mocks.authRows = [];
+    mocks.runtimeConfig = {
+      isCodingPlan: false,
+      isShared: false,
+      provider: { env: {}, type: 'cursor' },
+    };
+
+    render(<EngineEditor />);
+
+    expect(screen.getByText('settingAgent.engine.configTitle:Cursor')).toBeTruthy();
+    expect(screen.getByTestId('hetero-default-selection')).toBeTruthy();
+    expect(screen.queryByTestId('hetero-runtime-rows')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /settingAgent\.engine\.advancedTitle/ }));
+    expect(screen.getByTestId('hetero-runtime-rows')).toBeTruthy();
+  });
+
+  it('renders a single collapsed driver group when an engine has no auth rows or default model', () => {
+    mocks.providerType = 'cursor';
+    mocks.authRows = [];
+    mocks.hasHeteroDefaults = false;
     mocks.runtimeConfig = {
       isCodingPlan: false,
       isShared: false,
@@ -191,11 +223,32 @@ describe('EngineEditor', () => {
       name: /settingAgent\.engine\.configTitle:Cursor/,
     });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByTestId('hetero-runtime-rows')).toBeNull();
 
     fireEvent.click(trigger);
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByTestId('hetero-default-selection')).toBeTruthy();
     expect(screen.getByTestId('hetero-runtime-rows')).toBeTruthy();
+  });
+
+  it('keeps the bound cloud device reachable when it is the only advanced row', () => {
+    mocks.providerType = 'codex';
+    mocks.codingPlanSelected = true;
+    mocks.runtimeConfig = undefined;
+
+    render(<EngineEditor />);
+
+    fireEvent.click(screen.getByRole('button', { name: /settingAgent\.engine\.advancedTitle/ }));
+    expect(screen.getByTestId('coding-plan-device-slot')).toBeTruthy();
+    expect(mocks.heteroDeviceSlotSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ dividerAfter: false }),
+    );
+  });
+
+  it('shows no advanced group when there is nothing to put in it', () => {
+    mocks.providerType = 'codex';
+    mocks.runtimeConfig = undefined;
+
+    render(<EngineEditor />);
+
+    expect(screen.getByTestId('hetero-default-selection')).toBeTruthy();
+    expect(screen.queryByText('settingAgent.engine.advancedTitle')).toBeNull();
   });
 });
